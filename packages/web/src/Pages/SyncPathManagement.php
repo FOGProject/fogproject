@@ -136,6 +136,13 @@ class SyncPathManagement extends FOGPage
             self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
         }
         $this->title = _('Storage Sync');
+        // The two built-in items hold the group association that decides
+        // which storage groups share one set of scripts. They are not copied.
+        echo '<p class="form-text">'
+            . \Initiator::e(
+                _('The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts.')
+            )
+            . '</p>';
         $this->indexDivDisplay();
         // The service copies snapins as well as sync items (#2386), so the
         // list shows them (#2336). A user without snapin.view gets no card.
@@ -613,7 +620,7 @@ class SyncPathManagement extends FOGPage
                         . \Initiator::e(_('Built-in'))
                         . '</span> '
                         . \Initiator::e(
-                            _('FOG ships this item. Its name and path cannot be changed, and it cannot be deleted.')
+                            _('FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it.')
                         )
                     : \Initiator::e(_('Custom'))
                 )

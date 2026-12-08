@@ -34,71 +34,94 @@ require_once __DIR__ . '/lib/assoc-where.php';
 require_once __DIR__ . '/lib/revision-store.php';
 
 /**
- * The SFTP object, over a map of path => content.
+ * The script store of the child, a temp folder. The map keys are the old
+ * share paths the cases use; this maps each to a file of group 2's set
+ * (group 2 is the primary of the sync path, so it is the group that is
+ * written).
  */
-class PdhFakeSsh
+class PdhStore
 {
-    public $username;
-    public $password;
-    public $host;
-    /** @var array path => content */
-    public $files = [];
-    /** @var string[] directories that exist */
-    public $dirs = [];
+    const MAP = [
+        '/srv/ftp/postdownloadscripts/' => 'postdownload',
+        '/srv/ftp/dev/postinitscripts/' => 'postinit',
+    ];
 
-    public function connect($a = '', $b = 22)
+    /**
+     * Writes the map into a fresh store, with the group folders of 1 to 4.
+     *
+     * @param string $root  The store.
+     * @param array  $files path => content
+     *
+     * @return void
+     */
+    public static function load($root, array $files)
     {
-        return true;
+        foreach ([1, 2, 3, 4] as $g) {
+            foreach (['postinit', 'postdownload'] as $tree) {
+                mkdir($root . '/' . $g . '/' . $tree, 0777, true);
+            }
+        }
+        foreach ($files as $path => $content) {
+            foreach (self::MAP as $prefix => $tree) {
+                if (0 === strpos($path, $prefix)) {
+                    $dest = $root . '/2/' . $tree . '/' . substr($path, strlen($prefix));
+                    @mkdir(dirname($dest), 0777, true);
+                    file_put_contents($dest, $content);
+                }
+            }
+        }
     }
 
-    public function sftp()
+    /**
+     * Reads group 2's set back as a map, and removes the store.
+     *
+     * @param string $root The store.
+     *
+     * @return array path => content
+     */
+    public static function dump($root)
     {
-        return true;
+        $out = [];
+        foreach (self::MAP as $prefix => $tree) {
+            $base = $root . '/2/' . $tree;
+            if (!is_dir($base)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($it as $f) {
+                if ($f->isFile()) {
+                    $out[$prefix . substr($f->getPathname(), strlen($base) + 1)]
+                        = (string)file_get_contents($f->getPathname());
+                }
+            }
+        }
+        return $out;
     }
 
-    public function disconnect()
+    /**
+     * Removes a folder tree.
+     *
+     * @param string $p The folder.
+     *
+     * @return void
+     */
+    public static function rm($p)
     {
-        return true;
-    }
-
-    public function exists($path)
-    {
-        return isset($this->files[$path]) || in_array($path, $this->dirs, true);
-    }
-
-    public function readFile($path, $max)
-    {
-        return isset($this->files[$path]) ? substr($this->files[$path], 0, $max) : false;
-    }
-
-    public function put($local, $path)
-    {
-        $this->files[$path] = (string)file_get_contents($local);
-        return true;
-    }
-
-    public function sftp_chmod($path, $mode)
-    {
-        return true;
-    }
-
-    public function sftp_mkdir($dir, $mode, $recursive)
-    {
-        $this->dirs[] = $dir;
-        return true;
-    }
-
-    public function unlinkFile($path)
-    {
-        unset($this->files[$path]);
-        return true;
-    }
-
-    public function scanFilesystem($dir)
-    {
-        return array_values(array_filter(array_keys($this->files), function ($p) use ($dir) {
-            return 0 === strpos($p, $dir . '/');
-        }));
+        if (is_link($p) || is_file($p)) {
+            @unlink($p);
+            return;
+        }
+        if (!is_dir($p)) {
+            return;
+        }
+        foreach (scandir($p) ?: [] as $n) {
+            if ('.' !== $n && '..' !== $n) {
+                self::rm($p . '/' . $n);
+            }
+        }
+        @rmdir($p);
     }
 }
 
@@ -114,41 +137,10 @@ function pdhChild()
     FogTestHarness::boot('pdh-child');
     $db = FogTestHarness::fakeDb();
 
-    // The shipped StorageScripts, with sourceNode() answering a fixed node.
-    $src = (string)file_get_contents(
-        dirname(__DIR__) . '/packages/web/src/Util/StorageScripts.php'
-    );
-    $src = preg_replace('/^<\?php/', '', $src);
-    $src = str_replace('declare(strict_types=1);', '', $src);
-    $patched = preg_replace_callback(
-        '/(public static function sourceNode\(StorageGroup \$group\): StorageNode\s*\{).*?(\n        return \$node;\n    \})/s',
-        function ($m) {
-            return $m[1] . "\n        return \$GLOBALS['PDH_NODE'];\n    }";
-        },
-        $src,
-        1,
-        $count
-    );
-    if (1 !== $count) {
-        fwrite(STDERR, "FAIL: sourceNode() not found in StorageScripts\n");
-        exit(1);
-    }
-    eval($patched);
-
-    $node = (new FOG\Items\StorageNode())
-        ->set('id', 5)
-        ->set('name', 'master5')
-        ->set('ip', '10.0.0.5')
-        ->set('ftppath', '/srv/ftp')
-        ->set('isMaster', 1)
-        ->set('user', 'u')
-        ->set('pass', 'p');
-    $GLOBALS['PDH_NODE'] = $node;
-
-    $ssh = new PdhFakeSsh();
-    $ssh->files = $state['files'];
-    $ssh->dirs = ['/srv/ftp/postdownloadscripts', '/srv/ftp/dev/postinitscripts'];
-    $GLOBALS['FOGSSH'] = $ssh;
+    // The real StorageScripts and FosScriptStore, over a temp store.
+    $root = (string)getenv('PDH_ROOT');
+    FOG\Util\FosScriptStore::useRoot($root);
+    PdhStore::load($root, $state['files']);
 
     $store = new RevisionStore();
     $store->rows = $state['rows'];
@@ -232,13 +224,15 @@ function pdhChild()
     );
     $_SESSION = [FOG\Auth\CSRF::SESSION_KEY => 'tok'];
 
-    register_shutdown_function(function () use ($outFile, $ssh, $store, $db, &$auditParams) {
+    register_shutdown_function(function () use ($outFile, $root, $store, $db, &$auditParams) {
+        $files = PdhStore::dump($root);
+        PdhStore::rm($root);
         file_put_contents(
             $outFile,
             json_encode(
                 [
                     'status' => http_response_code(),
-                    'files' => $ssh->files,
+                    'files' => $files,
                     'rows' => $store->rows,
                     'log' => array_map(function ($s) {
                         return substr((string)$s, 0, 90);
@@ -273,6 +267,10 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
     $state += ['files' => [], 'rows' => [], 'nextId' => 1];
     $stateFile = tempnam(sys_get_temp_dir(), 'pdh-in-');
     $outFile = tempnam(sys_get_temp_dir(), 'pdh-out-');
+    // The child's script store: a fresh folder per request.
+    $rootDir = tempnam(sys_get_temp_dir(), 'pdh-store-');
+    unlink($rootDir);
+    mkdir($rootDir, 0700);
     file_put_contents($stateFile, json_encode($state));
     $query = 'GET' === $method ? http_build_query($params) : '';
     $body = 'POST' === $method ? http_build_query($params) : '';
@@ -285,6 +283,7 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
         'QUERY_STRING' => $query,
         'PDH_STATE' => $stateFile,
         'PDH_OUT' => $outFile,
+        'PDH_ROOT' => $rootDir,
         'PDH_SUB' => $sub,
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
@@ -309,6 +308,7 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
     $end = json_decode((string)file_get_contents($outFile), true);
     @unlink($stateFile);
     @unlink($outFile);
+    PdhStore::rm($rootDir);
     // php-cgi puts headers first; the body starts at the first '{'.
     $pos = strpos($stdout, '{');
     $json = false === $pos ? null : json_decode(substr($stdout, $pos), true);

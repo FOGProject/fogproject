@@ -270,6 +270,55 @@ final class SyncPathRules
         return null;
     }
     /**
+     * Why a new sync item path may not take the script store, or null.
+     *
+     * The script store (fos-scripts, under the FOG program folder) holds the
+     * scripts FOS runs as root. A sync item must never copy it, or copy into
+     * it. A path is refused when its first folder is fos-scripts, in any
+     * letter case, and when its full path on any storage node, from that
+     * node's ftppath, is the FOG program folder or lies under it.
+     *
+     * @param string   $path    The sync item path, as normalize() gives it.
+     * @param string[] $ftppaths The ftppath of each storage node.
+     * @param string   $base    The FOG program folder, ${fogprogramdir}.
+     *
+     * @return ?string The translated reason, or null when it is allowed.
+     */
+    public static function scriptStoreRefusal(
+        string $path,
+        array $ftppaths,
+        string $base
+    ): ?string {
+        $first = (string)(self::_resolve(self::_folders($path))[0] ?? '');
+        if (0 === strcasecmp($first, 'fos-scripts')) {
+            return sprintf(
+                _('The path %s is the script store folder of the FOG server. A sync item cannot copy it.'),
+                $path
+            );
+        }
+        $baseSegs = self::_resolve(self::_folders($base));
+        foreach ($ftppaths as $ftppath) {
+            $ftp = self::_folders((string)$ftppath);
+            if (in_array('..', $ftp, true)) {
+                continue;
+            }
+            $segs = self::_resolve(
+                array_merge(self::_resolve($ftp), self::_folders($path))
+            );
+            if (count($baseSegs) > 0
+                && array_map('strtolower', array_slice($segs, 0, count($baseSegs)))
+                    === array_map('strtolower', $baseSegs)
+            ) {
+                return sprintf(
+                    _('The path %1$s is inside the FOG program folder %2$s on a storage node. A sync item cannot copy it.'),
+                    $path,
+                    '/' . implode('/', $baseSegs)
+                );
+            }
+        }
+        return null;
+    }
+    /**
      * Whether a value has a control character (0x00-0x1F or DEL).
      *
      * lftp splits its script at a newline, even inside quotes, so such a

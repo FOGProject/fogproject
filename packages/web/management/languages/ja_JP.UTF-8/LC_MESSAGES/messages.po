@@ -961,7 +961,7 @@ msgstr "スケジュール時刻は必須です"
 msgid "A scope with this name already exists."
 msgstr "この名前のロールは既に存在します！"
 
-msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
 msgid "A selected role no longer exists"
@@ -3027,10 +3027,6 @@ msgstr "著作権"
 msgid "Could not apply %s: %s"
 msgstr "%s を適用できませんでした: %s"
 
-#, fuzzy
-msgid "Could not create a temporary file."
-msgstr "一時ファイルを作成できませんでした。"
-
 msgid "Could not create the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
@@ -4727,7 +4723,7 @@ msgstr ""
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
-msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
+msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -6510,6 +6506,10 @@ msgid "Import failed!"
 msgstr "インポートに失敗しました！"
 
 #, fuzzy
+msgid "Import from the master node"
+msgstr " | これはマスターノードではありません"
+
+#, fuzzy
 msgid "Import iPXE Menu Items"
 msgstr "iPXE メニュー項目設定"
 
@@ -7800,10 +7800,6 @@ msgstr "マスターノード"
 msgid "Master node"
 msgstr "マスターノード"
 
-#, fuzzy, php-format
-msgid "Master node: %s (%s)"
-msgstr "マスターノード"
-
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr "検索語をクラスの名前フィールドと照合します。レスポンスは一覧取得と同じ形式で返されます。フィルターは受け付けず、検索語そのものが照合条件になります。"
 
@@ -8686,7 +8682,7 @@ msgstr "ソフトウェアの追加に失敗しました！"
 msgid "No status reported"
 msgstr "未報告"
 
-msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgid "No storage group can be edited: no storage group uses its own copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -11288,6 +11284,14 @@ msgid "Script Delete Success"
 msgstr "削除しました"
 
 #, fuzzy
+msgid "Script Import Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Import Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
 msgid "Script Load Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
@@ -11321,6 +11325,10 @@ msgstr "セッションを作成しました！"
 
 msgid "Script saved!"
 msgstr ""
+
+#, fuzzy
+msgid "Script store: the FOG server"
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "Search"
 msgstr "検索"
@@ -12474,10 +12482,6 @@ msgstr "ストレージグループの作成に失敗しました"
 msgid "Storage Node"
 msgstr "ストレージノード"
 
-#, fuzzy, php-format
-msgid "Storage Node %s: SSH Connection has failed."
-msgstr "SSH 接続に失敗しました"
-
 msgid "Storage Node Create Fail"
 msgstr "ストレージノードの作成に失敗しました"
 
@@ -12615,10 +12619,6 @@ msgstr "ストレージノードを更新しました！"
 #, fuzzy
 msgid "Storage group"
 msgstr "ストレージグループ"
-
-#, fuzzy, php-format
-msgid "Storage group %s has no master node."
-msgstr "グループに有効なマスターノードがありません"
 
 msgid "Storage nodes"
 msgstr "ストレージノード"
@@ -13131,7 +13131,7 @@ msgstr "タスクタイプが無効です"
 msgid "That session has already started"
 msgstr "そのセッションは既に開始されています"
 
-msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgid "That storage group cannot be edited here. It uses the central copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -13239,6 +13239,9 @@ msgstr "このプラグインを更新する前に FOG のデータベースス�
 
 #, php-format
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
+msgstr ""
+
+msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
 msgstr ""
 
 #, php-format
@@ -13757,6 +13760,10 @@ msgstr "インポートに失敗しました！"
 msgid "The import failed. Nothing was imported."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
+#, fuzzy, php-format
+msgid "The import failed: %s."
+msgstr "インポートに失敗しました！"
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -13864,10 +13871,6 @@ msgstr "インポートに失敗しました！"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
-
-#, php-format
-msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
-msgstr ""
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -13996,6 +13999,10 @@ msgstr ""
 msgid "The path %1$s has more than %2$d folders."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
+#, php-format
+msgid "The path %1$s is inside the FOG program folder %2$s on a storage node. A sync item cannot copy it."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The path %1$s is longer than %2$d characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
@@ -14030,6 +14037,10 @@ msgstr "ホストが無効です"
 
 #, php-format
 msgid "The path %s is not in its canonical form."
+msgstr ""
+
+#, php-format
+msgid "The path %s is the script store folder of the FOG server. A sync item cannot copy it."
 msgstr ""
 
 #, php-format
@@ -14248,12 +14259,8 @@ msgid "The script could not be loaded."
 msgstr "%s を削除できませんでした。"
 
 #, fuzzy
-msgid "The script could not be written to a temporary file on this server."
-msgstr "このサーバーには attr がインストールされていません"
-
-#, fuzzy
-msgid "The script directory does not exist and cannot be created."
-msgstr "存在せず、作成することもできません"
+msgid "The script could not be written."
+msgstr "レコードを書き込めませんでした。"
 
 msgid "The script does not mention boot.php, so a client may not reach the menu."
 msgstr ""
@@ -14268,6 +14275,19 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The script store is not available: %s"
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+msgid "The scripts of this storage group are already in the script store."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store yet."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store. Use Import from the master node."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts were imported."
+msgstr "フィルターを削除しました。"
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
@@ -14675,7 +14695,7 @@ msgstr ""
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
-msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -17922,6 +17942,10 @@ msgstr "{node}"
 #~ msgid "Conflicting path/file"
 #~ msgstr "競合するパス/ファイル"
 
+#, fuzzy
+#~ msgid "Could not create a temporary file."
+#~ msgstr "一時ファイルを作成できませんでした。"
+
 #~ msgid "Could not find a Storage Node is"
 #~ msgstr "ストレージノードが見つかりません"
 
@@ -18881,6 +18905,10 @@ msgstr "{node}"
 #~ msgid "Manufacturer"
 #~ msgstr "製造元"
 
+#, fuzzy, php-format
+#~ msgid "Master node: %s (%s)"
+#~ msgstr "マスターノード"
+
 #~ msgid "Max"
 #~ msgstr "最大"
 
@@ -19607,6 +19635,10 @@ msgstr "{node}"
 #~ msgid "Storage Management"
 #~ msgstr "ストレージ管理"
 
+#, fuzzy, php-format
+#~ msgid "Storage Node %s: SSH Connection has failed."
+#~ msgstr "SSH 接続に失敗しました"
+
 #~ msgid "Storage Node FTP Password"
 #~ msgstr "ストレージノードの FTP パスワード"
 
@@ -19633,6 +19665,10 @@ msgstr "{node}"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "ストレージノードを削除しました"
+
+#, fuzzy, php-format
+#~ msgid "Storage group %s has no master node."
+#~ msgstr "グループに有効なマスターノードがありません"
 
 #~ msgid "SubnetGroup General"
 #~ msgstr "サブネットグループ全般"
@@ -19723,6 +19759,14 @@ msgstr "{node}"
 
 #~ msgid "The order software is applied in when the agent reconciles this host."
 #~ msgstr "エージェントがこのホストの構成を目標状態に合わせる際の、ソフトウェアの適用順序です。"
+
+#, fuzzy
+#~ msgid "The script could not be written to a temporary file on this server."
+#~ msgstr "このサーバーには attr がインストールされていません"
+
+#, fuzzy
+#~ msgid "The script directory does not exist and cannot be created."
+#~ msgstr "存在せず、作成することもできません"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "ストレージグループに関連付けられたストレージノードが無効です"

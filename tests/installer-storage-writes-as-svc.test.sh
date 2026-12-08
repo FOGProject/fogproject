@@ -14,7 +14,8 @@
 # - configureStorage, taken from the source and run against a temp tree: every
 #   mkdir, touch, chmod, chown, cp and sed that runs as root (outside _asSvc)
 #   names only the share directory itself, whose parent root controls. The
-#   capture directory and the starter files are created, through _asSvc.
+#   capture directory and the mount check files are created, through _asSvc.
+#   No script folder or starter script is created on a share.
 # - No plain cp or cat reads or writes $ipxedir or $tftproot in
 #   lib/common/functions.sh and bin/restorekernel.sh: writes go through
 #   _asSvc, reads through _svcCopyOut. A root read follows a planted link
@@ -70,26 +71,26 @@ else
     printf '        %s\n' "$bad"
     fail=1
 fi
-for p in "$share/dev" "$share/.mntcheck" "$share/dev/.mntcheck" \
-    "$share/postdownloadscripts/fog.postdownload" "$share/dev/postinitscripts/fog.postinit"; do
+for p in "$share/dev" "$share/.mntcheck" "$share/dev/.mntcheck"; do
     if [ ! -e "$p" ]; then
         echo "  FAIL  configureStorage did not create $p"; fail=1
     fi
 done
-head -1 "$share/dev/postinitscripts/fog.postinit" 2>/dev/null | grep -q '^#!/bin/bash' \
-    && grep -q '^#\. \${postinitpath}<SCRIPTNAME>$' "$share/dev/postinitscripts/fog.postinit" \
-    && echo "  ok    the starter scripts are created with the same text as before" \
-    || { echo "  FAIL  fog.postinit text is wrong"; fail=1; }
-[ "$(stat -c %a "$share/dev/postinitscripts/fog.postinit")" = 775 ] \
-    && echo "  ok    a created starter script gets mode 775" \
-    || { echo "  FAIL  fog.postinit is not mode 775"; fail=1; }
-# A second run rewrites nothing that exists.
-echo "# admin edit" >> "$share/dev/postinitscripts/fog.postinit"
+# The script folders and starter scripts live in the FOG server script store
+# now. configureStorage must create none on a share.
+if [ -e "$share/postdownloadscripts" ] || [ -e "$share/dev/postinitscripts" ]; then
+    echo "  FAIL  configureStorage created a script folder on the share"; fail=1
+else
+    echo "  ok    configureStorage creates no script folder or starter script on the share"
+fi
+# A second run leaves an existing share copy alone, and never deletes it.
+mkdir -p "$share/dev/postinitscripts"
+echo "# admin edit" > "$share/dev/postinitscripts/fog.postinit"
 : > "$rootlog"
 configureStorage
 grep -q '^# admin edit$' "$share/dev/postinitscripts/fog.postinit" \
-    && echo "  ok    a second run keeps an admin's edit" \
-    || { echo "  FAIL  a second run rewrote fog.postinit"; fail=1; }
+    && echo "  ok    a second run keeps an existing share copy untouched" \
+    || { echo "  FAIL  a second run changed or removed the share copy"; fail=1; }
 unset -f mkdir touch chmod chown cp sed
 
 # --- every cp or cat that reads or writes $ipxedir or $tftproot runs through

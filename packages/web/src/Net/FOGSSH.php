@@ -25,6 +25,7 @@ use FOG\Base\FOGCore;
  * @link     https://fogproject.org
  *
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
+ * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
  */
 class FOGSSH
@@ -514,6 +515,28 @@ class FOGSSH
         );
 
         return false === $data ? '' : (string)$data;
+    }
+    /**
+     * The names directly in one remote directory, no recursion.
+     *
+     * scanFilesystem() cannot walk a nested tree: its recursion prefixes the
+     * path twice, and it lists a symlink or a FIFO as a file with no way to
+     * tell. The script import (FosScriptImport) needs one level at a time and
+     * an lstat() of each entry (sftp_lstat), so it can refuse a link.
+     *
+     * @param string $remote_dir the directory on the node
+     *
+     * @return string[]|null the names without . and .., null when the
+     *                       directory cannot be read
+     */
+    public function listDir($remote_dir)
+    {
+        $this->sftp();
+        $names = @scandir("ssh2.sftp://{$this->_sftp}{$remote_dir}");
+        if (false === $names) {
+            return null;
+        }
+        return array_values(array_diff($names, ['.', '..']));
     }
     public function scanFilesystem($remote_file)
     {

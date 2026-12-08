@@ -229,6 +229,9 @@ Route::$rows = [
             'path' => '/images/',
             'isEnabled' => 1,
             'isMaster' => 1,
+            // The group of the node: the kernel line gives it to FOS as
+            // fosscripts=, for the scripts it fetches from the FOG server.
+            'storagegroupID' => 1,
         ],
     ],
     'image' => [
@@ -274,6 +277,14 @@ if (!empty($scenario['inventoryRow'])) {
  */
 if (isset($scenario['storageNodeIp']) && !empty(Route::$rows['storagenode'])) {
     Route::$rows['storagenode'][0]->ip = $scenario['storageNodeIp'];
+}
+
+/*
+ * The storage group of the default storage node, for a scenario that checks
+ * the fosscripts= value on the kernel line.
+ */
+if (isset($scenario['storageNodeGroup']) && !empty(Route::$rows['storagenode'])) {
+    Route::$rows['storagenode'][0]->storagegroupID = (int)$scenario['storageNodeGroup'];
 }
 
 /*

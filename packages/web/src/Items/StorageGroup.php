@@ -19,6 +19,7 @@ use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FosScriptStore;
 
 /**
  * Storage Group object
@@ -810,11 +811,21 @@ class StorageGroup extends FOGController
      */
     public function save()
     {
+        // A new row has no id yet. Read it before the write, because the
+        // script store folders are made for a new group only.
+        $isNew = (int)$this->get('id') < 1;
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
         if (!parent::save()) {
             return false;
+        }
+        // A new group starts with empty script folders in the script store.
+        // This never imports from a share and opens no SFTP connection. A
+        // server with no script store (a storage node) has nothing to make,
+        // and the save does not depend on it.
+        if ($isNew) {
+            FosScriptStore::ensureGroup((int)$this->get('id'));
         }
         // No assocSetter('StorageGroup', 'storagenode') here: it derived the
         // plural 'storagenodes', which is not in $additionalFields and has no

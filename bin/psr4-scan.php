@@ -231,6 +231,10 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // The decisions of service/fosscripts.php: it serves the FOS root scripts
+    // from the script store, and extends FOGBase for the fault log. Net,
+    // beside ContentEndpoint.
+    'FosScriptsEndpoint' => 'Net',
     // The per-task report token of the six FOS report endpoints (#2549): it
     // follows ContentToken and extends FOGBase for the same reason. Net,
     // beside it.
@@ -446,6 +450,12 @@ const TABLE = [
     // the scripts on the source node over SFTP; ShellScriptCheck runs bash -n.
     'StorageScripts' => 'Util',
     'ShellScriptCheck' => 'Util',
+    // Util for the same reason: the script store, its import, the listing
+    // rules and the editor all use them, and none owns them. No parent, so
+    // no RULES ancestry rule can place them.
+    'FosScriptStore' => 'Util',
+    'FosScriptImport' => 'Util',
+    'ScriptTree' => 'Util',
     // Util for the same reason: the sync replicator (FOGService) uses it now,
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).

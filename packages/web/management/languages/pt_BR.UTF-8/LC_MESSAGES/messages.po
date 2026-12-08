@@ -1015,7 +1015,7 @@ msgstr "Um nome de imagem é necessário!"
 msgid "A scope with this name already exists."
 msgstr "Um nome de host com esse nome já existe."
 
-msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
 #, fuzzy
@@ -3305,10 +3305,6 @@ msgid "Could not apply %s: %s"
 msgstr "Falha ao atualizar"
 
 #, fuzzy
-msgid "Could not create a temporary file."
-msgstr "Não foi possível ler o arquivo tmp."
-
-#, fuzzy
 msgid "Could not create the catch-all site"
 msgstr "Falha ao criar Snapin Job"
 
@@ -5190,7 +5186,7 @@ msgstr ""
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
-msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
+msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -7210,6 +7206,10 @@ msgid "Import failed!"
 msgstr "imagem atualizada"
 
 #, fuzzy
+msgid "Import from the master node"
+msgstr " | Este não é o nó mestre"
+
+#, fuzzy
 msgid "Import iPXE Menu Items"
 msgstr "Configurações"
 
@@ -8665,10 +8665,6 @@ msgstr "Nó mestre"
 msgid "Master node"
 msgstr "Nó mestre"
 
-#, fuzzy, php-format
-msgid "Master node: %s (%s)"
-msgstr "Nó mestre"
-
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr ""
 
@@ -9632,7 +9628,7 @@ msgstr "Adicionar snap-in falhou!"
 msgid "No status reported"
 msgstr "Inventário"
 
-msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgid "No storage group can be edited: no storage group uses its own copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -12466,6 +12462,14 @@ msgid "Script Delete Success"
 msgstr "usuário criado"
 
 #, fuzzy
+msgid "Script Import Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Script Import Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
 msgid "Script Load Fail"
 msgstr "Falha no download"
 
@@ -12499,6 +12503,10 @@ msgstr "Nome da sessão"
 
 msgid "Script saved!"
 msgstr ""
+
+#, fuzzy
+msgid "Script store: the FOG server"
+msgstr "Não há snapins neste servidor."
 
 msgid "Search"
 msgstr "Pesquisa"
@@ -13800,10 +13808,6 @@ msgstr "Grupo de Armazenamento Criado"
 msgid "Storage Node"
 msgstr "Nó de armazenamento"
 
-#, fuzzy, php-format
-msgid "Storage Node %s: SSH Connection has failed."
-msgstr "Conexão FTP falhou"
-
 #, fuzzy
 msgid "Storage Node Create Fail"
 msgstr "Nó de Armazenamento Criado"
@@ -13964,10 +13968,6 @@ msgstr "Nó de Armazenamento Atualizado"
 #, fuzzy
 msgid "Storage group"
 msgstr "Grupo de armazenamento"
-
-#, fuzzy, php-format
-msgid "Storage group %s has no master node."
-msgstr "Grupo de armazenamento Atualizado"
 
 #, fuzzy
 msgid "Storage nodes"
@@ -14553,7 +14553,7 @@ msgstr "Tipo de tarefa não é válido"
 msgid "That session has already started"
 msgstr "Impressora já existe"
 
-msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgid "That storage group cannot be edited here. It uses the central copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -14667,6 +14667,9 @@ msgstr ""
 
 #, php-format
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
+msgstr ""
+
+msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
 msgstr ""
 
 #, php-format
@@ -15192,6 +15195,10 @@ msgstr "imagem atualizada"
 msgid "The import failed. Nothing was imported."
 msgstr "Não foi possível ler arquivo temporário"
 
+#, fuzzy, php-format
+msgid "The import failed: %s."
+msgstr "imagem atualizada"
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -15299,10 +15306,6 @@ msgid "The manifest request failed: %s"
 msgstr "imagem atualizada"
 
 msgid "The manual enrollment steps below are unaffected."
-msgstr ""
-
-#, php-format
-msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
 msgstr ""
 
 #, fuzzy
@@ -15434,6 +15437,10 @@ msgid "The path %1$s has more than %2$d folders."
 msgstr ""
 
 #, php-format
+msgid "The path %1$s is inside the FOG program folder %2$s on a storage node. A sync item cannot copy it."
+msgstr ""
+
+#, php-format
 msgid "The path %1$s is longer than %2$d characters."
 msgstr ""
 
@@ -15467,6 +15474,10 @@ msgstr "Host não é válido"
 
 #, php-format
 msgid "The path %s is not in its canonical form."
+msgstr ""
+
+#, php-format
+msgid "The path %s is the script store folder of the FOG server. A sync item cannot copy it."
 msgstr ""
 
 #, php-format
@@ -15693,12 +15704,8 @@ msgid "The script could not be loaded."
 msgstr "foi atualizado com sucesso"
 
 #, fuzzy
-msgid "The script could not be written to a temporary file on this server."
-msgstr "Não há snapins neste servidor."
-
-#, fuzzy
-msgid "The script directory does not exist and cannot be created."
-msgstr "A imagem está protegida e não pode ser excluído"
+msgid "The script could not be written."
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The script does not mention boot.php, so a client may not reach the menu."
 msgstr ""
@@ -15713,6 +15720,19 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The script store is not available: %s"
 msgstr "Não existem grupos neste servidor."
+
+msgid "The scripts of this storage group are already in the script store."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store yet."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store. Use Import from the master node."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts were imported."
+msgstr "Nenhum arquivo foi transferido"
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
@@ -16134,7 +16154,7 @@ msgstr ""
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
-msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -19498,6 +19518,10 @@ msgstr ""
 #~ msgstr "Gerenciamento de senha"
 
 #, fuzzy
+#~ msgid "Could not create a temporary file."
+#~ msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
 #~ msgid "Could not find a Storage Node is"
 #~ msgstr "Não foi possível encontrar temporário filename"
 
@@ -19968,6 +19992,10 @@ msgstr ""
 #~ msgid "Manufacturer"
 #~ msgstr "CPU Fabricante"
 
+#, fuzzy, php-format
+#~ msgid "Master node: %s (%s)"
+#~ msgstr "Nó mestre"
+
 #~ msgid "Membership"
 #~ msgstr "Membership"
 
@@ -20232,6 +20260,10 @@ msgstr ""
 #~ msgid "Storage Management"
 #~ msgstr "Gerenciamento de armazenamento"
 
+#, fuzzy, php-format
+#~ msgid "Storage Node %s: SSH Connection has failed."
+#~ msgstr "Conexão FTP falhou"
+
 #, fuzzy
 #~ msgid "Storage Node Associated"
 #~ msgstr "Nó de Armazenamento Criado"
@@ -20261,6 +20293,10 @@ msgstr ""
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "Nó de Armazenamento excluído"
+
+#, fuzzy, php-format
+#~ msgid "Storage group %s has no master node."
+#~ msgstr "Grupo de armazenamento Atualizado"
 
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
@@ -20295,6 +20331,14 @@ msgstr ""
 #, fuzzy
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "Não existem grupos neste servidor."
+
+#, fuzzy
+#~ msgid "The script could not be written to a temporary file on this server."
+#~ msgstr "Não há snapins neste servidor."
+
+#, fuzzy
+#~ msgid "The script directory does not exist and cannot be created."
+#~ msgstr "A imagem está protegida e não pode ser excluído"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "O nó de armazenamento grupos de armazenamento associado não é válido"

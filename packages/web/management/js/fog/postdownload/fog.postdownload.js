@@ -148,6 +148,10 @@
             newBtn = pane.find('.postdownload-new'),
             groupSel = pane.find('.postdownload-group'),
             nodeLabel = pane.find('.postdownload-node'),
+            importBtn = pane.find('.postdownload-import'),
+            // Whether the open group's scripts are in the script store. A
+            // group that is not shows the Import button and no files.
+            imported = String(pane.attr('data-imported')) !== '0',
             errorBox = pane.find('.postdownload-error'),
             // The History card. The restore and delete buttons exist only
             // for a user with postdownload.edit, so their handlers below do
@@ -445,48 +449,74 @@
         // A new storage group: ask for its files, then open its entry
         // script. The unsaved-changes confirm is the one a file switch uses.
         // On a refusal the select goes back to the group that is open.
+        // wantedGroup is the group to list. A group that is not in the script
+        // store shows the Import button and no file.
+        function listGroup(wanted) {
+            $.ajax({
+                type: 'GET',
+                url: BASE_URL + 'getfilelist',
+                dataType: 'json',
+                cache: false,
+                data: {root: root, group: wanted},
+                success: function(res) {
+                    groupNow = wanted;
+                    groupSel.val(wanted);
+                    errorBox.addClass('d-none').text('');
+                    nodeLabel.text(res.node || '');
+                    imported = res.imported !== false;
+                    importBtn.toggleClass('d-none', imported);
+                    list.empty();
+                    $.each(res.files || [], function(i, file) {
+                        addItem(file);
+                    });
+                    name = null;
+                    hash = '';
+                    cm.setValue('');
+                    cm.clearHistory();
+                    cm.markClean();
+                    // The history is of one group. Close it, as the
+                    // open file is gone.
+                    closeHistory();
+                    showCurrent();
+                    if (imported) {
+                        load(entry);
+                    }
+                },
+                error: function(jqXHR) {
+                    groupSel.val(groupNow);
+                    $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                }
+            });
+        }
         groupSel.on('change', function() {
             var wanted = String(groupSel.val());
             if (wanted === groupNow) {
                 return;
             }
             confirmDiscard(function() {
-                $.ajax({
-                    type: 'GET',
-                    url: BASE_URL + 'getfilelist',
-                    dataType: 'json',
-                    cache: false,
-                    data: {root: root, group: wanted},
-                    success: function(res) {
-                        groupNow = wanted;
-                        groupSel.val(wanted);
-                        errorBox.addClass('d-none').text('');
-                        nodeLabel.text(res.node || '');
-                        list.empty();
-                        $.each(res.files || [], function(i, file) {
-                            addItem(file);
-                        });
-                        name = null;
-                        hash = '';
-                        cm.setValue('');
-                        cm.clearHistory();
-                        cm.markClean();
-                        // The history is of one group. Close it, as the
-                        // open file is gone.
-                        closeHistory();
-                        showCurrent();
-                        load(entry);
-                    },
-                    error: function(jqXHR) {
-                        groupSel.val(groupNow);
-                        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
-                    }
-                });
+                listGroup(wanted);
             });
             // The confirm was declined: keep the open group selected.
             if (isDirty()) {
                 groupSel.val(groupNow);
             }
+        });
+        // Imports the open group's scripts from its master node, then lists
+        // them.
+        importBtn.on('click', function() {
+            importBtn.prop('disabled', true);
+            $.apiCall(
+                'POST',
+                BASE_URL + 'pullfrommaster',
+                {root: root, group: groupNow},
+                function(err) {
+                    importBtn.prop('disabled', false);
+                    if (err) {
+                        return;
+                    }
+                    listGroup(groupNow);
+                }
+            );
         });
 
         cm.on('change', function() {
@@ -815,7 +845,7 @@
                 cm.refresh();
                 // A tab whose group could not be listed shows its error
                 // instead of a load that would fail the same way.
-                if (name === null && errorBox.hasClass('d-none')) {
+                if (name === null && errorBox.hasClass('d-none') && imported) {
                     load(entry);
                 }
             }

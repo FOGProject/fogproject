@@ -43,9 +43,12 @@ $t->check(
     [1, 2, 3, 4] === StorageScripts::allowedFrom([4, 3, 2, 1], [], 0)
 );
 $t->check(
-    'a primary that is not associated does not add a group',
-    [1, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 9)
-        && [1, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 0)
+    'a primary that is not associated changes nothing: every group uses its own set',
+    [1, 2, 3, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 9)
+);
+$t->check(
+    'associated groups with no primary each use their own set, so every group is allowed',
+    [1, 2, 3, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 0)
 );
 
 // ---------------------------------------------------------------------------
@@ -58,7 +61,8 @@ $assoc = [
     ['id' => 1, 'path' => 7, 'group' => 3, 'primary' => 0],
     ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 1],
 ];
-$db->responder = function ($sql, $params) use (&$assoc) {
+$groupIds = [1, 2, 3, 4];
+$db->responder = function ($sql, $params) use (&$assoc, &$groupIds) {
     if (false !== strpos($sql, 'syncPathGroupAssoc')) {
         if (0 !== strpos($sql, 'SELECT')) {
             return null;
@@ -116,9 +120,12 @@ $db->responder = function ($sql, $params) use (&$assoc) {
                 ]
                 : null;
         }
-        return [
-            ['ngID' => 1], ['ngID' => 2], ['ngID' => 3], ['ngID' => 4],
-        ];
+        return array_map(
+            function ($id) {
+                return ['ngID' => $id];
+            },
+            $groupIds
+        );
     }
     return null;
 };
@@ -182,8 +189,9 @@ $t->check(
     'refused:0' === $outcome('../etc', '2')
 );
 
-// Associations but no primary (the primary group was deleted or removed):
-// nothing is promoted. Only the unassociated groups are allowed.
+// Associations but no primary (the primary group was deleted or removed, or
+// none was chosen): nothing is promoted, and each associated group uses its
+// own set. effectiveGroup(3, 'postinit') is 3, so requireGroup() accepts 3.
 $kept = $assoc;
 $assoc = [
     ['id' => 1, 'path' => 7, 'group' => 3, 'primary' => 0],
@@ -191,37 +199,53 @@ $assoc = [
 ];
 $picker = StorageScripts::picker('postdownload');
 $t->check(
-    'with associations and no primary, the picker has no primary and defaults to the lowest allowed',
-    [1, 4] === $picker['allowed'] && 0 === $picker['primary']
+    'with associations and no primary, the picker has no primary, lists every group and defaults to the lowest',
+    [1, 2, 3, 4] === $picker['allowed'] && 0 === $picker['primary']
         && 1 === $picker['default']
 );
 $t->check(
-    'with associations and no primary, requireGroup() refuses both associated groups',
-    'refused:403' === $outcome('postdownload', '2')
-        && 'refused:403' === $outcome('postdownload', '3')
+    'with associations and no primary, requireGroup() accepts both associated groups',
+    'ok:2' === $outcome('postdownload', '2')
+        && 'ok:3' === $outcome('postdownload', '3')
         && 'ok:1' === $outcome('postdownload', '1')
 );
-// Every group associated and none primary: no group can be edited, and the
-// refusal says where to fix it rather than "Choose a storage group."
+// The brief's case: the post-init item is associated with groups 2 and 3, no
+// primary. Sync path 8 is dev/postinitscripts.
+$assoc = [
+    ['id' => 1, 'path' => 8, 'group' => 3, 'primary' => 0],
+    ['id' => 2, 'path' => 8, 'group' => 2, 'primary' => 0],
+];
+$t->check(
+    'post-init associated to groups 2 and 3 with no primary: effectiveGroup(3) is 3 and requireGroup() accepts 3',
+    3 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
+        && 2 === FOG\Util\FosScriptStore::effectiveGroup(2, 'postinit')
+        && 'ok:3' === $outcome('postinit', '3')
+);
+$assoc = [
+    ['id' => 1, 'path' => 8, 'group' => 3, 'primary' => 0],
+    ['id' => 2, 'path' => 8, 'group' => 2, 'primary' => 1],
+];
+$t->check(
+    'post-init associated to groups 2 (primary) and 3: effectiveGroup(3) is 2 and requireGroup() refuses 3',
+    2 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
+        && 'refused:403' === $outcome('postinit', '3')
+);
+// Every group associated and none primary: every group uses its own set, so
+// every group is allowed.
 $assoc = [
     ['id' => 1, 'path' => 7, 'group' => 1, 'primary' => 0],
     ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 0],
     ['id' => 3, 'path' => 7, 'group' => 3, 'primary' => 0],
     ['id' => 4, 'path' => 7, 'group' => 4, 'primary' => 0],
 ];
-$message = '';
-try {
-    StorageScripts::requireGroup('postdownload', '1');
-} catch (\Exception $e) {
-    $message = $e->getMessage();
-}
 $t->check(
-    'with every group associated and no primary, the refusal points at Storage Sync',
-    [] === StorageScripts::picker('postdownload')['allowed']
-        && false !== strpos($message, 'Pick a central group under Storage Sync')
+    'with every group associated and no primary, every group is allowed',
+    [1, 2, 3, 4] === StorageScripts::picker('postdownload')['allowed']
 );
 // The page asks for picker()['default'], which is 0 when nothing is allowed,
-// so the "no group" check must come before the malformed-id check.
+// so the "no group" check must come before the malformed-id check. Nothing is
+// allowed only when no storage group exists.
+$groupIds = [];
 $messageFor = function ($requested) {
     try {
         StorageScripts::requireGroup('postdownload', $requested);
@@ -231,10 +255,12 @@ $messageFor = function ($requested) {
     return 'accepted';
 };
 $t->check(
-    'with no group allowed, a default of 0 or an empty id gets the Storage Sync message',
-    0 === strpos($messageFor('0'), '400:No storage group can be edited')
+    'with no storage group at all, a default of 0 or an empty id gets the no-group message',
+    [] === StorageScripts::picker('postdownload')['allowed']
+        && 0 === strpos($messageFor('0'), '400:No storage group can be edited')
         && 0 === strpos($messageFor(''), '400:No storage group can be edited')
 );
+$groupIds = [1, 2, 3, 4];
 $assoc = $kept;
 
 // The rule follows the rows: opting group 4 in excludes it on the next call.
