@@ -88,6 +88,24 @@ class LocalScanFOGSSH extends \FOG\Net\FOGSSH
     public function sftp()
     {
     }
+
+    /**
+     * delete() reaches ssh2_sftp_lstat/rmdir/unlink through __call. Map the
+     * three onto the local tree: lstat never follows a link, as on the wire.
+     */
+    public function __call($func, $args)
+    {
+        $local = LocalSftpWrapper::$root . $args[0];
+        switch ($func) {
+            case 'sftp_lstat':
+                return @lstat($local);
+            case 'sftp_rmdir':
+                return @rmdir($local);
+            case 'sftp_unlink':
+                return @unlink($local);
+        }
+        throw new \BadMethodCallException($func);
+    }
 }
 
 // The ssh2 extension, when loaded, has registered this protocol already.
@@ -140,6 +158,27 @@ $t->check(
 $t->check(
     'a path that does not exist returns an empty list',
     [] === $fs->scanFilesystem('/nope')
+);
+
+// delete() must unlink a link itself, dangling or not, and never its target
+// (#2613). exists() follows a link, so a dangling one used to be skipped and
+// the directory's rmdir then failed.
+mkdir($root . '/d', 0700);
+touch($root . '/outside.txt');
+touch($root . '/d/plain.txt');
+symlink($root . '/gone-target', $root . '/d/dangling');
+symlink($root . '/outside.txt', $root . '/d/to-outside');
+$t->check('delete() of a dir holding links returns true', true === $fs->delete('/d'));
+$t->check(
+    'the dir and both links are gone',
+    !file_exists($root . '/d') && !is_link($root . '/d/dangling')
+        && !is_link($root . '/d/to-outside')
+);
+$t->check('the link target outside the dir is untouched', is_file($root . '/outside.txt'));
+symlink($root . '/gone-target', $root . '/lone');
+$t->check(
+    'delete() of a dangling link itself removes it',
+    true === $fs->delete('/lone') && !is_link($root . '/lone')
 );
 
 $t->finish();
