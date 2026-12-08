@@ -466,6 +466,32 @@ done
 systemctl=yes; FOG_os_id=""
 unset -f rc-service rc-update
 
+echo "== SysV: a switch to Kea stops and disables the other engines (#2575) =="
+# No systemd. service, chkconfig and sysv-rc-conf are logged. The Debian arm
+# also runs /etc/init.d/<svc> stop, which is a path and cannot be stubbed here,
+# so only its sysv-rc-conf half is checked.
+systemctl=no
+service() { echo "service $*" >> "$SYSLOG"; }
+chkconfig() { echo "chkconfig $*" >> "$SYSLOG"; }
+sysv-rc-conf() { echo "sysv-rc-conf $*" >> "$SYSLOG"; }
+for osid in 1 2; do
+    : > "$SYSLOG"
+    FOG_os_id=$osid; DHCP_engine=kea; DHCP_enabled=yes; DHCP_service_name=$keaservice
+    configureDHCP >/dev/null 2>&1
+    log=$(cat "$SYSLOG")
+    case $osid in
+        1) for old in $iscservice fog-dnsmasq; do
+               has "$log" "service $old stop" "SysV os $osid: $old is stopped"
+               has "$log" "chkconfig -- $old off" "SysV os $osid: $old is disabled"
+           done ;;
+        2) for old in $iscservice fog-dnsmasq; do
+               has "$log" "sysv-rc-conf $old off" "SysV os $osid: $old is disabled"
+           done ;;
+    esac
+done
+systemctl=yes; FOG_os_id=""
+unset -f service chkconfig sysv-rc-conf
+
 echo "== proxy mode computes and saves no pool, router or DNS =="
 DHCP_engine=dnsmasq; DHCP_service_name=$dnsmasqservice; DHCP_enabled=yes
 DHCP_range_start=""; DHCP_range_end=""; DHCP_router=""; DHCP_dns_server_ip=""

@@ -5266,8 +5266,14 @@ resolveDHCPEngine() {
     DHCP_engine="${DHCP_engine,,}"
     if [[ -z ${DHCP_engine} ]]; then
         if pkgIsInstalled "$iscpkg"; then
-            # A prior ISC install is left on ISC unless the admin opts in.
-            DHCP_engine="isc"
+            if [[ -n $keapackage && $iscpkg == "$keapackage" ]]; then
+                # Alpine has no ISC package: $iscpkg is the Kea package, so
+                # an installed one is Kea, and "isc" would exit 3 below (#2575).
+                DHCP_engine="kea"
+            else
+                # A prior ISC install is left on ISC unless the admin opts in.
+                DHCP_engine="isc"
+            fi
         elif [[ -n $keapackage ]] && pkgIsAvailable "$keapackage"; then
             DHCP_engine="kea"
         else
@@ -22151,6 +22157,14 @@ _stopDhcpService() {
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-service "$svc" stop >>$error_log 2>&1
         rc-update del "$svc" default >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        # SysV, mirroring the start arms in configureDHCP. An init script
+        # that is not running stops with an error, which only lands in the log.
+        service "$svc" stop >>$error_log 2>&1
+        chkconfig -- "$svc" off >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        /etc/init.d/"$svc" stop >>$error_log 2>&1
+        sysv-rc-conf "$svc" off >>$error_log 2>&1
     fi
     return 0
 }
