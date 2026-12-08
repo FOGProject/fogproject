@@ -90,7 +90,10 @@ class Task extends TaskType
         'multicastSessionID' => 'taskMulticastSessionID',
         // The link speed in Mb/s that FOS reported (#2391), the optional
         // eighth field of service/progress.php. NULL when FOS sent none.
-        'linkMbps' => 'taskLinkMbps'
+        'linkMbps' => 'taskLinkMbps',
+        // '1' on a unicast deploy that installs the approved firmware
+        // updates first (#2457, phase 4). '0' on every other task.
+        'firmwareFirst' => 'taskFirmwareFirst'
     ];
     /**
      * Fields save() writes on a new task only (#2551).

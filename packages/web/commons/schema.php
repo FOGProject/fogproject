@@ -15274,3 +15274,13 @@ $this->schema[] = [
     . "limit is reached. Check-ins at the same moment can exceed the limit by "
     . "a few. 0 means no limit. (Default 0)','0','Firmware')",
 ];
+
+// 542
+$this->schema[] = [
+    // Update firmware first (#2457, phase 4). A unicast deploy with
+    // taskFirmwareFirst = '1' makes FOS install the approved firmware
+    // updates before it images. '0' keeps every existing task and every new
+    // task on the old behavior. tinyint(1), not ENUM: ADR 0028.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0",
+];
