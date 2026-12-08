@@ -272,6 +272,10 @@ const TABLE = [
     // The PXE Health checks (#2267): pure and static, no parent, so no RULES
     // ancestry rule can place it. Net, beside NetworkOverview.
     'PxeHealth' => 'Net',
+    // The served HTTPS certificate's end time and the dashboard banner rules
+    // (#2590): static, no parent, so no RULES ancestry rule can place it.
+    // Net, beside PxeHealth, whose threshold it shares.
+    'CertExpiry' => 'Net',
     // The LVFS firmware cache (#2465): no parent, so no RULES ancestry rule
     // can place it. Net, beside FOGURLRequests, which it downloads with.
     'FirmwareCache' => 'Net',
