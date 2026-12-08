@@ -15513,6 +15513,9 @@ msgstr ""
 msgid "You do not have permission to create groups."
 msgstr ""
 
+msgid "You do not have permission to delete hosts. Nothing was deleted."
+msgstr ""
+
 msgid "You do not have permission to delete iPXE menu items."
 msgstr ""
 

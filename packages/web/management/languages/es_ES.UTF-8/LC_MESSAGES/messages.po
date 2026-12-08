@@ -17963,6 +17963,10 @@ msgid "You do not have permission to create groups."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
+msgid "You do not have permission to delete hosts. Nothing was deleted."
+msgstr "Haga clic en el botón para exportar la base de datos."
+
+#, fuzzy
 msgid "You do not have permission to delete iPXE menu items."
 msgstr "Haga clic en el botón para exportar la base de datos."
 

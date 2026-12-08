@@ -16283,6 +16283,10 @@ msgid "You do not have permission to create groups."
 msgstr "グループを作成する権限がありません。"
 
 #, fuzzy
+msgid "You do not have permission to delete hosts. Nothing was deleted."
+msgstr "この項目にアクセスする権限がありません。"
+
+#, fuzzy
 msgid "You do not have permission to delete iPXE menu items."
 msgstr "この項目にアクセスする権限がありません。"
 

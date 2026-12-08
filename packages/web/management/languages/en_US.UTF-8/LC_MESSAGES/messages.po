@@ -17877,6 +17877,10 @@ msgid "You do not have permission to create groups."
 msgstr "No connection to the database"
 
 #, fuzzy
+msgid "You do not have permission to delete hosts. Nothing was deleted."
+msgstr "No connection to the database"
+
+#, fuzzy
 msgid "You do not have permission to delete iPXE menu items."
 msgstr "No connection to the database"
 
