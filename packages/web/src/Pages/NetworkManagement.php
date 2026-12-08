@@ -5340,7 +5340,9 @@ class NetworkManagement extends FOGPage
                     'draw' => (int)self::requestParam('draw', 0),
                     'recordsTotal' => $result['total'],
                     'recordsFiltered' => $result['filtered'],
-                    'data' => $rows
+                    'data' => self::_topologyDisplay($rows),
+                    // The tooltip for a flagged date, as complex() sends it.
+                    '_unadjustednote' => FOGManagerController::unadjustedNote()
                 ],
                 JSON_UNESCAPED_UNICODE
             )
@@ -5398,8 +5400,13 @@ class NetworkManagement extends FOGPage
         // as the other CSV exports write.
         fwrite($fh, "\xEF\xBB\xBF");
         fputcsv($fh, array_map([self::class, 'csvFormulaSafe'], self::_topologyHeaders()));
+        // The date as the grid shows it. The unadjusted flag is not a
+        // column: the CSV carries the value only, as the grid CSV does.
+        $rows = [];
         foreach ($result['rows'] as $r) {
-            $row = self::_topologyRow($r);
+            $rows[] = self::_topologyRow($r);
+        }
+        foreach (self::_topologyDisplay($rows) as $row) {
             $line = [];
             foreach ($keys as $key) {
                 $line[] = self::csvFormulaSafe((string)($row[$key] ?? ''));
@@ -5523,6 +5530,26 @@ class NetworkManagement extends FOGPage
             'duplex' => (string)($r['hnnDuplex'] ?? ''),
             'date' => (string)($r['hnnDate'] ?? '')
         ];
+    }
+    /**
+     * The Network Topology rows with the date in the viewer's zone (#2557).
+     *
+     * hnnDate is stored in the storage zone, UTC past the boundary. The
+     * host Network Discovery tab gets displayDates() through complex(), so
+     * these rows go through the same helper: the same conversion, and the
+     * same `date__unadjusted` flag on a pre-boundary value.
+     *
+     * @param array $rows rows of _topologyRow()
+     *
+     * @return array
+     */
+    private static function _topologyDisplay(array $rows)
+    {
+        return FOGManagerController::displayDates(
+            $rows,
+            'hostNetworkNeighbor',
+            [['db' => 'hnnDate', 'dt' => 'date']]
+        );
     }
     /**
      * The Network Settings page: the typed DHCP, DNS and router advertisement
