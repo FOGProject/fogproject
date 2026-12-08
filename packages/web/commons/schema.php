@@ -15170,3 +15170,15 @@ $this->schema[] = [
     "ALTER TABLE `nfsGroupMembers` "
     . "ADD COLUMN `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0",
 ];
+
+// 538
+$this->schema[] = [
+    // Network Discovery rows of deleted hosts (#2546). A host delete never
+    // named hostNetworkNeighbor or hostNetworkConnection, so the rows of a
+    // host that is gone stayed behind. Route::_removeItemsFor() clears them
+    // now; this removes the ones that are orphans today. Safe to rerun.
+    "DELETE FROM `hostNetworkNeighbor` "
+    . "WHERE `hnnHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
+    "DELETE FROM `hostNetworkConnection` "
+    . "WHERE `hncHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
+];
