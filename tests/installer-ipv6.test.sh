@@ -510,15 +510,21 @@ has "$out" "listen 80;" "no IPv6: port 80 listener is unchanged"
 hasnt "$out" "[::]" "no IPv6: no IPv6 listener on port 80"
 
 for n in 1 2; do
-    block=$(grep -E 'NET_fog_server_ip[}]:443 ssl|listen \[::\]:443 ssl' "$FUNCS" | sed -n "$((2 * n - 1)),$((2 * n))p")
+    block=$(grep -E 'NET_fog_server_ip[}]:443 ssl|_nginxListen6 "' "$FUNCS" | sed -n "$((2 * n - 1)),$((2 * n))p")
     [[ -n $block ]] || { bad "443 listener block $n could not be extracted"; continue; }
     PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::5 fd00:f06:0:1::1"
     : > "$etcconf"
     eval "$block"
     out=$(cat "$etcconf")
     has "$out" "listen 10.0.0.5:443 ssl http2;" "443 block $n: the IPv4 listener is unchanged"
-    has "$out" "listen [::]:443 ssl http2;" "443 block $n: one IPv6 wildcard listener, same options"
-    hasnt "$out" "listen [2001" "443 block $n: no per-address listener (a renumbered address must not stop nginx)"
+    has "$out" "listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: the global IPv6 address is bound (#2569)"
+    has "$out" "listen [fd00:f06:0:1::1]:443 ssl http2;" "443 block $n: the ULA IPv6 address is bound (#2569)"
+    hasnt "$out" "[::]" "443 block $n: no IPv6 wildcard listener (#2569)"
+    # An address in the SAN list that this host does not hold would stop nginx.
+    PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::77"
+    : > "$etcconf"
+    eval "$block"
+    is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;" "443 block $n: an IPv6 address the host lacks is not bound"
     PKI_san_ip_addresses="10.0.0.5"
     : > "$etcconf"
     eval "$block"

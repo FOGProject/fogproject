@@ -1383,6 +1383,27 @@ _serverIp6List() {
         [[ $a == *:* ]] && echo "$a"
     done
 }
+# The nginx port 443 listen lines for IPv6, one per server address (#2569).
+# $1 is the option suffix after "ssl", for example " http2". Each line binds
+# the address, like the IPv4 listener, so a shared nginx keeps other sites'
+# certificates. An address is bound only when this host holds it now, stable
+# on any interface. A bind to an address the host lacks stops nginx. A server
+# with no such address prints nothing: no IPv6 listener, as before.
+_nginxListen6() {
+    local a held
+    held=$(ip -6 -o addr show scope global 2>/dev/null | awk '
+        $3 == "inet6" && !/ (tentative|deprecated|temporary) / { split($4, a, "/"); print a[1] }
+    ')
+    for a in $(_serverIp6List); do
+        # Compare in canonical form: two spellings of one address are equal.
+        local want
+        want=$(_ipv6Canonical "$a")
+        local h
+        for h in $held; do
+            [[ $(_ipv6Canonical "$h") == "$want" ]] && { echo "    listen [$a]:443 ssl$1;"; break; }
+        done
+    done
+}
 # The IPv6 address this server offers to clients as its boot server. With
 # --dhcp6-range it is the server address in the /64 of the range start, the one
 # Kea's bootfile-url (option 59) names. Without a range it is the first stable
@@ -16293,10 +16314,9 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # One IPv6 wildcard listener, same options as the IPv4 one. It
-                        # keeps working when an address is renumbered, and it does not
-                        # clash with the IPv4 listener (ipv6only is on by default).
-                        [[ -n $(_serverIp6List) ]] && echo "    listen [::]:443 ssl${nginxhttp2listen};" >> "$etcconf"
+                        # IPv6 listeners bind the server's own addresses, like the IPv4
+                        # one (#2569), so a shared nginx keeps other sites' certificates.
+                        _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
@@ -16495,10 +16515,9 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # One IPv6 wildcard listener, same options as the IPv4 one. It
-                        # keeps working when an address is renumbered, and it does not
-                        # clash with the IPv4 listener (ipv6only is on by default).
-                        [[ -n $(_serverIp6List) ]] && echo "    listen [::]:443 ssl${nginxhttp2listen};" >> "$etcconf"
+                        # IPv6 listeners bind the server's own addresses, like the IPv4
+                        # one (#2569), so a shared nginx keeps other sites' certificates.
+                        _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
