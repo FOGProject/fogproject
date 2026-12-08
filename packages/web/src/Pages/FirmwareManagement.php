@@ -89,7 +89,7 @@ class FirmwareManagement extends FOGPage
         $buttons .= self::makeButton(
             'firmware-clear',
             _('Clear selected'),
-            'btn btn-outline-secondary float-start'
+            'btn btn-danger float-start'
         );
         echo self::makeFormTag(
             '',
