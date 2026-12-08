@@ -4,9 +4,10 @@
 #
 #   tests/selfcall-verification.test.sh
 #
-# Three calls in this installer are made BY the FOG server TO the FOG server:
-# backupDB()'s dump fetch, checkWebTier()'s liveness probe, and updateDB()'s
-# schema POST. They used to pass -k. GH-1169 made them verify, which is right --
+# Two calls in this installer are made BY the FOG server TO the FOG server:
+# checkWebTier()'s liveness probe and updateDB()'s schema POST. (backupDB()
+# fetched its dump this way too, until GH-2529 made it run mysqldump; case O
+# pins that.) They used to pass -k. GH-1169 made them verify, which is right --
 # the schema POST carries X-Fog-Install-Token, and -k handed that to whatever
 # answered -- but it verified a chain fetched from an address rather than a name.
 #
@@ -183,6 +184,10 @@ _resolveTrustAnchor() { trustAnchorPem="$WORK/anchor.pem"; return 0; }
 reset_env; WEB_url_proto="http"
 _resolveSelfCacert
 check "${#selfCacertOpts[@]}" "0" "G: no --cacert on a plain HTTP install"
+# G2. Except when the caller says https: the schema POST always uses https.
+reset_env; WEB_url_proto="http"
+_resolveSelfCacert https
+check "${selfCacertOpts[0]}" "--cacert" "G2: https forces the anchor on a plain HTTP install"
 
 # H/I. The regression this exists for. An ACME leaf chains to a PUBLIC root the
 #      system store already holds, and --cacert REPLACES that store -- so naming
@@ -217,15 +222,15 @@ fi
 # L. The probe's insecure retry is a diagnostic and must stay inside the TLS
 #    branch -- a blanket retry would re-hide the empty-body case this check was
 #    written for (forums topic 18204).
-if awk '/^checkWebTier\(\) \{/,/^\}/' "$FUNCS" | grep -q 'advice == tls' \
-   && awk '/advice == tls/,/^    fi/' "$FUNCS" | grep -q 'curl -sS -k'; then
+if awk '/^checkWebTier\(\) \{/,/^\}/' "$FUNCS" | grep 'advice == tls' >/dev/null \
+   && awk '/advice == tls/,/^    fi/' "$FUNCS" | grep 'curl -q -sS -k' >/dev/null; then
     ok "L: checkWebTier's insecure retry is guarded to the TLS branch"
 else
     bad "L: could not confirm the retry is TLS-only"
 fi
 
 # M. Every self-call addresses the name, not the address.
-if ! awk '/^checkWebTier\(\) \{/,/^\}/' "$FUNCS" | grep -q 'probeUrl=.*\${NET_fog_server_ip}'; then
+if ! awk '/^checkWebTier\(\) \{/,/^\}/' "$FUNCS" | grep 'probeUrl=.*\${NET_fog_server_ip}' >/dev/null; then
     ok "M: checkWebTier dials the resolved name, not \${NET_fog_server_ip}"
 else
     bad "M: checkWebTier still dials \${NET_fog_server_ip}"
@@ -264,20 +269,194 @@ check "$proxied" "" "N: every self-addressed curl passes --noproxy"
 # O. GH-2529: the dump is no longer fetched over HTTP at all. backupDB() runs
 #    mysqldump itself and reports WHY it failed from its stderr, which goes to
 #    a file read only on failure.
-if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -vE '^[[:space:]]*#' | grep -qE 'curl|backup_db\.php'; then
+if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -vE '^[[:space:]]*#' | grep -E 'curl|backup_db\.php' >/dev/null; then
     bad "O: backupDB still fetches a dump over HTTP"
-elif awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -q '\$sqldump .*2>"\$dbdumperr"'; then
+elif awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep '\$sqldump .*2>"\$dbdumperr"' >/dev/null; then
     ok "O: backupDB runs mysqldump and keeps its error text for the failure reason"
 else
     bad "O: backupDB does not run mysqldump with its stderr kept"
 fi
 
 # P. A failed dump is named by its exit status before the file is judged.
-if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -q 'dbdumpstat -ne 0'; then
+if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep 'dbdumpstat -ne 0' >/dev/null; then
     ok "P: backupDB checks mysqldump's exit status"
 else
     bad "P: backupDB does not check mysqldump's exit status"
 fi
+
+# Q. #2562: the self-calls dial the name (case M), but connect to the address
+#    the web server listens on. nginx listens on ${NET_fog_server_ip}:443 only,
+#    and Debian's /etc/hosts maps the server's FQDN to 127.0.1.1, so a probe
+#    that let /etc/hosts pick the address got "connection refused".
+#    The real checkWebTier runs against a curl stub that records its arguments.
+(
+    reset_env
+    NET_fog_server_ip="10.0.0.5"
+    WEB_url_proto="https"; WEB_root="/fog/"
+    error_log="$WORK/q.err"
+    _servedCertName() { echo "fog.example.org"; }
+    _resolveSelfCacert() { selfCacertOpts=(); }
+    dots() { :; }
+    curl() {
+        printf '%s\n' "$@" > "$WORK/q.args"
+        local o="" a
+        for a in "$@"; do [[ $o == -o ]] && echo "<html>ok</html>" > "$a"; o="$a"; done
+        printf '200'
+        return 0
+    }
+    checkWebTier >/dev/null 2>&1
+)
+check "$(head -n 1 "$WORK/q.args" 2>/dev/null)" "-q" "Q: -q is the probe's first argument, so no ~/.curlrc applies"
+qargs=$(tr '\n' ' ' < "$WORK/q.args" 2>/dev/null)
+[[ " $qargs " == *" --resolve fog.example.org:443:10.0.0.5 "* ]] \
+    && ok "Q: checkWebTier connects fog.example.org:443 to NET_fog_server_ip" \
+    || bad "Q: checkWebTier does not pin the name to NET_fog_server_ip on 443 (args: $qargs)"
+[[ " $qargs " == *" --resolve fog.example.org:80:10.0.0.5 "* ]] \
+    && ok "Q: ...and :80, which -L can follow to 443" \
+    || bad "Q: checkWebTier does not pin the name to NET_fog_server_ip on 80 (args: $qargs)"
+[[ " $qargs " == *" https://fog.example.org/fog/management/index.php?node=schema "* ]] \
+    && ok "Q: the URL still names the server, so the certificate is checked by name" \
+    || bad "Q: the probe URL no longer names the server (args: $qargs)"
+
+# R. Every self-addressed curl passes the pinned address: the probe, its -k
+#    retry, and the token-carrying schema POST.
+rcalls=$(grep -nE '\bcurl\b' "$FUNCS" | grep -E '\$\{selfName\}|"\$probeUrl"')
+rn=$(printf '%s\n' "$rcalls" | grep -cvE '^$')
+[[ $rn -ge 3 ]] && ok "R: found $rn self-addressed curl calls to check" \
+    || bad "R: only found $rn self-addressed curl calls; the match is probably broken"
+unpinned=""
+while IFS= read -r line; do
+    [[ -z $line ]] && continue
+    [[ $line == *'"${selfResolveOpts[@]}"'* ]] || unpinned="$unpinned ${line%%:*}"
+done <<< "$rcalls"
+check "$unpinned" "" "R: every self-addressed curl passes \"\${selfResolveOpts[@]}\""
+for fn in checkWebTier updateDB; do
+    awk "/^${fn}\\(\\) \\{/,/^\\}/" "$FUNCS" | grep '_resolveSelfAddress "\$selfName"' >/dev/null \
+        && ok "R: $fn sets the pinned address for \$selfName" \
+        || bad "R: $fn never calls _resolveSelfAddress \"\$selfName\""
+done
+
+# S. The helper's edges: an IPv6 address is bracketed, and a name that is
+#    already the address (the _servedCertName fallback) needs no pin.
+NET_fog_server_ip="2001:db8::5"; _resolveSelfAddress "fog.example.org"
+check "${selfResolveOpts[*]}" "--resolve fog.example.org:80:[2001:db8::5] --resolve fog.example.org:443:[2001:db8::5]" \
+    "S: an IPv6 address is bracketed"
+NET_fog_server_ip="10.0.0.5"; _resolveSelfAddress "10.0.0.5"
+check "${#selfResolveOpts[@]}" "0" "S: no pin when the name is the address"
+NET_fog_server_ip=""; _resolveSelfAddress "fog.example.org"
+check "${#selfResolveOpts[@]}" "0" "S: no pin when there is no address"
+
+# T. The install token never follows a redirect. curl sends a -H header to
+#    every host a redirect names, so -L on the schema POST handed
+#    X-Fog-Install-Token to that host. The real updateDB runs against a curl
+#    stub that answers 308: the call must not ask curl to follow it, and a
+#    3xx must fail the deploy rather than pass as one.
+mkdir -p "$WORK/t/web/commons"
+: > "$WORK/t/web/commons/schema.php"
+# WEB_url_proto=http is the http-only install. Its :80 vhost can answer 308,
+# so the POST must go to https whatever WEB_url_proto says, anchored on FOG's
+# CA. -q must be the first argument: curl reads ~/.curlrc otherwise, and a
+# "location" line there turns redirects back on.
+# run_t <WEB_url_proto> <novhost> <http code the stub answers>
+run_t() {
+    rm -f "$WORK/t.args" "$WORK/t.stat" "$WORK/t.cacert"
+    (
+        reset_env
+        NET_fog_server_ip="10.0.0.5"
+        WEB_url_proto="$1"; WEB_root="/fog/"
+        webdirdest="$WORK/t/web"; servicelogs="$WORK/t/logs"
+        STORAGE_image_share_path="/images"
+        error_log="$WORK/t.err"
+        dbupdate="yes"; installToken="test-token"; DB_external="yes"
+        novhost="$2"; T_CODE="$3"
+        _servedCertName() { echo "fog.example.org"; }
+        _resolveSelfCacert() { echo "$1" > "$WORK/t.cacert"; selfCacertOpts=(); }
+        dots() { :; }
+        errorStat() { echo "$1" > "$WORK/t.stat"; }
+        verifySchemaDeploy() { :; }
+        printSchemaStepWarnings() { :; }
+        curl() {
+            printf '%s\n' "$@" > "$WORK/t.args"
+            printf '%s' "$T_CODE"
+            return 0
+        }
+        updateDB >/dev/null 2>&1
+    )
+}
+# t_followed: every redirect-following flag the last token call passed.
+t_followed() {
+    local a out=""
+    while IFS= read -r a; do
+        [[ $a == --location || $a == --location-trusted || $a =~ ^-[A-Za-z]*L[A-Za-z]*$ ]] && out="$out $a"
+    done < "$WORK/t.args"
+    echo "$out"
+}
+run_t http "" 308
+grep -x 'X-Fog-Install-Token: test-token' "$WORK/t.args" >/dev/null \
+    && ok "T: the stub saw the token-carrying schema POST" \
+    || bad "T: the schema POST never reached the curl stub"
+check "$(t_followed)" "" "T: the token-carrying schema POST does not follow redirects"
+check "$(head -n 1 "$WORK/t.args")" "-q" "T: -q is the first argument, so no ~/.curlrc applies"
+grep -x 'https://fog.example.org/fog/management/index.php?node=schema' "$WORK/t.args" >/dev/null \
+    && ok "T: on an http-only install the token still goes to https" \
+    || bad "T: the token POST does not go to https://fog.example.org/fog/ ($(tr '\n' ' ' < "$WORK/t.args"))"
+check "$(cat "$WORK/t.cacert" 2>/dev/null)" "https" "T: the token POST asks for FOG's anchor whatever WEB_url_proto says"
+check "$(cat "$WORK/t.stat" 2>/dev/null)" "22" "T: a 308 answer fails the deploy"
+
+# T2. The same http-only install, answered 200 over https: the deploy succeeds.
+run_t http "" 200
+grep -x 'https://fog.example.org/fog/management/index.php?node=schema' "$WORK/t.args" >/dev/null \
+    && ok "T2: http-only, answered 200: the POST went to https" \
+    || bad "T2: http-only, answered 200: the POST did not go to https ($(tr '\n' ' ' < "$WORK/t.args"))"
+check "$(cat "$WORK/t.stat" 2>/dev/null)" "0" "T2: a 200 answer deploys"
+
+# U. --no-vhost (-F) writes no vhost, so 443 may not answer. On an http-only
+#    --no-vhost install the token POST keeps http, with the same guards: -q
+#    first, no -L, and no FOG anchor forced for a URL that is not https.
+run_t http "y" 200
+grep -x 'http://fog.example.org/fog/management/index.php?node=schema' "$WORK/t.args" >/dev/null \
+    && ok "U: http-only --no-vhost: the POST keeps http" \
+    || bad "U: http-only --no-vhost: the POST does not go to http ($(tr '\n' ' ' < "$WORK/t.args"))"
+check "$(head -n 1 "$WORK/t.args")" "-q" "U: -q is still the first argument"
+check "$(t_followed)" "" "U: still no redirect is followed"
+check "$(cat "$WORK/t.cacert" 2>/dev/null)" "http" "U: FOG's anchor is not forced for an http URL"
+check "$(cat "$WORK/t.stat" 2>/dev/null)" "0" "U: a 200 answer deploys"
+
+# W. Only http-only keeps http under --no-vhost. An https install with -F
+#    still sends the token over https, anchored on FOG's CA.
+run_t https "y" 200
+grep -x 'https://fog.example.org/fog/management/index.php?node=schema' "$WORK/t.args" >/dev/null \
+    && ok "W: https --no-vhost: the token still goes to https" \
+    || bad "W: https --no-vhost: the token POST does not go to https ($(tr '\n' ' ' < "$WORK/t.args"))"
+check "$(cat "$WORK/t.cacert" 2>/dev/null)" "https" "W: https --no-vhost: FOG's anchor is requested"
+
+# V. checkWebTier forces FOG's anchor whenever the probe can end on https: the
+#    URL is https, or the redirect is on and -L follows :80 to 443. On plain
+#    http with no redirect it stays on the system store.
+# run_v <WEB_url_proto> <WEB_https_redirect>: echoes what _resolveSelfCacert got
+run_v() {
+    rm -f "$WORK/v.cacert"
+    (
+        reset_env
+        NET_fog_server_ip="10.0.0.5"
+        WEB_url_proto="$1"; WEB_https_redirect="$2"; WEB_root="/fog/"
+        error_log="$WORK/v.err"
+        _servedCertName() { echo "fog.example.org"; }
+        _resolveSelfCacert() { echo "$1" > "$WORK/v.cacert"; selfCacertOpts=(); }
+        dots() { :; }
+        curl() {
+            local o="" a
+            for a in "$@"; do [[ $o == -o ]] && echo "<html>ok</html>" > "$a"; o="$a"; done
+            printf '200'
+            return 0
+        }
+        checkWebTier >/dev/null 2>&1
+    )
+    cat "$WORK/v.cacert" 2>/dev/null
+}
+check "$(run_v http yes)" "https" "V: http-only with the redirect on: the probe anchors on FOG's CA"
+check "$(run_v https no)" "https" "V: https URL: the probe anchors on FOG's CA"
+check "$(run_v http no)" "http" "V: plain http, no redirect: no anchor is forced"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
