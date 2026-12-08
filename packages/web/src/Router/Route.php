@@ -11037,7 +11037,11 @@ class Route extends FOGBase
                     'moduleassociation' => $findWhere,
                     'inventory' => $findWhere,
                     'macaddressassociation' => $findWhere,
-                    'powermanagement' => $findWhere
+                    'powermanagement' => $findWhere,
+                    // Network Discovery rows (#2546). Neither table has a
+                    // foreign key in effect, so they outlived the host.
+                    'hostnetworkneighbor' => $findWhere,
+                    'hostnetworkconnection' => $findWhere
                 ];
                 break;
             case 'group':
