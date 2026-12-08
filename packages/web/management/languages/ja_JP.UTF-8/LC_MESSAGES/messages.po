@@ -524,6 +524,9 @@ msgstr ""
 msgid "(all)"
 msgstr "（すべて）"
 
+msgid "(blank)"
+msgstr ""
+
 #, php-format
 msgid "(deleted host %d)"
 msgstr "（削除済みホスト %d）"
@@ -3602,6 +3605,10 @@ msgstr "判定済み。"
 msgid "Decided."
 msgstr "判定済み。"
 
+#, fuzzy
+msgid "Decision"
+msgstr "判定済み。"
+
 msgid "Decompress MB/s"
 msgstr ""
 
@@ -5813,6 +5820,10 @@ msgstr "ホストを更新しました"
 msgid "Host added!"
 msgstr "ホストを追加しました！"
 
+#, fuzzy
+msgid "Host devices"
+msgstr "システム概要"
+
 msgid "Host has no active task to cancel"
 msgstr "このホストにはキャンセルできる実行中のタスクがありません"
 
@@ -7749,6 +7760,9 @@ msgstr "管理"
 msgid "Management Login"
 msgstr "管理ログイン"
 
+msgid "Manufacturer"
+msgstr "製造元"
+
 msgid "Manufacturers"
 msgstr "製造元"
 
@@ -9218,6 +9232,9 @@ msgstr "オフ（ホストは更新しない）"
 
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "この設定は意図的に既定で無効になっています。FOG の CA をクライアントが信頼するのは、fog-client のインストール時に証明書が導入されてからです。クライアントがまだ登録されていないサーバーで HTTPS へのリダイレクトを強制すると、自力で修復できない端末が接続できなくなります。信頼関係が確立してから有効にしてください。この設定はネットワークブートには影響しません。ネットワークブートは下の別設定で制御します。また、有効化は完全には元に戻せません。HSTS ヘッダーも送信されるため、一度受信したブラウザーは、その後サーバー側の設定を戻しても、ブラウザーのキャッシュにより 6 か月間このホストへの通常の HTTP 接続を拒否します。"
+
+msgid "Offered"
+msgstr ""
 
 msgid "Offered to every user on this grid."
 msgstr "このグリッドのすべてのユーザーに提供されます。"
@@ -15678,6 +15695,10 @@ msgstr "%s を更新"
 msgid "Update not required"
 msgstr "更新は不要です"
 
+#, fuzzy
+msgid "Update offered only"
+msgstr "更新は不要です"
+
 msgid "Update selected"
 msgstr "選択した項目を更新"
 
@@ -18901,9 +18922,6 @@ msgstr "{node}"
 
 #~ msgid "Management Username"
 #~ msgstr "管理ユーザー名"
-
-#~ msgid "Manufacturer"
-#~ msgstr "製造元"
 
 #, fuzzy, php-format
 #~ msgid "Master node: %s (%s)"

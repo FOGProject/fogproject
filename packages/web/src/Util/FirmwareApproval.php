@@ -248,13 +248,23 @@ class FirmwareApproval extends FOGBase
     /**
      * Every offer row, as the rows groups() reads.
      *
+     * The Firmware page passes the host site limit, so a site-limited user
+     * sees only the releases offered to hosts in their sites, and counts
+     * only those hosts. apply() passes none: a decision covers the release
+     * for the whole server, whatever the site of the person who made it.
+     *
+     * @param string|null $scope a WHERE fragment on `firmwareOffer`.`foHostID`
+     *                           from Authorization::scopedObjectWhere(), or
+     *                           null for no limit
+     *
      * @return array
      */
-    public static function offerRows(): array
+    public static function offerRows(?string $scope = null): array
     {
         $rows = self::$DB->query(
             'SELECT `foHostID`, `foGuids`, `foName`, `foVendor`, `foPlugin`, '
             . '`foVersion`, `foCab`, `foSha256` FROM `firmwareOffer`'
+            . (null === $scope ? '' : ' WHERE (' . $scope . ')')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $out = [];
         foreach ((array)$rows as $row) {
@@ -270,6 +280,74 @@ class FirmwareApproval extends FOGBase
                 'version' => (string)$row['foVersion'],
                 'cab' => (string)$row['foCab'],
                 'sha256' => (string)$row['foSha256']
+            ];
+        }
+        return $out;
+    }
+    /**
+     * The Firmware page's Host devices rows: one per reported device and
+     * offered release.
+     *
+     * A device with no offer row gives one row with an empty offered version.
+     * A device with N offered releases gives N rows, each with its own
+     * decision (FOS reports every upgrade release). The offer is matched on
+     * the host and the device ID. A host with no inventory row still lists,
+     * with a blank manufacturer and model.
+     *
+     * @param string|null $scope a WHERE fragment on
+     *                           `hostFirmware`.`hfHostID` from
+     *                           Authorization::scopedObjectWhere(), or null
+     *                           for no limit
+     *
+     * @return array rows: hostID, host, manufacturer, model, device, vendor,
+     *               installed, offered, decision, date
+     */
+    public static function hostDeviceRows(?string $scope = null): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
+            . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
+            . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
+            . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
+            . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
+            . 'FROM `hostFirmware` '
+            . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
+            . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
+            . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
+            . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
+            . '`hostFirmware`.`hfDeviceID`'
+            . (null === $scope ? '' : ' WHERE (' . $scope . ')')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $decisions = self::decisionRows();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $offered = (string)($row['foVersion'] ?? '');
+            $manufacturer = trim((string)($row['iSysman'] ?? ''));
+            $model = trim((string)($row['iSysproduct'] ?? ''));
+            $out[] = [
+                'hostID' => (int)$row['hfHostID'],
+                'host' => (string)($row['hostName'] ?? ''),
+                'manufacturer' => '' === $manufacturer ?
+                    _('(blank)') : $manufacturer,
+                'model' => '' === $model ? _('(blank)') : $model,
+                'device' => (string)$row['hfName'],
+                'vendor' => (string)$row['hfVendor'],
+                'installed' => (string)$row['hfVersion'],
+                'offered' => $offered,
+                // No offer, no decision: stateFor() judges a release.
+                'decision' => '' === $offered ?
+                    '' :
+                    (string)self::stateFor(
+                        self::guidList((string)($row['foGuids'] ?? '')),
+                        $offered,
+                        $decisions
+                    ),
+                'date' => (string)($row['hfDate'] ?? '')
             ];
         }
         return $out;
@@ -338,6 +416,43 @@ class FirmwareApproval extends FOGBase
                 (string)json_encode($list, JSON_UNESCAPED_SLASHES)
             )
         ];
+    }
+    /**
+     * The release groups the Firmware page lists for one user.
+     *
+     * groups() over the offer rows inside the host site limit, without a
+     * decided release that is offered only to hosts outside that limit.
+     *
+     * @param ?string $scope Authorization::scopedObjectWhere() on
+     *                       foHostID, or null for no limit
+     *
+     * @return array rows as groups() returns them
+     */
+    public static function scopedGroups(?string $scope): array
+    {
+        $groups = self::groups(
+            self::offerRows($scope),
+            self::fullDecisionRows()
+        );
+        if (null === $scope) {
+            return $groups;
+        }
+        // Decisions are server-wide, so a decided release offered only to
+        // hosts outside the user's sites would still list, with Hosts 0 and
+        // the other site's approver and date. Drop it. A decided release that
+        // no host is offered anywhere stays: it belongs to no site.
+        $offeredAnywhere = array_flip(
+            array_column(self::groups(self::offerRows(), []), 'key')
+        );
+        return array_values(
+            array_filter(
+                $groups,
+                function ($group) use ($offeredAnywhere) {
+                    return $group['hosts'] > 0
+                        || !isset($offeredAnywhere[$group['key']]);
+                }
+            )
+        );
     }
     /**
      * Group offers and decisions into the rows the Firmware page lists.

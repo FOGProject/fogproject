@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\FirmwareApproval;
@@ -114,18 +115,81 @@ class FirmwareManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</form>';
+        // The Host devices table: one row per host device and offered
+        // release. It sits outside the release form: it has no actions.
+        // The filter row under the titles is built by the script.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Host devices') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div class="form-check mb-2">';
+        echo '<input type="checkbox" class="form-check-input" '
+            . 'id="firmware-offered-only"/>';
+        echo '<label class="form-check-label" for="firmware-offered-only">'
+            . _('Update offered only') . '</label>';
+        echo '</div>';
+        echo '<table id="firmware-hosts" class="display table table-bordered '
+            . 'table-striped"><thead><tr>';
+        foreach (
+            [
+                _('Host'),
+                _('Manufacturer'),
+                _('Model'),
+                _('Device'),
+                _('Vendor'),
+                _('Installed'),
+                _('Offered'),
+                _('Decision'),
+                _('Reported')
+            ] as $title
+        ) {
+            echo '<th>' . \Initiator::e($title) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * Serves the Host devices rows as one JSON list.
+     *
+     * Every row is inside the host site limit. A host outside the user's
+     * sites never appears.
+     *
+     * @return void
+     */
+    public function getHostDeviceList()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => FirmwareApproval::hostDeviceRows(
+                        Authorization::scopedObjectWhere(
+                            'host',
+                            '`hostFirmware`.`hfHostID`'
+                        )
+                    )
+                ]
+            )
+        );
     }
     /**
      * Serves the grid rows as one JSON list.
+     *
+     * The Hosts count and the releases listed are inside the host site limit.
      *
      * @return void
      */
     public function getFirmwareList()
     {
         header('Content-type: application/json');
-        $groups = FirmwareApproval::groups(
-            FirmwareApproval::offerRows(),
-            FirmwareApproval::fullDecisionRows()
+        $groups = FirmwareApproval::scopedGroups(
+            Authorization::scopedObjectWhere(
+                'host',
+                '`firmwareOffer`.`foHostID`'
+            )
         );
         $data = [];
         foreach ($groups as $group) {

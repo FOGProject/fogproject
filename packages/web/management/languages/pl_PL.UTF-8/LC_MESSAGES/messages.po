@@ -548,6 +548,9 @@ msgstr ""
 msgid "(all)"
 msgstr "(wszystkie)"
 
+msgid "(blank)"
+msgstr ""
+
 #, php-format
 msgid "(deleted host %d)"
 msgstr "(usunięty komputer %d)"
@@ -3592,6 +3595,10 @@ msgstr "Rozstrzygnięto."
 msgid "Decided."
 msgstr "Rozstrzygnięto."
 
+#, fuzzy
+msgid "Decision"
+msgstr "Rozstrzygnięto."
+
 msgid "Decompress MB/s"
 msgstr "Dekompresja MB/s"
 
@@ -5789,6 +5796,10 @@ msgstr "Pomyślnie zaktualizowano: komputer"
 msgid "Host added!"
 msgstr "Dodano komputer!"
 
+#, fuzzy
+msgid "Host devices"
+msgstr "Przegląd systemu"
+
 msgid "Host has no active task to cancel"
 msgstr "Komputer nie ma aktywnego zadania do anulowania"
 
@@ -7712,6 +7723,10 @@ msgstr "Zarządzanie"
 msgid "Management Login"
 msgstr "Logowanie administratora"
 
+#, fuzzy
+msgid "Manufacturer"
+msgstr "Producenci"
+
 msgid "Manufacturers"
 msgstr "Producenci"
 
@@ -9158,6 +9173,9 @@ msgstr "Wyłączone — komputery nie aktualizują się"
 
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "Opcja domyślnie wyłączona celowo. Klient fog-client instaluje zaufanie do CA FOG na komputerze, więc wymuszony HTTPS przed rejestracją klientów odetnie maszyny, które nie mogą naprawić tego samodzielnie. Włącz po ustanowieniu zaufania. NIE wpływa to na netboot — ma osobne ustawienie poniżej. Wyłączenie przekierowania nie zawsze cofa skutki: FOG wysyła także HSTS, a przeglądarka, która otrzymała ten nagłówek, odrzuca HTTP do tego hosta przez pół roku na podstawie własnej pamięci podręcznej."
+
+msgid "Offered"
+msgstr ""
 
 msgid "Offered to every user on this grid."
 msgstr "Dostępne każdemu użytkownikowi tej tabeli."
@@ -15557,6 +15575,10 @@ msgid "Update a %s"
 msgstr "Zaktualizuj %s"
 
 msgid "Update not required"
+msgstr "Aktualizacja nie jest wymagana"
+
+#, fuzzy
+msgid "Update offered only"
 msgstr "Aktualizacja nie jest wymagana"
 
 msgid "Update selected"

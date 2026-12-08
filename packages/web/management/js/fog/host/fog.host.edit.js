@@ -1143,6 +1143,11 @@
             type: 'post'
         }
     });
+    // The Firmware page's Host devices table links here with #host-firmware,
+    // so open this tab when the page loads with it.
+    if (window.location.hash === '#host-firmware') {
+        $('a[data-bs-toggle="tab"][href="#host-firmware"]').tab('show');
+    }
 
     // ---------------------------------------------------------------
     // NETWORK DISCOVERY TAB (read only)
