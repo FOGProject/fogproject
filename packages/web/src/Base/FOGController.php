@@ -2125,7 +2125,19 @@ abstract class FOGController extends FOGBase
         // its computation guarded to avoid touching an undefined $secvars.
         $secondRID = '';
         if ($secondary) {
-            $secondRID = (isset($secvars[$itemassocID]) ? $secvars[$itemassocID] : $secvars['id']);
+            // A site-grant table names its owner `grant<owner>ID`
+            // (SiteRoleGrant's grantroleID, SiteUserGroupGrant's
+            // grantusergroupID), to match Site's grantroles and
+            // grantusergroups fields. Without this lookup the IF below fell
+            // back to the grant row's own primary key, compared it with the
+            // owner's id, and never marked a granted site (#2556).
+            if (isset($secvars[$itemassocID])) {
+                $secondRID = $secvars[$itemassocID];
+            } elseif (isset($secvars['grant' . $itemassocID])) {
+                $secondRID = $secvars['grant' . $itemassocID];
+            } else {
+                $secondRID = $secvars['id'];
+            }
         }
 
         $qStr = trim($qStr);

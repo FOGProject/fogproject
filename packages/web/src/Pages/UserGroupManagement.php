@@ -630,6 +630,10 @@ class UserGroupManagement extends FOGPage
     /**
      * Gets the list of sites this user group grants.
      *
+     * The association alias is named after the OWNER (getItemsList() emits
+     * `usergroupAssoc` here), not after the listed item. `siteAssoc` read a
+     * key no row carries and blanked every association (#2556).
+     *
      * @return void
      */
     public function getSitesList()
@@ -643,7 +647,7 @@ class UserGroupManagement extends FOGPage
             '`siteUserGroupGrants`.`suggGroupID`',
             [
                 [
-                    'db' => 'siteAssoc',
+                    'db' => 'usergroupAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
