@@ -25,6 +25,12 @@
  *   - a source that does not fit the task type: no row.
  *   - the 17th disk of one task: no row. The 16th is stored.
  *   - a bad field: no row.
+ *   - the report token (#2549): every accepted report carries the token
+ *     whose hash the task holds. No token, an empty, wrong or non-hex token,
+ *     another host's token, an earlier boot's token, and a task with no
+ *     token issued: no row. Another host's token is the valid token of host
+ *     13's task in progress (otherHostReportRows(), which the fake database
+ *     answers), posted with host 12's MAC.
  *   - the response, headers and body, is byte-equal on every path.
  *
  * The cases SKIP without php-cgi.
@@ -41,6 +47,8 @@ require __DIR__ . '/lib/hostless-fixture.php';
 
 const DHE_MAC = 'aa:bb:cc:dd:ee:ff';
 const DHE_MARK = "\n@@DHE ";
+// The report token of the host's task (#2549). The task row holds its hash.
+const DHE_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 // ---------------------------------------------------------------- child mode
 
@@ -68,6 +76,7 @@ if ('cli' !== PHP_SAPI) {
         'taskHostID' => 12,
         'taskStateID' => $case['state'],
         'taskTypeID' => $case['type'],
+        'taskReportTokenHash' => $case['reportHash'] ?? hash('sha256', DHE_TOKEN),
     ]);
     $inserts = [];
     // Both places a log line could go: the fault log directory, which
@@ -88,6 +97,11 @@ if ('cli' !== PHP_SAPI) {
         &$inserts
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        // The second host and its task (#2549), before host 12's rows.
+        $other = otherHostReportRows($sql, (array)$params, $case['type']);
+        if (null !== $other) {
+            return $other;
+        }
         if (!empty($case['boom'])
             && false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')
         ) {
@@ -147,7 +161,8 @@ if ('cli' !== PHP_SAPI) {
 }
 
 /**
- * A report FOS could have sent, with some fields replaced.
+ * A report FOS could have sent, with some fields replaced. It carries the
+ * report token of the task; a null fogreporttoken sends none.
  *
  * @param array $over the fields to replace
  *
@@ -174,6 +189,7 @@ function dheReport(array $over = [])
             'pending' => '',
             'poweronhours' => '4210',
             'selftest' => 'passed',
+            'fogreporttoken' => DHE_TOKEN,
         ],
         $over
     );
@@ -393,6 +409,20 @@ $refused = [
     'a bad self-test' => [[], ['selftest' => 'pass']],
     'no MAC at all' => [[], ['mac' => '']],
     'an exception while looking the host up' => [['boom' => true], []],
+    // The report token (#2549).
+    'no report token' => [[], ['fogreporttoken' => null]],
+    'an empty report token' => [[], ['fogreporttoken' => '']],
+    'a wrong report token' => [[], ['fogreporttoken' => str_repeat('0', 64)]],
+    'a report token that is not hex' => [[], ['fogreporttoken' => str_repeat('z', 64)]],
+    // Host 13's valid token, for its own task in progress, posted with host
+    // 12's MAC.
+    'another host\'s report token' => [[], ['fogreporttoken' => OTHER_HOST_REPORT_TOKEN]],
+    // A later hostinfo.php call replaced the hash: the earlier boot's token.
+    'the report token of an earlier boot' => [
+        ['reportHash' => hash('sha256', str_repeat('c', 64))],
+        [],
+    ],
+    'a task with no report token issued' => [['reportHash' => ''], []],
 ];
 foreach ($refused as $what => $spec) {
     $run = dheRun($spec[0], dheReport($spec[1]));

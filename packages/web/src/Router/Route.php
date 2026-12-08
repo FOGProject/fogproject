@@ -548,6 +548,8 @@ class Route extends FOGBase
             'tokenHash',
             // The per-task read token's hash for service/content.php.
             'readTokenHash',
+            // The per-task report token's hash for the report endpoints.
+            'reportTokenHash',
         ],
         'storagenode' => [
             'pass',
@@ -655,6 +657,9 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that service/content.php accepts.
             'readTokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that the report endpoints accept.
+            'reportTokenHash',
             'mac',
         ],
         'host' => [

@@ -153,3 +153,64 @@ function hostlessResponder(array &$tasks, array &$seen)
         return null;
     };
 }
+
+/**
+ * The report token of a second host's active task (#2549).
+ *
+ * The report-token tests post it with the first host's MAC. It is valid for
+ * host 13's task 99, so only a check scoped to the posting host's own task
+ * refuses it.
+ */
+const OTHER_HOST_REPORT_TOKEN = 'b0b1b2b3b4b5b6b7b8b9babbbcbdbebfb0b1b2b3b4b5b6b7b8b9babbbcbdbebf';
+
+/**
+ * Answers the rows of the second host and its task, or null.
+ *
+ * Host 13 has task 99 in progress, and the task holds the hash of
+ * OTHER_HOST_REPORT_TOKEN. A responder calls this first, so any lookup of a
+ * task by that hash, or a load of task 99 or host 13, sees them.
+ *
+ * @param string $sql    the statement, whitespace collapsed
+ * @param array  $params the bound values
+ * @param int    $type   the task type of task 99
+ *
+ * @return array|null
+ */
+function otherHostReportRows($sql, array $params, $type)
+{
+    $hash = hash('sha256', OTHER_HOST_REPORT_TOKEN);
+    // Built only for a statement it answers: getProgressState() fires a
+    // hook, and the hook's own lookup comes back through the responder.
+    $row = function () use ($type, $hash) {
+        return hostlessRow([
+            'taskID' => 99,
+            'taskHostID' => 13,
+            'taskStateID' => TaskState::getProgressState(),
+            'taskTypeID' => $type,
+            'taskTokenHash' => '',
+            'taskReportTokenHash' => $hash,
+        ]);
+    };
+    // Strict string compare: a loose in_array() would let `true` or "99abc"
+    // match an id and over-answer.
+    $values = array_map('strval', array_values($params));
+    // A lookup scoped to another host must not find host 13's task, or a
+    // correct host-scoped check would wrongly accept the token.
+    $otherHostScope = false !== strpos($sql, 'taskHostID')
+        && !in_array('13', $values, true);
+    if (false !== strpos($sql, 'FROM `tasks`')
+        && in_array($hash, $values, true)
+        && !$otherHostScope
+    ) {
+        return 0 === strpos($sql, 'SELECT `tasks`.*')
+            ? $row()
+            : [['taskID' => 99, 'taskHostID' => 13]];
+    }
+    if (0 === strpos($sql, 'SELECT `tasks`.*') && in_array('99', $values, true)) {
+        return $row();
+    }
+    if (0 === strpos($sql, 'SELECT `hosts`.*') && in_array('13', $values, true)) {
+        return ['hostID' => 13, 'hostName' => 'other-13'];
+    }
+    return null;
+}

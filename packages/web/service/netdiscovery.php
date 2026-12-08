@@ -15,6 +15,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Managers\HostNetworkNeighborManager;
+use FOG\Net\ReportToken;
 
 /**
  * FOS reports the switch and port each network adapter of a host heard.
@@ -30,9 +31,10 @@ use FOG\Managers\HostNetworkNeighborManager;
  * host, that host must have a Network Discovery task that has checked in,
  * the body must fit HostNetworkNeighbor::MAX_BODY, and it must hold an
  * interface list. The rules are in HostNetworkNeighbor::refusal(), so a
- * test can drive them without a database. The host id comes from the row
- * the server resolved for the MAC. A posted host id, token or date is never
- * read.
+ * test can drive them without a database. The post must also carry the
+ * report token of the host's task (ReportToken::refusal(), #2549). The host
+ * id comes from the row the server resolved for the MAC. A posted host id or
+ * date is never read.
  *
  * The answer is exactly `##` with status 200 on every path: stored,
  * refused, an exception, an unknown MAC. A refusal is silent and writes no
@@ -93,6 +95,11 @@ try {
     $reason = false === $body
         ? 'The report is not base64'
         : HostNetworkNeighbor::refusal($Host, $body, $rows);
+    // The report token of the host's task (#2549), after the task checks,
+    // so the answer for a MAC with no task stays the same.
+    if ('' === $reason) {
+        $reason = ReportToken::refusalForPost($Host);
+    }
     if ('' === $reason) {
         HostNetworkNeighborManager::replaceForHost(
             (int)$Host->get('id'),

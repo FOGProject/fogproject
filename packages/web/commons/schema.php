@@ -15182,3 +15182,13 @@ $this->schema[] = [
     "DELETE FROM `hostNetworkConnection` "
     . "WHERE `hncHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
 ];
+
+// 539
+$this->schema[] = [
+    // The sha256 of the per-task report token (#2549). service/hostinfo.php
+    // mints the token, and the six FOS report endpoints write only for a post
+    // that carries it. Only the hash is stored, so a database read does not
+    // yield a usable token. '' means the task has no report token.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskReportTokenHash` char(64) NOT NULL DEFAULT ''",
+];

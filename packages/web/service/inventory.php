@@ -17,7 +17,10 @@ use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
+use FOG\Items\Task;
 use FOG\Managers\HostManager;
+use FOG\Net\ReportToken;
+use FOG\Router\Route;
 
 /**
  * Inventory, stores the host inventory.
@@ -55,6 +58,43 @@ try {
     FOGCore::getHostItem(false);
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
+    }
+    // The report token of the host's task (#2549). Before the register-mode
+    // redirect and the audit row, so a refused post writes nothing. The
+    // token is checked against the host the MAC resolves to: the host that
+    // booted with the task. A post with no token is accepted only in the
+    // registration window: the host is no older than HOST_TOKEN_TTL, and no
+    // active task of it is older than the host. A post that carries a token
+    // is decided by the token, inside the window too.
+    $inWindow = false;
+    if ('' === ReportToken::posted()) {
+        // Each task's own row, not Route::getList(): a grid row carries its
+        // dates in the display zone, and the host date is in the storage
+        // zone. Both must be the stored values.
+        $taskTimes = [];
+        foreach ((array)Route::getIds(
+            'task',
+            [
+                'hostID' => (int)FOGCore::$Host->get('id'),
+                'stateID' => FOGCore::fastmerge(
+                    FOGCore::getQueuedStates(),
+                    (array)FOGCore::getProgressState()
+                ),
+            ]
+        ) as $taskID) {
+            $taskTimes[] = (string)(new Task((int)$taskID))->get('createdTime');
+        }
+        $inWindow = ReportToken::registrationWindow(
+            (string)FOGCore::$Host->get('createdTime'),
+            $taskTimes,
+            FOGCore::niceDate()->getTimestamp()
+        );
+    }
+    if (!$inWindow) {
+        $reason = ReportToken::refusalForPost(FOGCore::$Host);
+        if ('' !== $reason) {
+            throw new \Exception($reason);
+        }
     }
     // Register mode (forum 18319). After a registration, FOS posts the
     // inventory with the MAC of the NIC it booted through. The MAC of a

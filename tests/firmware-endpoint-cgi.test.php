@@ -30,6 +30,12 @@
  *     MAX_BODY + 1 bytes is refused after it.
  *   - invalid base64, invalid JSON, and JSON with no Devices: no write, so
  *     the old rows stay.
+ *   - the report token (#2549): every accepted post carries the token whose
+ *     hash the task holds. No token, an empty, wrong or non-hex token,
+ *     another host's token, an earlier boot's token, and a task with no
+ *     token issued: no write. Another host's token is the valid token of
+ *     host 13's task in progress (otherHostReportRows(), which the fake
+ *     database answers), posted with host 12's MAC.
  *   - every path answers exactly `##`, status 200, with nothing in a log
  *     except an exception.
  *
@@ -48,6 +54,8 @@ require __DIR__ . '/lib/hostless-fixture.php';
 
 const FWE_MAC = 'aa:bb:cc:dd:ee:ff';
 const FWE_MARK = "\n@@FWE ";
+// The report token of the host's task (#2549). The task row holds its hash.
+const FWE_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 // ---------------------------------------------------------------- child mode
 
@@ -75,6 +83,7 @@ if ('cli' !== PHP_SAPI) {
         'taskHostID' => 12,
         'taskStateID' => $case['state'],
         'taskTypeID' => $case['type'],
+        'taskReportTokenHash' => $case['reportHash'] ?? hash('sha256', FWE_TOKEN),
     ]);
     // Every write to hostFirmware, in order: 'DELETE' or the inserted row.
     $writes = [];
@@ -95,6 +104,11 @@ if ('cli' !== PHP_SAPI) {
         &$writes
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        // The second host and its task (#2549), before host 12's rows.
+        $other = otherHostReportRows($sql, (array)$params, $case['type']);
+        if (null !== $other) {
+            return $other;
+        }
         if (!empty($case['boom'])
             && false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')
         ) {
@@ -236,14 +250,19 @@ function fweRun(array $case, $body)
 /**
  * A POST body as FOS sends it: the base64 of the report, form encoded.
  *
- * @param string $report the fwupdtool output, or any text
- * @param string $mac    the posted MAC
+ * @param string      $report the fwupdtool output, or any text
+ * @param string      $mac    the posted MAC
+ * @param string|null $token  the posted report token; null sends none
  *
  * @return string
  */
-function fweBody($report, $mac = FWE_MAC)
+function fweBody($report, $mac = FWE_MAC, $token = FWE_TOKEN)
 {
-    return http_build_query(['mac' => $mac, 'firmware' => base64_encode($report)]);
+    $post = ['mac' => $mac, 'firmware' => base64_encode($report)];
+    if (null !== $token) {
+        $post['fogreporttoken'] = $token;
+    }
+    return http_build_query($post);
 }
 
 FogTestHarness::boot('firmware-endpoint-cgi-parent');
@@ -370,6 +389,7 @@ $t->check(
 $run = fweRun([], http_build_query([
     'mac' => FWE_MAC,
     'firmware' => base64_encode(fweJson(['Dock'])),
+    'fogreporttoken' => FWE_TOKEN,
     'hostID' => '999',
     'hfHostID' => '999',
     'date' => '2000-01-01 00:00:00',
@@ -422,6 +442,7 @@ $refused = [
             // after the decode, and so would pass with the first check gone.
             'firmware' => base64_encode(fweJson(['Dock']))
                 . str_repeat("\n", HostFirmware::MAX_RAW),
+            'fogreporttoken' => FWE_TOKEN,
         ]),
     ],
     'a body of MAX_BODY + 1 bytes, refused after the decode' => [
@@ -430,13 +451,37 @@ $refused = [
     ],
     'invalid base64' => [
         [],
-        http_build_query(['mac' => FWE_MAC, 'firmware' => '!!not base64!!']),
+        http_build_query([
+            'mac' => FWE_MAC,
+            'firmware' => '!!not base64!!',
+            'fogreporttoken' => FWE_TOKEN,
+        ]),
     ],
-    'no firmware field' => [[], http_build_query(['mac' => FWE_MAC])],
+    'no firmware field' => [
+        [],
+        http_build_query(['mac' => FWE_MAC, 'fogreporttoken' => FWE_TOKEN]),
+    ],
     'invalid JSON' => [[], fweBody('{nope')],
     'JSON with no Devices' => [[], fweBody('{"Other":[]}')],
     'JSON where Devices is not a list' => [[], fweBody('{"Devices":"x"}')],
     'an exception while looking the host up' => [['boom' => true], $good],
+    // The report token (#2549).
+    'no report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, null)],
+    'an empty report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, '')],
+    'a wrong report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, str_repeat('0', 64))],
+    'a report token that is not hex' => [[], fweBody(fweJson(['Dock']), FWE_MAC, str_repeat('z', 64))],
+    // Host 13's valid token, for its own task in progress, posted with host
+    // 12's MAC.
+    'another host\'s report token' => [
+        [],
+        fweBody(fweJson(['Dock']), FWE_MAC, OTHER_HOST_REPORT_TOKEN),
+    ],
+    // A later hostinfo.php call replaced the hash: the earlier boot's token.
+    'the report token of an earlier boot' => [
+        ['reportHash' => hash('sha256', str_repeat('c', 64))],
+        $good,
+    ],
+    'a task with no report token issued' => [['reportHash' => ''], $good],
 ];
 foreach ($refused as $what => $spec) {
     $run = fweRun($spec[0], $spec[1]);

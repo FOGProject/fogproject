@@ -14,6 +14,10 @@
  * carries a read token hash must still write that one too, so the field is
  * insert-only, not dropped.
  *
+ * The report token hash (#2549) follows the same rule: a mint through
+ * ReportToken::forTask() on one Task object, then a save() of another object
+ * loaded before it, leaves the new hash in the row.
+ *
  * DB-free: runs the real save() and BootToken::issue() against the fake
  * database of tests/lib/fog-test-harness.php and reads the SQL they send.
  *
@@ -25,6 +29,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -184,6 +189,63 @@ $row = $writes ? insertedRow($writes[0]) : [];
 $t->check(
     'BootToken::issue() INSERTs taskTokenHash, the sha256 of its token',
     is_string($raw) && hash('sha256', $raw) === ($row['taskTokenHash'] ?? null)
+);
+
+// ---------------------------------------------------------------------
+// 4. The report token (#2549). A task is loaded with the hash of an earlier
+//    boot. hostinfo.php mints a new report token on a second object of the
+//    same task. Then the first object is saved, as progress.php saves it.
+// ---------------------------------------------------------------------
+$report = null;
+$writes = taskWrites(
+    function () use ($stale, $boot, &$report) {
+        $loaded = (new Task())
+            ->set('id', 42)
+            ->set('hostID', 7)
+            ->set('typeID', 1)
+            ->set('stateID', 3)
+            ->set('tokenHash', $boot)
+            ->set('reportTokenHash', $stale);
+        $report = ReportToken::forTask(
+            (new Task())->set('id', 42)->set('reportTokenHash', $stale),
+            true
+        );
+        $loaded->set('pct', 50)->save();
+    }
+);
+$minted = is_string($report) && '' !== $report ? hash('sha256', $report) : '';
+if ($t->check('the mint and the save each write the tasks row', 2 === count($writes))) {
+    $t->check(
+        'the mint is the narrow UPDATE of taskReportTokenHash with the new hash',
+        false !== strpos($writes[0]['sql'], 'SET `taskReportTokenHash` = :hash')
+        && $minted === ($writes[0]['params'][':hash'] ?? null)
+        && 42 === ($writes[0]['params'][':id'] ?? null)
+    );
+    $t->check(
+        'the save of the earlier object does not name taskReportTokenHash',
+        false === stripos($writes[1]['sql'], 'taskReportTokenHash')
+    );
+    $t->check(
+        'the stale report token hash is not bound',
+        !in_array($stale, $writes[1]['params'], true)
+    );
+}
+
+// A new task carrying a report token hash still INSERTs it.
+$writes = taskWrites(
+    function () use ($stale) {
+        (new Task())
+            ->set('hostID', 7)
+            ->set('typeID', 1)
+            ->set('stateID', 1)
+            ->set('reportTokenHash', $stale)
+            ->save();
+    }
+);
+$row = $writes ? insertedRow($writes[0]) : [];
+$t->check(
+    'a new task INSERTs taskReportTokenHash',
+    $stale === ($row['taskReportTokenHash'] ?? null)
 );
 
 $t->finish();

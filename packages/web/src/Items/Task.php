@@ -78,6 +78,10 @@ class Task extends TaskType
         // 0046). Server-owned: only service/hostinfo.php sets it. It is not
         // tokenHash, because a non-empty tokenHash marks a hostless task.
         'readTokenHash' => 'taskReadTokenHash',
+        // sha256 of the per-task report token that the six FOS report
+        // endpoints require (#2549). Server-owned: only service/hostinfo.php
+        // sets it, through ReportToken::forTask().
+        'reportTokenHash' => 'taskReportTokenHash',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is
@@ -91,14 +95,16 @@ class Task extends TaskType
     /**
      * Fields save() writes on a new task only (#2551).
      *
-     * ContentToken::forTask() replaces readTokenHash with its own UPDATE.
-     * A task loaded before that, such as the one service/progress.php
-     * saves, must not write the old hash back.
+     * ContentToken::forTask() replaces readTokenHash with its own UPDATE,
+     * and ReportToken::forTask() replaces reportTokenHash the same way
+     * (#2549). A task loaded before that, such as the one
+     * service/progress.php saves, must not write the old hash back.
      *
      * @var array
      */
     protected $databaseFieldsInsertOnly = [
-        'readTokenHash'
+        'readTokenHash',
+        'reportTokenHash'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
