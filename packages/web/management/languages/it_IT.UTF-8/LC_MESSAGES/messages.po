@@ -2032,6 +2032,9 @@ msgstr "Approvare MAC selezionati"
 msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
+msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
 #, fuzzy
 msgid "Approving the selected pending hosts."
 msgstr "Approvare MAC selezionati"
@@ -2390,6 +2393,9 @@ msgstr "Crea nuova posizione"
 #, fuzzy
 msgid "CA Path"
 msgstr "Percorso"
+
+msgid "CAB"
+msgstr ""
 
 msgid "CPU Cache"
 msgstr "cache della CPU"
@@ -2981,6 +2987,10 @@ msgstr ""
 #, fuzzy
 msgid "Clear schedules from member hosts"
 msgstr "Pianifica spegnimento"
+
+#, fuzzy
+msgid "Clear selected"
+msgstr "Cancella selezionato"
 
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
@@ -3887,6 +3897,13 @@ msgstr "Opzioni di debug"
 msgid "Debug Task"
 msgstr "mettere a punto"
 
+#, fuzzy
+msgid "Decided by"
+msgstr "eliminata"
+
+msgid "Decided on"
+msgstr ""
+
 msgid "Decided."
 msgstr ""
 
@@ -4738,6 +4755,10 @@ msgstr ""
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+#, fuzzy
+msgid "Exclude selected"
+msgstr "Cancella selezionato"
+
 msgid "Exclusive"
 msgstr ""
 
@@ -5508,6 +5529,12 @@ msgid "Finished"
 msgstr "Attività iniziata"
 
 msgid "Firmware"
+msgstr ""
+
+msgid "Firmware Releases"
+msgstr ""
+
+msgid "Firmware decisions saved."
 msgstr ""
 
 msgid "First Check In"
@@ -9367,6 +9394,10 @@ msgstr "Nessun risultato della query, utilizzare query () prima"
 msgid "No registration profile on this server has this name."
 msgstr "Non ci sono gruppi su questo server"
 
+#, fuzzy
+msgid "No release was selected"
+msgstr "Nessun host disponibile per task"
+
 msgid "No report text supplied"
 msgstr ""
 
@@ -9397,6 +9428,10 @@ msgstr "File Icona non trovato"
 #, fuzzy
 msgid "No scope has this name."
 msgstr "Il valore predefinito è disabilitato"
+
+#, fuzzy
+msgid "No selected release was found"
+msgstr "Non sono stati trovati compiti validi"
 
 msgid "No settings match your search."
 msgstr ""
@@ -11632,6 +11667,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Require Verified"
+msgstr "Consigliato"
+
+#, fuzzy
+msgid "Required"
 msgstr "Consigliato"
 
 #, fuzzy
@@ -18367,6 +18406,10 @@ msgstr ""
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr ""
+
+#, fuzzy
+msgid "must be off or required"
+msgstr "È richiesto un nome!"
 
 msgid "must be off, pinned or latest"
 msgstr ""

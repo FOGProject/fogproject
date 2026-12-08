@@ -1885,6 +1885,9 @@ msgstr "選択した MAC アドレスを承認しました！"
 msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
+msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
 msgid "Approving the selected pending hosts."
 msgstr "選択した保留中のホストを承認しています。"
 
@@ -2214,6 +2217,9 @@ msgstr "CA 証明書のパス"
 
 msgid "CA Path"
 msgstr "CA パス"
+
+msgid "CAB"
+msgstr ""
 
 msgid "CPU Cache"
 msgstr "CPU キャッシュ"
@@ -2760,6 +2766,10 @@ msgstr "個人設定の項目を 1 つクリア"
 
 msgid "Clear schedules from member hosts"
 msgstr "所属ホストのスケジュールを削除"
+
+#, fuzzy
+msgid "Clear selected"
+msgstr "選択項目を削除"
 
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
@@ -3585,6 +3595,14 @@ msgstr "デバッグオプション"
 msgid "Debug Task"
 msgstr "デバッグタスク"
 
+#, fuzzy
+msgid "Decided by"
+msgstr "判定済み。"
+
+#, fuzzy
+msgid "Decided on"
+msgstr "判定済み。"
+
 msgid "Decided."
 msgstr "判定済み。"
 
@@ -4360,6 +4378,10 @@ msgid "Example: 192.168.20.2/24"
 msgstr ""
 
 #, fuzzy
+msgid "Exclude selected"
+msgstr "選択した項目を有効化"
+
+#, fuzzy
 msgid "Exclusive"
 msgstr "排他的"
 
@@ -5072,6 +5094,13 @@ msgstr "終了"
 #, fuzzy
 msgid "Firmware"
 msgstr "ハードディスクファームウェア"
+
+#, fuzzy
+msgid "Firmware Releases"
+msgstr "FOS リリース"
+
+msgid "Firmware decisions saved."
+msgstr ""
 
 msgid "First Check In"
 msgstr "初回チェックイン"
@@ -8585,6 +8614,10 @@ msgstr "クエリ結果がありません。先に query() を使用してくだ
 msgid "No registration profile on this server has this name."
 msgstr "その証明書はこのサーバーで利用できません。"
 
+#, fuzzy
+msgid "No release was selected"
+msgstr "ホストが選択されていません"
+
 msgid "No report text supplied"
 msgstr "レポートの本文が指定されていません"
 
@@ -8616,6 +8649,10 @@ msgstr "見つかりません"
 #, fuzzy
 msgid "No scope has this name."
 msgstr "個人設定を保存しました。"
+
+#, fuzzy
+msgid "No selected release was found"
+msgstr "有効なタスクが見つかりません"
 
 msgid "No settings match your search."
 msgstr "検索条件に一致する設定がありません。"
@@ -10692,6 +10729,10 @@ msgstr ""
 #, fuzzy
 msgid "Require Verified"
 msgstr "更新日時"
+
+#, fuzzy
+msgid "Required"
+msgstr "要求済み"
 
 msgid "Required column lookup failed"
 msgstr "必須列の参照に失敗しました"
@@ -17021,6 +17062,10 @@ msgstr "0.1.8 などの正確なバージョンを指定してください"
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr "0～365 日の遅延日数をカンマ区切りで指定してください。例: 0,3,7"
+
+#, fuzzy
+msgid "must be off or required"
+msgstr "更新は不要です"
 
 msgid "must be off, pinned or latest"
 msgstr "指定できる値は off、pinned、latest のいずれかです"
