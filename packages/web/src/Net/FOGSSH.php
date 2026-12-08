@@ -677,6 +677,13 @@ class FOGSSH
         if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
             return true;
         }
+        // A link that could not be unlinked (its parent is not writable) must
+        // stop here. scanFilesystem() follows a top-level link to a directory,
+        // so going on would empty the link's target (#2613).
+        $st = @$this->sftp_lstat($path);
+        if (is_array($st) && 0120000 === ((int)($st['mode'] ?? 0) & 0170000)) {
+            return false;
+        }
         $emptied = true;
         foreach ((array)$this->scanFilesystem($path) as $file) {
             if (!$this->delete($file)) {
