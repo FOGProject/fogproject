@@ -15252,3 +15252,25 @@ $this->schema[] = [
     . "stored value other than off is read as required. (Default off)',"
     . "'off','Firmware')",
 ];
+
+// 541
+$this->schema[] = [
+    // The firmware hold (#2457, phase 3). FirmwareHold::assertMayStart() reads
+    // both at check-in of a Firmware Update or dbx Update task. An empty
+    // window and a cap of 0 are the defaults, so an upgrade changes no
+    // behavior, and INSERT IGNORE keeps an administrator's value if the step
+    // runs again. The descriptions hold no apostrophe: the SQL is a
+    // single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARE_WINDOW','The hours in which a Firmware Update or dbx "
+    . "Update task may start, as HH:MM-HH:MM in the server time zone, for "
+    . "example 22:00-05:00. The window may cross midnight. A host that checks "
+    . "in outside it waits. A flash that has started is never stopped. Empty "
+    . "means any time. (Default empty)','','Firmware'),"
+    . "('FOG_FIRMWARE_MAX_CONCURRENT','The most Firmware Update and dbx Update "
+    . "tasks that may flash at once, from 0 to 10000. A host waits while the "
+    . "limit is reached. Check-ins at the same moment can exceed the limit by "
+    . "a few. 0 means no limit. (Default 0)','0','Firmware')",
+];
