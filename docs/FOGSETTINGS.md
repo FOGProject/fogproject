@@ -177,9 +177,15 @@ bug has shipped at least three times — `-E`/`blexports`, `-s`/`-e`/`dodhcp`, a
 was added, since a persisted `https` means the `[[ -z ]]` default can never fire
 again).
 
-Repeatable flags (`--extra-server-name`, `--internal-domain`,
-`--internal-subnet`) **replace** the persisted list rather than appending, so a
-value can be removed without hand-editing the file.
+Repeatable flags (`--extra-server-name`, `--extra-server-ip`,
+`--internal-domain`, `--internal-subnet`) **replace** the persisted list rather
+than appending, so a value can be removed without hand-editing the file. A run
+that does not give the flag keeps the persisted list.
+
+`--extra-server-ip` persists to its own key, `PKI_extra_ip_addresses`, a
+space-separated list of IPv4 addresses (a preference). It is not folded into
+`PKI_san_ip_addresses`, because a `--server-ip` move rebuilds that key from the
+NIC. `_applyExtraServerIps` adds the extras after the primary on every run.
 
 ### Flag spellings did not change
 
