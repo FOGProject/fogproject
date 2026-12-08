@@ -18073,7 +18073,8 @@ die();
     fi
     errorStat $?
     createSSLCA
-    dots "Changing permissions on apache log files"
+    # Engine-neutral label: this step runs on nginx installs too (#2564).
+    dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
     chmod +rx $apacheerrlog
     chmod +rx $apacheacclog
