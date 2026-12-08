@@ -222,6 +222,10 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // The per-task report token of the six FOS report endpoints (#2549): it
+    // follows ContentToken and extends FOGBase for the same reason. Net,
+    // beside it.
+    'ReportToken' => 'Net',
     // The retry decision of service/nodecert.php: static, no parent, so no RULES
     // ancestry rule can place it. Net, beside the other service decisions.
     'NodeCertIssuer' => 'Net',

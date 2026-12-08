@@ -14,6 +14,7 @@
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Items\HostDiskHealth;
+use FOG\Net\ReportToken;
 
 /**
  * FOS reports the SMART health of one disk.
@@ -29,8 +30,10 @@ use FOG\Items\HostDiskHealth;
  * field is checked, and one task stores at most
  * HostDiskHealth::MAX_PER_TASK rows. The rules are in
  * HostDiskHealth::refusal(), so a test can drive them without a database.
- * The host id and the task id come from the rows the server resolved for
- * the MAC. A posted host id, task id, token or date is never read.
+ * The post must also carry the report token of the host's task
+ * (ReportToken::refusal(), #2549). The host id and the task id come from the
+ * rows the server resolved for the MAC. A posted host id, task id or date is
+ * never read.
  *
  * The answer is exactly `##` with status 200 on every path: stored,
  * refused, an exception, an unknown MAC. FOS retries on anything else, and
@@ -93,6 +96,11 @@ try {
         $row,
         [HostDiskHealth::class, 'storedForTask']
     );
+    // The report token of the host's task (#2549), after the task checks,
+    // so the answer for a MAC with no task stays the same.
+    if ('' === $reason) {
+        $reason = ReportToken::refusalForPost($Host);
+    }
     // A refusal is silent: no log line, no body.
     if ('' === $reason) {
         $row['date'] = FOGBase::niceDate()->format('Y-m-d H:i:s');

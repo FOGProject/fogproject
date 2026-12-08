@@ -45,6 +45,10 @@ $t->check(
     !in_array('taskReadTokenHash', $db, true) && !in_array('readTokenHash', $dt, true)
 );
 $t->check(
+    'the task grid columns never include the report token hash',
+    !in_array('taskReportTokenHash', $db, true) && !in_array('reportTokenHash', $dt, true)
+);
+$t->check(
     'but the task MAC is there, as `mac`',
     in_array('taskMAC', $db, true) && in_array('mac', $dt, true)
 );

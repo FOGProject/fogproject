@@ -16,6 +16,7 @@ use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
+use FOG\Net\ReportToken;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
@@ -481,6 +482,15 @@ try {
     ) as $key => $val) {
         $repFields[$key] = $val;
     }
+    // The report token that the six report endpoints require (#2549). Last,
+    // as the content values are, and always sent, empty unless FOS asked with
+    // report=1: no listener and no kernel argument decides it. Minting it
+    // replaces the task's stored hash, so an earlier boot's token stops
+    // working.
+    $repFields[ReportToken::FIELD] = ReportToken::forTask(
+        $Task,
+        '1' === (string)FOGCore::requestParam('report', '')
+    );
     foreach ((array)$repFields as $key => $val) {
         printf(
             "[[ -z $%s ]] && export %s=%s\n",

@@ -397,6 +397,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\Ping' => __DIR__ . '/../..' . '/src/Net/Ping.php',
         'FOG\\Net\\PxeHealth' => __DIR__ . '/../..' . '/src/Net/PxeHealth.php',
         'FOG\\Net\\RelayDiagnostics' => __DIR__ . '/../..' . '/src/Net/RelayDiagnostics.php',
+        'FOG\\Net\\ReportToken' => __DIR__ . '/../..' . '/src/Net/ReportToken.php',
         'FOG\\Pages\\ActivityManagement' => __DIR__ . '/../..' . '/src/Pages/ActivityManagement.php',
         'FOG\\Pages\\AgentActivityManagement' => __DIR__ . '/../..' . '/src/Pages/AgentActivityManagement.php',
         'FOG\\Pages\\ApiDocumentation' => __DIR__ . '/../..' . '/src/Pages/ApiDocumentation.php',

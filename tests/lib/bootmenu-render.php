@@ -28,6 +28,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
+// And ReportToken::forTask() (#2549). With report=1 its UPDATE goes to the
+// harness database, whose query() answers, so the token is minted.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -581,6 +584,7 @@ register_shutdown_function(
                 . "use FOG\\Boot\\BootMenuBase;\n"
                 . "use FOG\\Items\\MulticastSession;\n"
                 . "use FOG\\Net\\ContentToken;\n"
+                . "use FOG\\Net\\ReportToken;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"

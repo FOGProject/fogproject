@@ -14,6 +14,7 @@
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Items\HostPerfTest;
+use FOG\Net\ReportToken;
 
 /**
  * FOS reports what a Performance Test measured.
@@ -26,6 +27,8 @@ use FOG\Items\HostPerfTest;
  * security control. It is still narrowed: the host must have a Performance
  * Test task in flight, and every field is checked. The rules are in
  * HostPerfTest::refusal(), so a test can drive them without a database.
+ * The post must also carry the report token of the host's task
+ * (ReportToken::refusal(), #2549).
  *
  * FOS treats a body of exactly `##` as success. Any other body is shown on
  * the client screen as the reason for the failure. So a refusal answers 200
@@ -75,6 +78,12 @@ $Host = FOGBase::$Host;
 
 $row = [];
 $reason = HostPerfTest::refusal($Host, $in, $row);
+if ('' !== $reason) {
+    $done($reason);
+}
+// The report token of the host's task (#2549), after the task checks, so a
+// host with no task still gets the reason above.
+$reason = ReportToken::refusalForPost($Host);
 if ('' !== $reason) {
     $done($reason);
 }

@@ -252,6 +252,17 @@ $t->check(
     'the endpoint checks the report before it stores anything',
     false !== $refusalAt && false !== $saveAt && $refusalAt < $saveAt
 );
+// The report token (#2549): checked after the task and field rules, so a
+// host with no task still gets that reason, and before the save.
+// tests/report-token-endpoints-cgi.test.php runs the endpoint itself.
+// The statements, not the docblock, which names both functions.
+$perfAt = strpos($src, '$reason = HostPerfTest::refusal(');
+$tokenAt = strpos($src, '$reason = ReportToken::refusalForPost(');
+$t->check(
+    'the endpoint checks the report token after the report and before the save',
+    false !== $perfAt && false !== $tokenAt && false !== $saveAt
+        && $perfAt < $tokenAt && $tokenAt < $saveAt
+);
 $t->check(
     'the endpoint declares itself a machine request',
     false !== strpos($src, "define('FOG_MACHINE_REQUEST', true);")
