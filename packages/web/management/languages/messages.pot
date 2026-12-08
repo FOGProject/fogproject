@@ -520,6 +520,9 @@ msgstr ""
 msgid "(all)"
 msgstr ""
 
+msgid "(blank)"
+msgstr ""
+
 #, php-format
 msgid "(deleted host %d)"
 msgstr ""
@@ -3477,6 +3480,9 @@ msgstr ""
 msgid "Decided."
 msgstr ""
 
+msgid "Decision"
+msgstr ""
+
 msgid "Decompress MB/s"
 msgstr ""
 
@@ -5589,6 +5595,9 @@ msgstr ""
 msgid "Host added!"
 msgstr ""
 
+msgid "Host devices"
+msgstr ""
+
 msgid "Host has no active task to cancel"
 msgstr ""
 
@@ -7452,6 +7461,9 @@ msgstr ""
 msgid "Management Login"
 msgstr ""
 
+msgid "Manufacturer"
+msgstr ""
+
 msgid "Manufacturers"
 msgstr ""
 
@@ -8816,6 +8828,9 @@ msgid "Off - hosts do not update"
 msgstr ""
 
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
+msgstr ""
+
+msgid "Offered"
 msgstr ""
 
 msgid "Offered to every user on this grid."
@@ -14912,6 +14927,9 @@ msgid "Update a %s"
 msgstr ""
 
 msgid "Update not required"
+msgstr ""
+
+msgid "Update offered only"
 msgstr ""
 
 msgid "Update selected"

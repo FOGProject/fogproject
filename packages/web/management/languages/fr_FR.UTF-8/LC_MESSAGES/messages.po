@@ -543,6 +543,9 @@ msgstr ""
 msgid "(all)"
 msgstr "(tous)"
 
+msgid "(blank)"
+msgstr ""
+
 #, php-format
 msgid "(deleted host %d)"
 msgstr "(hôte supprimé %d)"
@@ -3614,6 +3617,10 @@ msgstr "Décidé."
 msgid "Decided."
 msgstr "Décidé."
 
+#, fuzzy
+msgid "Decision"
+msgstr "Décidé."
+
 msgid "Decompress MB/s"
 msgstr "Débit de décompression (Mo/s)"
 
@@ -5817,6 +5824,10 @@ msgstr "Mise à jour de l'hôte réussie"
 msgid "Host added!"
 msgstr "Hôte ajouté !"
 
+#, fuzzy
+msgid "Host devices"
+msgstr "Présentation du système"
+
 msgid "Host has no active task to cancel"
 msgstr "L'hôte n'a aucune tâche active à annuler."
 
@@ -7751,6 +7762,10 @@ msgstr "Gestion"
 msgid "Management Login"
 msgstr "Connexion à l'interface de gestion"
 
+#, fuzzy
+msgid "Manufacturer"
+msgstr "CPU Fabricant"
+
 msgid "Manufacturers"
 msgstr "Fabricants"
 
@@ -9213,6 +9228,9 @@ msgstr "Désactivé - les hôtes ne sont pas mis à jour"
 
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "Désactivé par défaut intentionnellement. La confiance envers l'autorité de certification (CA) de FOG est établie avec le client lorsque fog-client l'installe. Ainsi, sur un serveur dont les clients ne sont pas encore inscrits, une redirection forcée perturbe précisément les machines incapables de se réparer elles-mêmes. Activez cette option une fois la confiance établie. Cela n'affecte PAS le démarrage réseau ; ce paramètre est distinct et décrit ci-dessous. L'activation de cette option n'est pas entièrement réversible : elle envoie également un en-tête HSTS, et un navigateur ayant détecté cet en-tête refusera l'accès HTTP simple à cet hôte pendant six mois, en le faisant passer par son cache, quelles que soient les réponses ultérieures du serveur."
+
+msgid "Offered"
+msgstr ""
 
 msgid "Offered to every user on this grid."
 msgstr "Proposé à tous les utilisateurs de cette grille."
@@ -15661,6 +15679,10 @@ msgstr "Mettre à jour un %s"
 msgid "Update not required"
 msgstr "Mise à jour non requise"
 
+#, fuzzy
+msgid "Update offered only"
+msgstr "Mise à jour non requise"
+
 msgid "Update selected"
 msgstr "Mettre à jour la sélection"
 
@@ -18305,10 +18327,6 @@ msgstr "{node}"
 
 #~ msgid "Management Username"
 #~ msgstr "Nom d'utilisateur de l'interface de gestion"
-
-#, fuzzy
-#~ msgid "Manufacturer"
-#~ msgstr "CPU Fabricant"
 
 #, fuzzy, php-format
 #~ msgid "Master node: %s (%s)"
