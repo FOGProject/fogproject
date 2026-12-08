@@ -519,10 +519,10 @@ class FOGSSH
     /**
      * The names directly in one remote directory, no recursion.
      *
-     * scanFilesystem() cannot walk a nested tree: its recursion prefixes the
-     * path twice, and it lists a symlink or a FIFO as a file with no way to
-     * tell. The script import (FosScriptImport) needs one level at a time and
-     * an lstat() of each entry (sftp_lstat), so it can refuse a link.
+     * scanFilesystem() walks the whole tree and skips symlinks, but it lists a
+     * FIFO as a file with no way to tell. The script import (FosScriptImport)
+     * needs one level at a time and an lstat() of each entry (sftp_lstat), so
+     * it can refuse any entry that is not a regular file.
      *
      * @param string $remote_dir the directory on the node
      *
@@ -554,17 +554,25 @@ class FOGSSH
                         continue;
                     }
                     $filetype = filetype($dir . DS . $file);
+                    // A symlink is neither followed nor listed: it can point
+                    // outside the tree or loop back into it.
+                    if ($filetype == 'link') {
+                        continue;
+                    }
                     if ($filetype == 'dir') {
-                        $tmp = $this->scanFilesystem($remote_file.DS.$file.DS);
-                        foreach ($tmp as $t) {
-                            $tempArray[] = $remote_file.DS.$file.DS.$t;
-                        }
+                        // The recursion returns full paths already, so merge
+                        // them as they are. Prefixing them again doubled the
+                        // path of every file below the first level.
+                        $tempArray = array_merge(
+                            $tempArray,
+                            $this->scanFilesystem($remote_file.DS.$file)
+                        );
                     } else {
                         $tempArray[] = $remote_file.DS.$file;
                     }
                 }
+                closedir($dh);
             }
-            closedir($dh);
         }
 
         return $tempArray;
