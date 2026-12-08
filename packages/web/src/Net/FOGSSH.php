@@ -519,10 +519,10 @@ class FOGSSH
     /**
      * The names directly in one remote directory, no recursion.
      *
-     * scanFilesystem() walks the whole tree and skips symlinks, but it lists a
-     * FIFO as a file with no way to tell. The script import (FosScriptImport)
-     * needs one level at a time and an lstat() of each entry (sftp_lstat), so
-     * it can refuse any entry that is not a regular file.
+     * scanFilesystem() walks the whole tree, but it lists a symlink or a FIFO
+     * as a file with no way to tell. The script import (FosScriptImport) needs
+     * one level at a time and an lstat() of each entry (sftp_lstat), so it can
+     * refuse a link.
      *
      * @param string $remote_dir the directory on the node
      *
@@ -553,12 +553,10 @@ class FOGSSH
                     if ($file == '.' || $file == '..') {
                         continue;
                     }
+                    // filetype() does not follow a symlink: a link reads as
+                    // 'link', so it is listed as an entry and never walked.
+                    // delete() relies on that to unlink it.
                     $filetype = filetype($dir . DS . $file);
-                    // A symlink is neither followed nor listed: it can point
-                    // outside the tree or loop back into it.
-                    if ($filetype == 'link') {
-                        continue;
-                    }
                     if ($filetype == 'dir') {
                         // The recursion returns full paths already, so merge
                         // them as they are. Prefixing them again doubled the
@@ -578,8 +576,8 @@ class FOGSSH
         return $tempArray;
     }
     /**
-     * Total bytes of a remote file, or of the files directly under a
-     * remote directory.
+     * Total bytes of a remote file, or of the files under a remote
+     * directory, at any depth.
      *
      * TaskQueue measures a captured image with this while the session to the
      * storage node is still open. The web server cannot measure it locally:

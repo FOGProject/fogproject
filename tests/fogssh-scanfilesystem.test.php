@@ -1,11 +1,11 @@
 <?php
 /**
- * FOGSSH::scanFilesystem() returns full paths for a nested tree, and skips
- * symlinks (#2606).
+ * FOGSSH::scanFilesystem() returns full paths for a nested tree, and lists a
+ * symlink as an entry without walking into it (#2606).
  *
  * The old code prefixed the recursion's full paths a second time, so a file two
- * levels down came back as /a/b//a/b/c/file. It also listed a symlink as a
- * file, and called closedir() on a failed opendir().
+ * levels down came back as /a/b//a/b/c/file, and called closedir() on a failed
+ * opendir(). A symlink stays listed: delete() unlinks it from that list.
  *
  * The function reads "ssh2.sftp://<sftp><path>" through PHP's directory
  * functions. This test registers a stream wrapper under that protocol name that
@@ -96,7 +96,10 @@ if (in_array('ssh2.sftp', stream_get_wrappers(), true)) {
 }
 stream_wrapper_register('ssh2.sftp', 'LocalSftpWrapper');
 
-$root = sys_get_temp_dir() . '/fog-scanfs-' . getmypid();
+// tempnam() gives a unique name; the file is swapped for a directory.
+$root = tempnam(sys_get_temp_dir(), 'fog-scanfs-');
+unlink($root);
+mkdir($root, 0700);
 LocalSftpWrapper::$root = $root;
 mkdir($root . '/a/b', 0700, true);
 touch($root . '/a/top.txt');
@@ -105,12 +108,16 @@ touch($root . '/a/b/deep.txt');
 symlink($root . '/a', $root . '/a/loop');
 symlink($root . '/a/top.txt', $root . '/a/b/alias.txt');
 register_shutdown_function(function () use ($root) {
-    @unlink($root . '/a/loop');
-    @unlink($root . '/a/b/alias.txt');
-    @unlink($root . '/a/b/deep.txt');
-    @unlink($root . '/a/top.txt');
-    @rmdir($root . '/a/b');
-    @rmdir($root . '/a');
+    // Remove the whole tree. CHILD_FIRST empties each directory before its
+    // rmdir; a symlink is unlinked, never followed.
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($it as $entry) {
+        $path = $entry->getPathname();
+        is_dir($path) && !is_link($path) ? @rmdir($path) : @unlink($path);
+    }
     @rmdir($root);
 });
 
@@ -119,16 +126,16 @@ $found = $fs->scanFilesystem('/a');
 sort($found);
 
 $t->check(
-    'a two-level tree returns each file once, with a single prefix',
-    ['/a/b/deep.txt', '/a/top.txt'] === $found
+    'a two-level tree returns each entry once, with a single prefix',
+    ['/a/b/alias.txt', '/a/b/deep.txt', '/a/loop', '/a/top.txt'] === $found
 );
 $t->check(
     'no returned path holds a doubled separator',
     [] === preg_grep('#//#', $found)
 );
 $t->check(
-    'a symlink is not listed as a file',
-    [] === preg_grep('#(alias\.txt|loop)#', $found)
+    'a symlink is listed as an entry and never walked into',
+    [] === preg_grep('#^/a/loop/#', $found)
 );
 $t->check(
     'a path that does not exist returns an empty list',
