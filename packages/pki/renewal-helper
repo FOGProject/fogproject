@@ -16,13 +16,14 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# Manually rotate the web leaf or the Secure Boot signing leaf before their
-# 5-year default validity runs out.
+# Manually rotate the web leaf (825-day validity) or the Secure Boot signing
+# leaf (5-year validity) before it runs out.
 #
 # Why this exists as a script rather than "just re-run installfog.sh": a
 # leaf's re-issuance is already automatic on every installfog.sh run (it
-# checks a name-set stamp, not a date), so nothing here needed to exist for
-# correctness -- it exists so an admin who wants to rotate a leaf on their
+# checks a name-set stamp and, for the web leaf, whether it expires within
+# 30 days), so nothing here needed to exist for correctness -- it exists so
+# an admin who wants to rotate a leaf on their
 # own schedule, without touching anything else installfog.sh might change,
 # has a one-command way to do it. Nothing here runs on a timer; wire it into
 # your own cron if you want that.
@@ -141,6 +142,13 @@ _reissueWeb() {
         echo "Run installfog.sh once to generate them, then re-run this script." >&2
         return 1
     fi
+    # A ca.cnf from an older installer has no [v3_web] section, and openssl
+    # would refuse the -extensions v3_web below with a less useful error.
+    if ! grep -q '^\[v3_web\]' "$pkiconfdir/ca.cnf"; then
+        echo "Cannot renew: ${pkiconfdir}/ca.cnf predates the [v3_web] section." >&2
+        echo "Run installfog.sh once to update it, then re-run this script." >&2
+        return 1
+    fi
     local leafdir st=0
     leafdir="$(dirname "$key")"
     mkdir -p "$leafdir" >/dev/null 2>&1
@@ -152,7 +160,7 @@ _reissueWeb() {
         -config "$pkiconfdir/req.cnf" \
         -subj "/CN=${NET_hostname:-}/O=FOG Project/OU=FOG Web UI" >/dev/null 2>&1 || st=1
     openssl x509 -req -in "${leafdir}/.webLeaf.csr" -CA "$capem" -CAkey "$cakey" \
-        -CAcreateserial -out "$cert" -days 1825 -extensions v3_ca \
+        -CAcreateserial -out "$cert" -days 825 -extensions v3_web \
         -extfile "$pkiconfdir/ca.cnf" >/dev/null 2>&1 || st=1
     if [[ $st -ne 0 ]]; then
         echo "Failed -- see openssl's output above." >&2
@@ -187,7 +195,7 @@ _reissueWeb() {
         echo "-- re-run installfog.sh with the current --hostname/--extra-server-name" >&2
         echo "before relying on this certificate." >&2
     fi
-    echo "New web certificate issued, valid 5 years: ${cert}"
+    echo "New web certificate issued, valid 825 days: ${cert}"
     if command -v systemctl >/dev/null 2>&1; then
         local svc="httpd"
         [[ ${FOG_os_id:-} -eq 2 ]] && svc="apache2"

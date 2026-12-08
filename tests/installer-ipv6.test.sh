@@ -210,6 +210,11 @@ web_pass() {
     cat > "$(_pkiConfDir)/ca.cnf" <<EOF
 [v3_ca]
 subjectAltName = @alt_names
+[v3_web]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
 [alt_names]
 $sanentries
 $dnsSanEntries
