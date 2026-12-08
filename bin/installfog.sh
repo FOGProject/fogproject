@@ -1055,7 +1055,6 @@ resolvedfoggitpath="${FOG_git_path}"
 [[ -z ${DHCP_router} ]] && DHCP_router=""
 [[ -z ${STORAGE_rebuild_nfs_exports} ]] && STORAGE_rebuild_nfs_exports="yes"
 [[ -z ${FOG_install_lang} ]] && FOG_install_lang="no"
-[[ -z $bluseralreadyexists ]] && bluseralreadyexists=0
 [[ -z $guessdefaults ]] && guessdefaults=1
 [[ -z $doupdate ]] && doupdate=1
 [[ -z $ignorehtmldoc ]] && ignorehtmldoc=0
@@ -1844,10 +1843,11 @@ while [[ -z $blGo ]]; do
                     # the port set matches what was actually installed, and
                     # before writeUpdateFile so the chosen action persists.
                     configureFirewall
-                    # A node that will register asks which storage group it
-                    # joins. Before writeUpdateFile, which saves the answer as
-                    # STORAGE_group_id. An upgrade does not register.
-                    [[ $bluseralreadyexists == 1 ]] || chooseStorageGroup
+                    # A node the master does not have yet asks which storage
+                    # group it joins; chooseStorageGroup asks the master first.
+                    # Before writeUpdateFile, which saves the answer as
+                    # STORAGE_group_id.
+                    chooseStorageGroup
                     # Immediately before writeUpdateFile, which is what persists it.
                     # Everything destructive is behind this point, so a failure
                     # earlier leaves the previous commit recorded -- which is the
@@ -1856,62 +1856,47 @@ while [[ -z $blGo ]]; do
                     writeUpdateFile
                     linkOptFogDir
                     installUtilities
-                    if [[ $bluseralreadyexists == 1 ]]; then
-                        # Forum 18327: before the certificate, which the
-                        # master issues to the node record at this address.
-                        updateStorageNodeAddress
-                        # Already registered, so the master will answer.
-                        _installNodeWebCert
-                        # After it, not before: on a node the anchor is pulled
-                        # out of the chain that call is what fetches.
-                        _installCATrustAnchor
-                        # After registration, like the certificate: the master
-                        # only answers a node it already knows.
-                        _fetchFogSshKey
-                        # GH-1945: after the key step, so it sees the final
-                        # state. Warn only, never fails.
-                        _warnSshPasswordAuth
-                        echo
-                        echo "\n * Upgrade complete\n"
-                        echo
-                    else
-                        # Forum 18327: before registering. A record left at
-                        # the old address is moved, so the existence check
-                        # finds it instead of registering a duplicate.
-                        updateStorageNodeAddress
-                        registerStorageNode
-                        updateStorageNodeCredentials
-                        # AFTER registration: the master only issues to a node
-                        # it already knows, and this is the first point in a
-                        # fresh node install where that is true.
-                        _installNodeWebCert
-                        # After it, not before: on a node the anchor is pulled
-                        # out of the chain that call is what fetches.
-                        _installCATrustAnchor
-                        # After registration, like the certificate: the master
-                        # only answers a node it already knows.
-                        _fetchFogSshKey
-                        # GH-1945: after the key step; see above.
-                        _warnSshPasswordAuth
-                        [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
-                        echo
-                        echo " * Setup complete"
-                        echo
-                        echo
-                        echo " * You still need to setup this node in the fog management "
-                        echo " | portal. You will need the username and password listed"
-                        echo " | below."
-                        echo
-                        echo " * Management Server URL:"
-                        echo "   ${WEB_url_proto}://${fogserver}${WEB_root}"
-                        echo
-                        echo "   You will need this, write this down!"
-                        echo "   IP Address:          ${NET_fog_server_ip}"
-                        echo "   Interface:           ${NET_interface}"
-                        echo "   Management Username: ${SVC_user}"
-                        echo "   Management Password: ${SVC_password}"
-                        echo
-                    fi
+                    # Every run, upgrades included (#2537). registerStorageNode
+                    # posts nothing for a node the master already has, and a
+                    # re-run is how a failed registration is retried.
+                    #
+                    # Forum 18327: before registering. A record left at the
+                    # old address is moved, so the existence check finds it
+                    # instead of registering a duplicate.
+                    updateStorageNodeAddress
+                    registerStorageNode
+                    updateStorageNodeCredentials
+                    # AFTER registration: the master only issues to a node it
+                    # already knows, and this is the first point on a node's
+                    # first run where that is true.
+                    _installNodeWebCert
+                    # After it, not before: on a node the anchor is pulled out
+                    # of the chain that call is what fetches.
+                    _installCATrustAnchor
+                    # After registration, like the certificate: the master
+                    # only answers a node it already knows.
+                    _fetchFogSshKey
+                    # GH-1945: after the key step, so it sees the final state.
+                    # Warn only, never fails.
+                    _warnSshPasswordAuth
+                    [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
+                    echo
+                    echo " * Setup complete"
+                    echo
+                    echo
+                    echo " * You still need to setup this node in the fog management "
+                    echo " | portal. You will need the username and password listed"
+                    echo " | below."
+                    echo
+                    echo " * Management Server URL:"
+                    echo "   ${WEB_url_proto}://${fogserver}${WEB_root}"
+                    echo
+                    echo "   You will need this, write this down!"
+                    echo "   IP Address:          ${NET_fog_server_ip}"
+                    echo "   Interface:           ${NET_interface}"
+                    echo "   Management Username: ${SVC_user}"
+                    echo "   Management Password: ${SVC_password}"
+                    echo
                     ;;
                 [Nn])
                     configureMySql

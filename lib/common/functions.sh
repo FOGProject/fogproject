@@ -1161,6 +1161,13 @@ _parseStorageGroupList() {
         printf '%s\t%s\n' "$id" "$name"
     done <<< "$body" | sort -n -u -t $'\t' -k1,1
 }
+# What check_node_exists.php answers for ${NET_fog_server_ip}: the literal
+# "exists" when the master has a node at this address, anything else when it
+# does not or could not say. One call shared by registerStorageNode and
+# chooseStorageGroup (#2537). -k on purpose -- see registerStorageNode.
+_nodeExistsReply() {
+    curl -s --noproxy '*' -X POST -d "ip=${NET_fog_server_ip}" -d "fogverified" -kL ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/check_node_exists.php -o -
+}
 # Decides which storage group registerStorageNode asks the master for, in
 # ${nodeGroupID}. Empty means "ask for none", and the master then uses its
 # lowest group: the only behavior before this question existed.
@@ -1175,7 +1182,10 @@ _parseStorageGroupList() {
 #   * otherwise: the question, with the lowest group as the default.
 #
 # A node the master already has keeps its group: registerStorageNode finds it
-# and posts nothing, so an answer here changes nothing for it.
+# and posts nothing, so an answer here changes nothing for it. So the master
+# is asked first, and a node it already has is not asked the question
+# (#2537). Any reply but "exists" -- no answer, an interception -- asks it:
+# the answer only takes effect at registration, so asking is the safe side.
 #
 # -k on purpose -- see registerStorageNode. This runs at the same point of a
 # fresh node install, before any anchor exists. It sends no secret, and the
@@ -1184,6 +1194,10 @@ chooseStorageGroup() {
     [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
     local body status groups lowest id name answer
     nodeGroupID=""
+    if [[ $(_nodeExistsReply) == exists ]]; then
+        echo "chooseStorageGroup: the master already has this node; no question" >>$error_log
+        return 0
+    fi
     body=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "listGroups" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
     status=${body##*$'\n'}
     body=${body%$'\n'*}
@@ -1235,8 +1249,9 @@ registerStorageNode() {
     # the middle of the dotted "Checking if this node is registered....." line.
     #
     # -k stays here, and in the calls below, ON PURPOSE. Every other -k in
-    # this installer has been removed; these four -- two in this function, one
-    # in updateStorageNodeCredentials, one in _requestNodeCert -- are the
+    # this installer has been removed; these four -- two for this function
+    # (the existence probe is _nodeExistsReply), one in
+    # updateStorageNodeCredentials, one in _requestNodeCert -- are the
     # genuine chicken-and-egg. On a fresh storage node installfog.sh runs
     # registerStorageNode -> updateStorageNodeCredentials -> _installNodeWebCert
     # -> _installCATrustAnchor in that order, so at this moment the node is
@@ -1252,7 +1267,7 @@ registerStorageNode() {
     # over ${DB_password}, which is the real control on the node<->master trust
     # bootstrap. Closing this properly needs the master to hand a node its
     # anchor out of band, which is a design change, not a flag change.
-    storageNodeExists=$(curl -s --noproxy '*' -X POST -d "ip=${NET_fog_server_ip}" -d "fogverified" -kL ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/check_node_exists.php -o -)
+    storageNodeExists=$(_nodeExistsReply)
     echo "Done"
     if [[ $storageNodeExists != exists ]]; then
         [[ -z $maxClients ]] && maxClients=10

@@ -16,10 +16,13 @@
 # includes an endpoint older than listGroups, which answers it with an empty
 # 200.
 #
-# Section 1 runs _parseStorageGroupList on fixed replies. Section 2 runs the
-# real function bodies out of functions.sh against a throwaway HTTP server
-# that plays the endpoint, and asserts on what the installer printed and on
-# what it posted.
+# A node the master already has is not asked (#2537): chooseStorageGroup asks
+# check_node_exists.php first, and any reply but "exists" still asks.
+#
+# Section 0 reads installfog.sh. Section 1 runs _parseStorageGroupList on
+# fixed replies. Section 2 runs the real function bodies out of functions.sh
+# against a throwaway HTTP server that plays the endpoint, and asserts on what
+# the installer printed and on what it posted.
 #
 # No root, no network beyond loopback, no FOG install.
 #
@@ -50,6 +53,7 @@ trap 'kill "$srvpid" 2>/dev/null; rm -rf "$tmp"' EXIT
     body dots
     body _reportNodePostFailure
     body _parseStorageGroupList
+    body _nodeExistsReply
     body chooseStorageGroup
     body registerStorageNode
 } > "$tmp/under-test.sh"
@@ -64,6 +68,23 @@ done
 
 b64() { printf '%s' "$1" | base64; }
 TAB=$'\t'
+
+echo "0. installfog.sh -- no upgrade flag gates the node steps (#2537)"
+
+# bluseralreadyexists was set only to 0, so its two guards never skipped. The
+# question is now gated on the master inside chooseStorageGroup, and the
+# registration steps run on every run.
+nocomment=$(grep -vE '^[[:space:]]*#' bin/installfog.sh)
+grep 'bluseralreadyexists' <<< "$nocomment" >/dev/null \
+    && bad "installfog.sh still reads bluseralreadyexists" \
+    || ok "installfog.sh no longer has bluseralreadyexists"
+grep -E '^[[:space:]]*chooseStorageGroup[[:space:]]*$' <<< "$nocomment" >/dev/null \
+    && ok "installfog.sh calls chooseStorageGroup with no guard" \
+    || bad "installfog.sh does not call chooseStorageGroup unguarded"
+grep -E '^[[:space:]]*registerStorageNode[[:space:]]*$' <<< "$nocomment" >/dev/null \
+    && ok "installfog.sh calls registerStorageNode with no guard" \
+    || bad "installfog.sh does not call registerStorageNode unguarded"
+echo
 
 echo "1. _parseStorageGroupList"
 
@@ -124,9 +145,15 @@ class H(BaseHTTPRequestHandler):
             f.write(self.path + ' ' + data + '\n')
         mode = open(MODE).read().strip()
         if self.path.endswith('check_node_exists.php'):
+            # 'registered': the master has this node. 'probeerror': the
+            # probe gets no usable answer; the group list still works.
+            if mode == 'registered':
+                return self.reply(200, b'exists')
+            if mode == 'probeerror':
+                return self.reply(500, b'')
             return self.reply(200, b'')
         if 'listGroups' in data.split('&'):
-            if mode == 'two':
+            if mode in ('two', 'registered', 'probeerror'):
                 return self.reply(200, ('5 %s\n3 %s' % (b('second'), b('default'))).encode())
             if mode == 'one':
                 return self.reply(200, ('4 %s' % b('only')).encode())
@@ -240,6 +267,32 @@ for mode in old markup error; do
         bad "no list ($mode): got: $out"
     fi
 done
+
+# #2537: a node the master already has is not asked, on any run. Two groups
+# would ask; the probe's "exists" is what stops it.
+out=$(run registered $'5\n' 'chooseStorageGroup')
+! asked "$out" && [[ $out == '|GROUP=|KEY=' ]] \
+    && ok "a node the master already has: no question, no group" \
+    || bad "registered node: got: $out"
+grep 'check_node_exists.php' "$tmp/posts" >/dev/null \
+    && ok "the master is asked with check_node_exists.php" \
+    || bad "registered node: check_node_exists.php was not asked -- posts: $(tr '\n' '|' < "$tmp/posts")"
+grep 'listGroups' "$tmp/posts" >/dev/null \
+    && bad "registered node: the group list was still fetched" \
+    || ok "a node the master already has: the group list is not fetched"
+
+# A saved answer still skips the question for a registered node.
+out=$(run registered '' 'STORAGE_group_id=5; chooseStorageGroup')
+! asked "$out" && [[ $out == '|GROUP=|KEY=5' ]] \
+    && ok "registered node with STORAGE_group_id=5: no question, the saved key kept" \
+    || bad "registered node, STORAGE_group_id=5: got: $out"
+
+# The probe gets no answer: ask anyway. The answer only takes effect at
+# registration, so asking is the safe side.
+out=$(run probeerror $'5\n' 'chooseStorageGroup')
+asked "$out" && [[ $out == *'|GROUP=5|KEY=5' ]] \
+    && ok "the probe fails: the question is still asked, and 5 is chosen" \
+    || bad "probe failure: got: $out"
 
 # Registration carries the chosen group, base64 like every other field.
 run two $'5\n' 'chooseStorageGroup; registerStorageNode' >/dev/null
