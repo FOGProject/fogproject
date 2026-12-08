@@ -214,6 +214,10 @@ msgid "%d decided, %d not: %s"
 msgstr "判定済み %d 件、未判定 %d 件: %s"
 
 #, php-format
+msgid "%d firmware updates are running; the limit is %d"
+msgstr ""
+
+#, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
 msgstr[0] ""
@@ -5096,6 +5100,10 @@ msgid "Firmware Releases"
 msgstr "FOS リリース"
 
 msgid "Firmware decisions saved."
+msgstr ""
+
+#, php-format
+msgid "Firmware updates start only between %s and %s (server time)"
 msgstr ""
 
 msgid "First Check In"
@@ -17089,11 +17097,18 @@ msgstr "指定できる値は off、pinned、latest のいずれかです"
 msgid "must be a whole number from 0 to 100"
 msgstr "0～100 の整数で指定してください"
 
+#, fuzzy
+msgid "must be a whole number from 0 to 10000"
+msgstr "0～100 の整数で指定してください"
+
 msgid "must be an exact version, for example 0.1.8"
 msgstr "0.1.8 などの正確なバージョンを指定してください"
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr "0～365 日の遅延日数をカンマ区切りで指定してください。例: 0,3,7"
+
+msgid "must be empty or HH:MM-HH:MM with different start and end, for example 22:00-05:00"
+msgstr ""
 
 #, fuzzy
 msgid "must be off or required"
