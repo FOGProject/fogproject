@@ -2574,6 +2574,31 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * Deletes the given hosts, for a group delete with "and hosts" checked.
+     *
+     * Shared by deletePost() and deletemulti(). An empty list deletes
+     * nothing, because an empty id filter would match every host.
+     *
+     * @param int[] $targets     the host ids to delete
+     * @param bool  $serverFault set true when a host is still there afterward
+     *
+     * @throws \Exception when a host is still there afterward
+     *
+     * @return void
+     */
+    private function _deleteHostsByID(array $targets, &$serverFault)
+    {
+        if (count($targets) < 1) {
+            return;
+        }
+        $del = ['id' => $targets];
+        Route::deletemass('host', $del);
+        if (Route::getCount('host', $del)) {
+            $serverFault = true;
+            throw new \Exception(_('Failed to remove hosts'));
+        }
+    }
+    /**
      * Actually performs the deletion of selected items.
      *
      * @return void
@@ -2654,6 +2679,21 @@ abstract class FOGPage extends FOGBase
                         $insert_fields,
                         $insert_values
                     );
+            }
+            // "And hosts" on a group delete: collect the members before the
+            // groups go, since deleting a group drops its membership rows.
+            // Same scope rule as deletePost() (#2384): targetHostIDs().
+            if ($andhosts && 'group' === strtolower($this->childClass)) {
+                $targets = [];
+                foreach ((array)$remitems as $gid) {
+                    $group = new Group($gid);
+                    if (!$group->isValid()) {
+                        continue;
+                    }
+                    $targets = array_merge($targets, $group->targetHostIDs());
+                }
+                $ids = array_values(array_unique($targets));
+                $this->_deleteHostsByID($ids, $serverFault);
             }
             Route::deletemass($this->childClass, $where);
             $msg = json_encode(
@@ -4273,22 +4313,10 @@ abstract class FOGPage extends FOGBase
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
                     // An empty id filter would match every host.
-                    $targets = $this->obj->targetHostIDs();
-                    if (count($targets) > 0) {
-                        $del = ['id' => $targets];
-                        Route::deletemass(
-                            'host',
-                            $del
-                        );
-                        $hcount = Route::getCount(
-                            'host',
-                            $del
-                        );
-                        if ($hcount) {
-                            $serverFault = true;
-                            throw new \Exception(_('Failed to remove hosts'));
-                        }
-                    }
+                    $this->_deleteHostsByID(
+                        $this->obj->targetHostIDs(),
+                        $serverFault
+                    );
                 }
             }
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {

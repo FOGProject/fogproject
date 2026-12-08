@@ -251,6 +251,85 @@ if ('clearaes' === ($argv[1] ?? '')) {
     exit(0);
 }
 
+// --- child mode: FOGPage::deletemulti() on groups ----------------------------
+
+// deletemulti() ends in jsonSend(), which exits, so it runs in a child too.
+// argv[2] is the comma list of host ids the user can reach, argv[3] the
+// posted andHosts value. The child prints the status code, then one HOSTS=
+// line per DELETE FROM `hosts` with the host ids it bound, and GROUPS= with
+// the number of DELETE FROM `groups` statements.
+if ('deletemulti' === ($argv[1] ?? '')) {
+    $GLOBALS['saved_group'] = true;
+    // Group 9 is in the user's site too: deletemulti() gates the group ids
+    // first. 9 is no host member of the group, so it never becomes a target.
+    $world['members'] = array_merge(
+        array_values(array_filter(
+            array_map('intval', explode(',', (string)($argv[2] ?? '')))
+        )),
+        [9]
+    );
+    sites(true);
+    // filter_input_array() reads the SAPI request, which is empty under the
+    // CLI. FOGPage lives in FOG\Base, so the stand-in is declared there.
+    eval(
+        'namespace FOG\Base;'
+        . 'function filter_input_array($type, $def = 0, $add = true) {'
+        . ' return ["remitems" => [9]]; }'
+    );
+    // Route::ids() lists the group ids it is about to delete: that read
+    // wants a list of rows, where the saved-group responder gives one row.
+    $inner = $db->responder;
+    $db->responder = function ($sql, $params) use ($inner) {
+        if (0 === strpos($sql, 'SELECT `groupID` FROM `groups`')) {
+            return [['groupID' => 9]];
+        }
+        return $inner($sql, $params);
+    };
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_POST = ['remitems' => [9], 'andHosts' => (string)($argv[3] ?? '0')];
+    $page = new GroupManagement();
+    register_shutdown_function(function () use (&$calls) {
+        echo "\nCODE=" . http_response_code() . "\n";
+        $groups = 0;
+        foreach ($calls as $c) {
+            if (0 === strpos($c[0], 'DELETE FROM `hosts`')) {
+                echo 'HOSTS=' . implode(',', boundHostIDs($c, 'hostID')) . "\n";
+            }
+            if (0 === strpos($c[0], 'DELETE FROM `groups`')) {
+                ++$groups;
+            }
+        }
+        echo 'GROUPS=' . $groups . "\n";
+    });
+    $page->deletemulti();
+    exit(0);
+}
+
+/**
+ * Runs the real FOGPage::deletemulti() on a saved group in a child process.
+ *
+ * @param string $reachable comma list of the host ids the user can reach
+ * @param string $andHosts  the posted andHosts value
+ *
+ * @return array [body, status code, host id lists deleted, group deletes]
+ */
+function runDeleteMulti($reachable, $andHosts)
+{
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
+        . ' deletemulti ' . escapeshellarg($reachable)
+        . ' ' . escapeshellarg($andHosts) . ' 2>&1';
+    $out = (string)shell_exec($cmd);
+    preg_match('/CODE=(\d+)/', $out, $code);
+    preg_match('/GROUPS=(\d+)/', $out, $grp);
+    preg_match_all('/^HOSTS=(.*)$/m', $out, $hosts);
+    return [
+        $out,
+        isset($code[1]) ? (int)$code[1] : -1,
+        $hosts[1],
+        isset($grp[1]) ? (int)$grp[1] : -1
+    ];
+}
+
 /**
  * Runs the real FOGPage::clearAES() on a saved group in a child process.
  *
@@ -555,6 +634,29 @@ $t->check(
     'a group task with no reachable member is refused, nothing written',
     'No hosts to task' === $refused
         && [] === statements($mark, 'INSERT INTO `tasks`')
+);
+
+// --- caller: FOGPage::deletemulti() on groups ("and hosts") ----------------
+
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('1,2', '1');
+$t->check(
+    'multi-delete with andHosts deletes the in-scope members only, not 3 or 4'
+    . ' (' . json_encode($hostDeletes) . ')',
+    ['1,2'] === $hostDeletes
+);
+$t->check(
+    'multi-delete with andHosts still deletes the group and answers 200',
+    1 === $groupDeletes && 200 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('1,2', '0');
+$t->check(
+    'multi-delete with andHosts=0 deletes no host, only the group',
+    [] === $hostDeletes && 1 === $groupDeletes
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('8,9', '1');
+$t->check(
+    'multi-delete with andHosts for a user who reaches no member deletes no host',
+    [] === $hostDeletes && 1 === $groupDeletes
 );
 
 // --- a scope that really is empty ------------------------------------------
