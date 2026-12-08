@@ -2029,9 +2029,17 @@ checkWebTier() {
     # We care whether bytes came back at all, not just about the status code,
     # because a pre-output fatal loses exactly that. %{http_code} is captured
     # alongside so a 500 can be named as a 500 rather than as "curl exit 22".
-    _resolveSelfCacert
+    # -q first, here and on the retry, so no ~/.curlrc changes these calls.
+    # FOG's anchor whenever the probe can end on https: the URL is https, or
+    # the redirect is on and -L follows :80 to 443. Without it an http-only
+    # install with the redirect on failed verification and fell to the -k
+    # retry's TLS warning.
+    local probeAnchor="${WEB_url_proto}"
+    [[ ${WEB_https_redirect} == yes ]] && probeAnchor="https"
+    _resolveSelfCacert "$probeAnchor"
+    _resolveSelfAddress "$selfName"
     local probeCode=""
-    probeCode=$(curl -sS "${selfCacertOpts[@]}" --noproxy '*' -m 30 -fL -w '%{http_code}' -o "$probeBody" "$probeUrl" 2>>$error_log)
+    probeCode=$(curl -q -sS "${selfCacertOpts[@]}" "${selfResolveOpts[@]}" --noproxy '*' -m 30 -fL -w '%{http_code}' -o "$probeBody" "$probeUrl" 2>>$error_log)
     local probeStat=$?
     local probeSize=$(stat -c %s "$probeBody" 2>/dev/null)
     [[ -z $probeSize ]] && probeSize=0
@@ -2079,7 +2087,7 @@ checkWebTier() {
     # schema deploy in updateDB still refuses to degrade this way.
     if [[ $advice == tls ]]; then
         local retryBody=$(mktemp)
-        curl -sS -k --noproxy '*' -m 30 -fL -o "$retryBody" "$probeUrl" >>$error_log 2>&1
+        curl -q -sS -k "${selfResolveOpts[@]}" --noproxy '*' -m 30 -fL -o "$retryBody" "$probeUrl" >>$error_log 2>&1
         local retryStat=$?
         local retrySize=$(stat -c %s "$retryBody" 2>/dev/null)
         [[ -z $retrySize ]] && retrySize=0
@@ -2124,12 +2132,13 @@ checkWebTier() {
         echo "   PHP in use: $(php -v 2>/dev/null | head -1)"
     elif [[ $advice == tls ]]; then
         echo "   The certificate was rejected AND the page did not render with"
-        echo "   verification skipped, so the web tier is not answering usefully"
-        echo "   on this address either. Check the web server is running and that"
-        echo "   ${selfName} resolves to this server from this server."
+        echo "   verification skipped, so nothing usable is served on"
+        echo "   ${NET_fog_server_ip}:443, where this check connects. Check the web"
+        echo "   server is running and serves FOG on that address."
     else
-        echo "   Check the web server is running and reachable at ${selfName}"
-        echo "   from this host. Full error in $error_log"
+        echo "   Check the web server is running and serves FOG on"
+        echo "   ${NET_fog_server_ip}. This check connects there and asks for"
+        echo "   ${selfName}. Full error in $error_log"
     fi
     echo
     [[ -z $exitFail ]] && exit 1
@@ -2354,7 +2363,16 @@ updateDB() {
             # Verified. This request carries X-Fog-Install-Token, which
             # grants a schema deploy on a server that has no users yet; -k
             # handed that to whoever answered on ${NET_fog_server_ip}.
-            _resolveSelfCacert
+            # https, whatever ${WEB_url_proto} says: on an http-only install
+            # with the redirect on, :80 answers 308 and the POST never ran.
+            # configureHttpd writes the 443 vhost and its certificate in every
+            # mode -- except --no-vhost, which writes no vhost at all. There
+            # 443 may not answer, so an http-only --no-vhost install keeps
+            # http. FOG's anchor is forced only for an https URL.
+            local schemaProto="https"
+            [[ $novhost =~ ^[Yy]([Ee][Ss])?$ && ${WEB_url_proto} == http ]] && schemaProto="http"
+            _resolveSelfCacert "$schemaProto"
+            _resolveSelfAddress "$selfName"
             # The schema page writes each failed step to this file and answers
             # only "Unable to update schema". Note its size first, so only the
             # lines THIS run adds are copied into $error_log below. It is in
@@ -2365,9 +2383,15 @@ updateDB() {
             # -sS and -w, not -fsL. -f discarded the server's error reply and
             # -s hid curl's own error line, so a failed deploy exited 22 with
             # nothing in $error_log, and errorStat showed unrelated lines.
+            #
+            # No -L. curl sends a -H header to every host a redirect names, so
+            # a redirect handed the install token to that host. -q comes
+            # first, so no ~/.curlrc can turn redirects back on. The call goes
+            # straight to ${NET_fog_server_ip} (see _resolveSelfAddress). A 3xx
+            # is a failure below, not a deploy.
             local schemacode schemabody
             schemabody=$(mktemp)
-            schemacode=$(curl -X POST -H "X-Fog-Install-Token: ${installToken}" -d "schemaupdate=1" --noproxy '*' "${selfCacertOpts[@]}" -sSL -w '%{http_code}' -o "$schemabody" ${WEB_url_proto}://${selfName}${WEB_root}management/index.php?node=schema 2>>$error_log)
+            schemacode=$(curl -q -X POST -H "X-Fog-Install-Token: ${installToken}" -d "schemaupdate=1" --noproxy '*' "${selfCacertOpts[@]}" "${selfResolveOpts[@]}" -sS -w '%{http_code}' -o "$schemabody" ${schemaProto}://${selfName}${WEB_root}management/index.php?node=schema 2>>$error_log)
             local schemarc=$?
             { cat "$schemabody"; echo; } >>$error_log 2>&1
             # A database step whose code differs from this release's step of
@@ -2378,7 +2402,9 @@ updateDB() {
             local stepcheck
             stepcheck=$(grep -o 'FOG_SCHEMA_STEPS [^"\\]*' "$schemabody" 2>/dev/null | head -n 1)
             rm -f "$schemabody"
-            if [[ $schemarc -eq 0 && ${schemacode:-0} -ge 400 ]]; then
+            # 300, not 400: with no -L a redirect is the final answer, and the
+            # schema page never ran.
+            if [[ $schemarc -eq 0 && ${schemacode:-0} -ge 300 ]]; then
                 {
                     echo "Schema deploy failed: HTTP ${schemacode}."
                     if [[ -f $schemaErrLog ]]; then
@@ -2399,7 +2425,7 @@ updateDB() {
                     echo "Failed!"
                     echo
                     echo " * TLS verification failed talking to this server's own web tier at"
-                    echo "   ${WEB_url_proto}://${selfName}${WEB_root} -- so the schema was NOT deployed."
+                    echo "   ${schemaProto}://${selfName}${WEB_root} -- so the schema was NOT deployed."
                     echo " * This step used to skip verification, which handed the schema"
                     echo "   install token to whatever answered on that address. It no longer"
                     echo "   does, so a certificate this host cannot verify now stops here."
@@ -2412,8 +2438,9 @@ updateDB() {
                     echo "       replaced without telling the installer -- re-run with"
                     echo "       --external-ca, or point ${PKI_web_vhost_cert:-the vhost cert path}"
                     echo "       at the certificate you are actually serving"
-                    echo "     - ${selfName} does not resolve to this server FROM this server"
-                    echo "       (check /etc/hosts and this host's resolver, not just DNS)"
+                    echo "     - the certificate served on ${NET_fog_server_ip}:443 does not"
+                    echo "       cover ${selfName} (this call connects to that address and"
+                    echo "       checks the certificate against the name)"
                     echo " * Full error in $error_log"
                     echo
                     tail -n 5 $error_log
@@ -9078,9 +9105,14 @@ _resolveNetbootHost() {
 # These calls used to pass -k. That mattered more than it looks: the schema
 # update carries X-Fog-Install-Token, a secret that grants a schema deploy on a
 # server with no users yet, and it was being handed to whoever answered.
+#
+# $1 = https forces the anchor whatever ${WEB_url_proto} says. The schema POST
+# goes over HTTPS on an http-only install too (see updateDB), and checkWebTier
+# can follow the redirect to HTTPS. The store does not know FOG's CA yet at
+# that point.
 _resolveSelfCacert() {
     selfCacertOpts=()
-    [[ ${WEB_url_proto} == https ]] || return 0
+    [[ ${WEB_url_proto} == https || $1 == https ]] || return 0
     # A leaf issued outside FOG chains to a PUBLIC root the system store
     # already holds. --cacert REPLACES that store rather than adding to it, so
     # naming FOG's own root here does not add trust -- it removes the only
@@ -9090,6 +9122,27 @@ _resolveSelfCacert() {
     _resolveTrustAnchor >>$error_log 2>&1 || return 0
     [[ -s $trustAnchorPem ]] || return 0
     selfCacertOpts=(--cacert "$trustAnchorPem")
+}
+# The --resolve arguments for a call this server makes to ITSELF by name (#2562).
+#
+# Sets $selfResolveOpts, which callers splice in as "${selfResolveOpts[@]}".
+# The self-calls dial $(_servedCertName), because the certificate is issued for
+# the name. But /etc/hosts resolves that name first, and Debian maps a machine's
+# own FQDN to 127.0.1.1. nginx listens on ${NET_fog_server_ip}:443 only, on
+# purpose, so that it serves FOG's certificate for FOG's address and not for
+# every site on a shared nginx. So the probe got "connection refused" and the
+# install stopped. --resolve sends the connection to the address the web server
+# listens on, and keeps the name for SNI and for the certificate check. It
+# covers both ports, because -L can follow the :80 redirect to :443.
+#
+# Empty when there is no address, or when the name is the address already.
+_resolveSelfAddress() {
+    local name="$1" addr
+    selfResolveOpts=()
+    addr=$(echo ${NET_fog_server_ip} | awk '{print $1}')
+    [[ -z $name || -z $addr || $name == "$addr" ]] && return 0
+    [[ $addr == *:* ]] && addr="[${addr}]"
+    selfResolveOpts=(--resolve "${name}:80:${addr}" --resolve "${name}:443:${addr}")
 }
 # Anchor this server's own CA in this server's own system trust store.
 #
