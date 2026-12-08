@@ -8309,10 +8309,24 @@ _installNodeWebCert() {
     # the old one, so ask the master again. The text, not the exit status:
     # OpenSSL 1.1 exits 0 on a mismatch, 3.x exits 1.
     # An empty address prints "IP  does match" on both, so it is not a match.
+    #
+    # "Good" also means more than 30 days left, the same window the main
+    # server's web certificate uses (_createWebLeaf). Without it a leaf with 10
+    # days left still verifies, so the node kept it and asked the master again
+    # only after it had expired (#2592).
+    #
+    # issued: the master issued the leaf. -no_check_time, so an expired leaf
+    # still counts as the master's; the expiry has its own check below.
+    # named: the leaf names this node's address.
+    local issued=0 named=0
     if [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1 && \
+        openssl verify -no_check_time -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
+        issued=1
         openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkip "${NET_fog_server_ip}" 2>>$error_log \
-            | grep -q ' does match'; then
+            | grep -q ' does match' && named=1
+    fi
+    if [[ $issued -eq 1 && $named -eq 1 ]] && \
+        openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         # Still point ${PKI_web_trust_chain} at it. writeUpdateFile runs BEFORE this
         # function on a node (installfog.sh), so the assignment in the success
         # branch below is never persisted -- which means on every LATER run
@@ -8331,16 +8345,31 @@ _installNodeWebCert() {
         # certificate from memory until something else restarts it.
         systemctl reload "${WEB_server_engine}" >>$error_log 2>&1 || \
             systemctl restart "${WEB_server_engine}" >>$error_log 2>&1
-    elif [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
-        # The master issued one before, it still verifies, and the guard above
-        # turned it down only because it does not name this address.
+    elif [[ $issued -eq 1 ]]; then
+        # The master issued the leaf this node keeps serving, so the trust
+        # anchor is still the master's chain, the same as the early return
+        # above. Without this, a refused renewal anchors the node's own
+        # self-signed CA from .fogsettings.
+        PKI_web_trust_chain="$chain"
+        # The guard above turned the leaf down because it does not name this
+        # address, or because it has 30 days or fewer left, or has expired.
+        # Name the reason that applies (#2592).
         echo "Skipped"
-        echo " * This node keeps the certificate the master issued earlier. It"
-        echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
-        echo "   that address rejects it."
-        echo " * Make sure Storage Management lists this node at"
-        echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        if [[ $named -eq 1 ]]; then
+            local verb=expires
+            openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend 0 >/dev/null 2>&1 || verb=expired
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
+            echo "   and the master did not issue a new one."
+            echo " * Check that the master is reachable, then re-run the installer here"
+            echo "   before that date."
+        else
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
+            echo "   that address rejects it."
+            echo " * Make sure Storage Management lists this node at"
+            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        fi
     else
         echo "Skipped"
         echo " * This node keeps its own self-signed certificate, which is what"
