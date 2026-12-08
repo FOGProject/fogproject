@@ -100,8 +100,15 @@ fi
 # leaves nothing behind, which is why the read below still tries both files.
 # See .githooks/lib/write-version-file.sh for why the version is generated
 # rather than tracked (GH-1513).
+#
+# The generator and the branch read below go through asRepoOwner and repoGit
+# (GH-2563, lib/common/repoowner.sh). functions.sh is the one file that loads
+# repoowner.sh, so it is sourced here, ahead of them. Its top level defines
+# functions and a few defaults, and reads neither $version nor $error_log.
+. ../lib/common/functions.sh
+fogRepoDir="$(cd .. && pwd)"
 if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
-    sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
+    asRepoOwner "$fogRepoDir" sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
 fi
 
 # The generated file first, then the tracked fallback. Both carry the version
@@ -114,6 +121,18 @@ if [[ -z $version ]]; then
         [[ -n $version ]] && break
     done
 fi
+# GH-2563: a git checkout on a working branch that got no generated version.php
+# still reads the release constant above, so downloadfiles() took it for a
+# release and fetched the FOS release of that tag instead of Latest. A shallow
+# clone (git clone --depth 1) is the usual case: its commit graph is truncated,
+# so the generator writes nothing for it. master (the release pin), a detached
+# release tag and a tarball with no .git stay on the FOS release that matches
+# their version. An explicit --fos-channel release still wins (downloadfiles()).
+unreleasedCheckout=0
+if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
+fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
 timestamp=$(date +%s)
@@ -121,7 +140,6 @@ backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
 # caller's environment must not silence _warnSshPasswordAuth.
 fogSshKeyAuthorized=""
-. ../lib/common/functions.sh
 . ../lib/common/uninstall.sh
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.

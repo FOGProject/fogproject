@@ -151,15 +151,24 @@ fi
 
 # Read the same way offerRevert() does: off disk, stripped of quoting.
 recorded=$(sed -n 's/^FOG_last_good_commit=//p' "${fogprogramdir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
-head=$(git -C "$gitpath" rev-parse HEAD 2>/dev/null)
+# Reads go through repoGit (GH-2563): under su - root cannot read a clone it
+# does not own. The checkout below stays a root write. A failed read is kept:
+# --checkout and --restore-db decide from it, so they refuse to run on it.
+head=$(repoGit "$gitpath" rev-parse HEAD 2>/dev/null)
+headReadStatus=$?
 
 # FOG_SCHEMA of the code at a given commit, read out of git rather than off
 # disk so it can be asked of a commit that is NOT checked out -- which is how
 # the report says "this dump would be restorable after --checkout" without
 # moving anything first. Empty for a commit with no 1.6 System.php, which is
 # how a 1.5 commit is told apart: that crossing belongs to revertfog.sh.
+#
+# Returns 2 when git cannot read the commit at all (GH-2563), so a refused
+# read -- ownership, or runuser refusing a locked or expired owner account --
+# is not reported as "not a 1.6 commit".
 schemaOfCommit() {
-    git -C "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
+    repoGit "$gitpath" cat-file -e "$1^{commit}" 2>/dev/null || return 2
+    repoGit "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
         | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}'
 }
 # The schemaVersion row a dump would put back. mysqldump-php wrote it as
@@ -177,10 +186,22 @@ schemaOfDump() {
     ' "$1" 2>/dev/null
 }
 short() { echo "${1:0:12}"; }
+# Why a commit's schema could not be read, for the refusals below.
+unreadableCommit() {
+    echo " * git could not read $(short "$1") in ${gitpath}. The commit is missing"
+    echo " * from the checkout, or git was refused: the checkout belongs to another"
+    echo " * user, or runuser refused that owner's account (locked or expired)."
+    echo " * Nothing done."
+}
 
 recordedSchema=""
-[[ -n $recorded ]] && recordedSchema=$(schemaOfCommit "$recorded")
+recordedSchemaStatus=0
+if [[ -n $recorded ]]; then
+    recordedSchema=$(schemaOfCommit "$recorded")
+    recordedSchemaStatus=$?
+fi
 headSchema=$(schemaOfCommit "$head")
+headSchemaStatus=$?
 
 [[ -n ${DB_host} ]] && host="--host=${DB_host}"
 sqloptionsuser="${host} -s --user=${DB_user}"
@@ -249,6 +270,16 @@ if [[ $doCheckout -eq 0 && -z $dumpfile ]]; then
     exit 0
 fi
 
+# Fail closed (GH-2563). Both steps below decide from HEAD and its schema. If
+# git could not read HEAD -- runuser refused the owner's account, or the owner
+# cannot read the checkout -- neither decision can be trusted.
+if [[ $headReadStatus -ne 0 ]]; then
+    echo
+    echo " * Could not read the checked-out commit in ${gitpath} (git rev-parse HEAD"
+    echo " * failed), so the checkout and the dump cannot be checked. Nothing done."
+    exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # --checkout
 # ---------------------------------------------------------------------------
@@ -261,6 +292,10 @@ if [[ $doCheckout -eq 1 ]]; then
     if [[ $head == "$recorded" ]]; then
         echo " * The checkout is already at $(short "$recorded"). Nothing done."
         exit 0
+    fi
+    if [[ $recordedSchemaStatus -eq 2 ]]; then
+        unreadableCommit "$recorded"
+        exit 1
     fi
     if [[ -z $recordedSchema ]]; then
         echo " * $(short "$recorded") is not a 1.6 commit. Going back across the 1.5"
@@ -286,6 +321,7 @@ if [[ $doCheckout -eq 1 ]]; then
         errorStat 0
         head="$recorded"
         headSchema="$recordedSchema"
+        headSchemaStatus=$recordedSchemaStatus
     else
         echo "Failed"
         echo " * git refused. See $error_log -- usually local changes in the way."
@@ -319,6 +355,10 @@ if [[ -n $dumpfile ]]; then
     # recorded commit. Old code at a newer schema, or new code at an older
     # one, is the state this script exists to get people OUT of, so it will
     # not create it.
+    if [[ $headSchemaStatus -eq 2 ]]; then
+        unreadableCommit "$head"
+        exit 1
+    fi
     if [[ -z $headSchema ]]; then
         echo " * The checked-out commit has no 1.6 System.php. If you are going back to"
         echo " * 1.5, bin/revertfog.sh restores the database AND the web tree; this"

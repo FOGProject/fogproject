@@ -74,6 +74,8 @@ fi
 # have no mysql, and what is under test is the DECISION, not the query.
 schemaVersionInDB() { echo "$FAKE_SCHEMA_NOW"; }
 
+# Both read HEAD through repoGit, which functions.sh takes from here (GH-2563).
+. "$root/lib/common/repoowner.sh"
 eval "$snippet"
 
 work=$(mktemp -d)

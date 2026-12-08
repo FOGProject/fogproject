@@ -76,6 +76,9 @@ for fn in normalizeChannel channelToBranch newestBranch rcBranch betaBranch bran
         exit 1
     fi
 done
+# newestBranch reads origin through repoGit, which functions.sh takes from here
+# (GH-2563).
+. "$root/lib/common/repoowner.sh"
 eval "$snippet"
 
 work=$(mktemp -d)

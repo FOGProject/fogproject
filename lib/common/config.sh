@@ -212,7 +212,7 @@ serviceList="$initdMCfullname $initdSYfullname $initdSDfullname $initdPHfullname
 # whatever branch is already checked out; left unset if that is not one of
 # the three known channel branches (e.g. a feature/PR branch, or no git repo
 # at all for a tarball install) rather than guessing.
-[[ -z ${FOG_update_channel} ]] && FOG_update_channel="$(branchToChannel "$(git -C "${FOG_git_path}" rev-parse --abbrev-ref HEAD 2>/dev/null)" 2>/dev/null)"
+[[ -z ${FOG_update_channel} ]] && FOG_update_channel="$(branchToChannel "$(repoGit "${FOG_git_path}" rev-parse --abbrev-ref HEAD 2>/dev/null)" 2>/dev/null)"
 # Fold a value stored under the retired stable/staging/dev vocabulary to its
 # canonical spelling (GH-1279), so writeUpdateFile persists the new one and the
 # admin's file stops disagreeing with the docs. Only ever rewrites a value that
