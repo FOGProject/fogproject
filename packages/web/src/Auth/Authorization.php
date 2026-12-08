@@ -1415,7 +1415,8 @@ class Authorization extends FOGBase
      *
      * @param string $perm    the resolved permission, or null
      * @param string $outcome Audit::ALLOWED or Audit::DENIED
-     * @param string $surface 'page' or 'api'
+     * @param string $surface 'page', 'api', 'task' (assertTaskType()) or
+     *                        'inline' (assertPermission())
      * @param string $subject the node or class the request addressed
      * @param int    $id      the object id, when the route carries one
      *

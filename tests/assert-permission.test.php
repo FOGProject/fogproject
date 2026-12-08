@@ -15,8 +15,10 @@
  *     caller's message, or the generic one when none is given;
  *   - the REAL callers, each driven with only the database faked:
  *     BootPin::issueForImage(), BootPin::issueForSession() and
- *     Route::_joiningCreate() on an existing group. Each refuses exactly as
- *     before (403, same message) and now writes the row. The "and hosts"
+ *     Route::_joiningCreate() on an existing group, and Route::task() on a
+ *     group with conflicts=replace (in a php-cgi child, with the exact body
+ *     checked). Each refuses exactly as before (403, same message) and now
+ *     writes the row. The "and hosts"
  *     caller, FOGPage::_deleteHostsByID(), exits through jsonSend(), so it
  *     is driven in its child process by tests/group-target-hosts.test.php.
  *
@@ -30,6 +32,75 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+
+// Route::task() reads its body from php://input, which the CLI SAPI does
+// not fill, so that caller runs in a php-cgi child (the method of
+// api-bad-request-statuses.test.php).
+if (isset($_GET['case']) && 'taskreplace' === $_GET['case']) {
+    runTaskReplaceChild();
+    exit(0);
+}
+
+/**
+ * POST /group/9/task with conflicts=replace, for a user who may start the
+ * task type but holds no task.task. Prints the status and body the route
+ * answered, and the number of DENIED task.task audit rows.
+ *
+ * @return void
+ */
+function runTaskReplaceChild()
+{
+    FogTestHarness::boot('assert-permission-child');
+    FogTestHarness::setStatic('FOGBase', 'reqmethod', 'POST');
+    $db = FogTestHarness::fakeDb();
+    $denied = 0;
+    $db->responder = function ($sql, $params) use (&$denied) {
+        if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
+            $values = array_values((array)$params);
+            if (in_array('denied', $values, true)
+                && in_array('task.task', $values, true)
+            ) {
+                ++$denied;
+            }
+            return [];
+        }
+        if (false !== strpos($sql, 'FROM `groups`')) {
+            return [
+                'groupID' => 9, 'groupName' => 'lab', 'groupBuilding' => 0,
+                'groupCreateBy' => '', 'groupDateTime' => '',
+                'groupDesc' => '', 'groupExpectedHosts' => 0,
+                'groupAutoSpeedSplit' => 0,
+                'groupInit' => '', 'groupKernel' => '',
+                'groupKernelArgs' => '', 'groupOrder' => '',
+                'groupPrimaryDisk' => ''
+            ];
+        }
+        return null;
+    };
+    $user = (new User())->set('id', 7)->set('name', 'operator');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $user);
+    }
+    FogTestHarness::setStatic('Authorization', '_taskTypes', [1 => 'Deploy']);
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic(
+        'Authorization',
+        '_permCache',
+        [7 => ['group.task', 'tasktype.*']]
+    );
+    try {
+        Route::asValue(
+            function () {
+                Route::task('group', 9);
+            }
+        );
+        echo "ALLOWED\n";
+    } catch (\Throwable $e) {
+        echo 'STATUS ' . $e->getCode() . ' '
+            . str_replace("\n", ' ', $e->getMessage()) . "\n";
+    }
+    echo 'DENIED=' . $denied . "\n";
+}
 
 FogTestHarness::boot('assert-permission');
 $db = FogTestHarness::fakeDb();
@@ -247,6 +318,52 @@ list($msg, $code) = thrown($join);
 $t->check(
     'join on an existing group with group.edit: no DENIED row',
     [] === deniedFor($sink->rows(), 'group.edit')
+);
+
+// ---- caller: Route::task() on a group with conflicts=replace --------------
+
+$cgi = trim((string)shell_exec('command -v php-cgi 2>/dev/null'));
+$out = '';
+if ('' !== $cgi) {
+    $body = '{"taskTypeID":1,"conflicts":"replace"}';
+    $pipes = [];
+    $proc = proc_open(
+        [$cgi, '-q'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        [
+            'REDIRECT_STATUS' => '200',
+            'SCRIPT_FILENAME' => __FILE__,
+            'REQUEST_METHOD' => 'POST',
+            'CONTENT_TYPE' => 'application/json',
+            'CONTENT_LENGTH' => (string)strlen($body),
+            'QUERY_STRING' => 'case=taskreplace',
+            'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+        ]
+    );
+    if (is_resource($proc)) {
+        fwrite($pipes[0], $body);
+        fclose($pipes[0]);
+        $out = (string)stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+    }
+}
+$t->check('php-cgi is available to drive Route::task()', '' !== $cgi);
+$t->check(
+    'task replace without task.task: 403 with the unchanged body ('
+    . trim($out) . ')',
+    1 === preg_match(
+        '/^STATUS 403 \{"error":"You may not cancel tasks"\}$/m',
+        $out
+    )
+);
+$t->check(
+    'task replace without task.task: one DENIED task.task row',
+    1 === preg_match('/^DENIED=1$/m', $out)
 );
 
 $t->finish();

@@ -7528,17 +7528,17 @@ class Route extends FOGBase
                 return;
             }
             // Replacing cancels tasks: the permission Task Management's
-            // cancel needs.
-            if ('replace' === $task->conflicts
-                && !Authorization::can('task.task')
-            ) {
-                self::_sendCaught(
-                    new \Exception(
-                        _('You may not cancel tasks'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    )
-                );
-                return;
+            // cancel needs. The refusal writes a DENIED audit row (#2559).
+            if ('replace' === $task->conflicts) {
+                try {
+                    Authorization::assertPermission(
+                        'task.task',
+                        _('You may not cancel tasks')
+                    );
+                } catch (\Exception $e) {
+                    self::_sendCaught($e);
+                    return;
+                }
             }
         }
         // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
