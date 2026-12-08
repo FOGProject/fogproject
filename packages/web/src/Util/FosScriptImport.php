@@ -252,15 +252,15 @@ final class FosScriptImport
         $ssh = null;
         try {
             [$ssh, $nfs, $label] = $io['connect']($gid);
-            if (!@mkdir($tmp, 02770) && !is_dir($tmp)) {
+            if (!@mkdir($tmp, FosScriptStore::DIR_MODE) && !is_dir($tmp)) {
                 throw new \RuntimeException('the temporary folder could not be created');
             }
-            @chmod($tmp, 02770);
+            @chmod($tmp, FosScriptStore::DIR_MODE);
             foreach (array_keys(FosScriptStore::TREES) as $tree) {
-                if (!@mkdir($tmp . '/' . $tree, 02770)) {
+                if (!@mkdir($tmp . '/' . $tree, FosScriptStore::DIR_MODE)) {
                     throw new \RuntimeException('a temporary folder could not be created');
                 }
-                @chmod($tmp . '/' . $tree, 02770);
+                @chmod($tmp . '/' . $tree, FosScriptStore::DIR_MODE);
             }
             foreach ($trees as $tree) {
                 $lines = array_merge(
@@ -464,10 +464,10 @@ final class FosScriptImport
                 continue;
             }
             if (ScriptTree::S_DIR === $mode) {
-                if (!@mkdir($dest . '/' . $relChild, 02770)) {
+                if (!@mkdir($dest . '/' . $relChild, FosScriptStore::DIR_MODE)) {
                     throw new \RuntimeException('a temporary folder could not be created');
                 }
-                @chmod($dest . '/' . $relChild, 02770);
+                @chmod($dest . '/' . $relChild, FosScriptStore::DIR_MODE);
                 self::_copy($ssh, $remote, $relChild, $dest, $files, $skips, $total);
                 continue;
             }
@@ -477,14 +477,21 @@ final class FosScriptImport
             }
             $size = (int)$st['size'];
             if ($size > ScriptTree::MAX_SIZE) {
-                self::_skip($skips, 'file over 16 MiB');
+                self::_skip(
+                    $skips,
+                    sprintf('file over %d MiB', ScriptTree::MAX_SIZE >> 20)
+                );
                 continue;
             }
             if (count($files) >= ScriptTree::MAX_FILES
                 || $total + $size > ScriptTree::MAX_TOTAL
             ) {
                 throw new \RuntimeException(
-                    'the tree is over a cap (1000 files, 64 MiB in total)'
+                    sprintf(
+                        'the tree is over a cap (%d files, %d MiB in total)',
+                        ScriptTree::MAX_FILES,
+                        ScriptTree::MAX_TOTAL >> 20
+                    )
                 );
             }
             $bytes = (string)$ssh->readFile($remote, $size + 1);
@@ -527,7 +534,7 @@ final class FosScriptImport
         if (strlen($bytes) !== @file_put_contents($file, $bytes)) {
             throw new \RuntimeException('a file could not be written to the script store');
         }
-        @chmod($file, 0640);
+        @chmod($file, FosScriptStore::FILE_MODE);
     }
     /**
      * Writes the import report file of the store.
@@ -546,7 +553,7 @@ final class FosScriptImport
                 . '-' . bin2hex(random_bytes(3)) . '.txt';
         }
         @file_put_contents($file, implode("\n", $lines) . "\n", LOCK_EX);
-        @chmod($file, 0640);
+        @chmod($file, FosScriptStore::FILE_MODE);
     }
     /**
      * Removes a folder of the store without following a symlink.

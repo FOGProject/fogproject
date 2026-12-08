@@ -119,10 +119,17 @@ $false = [
     ],
 ];
 $out = $render($false + ['storageNodeGroup' => 4], $ipxe);
-$lines = $kernels($out);
+// The taskless menu entries come first; the false-tasking line is the
+// one that carries capone=1.
+$lines = array_values(array_filter(
+    $kernels($out),
+    function ($l) {
+        return false !== strpos($l, 'capone=1');
+    }
+));
 $check(
     'iPXE false tasking carries fosscripts=4 after storage=',
-    count($lines) >= 1 && $lineHas($lines[0], 4)
+    1 === count($lines) && $lineHas($lines[0], 4)
 );
 
 // No storage node at all: group 0.

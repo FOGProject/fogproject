@@ -69,13 +69,13 @@ final class FosScriptStore
      *
      * @var int
      */
-    private const DIR_MODE = 02770;
+    public const DIR_MODE = 02770;
     /**
      * The mode of a file the web tier writes.
      *
      * @var int
      */
-    private const FILE_MODE = 0640;
+    public const FILE_MODE = 0640;
     /**
      * The store path a test sets, null for the installed one.
      *
