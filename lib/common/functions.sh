@@ -1397,12 +1397,22 @@ _serverIp6List() {
 # and nginx can no longer bind it, nginx does not start until the installer
 # runs again. A changed IPv4 address does the same today. A link-local (fe80::)
 # or zone-id (%eth0) entry is skipped, because nginx cannot bind it as written.
-# A server with no IPv6 address prints nothing: no IPv6 listener.
+# An address is bound only when this host holds it now (stable, any interface).
+# The SAN list can name an address the host lacks, such as a NAT or public
+# address added by hand. Binding it stops nginx at install time and takes IPv4
+# down too. A server with no such address prints nothing: no IPv6 listener.
 _nginxListen6() {
-    local a
+    local a held want h
+    held=$(ip -6 -o addr show scope global 2>/dev/null | awk '
+        $3 == "inet6" && !/ (tentative|deprecated|temporary) / { split($4, a, "/"); print a[1] }
+    ')
     for a in $(_serverIp6List); do
         [[ $a == fe80:* || $a == *%* ]] && continue
-        echo "    listen [$a]:443 ssl$1;"
+        # Compare in canonical form: two spellings of one address are equal.
+        want=$(_ipv6Canonical "$a")
+        for h in $held; do
+            [[ $(_ipv6Canonical "$h") == "$want" ]] && { echo "    listen [$a]:443 ssl$1;"; break; }
+        done
     done
 }
 # The IPv6 address this server offers to clients as its boot server. With
