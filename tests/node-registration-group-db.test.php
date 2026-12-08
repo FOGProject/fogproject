@@ -185,18 +185,20 @@ $moveNodeAddress = $lifted['moveNodeAddress'];
 
 $t = new FogChecks();
 
-// The branches' wiring, which the lifted bodies cannot show.
+// The branches' wiring, which the lifted bodies cannot show. GH-2529: the
+// script is a command-line one, so the status becomes the exit code (0 only
+// for 200) instead of an HTTP response code.
 $t->check(
-    'the newNode branch passes the decoded fields and sends the status',
+    'the newNode command passes the parsed fields and exits on the status',
     1 === preg_match(
-        "/isset\(\\\$_POST\['newNode'\]\).*?registerNewNode\(\\\$stripped.*?http_response_code\(\\\$status\)/s",
+        "/'newNode' === \\\$command\).*?registerNewNode\(\\\$stripped\).*?exit\(200 === \\\$status \? 0 : 1\)/s",
         $code
     )
 );
 $t->check(
-    'the nodePass branch sends the status updateNodeCredentials() returns',
+    'the nodePass command exits on the status updateNodeCredentials() returns',
     1 === preg_match(
-        "/isset\(\\\$_POST\['nodePass'\]\).*?updateNodeCredentials\(\\\$ip, \\\$user, \\\$pass\).*?http_response_code\(\\\$status\)/s",
+        "/'nodePass' === \\\$command\).*?updateNodeCredentials\(\\\$ip, \\\$user, \\\$pass\).*?exit\(200 === \\\$status \? 0 : 1\)/s",
         $code
     )
 );

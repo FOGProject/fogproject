@@ -1097,63 +1097,66 @@ applySystemHostname() {
     fi
     _ensureHostsEntry "$fqdn" "$short"
 }
-# Reports one node<->master maintenance POST that did not land, and says how.
+# Runs one of the maintenance/ scripts as the web user and prints its stdout.
 #
-# GH-575: the two calls below post to this node's own web tier, and what
-# actually reaches that web tier is not always what the installer aimed at.
-# Three things intercept it, and none of them is a connection failure -- curl
-# exits 0 every time:
+# GH-2529: these were web endpoints the installer reached with curl. They are
+# command-line scripts now, so nothing in maintenance/ is reachable over HTTP,
+# and nothing depends on the web server being up or on an install finishing.
 #
-#   * an inline filtering proxy answering for the address (the reporter's was
-#     an iboss appliance returning ERR_CONNECT_FAIL as an HTML block page),
-#   * this node's own web tier bouncing every request to ?node=schema when it
-#     cannot read the master's database -- a 308, which is what a storage node
-#     under SELinux did before fog.te grew its mysqld_port_t rule,
-#   * anything else in front of the server that answers 200 with markup.
+# As the web user, never as root. A root run can leave root-owned files in
+# FOG's cache that the web server then cannot rewrite. su rather than
+# runuser: runuser is util-linux only and Alpine's busybox lacks it, while su
+# -s is in both. The command goes through printf %q and is run by this shell
+# ($BASH), so a password with a quote or a space in it survives intact. cd /
+# first, because the installer's own directory may be unreadable to that user.
+# display_errors=stderr keeps a PHP error out of the stdout the caller parses;
+# it lands in the error log instead.
 #
-# So both a status check and a body check are needed, and they catch different
-# halves: a 3xx has no markup in it, and an interception answering 200 has no
-# bad status. create_update_node.php outputs nothing at all on success -- both
-# of its branches fall off the end after save() -- so a '<' in the body is the
-# response of something that is not it.
+# The PHP binary is named the way checkPhpExtensions' caller names it: php
+# plus $php_apk when that exists (Alpine ships php83 and the like), else php.
+#
+# A secret never goes in the argument list, which any local user can read in
+# ps. Pass --pass=- and set _maintenanceStdin to the secret: it is written to
+# the script's stdin, which su hands on to php. The caller sets it as a prefix
+# assignment, which bash exports to every child for the length of the call, so
+# it is copied to a local and unset first: otherwise the secret would sit in
+# the environment of su, bash and php.
+#
+# $1 the script name, the rest its arguments. The exit status is the script's.
+_runMaintenanceScript() {
+    local script="${webdirdest%/}/maintenance/$1" cmd phpbin="php" stdin="${_maintenanceStdin-}"
+    unset _maintenanceStdin
+    shift
+    [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
+    printf -v cmd '%q ' "$phpbin" -d display_errors=stderr "$script" "$@"
+    (cd / && su -s "$BASH" "$apacheuser" -c "$cmd" 2>>$error_log <<<"$stdin")
+}
+# Reports one node<->master maintenance call that did not land, and says how.
+#
+# GH-575 wrote this for the HTTP calls, which a filtering proxy or a 308 to the
+# schema page could answer in the script's place. GH-2529 made them command
+# line runs, so that whole class is gone; what is left is the script's exit
+# status and the one reason line it prints.
 #
 # Not fatal, in either caller. By this point the node's shares, services and
 # FTP are configured, and both operations have a normal by-hand recovery in
 # Storage Management. Same choice _installNodeWebCert() makes when the master
 # declines to issue: say plainly what failed, then carry on.
 #
-# $1 status, $2 response body, $3 what the caller was trying to do, $4 the
-# recovery to name, when "re-run this installer" would not retry the call.
-_reportNodePostFailure() {
-    local status="${1:-000}" body="$2" what="$3" recovery="$4"
+# $1 exit status, $2 the script's stdout, $3 what the caller was trying to do,
+# $4 the recovery to name, when "re-run this installer" would not retry the
+# call.
+_reportNodeStepFailure() {
+    local status="${1:-1}" body="$2" what="$3" recovery="$4"
     echo "Failed"
-    echo " * ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php"
-    case $status in
-        000)
-            # curl's own placeholder when no HTTP response arrived at all --
-            # refused, timed out, TLS handshake failed. Not an interception.
-            echo "   could not be reached, so ${what}."
-            ;;
-        *)
-            echo "   answered HTTP ${status}, so ${what}."
-            ;;
-    esac
-    case $status in
-        3*)
-            echo " * A redirect here usually means this node's own web tier cannot"
-            echo "   reach the master's database and is bouncing every request to"
-            echo "   the schema page -- check for SELinux denials with:"
-            echo "     ausearch -m avc -ts recent"
-            ;;
-    esac
-    if [[ $body == *'<'* ]]; then
-        echo " * The reply was markup, not this server's answer, so something on"
-        echo "   the network answered in its place. A filtering proxy in front of"
-        echo "   ${NET_fog_server_ip} is the usual cause; exempt this server from it."
-    elif [[ -n $body ]]; then
-        # The endpoint's own reason line, for example "refused: no storage
+    echo " * ${webdirdest%/}/maintenance/create_update_node.php"
+    echo "   exited ${status}, so ${what}."
+    if [[ -n $body ]]; then
+        # The script's own reason line, for example "refused: no storage
         # group exists to put this node in". First line only, length-capped.
-        echo " * The master said: ${body%%$'\n'*}" | cut -c1-200
+        echo " * The script said: ${body%%$'\n'*}" | cut -c1-200
+    else
+        echo " * It printed no reason; see ${error_log}."
     fi
     if [[ -n $recovery ]]; then
         echo " * ${recovery}"
@@ -1166,10 +1169,9 @@ _reportNodePostFailure() {
 # one per line as "<id><TAB><name>", lowest id first.
 #
 # The reply is one group per line as "<id> <base64 name>". Prints nothing for
-# a reply that is not that list: markup is something else answering in the
-# endpoint's place, and a create_update_node.php older than listGroups answers
-# it with an empty 200. Control characters are dropped from each name, because
-# the name is printed in the question.
+# a reply that is not that list, and a create_update_node.php older than
+# listGroups prints nothing. Control characters are dropped from each name,
+# because the name is printed in the question.
 _parseStorageGroupList() {
     local body="$1" id b64 name
     [[ $body == *'<'* ]] && return 0
@@ -1184,9 +1186,10 @@ _parseStorageGroupList() {
 # What check_node_exists.php answers for ${NET_fog_server_ip}: the literal
 # "exists" when the master has a node at this address, anything else when it
 # does not or could not say. One call shared by registerStorageNode and
-# chooseStorageGroup (#2537). -k on purpose -- see registerStorageNode.
+# chooseStorageGroup (#2537). GH-2529: a command-line run as the web user
+# (_runMaintenanceScript), not an HTTP call, so nothing crosses a network.
 _nodeExistsReply() {
-    curl -s --noproxy '*' -X POST -d "ip=${NET_fog_server_ip}" -d "fogverified" -kL ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/check_node_exists.php -o -
+    _runMaintenanceScript check_node_exists.php --ip="${NET_fog_server_ip}"
 }
 # Decides which storage group registerStorageNode asks the master for, in
 # ${nodeGroupID}. Empty means "ask for none", and the master then uses its
@@ -1195,36 +1198,33 @@ _nodeExistsReply() {
 # Runs before writeUpdateFile, so an answer is saved as ${STORAGE_group_id}
 # and answers the question on a later run and under -y.
 #
-#   * no list (an older endpoint, an interception, no answer): no question;
+#   * no list (the script failed or printed no groups): no question;
 #   * ${STORAGE_group_id} set: used when the master has that group, else a
 #     warning and the lowest group;
 #   * one group, or -y with no saved answer: no question, the lowest group;
 #   * otherwise: the question, with the lowest group as the default.
 #
 # A node the master already has keeps its group: registerStorageNode finds it
-# and posts nothing, so an answer here changes nothing for it. So the master
+# and registers nothing, so an answer here changes nothing for it. So the master
 # is asked first, and a node it already has is not asked the question
-# (#2537). Any reply but "exists" -- no answer, an interception -- asks it:
+# (#2537). Any reply but "exists" -- no answer, a failed run -- asks it:
 # the answer only takes effect at registration, so asking is the safe side.
 #
-# -k on purpose -- see registerStorageNode. This runs at the same point of a
-# fresh node install, before any anchor exists. It sends no secret, and the
-# master checks the group it is later asked for.
+# GH-2529: reads the list through create_update_node.php listGroups, run as the
+# web user (_runMaintenanceScript), not over HTTP.
 chooseStorageGroup() {
-    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
     local body status groups lowest id name answer
     nodeGroupID=""
     if [[ $(_nodeExistsReply) == exists ]]; then
         echo "chooseStorageGroup: the master already has this node; no question" >>$error_log
         return 0
     fi
-    body=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "listGroups" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-    status=${body##*$'\n'}
-    body=${body%$'\n'*}
-    [[ $status == 2* ]] || body=""
+    body=$(_runMaintenanceScript create_update_node.php listGroups)
+    status=$?
+    [[ $status -eq 0 ]] || body=""
     groups=$(_parseStorageGroupList "$body")
     if [[ -z $groups ]]; then
-        echo "chooseStorageGroup: no storage group list (HTTP ${status}); the master uses its lowest group" >>$error_log
+        echo "chooseStorageGroup: no storage group list (exit ${status}); the master uses its lowest group" >>$error_log
         return 0
     fi
     lowest=$(awk -F'\t' 'NR == 1 {print $1}' <<< "$groups")
@@ -1264,29 +1264,13 @@ registerStorageNode() {
     # unset. Every fallback in this file now matches the installer's.
     [[ -z ${WEB_root} ]] && WEB_root="/fog/"
     dots "Checking if this node is registered"
-    # -s: without it curl draws its progress meter straight into the installer's
-    # own output, so this step used to print two lines of transfer statistics in
-    # the middle of the dotted "Checking if this node is registered....." line.
-    #
-    # -k stays here, and in the calls below, ON PURPOSE. Every other -k in
-    # this installer has been removed; these four -- two for this function
-    # (the existence probe is _nodeExistsReply), one in
-    # updateStorageNodeCredentials, one in _requestNodeCert -- are the
-    # genuine chicken-and-egg. On a fresh storage node installfog.sh runs
-    # registerStorageNode -> updateStorageNodeCredentials -> _installNodeWebCert
-    # -> _installCATrustAnchor in that order, so at this moment the node is
-    # serving a certificate nothing has issued yet and holds no anchor for
-    # anything: verification cannot succeed, because the very thing that makes
-    # it possible is what registering is a precondition of. Using
-    # _resolveSelfCacert here would resolve to nothing and then hard-fail.
-    #
-    # What that costs is bounded and worth stating: an attacker on the path
-    # between this node and its own web tier sees the node's storage
-    # credentials. It does NOT see the database password -- that never travels
-    # this way -- and _requestNodeCert below is separately protected by an HMAC
-    # over ${DB_password}, which is the real control on the node<->master trust
-    # bootstrap. Closing this properly needs the master to hand a node its
-    # anchor out of band, which is a design change, not a flag change.
+    # GH-2529: the node's own maintenance/ scripts run as the web user
+    # (_runMaintenanceScript), not over HTTP. That also ends the chicken-and-egg
+    # this step used to carry: the HTTP calls ran with curl -k, because a fresh
+    # node serves a certificate nothing has issued yet, and the node's storage
+    # credentials crossed that unverified connection. Nothing crosses a network
+    # now. (_requestNodeCert is separate, and still protected by its HMAC over
+    # ${DB_password}.)
     storageNodeExists=$(_nodeExistsReply)
     echo "Done"
     if [[ $storageNodeExists != exists ]]; then
@@ -1297,42 +1281,31 @@ registerStorageNode() {
         # as the Name if this one is unusable or already taken.
         nodeRegName=$(_nodeRegistrationName)
         dots "Node being registered as ${nodeRegName}"
-        # A status check and a body check, neither of which this call used to
-        # have. It DID have -L, and -L is why the check it already carried
-        # could not do its job: curl reports %{http_code} for the LAST transfer
-        # it made, so following a 308 to the schema page turned the very
-        # failure the check was written for into a green 200. Verified against
-        # a local 308 -> 200 server: with -L curl reports 200, without it 308.
-        #
-        # There is no legitimate redirect to lose by dropping it. The URL is
-        # built from ${WEB_url_proto} and ${WEB_root}, both of which this
-        # installer set itself, so a 3xx here is always the pathology and never
-        # the route. See _reportNodePostFailure for the three of them.
-        #
-        # The POST field names here are create_update_node.php's own -- they map
+        # The field names here are create_update_node.php's own -- they map
         # to storageNode DB columns and are NOT .fogsettings keys. So `sslpath=`,
         # `interface=` and `webroot=` keep their historic spellings even though
         # the VALUES now come from ${PKI_client_cert_dir}, ${NET_interface} and
         # ${WEB_root}. Renaming the field names to match the settings would make
-        # the master silently drop them.
+        # the script refuse them.
+        #
+        # GH-2529: plain values, no base64. The base64 only ever protected the
+        # values inside an HTTP form body.
         #
         # storagegroupID only when chooseStorageGroup set one. Without it the
         # master uses its lowest group, and so does a master that does not
         # know the field.
         local groupArg=()
-        [[ -n ${nodeGroupID} ]] && groupArg=(-d "storagegroupID=$(echo -n ${nodeGroupID}|base64)")
-        regbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "newNode" "${groupArg[@]}" -d "name=$(echo -n $nodeRegName|base64)" -d "path=$(echo -n ${STORAGE_image_share_path}|base64)" -d "ftppath=$(echo -n ${STORAGE_image_share_path}|base64)" -d "snapinpath=$(echo -n $snapindir|base64)" -d "sslpath=$(echo -n ${PKI_client_cert_dir}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "maxClients=$(echo -n $maxClients|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "bandwidth=1" -d "webroot=$(echo -n ${WEB_root}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-        regstatus=${regbody##*$'\n'}
-        regbody=${regbody%$'\n'*}
+        [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
+        # The password goes on stdin (--pass=-), not in the argument list.
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}")
+        regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is
         # nothing to update, and its "Done" would be false.
-        # Success is a 2xx with no markup: a 2xx carrying '<' is something
-        # else answering in the endpoint's place.
-        if [[ $regstatus == 2* && $regbody != *'<'* ]]; then
+        if [[ $regstatus -eq 0 ]]; then
             echo "Done"
         else
-            _reportNodePostFailure "$regstatus" "$regbody" \
+            _reportNodeStepFailure "$regstatus" "$regbody" \
                 "this node did not register itself with the master and will not appear in Storage Management"
             _nodeRegisterFailed=1
         fi
@@ -1341,39 +1314,19 @@ registerStorageNode() {
     fi
 }
 updateStorageNodeCredentials() {
-    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
     # registerStorageNode already reported the failure; no record to update.
     [[ ${_nodeRegisterFailed:-0} -eq 1 ]] && return 0
     dots "Ensuring node username and passwords match"
-    # -k on purpose -- see registerStorageNode. This is called from the node
-    # path before any anchor exists, and from the master path after one does;
-    # the shared function has to work in the earlier of the two.
-    # GH-575, and the half of that report the fix for registerStorageNode above
-    # never reached even though the two share an endpoint. This call had no -o,
-    # so whatever answered was written STRAIGHT to the installer's stdout, in
-    # the middle of the dotted line -- which is why the reporter's console read
-    #
-    #   Node being registered.....................<!doctype html>
-    #
-    # followed by a proxy's block page. Then it echoed "Done" regardless,
-    # because nothing looked at the status or at what came back.
-    credbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "nodePass" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-    credstatus=${credbody##*$'\n'}
-    credbody=${credbody%$'\n'*}
-    case $credstatus in
-        2*)
-            if [[ $credbody == *'<'* ]]; then
-                _reportNodePostFailure "$credstatus" "$credbody" \
-                    "this node's storage credentials were not written to the master"
-            else
-                echo "Done"
-            fi
-            ;;
-        *)
-            _reportNodePostFailure "$credstatus" "$credbody" \
-                "this node's storage credentials were not written to the master"
-            ;;
-    esac
+    # GH-2529: run as the web user, not posted over HTTP -- see
+    # _runMaintenanceScript. A non-zero exit is reported, never "Done".
+    credbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php nodePass --ip="${NET_fog_server_ip}" --user="${SVC_user}" --pass=-)
+    credstatus=$?
+    if [[ $credstatus -eq 0 ]]; then
+        echo "Done"
+    else
+        _reportNodeStepFailure "$credstatus" "$credbody" \
+            "this node's storage credentials were not written to the master"
+    fi
 }
 # The interface that carries IPv4 address $1, or nothing. `ip -o` prints one
 # line per address; a VLAN can print as name@parent, so the suffix is cut.
@@ -1471,8 +1424,8 @@ _urlHost() {
 # ${NET_interface} are what .fogsettings recorded. When the server got a new
 # address since then, or its NIC was renamed (eth0 became ens18 after a
 # migration), every later step wrote the dead address into DHCP, the vhost,
-# the certificate SANs and default.ipxe. The node POSTs went to an address
-# nothing answered on, and Storage Management kept the old one.
+# the certificate SANs and default.ipxe. The node record kept pointing at an
+# address nothing answered on, and Storage Management kept the old one.
 #
 # The rules, in order:
 #   * --server-ip given: it must be on this box. It wins with no prompt,
@@ -1559,51 +1512,32 @@ checkServerAddress() {
 # Forum 18327: moves this server's storage node record from ${serverIpWas} to
 # ${NET_fog_server_ip}, after checkServerAddress found the server moved.
 # create_update_node.php's nodeIp branch changes only the row at the old
-# address, and refuses an address another node holds (HTTP 409).
+# address, and refuses an address another node holds.
 #
 # Before updateStorageNodeCredentials and the node certificate: both find this
 # node by its address, so they need the record to carry the new one first.
 #
-# -k on purpose -- see registerStorageNode. Not fatal, like the other node
-# POSTs: say what failed and how to recover by hand, then carry on.
+# GH-2529: run as the web user, not posted over HTTP -- see
+# _runMaintenanceScript. Not fatal, like the other node calls: say what failed
+# and how to recover by hand, then carry on.
 updateStorageNodeAddress() {
     [[ -n $serverIpWas ]] || return 0
-    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
-    movebody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "nodeIp" -d "oldip=$(echo -n ${serverIpWas}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-    movestatus=${movebody##*$'\n'}
-    movebody=${movebody%$'\n'*}
+    movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
+    movestatus=$?
     # This run saves the new address, so the next run sees no move and never
-    # posts again: "re-run this installer" would retry nothing. The by-hand
+    # runs this again: "re-run this installer" would retry nothing. The by-hand
     # edit is the recovery.
     local stale="Storage Management still lists this node at ${serverIpWas}"
     local byhand="Re-running the installer does not retry this. Set the node's IP Address to ${NET_fog_server_ip} under Storage Management in the web UI."
-    case $movestatus in
-        2*)
-            if [[ $movebody == *'<'* ]]; then
-                _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-            else
-                echo "Done"
-            fi
-            ;;
-        403|409)
-            # The endpoint's plain-text reason: another node holds the address
-            # (409), or it is not the address the request arrived on (403).
-            # Markup, or no reason at all (the same-machine gate's bare 403),
-            # means it was not that refusal, so report it like any failure.
-            if [[ -z $movebody || $movebody == *'<'* ]]; then
-                _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-                return 0
-            fi
-            echo "Failed"
-            echo " * ${movebody}"
-            echo " * ${stale}."
-            echo " * ${byhand}"
-            ;;
-        *)
-            _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-            ;;
-    esac
+    if [[ $movestatus -eq 0 ]]; then
+        echo "Done"
+    else
+        # The same report as the other node steps: the exit status, the
+        # script's one reason line (another node holds the address, or this
+        # machine does not hold the new one), and the recovery.
+        _reportNodeStepFailure "$movestatus" "$movebody" "$stale" "$byhand"
+    fi
 }
 # Forum 18327: FOG_TFTP_HOST and FOG_WEB_HOST follow the server to its new
 # address, but only when they still hold the old one. A name or another
@@ -1959,10 +1893,11 @@ backupDB() {
     # GH-314: the status checked below used to be whichever command ran last,
     # which made this claim success in two ways it should not have. With no
     # prior install there is no BACKUP directory, so the `if` was skipped and
-    # the status read was the failed directory test. And when the curl DID run
-    # and failed, the status read was jq's -- jq exits 0 on empty input, having
-    # written a zero-byte file. That is the worse half: an upgrade would print
-    # "Backing up database....Done" over an empty pre-upgrade dump.
+    # the status read was the failed directory test. And when the dump DID run
+    # and failed, the status read was that of a later command in the pipeline,
+    # which exits 0 on empty input, having written a zero-byte file. That is
+    # the worse half: an upgrade would print "Backing up database....Done"
+    # over an empty pre-upgrade dump.
     #
     # dbbackupstat is only set where a backup was actually attempted, so a fresh
     # install skips the step instead of reporting a failure it did not have.
@@ -1993,100 +1928,50 @@ backupDB() {
         # included. Set every run, so a directory an older install left open
         # is closed too. revertfog.sh and revertupdate.sh read it as root.
         chmod 0700 "${DB_backup_path}/fogDBbackups" >>$error_log 2>&1
-        local selfName=$(_servedCertName)
-        url="${WEB_url_proto}://${selfName}${WEB_root}maintenance/backup_db.php"
         # %H, not %I: %I is the 12-hour clock with no AM/PM marker, so an
         # update run at 05:57 and one at 17:57 on the same day produced the
         # same filename and the second silently overwrote the first.
         dbbackupfile="${DB_backup_path}/fogDBbackups/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
-        # --max-redirs 0 rather than -L, and the status captured rather than
-        # left to -f. -f fails only on 4xx and 5xx, so a REDIRECT used to
-        # reach the guards below as a clean exit 0 with an empty body, and
-        # nothing anywhere named it: a 3xx is not an error to the web server
-        # either, so it lands in access_log and there is nothing to grep for.
-        # That is how GH-1147 presented -- backup_db.php answering
-        # "308 -> ?node=schema" because the schema was stale, and this step
-        # able to say only "Failed". Following the redirect instead would
-        # trade an empty body for an HTML one that jq chokes on just as
-        # silently; an unfollowed redirect is never a valid dump, so it is
-        # named as its own failure.
-        # Body to a temporary file rather than straight down a pipe to jq, so
-        # that curl's status, the HTTP status and jq's status are three
-        # separate answerable questions. Down a pipe only the first and last
-        # are available, and PIPESTATUS cannot distinguish the case that
-        # actually happened below.
-        local dbraw="${dbbackupfile}.raw"
-        local dbcurlerr="${dbbackupfile}.curlerr"
-        local dbhttpcode=""
-        local dbcurlstat=0
-        local dbjqstat=0
-        # Verified, not -k: this is an HTTPS call to this server, and
-        # _resolveSelfCacert names the anchor for the chain it is serving.
-        _resolveSelfCacert
-        # --noproxy '*' because this is a call to THIS server. With http_proxy
-        # or https_proxy set in the installer's environment -- ordinary on a
-        # server behind corporate egress filtering -- curl sends even a
-        # self-addressed request to the proxy, which either cannot route back to
-        # the FOG server or refuses to CONNECT to it. Observed as
-        # `curl: (56) CONNECT tunnel failed, response 502`, i.e. the backup step
-        # failing for a reason that has nothing to do with the database. The two
-        # other self-calls in this file (the serves-FOG probe and the schema
-        # POST) already pass it; this one was missed.
+        # GH-2529: mysqldump directly, with the credentials this installer
+        # already holds, the same way the SHOW TABLES probe above reaches the
+        # database. This used to fetch maintenance/backup_db.php over HTTPS --
+        # an unauthenticated same-machine dump of every credential in the
+        # deployment -- which is gone, along with the curl, redirect (GH-1147)
+        # and jq handling that only existed to read its JSON reply.
         #
-        # -sS, not -s. Plain -s suppresses curl's error message as well as the
-        # progress meter, so $dbcurlerr came back EMPTY and the "curl exited N"
-        # branch below reported a bare exit code with no reason -- defeating the
-        # diagnostics the rest of this block exists to produce.
-        dbhttpcode=$(curl -sS --noproxy '*' "${selfCacertOpts[@]}" --max-redirs 0 -w '%{http_code}' -o "$dbraw" "$url" 2>"$dbcurlerr")
-        dbcurlstat=$?
-        # Only when curl actually produced a body. Running jq unconditionally
-        # meant that on any curl failure the redirection `< "$dbraw"` failed
-        # too, and bash printed "No such file or directory" to the installer's
-        # stderr -- landing in the middle of the progress line, before the
-        # guards below had a chance to say what really happened.
-        if [[ -f $dbraw ]]; then
-            jq -r '. | ._content' < "$dbraw" > "$dbbackupfile" 2>>"$dbcurlerr"
-            dbjqstat=$?
-        else
-            dbjqstat=1
+        # The error text goes to a file beside the dump and is read only on a
+        # failure, so a successful backup stays as quiet as it has always been.
+        # --single-transaction so a live server is not locked for the duration;
+        # --quick so a large tasks/imaging history is streamed, not buffered.
+        #
+        # ${sqloptionsuser// -s / } because $sqloptionsuser carries the mysql
+        # client's -s (silent), which mysqldump rejects as an unknown option.
+        # The rest of it (--host, --user, the TLS option) is shared.
+        local dbdumperr="${dbbackupfile}.err"
+        local dbdumpstat=0
+        $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+        dbdumpstat=$?
+        # MySQL 8.0.21 and later refuse to dump tablespace metadata without the
+        # global PROCESS privilege, which the FOG database user does not have.
+        # MariaDB has no such rule and no such option, so this retry only runs
+        # on the error that names it.
+        if [[ $dbdumpstat -ne 0 ]] && grep -q 'PROCESS' "$dbdumperr" 2>/dev/null; then
+            $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick --no-tablespaces ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+            dbdumpstat=$?
         fi
-        # Ordered most specific first, so the message names the earliest
-        # thing that went wrong rather than its downstream effect. A redirect
-        # is called out on its own: -f fails only on 4xx and 5xx, so a 3xx
-        # used to arrive here as a clean exit 0 with an empty body, and
-        # nothing anywhere named it -- a 3xx is not an error to the web
-        # server either, so it lands in access_log with nothing to grep for.
-        # That is exactly how GH-1147 presented: backup_db.php answering
-        # "308 -> ?node=schema" because the schema was stale, and this step
-        # able to say only "Failed".
-        #
-        # --max-redirs 0 rather than -L on purpose. Following the bounce
-        # would trade an empty body for an HTML one that jq chokes on just as
-        # silently; an unfollowed redirect is never a valid dump, so it is
-        # named as its own failure.
-        #
-        # A dump that is empty or the literal "null" is jq faithfully
-        # reporting that the response had no _content, which is a different
-        # fault from jq failing to parse at all -- so they read differently.
-        dbwhy=""
-        if [[ $dbcurlstat -ne 0 ]]; then
-            dbwhy="curl exited $dbcurlstat requesting $url: $(head -c 200 "$dbcurlerr" 2>/dev/null)"
-        elif [[ $dbhttpcode -ge 300 ]]; then
-            dbwhy="HTTP $dbhttpcode from $url -- a redirect or an error, not a dump"
-        elif [[ $dbjqstat -ne 0 ]]; then
-            dbwhy="HTTP $dbhttpcode but the response is not the expected JSON: $(head -c 200 "$dbraw" 2>/dev/null)"
+        # A failed dump can still leave a zero-byte or partial file behind, so
+        # the exit status is checked first and the file second. The earliest
+        # thing that went wrong is the one named.
+        if [[ $dbdumpstat -ne 0 ]]; then
+            dbwhy="${sqldump} exited $dbdumpstat:$(head -c 200 "$dbdumperr" 2>/dev/null)"
         elif [[ ! -s $dbbackupfile ]]; then
-            dbwhy="HTTP $dbhttpcode but the dump is empty -- no ._content in the response"
-        elif [[ $(head -c 4 "$dbbackupfile" 2>/dev/null) == null ]]; then
-            dbwhy="HTTP $dbhttpcode but ._content was null"
+            dbwhy="${sqldump} exited 0 but the dump is empty"
         fi
         if [[ -n $dbwhy ]]; then
             dbbackupstat=1
-            # Written only on the failure path; a successful backup stays as
-            # quiet as it has always been.
             echo "Database backup failed: $dbwhy" >>$error_log 2>&1
         fi
-        rm -f "$dbraw" "$dbcurlerr" >/dev/null 2>&1
+        rm -f "$dbdumperr" >/dev/null 2>&1
     fi
     if [[ -z $dbbackupfile ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
@@ -12137,12 +12022,6 @@ normalizeWebroot() {
     webrootbare="${webrootbare%/}"
     webrootre=$(printf '%s' "${WEB_root}" | sed 's/[.[\*^$()+?{|]/\\&/g')
 }
-# Emits the fastcgi body shared by the generic `location ~ \.php$` include and
-# the maintenance/ location, which needs the same PHP handling but with an
-# allow/deny in front of it. Kept in one place so the two cannot drift -- if
-# they did, the maintenance location would stop passing PHP to fpm and nginx
-# would fall back to serving the source of those files as a static download.
-# $1 = target file to append to.
 # Reduces ${NET_fog_server_ip} to a single address, keeping the full set in ${PKI_san_ip_addresses}.
 #
 # GH-954: ${NET_fog_server_ip} is built by `ip -4 addr show ${NET_interface}`, which prints one
@@ -16245,26 +16124,19 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
-                        # maintenance/ holds installer-only endpoints (a full DB dump,
-                        # storage-node create/update). They gate themselves on the
-                        # request being same-machine, but the directory is only removed
-                        # when an install RUNS TO COMPLETION -- one that dies partway
-                        # leaves them on disk indefinitely. Deny them here too.
+                        # maintenance/ holds installer-only command-line scripts.
+                        # GH-2529: the installer runs them with php, as the web user,
+                        # so nothing in the directory is a web page any more and this
+                        # answers 404 for everyone, the machine itself included.
                         #
                         # This has to precede the generic php include: nginx tries regex
                         # locations in order and the first match wins, so placed after,
-                        # `location ~ \.php$` would take these URLs and the allow/deny
-                        # would never run. It also has to repeat the fastcgi body (a
-                        # location cannot be nested inside another) or nginx, finding no
-                        # handler, would serve the PHP source as a static file.
+                        # `location ~ \.php$` would take these URLs and the 404 would
+                        # never run. No fastcgi body is needed here: the location
+                        # hands nothing to PHP, so the source cannot be served as a
+                        # static file either.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
@@ -16358,15 +16230,9 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
-                        # See the first server block -- installer-only, same-machine only.
+                        # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
@@ -16566,15 +16432,9 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
-                        # See the first server block -- installer-only, same-machine only.
+                        # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
@@ -16693,22 +16553,18 @@ createSSLCA() {
                     echo "    KeepAlive Off" >> "$etcconf"
                     echo "    ServerName $vhostname" >> "$etcconf"
                     [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                    # maintenance/ holds installer-only endpoints (a full DB dump,
-                    # storage-node create/update). Each one gates itself on the
-                    # request being same-machine, but the directory is only removed
-                    # when an install RUNS TO COMPLETION -- an install that dies
-                    # partway leaves them on disk indefinitely. Deny them at the
-                    # web server too, so a file added there later without its own
-                    # check is not exposed by that omission alone.
+                    # maintenance/ holds installer-only command-line scripts.
+                    # GH-2529: the installer runs them with php, as the web user, so
+                    # nothing in the directory is a web page any more. Deny it to
+                    # everyone, the machine itself included, so a file added there
+                    # later is not exposed by that omission alone.
                     #
                     # LocationMatch, not Directory: the tree is also published at
                     # ${WEB_docroot}/${webrootbare} via a symlink, and Directory does
                     # not follow symlinks, so a Directory rule would miss that
-                    # path entirely. Require local matches loopback and the case
-                    # where client and server address are the same -- which is how
-                    # the installer calls in.
+                    # path entirely.
                     echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                    echo "        Require local" >> "$etcconf"
+                    echo "        Require all denied" >> "$etcconf"
                     echo "    </LocationMatch>" >> "$etcconf"
                     echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                     # The WinGet installer cache, served read-only over plain HTTP
@@ -16793,9 +16649,9 @@ createSSLCA() {
                         emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                        # See the :80 vhost -- installer-only, same-machine only.
+                        # See the :80 vhost -- maintenance/ is denied to all (GH-2529).
                         echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                        echo "        Require local" >> "$etcconf"
+                        echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"
@@ -16946,9 +16802,9 @@ createSSLCA() {
                         emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                        # See the :80 vhost -- installer-only, same-machine only.
+                        # See the :80 vhost -- maintenance/ is denied to all (GH-2529).
                         echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                        echo "        Require local" >> "$etcconf"
+                        echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"

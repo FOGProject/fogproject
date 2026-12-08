@@ -106,7 +106,10 @@ fresh
 render "$AVAIL"
 [[ -L $ENABLED && $(readlink -f "$ENABLED") == "$(readlink -f "$AVAIL")" ]] \
     && ok "the vhost is linked into sites-enabled" || bad "no sites-enabled link to the vhost"
-grep -q 'fastcgi_pass' "$AVAIL" && ok "the vhost was rendered" || bad "the vhost was not rendered"
+# GH-2529: this looked for fastcgi_pass, which only the maintenance/ location
+# emitted in the rendered vhost. That location answers 404 and hands nothing to
+# PHP now, so a server_name the vhost always carries is the sign it rendered.
+grep -q 'server_name fog.example.org' "$AVAIL" && ok "the vhost was rendered" || bad "the vhost was not rendered"
 [[ ! -e $N/sites-enabled/default && ! -L $N/sites-enabled/default ]] \
     && ok "the distro default site link is removed" || bad "the distro default site link is still enabled"
 [[ -f $N/sites-available/default ]] && ok "the distro default site file is kept" \

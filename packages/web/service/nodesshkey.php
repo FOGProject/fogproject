@@ -26,8 +26,8 @@ use FOG\Router\Route;
  * account's authorized_keys. The node installer fetches it from here.
  *
  * Why this lives under service/ and not maintenance/: the same reason as
- * nodecert.php. The maintenance directory is restricted to localhost and the
- * server's own addresses, and a node is neither.
+ * nodecert.php. The maintenance directory is command-line only and the web
+ * server refuses every request to it, and a node reaches this one over HTTP.
  *
  * Why the request is authenticated although a public key is not secret. The
  * node signs a nonce with the fogstorage database password, and this script

@@ -250,7 +250,9 @@ fi
 selfcalls=$(grep -nE '\bcurl\b' "$FUNCS" \
     | grep -E '\$\{NET_fog_server_ip\}|\$\{DB_host\}|\$\{selfName\}|selfCacertOpts')
 n=$(printf '%s\n' "$selfcalls" | grep -cvE '^$')
-[[ $n -ge 5 ]] && ok "N: found $n self-addressed curl calls to check" \
+# GH-2529: the dump fetch and the maintenance/ posts are gone, so only the
+# liveness probe and the schema POST are left to find.
+[[ $n -ge 2 ]] && ok "N: found $n self-addressed curl calls to check" \
     || bad "N: only found $n self-addressed curl calls; the match is probably broken"
 proxied=""
 while IFS= read -r line; do
@@ -259,24 +261,22 @@ while IFS= read -r line; do
 done <<< "$selfcalls"
 check "$proxied" "" "N: every self-addressed curl passes --noproxy"
 
-# O. And the dump fetch reports WHY it failed.
-#    The block builds a $dbwhy string for five distinct failure modes; plain -s
-#    silences curl's message, so the "curl exited N" branch had nothing to put
-#    after the colon.
-if awk '/dbhttpcode=\$\(curl/,/dbcurlstat=\$\?/' "$FUNCS" | grep -q 'curl -sS'; then
-    ok "O: the dump fetch uses -sS, so its failure reason is not blank"
+# O. GH-2529: the dump is no longer fetched over HTTP at all. backupDB() runs
+#    mysqldump itself and reports WHY it failed from its stderr, which goes to
+#    a file read only on failure.
+if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -vE '^[[:space:]]*#' | grep -qE 'curl|backup_db\.php'; then
+    bad "O: backupDB still fetches a dump over HTTP"
+elif awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -q '\$sqldump .*2>"\$dbdumperr"'; then
+    ok "O: backupDB runs mysqldump and keeps its error text for the failure reason"
 else
-    bad "O: the dump fetch still uses plain -s -- \$dbcurlerr will be empty"
+    bad "O: backupDB does not run mysqldump with its stderr kept"
 fi
 
-# P. jq only runs when curl actually produced a body.
-#    Unconditional, the redirection `< \$dbraw` failed on any curl error and bash
-#    printed "No such file or directory" into the middle of the progress line,
-#    ahead of the guards that would have explained the real fault.
-if awk '/dbcurlstat=\$\?/,/dbjqstat=1/' "$FUNCS" | grep -q 'if \[\[ -f \$dbraw \]\]'; then
-    ok "P: jq is guarded on curl having written the response body"
+# P. A failed dump is named by its exit status before the file is judged.
+if awk '/^backupDB\(\) \{/,/^\}/' "$FUNCS" | grep -q 'dbdumpstat -ne 0'; then
+    ok "P: backupDB checks mysqldump's exit status"
 else
-    bad "P: jq runs unconditionally, so a curl failure leaks a bash error"
+    bad "P: backupDB does not check mysqldump's exit status"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

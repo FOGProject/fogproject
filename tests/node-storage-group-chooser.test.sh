@@ -6,25 +6,24 @@
 #
 # A new storage node used to join the master's lowest storage group with no
 # question. chooseStorageGroup now reads the master's groups from
-# create_update_node.php (listGroups) and, with more than one, asks which
-# group the node joins. registerStorageNode sends the answer as
-# storagegroupID. STORAGE_group_id in .fogsettings answers the question under
-# -y and on a later run.
+# create_update_node.php (listGroups, a command-line run as the web user since
+# GH-2529) and, with more than one, asks which group the node joins.
+# registerStorageNode sends the answer as storagegroupID. STORAGE_group_id in
+# .fogsettings answers the question under -y and on a later run.
 #
 # Every way the list can be missing must leave today's behavior: no question,
 # no error, and no storagegroupID, so the master uses its lowest group. That
-# includes an endpoint older than listGroups, which answers it with an empty
-# 200.
+# includes a script older than listGroups, which prints nothing.
 #
 # A node the master already has is not asked (#2537): chooseStorageGroup asks
 # check_node_exists.php first, and any reply but "exists" still asks.
 #
 # Section 0 reads installfog.sh. Section 1 runs _parseStorageGroupList on
 # fixed replies. Section 2 runs the real function bodies out of functions.sh
-# against a throwaway HTTP server that plays the endpoint, and asserts on what
-# the installer printed and on what it posted.
+# against a stub standing in for _runMaintenanceScript, and asserts on what
+# the installer printed and on what it passed to the script.
 #
-# No root, no network beyond loopback, no FOG install.
+# No root, no network, no FOG install.
 #
 # Exit status 0 = pass, 1 = fail.
 
@@ -47,11 +46,11 @@ body() {
 }
 
 tmp=$(mktemp -d) || exit 1
-trap 'kill "$srvpid" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 
 {
     body dots
-    body _reportNodePostFailure
+    body _reportNodeStepFailure
     body _parseStorageGroupList
     body _nodeExistsReply
     body chooseStorageGroup
@@ -121,75 +120,54 @@ got=$(parse "3 $(b64 a)"$'\n'"3 $(b64 b)")
 echo
 echo "2. behavioral -- chooseStorageGroup and registerStorageNode"
 
-if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
-    echo "  SKIP  needs python3 and curl to stand up a local endpoint"
-    printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-    [[ $FAIL -eq 0 ]]
-    exit
-fi
-
-# The mode file picks what listGroups answers; every POST body is appended to
-# the posts file, so the test can see what registration sent.
-cat > "$tmp/srv.py" <<'PY'
-import base64, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
-MODE, POSTS, PORTFILE = sys.argv[1], sys.argv[2], sys.argv[3]
-def b(s): return base64.b64encode(s.encode()).decode()
-class H(BaseHTTPRequestHandler):
-    def reply(self, code, body=b''):
-        self.send_response(code); self.send_header('Content-Length', str(len(body))); self.end_headers()
-        self.wfile.write(body)
-    def do_POST(self):
-        data = self.rfile.read(int(self.headers.get('Content-Length', 0))).decode()
-        with open(POSTS, 'a') as f:
-            f.write(self.path + ' ' + data + '\n')
-        mode = open(MODE).read().strip()
-        if self.path.endswith('check_node_exists.php'):
-            # 'registered': the master has this node. 'probeerror': the
-            # probe gets no usable answer; the group list still works.
-            if mode == 'registered':
-                return self.reply(200, b'exists')
-            if mode == 'probeerror':
-                return self.reply(500, b'')
-            return self.reply(200, b'')
-        if 'listGroups' in data.split('&'):
-            if mode in ('two', 'registered', 'probeerror'):
-                return self.reply(200, ('5 %s\n3 %s' % (b('second'), b('default'))).encode())
-            if mode == 'one':
-                return self.reply(200, ('4 %s' % b('only')).encode())
-            if mode == 'markup':
-                return self.reply(200, ('<html>\n5 %s\n3 %s\n</html>' % (b('second'), b('default'))).encode())
-            if mode == 'error':
-                return self.reply(500, b'')
-            # 'old': create_update_node.php before listGroups falls through
-            # every branch and answers an empty 200.
-            return self.reply(200)
-        return self.reply(200)
-    def log_message(self, *a): pass
-s = HTTPServer(('127.0.0.1', 0), H)
-open(PORTFILE, 'w').write(str(s.server_address[1]))
-s.serve_forever()
-PY
-
+# GH-2529: the list comes from `php create_update_node.php listGroups`, run as
+# the web user (_runMaintenanceScript), not from an HTTP endpoint. The stub
+# below stands in for it. The mode file picks what listGroups prints; every
+# call's arguments are appended to the posts file, so the test can see what
+# registration sent.
+cat > "$tmp/stub.sh" <<STUB
+_runMaintenanceScript() {
+    printf '%s\n' "\$*" >> "$tmp/posts"
+    if [[ \$1 == check_node_exists.php ]]; then
+        # 'registered': the master has this node. 'probeerror': the probe
+        # gets no usable answer; the group list still works.
+        case \$(cat "$tmp/mode") in
+            registered) printf exists ;;
+            probeerror) return 1 ;;
+        esac
+        return 0
+    fi
+    if [[ \$2 == listGroups ]]; then
+        case \$(cat "$tmp/mode") in
+            two|registered|probeerror)
+                printf '5 %s\n3 %s' "\$(printf second | base64)" "\$(printf default | base64)"
+                ;;
+            one)
+                printf '4 %s' "\$(printf only | base64)"
+                ;;
+            markup)
+                printf '<html>\n5 %s\n3 %s\n</html>' "\$(printf second | base64)" "\$(printf default | base64)"
+                ;;
+            error)
+                return 1
+                ;;
+            *)
+                # 'old': create_update_node.php before listGroups prints
+                # nothing and exits 0.
+                ;;
+        esac
+    fi
+    return 0
+}
+STUB
 echo two > "$tmp/mode"
 : > "$tmp/posts"
-python3 "$tmp/srv.py" "$tmp/mode" "$tmp/posts" "$tmp/port" &
-srvpid=$!
-for _ in $(seq 1 50); do
-    [[ -s $tmp/port ]] && break
-    sleep 0.1
-done
-port=$(cat "$tmp/port" 2>/dev/null)
-if [[ -z $port ]]; then
-    bad "the stand-in endpoint did not start"
-    printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-    exit 1
-fi
 
 cat > "$tmp/harness.sh" <<HARNESS
-WEB_url_proto=http
-NET_fog_server_ip=127.0.0.1:$port
+. "$tmp/stub.sh"
+NET_fog_server_ip=10.0.0.5
 WEB_root=/
+webdirdest=/var/www/fog/
 STORAGE_image_share_path=/images
 snapindir=/opt/fog/snapins
 PKI_client_cert_dir=/opt/fog/snapins/ssl
@@ -210,7 +188,7 @@ run() {
     printf '%s' "$2" | bash -c ". '$tmp/harness.sh'; $3; echo \"|GROUP=\${nodeGroupID}|KEY=\${STORAGE_group_id}\"" 2>&1
 }
 asked() { [[ $1 == *'Which storage group'* ]]; }
-regpost() { grep 'create_update_node.php .*newNode' "$tmp/posts"; }
+regpost() { grep 'create_update_node.php newNode' "$tmp/posts"; }
 
 # Two groups, interactive, Enter: the lowest group, asked once, and saved.
 out=$(run two $'\n' 'chooseStorageGroup')
@@ -294,11 +272,11 @@ asked "$out" && [[ $out == *'|GROUP=5|KEY=5' ]] \
     && ok "the probe fails: the question is still asked, and 5 is chosen" \
     || bad "probe failure: got: $out"
 
-# Registration carries the chosen group, base64 like every other field.
+# Registration carries the chosen group, as a plain --storagegroupID= field.
 run two $'5\n' 'chooseStorageGroup; registerStorageNode' >/dev/null
 reg=$(regpost)
-[[ $reg == *"storagegroupID=$(b64 5)"* ]] && ok "registration sends storagegroupID for the chosen group" \
-    || bad "registration did not send storagegroupID=$(b64 5) -- got: $reg"
+[[ $reg == *"--storagegroupID=5"* ]] && ok "registration sends storagegroupID for the chosen group" \
+    || bad "registration did not send --storagegroupID=5 -- got: $reg"
 
 # And sends none when no group was chosen, as before.
 run old '' 'chooseStorageGroup; registerStorageNode' >/dev/null

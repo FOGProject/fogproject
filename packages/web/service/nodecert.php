@@ -27,9 +27,9 @@ use FOG\Router\Route;
  * from the Web CA everything already chains to.
  *
  * Why this lives under service/ and not maintenance/: the maintenance
- * directory is restricted by the vhost to localhost and the server's own
- * addresses, and installfog.sh removes it once an install completes. A request
- * from another machine cannot reach it, which is exactly what this is.
+ * directory holds command-line scripts the installer runs, and the web server
+ * refuses every request to it. A request from another machine cannot reach it,
+ * which is exactly what this is.
  *
  * How a node proves it is one. It already holds the fogstorage database
  * password -- that is how it reaches the master's database at all -- and the
