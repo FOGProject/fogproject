@@ -162,12 +162,14 @@ $t->check(
     'Unknown switch' === HostNetworkNeighbor::switchLabel($links[24] ?? [])
 );
 $t->check(
-    'speed is the raw integer, not a label',
-    100 === ($links[22]['speed'] ?? null)
+    // Compared as text: PDO returns an int on PHP 8.1 and later, and a
+    // string on PHP 7.4 (CI's schema job). Either is the raw number.
+    'speed is the raw number, not a label',
+    '100' === (string)($links[22]['speed'] ?? '')
 );
 $t->check(
     'the row carries its common names: pvid, date and hostID',
-    30 === ($links[22]['pvid'] ?? null)
+    '30' === (string)($links[22]['pvid'] ?? '')
     && '2026-12-07 09:14:02' === ($links[22]['date'] ?? null)
     && 22 === (int)($links[22]['hostID'] ?? 0)
 );
