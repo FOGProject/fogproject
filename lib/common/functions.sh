@@ -19354,6 +19354,41 @@ _patchEfitoolsSource() {
         }
     ' "$src" > "${src}.fog" && mv -f "${src}.fog" "$src"
 }
+# Enable CRB for the efitools build dependencies (GH-2582). gnu-efi-devel and
+# help2man live in CRB on RHEL, Rocky, Alma and CentOS Stream 9 and later, and
+# the installer enables only EPEL. Called by _ensureEfitools() only, so no other
+# build or install sees CRB turned on. Never fatal: on failure it says why and
+# returns 0, and the build then skips as it did before. Distros that need no
+# CRB (Fedora, Debian family) and releases before 9 are left alone.
+# $osReleaseFile exists so the test can point at a stand-in os-release file.
+_enableCrbForEfitools() {
+    local osrel="${osReleaseFile:-/etc/os-release}" id ver arch
+    [[ -r $osrel ]] || return 0
+    id=$(sed -n 's/^ID=\(.*\)/\1/p' "$osrel" | tr -d '"')
+    ver=$(sed -n 's/^VERSION_ID=\([^.]*\).*/\1/p' "$osrel" | tr -d '"')
+    [[ $ver =~ ^[0-9]+$ ]] && ((ver >= 9)) || return 0
+    case $id in
+        rocky|almalinux|centos)
+            # `dnf config-manager` is a dnf-plugins-core command; minimal
+            # images do not ship it.
+            if ! $packageinstaller dnf-plugins-core >>$error_log 2>&1 ||
+               ! $repoenable crb >>$error_log 2>&1; then
+                echo " * Could not enable the CRB repository, so the efitools build"
+                echo "   dependencies (gnu-efi-devel, help2man) may not install."
+                echo "   See ${error_log}."
+            fi
+            ;;
+        rhel)
+            arch=$(uname -m)
+            if ! subscription-manager repos --enable "codeready-builder-for-rhel-${ver}-${arch}-rpms" >>$error_log 2>&1; then
+                echo " * Could not enable codeready-builder-for-rhel-${ver}-${arch}-rpms,"
+                echo "   so the efitools build dependencies (gnu-efi-devel, help2man)"
+                echo "   may not install. See ${error_log}."
+            fi
+            ;;
+    esac
+    return 0
+}
 _ensureEfitools() {
     command -v cert-to-efi-sig-list >/dev/null 2>&1 && \
         command -v sign-efi-sig-list >/dev/null 2>&1 && return 0
@@ -19364,6 +19399,7 @@ _ensureEfitools() {
     local work
     work=$(mktemp -d) || return 1
 
+    _enableCrbForEfitools
     dots "Building efitools (no package for this distro)"
     # The build-time packages this needs beyond the C toolchain and
     # sbsigntools this install already has -- named the same across every
