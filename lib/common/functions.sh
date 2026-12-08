@@ -2985,6 +2985,58 @@ _addSendFilePackage() {
     [[ ${WEB_server_engine} != nginx ]] && kept="${kept} ${pkg}"
     FOG_packages=$(echo ${kept})
 }
+# An nginx install requests no package that is Apache or pulls it in, and an
+# Apache install always gets its own (#2564).
+#
+#   Debian/Ubuntu  php is a metapackage for php8.x, which depends on
+#                  "libapache2-mod-php8.x | php8.x-fpm | php8.x-cgi". apt
+#                  resolves php before php-fpm in the one batch and takes the
+#                  first alternative, so apache2 was installed beside nginx.
+#                  php-cli and php-fpm, both listed, give FOG what it needs.
+#   Fedora/RHEL    php is mod_php and requires httpd. mod_ssl requires httpd.
+#   Arch           apache is the httpd package.
+#
+# Runs on every list, fresh or saved: an upgrade reuses the FOG_packages its
+# .fogsettings recorded. So a list saved by an Apache install carries these
+# names onto nginx, and a list saved by an nginx install lacks them on Apache:
+# without mod_ssl, Apache cannot load the 443 vhost. On Apache the names a fresh
+# Apache list has are put back. The engine package itself comes back through
+# ${WEB_server_engine}, and Arch's config.sh adds apache on every run.
+# The mirror image holds too: a list saved by an nginx install carries nginx,
+# which an Apache rerun drops. php-fpm stays, because FOG's Apache vhost runs
+# PHP through php-fpm over proxy_fcgi.
+# Alpine's php8x packages pull in no Apache, so it has nothing to drop.
+# Mageia is Apache only, under its own package names, so it is left alone.
+_apachePackagesForEngine() {
+    local drop="" need=""
+    case ${FOG_os_id} in
+        1)
+            [[ $linuxReleaseName_lower == *mageia* ]] && return 0
+            drop="php mod_ssl httpd"; need="php mod_ssl"
+            ;;
+        2)
+            drop="php apache2 libapache2-mod-php libapache2-mod-fastcgi libapache2-mod-evasive"
+            need="php libapache2-mod-php"
+            ;;
+        4) drop="apache" ;;
+    esac
+    local x kept=""
+    if [[ ${WEB_server_engine} == nginx ]]; then
+        [[ -n $drop ]] || return 0
+        for x in ${FOG_packages}; do
+            [[ " ${drop} " == *" ${x} "* ]] || kept="${kept} ${x}"
+        done
+        FOG_packages=$(echo ${kept})
+        return 0
+    fi
+    for x in ${FOG_packages}; do
+        [[ $x == nginx ]] || kept="${kept} ${x}"
+    done
+    FOG_packages=$(echo ${kept})
+    for x in ${need}; do
+        [[ " ${FOG_packages} " == *" ${x} "* ]] || FOG_packages="${FOG_packages} ${x}"
+    done
+}
 listPackages() {
     if [[ $listPackages != 1 ]]; then
         return
@@ -3142,6 +3194,7 @@ listPackages() {
             ;;
     esac
     _addSendFilePackage
+    _apachePackagesForEngine
     # Same wget mapping installPackages applies.
     if [[ " ${FOG_packages} " == *" wget "* ]]; then
         local wgetpkg
@@ -5919,6 +5972,7 @@ installPackages() {
     esac
     errorStat $?
     _addSendFilePackage
+    _apachePackagesForEngine
     dots "Preparing Package Manager"
     $packmanUpdate >>$error_log 2>&1
     if [[ ${FOG_os_id} -eq 2 ]]; then
