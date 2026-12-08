@@ -6300,7 +6300,7 @@ class FOGConfigurationPage extends FOGPage
                                 $name . ' ' . _('must be a whole number from 0 to 10000')
                             );
                         }
-                        $set = (string)(int)trim((string)$set);
+                        $set = (string)(int)trim((string)($set ?? ''));
                         break;
                     case 'FOG_CLIENT_PRINTERMANAGER_DEFAULT_LEVEL':
                         // Refused rather than stored: a bad value would

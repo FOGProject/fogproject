@@ -167,7 +167,10 @@ namespace {
 
     $t->check(
         'FirmwareHold::TYPES equals the two task types',
-        [TaskType::FIRMWARE_UPDATE, TaskType::DBX_UPDATE] === FirmwareHold::TYPES
+        // Compared as JSON text: static analysis folds a direct === of the
+        // two constant arrays to "always true" and fails the tests pass.
+        json_encode(FirmwareHold::TYPES)
+            === json_encode([TaskType::FIRMWARE_UPDATE, TaskType::DBX_UPDATE])
     );
     $FW = TaskType::FIRMWARE_UPDATE;
     $DBX = TaskType::DBX_UPDATE;

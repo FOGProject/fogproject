@@ -100,7 +100,8 @@ class FirmwareHold extends FOGBase
     /**
      * Parses a window.
      *
-     * @param string $value the setting value
+     * @param mixed $value the setting value; anything but a string is not
+     *                     a window
      *
      * @return array|null [start minute, end minute] of the day, or null when
      *                    the value is not a window
@@ -181,8 +182,8 @@ class FirmwareHold extends FOGBase
     {
         $window = self::parseWindow((string)self::getSetting(self::WINDOW));
         if (null !== $window) {
-            // The display zone, not niceDate(): that is UTC, and an admin
-            // writes the window on the server's wall clock.
+            // The display zone, not niceDate(), which is the storage zone:
+            // an admin writes the window on the server's wall clock.
             $now = ($now ?? new \DateTimeImmutable('now'))
                 ->setTimezone(self::defaultDisplayTimeZone());
             if (!self::inWindow($window, (int)$now->format('G') * 60 + (int)$now->format('i'))) {
