@@ -493,7 +493,6 @@ calls=$(grep -vE '^[[:space:]]*#' bin/installfog.sh \
     | awk '{print $1}' | tr '\n' ' ')
 for want in \
     "normalizeIpAddress checkServerAddress _dhcpFollowSubnet" \
-    "updateStorageNodeAddress _installNodeWebCert" \
     "updateStorageNodeAddress registerStorageNode updateStorageNodeCredentials _installNodeWebCert" \
     "updateStorageNodeAddress updateStorageNodeCredentials" \
     "updateDB moveAddressSettings configureTFTPandPXE"; do

@@ -149,6 +149,7 @@ done
 {
     body dots
     body _reportNodePostFailure
+    body _nodeExistsReply
     body registerStorageNode
     body updateStorageNodeCredentials
 } > "$tmp/under-test.sh"
