@@ -1,21 +1,29 @@
 <?php
 /**
- * `Route::ids()` and `Route::names()` must treat a failed query as no rows.
+ * `Route::ids()`, `Route::names()`, `Route::savedfiltertargets()` and
+ * `Route::_rawRows()` must treat a failed query as no rows.
  *
  * PDODB::get() answers `false` when the query or the fetch fails. On a fresh
  * database the installer's schema step boots the `?node=schema` page before
  * the tables exist, and HookManager::processEvent() calls
- * `Route::getIds('hookevent')` there. Both routes passed that `false` to
- * `foreach`:
+ * `Route::getIds('hookevent')` there. ids() and names() passed that `false`
+ * to `foreach`:
  *
  *   PHP Warning: foreach() argument must be of type array|object, false given
+ *
+ * savedfiltertargets() and _rawRows() cast it with `(array)`, and
+ * `(array)false` is `[false]`, a phantom row. _rawRows() is private, so the
+ * test reaches it, and its caller _primeHostGroups(), by reflection.
  *
  * An empty result is `[]`, so a successful query with no rows never warned.
  * A failed query now answers the same empty `data` envelope.
  *
  * Driven through the real routes with a FakeDB whose get() returns false, as
  * the real PDODB does. FakeDB answers the hookevent read normally so that
- * HookManager::processEvent() does not try to save a row.
+ * HookManager::processEvent() does not try to save a row for that read.
+ * insertId() exists because Authorization::registry(), which
+ * savedfiltertargets() reaches through Authorization::can(), fires an event
+ * that does save a HookEvent row.
  *
  * Usage: php tests/route-ids-names-failed-query.test.php
  * Exit status 0 = pass, 1 = fail.
