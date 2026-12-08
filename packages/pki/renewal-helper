@@ -59,7 +59,7 @@ isn't on this server.
 
   --if-due            web zone only. Do nothing, and exit 0, unless the web leaf
                       expires within 30 days (the installer's own threshold).
-                      Prints one line with the days left. A leaf that is
+                      Prints one line when it is not due. A leaf that is
                       managed outside FOG is skipped quietly with exit 0, so a
                       daily timer does not fail on an ACME server.
 EOF
