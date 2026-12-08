@@ -43,13 +43,23 @@ class HostFirmwareManager extends FOGManagerController
      * @param int    $hostID the host id
      * @param array  $rows   the rows, keyed by common name
      * @param string $date   the report date, Y-m-d H:i:s
+     * @param array|null $offers the offer rows, or null to leave the offer
+     *                           rows of the host alone
      *
      * @return void
      */
-    public static function replaceForHost($hostID, array $rows, $date)
-    {
+    public static function replaceForHost(
+        $hostID,
+        array $rows,
+        $date,
+        ?array $offers = null
+    ) {
         self::$DB->transaction(
-            function () use ($hostID, $rows, $date) {
+            function () use ($hostID, $rows, $date, $offers) {
+                // Same transaction as the device rows (#2457, phase 3).
+                if (null !== $offers) {
+                    FirmwareOfferManager::replaceForHost($hostID, $offers, $date);
+                }
                 self::$DB->query(
                     'DELETE FROM `hostFirmware` WHERE `hfHostID` = :host',
                     [],

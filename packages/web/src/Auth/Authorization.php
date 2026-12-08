@@ -226,6 +226,20 @@ class Authorization extends FOGBase
             // The same change for selected unicast tasks (#2286).
             'taskshutdown' => 'task.task'
         ],
+        // The Firmware page (#2457, phase 3). Every sub is listed: without an
+        // entry, _subToAction() maps a sub to firmware.view or firmware.edit,
+        // which no role can hold. Reading the page and its grid takes
+        // host.view, as the Firmware tab does. approve, exclude and clear
+        // take firmware.approve on both verbs, as requestpin maps to
+        // task.task on both: one approval flashes the whole fleet.
+        'firmware' => [
+            '' => 'host.view',
+            'list' => 'host.view',
+            'getfirmwarelist' => 'host.view',
+            'approve' => 'firmware.approve',
+            'exclude' => 'firmware.approve',
+            'clear' => 'firmware.approve'
+        ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
             // group.create: adding existing hosts to existing groups is an
@@ -787,6 +801,11 @@ class Authorization extends FOGBase
             // own grant. No schema step seeds it, as for `software`: a
             // holder of '*' (administrators) has it until a role is given it.
             'bootpin' => ['reveal'],
+            // Approve, exclude or clear a firmware release (#2457, phase 3).
+            // One approval flashes the whole fleet, so it is its own grant.
+            // No schema step seeds it: only a holder of '*' has it until an
+            // administrator grants it.
+            'firmware' => ['approve'],
             'usergroup' => ['view', 'create', 'edit', 'delete'],
             // GLOBAL saved grid filters only.
             //

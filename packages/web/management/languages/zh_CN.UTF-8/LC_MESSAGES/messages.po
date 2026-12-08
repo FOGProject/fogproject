@@ -2058,6 +2058,9 @@ msgstr "批准选定主机"
 msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
+msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
 #, fuzzy
 msgid "Approving the selected pending hosts."
 msgstr "批准选定主机"
@@ -2424,6 +2427,9 @@ msgstr "新建%s"
 #, fuzzy
 msgid "CA Path"
 msgstr "路径"
+
+msgid "CAB"
+msgstr ""
 
 msgid "CPU Cache"
 msgstr "CPU缓存"
@@ -3020,6 +3026,10 @@ msgstr ""
 #, fuzzy
 msgid "Clear schedules from member hosts"
 msgstr "调度"
+
+#, fuzzy
+msgid "Clear selected"
+msgstr "删除所选"
 
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
@@ -3939,6 +3949,13 @@ msgstr "调试选项"
 msgid "Debug Task"
 msgstr "调试"
 
+#, fuzzy
+msgid "Decided by"
+msgstr "已删除"
+
+msgid "Decided on"
+msgstr ""
+
 msgid "Decided."
 msgstr ""
 
@@ -4797,6 +4814,10 @@ msgstr ""
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+#, fuzzy
+msgid "Exclude selected"
+msgstr "删除所选"
+
 msgid "Exclusive"
 msgstr ""
 
@@ -5581,6 +5602,12 @@ msgid "Finished"
 msgstr "任务开始"
 
 msgid "Firmware"
+msgstr ""
+
+msgid "Firmware Releases"
+msgstr ""
+
+msgid "Firmware decisions saved."
 msgstr ""
 
 msgid "First Check In"
@@ -9532,6 +9559,10 @@ msgstr "没有查询结果，使用query（）首先"
 msgid "No registration profile on this server has this name."
 msgstr "有此服务器上没有组。"
 
+#, fuzzy
+msgid "No release was selected"
+msgstr "在任务主机"
+
 msgid "No report text supplied"
 msgstr ""
 
@@ -9562,6 +9593,10 @@ msgstr "图标文件未找到"
 #, fuzzy
 msgid "No scope has this name."
 msgstr "捐款将被禁用"
+
+#, fuzzy
+msgid "No selected release was found"
+msgstr "发送无有效类"
 
 msgid "No settings match your search."
 msgstr ""
@@ -11826,6 +11861,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Require Verified"
+msgstr "库存"
+
+#, fuzzy
+msgid "Required"
 msgstr "库存"
 
 #, fuzzy
@@ -18681,6 +18720,10 @@ msgstr ""
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr ""
+
+#, fuzzy
+msgid "must be off or required"
+msgstr "图像名是必需的！"
 
 msgid "must be off, pinned or latest"
 msgstr ""

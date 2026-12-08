@@ -1897,6 +1897,9 @@ msgstr "Adresses MAC sélectionnées approuvées !"
 msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr "Approuvé. Le client FOG sur cet hôte reçoit le mot de passe d'adhésion au domaine."
 
+msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
 msgid "Approving the selected pending hosts."
 msgstr "Approbation des hôtes en attente sélectionnés."
 
@@ -2227,6 +2230,9 @@ msgstr "Chemin du certificat de l'autorité de certification"
 
 msgid "CA Path"
 msgstr "Chemin CA"
+
+msgid "CAB"
+msgstr ""
 
 msgid "CPU Cache"
 msgstr "Mémoire cache du processeur"
@@ -2773,6 +2779,10 @@ msgstr "Effacer une de vos préférences"
 
 msgid "Clear schedules from member hosts"
 msgstr "Supprimer les planifications des hôtes membres"
+
+#, fuzzy
+msgid "Clear selected"
+msgstr "Supprimer la sélection"
 
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
@@ -3597,6 +3607,14 @@ msgstr "Options de débogage"
 msgid "Debug Task"
 msgstr "Tâche de débogage"
 
+#, fuzzy
+msgid "Decided by"
+msgstr "Décidé."
+
+#, fuzzy
+msgid "Decided on"
+msgstr "Décidé."
+
 msgid "Decided."
 msgstr "Décidé."
 
@@ -4371,6 +4389,10 @@ msgid "Example: 192.168.20.2/24"
 msgstr ""
 
 #, fuzzy
+msgid "Exclude selected"
+msgstr "Activer la sélection"
+
+#, fuzzy
 msgid "Exclusive"
 msgstr "exclusif"
 
@@ -5079,6 +5101,13 @@ msgstr "Terminé"
 #, fuzzy
 msgid "Firmware"
 msgstr "micrologiciel du disque dur"
+
+#, fuzzy
+msgid "Firmware Releases"
+msgstr "Version FOS"
+
+msgid "Firmware decisions saved."
+msgstr ""
 
 msgid "First Check In"
 msgstr "Premier enregistrement"
@@ -8584,6 +8613,10 @@ msgstr "Aucun résultat de requête ; utilisez d'abord query()."
 msgid "No registration profile on this server has this name."
 msgstr "Ce certificat n'est pas disponible sur ce serveur."
 
+#, fuzzy
+msgid "No release was selected"
+msgstr "Aucun hôte n'est sélectionné"
+
 msgid "No report text supplied"
 msgstr "Aucun texte de rapport fourni"
 
@@ -8615,6 +8648,10 @@ msgstr "Introuvable"
 #, fuzzy
 msgid "No scope has this name."
 msgstr "La préférence a été enregistrée."
+
+#, fuzzy
+msgid "No selected release was found"
+msgstr "Aucune tâche valide trouvée"
 
 msgid "No settings match your search."
 msgstr "Aucun paramètre ne correspond à votre recherche."
@@ -10684,6 +10721,10 @@ msgstr ""
 #, fuzzy
 msgid "Require Verified"
 msgstr "Vérifié"
+
+#, fuzzy
+msgid "Required"
+msgstr "Demandé"
 
 msgid "Required column lookup failed"
 msgstr "La recherche de colonne requise a échoué"
@@ -17000,6 +17041,10 @@ msgstr "doit être une version exacte, par exemple 0.1.8"
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr "Les délais doivent être exprimés en jours, de 0 à 365, séparés par des virgules, par exemple 0,3,7."
+
+#, fuzzy
+msgid "must be off or required"
+msgstr "Mise à jour non requise"
 
 msgid "must be off, pinned or latest"
 msgstr "doit être désactivé, épinglé ou dernière version"

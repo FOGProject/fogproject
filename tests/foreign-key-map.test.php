@@ -460,6 +460,9 @@ $expected = [
     'hostImagingRates.hirHostID',
     // The firmware inventory (schema 522, #2457). A satellite of the host, CASCADE.
     'hostFirmware.hfHostID',
+    // The offered firmware releases (schema 540, #2457). A satellite of the
+    // host, CASCADE.
+    'firmwareOffer.foHostID',
     // The network discovery rows (schema 529, #2480). A satellite of the host, CASCADE.
     'hostNetworkNeighbor.hnnHostID',
     // The network discovery connection history (schema 536, #2477). A
