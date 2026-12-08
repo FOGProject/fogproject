@@ -431,6 +431,15 @@ abstract class FOGBase
      */
     private static $_initialized = false;
     /**
+     * Does redirect() save this request's POST body for the next GET?
+     *
+     * setRequest() sets it for a form POST that has passed the dispatcher's
+     * gates. See setRequest() for why only a redirect saves the body.
+     *
+     * @var bool
+     */
+    private static $_saveRequestOnRedirect = false;
+    /**
      * Memoized result of hasFogUsers(). Null until first probed.
      *
      * @var bool|null
@@ -1737,6 +1746,20 @@ abstract class FOGBase
         ) {
             $url .= (false === strpos($url, '?') ? '?' : '&') . 'contentOnly=1';
         }
+        // A form POST that redirects leaves its body for the page it names,
+        // so that page can refill the form (setRequest(), #2522). The body is
+        // tied to that page: a GET of any other page never sees it.
+        if (self::$_saveRequestOnRedirect
+            && session_status() === PHP_SESSION_ACTIVE
+            && false === strpos($url, '://')
+        ) {
+            $query = [];
+            parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+            $_SESSION['post_request_vals'] = [
+                'target' => self::_replayTarget($query),
+                'vals' => $_POST,
+            ];
+        }
         header("Location: $url", true, $status);
         exit;
     }
@@ -1996,7 +2019,26 @@ abstract class FOGBase
         return isset($this->dirty[$key]);
     }
     /**
-     * Reset request variables.
+     * Normalize a query for matching a saved POST body to its page.
+     *
+     * contentOnly is dropped: redirect() may add it, and it does not change
+     * which page loads.
+     *
+     * @param array $query the parsed query string
+     *
+     * @return string
+     */
+    private static function _replayTarget(array $query)
+    {
+        unset($query['contentOnly']);
+        ksort($query);
+        return http_build_query($query);
+    }
+    /**
+     * Refill $_POST from a saved body, on the GET of the page it is tied to.
+     *
+     * A GET of any other page leaves the body in place for that page; the
+     * next POST clears it (setRequest(), #2522).
      *
      * @return void
      */
@@ -2005,20 +2047,32 @@ abstract class FOGBase
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
-        if (!isset($_SESSION['post_request_vals'])) {
-            $_SESSION['post_request_vals'] = [];
+        $saved = $_SESSION['post_request_vals'] ?? null;
+        if (!is_array($saved)
+            || !isset($saved['target'], $saved['vals'])
+            || !is_array($saved['vals'])
+        ) {
+            // An empty or old-shape entry: drop it, replay nothing.
+            unset($_SESSION['post_request_vals']);
+            return;
         }
-        $sesVars = $_SESSION['post_request_vals'];
-        if (isset($sesVars) && count($sesVars) > 0) {
-            foreach ($sesVars as $key => $val) {
-                $_POST[$key] = $val;
-                unset($key, $val);
-            }
+        if (self::_replayTarget((array)$_GET) !== $saved['target']) {
+            return;
         }
-        unset($_SESSION['post_request_vals'], $sesVars);
+        foreach ($saved['vals'] as $key => $val) {
+            $_POST[$key] = $val;
+        }
+        unset($_SESSION['post_request_vals']);
     }
     /**
-     * Set request vars particularly for post failures really.
+     * Arm redirect() to save this POST's body.
+     *
+     * The body is saved only when a form POST redirects, by redirect(), so
+     * the page the redirect names can refill the form. It used to be saved
+     * here for every POST and cleared only at the end of dispatch. Nearly
+     * every handler exits first (jsonSend(), a download), so the body stayed
+     * and the next unrelated GET read it through requestParam() (#2522). An
+     * AJAX POST answers in its own response, so it never saves a body.
      *
      * @return void
      */
@@ -2027,12 +2081,8 @@ abstract class FOGBase
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
-        if (!isset($_SESSION['post_request_vals'])) {
-            $_SESSION['post_request_vals'] = [];
-        }
-        if (!$_SESSION['post_request_vals'] && self::$post) {
-            $_SESSION['post_request_vals'] = $_POST;
-        }
+        // render() has already cleared any saved body for this POST.
+        self::$_saveRequestOnRedirect = self::$post && !self::$ajax;
     }
     /**
      * Return nicely formatted byte sizes.
