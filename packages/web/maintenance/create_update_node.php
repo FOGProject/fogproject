@@ -43,7 +43,7 @@ use FOG\Router\Route;
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
 //
-// --pass=- takes the password from the first line of stdin instead of the
+// --pass=- takes the password from stdin (all of it, trimmed) instead of the
 // argument list.
 //
 // Exit status: 0 done, 1 refused or failed (the reason is the one line on
@@ -183,7 +183,10 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
     // 7.4's reserved-range flag lets ::ffff:127.0.0.1 through, and
     // holdsAddress() maps it to 127.0.0.1, which this machine holds. The
     // duplicate check compares strings, so the mapped spelling would also
-    // slip past it. A node's address is stored in its plain form.
+    // slip past it. A node's address is stored in its plain form. PHP 8's
+    // reserved-range flag already refuses every mapped address, so only the
+    // PHP 7.4 lane can catch a regression here. The prefix test repeats the
+    // one in holdsAddress() because the tests lift each function on its own.
     $packed = @inet_pton($ip);
     if (16 === strlen((string) $packed)
         && 0 === strncmp($packed, str_repeat("\0", 10) . "\xff\xff", 12)
@@ -355,6 +358,8 @@ function updateNodeCredentials($ip, $user, $pass)
  * net.ipv4.ip_nonlocal_bind is 1, which keepalived and HAProxy hosts set.
  * Addresses are compared in packed form, so 2001:db8::1 and
  * 2001:0db8:0:0:0:0:0:1 match, and an IPv4-mapped ::ffff:a.b.c.d matches a.b.c.d.
+ * moveNodeAddress() refuses a mapped address before it asks, so that mapping is
+ * defense in depth for any later caller.
  *
  * @param string $ip The address.
  *
@@ -378,7 +383,8 @@ function holdsAddress($ip)
         return $packed;
     };
     $want = $pack($ip);
-    // Fails closed, with a reason, where disable_functions removes it.
+    // Fails closed where disable_functions removes it: the address reads as
+    // not held, so the move is refused.
     if (!function_exists('net_get_interfaces')) {
         return false;
     }

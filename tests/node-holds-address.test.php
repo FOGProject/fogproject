@@ -13,7 +13,10 @@
  *     (IPv6 zero-padded, IPv4-mapped);
  *   - a TEST-NET address (192.0.2.1, 198.51.100.7, 2001:db8::7) is not;
  *   - anything that is not an address is not held, and is never resolved;
- *   - moveNodeAddress() still refuses loopback, which the machine does hold.
+ *   - moveNodeAddress() still refuses loopback, which the machine does hold;
+ *   - moveNodeAddress() refuses every IPv4-mapped address, including
+ *     ::ffff:127.0.0.1. Only a PHP 7.4 run can catch a regression of that:
+ *     PHP 8's reserved-range flag refuses mapped addresses by itself.
  *
  * Usage: php tests/node-holds-address.test.php
  * Exit status 0 = pass, 1 = fail.
