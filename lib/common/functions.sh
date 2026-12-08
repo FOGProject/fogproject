@@ -15197,7 +15197,11 @@ _createWebLeaf() {
     want=$( { cat "$(_pkiConfDir)/ca.cnf" 2>/dev/null
               openssl x509 -in "${PKI_web_ca_cert}" -noout -fingerprint -sha256 2>/dev/null
             } | openssl md5 2>/dev/null)
-    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    # A leaf that expires within 30 days is re-signed even when the stamp
+    # matches. The leaf lives 825 days (see below), so an install or update
+    # run inside that window is the renewal.
+    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]] \
+        && openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         return 0
     fi
     dots "Creating SSL Certificate"
@@ -15211,11 +15215,13 @@ _createWebLeaf() {
     openssl req -new -sha512 -key "${PKI_web_vhost_key}" -out "${leafdir}/.webLeaf.csr" \
         -config "$(_pkiConfDir)/req.cnf" \
         -subj "/CN=$(_certLeafName)/O=FOG Project/OU=FOG Web UI" >>$error_log 2>&1 || st=1
-    # 5 years: short enough that a compromised leaf key ages out on its own,
-    # long enough not to need automatic renewal. renewal-helper (packages/pki)
-    # exists for an admin who wants to rotate it sooner.
+    # 825 days: Apple's limit for a TLS server certificate, a private CA's
+    # included. It was 1825, and macOS and iOS rejected that leaf as "not
+    # standards compliant". The expiry check above renews it on any installer
+    # run in its last 30 days. renewal-helper (packages/pki) exists for an
+    # admin who wants to rotate it sooner.
     openssl x509 -req -in "${leafdir}/.webLeaf.csr" -CA "${PKI_web_ca_cert}" -CAkey "${PKI_web_ca_key}" \
-        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 1825 -extensions v3_ca \
+        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 825 -extensions v3_web \
         -extfile "$(_pkiConfDir)/ca.cnf" >>$error_log 2>&1 || st=1
     [[ $st -eq 0 ]] && echo "$want" > "$stamp"
     chmod 0600 "${PKI_web_vhost_key}" >>$error_log 2>&1
@@ -15886,8 +15892,20 @@ _writePkiNameConfs() {
         [[ -n $dnsSanEntries ]] && dnsSanEntries="${dnsSanEntries}"$'\n'
         dnsSanEntries="${dnsSanEntries}DNS.${dnscount} = ${extraname}"
     done < <(_defaultServerNames)
+    # Two sections over one name list. [v3_ca] is the client communication
+    # leaf's, unchanged. [v3_web] is the web leaf's, and it carries what Apple
+    # requires of every TLS server certificate, a private CA's included: an
+    # extendedKeyUsage of serverAuth. Without it macOS and iOS reject the
+    # certificate as "not standards compliant", and an "Always Trust" on the
+    # root does not change that. The validity limit is the -days on the
+    # signing command in _createWebLeaf.
     cat > $(_pkiConfDir)/ca.cnf << EOF
 [v3_ca]
+subjectAltName = @alt_names
+[v3_web]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 [alt_names]
 $sanentries
