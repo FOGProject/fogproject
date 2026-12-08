@@ -29,9 +29,9 @@ FAIL=0
 ok() { echo "  ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL $1"; FAIL=$((FAIL + 1)); }
 is() { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (got '$1', want '$2')"; }
-# has <log> <git subcommand> <label>: the log holds that subcommand run as alice.
+# as_owner <log> <git subcommand> <label>: the log holds that subcommand run as alice.
 as_owner() { grep -qE -- "^-u alice -- git -C .* $2( |\$)" "$1" && ok "$3" || bad "$3"; }
-# not_through <log> <label>: the log holds no runuser line at all.
+# no_runuser <log> <label>: the log holds no runuser line at all.
 no_runuser() { [[ ! -s $1 ]] && ok "$2" || bad "$2 (runuser ran: $(cat "$1"))"; }
 
 tmp=$(mktemp -d)

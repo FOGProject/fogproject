@@ -44,7 +44,8 @@ gitUpdateToBranch() {
     local branch="$1" st
     # The reads here go through repoGit (GH-2563): under su - root cannot read
     # a clone it does not own. The writes (fetch, checkout, merge, reset) go
-    # through repoGit too (GH-2584): git before 2.38 refuses them as root too.
+    # through repoGit too (GH-2584). Nothing here passes safe.directory, so plain
+    # root git refuses the clone on every git from 2.35.2 up.
     updatePrevCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>$error_log)
     dots "Fetching FOG (${branch})"
     repoGit "${FOG_git_path}" fetch --all >>$error_log 2>&1
