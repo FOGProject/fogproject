@@ -12235,6 +12235,9 @@ msgstr ""
 msgid "Run the FOG installer once to show these names."
 msgstr ""
 
+msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "executando a Versão"
@@ -14669,6 +14672,16 @@ msgstr ""
 #, php-format
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The HTTPS certificate expires in %d day"
+msgid_plural "The HTTPS certificate expires in %d days"
+msgstr[0] "Nenhum arquivo foi transferido"
+msgstr[1] "Nenhum arquivo foi transferido"
+
+#, fuzzy
+msgid "The HTTPS certificate has expired"
+msgstr "Nenhum arquivo foi transferido"
 
 msgid "The ID token carries no subject"
 msgstr ""

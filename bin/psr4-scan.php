@@ -166,6 +166,11 @@ const TABLE = [
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
     'ImageChunker' => 'Util',
+    // Reads a file only when the process's own user owns it (#2595). Static,
+    // no parent, so no RULES ancestry rule can place it. Util: the settings
+    // cache in Base and the certificate cache in Net both call it, and
+    // neither may depend on the other.
+    'OwnedFile' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -276,6 +281,10 @@ const TABLE = [
     // The PXE Health checks (#2267): pure and static, no parent, so no RULES
     // ancestry rule can place it. Net, beside NetworkOverview.
     'PxeHealth' => 'Net',
+    // The served HTTPS certificate's end time and the dashboard banner rules
+    // (#2590): static, no parent, so no RULES ancestry rule can place it.
+    // Net, beside PxeHealth, whose threshold it shares.
+    'CertExpiry' => 'Net',
     // The LVFS firmware cache (#2465): no parent, so no RULES ancestry rule
     // can place it. Net, beside FOGURLRequests, which it downloads with.
     'FirmwareCache' => 'Net',

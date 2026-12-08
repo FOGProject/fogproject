@@ -610,7 +610,8 @@ $t->check(
 $runnerSrc = (string)file_get_contents($web . 'Service/NetworkServiceRunner.php');
 $calls = 0;
 $bare = 0;
-foreach ([$page, $runnerSrc] as $src) {
+$certSrc = (string)file_get_contents($web . 'Net/CertExpiry.php');
+foreach ([$page, $runnerSrc, $certSrc] as $src) {
     $calls += preg_match_all('/NetworkServices::servedCertificates?\(/', $src);
     $bare += preg_match_all('/NetworkServices::servedCertificates?\(\s*\$[\w\[\]\'>-]+\s*\)/', $src);
 }
@@ -618,7 +619,8 @@ $t->check(
     'each of the four callers passes the served address, and none passes the host name alone '
     . '(calls: ' . $calls . ')',
     4 === $calls && 0 === $bare
-    && 3 === substr_count($page, '->servedAddress()') && 1 === substr_count($runnerSrc, '->servedAddress()')
+    && 2 === substr_count($page, '->servedAddress()') && 1 === substr_count($runnerSrc, '->servedAddress()')
+    && 1 === substr_count($certSrc, '->servedAddress()')
 );
 $t->check(
     'the page reads dhcpManaged once, in its inputs, and shows the external DHCP line only for false',

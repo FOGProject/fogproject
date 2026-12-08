@@ -41,10 +41,11 @@ if [[ ${FOG_RENEW_TEST_INNER:-0} -ne 1 ]]; then
             || { echo "SKIP: unprivileged user namespaces are unavailable"; exit 0; }
         exec unshare -rm env FOG_RENEW_TEST_INNER=1 bash "${BASH_SOURCE[0]}" "$@"
     fi
+    # Root without unshare would mount over the host's real /opt.
+    command -v unshare >/dev/null 2>&1 \
+        || { echo "SKIP: root without unshare(1); will not mount over the host /opt"; exit 0; }
     export FOG_RENEW_TEST_INNER=1
-    if command -v unshare >/dev/null 2>&1; then
-        exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
-    fi
+    exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
 fi
 
 mount -t tmpfs none /opt >/dev/null 2>&1 \
@@ -203,13 +204,13 @@ bash "$HELPER" --zone web >/dev/null 2>&1; rc=$?
 
 # --- (2) a storage node is never re-signed here --------------------------------
 mkleaf 10
-settings apache2 "" S
+# DB_host is empty, so no request can leave this test.
+settings apache2 "" S "DB_host=''"
 before="$(serial)"; : > "$SCLOG"
-out="$(bash "$HELPER" --zone web --if-due 2>&1)"; rc=$?
-check "$rc" "0" "(2) storage node with --if-due: exits 0"
-check "$(serial)" "$before" "(2) storage node with --if-due: untouched"
-[[ $(printf '%s\n' "$out" | wc -l) -eq 1 && $out == *master* ]] && ok "(2) storage node with --if-due: one line naming the master" \
-    || bad "(2) storage node with --if-due: wrong output (got: $out)"
+# A node with --if-due asks the master (tests/node-cert-renewal-job.test.sh).
+# Here it is never re-signed with the node's own CA, whatever happens.
+bash "$HELPER" --zone web --if-due >/dev/null 2>&1
+check "$(serial)" "$before" "(2) storage node with --if-due: never re-signed locally"
 bash "$HELPER" --zone web >/dev/null 2>&1; rc=$?
 check "$rc" "1" "(2) storage node without --if-due: exits 1"
 check "$(serial)" "$before" "(2) storage node without --if-due: untouched"
@@ -264,7 +265,9 @@ grep -q "renewal-helper --zone web --if-due" "$WORK/cron/etc/cron.daily/fog-cert
 FOG_install_type=S
 _installCertRenewalJob "$WORK/node"; rc=$?
 check "$rc" "0" "(2) storage node: _installCertRenewalJob returns 0"
-[[ ! -e $WORK/node ]] && ok "(2) storage node: no job installed" || bad "(2) storage node: a job was installed"
+# #2592: a node renews through the same daily job.
+grep -q "renewal-helper --zone web --if-due" "$WORK/node/etc/cron.daily/fog-cert-renew" 2>/dev/null \
+    && [[ -x $WORK/node/etc/cron.daily/fog-cert-renew ]] && ok "(2) storage node: the job is installed" || bad "(2) storage node: no job installed"
 FOG_install_type=N
 
 systemctl=yes

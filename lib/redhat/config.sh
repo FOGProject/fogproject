@@ -29,7 +29,7 @@ pkgProvider() {
 case $linuxReleaseName_lower in
     *mageia*)
         WEB_server_engine="apache"
-        [[ -z ${FOG_packages} ]] && FOG_packages="apache apache-mod_fcgid apache-mod_php apache-mod_ssl attr cdrkit-genisoimage curl dhcp-server gcc gcc-aarch64-linux-gnu gcc-c++ git gzip htmldoc lftp m4 make mariadb mariadb-common mariadb-common-core mariadb-core net-tools nfs-utils perl perl-Crypt-PasswdMD5 php-cli php-curl php-fpm php-gd php-gettext php-ldap php-mbstring php-mysqlnd php-pcntl php-pdo php-pdo_mysql php-pdo_sqlite php-pecl-ssh2 php-zip tar tftp-server util-linux vsftpd wget"
+        [[ -z ${FOG_packages} ]] && FOG_packages="apache apache-mod_fcgid apache-mod_php apache-mod_ssl attr cdrkit-genisoimage curl dhcp-server gcc gcc-aarch64-linux-gnu gcc-c++ git gzip htmldoc lftp m4 make mariadb mariadb-common mariadb-common-core mariadb-core net-tools nfs-utils perl perl-Crypt-PasswdMD5 php-cli php-curl php-fpm php-gd php-gettext php-ldap php-mbstring php-mysqlnd php-pcntl php-posix php-pdo php-pdo_mysql php-pdo_sqlite php-pecl-ssh2 php-zip tar tftp-server util-linux vsftpd wget"
         [[ -z $packageinstaller ]] && packageinstaller="urpmi --auto"
         [[ -z $packagelist ]] && packagelist="urpmq"
         [[ -z $packageupdater ]] && packageupdater="$packageinstaller"

@@ -1847,7 +1847,19 @@ abstract class FOGPage extends FOGBase
         $dismissable = true,
         $isCallout = false
     ) {
-        echo '<div class="';
+        // Bootstrap's dismiss trigger closes data-bs-target, else
+        // button.closest('.alert'). A callout has no .alert, so name it (#2596).
+        // Random, not a per-request counter: pages load over AJAX, so two
+        // fragments that each start at 1 can share one page.
+        $calloutId = '';
+        if ($isCallout && $dismissable) {
+            $calloutId = 'fog-callout-' . bin2hex(random_bytes(6));
+        }
+        echo '<div';
+        if ($calloutId) {
+            echo ' id="' . $calloutId . '"';
+        }
+        echo ' class="';
         echo(
             $isCallout ?
             'callout callout-' :
@@ -1863,7 +1875,9 @@ abstract class FOGPage extends FOGBase
                 '',
                 '',
                 'btn-close',
-                'type="button" data-bs-dismiss="alert" aria-label="' . _('Close') . '"'
+                'type="button" data-bs-dismiss="alert"'
+                . ($calloutId ? ' data-bs-target="#' . $calloutId . '"' : '')
+                . ' aria-label="' . _('Close') . '"'
             );
         }
         echo '<h4>'

@@ -129,6 +129,12 @@ out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="curl ftp gettext json mbstring openss
 check "the CLI alone is checked for pcntl and posix (got: $out)" \
     "$([[ $out == *"rc=0" && $out == *"PHP CLI extensions Missing: pcntl posix"* && $out == *"PHP-FPM extensions OK"* ]]; echo $?)"
 
+# FPM needs posix too: without it the web tier trusts no cache file (#2595).
+noposixmods="curl ftp gettext json mbstring openssl pdo_mysql tokenizer pcntl"
+out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="$allmods" FAKE_FPM_MODS="$noposixmods" skipPhpCheck="" run)
+check "a missing posix in FPM is reported (got: $out)" \
+    "$([[ $out == *"rc=0" && $out == *"PHP-FPM extensions Missing: posix"* ]]; echo $?)"
+
 out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="" FAKE_FPM_MODS="" skipPhpCheck="" FOG_os_id=4 run)
 check "Arch skips the extension check (got: $out)" \
     "$([[ $out == *"rc=0" && $out != *extensions* ]]; echo $?)"
