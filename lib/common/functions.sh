@@ -5308,6 +5308,11 @@ resolveDHCPEngine() {
         [[ -n $keapackage ]] && FOG_packages="${FOG_packages//$keapackage/$iscpkg}"
         [[ -n $dnsmasqpackage ]] && FOG_packages="${FOG_packages//$dnsmasqpackage/$iscpkg}"
     fi
+    # The Kea and dnsmasq arms set their own service name. ISC must too: the
+    # saved DHCP_service_name from a Kea or dnsmasq run otherwise stays, and
+    # configureDHCP enables and starts that engine instead of ISC (#2575).
+    # This also covers the Kea-unavailable fallback to ISC above.
+    [[ ${DHCP_engine} == isc && -n $iscservice ]] && DHCP_service_name="$iscservice"
 }
 # With --dhcp6-range and FOG running DHCP on the dnsmasq engine,
 # fog-dnsmasq serves DHCPv6 too. Kea DHCPv6 then stays off.

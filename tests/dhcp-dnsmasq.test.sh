@@ -402,6 +402,41 @@ for engine in isc kea dnsmasq; do
 done
 [[ -d $dnsmasqleasedir ]] && ok "dnsmasq: the lease directory exists after configureDHCP" || bad "no lease directory"
 
+echo "== a rerun that switches engine runs the new one and stops the old (#2575) =="
+# The loop above sets DHCP_service_name by hand, which hid the ISC arm never
+# setting it. This one goes through resolveDHCPEngine, as a rerun does: the
+# saved DHCP_service_name is the old engine's, the saved package list names the
+# old engine's package, and --dhcp-engine names the new one.
+isccfg=$dhcpconfig
+iscpkg=isc-dhcp-server
+declare -A pkg svc
+for pair in kea:isc isc:kea dnsmasq:isc isc:dnsmasq kea:dnsmasq dnsmasq:kea; do
+    from=${pair%%:*}; to=${pair##*:}
+    for e in isc kea dnsmasq; do
+        case $e in
+            isc) pkg[$e]=$iscpkg; svc[$e]=$iscservice ;;
+            kea) pkg[$e]=$keapackage; svc[$e]=$keaservice ;;
+            dnsmasq) pkg[$e]=$dnsmasqpackage; svc[$e]=$dnsmasqservice ;;
+        esac
+    done
+    : > "$SYSLOG"
+    INSTALLED="${pkg[$from]}"
+    FOG_packages="bc ${pkg[$from]} lftp"
+    DHCP_service_name="${svc[$from]}"
+    DHCP_engine=$to; DHCP_enabled=yes
+    # The distro config re-seeds these on every run.
+    dhcpconfig=$isccfg; dhcpname=$iscpkg; dhcpconfigother=""
+    resolveDHCPEngine >/dev/null 2>&1
+    is "$DHCP_service_name" "${svc[$to]}" "$from -> $to: the service name is the new engine's"
+    configureDHCP >/dev/null 2>&1
+    log=$(cat "$SYSLOG")
+    has "$log" "start -- ${svc[$to]}" "$from -> $to: the new engine is started"
+    has "$log" "stop ${svc[$from]}" "$from -> $to: the old engine is stopped"
+    has "$log" "disable ${svc[$from]}" "$from -> $to: the old engine is disabled"
+    hasnt "$log" "start -- ${svc[$from]}" "$from -> $to: the old engine is not started"
+done
+dhcpconfig=$isccfg
+
 echo "== OpenRC: the same switches on Alpine =="
 # No systemd. rc-service and rc-update are logged in place of the real tools.
 systemctl=no; FOG_os_id=3
