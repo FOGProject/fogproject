@@ -352,6 +352,7 @@ pkgIsInstalled() { [[ " $INSTALLED " == *" $1 "* ]]; }
 pkgIsAvailable() { return 0; }
 dhcpname="isc-dhcp-server"; keapackage="kea-dhcp4-server"; keaservice="kea-dhcp4-server"
 dnsmasqpackage="dnsmasq"; dnsmasqservice="fog-dnsmasq"
+iscpkg=$dhcpname
 for installed in "" "isc-dhcp-server" "dnsmasq"; do
     INSTALLED="$installed"
     DHCP_engine=""; DHCP_enabled=yes; FOG_packages="bc isc-dhcp-server lftp"
@@ -402,6 +403,39 @@ for engine in isc kea dnsmasq; do
 done
 [[ -d $dnsmasqleasedir ]] && ok "dnsmasq: the lease directory exists after configureDHCP" || bad "no lease directory"
 
+echo "== a rerun that switches engine runs the new one and stops the old (#2575) =="
+# The loop above sets DHCP_service_name by hand, which hid the ISC arm never
+# setting it. This one goes through resolveDHCPEngine, as a rerun does: the
+# saved DHCP_service_name is the old engine's, the saved package list names the
+# old engine's package, and --dhcp-engine names the new one.
+# Saved to restore after the pairs: each pass changes these globals.
+saved_config=$dhcpconfig saved_name=$dhcpname saved_packages=$FOG_packages
+saved_svcname=$DHCP_service_name saved_engine=$DHCP_engine saved_installed=$INSTALLED
+# $iscpkg was read from dhcpname before the loops above changed it.
+declare -A pkg=([isc]=$iscpkg [kea]=$keapackage [dnsmasq]=$dnsmasqpackage)
+declare -A svc=([isc]=$iscservice [kea]=$keaservice [dnsmasq]=$dnsmasqservice)
+for pair in kea:isc isc:kea dnsmasq:isc isc:dnsmasq kea:dnsmasq dnsmasq:kea; do
+    from=${pair%%:*}; to=${pair##*:}
+    : > "$SYSLOG"
+    INSTALLED="${pkg[$from]}"
+    FOG_packages="bc ${pkg[$from]} lftp"
+    DHCP_service_name="${svc[$from]}"
+    DHCP_engine=$to; DHCP_enabled=yes
+    # The distro config re-seeds these on every run.
+    dhcpconfig=$saved_config; dhcpname=$iscpkg; dhcpconfigother=""
+    resolveDHCPEngine >/dev/null 2>&1
+    is "$DHCP_service_name" "${svc[$to]}" "$from -> $to: the service name is the new engine's"
+    configureDHCP >/dev/null 2>&1
+    log=$(cat "$SYSLOG")
+    has "$log" "start -- ${svc[$to]}" "$from -> $to: the new engine is started"
+    has "$log" "stop ${svc[$from]}" "$from -> $to: the old engine is stopped"
+    has "$log" "disable ${svc[$from]}" "$from -> $to: the old engine is disabled"
+    hasnt "$log" "start -- ${svc[$from]}" "$from -> $to: the old engine is not started"
+done
+dhcpconfig=$saved_config; dhcpname=$saved_name; FOG_packages=$saved_packages
+DHCP_service_name=$saved_svcname; DHCP_engine=$saved_engine; INSTALLED=$saved_installed
+unset pkg svc
+
 echo "== OpenRC: the same switches on Alpine =="
 # No systemd. rc-service and rc-update are logged in place of the real tools.
 systemctl=no; FOG_os_id=3
@@ -431,6 +465,58 @@ for engine in kea dnsmasq; do
 done
 systemctl=yes; FOG_os_id=""
 unset -f rc-service rc-update
+
+echo "== SysV: a switch to Kea stops and disables the other engines (#2575) =="
+# No systemd. service, chkconfig and sysv-rc-conf are logged. The Debian arm
+# also runs /etc/init.d/<svc> stop, which is a path and cannot be stubbed here,
+# so only its sysv-rc-conf half is checked.
+systemctl=no
+service() { echo "service $*" >> "$SYSLOG"; }
+chkconfig() { echo "chkconfig $*" >> "$SYSLOG"; }
+sysv-rc-conf() { echo "sysv-rc-conf $*" >> "$SYSLOG"; }
+for osid in 1 2; do
+    : > "$SYSLOG"
+    FOG_os_id=$osid; DHCP_engine=kea; DHCP_enabled=yes; DHCP_service_name=$keaservice
+    configureDHCP >/dev/null 2>&1
+    log=$(cat "$SYSLOG")
+    case $osid in
+        1) for old in $iscservice fog-dnsmasq; do
+               has "$log" "service $old stop" "SysV os $osid: $old is stopped"
+               has "$log" "chkconfig -- $old off" "SysV os $osid: $old is disabled"
+           done ;;
+        2) for old in $iscservice fog-dnsmasq; do
+               has "$log" "sysv-rc-conf $old off" "SysV os $osid: $old is disabled"
+           done ;;
+    esac
+done
+
+echo "== SysV: a failed switch restarts the old engine (#2575) =="
+# Kea runs. fog-dnsmasq is the new engine and never comes up. The set of
+# running services is a file, because configureDHCP runs in a subshell below.
+RUNF="$WORK/sysv-running"
+service() {
+    echo "service $*" >> "$SYSLOG"
+    case $2 in
+        stop) sed -i "/^$1\$/d" "$RUNF" ;;
+        start) [[ $1 == "$dnsmasqservice" ]] && return 1; echo "$1" >> "$RUNF" ;;
+        status) grep -qx "$1" "$RUNF" ;;
+    esac
+}
+chkconfig() { echo "chkconfig $*" >> "$SYSLOG"; }
+configureDnsmasqDHCP() { return 0; }
+FOG_os_id=1; DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""
+DHCP_service_name=$dnsmasqservice
+echo "$keaservice" > "$RUNF"; : > "$SYSLOG"
+msg=$(configureDHCP 2>&1)
+log=$(cat "$SYSLOG")
+stopline=$(grep -n "^service $keaservice stop" "$SYSLOG" | head -n1 | cut -d: -f1)
+backline=$(grep -n "^service $keaservice start" "$SYSLOG" | head -n1 | cut -d: -f1)
+[[ -n $stopline && -n $backline && $stopline -lt $backline ]] && ok "SysV: Kea is stopped, then started again" \
+    || bad "SysV: Kea was not started again after the failed switch (stop '$stopline', start '$backline')"
+has "$log" "chkconfig -- $keaservice on" "SysV: ...and enabled again"
+has "$msg" "$dnsmasqservice did not start, so the switch was undone" "SysV: the installer says so"
+systemctl=yes; FOG_os_id=""
+unset -f service chkconfig sysv-rc-conf
 
 echo "== proxy mode computes and saves no pool, router or DNS =="
 DHCP_engine=dnsmasq; DHCP_service_name=$dnsmasqservice; DHCP_enabled=yes

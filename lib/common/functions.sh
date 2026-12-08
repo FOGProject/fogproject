@@ -5266,8 +5266,14 @@ resolveDHCPEngine() {
     DHCP_engine="${DHCP_engine,,}"
     if [[ -z ${DHCP_engine} ]]; then
         if pkgIsInstalled "$iscpkg"; then
-            # A prior ISC install is left on ISC unless the admin opts in.
-            DHCP_engine="isc"
+            if [[ -n $keapackage && $iscpkg == "$keapackage" ]]; then
+                # Alpine has no ISC package: $iscpkg is the Kea package, so
+                # an installed one is Kea, and "isc" would exit 3 below (#2575).
+                DHCP_engine="kea"
+            else
+                # A prior ISC install is left on ISC unless the admin opts in.
+                DHCP_engine="isc"
+            fi
         elif [[ -n $keapackage ]] && pkgIsAvailable "$keapackage"; then
             DHCP_engine="kea"
         else
@@ -5308,6 +5314,11 @@ resolveDHCPEngine() {
         [[ -n $keapackage ]] && FOG_packages="${FOG_packages//$keapackage/$iscpkg}"
         [[ -n $dnsmasqpackage ]] && FOG_packages="${FOG_packages//$dnsmasqpackage/$iscpkg}"
     fi
+    # The Kea and dnsmasq arms set their own service name. ISC must too: the
+    # saved DHCP_service_name from a Kea or dnsmasq run otherwise stays, and
+    # configureDHCP enables and starts that engine instead of ISC (#2575).
+    # This also covers the Kea-unavailable fallback to ISC above.
+    [[ ${DHCP_engine} == isc && -n $iscservice ]] && DHCP_service_name="$iscservice"
 }
 # With --dhcp6-range and FOG running DHCP on the dnsmasq engine,
 # fog-dnsmasq serves DHCPv6 too. Kea DHCPv6 then stays off.
@@ -22128,8 +22139,8 @@ configureDnsmasqDHCP() {
     diffconfig "$target"
     return 0
 }
-# Stop and disable a DHCP service that FOG owns, on systemd or on OpenRC.
-# Nothing happens on a host with neither.
+# Stop and disable a DHCP service that FOG owns, on systemd, OpenRC or SysV.
+# Nothing happens on a host with none of them.
 # Each service that was running is added to DHCP_stopped_services, so a failed
 # engine switch can start it again (configureDHCP).
 _stopDhcpService() {
@@ -22146,6 +22157,14 @@ _stopDhcpService() {
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-service "$svc" stop >>$error_log 2>&1
         rc-update del "$svc" default >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        # SysV, mirroring the start arms in configureDHCP. An init script
+        # that is not running stops with an error, which only lands in the log.
+        service "$svc" stop >>$error_log 2>&1
+        chkconfig -- "$svc" off >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        /etc/init.d/"$svc" stop >>$error_log 2>&1
+        sysv-rc-conf "$svc" off >>$error_log 2>&1
     fi
     return 0
 }
@@ -22166,12 +22185,16 @@ _foreignDhcpListeners() {
         [[ $skip -eq 0 ]] && echo "$line"
     done < <(ss -Hlnup 'sport = :67' 2>/dev/null; ss -Hlnup 'sport = :547' 2>/dev/null)
 }
-# Is DHCP service $1 running? A host with neither systemd nor OpenRC says no.
+# Is DHCP service $1 running? A host with no systemd, OpenRC or SysV says no.
 _dhcpServiceRunning() {
     if [[ $systemctl == yes ]]; then
         systemctl is-active --quiet "$1" 2>/dev/null
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-service "$1" status >/dev/null 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        service "$1" status >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        /etc/init.d/"$1" status >>$error_log 2>&1
     else
         return 1
     fi
@@ -22184,6 +22207,12 @@ _startDhcpService() {
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-update add "$1" default >>$error_log 2>&1
         rc-service "$1" start >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        chkconfig -- "$1" on >>$error_log 2>&1
+        service "$1" start >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        sysv-rc-conf "$1" on >>$error_log 2>&1
+        /etc/init.d/"$1" start >>$error_log 2>&1
     fi
 }
 configureDHCP() {

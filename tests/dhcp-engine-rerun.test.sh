@@ -196,6 +196,11 @@ for distro in ubuntu redhat arch alpine; do
         later_run "" "$iscpkg" yes ""
         is "$DHCP_engine" isc "later: ISC installed resolves to ISC"
         has_pkg "$iscpkg" "later: ISC package listed"
+    else
+        # Alpine: $iscpkg is the Kea package, so an installed one is Kea. It
+        # used to pick isc and then exit 3 (#2575).
+        later_run "" "$keapkg" yes ""
+        is "$DHCP_engine" kea "later: Kea installed, no engine given, resolves to Kea"
     fi
 
     # Nothing installed, Kea available: Kea, with the Kea package listed.
