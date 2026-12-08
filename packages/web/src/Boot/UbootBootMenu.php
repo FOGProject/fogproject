@@ -250,10 +250,13 @@ class UbootBootMenu extends BootMenuBase
              */
             $nodeIp = trim((string)$StorageNode->get('ip'));
             $this->_storage = sprintf(
-                'storage=%s:/%s/ storageip=%s',
+                'storage=%s:/%s/ fosscripts=%d storageip=%s',
                 // Bracketed in the NFS target only; storageip stays bare.
                 self::urlHost($nodeIp),
                 trim((string)$StorageNode->get('path'), '/'),
+                // The group of this node: FOS fetches its scripts from the
+                // FOG server for it (service/fosscripts.php).
+                (int)$StorageNode->get('storagegroupID'),
                 $nodeIp
             );
         }

@@ -69,6 +69,14 @@ $t->check(
     'postdownload.edit' === $page('restorescript', true)
     && 'postdownload.edit' === $page('purgehistory', true)
 );
+// The one-time import from the master node (S3) copies a share into the script
+// store, so a POST needs edit. Its name must not start with import, add,
+// create or upload: _subToAction() maps those to create, which this page
+// does not register.
+$t->check(
+    'the import from the master node is a POST that needs postdownload.edit',
+    'postdownload.edit' === $page('pullfrommaster', true)
+);
 
 // can(): a user with the permissions of an operator cannot edit.
 FogTestHarness::setStatic(

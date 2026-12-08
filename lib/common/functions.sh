@@ -9907,35 +9907,18 @@ configureStorage() {
             _asSvc mkdir -m 775 "$dir" >>$error_log 2>&1 || st=1
         fi
     done
-    # The starter files, written as the storage account. $1 is the share,
+    # The mount check files, written as the storage account. $1 is the share,
     # $2 the capture directory. Each step runs only when its target is absent,
     # and each runs on its own. A failure is logged and is not fatal, as it
     # was before: only the share and capture directories decide the status.
+    #
+    # No script folder or starter script is created here. The scripts FOS runs
+    # as root live in the script store on the FOG server (_ensureFosScriptsStore),
+    # because a host that reaches the share could write a script there. An
+    # existing copy on the share is never deleted or renamed.
     _asSvc /bin/sh -s -- "$share" "$capture" >>$error_log 2>&1 <<'EOF'
 [ -e "$1/.mntcheck" ] || { touch "$1/.mntcheck"; chmod 775 "$1/.mntcheck"; }
-[ -d "$1/postdownloadscripts" ] || mkdir -m 775 "$1/postdownloadscripts"
-f="$1/postdownloadscripts/fog.postdownload"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom postimaging scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post download scripts are' \
-        '#. ${postdownpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-fi
 [ -e "$2/.mntcheck" ] || { touch "$2/.mntcheck"; chmod 775 "$2/.mntcheck"; }
-[ -d "$2/postinitscripts" ] || mkdir -m 775 "$2/postinitscripts"
-f="$2/postinitscripts/fog.postinit"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom pre-imaging/post init loading scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post init scripts are' \
-        '#. ${postinitpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-elif ! head -1 "$f" | grep -q '^#!/bin/bash'; then
-    sed -i '1i#!/bin/bash' "$f"
-fi
 EOF
     errorStat $st
     # GH-964: on the lab this directory was unlabeled_t, which is worse than
@@ -9961,6 +9944,104 @@ EOF
     # fcontext registered for ${STORAGE_image_share_path} would not cover it.
     setSELinuxContext "${STORAGE_image_share_path}" fog_share_t
     setSELinuxContext "$storageLocationCapture" fog_share_t
+}
+# Runs a command as the web user, with no shell expansion of its arguments.
+# The script store is written by the web tier, so a folder the installer makes
+# for a storage group is made by the web user: root never writes inside a
+# folder that the web group can write, where a planted link would redirect it.
+_asWebUser() {
+    local cmd
+    printf -v cmd '%q ' "$@"
+    (cd / && su -s "$BASH" "$apacheuser" -c "$cmd" 2>>$error_log)
+}
+# The script store: ${fogprogramdir}/fos-scripts, FOG server install only.
+#
+# It holds the scripts FOS runs as root (the post-init and post-download
+# trees), one set per storage group, and FOS fetches them from the FOG server
+# over HTTPS (service/fosscripts.php). Nothing in it is reachable over NFS,
+# FTP or SFTP, so no host that reaches a share can write a script that FOS
+# runs as root.
+#
+# root:${apacheuser} 2770. PHP runs as the web user, so the web tier writes the
+# leaf folders. This adds no trust: the web tier already controls FOS through
+# the hostinfo.php reply. The storage account gets no access at all. Created
+# only when root alone controls ${fogprogramdir}, because root chowns and chmods
+# the folder: a parent another account can change could redirect that.
+# The folder is outside the web root, every ftppath, every NFS export and the
+# TFTP root.
+_ensureFosScriptsStore() {
+    local store="${fogprogramdir%/}/fos-scripts" st=0
+    dots "Creating the FOS script store"
+    if ! _rootControlledDir "${fogprogramdir%/}"; then
+        echo "Skipped (${fogprogramdir%/} is not controlled by root alone)"
+        return 0
+    fi
+    if [[ -L $store ]]; then
+        echo "Failed ($store is a symlink)"
+        return 1
+    fi
+    mkdir -p "$store" >>$error_log 2>&1 || st=1
+    chown "root:${apacheuser}" "$store" >>$error_log 2>&1 || st=1
+    chmod 2770 "$store" >>$error_log 2>&1 || st=1
+    errorStat $st
+    # Same reasoning as the cache directory: unlabeled, PHP cannot write it
+    # on an enforcing host.
+    setSELinuxContext "$store" httpd_sys_rw_content_t
+}
+# Creates an empty pair of script folders for every storage group that has
+# none, except a group listed in .import-pending: a group whose import failed
+# stays without folders (fail closed) until its import succeeds. Reads no
+# share. The folders are made by the web user (_asWebUser).
+_ensureFosScriptGroupDirs() {
+    local store="${fogprogramdir%/}/fos-scripts" body id name pending="" made=0
+    [[ -d $store && ! -L $store ]] || return 0
+    body=$(_runMaintenanceScript create_update_node.php listGroups) || {
+        echo " * The storage groups could not be listed, so no script folders were made."
+        return 0
+    }
+    if [[ -f $store/.import-pending ]]; then
+        pending=" $(tr -cs '0-9' ' ' <"$store/.import-pending") "
+    fi
+    while IFS=$'\t' read -r id name; do
+        [[ $id =~ ^[0-9]+$ ]] || continue
+        [[ $pending == *" $id "* ]] && continue
+        [[ -e $store/$id || -L $store/$id ]] && continue
+        if _asWebUser mkdir -m 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
+            made=$((made + 1))
+        else
+            echo " * The script folders of storage group ${id} could not be made; see ${error_log}."
+        fi
+    done < <(_parseStorageGroupList "$body")
+    [[ $made -gt 0 ]] && echo " * Made empty script folders for ${made} storage group(s)."
+    return 0
+}
+# The one-time import of the FOS scripts from the shares into the script store,
+# then the empty folders of the groups that have none. FOG server install only.
+#
+# import_fos_scripts.php is the only code that reads a share. It runs when the
+# store has no .import-done marker, as the web user, after the schema update.
+# It prints each imported set with its source folder and each file with its
+# sha256, and writes the same lines to IMPORT-REPORT-<timestamp>.txt in the
+# store. A group that fails is listed in .import-pending and stays not
+# imported. The install does not stop for it: the share copy is never changed,
+# so nothing is lost, and the report says how to retry.
+_importFosScripts() {
+    local store="${fogprogramdir%/}/fos-scripts" out st
+    [[ -d $store && ! -L $store ]] || return 0
+    if [[ ! -e $store/.import-done ]]; then
+        echo " * Importing the FOS scripts into the script store"
+        out=$(_runMaintenanceScript import_fos_scripts.php)
+        st=$?
+        [[ -n $out ]] && printf '   %s\n' "${out//$'\n'/$'\n'   }"
+        if [[ $st -ne 0 ]]; then
+            echo " * The import did not run (exit ${st}); see ${error_log}."
+            echo "   Use \"Import from the master node\" on the Post-download Scripts page, per group."
+        fi
+    fi
+    # Only after the import has run. An empty folder for a group the import
+    # never reached would read as imported, and its scripts would be lost.
+    [[ -e $store/.import-done ]] || return 0
+    _ensureFosScriptGroupDirs
 }
 clearScreen() {
     clear

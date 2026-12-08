@@ -2108,6 +2108,14 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: the scripts FOS runs as root live on the
+                    # FOG server, never on a share. The folder is made after
+                    # configureHttpd (the web user and the web root exist)
+                    # and the import runs after the schema update and after
+                    # the node credentials, which it reads over SFTP. A failed
+                    # import does not stop the install; see _importFosScripts.
+                    _ensureFosScriptsStore
+                    _importFosScripts
                     recordGitUpdateSettings
                     applyNewInstallDefaults
                     # Beside recordGitUpdateSettings because it is the same kind

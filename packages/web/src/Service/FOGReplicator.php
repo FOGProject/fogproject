@@ -89,6 +89,10 @@ abstract class FOGReplicator extends FOGService
      *   enabledSetting  the settings key of a kind switch for this pass.
      *               A row with a value below 1 skips the pass and logs
      *               msg.kindOff; a missing row is on
+     *   skipItem    a callable taking an item id and answering true for an
+     *               item the pass never copies. The row stays: a built-in
+     *               sync item holds the group association that
+     *               FosScriptStore::effectiveGroup() reads
      *   transferLog  a log file name. The pass names its transfer logs
      *               <transferLog minus .log>.<item>.transfer.<node>.log in
      *               the service's log folder, not after the service log
@@ -527,12 +531,26 @@ abstract class FOGReplicator extends FOGService
      */
     private function _enabledItemIDs()
     {
-        return (array)Route::getIds(
+        $ids = (array)Route::getIds(
             $this->_d('route'),
             [
                 'isEnabled' => [1],
                 'toReplicate' => [1]
             ]
+        );
+        // An item the pass never copies (skipItem), such as a built-in sync
+        // item: its row stays for the group association it holds.
+        $skip = ($this->_current ?: $this->descriptor())['skipItem'] ?? null;
+        if (null === $skip) {
+            return $ids;
+        }
+        return array_values(
+            array_filter(
+                $ids,
+                function ($id) use ($skip) {
+                    return !$skip((int)$id);
+                }
+            )
         );
     }
     /**

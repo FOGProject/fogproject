@@ -190,6 +190,15 @@ class Snapin extends Image
  */
 class SyncPath extends Image
 {
+    /**
+     * No built-in item in this transcript: every sync path replicates.
+     *
+     * @return bool
+     */
+    public function isBuiltIn()
+    {
+        return false;
+    }
 }
 
 /**

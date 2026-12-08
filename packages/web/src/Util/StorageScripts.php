@@ -1,6 +1,6 @@
 <?php
 /**
- * The FOS post-download and post-init scripts on the source storage node.
+ * The FOS post-download and post-init scripts in the script store.
  *
  * PHP version 7.4+
  *
@@ -17,23 +17,20 @@ namespace FOG\Util;
 
 use FOG\Exception\StorageScriptConflict;
 use FOG\Items\StorageGroup;
-use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Router\Route;
 
 /**
- * The FOS post-download and post-init scripts on a storage group's master
- * node (#2322).
+ * The FOS post-download and post-init scripts of a storage group (#2322).
  *
- * Each root is a sync path (Storage Sync). The editor works on one storage
- * group at a time, chosen per request. The allowed groups follow the sync
- * path (picker(), by the rule of allowedFrom()): its primary group, which
- * holds the central copy, and every group that is not associated with it. A
- * group that is associated and not primary has its copy replaced by the
- * central one, so an edit there would be lost, and it is not allowed. This
- * class reads and writes the scripts over SFTP on the chosen group's master
- * node, the way SnapinManagement writes a snapin. That master copies them to its own nodes,
- * so the web server never has to reach more than one node.
+ * The scripts live in the script store on the FOG server
+ * (FosScriptStore), not on a share, so no host can write a script that FOS
+ * runs as root. Each root is a sync path (Storage Sync). The editor works on
+ * one storage group at a time, chosen per request. The allowed groups follow
+ * the sync path (picker(), by the rule of allowedFrom()): every group except
+ * one that is associated, is not primary, and so uses the primary group's set
+ * (FosScriptStore::effectiveGroup()). A group that is associated and has no
+ * primary uses its own set, so it is allowed.
  *
  * Every public instance method checks the root and the file name first. A
  * name is one path segment with no dot-dot, so no input can leave the
@@ -41,14 +38,12 @@ use FOG\Router\Route;
  * passes here is a name FOS can run.
  *
  * Writes carry the hash of the file as the editor opened it. A file that
- * changed on the node since then is refused with StorageScriptConflict. The
- * check and the write are two SFTP calls, so two saves in the same moment can
- * still overwrite each other. That is the same gap an upload of a snapin has,
- * and it is far smaller than the gap between "open" and "save".
+ * changed in the store since then is refused with StorageScriptConflict. The
+ * check and the write are two calls, so two saves in the same moment can
+ * still overwrite each other. The write itself is atomic.
  *
- * The class reads the SFTP object from the $FOGSSH global, the same object as
- * FOGBase::$FOGSSH, and does not extend FOGBase. That keeps the name and hash
- * helpers loadable by a test with no server.
+ * The class does not extend FOGBase. That keeps the name and hash helpers
+ * loadable by a test with no server.
  *
  * @category StorageScripts
  * @package  FOGProject
@@ -59,9 +54,9 @@ use FOG\Router\Route;
 final class StorageScripts
 {
     /**
-     * The script roots. The key is what a request names. dir is the path
-     * under the storage node's ftppath (the same base FOGService uses for
-     * replication, not the image path). entry is the file FOS sources first.
+     * The script roots. The key is what a request names, and the tree of
+     * the script store. dir is the path of the built-in sync item of the
+     * root (Storage Sync). entry is the file FOS sources first.
      *
      * @var array
      */
@@ -82,11 +77,11 @@ final class StorageScripts
      */
     public const MAX_BYTES = 262144;
     /**
-     * The storage node the instance works on.
+     * The storage group the instance works on.
      *
-     * @var StorageNode
+     * @var int
      */
-    private $_node;
+    private $_group;
     /**
      * Is this a root the editor serves?
      *
@@ -172,11 +167,11 @@ final class StorageScripts
      * The editor's storage-group rule, from plain ids.
      *
      * With no association every group is allowed: nothing is replaced. With
-     * associations, the allowed groups are the primary group (the central
-     * copy) and every group that is not associated. An associated group that
-     * is not primary is out, because its copy is replaced by the primary's.
-     * With associations and no primary, only the groups that are not
-     * associated are allowed.
+     * associations and a primary, the allowed groups are the primary group
+     * (the central copy) and every group that is not associated. An
+     * associated group that is not primary is out, because it uses the
+     * primary's set. With associations and no primary, every group is
+     * allowed: each one uses its own set (FosScriptStore::effectiveFrom()).
      *
      * @param int[] $allGroups  The ids of every storage group.
      * @param int[] $assocGroups The ids of the groups of the sync path.
@@ -191,15 +186,12 @@ final class StorageScripts
     ): array {
         $all = array_unique(array_filter(array_map('intval', $allGroups)));
         $assoc = array_unique(array_filter(array_map('intval', $assocGroups)));
-        if (count($assoc) < 1) {
-            sort($all);
-            return $all;
+        $allowed = [];
+        foreach ($all as $id) {
+            if (FosScriptStore::effectiveFrom($id, $assoc, $primary) === $id) {
+                $allowed[] = $id;
+            }
         }
-        $allowed = array_diff($all, $assoc);
-        if ($primary > 0 && in_array($primary, $assoc, true)) {
-            $allowed[] = $primary;
-        }
-        $allowed = array_unique($allowed);
         sort($allowed);
         return $allowed;
     }
@@ -248,10 +240,9 @@ final class StorageScripts
      *
      * Every read and write of the editor calls this, so the browser's choice
      * is never trusted. The exception code is the HTTP status: 400 when the
-     * rule allows no group at all (checked first, so the message says to pick
-     * a central group under Storage Sync), 400 for a missing or malformed
-     * group, 403 for a group the rule excludes, and 400 for a group deleted
-     * since the rule was read.
+     * rule allows no group at all (checked first, so the message says there
+     * is no group), 400 for a missing or malformed group, 403 for a group
+     * the rule excludes, and 400 for a group deleted since the rule was read.
      *
      * @param string $root      The root key.
      * @param mixed  $requested The posted or queried group id.
@@ -265,9 +256,9 @@ final class StorageScripts
         $picker = self::picker($root);
         if (count($picker['allowed']) < 1) {
             // The page asks for the default group, and there is none to
-            // offer: say what to change, not "Choose a storage group".
+            // offer: say why, not "Choose a storage group".
             throw new \Exception(
-                _('No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync.'),
+                _('No storage group can be edited: no storage group uses its own copy of these scripts.'),
                 400
             );
         }
@@ -278,7 +269,7 @@ final class StorageScripts
         $id = (int)$raw;
         if (!in_array($id, $picker['allowed'], true)) {
             throw new \Exception(
-                _('That storage group cannot be edited here. It receives the central copy of these scripts.'),
+                _('That storage group cannot be edited here. It uses the central copy of these scripts.'),
                 403
             );
         }
@@ -289,64 +280,27 @@ final class StorageScripts
         return $group;
     }
     /**
-     * The master node of a storage group.
+     * Whether the scripts of a group are in the store and usable.
      *
-     * @param StorageGroup $group The group.
+     * A group is not imported when the upgrade import failed for it (it is
+     * listed in .import-pending) or when its folders do not exist.
      *
-     * @throws \Exception When the group has no usable master node.
+     * @param int $group The group id.
      *
-     * @return StorageNode
+     * @return bool
      */
-    public static function sourceNode(StorageGroup $group): StorageNode
+    public static function isImported(int $group): bool
     {
-        $node = $group->getMasterStorageNode();
-        if (!$node->get('id')) {
-            throw new \Exception(
-                sprintf(
-                    _('Storage group %s has no master node.'),
-                    $group->get('name')
-                )
-            );
-        }
-        // getMasterStorageNode() falls back to a non-master member when no
-        // master is online. The replicator copies the scripts only from the
-        // master, so a write to any other node would be overwritten.
-        if (!$node->get('isMaster')) {
-            throw new \Exception(
-                sprintf(
-                    _('The master node of storage group %s is not available. The scripts can be changed only on the master.'),
-                    $group->get('name')
-                )
-            );
-        }
-        return $node;
+        return FosScriptStore::hasGroup($group) && !FosScriptStore::isPending($group);
     }
     /**
-     * Binds the instance to a node.
+     * Binds the instance to a group.
      *
-     * @param StorageNode $node The node, from sourceNode().
+     * @param StorageGroup $group The group, from requireGroup().
      */
-    public function __construct(StorageNode $node)
+    public function __construct(StorageGroup $group)
     {
-        $this->_node = $node;
-    }
-    /**
-     * The full path of a root directory on the node.
-     *
-     * Built from ftppath, as FOGService::replicateItems() does, because that
-     * is the base the replicator copies the directories under.
-     *
-     * @param string $root The root key.
-     *
-     * @throws \Exception On an unknown root.
-     *
-     * @return string
-     */
-    public function dirPath(string $root): string
-    {
-        $this->_checkRoot($root);
-        return '/' . trim((string)$this->_node->get('ftppath'), '/')
-            . '/' . self::ROOTS[$root]['dir'];
+        $this->_group = (int)$group->get('id');
     }
     /**
      * The plain files directly in a root directory.
@@ -357,28 +311,17 @@ final class StorageScripts
      *
      * @param string $root The root key.
      *
-     * @throws \Exception On an unknown root or a failed connection.
+     * @throws \Exception On an unknown root or a group that is not imported.
      *
      * @return string[]
      */
     public function listFiles(string $root): array
     {
-        $dir = $this->dirPath($root);
+        $this->_checkRoot($root);
+        $this->_checkImported();
         $entry = self::ROOTS[$root]['entry'];
-        $this->_open();
-        try {
-            // scanFilesystem() recurses and answers full paths, so keep the
-            // entries whose parent is the root directory itself.
-            $paths = $this->_ssh()->scanFilesystem($dir);
-        } finally {
-            $this->_close();
-        }
         $names = [];
-        foreach ($paths as $path) {
-            if (dirname($path) !== $dir) {
-                continue;
-            }
-            $name = basename($path);
+        foreach (FosScriptStore::topNames($this->_group, $root) as $name) {
             if (self::validName($name)) {
                 $names[$name] = $name;
             }
@@ -401,20 +344,18 @@ final class StorageScripts
      */
     public function read(string $root, string $name): array
     {
-        $path = $this->_filePath($root, $name);
-        $this->_open();
-        try {
-            if (!$this->_ssh()->exists($path)) {
-                throw new \Exception(_('That file does not exist.'));
-            }
-            // One byte past the limit shows that the file is too big
-            // without reading all of it.
-            $content = (string)$this->_ssh()->readFile(
-                $path,
-                self::MAX_BYTES + 1
-            );
-        } finally {
-            $this->_close();
+        $this->_checkName($root, $name);
+        $this->_checkImported();
+        // One byte past the limit shows that the file is too big without
+        // reading all of it.
+        $content = FosScriptStore::read(
+            $this->_group,
+            $root,
+            $name,
+            self::MAX_BYTES
+        );
+        if (null === $content) {
+            throw new \Exception(_('That file does not exist.'));
         }
         if (strlen($content) > self::MAX_BYTES) {
             throw new \Exception(_('That file is too large to edit here.'));
@@ -442,54 +383,26 @@ final class StorageScripts
         string $content,
         ?string $expectHash
     ): string {
-        $path = $this->_filePath($root, $name);
+        $this->_checkName($root, $name);
+        $this->_checkImported();
         $content = self::normalize($content);
         if (strlen($content) > self::MAX_BYTES) {
             throw new \Exception(_('That file is too large to save here.'));
         }
-        $this->_open();
+        $exists = null !== $this->_current($root, $name);
+        if (null === $expectHash) {
+            if ($exists) {
+                throw new StorageScriptConflict(
+                    _('A file with that name already exists.')
+                );
+            }
+        } else {
+            $this->_expect($root, $name, $expectHash);
+        }
         try {
-            $exists = $this->_ssh()->exists($path);
-            if (null === $expectHash) {
-                if ($exists) {
-                    throw new StorageScriptConflict(
-                        _('A file with that name already exists.')
-                    );
-                }
-            } else {
-                $this->_expect($path, $exists, $expectHash);
-            }
-            $dir = $this->dirPath($root);
-            if (!$this->_ssh()->exists($dir)) {
-                // The post-init directory may not exist yet, and its parent
-                // dev/ may not either, so create the whole chain.
-                if (false === $this->_ssh()->sftp_mkdir($dir, 0755, true)) {
-                    throw new \Exception(
-                        _('The script directory does not exist and cannot be created.')
-                    );
-                }
-            }
-            $tmp = tempnam(sys_get_temp_dir(), 'fog-script-');
-            if (false === $tmp) {
-                throw new \Exception(_('Could not create a temporary file.'));
-            }
-            try {
-                if (strlen($content) !== file_put_contents($tmp, $content)) {
-                    throw new \Exception(
-                        _('The script could not be written to a temporary file on this server.')
-                    );
-                }
-                $this->_ssh()->put($tmp, $path);
-                // The mode is set explicitly because the SFTP user's umask
-                // can leave a new file unreadable to the NFS client FOS
-                // mounts with. 0755 matches a script an admin may also run
-                // by hand.
-                $this->_ssh()->sftp_chmod($path, 0755);
-            } finally {
-                @unlink($tmp);
-            }
-        } finally {
-            $this->_close();
+            FosScriptStore::write($this->_group, $root, $name, $content);
+        } catch (\RuntimeException $e) {
+            throw new \Exception(_('The script could not be written.'));
         }
         return self::hash($content);
     }
@@ -508,7 +421,7 @@ final class StorageScripts
      */
     public function delete(string $root, string $name, string $expectHash): void
     {
-        $path = $this->_filePath($root, $name);
+        $this->_checkName($root, $name);
         if (self::ROOTS[$root]['entry'] === $name) {
             throw new \Exception(
                 sprintf(
@@ -517,14 +430,10 @@ final class StorageScripts
                 )
             );
         }
-        $this->_open();
-        try {
-            $this->_expect($path, $this->_ssh()->exists($path), $expectHash);
-            if (!$this->_ssh()->unlinkFile($path)) {
-                throw new \Exception(_('The file could not be deleted.'));
-            }
-        } finally {
-            $this->_close();
+        $this->_checkImported();
+        $this->_expect($root, $name, $expectHash);
+        if (!FosScriptStore::remove($this->_group, $root, $name)) {
+            throw new \Exception(_('The file could not be deleted.'));
         }
     }
     /**
@@ -543,88 +452,73 @@ final class StorageScripts
         }
     }
     /**
-     * Checks the root and the name, then builds the file path.
+     * Checks the root and the name.
      *
      * @param string $root The root key.
      * @param string $name The file name.
      *
      * @throws \Exception On bad input.
      *
-     * @return string
+     * @return void
      */
-    private function _filePath(string $root, string $name): string
+    private function _checkName(string $root, string $name): void
     {
         $this->_checkRoot($root);
         if (!self::validName($name)) {
             throw new \Exception(_('That file name is not valid.'));
         }
-        return $this->dirPath($root) . '/' . $name;
+    }
+    /**
+     * Refuses a group whose scripts are not in the store.
+     *
+     * @throws \Exception When the group is not imported.
+     *
+     * @return void
+     */
+    private function _checkImported(): void
+    {
+        if (!self::isImported($this->_group)) {
+            throw new \Exception(
+                _('The scripts of this storage group are not in the script store. Use Import from the master node.')
+            );
+        }
+    }
+    /**
+     * The bytes of a script now, or null when there is none.
+     *
+     * @param string $root The root key.
+     * @param string $name The file name.
+     *
+     * @return string|null
+     */
+    private function _current(string $root, string $name): ?string
+    {
+        return FosScriptStore::read(
+            $this->_group,
+            $root,
+            $name,
+            self::MAX_BYTES
+        );
     }
     /**
      * Refuses a change when the file is not the one the editor opened.
      *
-     * Needs the SFTP session open.
-     *
-     * @param string $path       The remote file.
-     * @param bool   $exists     Whether the file is there.
+     * @param string $root       The root key.
+     * @param string $name       The file name.
      * @param string $expectHash The hash the editor holds.
      *
      * @throws StorageScriptConflict On a mismatch or a vanished file.
      *
      * @return void
      */
-    private function _expect(string $path, bool $exists, string $expectHash): void
+    private function _expect(string $root, string $name, string $expectHash): void
     {
-        $now = $exists
-            ? self::hash((string)$this->_ssh()->readFile($path, self::MAX_BYTES + 1))
-            : '';
-        if (!$exists || !hash_equals($expectHash, $now)) {
+        $current = $this->_current($root, $name);
+        $now = null === $current ? '' : self::hash($current);
+        if (null === $current || !hash_equals($expectHash, $now)) {
             throw new StorageScriptConflict(
-                _('This file changed on the storage node after you opened it. Reload it, then make your change again.')
+                _('This file changed in the script store after you opened it. Reload it, then make your change again.')
             );
         }
-    }
-    /**
-     * The shared SFTP object.
-     *
-     * @return mixed A FOGSSH. Untyped on purpose: it is a magic-property
-     *               object, as FOGBase::$FOGSSH is.
-     */
-    private function _ssh()
-    {
-        return $GLOBALS['FOGSSH'];
-    }
-    /**
-     * Opens the SFTP session to the node.
-     *
-     * @throws \Exception When the connection fails.
-     *
-     * @return void
-     */
-    private function _open(): void
-    {
-        $ssh = $this->_ssh();
-        $ssh->username = $this->_node->get('user');
-        $ssh->password = $this->_node->get('pass');
-        $ssh->host = $this->_node->get('ip');
-        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-        if (!$ssh->connect('', $this->_node->sshPort())) {
-            throw new \Exception(
-                sprintf(
-                    _('Storage Node %s: SSH Connection has failed.'),
-                    $this->_node->get('ip')
-                )
-            );
-        }
-        $ssh->sftp();
-    }
-    /**
-     * Closes the SFTP session.
-     *
-     * @return void
-     */
-    private function _close(): void
-    {
-        $this->_ssh()->disconnect();
     }
 }

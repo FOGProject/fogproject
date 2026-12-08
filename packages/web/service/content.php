@@ -52,7 +52,6 @@ try {
             'imageid' => filter_input(INPUT_GET, 'imageid'),
             'nodeid' => filter_input(INPUT_GET, 'nodeid'),
             'path' => filter_input(INPUT_GET, 'path'),
-            'tree' => filter_input(INPUT_GET, 'tree'),
         ],
         [],
         [
