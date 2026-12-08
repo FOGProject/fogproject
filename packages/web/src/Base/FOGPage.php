@@ -2579,15 +2579,31 @@ abstract class FOGPage extends FOGBase
      * Shared by deletePost() and deletemulti(). An empty list deletes
      * nothing, because an empty id filter would match every host.
      *
+     * Both callers reach this before they delete anything, so the
+     * host.delete check here refuses the whole request (#2550).
+     *
      * @param int[] $targets     the host ids to delete
      * @param bool  $serverFault set true when a host is still there afterward
      *
-     * @throws \Exception when a host is still there afterward
+     * @throws \Exception code 403 when the user lacks host.delete, or when
+     *                    a host is still there afterward
      *
      * @return void
      */
     private function _deleteHostsByID(array $targets, &$serverFault)
     {
+        // group.delete alone must not delete hosts (#2550). Checked before
+        // the empty-list return, so "and hosts" without host.delete is
+        // refused even when no member is in reach.
+        if (!Authorization::can('host.delete')) {
+            throw new \Exception(
+                _(
+                    'You do not have permission to delete hosts.'
+                    . ' Nothing was deleted.'
+                ),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
         if (count($targets) < 1) {
             return;
         }
@@ -2710,10 +2726,14 @@ abstract class FOGPage extends FOGBase
                     'title' => _('Remove Fail')
                 ]
             );
+            // 403 for "and hosts" without host.delete (#2550).
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
+                HTTPResponseCodes::HTTP_FORBIDDEN : (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
         }
         $this->jsonSend($code, $msg);
@@ -4349,10 +4369,14 @@ abstract class FOGPage extends FOGBase
             );
         } catch (\Exception $e) {
             $hook = "{$ucnode}_DELETE_FAIL";
+            // 403 for "and hosts" without host.delete (#2550).
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
+                HTTPResponseCodes::HTTP_FORBIDDEN : (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
             $msg = json_encode(
                 [

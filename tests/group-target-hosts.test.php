@@ -251,15 +251,72 @@ if ('clearaes' === ($argv[1] ?? '')) {
     exit(0);
 }
 
+/**
+ * Prints what a delete child did, at its shutdown.
+ *
+ * The status code, then one HOSTS= line per DELETE FROM `hosts` with the
+ * host ids it bound, and GROUPS= with the number of DELETE FROM `groups`
+ * statements.
+ *
+ * @return void
+ */
+function printDeleteCalls()
+{
+    global $calls;
+    echo "\nCODE=" . http_response_code() . "\n";
+    $groups = 0;
+    foreach ($calls as $c) {
+        if (0 === strpos($c[0], 'DELETE FROM `hosts`')) {
+            echo 'HOSTS=' . implode(',', boundHostIDs($c, 'hostID')) . "\n";
+        }
+        if (0 === strpos($c[0], 'DELETE FROM `groups`')) {
+            ++$groups;
+        }
+    }
+    echo 'GROUPS=' . $groups . "\n";
+}
+
+/**
+ * Runs one delete child on a saved group, in a child process.
+ *
+ * @param string $mode      'deletemulti' or 'deletegroup'
+ * @param string $reachable comma list of the host ids the user can reach
+ * @param string $andHosts  the posted andHosts value
+ * @param string $perms     comma list of the user's permissions
+ *
+ * @return array [body, status code, host id lists deleted, group deletes]
+ */
+function runDeleteChild($mode, $reachable, $andHosts, $perms)
+{
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
+        . ' ' . escapeshellarg($mode) . ' ' . escapeshellarg($reachable)
+        . ' ' . escapeshellarg($andHosts)
+        . ' ' . escapeshellarg($perms) . ' 2>&1';
+    $out = (string)shell_exec($cmd);
+    preg_match('/CODE=(\d+)/', $out, $code);
+    preg_match('/GROUPS=(\d+)/', $out, $grp);
+    preg_match_all('/^HOSTS=(.*)$/m', $out, $hosts);
+    return [
+        $out,
+        isset($code[1]) ? (int)$code[1] : -1,
+        $hosts[1],
+        isset($grp[1]) ? (int)$grp[1] : -1
+    ];
+}
+
 // --- child mode: FOGPage::deletemulti() on groups ----------------------------
 
 // deletemulti() ends in jsonSend(), which exits, so it runs in a child too.
 // argv[2] is the comma list of host ids the user can reach, argv[3] the
-// posted andHosts value. The child prints the status code, then one HOSTS=
-// line per DELETE FROM `hosts` with the host ids it bound, and GROUPS= with
-// the number of DELETE FROM `groups` statements.
+// posted andHosts value, argv[4] the comma list of the user's permissions.
+// The child prints through printDeleteCalls().
 if ('deletemulti' === ($argv[1] ?? '')) {
     $GLOBALS['saved_group'] = true;
+    FogTestHarness::setStatic(
+        'Authorization',
+        '_permCache',
+        [3 => explode(',', (string)($argv[4] ?? ''))]
+    );
     // Group 9 is in the user's site too: deletemulti() gates the group ids
     // first. 9 is no host member of the group, so it never becomes a target.
     $world['members'] = array_merge(
@@ -288,46 +345,49 @@ if ('deletemulti' === ($argv[1] ?? '')) {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = ['remitems' => [9], 'andHosts' => (string)($argv[3] ?? '0')];
     $page = new GroupManagement();
-    register_shutdown_function(function () use (&$calls) {
-        echo "\nCODE=" . http_response_code() . "\n";
-        $groups = 0;
-        foreach ($calls as $c) {
-            if (0 === strpos($c[0], 'DELETE FROM `hosts`')) {
-                echo 'HOSTS=' . implode(',', boundHostIDs($c, 'hostID')) . "\n";
-            }
-            if (0 === strpos($c[0], 'DELETE FROM `groups`')) {
-                ++$groups;
-            }
-        }
-        echo 'GROUPS=' . $groups . "\n";
-    });
+    register_shutdown_function('printDeleteCalls');
     $page->deletemulti();
     exit(0);
 }
 
-/**
- * Runs the real FOGPage::deletemulti() on a saved group in a child process.
- *
- * @param string $reachable comma list of the host ids the user can reach
- * @param string $andHosts  the posted andHosts value
- *
- * @return array [body, status code, host id lists deleted, group deletes]
- */
-function runDeleteMulti($reachable, $andHosts)
-{
-    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
-        . ' deletemulti ' . escapeshellarg($reachable)
-        . ' ' . escapeshellarg($andHosts) . ' 2>&1';
-    $out = (string)shell_exec($cmd);
-    preg_match('/CODE=(\d+)/', $out, $code);
-    preg_match('/GROUPS=(\d+)/', $out, $grp);
-    preg_match_all('/^HOSTS=(.*)$/m', $out, $hosts);
-    return [
-        $out,
-        isset($code[1]) ? (int)$code[1] : -1,
-        $hosts[1],
-        isset($grp[1]) ? (int)$grp[1] : -1
+// --- child mode: FOGPage::delete() on a group --------------------------------
+
+// The single delete (deletePost) ends in jsonHookResponse(), which exits.
+// The arguments and the output are the ones of the deletemulti child above.
+if ('deletegroup' === ($argv[1] ?? '')) {
+    $GLOBALS['saved_group'] = true;
+    FogTestHarness::setStatic(
+        'Authorization',
+        '_permCache',
+        [3 => explode(',', (string)($argv[4] ?? ''))]
+    );
+    $world['members'] = array_values(array_filter(
+        array_map('intval', explode(',', (string)($argv[2] ?? '')))
+    ));
+    sites(true);
+    // Route::ids() lists the group ids it is about to delete, as above.
+    $inner = $db->responder;
+    $db->responder = function ($sql, $params) use ($inner) {
+        if (0 === strpos($sql, 'SELECT `groupID` FROM `groups`')) {
+            return [['groupID' => 9]];
+        }
+        return $inner($sql, $params);
+    };
+    // delete() refuses anything but a POST, and a POST needs a CSRF token.
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SESSION['_csrf_token'] = 'test-token';
+    $_POST = [
+        '_csrf' => 'test-token',
+        'andHosts' => (string)($argv[3] ?? '0')
     ];
+    $GLOBALS['node'] = 'group';
+    $page = new GroupManagement();
+    $p = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+    $p->setAccessible(true);
+    $p->setValue($page, new Group(9));
+    register_shutdown_function('printDeleteCalls');
+    $page->delete();
+    exit(0);
 }
 
 /**
@@ -638,7 +698,13 @@ $t->check(
 
 // --- caller: FOGPage::deletemulti() on groups ("and hosts") ----------------
 
-list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('1,2', '1');
+$both = 'group.delete,host.delete';
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '1,2',
+    '1',
+    $both
+);
 $t->check(
     'multi-delete with andHosts deletes the in-scope members only, not 3 or 4'
     . ' (' . json_encode($hostDeletes) . ')',
@@ -648,15 +714,77 @@ $t->check(
     'multi-delete with andHosts still deletes the group and answers 200',
     1 === $groupDeletes && 200 === $code
 );
-list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('1,2', '0');
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '1,2',
+    '0',
+    $both
+);
 $t->check(
     'multi-delete with andHosts=0 deletes no host, only the group',
     [] === $hostDeletes && 1 === $groupDeletes
 );
-list($body, $code, $hostDeletes, $groupDeletes) = runDeleteMulti('8,9', '1');
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '8,9',
+    '1',
+    $both
+);
 $t->check(
     'multi-delete with andHosts for a user who reaches no member deletes no host',
     [] === $hostDeletes && 1 === $groupDeletes
+);
+
+// --- "and hosts" needs host.delete as well (#2550) -------------------------
+
+// group.delete alone: the whole request is refused in both paths. No host
+// and no group is deleted, and the answer is the 403 refusal. '8,9' is a
+// user who reaches no member: the refusal must not wait for a target.
+$refusal = 'You do not have permission to delete hosts.';
+$paths = ['deletemulti' => 'multi-delete', 'deletegroup' => 'delete'];
+foreach ($paths as $mode => $label) {
+    foreach (['1,2' => '', '8,9' => ', no member in reach'] as $reach => $note) {
+        list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+            $mode,
+            $reach,
+            '1',
+            'group.delete'
+        );
+        $t->check(
+            $label . ' with andHosts and no host.delete' . $note
+            . ' deletes nothing (' . json_encode($hostDeletes)
+            . ', groups ' . $groupDeletes . ')',
+            [] === $hostDeletes && 0 === $groupDeletes
+        );
+        $t->check(
+            $label . ' with andHosts and no host.delete' . $note
+            . ' answers 403 with the refusal (' . $code . ')',
+            403 === $code && false !== strpos($body, $refusal)
+        );
+    }
+}
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '1,2',
+    '0',
+    'group.delete'
+);
+$t->check(
+    'multi-delete with andHosts=0 needs no host.delete: the group goes',
+    [] === $hostDeletes && 1 === $groupDeletes && 200 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletegroup',
+    '1,2',
+    '1',
+    $both
+);
+$t->check(
+    'delete with andHosts and both permissions deletes the in-scope members'
+    . ' and the group (' . json_encode($hostDeletes) . ', ' . $code . ')',
+    // Group::destroy() runs deletemass() and then its parent's own DELETE,
+    // so the group row sees two statements here.
+    ['1,2'] === $hostDeletes && $groupDeletes > 0 && 200 === $code
 );
 
 // --- a scope that really is empty ------------------------------------------
