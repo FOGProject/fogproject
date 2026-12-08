@@ -177,10 +177,11 @@ allow httpd_t ssh_port_t:tcp_socket name_connect;
 # PDODB throws, DatabaseManager::_getVersion() leaves $mySchema at 0,
 # schemaNeedsDeploy() reads 0 as "behind" (deliberately -- see the comment
 # on it in fogbase.class.php), and so EVERY page on the node 308-redirects
-# to ?node=schema. That includes maintenance/create_update_node.php, which
-# is how a node registers itself, so the node silently never registers and
-# then cannot be issued a certificate because the master has no record of
-# it. Nothing in FOG's own logs says "SELinux"; the installer's own
+# to ?node=schema. That included maintenance/create_update_node.php, which
+# was then a web endpoint (GH-2529 made it a command-line script), so the node
+# silently never registered and then could not be issued a certificate
+# because the master had no record of it. The same denial still breaks every
+# page. Nothing in FOG's own logs says "SELinux"; the installer's own
 # "Checking connection to master database" passes, because that check runs
 # from the shell and not from the confined php-fpm.
 #

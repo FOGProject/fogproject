@@ -238,8 +238,9 @@ _16_COLUMNS="groupInit pIcon pDescription msShutdown"
 _dumpNotFifteenReason() {
     local f="$1" t c
     [[ -s $f ]] || { echo "the file is empty"; return 0; }
-    # A dump written by mysqldump-php (which is what maintenance/backup_db.php
-    # runs, on 1.5 and 1.6 alike) always carries these. Their absence means
+    # A dump written by mysqldump-php (what maintenance/backup_db.php wrote on
+    # 1.5 and on 1.6 before GH-2529; the installer now runs mysqldump, which
+    # carries the same markers) always carries these. Their absence means
     # this is not a FOG database dump at all -- or, for the tail, that it is a
     # truncated one, which is the shape a half-written or half-copied file
     # takes and which would otherwise restore silently and partially.
@@ -279,8 +280,17 @@ _dumpNotFifteenReason() {
 # The count of applied schema elements the dump carries, or nothing when it
 # cannot be read. Informational -- see above.
 _dumpSchemaCount() {
-    sed -n 's/^INSERT INTO `schemaVersion` VALUES (\([^)]*\)).*/\1/p' "$1" \
-        | head -n 1 | awk -F, '{print $2}' | tr -dc '0-9'
+    # Reads the three forms schemaOfDump (revertupdate.sh) reads: quoted
+    # (mysqldump-php), unquoted (mysqldump), and the row on the line after
+    # VALUES (MariaDB 11).
+    awk '
+        /^INSERT INTO `schemaVersion` VALUES/ { rest = $0; sub(/^INSERT INTO `schemaVersion` VALUES/, "", rest); want = 1 }
+        want && rest == "" { getline rest }
+        want && match(rest, /\(1,\047?[0-9]+\047?\)/) {
+            row = substr(rest, RSTART, RLENGTH); gsub(/[^0-9,]/, "", row); split(row, a, ","); print a[2]; exit
+        }
+        want { exit }
+    ' "$1" 2>/dev/null
 }
 
 # Every stored dump, newest first. find/sort rather than `ls -t` so a

@@ -162,10 +162,19 @@ schemaOfCommit() {
     git -C "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
         | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}'
 }
-# The schemaVersion row a dump would put back. mysqldump-php and the mysql
-# client both write it as INSERT INTO `schemaVersion` VALUES (1,'N').
+# The schemaVersion row a dump would put back. mysqldump-php wrote it as
+# INSERT INTO `schemaVersion` VALUES (1,'N'). GH-2529: the installer's own
+# pre-upgrade dump is now mysqldump's, which writes the number unquoted and,
+# in MariaDB 11, puts the row on the line after VALUES. All three are read.
 schemaOfDump() {
-    sed -n "s/^INSERT INTO \`schemaVersion\` VALUES (1,'\([0-9]*\)').*/\1/p" "$1" 2>/dev/null | head -n1
+    awk '
+        /^INSERT INTO `schemaVersion` VALUES/ { rest = $0; sub(/^INSERT INTO `schemaVersion` VALUES/, "", rest); want = 1 }
+        want && rest == "" { getline rest }
+        want && match(rest, /\(1,\047?[0-9]+\047?\)/) {
+            row = substr(rest, RSTART, RLENGTH); gsub(/[^0-9,]/, "", row); split(row, a, ","); print a[2]; exit
+        }
+        want { exit }
+    ' "$1" 2>/dev/null
 }
 short() { echo "${1:0:12}"; }
 

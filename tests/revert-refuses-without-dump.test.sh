@@ -128,9 +128,9 @@ mkdir -p "$PROG/customizations/kernel-backups/gen-1"
 echo "not a real kernel" > "$PROG/customizations/kernel-backups/gen-1/bzImage"
 
 # ---------------------------------------------------------------------------
-# Dump fixtures, in mysqldump-php's actual output shape -- that is what
-# maintenance/backup_db.php runs on 1.5 and 1.6 alike, so the header, the
-# SHOW CREATE TABLE bodies and the closing SQL_NOTES line are all real.
+# Dump fixtures, in mysqldump-php's actual output shape (the installer wrote
+# it that way until GH-2529): the header, the SHOW CREATE TABLE bodies and the
+# closing SQL_NOTES line are all real.
 # ---------------------------------------------------------------------------
 mk15() {
     cat > "$1" <<'EOF'

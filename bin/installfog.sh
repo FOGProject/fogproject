@@ -2119,7 +2119,11 @@ while [[ -z $blGo ]]; do
                     echo
                     ;;
             esac
-            [[ -d $webdirdest/maintenance ]] && rm -rf $webdirdest/maintenance
+            # GH-2529: maintenance/ is no longer removed here. It holds only
+            # command-line scripts now, which the installer runs with php, and
+            # the web server denies the whole directory. Removing it left a
+            # finished install unable to register a node by hand, and a re-run
+            # that stopped before it laid the web root down again with no files.
             ;;
         [Nn]|[Nn][Oo])
             echo " * FOG installer exited by user request"
