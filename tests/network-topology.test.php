@@ -31,6 +31,10 @@
  *   - nettopologyexport(): the header row, every row past MAX_ROWS, the
  *     scope in the query, no LIMIT, and csvFormulaSafe() on a hostile switch
  *     name and not on a plain negative number.
+ *   - the discovery date (#2557): past the UTC boundary, the grid, the
+ *     export and the host tab show hnnDate in the viewer's zone. A
+ *     pre-boundary date carries the grid's unadjusted flag and note; the
+ *     export writes the value only.
  *   - the scripts: every column of fog.network.nettopology.js and of the
  *     new fog.host.edit.js grid uses $.escapedColumn(), except the Host link,
  *     which escapes the name and casts the id. No Excel button.
@@ -210,6 +214,81 @@ function topoBoot($extra = 0)
     return $db;
 }
 
+/**
+ * An install past the UTC boundary, read in America/Chicago (#2557): the
+ * storage zone is UTC and the viewer's zone is Chicago, as on the 1.6 lab.
+ *
+ * @param string $boundary the recorded boundary, in UTC
+ *
+ * @return array the previous values, for topoZoneRestore()
+ */
+function topoZone($boundary = '2026-11-01 00:00:00')
+{
+    $saved = [
+        ['FOGBase', 'TimeZone'],
+        ['StorageEpoch', '_row'],
+        ['StorageEpoch', '_boundary'],
+        ['FOGBase', '_displayTimeZone'],
+    ];
+    foreach ($saved as $i => $s) {
+        $saved[$i][] = FogTestHarness::getStatic($s[0], $s[1]);
+    }
+    FogTestHarness::setStatic('FOGBase', 'TimeZone', 'America/Chicago');
+    FogTestHarness::setStatic(
+        'StorageEpoch',
+        '_row',
+        [
+            'seBoundary' => $boundary,
+            'seZone' => 'America/Chicago',
+            'seDbZone' => 'UTC',
+            'seSchema' => 396,
+        ]
+    );
+    FogTestHarness::setStatic('StorageEpoch', '_boundary', null);
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_displayTimeZone',
+        new \DateTimeZone('America/Chicago')
+    );
+    return $saved;
+}
+
+/**
+ * Put back what topoZone() replaced.
+ *
+ * @param array $saved the return value of topoZone()
+ *
+ * @return void
+ */
+function topoZoneRestore(array $saved)
+{
+    foreach ($saved as $s) {
+        FogTestHarness::setStatic($s[0], $s[1], $s[2]);
+    }
+}
+
+/**
+ * The first data row of an export, keyed by its header titles.
+ *
+ * Keyed by title, so a column added before "Last seen" does not move a check.
+ *
+ * @param string $out the export body
+ *
+ * @return array
+ */
+function topoCsvFirstRow($out)
+{
+    $csv = array_map('str_getcsv', array_values(array_filter(
+        explode("\n", str_replace("\xEF\xBB\xBF", '', $out)),
+        function ($line) {
+            return '' !== $line;
+        }
+    )));
+    $head = $csv[0] ?? [];
+    $row = $csv[1] ?? [];
+    return count($head) === count($row) ? array_combine($head, $row) : [];
+}
+
 // ---------------------------------------------------------------------------
 // Child mode: run one page method and print the statement log after it.
 // ---------------------------------------------------------------------------
@@ -220,6 +299,13 @@ if ($topoIsChild) {
     unset($input['_deny']);
     topoBoot((int)($input['_extra'] ?? 0));
     unset($input['_extra']);
+    if ('pre' === ($input['_zone'] ?? '')) {
+        // A boundary after the fixture's date: every row predates it.
+        topoZone('2026-12-05 00:00:00');
+    } elseif (!empty($input['_zone'])) {
+        topoZone();
+    }
+    unset($input['_zone']);
     // What FOGPageManager::resetRequest() puts in $_POST on a GET: the
     // body of the last POST that exited before it was cleared.
     $replayed = (array)($input['_replayedPost'] ?? []);
@@ -811,6 +897,68 @@ $t->check(
         . '.*?sprintf\(\'`hostNetworkConnection`\.`hncHostID` = %d\', \$hostID\)/s',
         $hostSrc
     )
+);
+
+// ---------------------------------------------------------------------------
+// 8. The discovery date in the viewer's zone (#2557). Past the boundary,
+// hnnDate is stored in UTC. The Topology grid, its export and the host tab
+// all show it in the viewer's zone, as every other date on a page. The
+// fixture's 2026-12-01 09:00:00 UTC is 03:00:00 in Chicago (CST).
+// ---------------------------------------------------------------------------
+[$out] = topoChild('grid', ['draw' => '1', 'start' => '0', 'length' => '10', '_zone' => 1]);
+$zoned = [];
+foreach ((array)(json_decode($out, true)['data'] ?? []) as $r) {
+    $zoned[$r['id']] = $r;
+}
+$t->check(
+    'getnettopology() shows the discovery date in the viewer\'s zone, not UTC',
+    '2026-12-01 03:00:00' === ($zoned[1]['date'] ?? null)
+);
+[$out] = topoChild('export', ['_zone' => 1]);
+$t->check(
+    'the export writes the discovery date in the viewer\'s zone, as the grid shows it',
+    '2026-12-01 03:00:00' === (topoCsvFirstRow($out)['Last seen'] ?? null)
+);
+$saved = topoZone();
+$t->check(
+    'the host Network Discovery tab converts hnnDate the same way (displayDates())',
+    [['date' => '2026-12-01 03:00:00']] === FOGManagerController::displayDates(
+        [['date' => '2026-12-01 09:00:00']],
+        'hostNetworkNeighbor',
+        [['db' => 'hnnDate', 'dt' => 'date']]
+    )
+);
+$t->check(
+    'a date after the boundary carries no unadjusted flag',
+    !array_key_exists('date__unadjusted', $zoned[1] ?? [])
+);
+topoZoneRestore($saved);
+
+// A date before the boundary: shown as written, and flagged with the note,
+// as displayDates() flags it on the host tab. The fixture's date predates a
+// boundary of 2026-12-05.
+[$out] = topoChild('grid', ['draw' => '1', 'start' => '0', 'length' => '10', '_zone' => 'pre']);
+$json = (array)json_decode($out, true);
+$pre = [];
+foreach ((array)($json['data'] ?? []) as $r) {
+    $pre[$r['id']] = $r;
+}
+$saved = topoZone('2026-12-05 00:00:00');
+$note = FOGManagerController::unadjustedNote();
+topoZoneRestore($saved);
+$t->check(
+    'getnettopology() flags a pre-boundary date with date__unadjusted and sends the note',
+    '2026-12-01 09:00:00' === ($pre[1]['date'] ?? null)
+        && true === ($pre[1]['date__unadjusted'] ?? null)
+        && '' !== $note
+        && $note === ($json['_unadjustednote'] ?? null)
+);
+[$out] = topoChild('export', ['_zone' => 'pre']);
+$preRow = topoCsvFirstRow($out);
+$t->check(
+    'the export writes a pre-boundary date as a plain value, with no marker and no extra column',
+    '2026-12-01 09:00:00' === ($preRow['Last seen'] ?? null)
+        && 10 === count($preRow)
 );
 
 $t->finish();

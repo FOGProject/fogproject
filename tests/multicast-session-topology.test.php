@@ -14,6 +14,8 @@
  *   lower case;
  * - each client carries the switch, port, link speed, VLAN and discovery date
  *   of its host, and a client with no row carries "Not discovered", '' and 0;
+ * - past the UTC boundary, the discovery date is in the viewer's zone, and a
+ *   pre-boundary date carries the grid's unadjusted flag and note (#2557);
  * - only the ids of the host rows read are bound;
  * - the gate: task.view alone gets no field and runs no query; host.view or
  *   settings.view each opens it;
@@ -355,11 +357,77 @@ $t->check(
     1 === count($statements) && 5 === count($payload['clients']) && $notDiscovered
 );
 
+// ------------------------------------------- the date, in the viewer's zone
+
+// #2557: past the UTC boundary hnnDate is stored in UTC. The lab showed
+// "Last network discovery" as 2026-12-08 02:17:14 beside a 20:16:42 start
+// time. The column must show the viewer's zone, as the start time does.
+// A pre-boundary date is shown as written and flagged, as the host tab's
+// grid flags it.
+$saved = [];
+foreach ([
+    ['FOGBase', 'TimeZone'],
+    ['StorageEpoch', '_row'],
+    ['StorageEpoch', '_boundary'],
+    ['FOGBase', '_displayTimeZone'],
+] as $s) {
+    $saved[] = [$s[0], $s[1], FogTestHarness::getStatic($s[0], $s[1])];
+}
+FogTestHarness::setStatic('FOGBase', 'TimeZone', 'America/Chicago');
+FogTestHarness::setStatic(
+    'StorageEpoch',
+    '_row',
+    [
+        'seBoundary' => '2026-11-01 00:00:00',
+        'seZone' => 'America/Chicago',
+        'seDbZone' => 'UTC',
+        'seSchema' => 396,
+    ]
+);
+FogTestHarness::setStatic('StorageEpoch', '_boundary', null);
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_displayTimeZone',
+    new \DateTimeZone('America/Chicago')
+);
+$storedRows = $hnnRows;
+$hnnRows[0]['date'] = '2026-12-08 02:17:14';
+$hnnRows[1]['date'] = '2026-10-15 09:00:00';
+[$payload] = topologyPayload(['task.view', 'host.view']);
+$hnnRows = $storedRows;
+$byHost = topologyByHost($payload);
+$note = \FOG\Base\FOGManagerController::unadjustedNote();
+$t->check(
+    'the discovery date is in the viewer\'s zone: 2026-12-08 02:17:14 UTC is 2026-12-07 20:17:14 in Chicago',
+    '2026-12-07 20:17:14' === ($byHost[21]['discovered'] ?? null)
+        && !array_key_exists('discovered__unadjusted', $byHost[21] ?? [])
+);
+$t->check(
+    'a pre-boundary discovery date is shown as written, flagged, and the payload carries the note',
+    '2026-10-15 09:00:00' === ($byHost[22]['discovered'] ?? null)
+        && true === ($byHost[22]['discovered__unadjusted'] ?? null)
+        && '' !== $note
+        && $note === ($payload['_unadjustednote'] ?? null)
+);
+foreach ($saved as $s) {
+    FogTestHarness::setStatic($s[0], $s[1], $s[2]);
+}
+
 // -------------------------------------------------------------- the grid
 
 $js = (string)file_get_contents(
     dirname(__DIR__)
     . '/packages/web/management/js/fog/task/fog.task.multicastSession.js'
+);
+// The table has no ajax, so registerTable()'s xhr handler never stores the
+// note. The poll stores it where rowCallback reads it, before the rows draw.
+$t->check(
+    'the script puts the payload note on the table settings before it draws the rows',
+    1 === preg_match(
+        "#table\\.settings\\(\\)\\[0\\]\\.fogUnadjustedNote = data\\._unadjustednote \\|\\| '';\\s*"
+        . "table\\.clear\\(\\)\\.rows\\.add\\(data\\.clients#",
+        $js
+    )
 );
 $t->check(
     'the script reads data-topology from the root',

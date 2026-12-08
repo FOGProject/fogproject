@@ -2720,6 +2720,16 @@ class TaskManagement extends FOGPage
             }
             $clients[] = $client;
         }
+        // The discovery date in the viewer's zone (#2557), through the
+        // helper the host Network Discovery tab uses: the same conversion,
+        // and the same `discovered__unadjusted` flag on a pre-boundary value.
+        if ($topology) {
+            $clients = FOGManagerController::displayDates(
+                $clients,
+                'hostNetworkNeighbor',
+                [['db' => 'hnnDate', 'dt' => 'discovered']]
+            );
+        }
         usort(
             $clients,
             function ($a, $b) {
@@ -2774,7 +2784,10 @@ class TaskManagement extends FOGPage
             // enables the button from the count and fills the modal from the
             // rows, so both are as current as the table.
             'retryable' => count($candidates),
-            'candidates' => $candidates
+            'candidates' => $candidates,
+            // The tooltip for a flagged discovery date, as complex() sends
+            // it to a grid. Empty before the boundary.
+            '_unadjustednote' => FOGManagerController::unadjustedNote()
         ];
     }
     /**

@@ -286,6 +286,11 @@
     // before that throws (there is no tbody yet), so the rows go in through
     // ready(), which waits for the build.
     table.ready(function() {
+      // The note for a pre-boundary discovery date (#2557). registerTable()'s
+      // rowCallback marks a flagged cell from the note on the settings. A
+      // server-side grid gets it from its xhr; this table has no ajax, so
+      // the poll puts it there before the draw.
+      table.settings()[0].fogUnadjustedNote = data._unadjustednote || '';
       table.clear().rows.add(data.clients || []).draw(false);
     });
   }
