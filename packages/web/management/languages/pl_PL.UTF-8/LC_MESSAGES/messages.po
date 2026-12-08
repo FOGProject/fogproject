@@ -222,6 +222,10 @@ msgid "%d decided, %d not: %s"
 msgstr "%d rozstrzygniętych, %d nierozstrzygniętych: %s"
 
 #, php-format
+msgid "%d firmware updates are running; the limit is %d"
+msgstr ""
+
+#, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
 msgstr[0] ""
@@ -5083,6 +5087,10 @@ msgid "Firmware Releases"
 msgstr "Wydanie FOS"
 
 msgid "Firmware decisions saved."
+msgstr ""
+
+#, php-format
+msgid "Firmware updates start only between %s and %s (server time)"
 msgstr ""
 
 msgid "First Check In"
@@ -16982,11 +16990,18 @@ msgstr "musi wynosić 0, 1 lub 2"
 msgid "must be a whole number from 0 to 100"
 msgstr "musi być liczbą całkowitą od 0 do 100"
 
+#, fuzzy
+msgid "must be a whole number from 0 to 10000"
+msgstr "musi być liczbą całkowitą od 0 do 100"
+
 msgid "must be an exact version, for example 0.1.8"
 msgstr "musi być dokładną wersją, np. 0.1.8"
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr "musi być opóźnieniami w dniach od 0 do 365, rozdzielonymi przecinkami, np. 0,3,7"
+
+msgid "must be empty or HH:MM-HH:MM with different start and end, for example 22:00-05:00"
+msgstr ""
 
 #, fuzzy
 msgid "must be off or required"

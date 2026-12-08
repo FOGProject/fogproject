@@ -162,6 +162,10 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // The firmware update window and limit (#2457, phase 3). Static, like
+    // FirmwareApproval, and it extends FOGBase only for the settings and the
+    // database handle. Util, beside it.
+    'FirmwareHold' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.

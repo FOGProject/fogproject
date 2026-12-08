@@ -456,6 +456,7 @@ return array(
     'FOG\\Util\\FOGCron' => $baseDir . '/src/Util/FOGCron.php',
     'FOG\\Util\\FOGLogPaths' => $baseDir . '/src/Util/FOGLogPaths.php',
     'FOG\\Util\\FirmwareApproval' => $baseDir . '/src/Util/FirmwareApproval.php',
+    'FOG\\Util\\FirmwareHold' => $baseDir . '/src/Util/FirmwareHold.php',
     'FOG\\Util\\FosScriptImport' => $baseDir . '/src/Util/FosScriptImport.php',
     'FOG\\Util\\FosScriptStore' => $baseDir . '/src/Util/FosScriptStore.php',
     'FOG\\Util\\ImageChunker' => $baseDir . '/src/Util/ImageChunker.php',
