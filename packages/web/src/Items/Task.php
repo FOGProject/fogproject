@@ -89,6 +89,18 @@ class Task extends TaskType
         'linkMbps' => 'taskLinkMbps'
     ];
     /**
+     * Fields save() writes on a new task only (#2551).
+     *
+     * ContentToken::forTask() replaces readTokenHash with its own UPDATE.
+     * A task loaded before that, such as the one service/progress.php
+     * saves, must not write the old hash back.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [
+        'readTokenHash'
+    ];
+    /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
      *
      * FOG's partclone patch writes the rate as "%6.2f%s": a number, then

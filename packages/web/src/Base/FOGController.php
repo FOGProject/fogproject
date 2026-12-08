@@ -88,6 +88,17 @@ abstract class FOGController extends FOGBase
      */
     protected $databaseFieldsNotInt = [];
     /**
+     * Keys that save() writes on a new row only (#2551).
+     *
+     * For a field another writer owns once the row exists, through its own
+     * narrow UPDATE. save() on an existing row leaves the column out, so an
+     * object loaded before that writer ran cannot write the old value back.
+     * The INSERT of a new row still writes it.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [];
+    /**
      * Additional elements unrelated to DB side directly for object.
      *
      * @var array
@@ -703,11 +714,21 @@ abstract class FOGController extends FOGBase
                 ? self::columnsRequiringValue($this->databaseTable)
                 : [];
 
+            // #2551: the model's insert-only keys, normalized as above. On
+            // an existing row the column is left out of the statement, so
+            // the stored value stays.
+            $insertOnly = [];
+            if (!$isNew) {
+                foreach ($this->databaseFieldsInsertOnly as $onlyKey) {
+                    $insertOnly[$this->key($onlyKey)] = true;
+                }
+            }
+
             foreach ($this->databaseFields as $rawKey => $column) {
                 $key = $this->key($rawKey);
                 $column = trim($column);
 
-                if ($column === '') {
+                if ($column === '' || isset($insertOnly[$key])) {
                     continue;
                 }
 
