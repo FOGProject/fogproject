@@ -970,6 +970,10 @@ class RoleManagement extends FOGPage
     /**
      * Gets the list of sites this role grants.
      *
+     * The association alias is named after the OWNER (getItemsList() emits
+     * `roleAssoc` here), not after the listed item. `siteAssoc` read a key
+     * no row carries and blanked every association (#2556).
+     *
      * @return void
      */
     public function getSitesList()
@@ -983,7 +987,7 @@ class RoleManagement extends FOGPage
             '`siteRoleGrants`.`srgRoleID`',
             [
                 [
-                    'db' => 'siteAssoc',
+                    'db' => 'roleAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
