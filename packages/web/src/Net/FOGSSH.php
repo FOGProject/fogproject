@@ -664,7 +664,11 @@ class FOGSSH
      */
     public function delete($path)
     {
-        if (!$this->exists($path)) {
+        // lstat, not exists(): exists() follows a symlink, so a link whose
+        // target is gone reads as "not there" and was never unlinked, and a
+        // directory holding one then failed its rmdir (#2613). lstat sees the
+        // link itself and never touches its target.
+        if (false === @$this->sftp_lstat($path)) {
             return true;
         }
         // A directory that is not empty fails both of these, which is the
@@ -672,6 +676,13 @@ class FOGSSH
         // cannot be removed, which is why the retry below happens once.
         if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
             return true;
+        }
+        // A link that could not be unlinked (its parent is not writable) must
+        // stop here. scanFilesystem() follows a top-level link to a directory,
+        // so going on would empty the link's target (#2613).
+        $st = @$this->sftp_lstat($path);
+        if (is_array($st) && 0120000 === ((int)($st['mode'] ?? 0) & 0170000)) {
+            return false;
         }
         $emptied = true;
         foreach ((array)$this->scanFilesystem($path) as $file) {
@@ -689,6 +700,7 @@ class FOGSSH
         // Re-checked rather than assumed: another writer may have removed it
         // while we were working, and reporting a failure for a path that is
         // gone would send a caller looking for something that is not there.
-        return !$this->exists($path);
+        // lstat again, so a link left behind is not mistaken for gone (#2613).
+        return false === @$this->sftp_lstat($path);
     }
 }
