@@ -18233,8 +18233,12 @@ downloadfiles() {
     # BOOT_fos_channel=latest (--fos-channel, GH-2369) sends a release down the
     # Latest path too. It goes through this same test, so the metadata still
     # comes from the release whose files are downloaded.
+    #
+    # unreleasedCheckout (GH-2563, set in installfog.sh) marks a working-branch
+    # checkout that reads the release version only because no version.php was
+    # generated, such as a shallow clone. It is not a release, so it gets Latest.
     local isRelease=0 fosRelease="releases/latest"
-    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest ]]; then
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest && ${unreleasedCheckout:-0} -ne 1 ]]; then
         isRelease=1
         fosRelease="releases/tags/${version}"
     fi

@@ -114,6 +114,18 @@ if [[ -z $version ]]; then
         [[ -n $version ]] && break
     done
 fi
+# GH-2563: a git checkout on a working branch that got no generated version.php
+# still reads the release constant above, so downloadfiles() took it for a
+# release and fetched the FOS release of that tag instead of Latest. A shallow
+# clone (git clone --depth 1) is the usual case: it has no release tag and no
+# commit count, so the generator writes nothing when it cannot fetch them.
+# master (the release pin), a detached release tag and a tarball with no .git
+# stay on the FOS release that matches their version.
+unreleasedCheckout=0
+if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
+    sourceBranch="$(git -C .. branch --show-current 2>/dev/null)"
+    [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
+fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
 timestamp=$(date +%s)
