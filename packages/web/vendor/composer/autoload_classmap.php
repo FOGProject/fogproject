@@ -460,6 +460,7 @@ return array(
     'FOG\\Util\\IpxeImport' => $baseDir . '/src/Util/IpxeImport.php',
     'FOG\\Util\\Mailer' => $baseDir . '/src/Util/Mailer.php',
     'FOG\\Util\\MassEdit' => $baseDir . '/src/Util/MassEdit.php',
+    'FOG\\Util\\OwnedFile' => $baseDir . '/src/Util/OwnedFile.php',
     'FOG\\Util\\PasswordPolicy' => $baseDir . '/src/Util/PasswordPolicy.php',
     'FOG\\Util\\PxeMenuOrder' => $baseDir . '/src/Util/PxeMenuOrder.php',
     'FOG\\Util\\SharedHostValues' => $baseDir . '/src/Util/SharedHostValues.php',

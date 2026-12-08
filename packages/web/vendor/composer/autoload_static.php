@@ -497,6 +497,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\IpxeImport' => __DIR__ . '/../..' . '/src/Util/IpxeImport.php',
         'FOG\\Util\\Mailer' => __DIR__ . '/../..' . '/src/Util/Mailer.php',
         'FOG\\Util\\MassEdit' => __DIR__ . '/../..' . '/src/Util/MassEdit.php',
+        'FOG\\Util\\OwnedFile' => __DIR__ . '/../..' . '/src/Util/OwnedFile.php',
         'FOG\\Util\\PasswordPolicy' => __DIR__ . '/../..' . '/src/Util/PasswordPolicy.php',
         'FOG\\Util\\PxeMenuOrder' => __DIR__ . '/../..' . '/src/Util/PxeMenuOrder.php',
         'FOG\\Util\\SharedHostValues' => __DIR__ . '/../..' . '/src/Util/SharedHostValues.php',

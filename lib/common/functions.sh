@@ -6277,7 +6277,10 @@ checkPhpRequirements() {
     local exts="curl ftp gettext json mbstring openssl pdo_mysql tokenizer"
     # The services also fork and signal, which FPM never does.
     checkPhpExtensions "PHP CLI" "$phpbin" $exts pcntl posix
-    checkPhpExtensions "PHP-FPM" "$found" $exts
+    # posix in FPM too: the web tier trusts a cache file in FOG_CACHE_DIR only
+    # when posix can confirm this process owns it (#2595). Without it every
+    # cache misses, and each request rescans the code tree.
+    checkPhpExtensions "PHP-FPM" "$found" $exts posix
 }
 # A warning, not a stop: the package step already confirmed the packages, and
 # a missing extension breaks one feature rather than the whole UI.
