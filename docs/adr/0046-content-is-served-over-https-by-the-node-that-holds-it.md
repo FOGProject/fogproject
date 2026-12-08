@@ -4,6 +4,14 @@
 
 accepted, 2026-12-06
 
+## Amended 2026-12-08
+
+This narrows "FOS gets the token and the node pin from `hostinfo.php`" below
+(the fos follow-up to fos#252). FOS unsets the kernel-line content values, so
+the server's strip in `BootMenuBase::stripContentArgs()` is hygiene, not the
+boundary. A content 401, on the manifest or on a staged file, gets one
+`hostinfo.php` re-fetch per boot.
+
 ## Context
 
 FOG moves image files four ways today, and each way has its own transport.
