@@ -19356,8 +19356,10 @@ _patchEfitoolsSource() {
 }
 # Enable CRB for the efitools build dependencies (GH-2582). gnu-efi-devel and
 # help2man live in CRB on RHEL, Rocky, Alma and CentOS Stream 9 and later, and
-# the installer enables only EPEL. Called by _ensureEfitools() only, so no other
-# build or install sees CRB turned on. Never fatal: on failure it says why and
+# the installer enables only EPEL. Called by _ensureEfitools() only, and only
+# when efitools must be built. Like EPEL, CRB stays enabled afterward: both
+# dnf config-manager and subscription-manager write a lasting repo setting.
+# Never fatal: on failure it says why and
 # returns 0, and the build then skips as it did before. Distros that need no
 # CRB (Fedora, Debian family) and releases before 9 are left alone.
 # $osReleaseFile exists so the test can point at a stand-in os-release file.
