@@ -1391,23 +1391,18 @@ _serverIp6List() {
 }
 # The nginx port 443 listen lines for IPv6, one per server address (#2569).
 # $1 is the option suffix after "ssl", for example " http2". Each line binds
-# the address, like the IPv4 listener, so a shared nginx keeps other sites'
-# certificates. An address is bound only when this host holds it now, stable
-# on any interface. A bind to an address the host lacks stops nginx. A server
-# with no such address prints nothing: no IPv6 listener, as before.
+# one address from _serverIp6List, like the IPv4 listener. FOG then answers
+# with its own certificate only on its own addresses, and a shared nginx keeps
+# the certificates of other sites (#2569). Cost: if an address is renumbered
+# and nginx can no longer bind it, nginx does not start until the installer
+# runs again. A changed IPv4 address does the same today. A link-local (fe80::)
+# or zone-id (%eth0) entry is skipped, because nginx cannot bind it as written.
+# A server with no IPv6 address prints nothing: no IPv6 listener.
 _nginxListen6() {
-    local a held
-    held=$(ip -6 -o addr show scope global 2>/dev/null | awk '
-        $3 == "inet6" && !/ (tentative|deprecated|temporary) / { split($4, a, "/"); print a[1] }
-    ')
+    local a
     for a in $(_serverIp6List); do
-        # Compare in canonical form: two spellings of one address are equal.
-        local want
-        want=$(_ipv6Canonical "$a")
-        local h
-        for h in $held; do
-            [[ $(_ipv6Canonical "$h") == "$want" ]] && { echo "    listen [$a]:443 ssl$1;"; break; }
-        done
+        [[ $a == fe80:* || $a == *%* ]] && continue
+        echo "    listen [$a]:443 ssl$1;"
     done
 }
 # The IPv6 address this server offers to clients as its boot server. With
@@ -16478,8 +16473,10 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # IPv6 listeners bind the server's own addresses, like the IPv4
-                        # one (#2569), so a shared nginx keeps other sites' certificates.
+                        # One bound listener per server IPv6 address, like the IPv4 one.
+                        # FOG answers with its own certificate only on its own addresses
+                        # (#2569). Cost: a renumbered address nginx cannot bind stops
+                        # nginx until the installer runs again, as an IPv4 change does.
                         _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
@@ -16679,8 +16676,10 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # IPv6 listeners bind the server's own addresses, like the IPv4
-                        # one (#2569), so a shared nginx keeps other sites' certificates.
+                        # One bound listener per server IPv6 address, like the IPv4 one.
+                        # FOG answers with its own certificate only on its own addresses
+                        # (#2569). Cost: a renumbered address nginx cannot bind stops
+                        # nginx until the installer runs again, as an IPv4 change does.
                         _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"

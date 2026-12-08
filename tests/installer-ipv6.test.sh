@@ -525,11 +525,13 @@ for n in 1 2; do
     has "$out" "listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: the global IPv6 address is bound (#2569)"
     has "$out" "listen [fd00:f06:0:1::1]:443 ssl http2;" "443 block $n: the ULA IPv6 address is bound (#2569)"
     hasnt "$out" "[::]" "443 block $n: no IPv6 wildcard listener (#2569)"
-    # An address in the SAN list that this host does not hold would stop nginx.
-    PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::77"
+    is "$(grep -c ':443 ssl' <<< "$out")" "3" "443 block $n: one IPv4 and two bound IPv6 listeners"
+    # nginx cannot bind a link-local or zone-id address as written.
+    PKI_san_ip_addresses="10.0.0.5 fe80::1 fe80::2%eth0 2001:db8:0:1::5"
     : > "$etcconf"
     eval "$block"
-    is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;" "443 block $n: an IPv6 address the host lacks is not bound"
+    is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;
+    listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: fe80 and zone-id entries are skipped"
     PKI_san_ip_addresses="10.0.0.5"
     : > "$etcconf"
     eval "$block"
