@@ -633,6 +633,90 @@ class HostNetworkNeighborManager extends FOGManagerController
         ];
     }
     /**
+     * The link of each host of a multicast session (#2477, phase 3).
+     *
+     * One query for every host. Only the rows on the host's primary MAC
+     * count: the session grid has one row per host, and the primary MAC is
+     * the imaging NIC. The MACs are compared in lower case, because hostMAC
+     * and the report can differ in case. Per host, the first heard row
+     * (lowest hnnID) wins; else the first row, which heard no LLDP. A host
+     * with no row on its primary MAC is not in the result.
+     *
+     * The values are the raw column values, keyed by common name, so the
+     * caller passes them to the HostNetworkNeighbor labels. A failed read
+     * returns [], so the session page never fails for want of discovery
+     * data.
+     *
+     * @param array $hostIDs the host ids; an id below 1 is ignored
+     *
+     * @return array the chosen row, keyed by host id
+     */
+    public static function sessionLinks(array $hostIDs): array
+    {
+        $ids = array_values(
+            array_filter(
+                array_unique(array_map('intval', $hostIDs)),
+                function ($id) {
+                    return $id > 0;
+                }
+            )
+        );
+        if ([] === $ids) {
+            return [];
+        }
+        // One bound value per host: :h0, :h1, ...
+        $params = [];
+        foreach ($ids as $i => $id) {
+            $params[':h' . $i] = $id;
+        }
+        // Common names, as _recordHistory() aliases its SELECT. Only what
+        // the session page reads: the neighbor fields hasNeighbor() tests,
+        // and the speed, the PVID, the VLANs and the date it shows.
+        $result = self::$DB->query(
+            'SELECT `hnn`.`hnnHostID` AS `hostID`,'
+            . '`hnn`.`hnnSpeed` AS `speed`,'
+            . '`hnn`.`hnnProtocol` AS `protocol`,'
+            . '`hnn`.`hnnChassisID` AS `chassisID`,'
+            . '`hnn`.`hnnSysName` AS `sysName`,`hnn`.`hnnMgmtIP` AS `mgmtIP`,'
+            . '`hnn`.`hnnPortID` AS `portID`,'
+            . '`hnn`.`hnnPortDescr` AS `portDescr`,`hnn`.`hnnPVID` AS `pvid`,'
+            . '`hnn`.`hnnVLANs` AS `vlans`,`hnn`.`hnnAutoneg` AS `autoneg`,'
+            . '`hnn`.`hnnDate` AS `date` '
+            . 'FROM `hostNetworkNeighbor` `hnn` '
+            . 'INNER JOIN `hostMAC` `hm` ON `hm`.`hmHostID` = `hnn`.`hnnHostID` '
+            . "AND `hm`.`hmPrimary` = '1' "
+            . 'AND LOWER(`hm`.`hmMAC`) = LOWER(`hnn`.`hnnMAC`) '
+            . 'WHERE `hnn`.`hnnHostID` IN (' . implode(',', array_keys($params)) . ') '
+            . 'ORDER BY `hnn`.`hnnHostID`, `hnn`.`hnnID`',
+            [],
+            $params
+        );
+        if (false !== $result->error) {
+            return [];
+        }
+        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $result->error) {
+            return [];
+        }
+        $links = [];
+        foreach ((array)$result->get() as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $hostID = (int)($row['hostID'] ?? 0);
+            if (!isset($links[$hostID])) {
+                $links[$hostID] = $row;
+            } elseif (!HostNetworkNeighbor::hasNeighbor($links[$hostID])
+                && HostNetworkNeighbor::hasNeighbor($row)
+            ) {
+                // The rows come lowest hnnID first, so this is the first
+                // heard row after only "No LLDP heard" rows.
+                $links[$hostID] = $row;
+            }
+        }
+        return $links;
+    }
+    /**
      * The first and last address of an IPv4 DHCP scope, as numbers.
      *
      * @param int $scopeID the networkScopes id

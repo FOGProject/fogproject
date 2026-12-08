@@ -7136,6 +7136,10 @@ msgstr "Ostatnie wdrożenie obrazu"
 msgid "Last imaging rate"
 msgstr "Ostatnie wdrożenie obrazu"
 
+#, fuzzy
+msgid "Last network discovery"
+msgstr "Historia zadań komputera"
+
 msgid "Last operation result time (UTC)"
 msgstr "Czas ostatniego wyniku operacji (UTC)"
 
@@ -8844,6 +8848,10 @@ msgstr "Nie zapisano"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgłoszono wyniku. Uruchom zadanie „Enroll Secure Boot”, aby to zweryfikować, albo ustaw sposób rejestracji na mok po ręcznym potwierdzeniu."
+
+#, fuzzy
+msgid "Not discovered"
+msgstr "Nie zapisano"
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""

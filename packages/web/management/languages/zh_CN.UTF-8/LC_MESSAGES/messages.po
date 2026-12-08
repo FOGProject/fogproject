@@ -7970,6 +7970,10 @@ msgstr "图片"
 msgid "Last imaging rate"
 msgstr "图片"
 
+#, fuzzy
+msgid "Last network discovery"
+msgstr "历史形象"
+
 msgid "Last operation result time (UTC)"
 msgstr ""
 
@@ -9863,6 +9867,10 @@ msgstr "库存"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
+
+#, fuzzy
+msgid "Not discovered"
+msgstr "不可用"
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
