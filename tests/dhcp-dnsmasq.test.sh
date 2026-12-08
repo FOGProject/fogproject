@@ -138,14 +138,16 @@ has "$out" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,6h\n' "add
 has "$out" $'\ndhcp-option=option:router,192.168.56.254\n' "router option when valid"
 has "$out" $'\ndhcp-option=option:dns-server,192.168.56.2\n' "DNS option when valid"
 bios=$(_biosBootFile); u32=$(_uefiBootFile i386); x64=$(_uefiBootFile x64); a64=$(_uefiBootFile arm64)
-has "$out" $'\ndhcp-boot=tag:fog-bios,tag:!fog-ipxe,'"${bios},,192.168.56.1"$'\n' "BIOS boot file from _biosBootFile, not for iPXE"
+# Legacy BIOS iPXE gets the BIOS binary too (#2565): a stock BIOS iPXE ROM has
+# no params command, and FOG's BIOS binaries chain default.ipxe by name.
+has "$out" $'\ndhcp-boot=tag:fog-bios,'"${bios},,192.168.56.1"$'\n' "BIOS boot file from _biosBootFile, for BIOS iPXE as well"
 has "$out" $'\ndhcp-boot=tag:fog-uefi32,tag:!fog-ipxe,'"${u32},,192.168.56.1"$'\n' "UEFI 32 boot file from _uefiBootFile, not for iPXE"
 has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,'"${x64},,192.168.56.1"$'\n' "UEFI x64 boot file from _uefiBootFile, not for iPXE"
 has "$out" $'\ndhcp-boot=tag:fog-arm64,tag:!fog-ipxe,'"${a64},,192.168.56.1"$'\n' "arm64 boot file from _uefiBootFile, not for iPXE"
 # iPXE sends option 60 PXEClient:Arch:00007 too, so only user class iPXE tells
 # it apart. It gets the script, not a binary (#2174).
 has "$out" $'\ndhcp-userclass=set:fog-ipxe,iPXE\n' "user class iPXE sets the fog-ipxe tag"
-has "$out" $'\ndhcp-boot=tag:fog-ipxe,default.ipxe,,192.168.56.1\n' "iPXE gets default.ipxe"
+has "$out" $'\ndhcp-boot=tag:fog-ipxe,tag:!fog-bios,default.ipxe,,192.168.56.1\n' "UEFI iPXE gets default.ipxe, legacy BIOS iPXE does not"
 has "$x64" "secureboot/snponly-shimx64.efi" "staged tree: x64 is the signed shim"
 for n in 7 8 9; do
     has "$out" $'\ndhcp-match=set:fog-x64,option:client-arch,'"$n"$'\n' "arch $n -> x64"
@@ -193,7 +195,8 @@ hasnt "$out" "enable-tftp" "dnsmasq's own TFTP stays off"
 has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,'"${x64},,192.168.56.1"$'\n' "dhcp-boot names the FOG server"
 # iPXE reads the PXE menu before the file name, so proxy mode has to split too (#2174).
 has "$out" $'\ndhcp-userclass=set:fog-ipxe,iPXE\n' "proxy mode: user class iPXE sets the fog-ipxe tag"
-has "$out" $'\ndhcp-boot=tag:fog-ipxe,default.ipxe,,192.168.56.1\n' "proxy mode: iPXE gets default.ipxe in dhcp-boot"
+has "$out" $'\ndhcp-boot=tag:fog-ipxe,tag:!fog-bios,default.ipxe,,192.168.56.1\n' "proxy mode: UEFI iPXE gets default.ipxe in dhcp-boot"
+has "$out" $'\ndhcp-boot=tag:fog-bios,'"${bios},,192.168.56.1"$'\n' "proxy mode: legacy BIOS iPXE gets the BIOS boot file in dhcp-boot"
 has "$out" $'\npxe-service=tag:!fog-ipxe,0,"Boot to FOG",'"${bios},192.168.56.1"$'\n' "pxe-service for BIOS, not for iPXE"
 for n in 7 8 9; do
     has "$out" $'\npxe-service=tag:!fog-ipxe,'"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n, not for iPXE"
