@@ -5301,7 +5301,10 @@ configureMinHttpd() {
     echo "require '../commons/base.inc.php';" >> "$webdirdest/management/index.php"
     echo "require '../commons/text.php';" >> "$webdirdest/management/index.php"
     echo "ob_start();" >> "$webdirdest/management/index.php"
-    echo "FOGCore::getClass('FOGPageManager')->render();" >> "$webdirdest/management/index.php"
+    # Fully qualified: 1.6 no longer aliases core classes into the global
+    # namespace (ADR 0013), so a bare FOGCore here is a fatal error and every
+    # node-relayed request -- Wake-on-LAN above all -- answers 500 (#2594).
+    echo '(new \FOG\Base\FOGPageManager())->render();' >> "$webdirdest/management/index.php"
     echo "ob_end_clean();" >> "$webdirdest/management/index.php"
     echo "die(_('This is a storage node, please do not access the web ui here!'));" >> "$webdirdest/management/index.php"
 }
