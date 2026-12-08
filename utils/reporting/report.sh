@@ -39,11 +39,17 @@ FOG_TFTP_PXE_KERNEL_select='select settingValue from globalSettings WHERE settin
 FOG_TFTP_PXE_KERNEL_DIR_select='select settingValue from globalSettings WHERE settingKey = "FOG_TFTP_PXE_KERNEL_DIR";'
 FOG_HOSTS_KERNELS_select='SELECT DISTINCT hostKernel FROM hosts;'
 
+# #2526: this cron job sources no installer library, so pick the client here:
+# mariadb when it is on the PATH (the old `mysql` name is a deprecated alias),
+# else mysql.
+sqlclient=mysql
+command -v mariadb >/dev/null 2>&1 && sqlclient=mariadb
+
 # Execute sql statements, get values.
-FOG_TFTP_PXE_KERNEL_32=$(mysql $options "$FOG_TFTP_PXE_KERNEL_32_select")
-FOG_TFTP_PXE_KERNEL=$(mysql $options "$FOG_TFTP_PXE_KERNEL_select")
-FOG_TFTP_PXE_KERNEL_DIR=$(mysql $options "$FOG_TFTP_PXE_KERNEL_DIR_select")
-FOG_HOST_KERNELS=$(mysql $options "$FOG_HOSTS_KERNELS_select")
+FOG_TFTP_PXE_KERNEL_32=$($sqlclient $options "$FOG_TFTP_PXE_KERNEL_32_select")
+FOG_TFTP_PXE_KERNEL=$($sqlclient $options "$FOG_TFTP_PXE_KERNEL_select")
+FOG_TFTP_PXE_KERNEL_DIR=$($sqlclient $options "$FOG_TFTP_PXE_KERNEL_DIR_select")
+FOG_HOST_KERNELS=$($sqlclient $options "$FOG_HOSTS_KERNELS_select")
 
 # Get kernel information.
 ## Begin building the JSON array to send.

@@ -61,6 +61,10 @@ exit 0
 EOF
     chmod +x "$STUB/$c"
 done
+# #2526: the installer prefers the mariadb names when they are on the PATH, so
+# the stubs answer to those too, and still log the old name.
+ln -s mysql "$STUB/mariadb"
+ln -s mysqldump "$STUB/mariadb-dump"
 
 # A migrated server: the root in the root zone, the keypair in the client
 # zone's leaf/, the compat links in the client zone.

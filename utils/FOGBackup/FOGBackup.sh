@@ -110,9 +110,9 @@ backupDB() {
     # FOGBackup runs on the server and .fogsettings already carries the database
     # credentials, so dump directly. No web tier in the path also means a backup
     # still works when the web tier is broken -- which is when you most want one.
-    if ! command -v mysqldump >/dev/null 2>&1; then
+    if ! command -v $sqldump >/dev/null 2>&1; then
         echo "Failed"
-        handleError "mysqldump is not installed, cannot back up the database" 19
+        handleError "${sqldump} is not installed, cannot back up the database" 19
     fi
     # Credentials go in a 0600 defaults file rather than on the command line,
     # where any local user could read them out of ps while the dump runs.
@@ -127,7 +127,7 @@ backupDB() {
         "${DB_host:-localhost}" "${DB_user}" "$escpass" > "$defaults"
     # --single-transaction so a live server is not locked for the duration;
     # --quick so a large tasks/imaging history is streamed rather than buffered.
-    mysqldump --defaults-extra-file="$defaults" --single-transaction --quick \
+    $sqldump --defaults-extra-file="$defaults" --single-transaction --quick \
         "${DB_name:-fog}" > "$backupDir/mysql/fog.sql" \
         2>>$backupDir/logs/error.log
     stat=$?

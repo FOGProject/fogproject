@@ -62,6 +62,8 @@ _servedCertName() { echo "$STUB_SERVED_NAME"; }
 _vhostCertPath()  { echo "$STUB_CERT"; }
 STORED=""
 sqloptionsuser=""; DB_password=""; DB_name="fog"; error_log="$WORK/err.log"
+# #2526: the extracted functions call $sqlclient; point it at the stub below.
+sqlclient=mysql
 mysql() {
     # The SELECT answers with the case's stored value; anything else is a
     # write, which section F exists to detect.

@@ -80,7 +80,7 @@ if (false === $grantRead || array_diff($nodeTables, $probed)) {
 //    fails, the installer returns with the GRANT lines instead of reaching
 //    the prompt.
 if (!preg_match(
-    '#if ! mysql \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
+    '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
     . '(?:[^\n]*\n){1,8}?[^\n]*GRANT INSERT,UPDATE ON \$\{DB_name\}\.\$\{t\}'
     . '[^\n]*\n\s*done\s*\n\s*return#',
     $block

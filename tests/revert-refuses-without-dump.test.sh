@@ -82,6 +82,10 @@ exit 0
 EOF
     chmod +x "$STUB/$c"
 done
+# #2526: the installer prefers the mariadb names when they are on the PATH, so
+# the stubs answer to those too, and still log the old name.
+ln -s mysql "$STUB/mariadb"
+ln -s mysqldump "$STUB/mariadb-dump"
 
 # A minimal .fogsettings in 1.6 spellings, which is what a server that has just
 # upgraded actually carries.

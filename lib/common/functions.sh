@@ -365,7 +365,7 @@ offerRevert() {
             echo " |"
             echo " |     cd ${FOG_git_path}/bin && ./revertupdate.sh --checkout --restore-db ${fogPreUpgradeDump}"
             echo " |"
-            echo " | or by hand:  mysql -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
+            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
         else
             echo " |"
             echo " | No pre-migration dump was written for this run, so there is"
@@ -532,7 +532,7 @@ backupPreservedCustomizations() {
     # runs after configureHttpd() -- so this errors into $error_log and leaves
     # $bgfile empty, which is treated exactly like "nothing customized". No
     # special-casing needed for a fresh install.
-    bgfile=$(mysql $sqloptionsuser --password="${DB_password}" -N -B \
+    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
         --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
         ${DB_name} 2>>$error_log)
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
@@ -849,6 +849,26 @@ restorePreservedCustomizations() {
         echo "   Restoring puts them back over the downloaded ones."
     fi
 }
+# #2526: pick the database client programs once. MariaDB renamed them to
+# mariadb, mariadb-dump and mariadb-admin and keeps the old names only as
+# deprecated aliases: Alpine 3.22 prints "Deprecated program name ... use
+# '/usr/bin/mariadb' instead" on every call to `mysql`, and a release that drops
+# the aliases would break a host that ships only the new names. Prefer the new
+# name when it is on the PATH, else fall back to the old one (MySQL, and
+# MariaDB before 10.5). Every call site uses $sqlclient, $sqldump or $sqladmin.
+# The answer depends on which packages are installed, so this runs when this
+# file is sourced and again right after installPackages in installfog.sh. It is
+# cheap and idempotent, so call it again wherever the answer could have changed.
+_resolveSqlClients() {
+    sqlclient=mysql
+    sqldump=mysqldump
+    sqladmin=mysqladmin
+    command -v mariadb >/dev/null 2>&1 && sqlclient=mariadb
+    command -v mariadb-dump >/dev/null 2>&1 && sqldump=mariadb-dump
+    command -v mariadb-admin >/dev/null 2>&1 && sqladmin=mariadb-admin
+    return 0
+}
+_resolveSqlClients
 # GH-685: the MariaDB client library turns TLS on by default from 10.10.1
 # onward and then refuses to connect at all when the server offers none --
 # "ERROR 2026 (HY000): TLS/SSL error: SSL is required, but the server does not
@@ -874,7 +894,7 @@ detectMysqlSslOption() {
     local opt
     [[ -n $mysqlsslopt ]] && return 0
     for opt in "--ssl-mode=DISABLED" "--skip-ssl"; do
-        if mysql "$@" $opt --execute="SELECT 1" >/dev/null 2>&1; then
+        if $sqlclient "$@" $opt --execute="SELECT 1" >/dev/null 2>&1; then
             mysqlsslopt="$opt"
             return 0
         fi
@@ -885,7 +905,7 @@ checkDatabaseConnection() {
     dots "Checking connection to master database"
     [[ -n ${DB_host} ]] && host="--host=${DB_host}"
     sqloptionsuser="${host} -s --user=${DB_user}"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     local connected=$?
     # Only the whole option string is reusable, so widen $host too -- the
     # fogstorage checks later on build their own command line from it.
@@ -1587,7 +1607,7 @@ moveAddressSettings() {
     [[ -n $serverIpWas && $serverIpWas != "${NET_fog_server_ip}" ]] || return 0
     [[ $(validip "$serverIpWas") -eq 0 && $(validip "${NET_fog_server_ip}") -eq 0 ]] || return 0
     dots "Moving FOG_TFTP_HOST/FOG_WEB_HOST from ${serverIpWas} to ${NET_fog_server_ip}"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='${NET_fog_server_ip}' WHERE settingKey IN ('FOG_TFTP_HOST','FOG_WEB_HOST') AND settingValue='${serverIpWas}'" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='${NET_fog_server_ip}' WHERE settingKey IN ('FOG_TFTP_HOST','FOG_WEB_HOST') AND settingValue='${serverIpWas}'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 # The DHCP router and DNS questions. Moved out of lib/common/input.sh, which
@@ -1796,26 +1816,26 @@ _dhcpFollowSubnet() {
 applyNewInstallDefaults() {
     [[ $priorInstall -eq 1 ]] && return 0
     local trackedRows
-    trackedRows=$(mysql $sqloptionsuser --password="${DB_password}" \
+    trackedRows=$($sqlclient $sqloptionsuser --password="${DB_password}" \
         --skip-column-names --batch \
         --execute="SELECT COUNT(*) FROM userTracking" ${DB_name} 2>>$error_log)
     [[ -z $trackedRows ]] && return 0
     [[ $trackedRows -ne 0 ]] && return 0
     dots "Setting the new-install retention window for host login records"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 recordGitUpdateSettings() {
     dots "Recording fog_git_path/update channel/extra server names"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
     # settingDesc is refreshed too, unlike its two neighbors. The channel
     # vocabulary changed (GH-1279), and ON DUPLICATE KEY UPDATE touching only
     # settingValue would leave every server installed before that change showing
     # "stable, staging, or dev" in the FOG Settings UI forever -- which is the
     # documentation contradiction the rename exists to end, preserved in the one
     # place an admin is most likely to read it.
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, or beta.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_EXTRA_SERVER_NAMES', 'Extra vhost/certificate name(s) this server answers to, beyond the primary hostname and detected IPs. Set via --extra-server-name -- editing it here has no effect on the next update.', \"${PKI_san_dns_names}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${PKI_san_dns_names}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, or beta.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_EXTRA_SERVER_NAMES', 'Extra vhost/certificate name(s) this server answers to, beyond the primary hostname and detected IPs. Set via --extra-server-name -- editing it here has no effect on the next update.', \"${PKI_san_dns_names}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${PKI_san_dns_names}\"" ${DB_name} >>$error_log 2>&1
     # SERVICE_LOG_PATH used to be an independent control, and nothing kept it
     # in step with where the install actually put its logs. Relocating
     # $fogprogramdir (GH-850) moved $servicelogs, FOG_LOG_DIR and the
@@ -1823,7 +1843,7 @@ recordGitUpdateSettings() {
     # daemons wrote to one directory while the log viewer read another, with no
     # error anywhere. Recording it makes the two agree by construction. The
     # daemons take FOG_LOG_DIR now, so this really is a record.
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('SERVICE_LOG_PATH', 'Where the linux side fog services write their logs. Recorded automatically by installfog.sh from the install path -- editing it here has no effect. To move the logs, re-run the installer with a different base path.', \"${servicelogs%/}/\", 'FOG Linux Service Logs') ON DUPLICATE KEY UPDATE settingValue=\"${servicelogs%/}/\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('SERVICE_LOG_PATH', 'Where the linux side fog services write their logs. Recorded automatically by installfog.sh from the install path -- editing it here has no effect. To move the logs, re-run the installer with a different base path.', \"${servicelogs%/}/\", 'FOG Linux Service Logs') ON DUPLICATE KEY UPDATE settingValue=\"${servicelogs%/}/\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 # Keeps FOG_WEB_HOST to something the netboot certificate can prove.
@@ -1889,7 +1909,7 @@ recordNetbootWebHost() {
         return 0
     fi
     dots "Pointing FOG_WEB_HOST at the netboot certificate name"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_WEB_HOST', 'This setting defines the hostname or ip address of the web server used with fog. Under HTTPS netboot it must be a name or address the served certificate carries, because every boot URL iPXE fetches after boot.php is built from it. An edit the certificate vouches for is kept; one it does not is replaced by the certificate name on the next install.', \"$netboothost\", 'Web Server') ON DUPLICATE KEY UPDATE settingValue=\"$netboothost\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_WEB_HOST', 'This setting defines the hostname or ip address of the web server used with fog. Under HTTPS netboot it must be a name or address the served certificate carries, because every boot URL iPXE fetches after boot.php is built from it. An edit the certificate vouches for is kept; one it does not is replaced by the certificate name on the next install.', \"$netboothost\", 'Web Server') ON DUPLICATE KEY UPDATE settingValue=\"$netboothost\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
     errorStat $?
     echo "   FOG_WEB_HOST is now $netboothost. Every boot URL after boot.php is"
     echo "   built from it, and HTTPS netboot needs them to match the certificate."
@@ -1951,7 +1971,7 @@ backupDB() {
     # it did not have. configureMySql has run by here, so $sqloptionsuser and
     # ${DB_password} are settled; a fresh install has no tables and still skips.
     local dbhastables=""
-    dbhastables=$(mysql $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
+    dbhastables=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
     if [[ -n $dbhastables ]]; then
         [[ ! -d ${DB_backup_path}/fogDBbackups ]] && mkdir -p ${DB_backup_path}/fogDBbackups >>$error_log 2>&1
         # Root-only: each dump is the whole database, users and hashes
@@ -2222,7 +2242,7 @@ checkWebTier() {
 schemaVersionInDB() {
     [[ ${DB_external} == yes ]] && return 0
     [[ -z $sqloptionsuser ]] && return 0
-    mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT vValue FROM \`${DB_name}\`.\`schemaVersion\` WHERE vID=1" 2>/dev/null | tail -1
+    $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT vValue FROM \`${DB_name}\`.\`schemaVersion\` WHERE vID=1" 2>/dev/null | tail -1
 }
 # How many FOG users exist, i.e. is this an established install or a fresh one.
 # Echoes the count, or NOTHING when the probe cannot run. Empty means unknown
@@ -2232,11 +2252,11 @@ schemaVersionInDB() {
 fogUserCount() {
     if [[ ${DB_external} == yes ]]; then
         [[ -z ${DB_host} || -z ${DB_user} ]] && return 0
-        mysql --host="${DB_host}" --user="${DB_user}" --password="${DB_password}" $mysqlsslopt -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
+        $sqlclient --host="${DB_host}" --user="${DB_user}" --password="${DB_password}" $mysqlsslopt -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
         return 0
     fi
     [[ -z $sqloptionsuser ]] && return 0
-    mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
+    $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
 }
 # The number of indexed migration steps this release carries, or empty when
 # that cannot be read.
@@ -2566,7 +2586,7 @@ updateDB() {
     fi
     # ---------------------------------------------------------
     dots "Update fogstorage database password"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_STORAGENODE_MYSQLPASS', 'This setting defines the password the storage nodes should use to connect to the fog server.', \"$snmysqlstoragepass\", 'FOG Storage Nodes') ON DUPLICATE KEY UPDATE settingValue=\"$snmysqlstoragepass\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_STORAGENODE_MYSQLPASS', 'This setting defines the password the storage nodes should use to connect to the fog server.', \"$snmysqlstoragepass\", 'FOG Storage Nodes') ON DUPLICATE KEY UPDATE settingValue=\"$snmysqlstoragepass\"" ${DB_name} >>$error_log 2>&1
     errorStat $?
     dots "Granting access to fogstorage database user"
     # The probe writes a throwaway row to find out whether fogstorage still
@@ -2595,10 +2615,10 @@ updateDB() {
     # id is AUTO_INCREMENT so it is omitted. taskID 0 points at no task, which
     # is what a throwaway row should. The marker lives in createdBy (varchar
     # 30) and the DELETE below keys on it.
-    mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="INSERT INTO ${DB_name}.taskLog (taskID, taskStateID, ip, createTime, createdBy) VALUES (0, 3, '127.0.0.1', NOW(), 'fog-install-probe');" >/dev/null 2>&1
+    $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="INSERT INTO ${DB_name}.taskLog (taskID, taskStateID, ip, createTime, createdBy) VALUES (0, 3, '127.0.0.1', NOW(), 'fog-install-probe');" >/dev/null 2>&1
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
-        mysql $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
+        $sqlclient $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
         # The taskLog probe passes on a server granted before these three
         # tables joined the grant list, so it alone would skip the grant
         # below forever. Image Verify (imageVerifications, fileHashes) and
@@ -2607,7 +2627,7 @@ updateDB() {
         # keys), so a throwaway INSERT cannot probe them.
         local nodeTables="imageVerifications fileHashes syncStates"
         local nodeGrants="" missingTables="" t=""
-        nodeGrants=$(mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
+        nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
         # -i: with lower_case_table_names=1 the server prints syncstates.
         for t in $nodeTables; do
             grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
@@ -2619,7 +2639,7 @@ updateDB() {
         # Only these grants are missing. Grant them if the root probe
         # succeeds. Otherwise say so and go on: a missing grant must not
         # turn an unattended update into a root password prompt.
-        if ! mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
+        if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
             echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
             echo "   * Storage nodes cannot record Image Verify or Storage Sync"
@@ -2633,7 +2653,7 @@ updateDB() {
 
     # we still need to grant access for the fogstorage DB user
     # and therefore need root DB access
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1
     if [[ $? -ne 0 ]]; then
         echo
         echo "   To improve the overall security the installer will restrict"
@@ -2644,12 +2664,12 @@ updateDB() {
         read -rs snmysqlrootpass
         echo
         echo
-        mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+        $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
         if [[ $? -ne 0 ]]; then
             echo "   Unable to connect to the database using the given password!"
             echo -n "   Try again: "
             read -rs snmysqlrootpass
-            mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
             if [[ $? -ne 0 ]]; then
                 echo
                 echo "   Failed! Terminating installer now."
@@ -2686,7 +2706,7 @@ GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
     errorStat $?
 }
 validip() {
@@ -7268,12 +7288,12 @@ configureMySql() {
         # syntax error. The check could only ever fail, which made every
         # DB_external=1 install exit 1 here, and the error below named an
         # empty database.
-        mysql -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" -e "USE ${DB_name};" >/dev/null 2>&1
+        $sqlclient -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" -e "USE ${DB_name};" >/dev/null 2>&1
         local externalok=$?
         # GH-685: an external master without TLS is refused outright by a modern
         # MariaDB client. See detectMysqlSslOption.
         if [[ $externalok -ne 0 ]] && detectMysqlSslOption -h "${DB_host}" -u "${DB_user}" -p"${DB_password}"; then
-            mysql -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" $mysqlsslopt -e "USE ${DB_name};" >/dev/null 2>&1
+            $sqlclient -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" $mysqlsslopt -e "USE ${DB_name};" >/dev/null 2>&1
             externalok=$?
         fi
 
@@ -7382,7 +7402,7 @@ configureMySql() {
     # option strings. Only TCP connections negotiate TLS -- an empty
     # ${DB_host} means the local socket, where the question cannot arise.
     if [[ -n ${DB_host} ]] \
-        && ! mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1 \
+        && ! $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1 \
         && detectMysqlSslOption $sqloptionsuser --password="${DB_password}"; then
         host="${host} ${mysqlsslopt}"
         sqloptionsroot="${sqloptionsroot} ${mysqlsslopt}"
@@ -7391,11 +7411,11 @@ configureMySql() {
     # stderr goes to the error log, not /dev/null: this is the step that fails
     # when the server or the client binary is missing, and GH-2115 reported
     # it as a failure with nothing in the log to say why.
-    mysqladmin $host ping >/dev/null 2>>$error_log || mysqladmin $host ping >/dev/null 2>>$error_log || mysqladmin $host ping >/dev/null 2>>$error_log
+    $sqladmin $host ping >/dev/null 2>>$error_log || $sqladmin $host ping >/dev/null 2>>$error_log || $sqladmin $host ping >/dev/null 2>>$error_log
     errorStat $?
 
     dots "Setting up MySQL user and database"
-    mysql $sqloptionsroot --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsroot --execute="SELECT 1" >/dev/null 2>&1
     connect_as_root=$?
     if [[ $connect_as_root -eq 0 ]]; then
         # Try to detect if we can login to the database as root without a password
@@ -7408,8 +7428,8 @@ configureMySql() {
         # MariaDB 10.4 introduced a new table called mysql.global_priv to keep the
         # login information. While mysql.user still exists mysql.global_priv is now
         # in charge. So we need to check that first.
-        mysqlrootauth=$(mysql $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
-        [[ -z $mysqlrootauth ]] && mysqlrootauth=$(mysql $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
+        mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
+        [[ -z $mysqlrootauth ]] && mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
         if [[ -z $mysqlrootauth && -z $autoaccept ]]; then
             echo
             echo "   The installer detected a blank database *root* password. This"
@@ -7446,15 +7466,15 @@ configureMySql() {
             # automatically which was not the case in MariaDB 10.1 and is causing trouble.
             # So instead of SET PASSWORD we now use mysqladmin as it does not alter the
             # MariaDB auth plugin used.
-            mysqladmin $sqloptionsroot password "${snmysqlrootpass}" >>$error_log 2>&1
+            $sqladmin $sqloptionsroot password "${snmysqlrootpass}" >>$error_log 2>&1
         fi
-        snmysqlstoragepass=$(mysql -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+        snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     else
-        snmysqlstoragepass=$(mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+        snmysqlstoragepass=$($sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     fi
-    mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogmaster=$?
-    mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogstorage=$?
     if [[ $connect_as_fogmaster -eq 0 && $connect_as_fogstorage -eq 0 ]]; then
         echo "Skipped"
@@ -7473,12 +7493,12 @@ configureMySql() {
         read -rs snmysqlrootpass
         echo
         echo
-        mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+        $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
         if [[ $? -ne 0 ]]; then
             echo "   Unable to connect to the database using the given password!"
             echo -n "   Try again: "
             read -rs snmysqlrootpass
-            mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
             if [[ $? -ne 0 ]]; then
                 echo
                 echo "   Failed! Terminating installer now."
@@ -7487,7 +7507,7 @@ configureMySql() {
         fi
     fi
 
-    snmysqlstoragepass=$(mysql -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+    snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     # generate a new fogstorage password if it doesn't exist yet or if it's old style fs0123456789
     if [[ -z $snmysqlstoragepass ]]; then
         snmysqlstoragepass=$(generatePassword 20)
@@ -7552,7 +7572,7 @@ DROP PROCEDURE IF EXISTS ${DB_name}.create_user_if_not_exists ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-and-user-setup.sql" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-and-user-setup.sql" >>$error_log 2>&1
     errorStat $?
 }
 configureFOGService() {
@@ -9008,7 +9028,7 @@ _servedCertServes() {
 # fail-safe answer: every caller falls through to the certificate name on it.
 _currentWebHostRow() {
     local value
-    value=$(mysql $sqloptionsuser --password="${DB_password}" -N -B \
+    value=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
         --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_HOST'" \
         ${DB_name} 2>>$error_log)
     value="${value#"${value%%[![:space:]]*}"}"

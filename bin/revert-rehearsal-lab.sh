@@ -67,6 +67,14 @@
 
 set -u
 
+# #2526: this lab tool sources no installer library, so pick the clients here
+# the way the installer does: the mariadb names when on the PATH, else the old
+# ones.
+sqlclient=mysql
+sqldump=mysqldump
+command -v mariadb >/dev/null 2>&1 && sqlclient=mariadb
+command -v mariadb-dump >/dev/null 2>&1 && sqldump=mariadb-dump
+
 PORT=13399
 CASES=all
 LABROOT=${LAB_DB_ROOT_PASS:-labroot}
@@ -168,7 +176,7 @@ buildFixture() {
     # pulling a plugin's table into core under the same name. `roles` here is
     # the 1.5 plugin's shape, taken from
     # lib/plugins/accesscontrol/class/accesscontrol.class.php.
-    mysql --host=$DBHOST -uroot -p"$LABROOT" "$DB" -e "
+    $sqlclient --host=$DBHOST -uroot -p"$LABROOT" "$DB" -e "
         CREATE TABLE IF NOT EXISTS \`roles\` (
             \`rID\` int(11) NOT NULL AUTO_INCREMENT,
             \`rName\` varchar(255) NOT NULL,
@@ -184,7 +192,7 @@ buildFixture() {
     # Named the way backupDB() names it -- after the version being INSTALLED,
     # not the one being dumped. revertfog.sh must not be reading the filename
     # to decide what era a dump is, and giving it a 1.6 name is what proves it.
-    mysqldump --host=$DBHOST -uroot -p"$LABROOT" "$DB" \
+    $sqldump --host=$DBHOST -uroot -p"$LABROOT" "$DB" \
         > "$SANDBOX/backups/fogDBbackups/fog_sql_1.6.0_$(date +%Y%m%d_%H%M%S).sql" \
         2>>"$SANDBOX/fixture.log"
 }
@@ -206,9 +214,9 @@ export MYSQL_TCP_PORT=$PORT
 
 # Proves the variable is being honored BEFORE anything destructive runs. Without
 # this the whole rehearsal could silently be pointed at the wrong server.
-reached=$(mysql --host=$DBHOST -uroot -p"$LABROOT" -N -B -e 'SELECT @@port' 2>/dev/null)
+reached=$($sqlclient --host=$DBHOST -uroot -p"$LABROOT" -N -B -e 'SELECT @@port' 2>/dev/null)
 if [[ ${reached:-0} -ne $PORT ]]; then
-    echo "the mysql client reached port '${reached:-none}', not $PORT --" >&2
+    echo "the ${sqlclient} client reached port '${reached:-none}', not $PORT --" >&2
     echo "MYSQL_TCP_PORT is not being honored; refusing to run." >&2
     exit 1
 fi
