@@ -22,8 +22,9 @@ use FOG\Items\TaskState;
  *
  * service/content.php is a thin caller of handle(). The credential is the
  * header Authorization: Bearer <token>, never a query string, so it stays out
- * of access logs. The token reads the task's own image only, read-only, while
- * the task is queued, checked in or in progress. The answers:
+ * of access logs. The token reads the task's own image, and the node's
+ * post-init and post-download script trees (#2545), read-only, while the task
+ * is queued, checked in or in progress. The answers:
  *
  *  - 401 no token, a wrong token, or a task that is not live;
  *  - 503 the task's node record is not this machine, or the web server has no
@@ -38,6 +39,13 @@ use FOG\Items\TaskState;
  *    line goes to the fault log;
  *  - 200 the manifest JSON, or the headers that make the web server send the
  *    file (ContentSender).
+ *
+ * The script trees (#2545) answer after the same 401 and 503 checks:
+ *
+ *  - op=scripts&tree=T: 200 the listing of the tree, 413 a tree over a cap;
+ *  - op=script&tree=T&path=P: 200 the send headers, 404 a path that is not
+ *    a listed file of the tree, 500 a send the web server refuses;
+ *  - 404 a tree that is not postdownload or postinit.
  *
  * "This node" is the task's own storage node record, because hostinfo.php
  * sent that node's URL. The main server can hold several records with the
@@ -74,12 +82,40 @@ class ContentEndpoint extends FOGBase
      */
     const MAX_SKEW = 300;
     /**
+     * The most files a script tree may list. FOS stages the tree in RAM.
+     *
+     * @var int
+     */
+    const MAX_SCRIPT_FILES = 1000;
+    /**
+     * The most bytes of one script file: 16 MiB.
+     *
+     * @var int
+     */
+    const MAX_SCRIPT_SIZE = 16777216;
+    /**
+     * The most bytes of one script tree: 64 MiB.
+     *
+     * @var int
+     */
+    const MAX_SCRIPT_TOTAL = 67108864;
+    /**
+     * The file type bits of an lstat() mode, and the two types a script
+     * tree serves: a folder and a regular file.
+     *
+     * @var int
+     */
+    const S_FMT = 0170000;
+    const S_DIR = 0040000;
+    const S_REG = 0100000;
+    /**
      * Answer one request.
      *
      * @param string|null $token the Bearer token of the request, as
      *                           Route::bearerCredential() parses it
      * @param array       $query the query string values: op, imageid, path,
-     *                           and nodeid for a node request
+     *                           tree for a script tree, and nodeid for a
+     *                           node request
      * @param array       $io    seams: rows, isLocal, liveStates, secret,
      *                           now, pulls
      * @param array       $peer  a node request's id, time and mac (the
@@ -122,6 +158,17 @@ class ContentEndpoint extends FOGBase
             return self::_text(503, 'unavailable');
         }
         $op = (string)($query['op'] ?? '');
+        // The task's post-init and post-download scripts (#2545). They take
+        // no image id, so they branch before the image check. The node path
+        // (_nodeRequest) does not serve them.
+        if ('scripts' === $op || 'script' === $op) {
+            return self::_scripts(
+                $op,
+                (string)($query['tree'] ?? ''),
+                (string)($query['path'] ?? ''),
+                (int)$task['taskID']
+            );
+        }
         if (!in_array($op, ['manifest', 'file'], true)) {
             return self::_text(404, 'not found');
         }
@@ -548,6 +595,264 @@ class ContentEndpoint extends FOGBase
             return self::_text(500, 'server error');
         }
         return ['status' => 200, 'type' => '', 'body' => ''];
+    }
+    /**
+     * One request for a script tree of the task's node (#2545): the listing,
+     * or one file of it.
+     *
+     * The tree is the one NFS serves today, under the node's store root.
+     * Only regular files are served, and no symlink is followed: FOS checks
+     * each file against the listing, so the listing must name exactly what
+     * op=script sends.
+     *
+     * @param string $op     scripts or script
+     * @param string $tree   postdownload or postinit
+     * @param string $path   the file, for op=script
+     * @param int    $taskID the task, for the fault log
+     *
+     * @return array
+     */
+    private static function _scripts(
+        string $op,
+        string $tree,
+        string $path,
+        int $taskID
+    ): array {
+        $dir = self::_scriptsDir($tree);
+        if (null === $dir) {
+            return self::_text(404, 'not found');
+        }
+        $root = rtrim(ContentSender::root(), '/');
+        $segs = explode('/', $dir);
+        if ('script' === $op) {
+            if (!self::_okPath($path)) {
+                return self::_text(404, 'not found');
+            }
+            $st = self::_lstatChain($root, array_merge($segs, explode('/', $path)));
+            if (null === $st
+                || self::S_REG !== ($st['mode'] & self::S_FMT)
+                || $st['size'] > self::MAX_SCRIPT_SIZE
+            ) {
+                return self::_text(404, 'not found');
+            }
+            if (!ContentSender::send($root . '/' . $dir . '/' . $path)) {
+                self::logFault(
+                    sprintf(
+                        'FOG content: could not send a %s script of task %d',
+                        $tree,
+                        $taskID
+                    )
+                );
+                return self::_text(500, 'server error');
+            }
+            return ['status' => 200, 'type' => '', 'body' => ''];
+        }
+        $folder = $root . '/' . $dir;
+        $files = [];
+        $skipped = 0;
+        $total = 0;
+        $st = self::_lstatChain($root, $segs);
+        if (null === $st || self::S_DIR !== ($st['mode'] & self::S_FMT)) {
+            // Missing, a symlink, or under a symlink: nothing is served. The
+            // folder counts as one entry when something is there.
+            $skipped = false === @lstat($folder) ? 0 : 1;
+            $plain = false;
+        } else {
+            $plain = true;
+        }
+        if ($plain && !self::_walk($folder, '', $files, $skipped, $total)) {
+            self::logFault(
+                sprintf(
+                    'FOG content: task %d: the %s scripts folder is over a cap '
+                    . '(%d files, %d bytes per file, %d bytes in total)',
+                    $taskID,
+                    $tree,
+                    self::MAX_SCRIPT_FILES,
+                    self::MAX_SCRIPT_SIZE,
+                    self::MAX_SCRIPT_TOTAL
+                )
+            );
+            return self::_text(413, 'too large');
+        }
+        if (!$plain || $skipped > 0) {
+            // One line per request. It names no path.
+            self::logFault(
+                sprintf(
+                    'FOG content: task %d: the %s scripts folder holds %d '
+                    . 'entries that are not served',
+                    $taskID,
+                    $tree,
+                    $skipped
+                )
+            );
+        }
+        usort(
+            $files,
+            function ($a, $b) {
+                return strcmp($a['path'], $b['path']);
+            }
+        );
+        $json = json_encode(['dir' => $dir, 'files' => $files], JSON_UNESCAPED_SLASHES);
+        if (false === $json) {
+            self::logFault(
+                sprintf('FOG content: the %s scripts listing could not be encoded', $tree)
+            );
+            return self::_text(500, 'server error');
+        }
+        return ['status' => 200, 'type' => 'application/json', 'body' => $json];
+    }
+    /**
+     * The folder of a script tree, relative to the store root, or null for
+     * an unknown tree.
+     *
+     * postinit follows bin/fog in FOS: postinitscripts when it holds a
+     * regular fog.postinit, else dev/postinitscripts.
+     *
+     * @param string $tree postdownload or postinit
+     *
+     * @return string|null
+     */
+    private static function _scriptsDir(string $tree): ?string
+    {
+        if ('postdownload' === $tree) {
+            return 'postdownloadscripts';
+        }
+        if ('postinit' !== $tree) {
+            return null;
+        }
+        $st = @lstat(rtrim(ContentSender::root(), '/') . '/postinitscripts/fog.postinit');
+        return false !== $st && self::S_REG === ($st['mode'] & self::S_FMT)
+            ? 'postinitscripts'
+            : 'dev/postinitscripts';
+    }
+    /**
+     * List the regular files under one folder, recursively, with lstat().
+     *
+     * A symlink, a device, a FIFO, a socket, an unreadable entry, or a name
+     * that fails the path grammar is skipped and counted. A skipped folder
+     * is not entered. Each cap is checked before the file is hashed.
+     *
+     * @param string $abs     the folder
+     * @param string $rel     its path under the tree, '' at the top
+     * @param array  $files   the listing so far: path, size, sha256
+     * @param int    $skipped the count of entries not served
+     * @param int    $total   the bytes listed so far
+     *
+     * @return bool false when the tree is over a cap
+     */
+    private static function _walk(
+        string $abs,
+        string $rel,
+        array &$files,
+        int &$skipped,
+        int &$total
+    ): bool {
+        $names = @scandir($abs);
+        if (false === $names) {
+            $skipped++;
+            return true;
+        }
+        foreach ($names as $name) {
+            if ('.' === $name || '..' === $name) {
+                continue;
+            }
+            $child = $abs . '/' . $name;
+            $relChild = '' === $rel ? $name : $rel . '/' . $name;
+            $st = @lstat($child);
+            $type = false === $st ? 0 : ($st['mode'] & self::S_FMT);
+            if (!self::_okName($name)
+                || (self::S_DIR !== $type && self::S_REG !== $type)
+            ) {
+                $skipped++;
+                continue;
+            }
+            if (self::S_DIR === $type) {
+                if (!self::_walk($child, $relChild, $files, $skipped, $total)) {
+                    return false;
+                }
+                continue;
+            }
+            $size = (int)$st['size'];
+            if (count($files) >= self::MAX_SCRIPT_FILES
+                || $size > self::MAX_SCRIPT_SIZE
+                || $total + $size > self::MAX_SCRIPT_TOTAL
+            ) {
+                return false;
+            }
+            $sha = @hash_file('sha256', $child);
+            if (false === $sha) {
+                $skipped++;
+                continue;
+            }
+            $total += $size;
+            $files[] = ['path' => $relChild, 'size' => $size, 'sha256' => $sha];
+        }
+        return true;
+    }
+    /**
+     * The lstat() of the last of $segs under $base, or null.
+     *
+     * Null when any of them is missing, or when one before the last is not
+     * a plain folder (a symlink included). lstat() does not follow the last
+     * component, and each one before it is checked first, so no symlink is
+     * followed.
+     *
+     * @param string $base the folder the segments start from
+     * @param array  $segs the path segments
+     *
+     * @return array|null
+     */
+    private static function _lstatChain(string $base, array $segs): ?array
+    {
+        $at = $base;
+        $st = null;
+        foreach ($segs as $seg) {
+            if (null !== $st && self::S_DIR !== ($st['mode'] & self::S_FMT)) {
+                return null;
+            }
+            $at .= '/' . $seg;
+            $st = @lstat($at);
+            if (false === $st) {
+                return null;
+            }
+        }
+        return $st;
+    }
+    /**
+     * True for a path FOS accepts in a listing: the okpath grammar of
+     * stageContentImage() in FOS. Relative, non-empty segments, no `.` or
+     * `..` segment, no control character.
+     *
+     * @param string $path the path
+     *
+     * @return bool
+     */
+    private static function _okPath(string $path): bool
+    {
+        if ('' === $path || '/' === $path[0]) {
+            return false;
+        }
+        foreach (explode('/', $path) as $seg) {
+            if ('.' === $seg || '..' === $seg || !self::_okName($seg)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * True for one non-empty path segment with no control character.
+     *
+     * Control is Unicode Cc (C0, DEL and C1), as jq's [[:cntrl:]] matches
+     * it in FOS. A name that is not valid UTF-8 fails too: the listing is
+     * JSON, which cannot carry it.
+     *
+     * @param string $name the segment
+     *
+     * @return bool
+     */
+    private static function _okName(string $name): bool
+    {
+        return 1 === preg_match('/^\P{Cc}+$/u', $name);
     }
     /**
      * A short text answer.

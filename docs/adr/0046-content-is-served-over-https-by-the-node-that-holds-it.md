@@ -12,6 +12,19 @@ the server's strip in `BootMenuBase::stripContentArgs()` is hygiene, not the
 boundary. A content 401, on the manifest or on a staged file, gets one
 `hostinfo.php` re-fetch per boot.
 
+The per-task token also reads the node's post-init and post-download script
+trees while the task is live (#2545): `op=scripts` lists a tree and
+`op=script` sends one file of it. Tom approved this scope on 2026-12-08. A
+401 on a script request fails the task with no `hostinfo.php` re-fetch. The
+re-fetch above applies to the image manifest and the staged image files
+only. Scripts have no generation, so a stale token is the only cause of that
+401, and a re-fetch cannot fix a canceled task. The integrity source for the
+scripts is the node: FOS checks each file against the size and sha256 that
+the node's listing reports, over the channel pinned to the node's key. No
+digest named by the server covers the scripts, so the node is trusted for
+their content, as NFS trusts it today. Tom accepted this on 2026-12-08. A
+digest named by the server is deferred.
+
 ## Context
 
 FOG moves image files four ways today, and each way has its own transport.
