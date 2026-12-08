@@ -582,7 +582,9 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
-// checkIn() asks it whether the task type is held (#2457).
+// checkIn() asks it whether the task is held (#2457). It asks
+// FirmwareApproval whether a deploy carries the firmware first flag.
+require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareApproval.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';

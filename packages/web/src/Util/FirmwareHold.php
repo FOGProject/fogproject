@@ -87,15 +87,17 @@ class FirmwareHold extends FOGBase
     const TYPES = [30, 32];
 
     /**
-     * Whether the hold applies to a task type.
+     * Whether the hold applies to a task: a Firmware Update or dbx Update
+     * task, or a deploy with the firmware first flag (#2457, phase 4).
      *
-     * @param int $type the task type id
+     * @param object $Task the task that checks in
      *
      * @return bool
      */
-    public static function appliesTo(int $type): bool
+    public static function appliesTo($Task): bool
     {
-        return in_array($type, self::TYPES, true);
+        return in_array((int)$Task->get('typeID'), self::TYPES, true)
+            || FirmwareApproval::isFirmwareFirst($Task);
     }
     /**
      * Parses a window.
@@ -205,12 +207,15 @@ class FirmwareHold extends FOGBase
             ->format('Y-m-d H:i:s');
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `tasks` '
-            . 'WHERE `taskTypeID` IN (:fw, :dbx) AND `taskStateID` = :state '
+            . 'WHERE (`taskTypeID` IN (:fw, :dbx) '
+            . 'OR (`taskTypeID` = :deploy AND `taskFirmwareFirst` = \'1\')) '
+            . 'AND `taskStateID` = :state '
             . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff',
             [],
             [
                 ':fw' => self::TYPES[0],
                 ':dbx' => self::TYPES[1],
+                ':deploy' => FirmwareApproval::DEPLOY_TASK,
                 ':state' => (int)self::getProgressState(),
                 ':id' => (int)$Task->get('id'),
                 ':cutoff' => $cutoff

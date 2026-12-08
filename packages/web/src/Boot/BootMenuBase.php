@@ -24,6 +24,7 @@ use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -62,7 +63,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect',
+        'diskselect', 'fwfirst',
     ];
     /**
      * The kernel string
@@ -813,6 +814,12 @@ abstract class BootMenuBase extends FOGBase
                 'value' => 'diskselect=1',
                 'active' => $TaskType->isDeploy()
                     && $Task->get('diskselect') > 0,
+            ],
+            // #2457, phase 4: FOS installs the approved firmware updates
+            // before it deploys. A Firmware Update task never carries it.
+            [
+                'value' => 'fwfirst=1',
+                'active' => FirmwareApproval::isFirmwareFirst($Task),
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the
             // task settings only when it sees this argument. The hostless
