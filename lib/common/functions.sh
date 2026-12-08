@@ -21254,6 +21254,13 @@ _keaBaseClasses() {
     # and the "ipxe" class comes first. Option 77 is the raw string "iPXE" in
     # DHCPv4. It has no length prefix, unlike option 15 in DHCPv6.
     # Mirrors _writeKea6Config() and the "iPXE" class in configureDHCP().
+    #
+    # Legacy BIOS iPXE (arch 00000) is not in the "ipxe" class (#2565). A stock
+    # BIOS iPXE ROM (QEMU, Fedora) has no "params" command, so default.ipxe
+    # fails there. It gets the BIOS boot file instead, which chains FOG's iPXE.
+    # Every FOG BIOS binary embeds a script that chains default.ipxe by name and
+    # ignores the DHCP file name, so FOG's own BIOS iPXE cannot loop. The #2174
+    # loop is UEFI only: legacy BIOS has no PXEv6 boot.
     cat <<'EOFCLS' | sed \
         -e "s|\"boot-file-name\": \"undionly.kkpxe\"|\"boot-file-name\": \"$(_biosBootFile)\"|" \
         -e "s|\"boot-file-name\": \"i386-efi/snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile i386)\"|" \
@@ -21261,7 +21268,7 @@ _keaBaseClasses() {
         -e "s|\"boot-file-name\": \"snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile x64)\"|"
         {
             "name": "ipxe",
-            "test": "substring(option[77].hex,0,4) == 'iPXE'",
+            "test": "substring(option[77].hex,0,4) == 'iPXE' and not (substring(option[60].hex,0,20) == 'PXEClient:Arch:00000')",
             "boot-file-name": "default.ipxe"
         },
         {
@@ -21933,8 +21940,15 @@ configureDnsmasqDHCP() {
         # A FOG script
         # ignores ${filename}, so other boots do not change.
         # (FOGProject/fogproject#2174)
+        #
+        # Legacy BIOS iPXE gets the BIOS binary, not default.ipxe (#2565). A
+        # stock BIOS iPXE ROM has no "params" command, so default.ipxe fails
+        # there. FOG's BIOS binaries chain default.ipxe by name, so they do not
+        # loop, and legacy BIOS has no PXEv6 boot. So the iPXE line excludes
+        # fog-bios, and the BIOS line does not exclude fog-ipxe.
         local notipxe="tag:!fog-ipxe,"
-        echo "# iPXE sends user class iPXE. It gets the iPXE script, and the firmware lines exclude it."
+        echo "# iPXE sends user class iPXE. UEFI iPXE gets the iPXE script, and the UEFI lines exclude it."
+        echo "# Legacy BIOS iPXE gets the BIOS binary: a stock BIOS ROM has no params command."
         echo "dhcp-userclass=set:fog-ipxe,iPXE"
         if [[ ${DHCP_proxy} == yes ]]; then
             # The network's DHCP server owns addresses, routers and DNS.
@@ -21991,8 +22005,8 @@ configureDnsmasqDHCP() {
                 [[ $dns -ne 1 && -n $sdnsl ]] && echo "dhcp-option=tag:fog-scope-${sid},option:dns-server,${sdnsl}"
             done
         fi
-        echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
-        echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
+        echo "dhcp-boot=tag:fog-ipxe,tag:!fog-bios,default.ipxe,,${ip}"
+        echo "dhcp-boot=tag:fog-bios,${bios},,${ip}"
         echo "dhcp-boot=tag:fog-uefi32,${notipxe}${uefi32},,${ip}"
         echo "dhcp-boot=tag:fog-x64,${notipxe}${x64},,${ip}"
         echo "dhcp-boot=tag:fog-arm64,${notipxe}${arm64},,${ip}"
@@ -22378,12 +22392,18 @@ configureDHCP() {
             # or ... !=" because dhcpd treats a missing option inside "not ()"
             # as no match, and firmware sends no user class. Mirrors the "ipxe"
             # class in _keaBaseClasses().
+            #
+            # Legacy BIOS iPXE is not in the iPXE class (#2565): it gets the
+            # BIOS binary. A stock BIOS iPXE ROM has no "params" command, so
+            # default.ipxe fails there. FOG's BIOS binaries chain default.ipxe
+            # by name, so they do not loop, and legacy BIOS has no PXEv6 boot.
+            # So the Legacy class does not exclude user class iPXE.
             echo "class \"iPXE\" {" >> "$dhcptouse"
-            echo "    match if exists user-class and option user-class = \"iPXE\";" >> "$dhcptouse"
+            echo "    match if exists user-class and option user-class = \"iPXE\" and (not exists vendor-class-identifier or substring(option vendor-class-identifier, 0, 20) != \"PXEClient:Arch:00000\");" >> "$dhcptouse"
             echo "    filename \"default.ipxe\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"Legacy\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\";" >> "$dhcptouse"
             echo "    filename \"$(_biosBootFile)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-32-2\" {" >> "$dhcptouse"
