@@ -152,7 +152,7 @@ fi
 # Read the same way offerRevert() does: off disk, stripped of quoting.
 recorded=$(sed -n 's/^FOG_last_good_commit=//p' "${fogprogramdir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
 # Reads go through repoGit (GH-2563): under su - root cannot read a clone it
-# does not own. The checkout below stays a root write. A failed read is kept:
+# does not own. The checkout below goes through repoGit too (GH-2584). A failed read is kept:
 # --checkout and --restore-db decide from it, so they refuse to run on it.
 head=$(repoGit "$gitpath" rev-parse HEAD 2>/dev/null)
 headReadStatus=$?
@@ -317,7 +317,7 @@ if [[ $doCheckout -eq 1 ]]; then
     # to, and moving a branch ref at a foreign commit leaves a diverged branch
     # behind. Detaching moves only HEAD.
     dots "Checking out $(short "$recorded")"
-    if git -C "$gitpath" checkout --detach "$recorded" >>$error_log 2>&1; then
+    if repoGit "$gitpath" checkout --detach "$recorded" >>$error_log 2>&1; then
         errorStat 0
         head="$recorded"
         headSchema="$recordedSchema"

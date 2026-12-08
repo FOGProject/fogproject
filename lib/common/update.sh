@@ -43,10 +43,11 @@
 gitUpdateToBranch() {
     local branch="$1" st
     # The reads here go through repoGit (GH-2563): under su - root cannot read
-    # a clone it does not own. fetch, checkout, merge and reset stay root writes.
+    # a clone it does not own. The writes (fetch, checkout, merge, reset) go
+    # through repoGit too (GH-2584): git before 2.38 refuses them as root too.
     updatePrevCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>$error_log)
     dots "Fetching FOG (${branch})"
-    git -C "${FOG_git_path}" fetch --all >>$error_log 2>&1
+    repoGit "${FOG_git_path}" fetch --all >>$error_log 2>&1
     st=$?
     errorStat $st
     [[ $st -ne 0 ]] && return 1
@@ -79,7 +80,7 @@ gitUpdateToBranch() {
     fi
 
     dots "Checking out ${branch}"
-    git -C "${FOG_git_path}" checkout "$branch" >>$error_log 2>&1
+    repoGit "${FOG_git_path}" checkout "$branch" >>$error_log 2>&1
     st=$?
     errorStat $st
     if [[ $st -ne 0 && -z $dirty ]]; then
@@ -95,7 +96,7 @@ gitUpdateToBranch() {
         # Nothing to discard. The reset would be a no-op against a tree that
         # already matches, so skip it and say nothing.
         dots "Fast-forwarding to origin/${branch}"
-        git -C "${FOG_git_path}" merge --ff-only "origin/${branch}" >>$error_log 2>&1
+        repoGit "${FOG_git_path}" merge --ff-only "origin/${branch}" >>$error_log 2>&1
         st=$?
         errorStat $st
         [[ $st -eq 0 ]] && return 0
@@ -131,7 +132,7 @@ gitUpdateToBranch() {
     fi
 
     dots "Resetting to origin/${branch}"
-    git -C "${FOG_git_path}" reset --hard "origin/${branch}" >>$error_log 2>&1
+    repoGit "${FOG_git_path}" reset --hard "origin/${branch}" >>$error_log 2>&1
     st=$?
     errorStat $st
     return $st

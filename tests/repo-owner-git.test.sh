@@ -158,15 +158,14 @@ grep -q "status --porcelain" "$log" && ok "the status read went through runuser"
     || bad "the status read went through runuser"
 
 echo "the installer's git calls on the checkout go through repoGit"
-# update.sh is left out on purpose: its fetch, checkout and reset are writes
-# that would change whose credentials reach the remote.
+# update.sh and revertupdate.sh are checked below. Their writes go through
+# repoGit too (GH-2584; tests/updatefog-su-writes.test.sh runs them).
 for f in bin/installfog.sh bin/updatefog.sh lib/common/functions.sh lib/common/config.sh; do
     # echo lines are advice printed for the admin, not calls.
     n=$(grep -E 'git -C "?\$\{?(FOG_git_path|fogRepoDir)|git (-c [^ ]+ )?-C \.\. ' "$repo/$f" | grep -cv '^[[:space:]]*echo ')
     is "$n" "0" "$f: no plain git -C on the checkout"
 done
-# update.sh and revertupdate.sh: the reads go through repoGit. Their fetch,
-# checkout, merge and reset stay root writes until that is decided.
+# update.sh and revertupdate.sh: the reads go through repoGit.
 n=$(grep -cE 'git -C "\$\{FOG_git_path\}" (rev-parse|status|diff)' "$repo/lib/common/update.sh")
 is "$n" "0" "lib/common/update.sh: no plain git read on the checkout"
 is "$(grep -cE 'repoGit "\$\{FOG_git_path\}" (rev-parse|status|diff)' "$repo/lib/common/update.sh")" "3" "lib/common/update.sh: rev-parse, status and diff go through repoGit"
