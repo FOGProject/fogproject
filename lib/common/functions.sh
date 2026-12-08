@@ -22,6 +22,12 @@
 _fogRepoOwnerLib="$(dirname "${BASH_SOURCE[0]}")/repoowner.sh"
 [[ -r $_fogRepoOwnerLib ]] && . "$_fogRepoOwnerLib"
 unset _fogRepoOwnerLib
+# _requestNodeCert: the one implementation of a storage node's certificate
+# request, shared with renewal-helper (#2592). It lives in packages/pki so the
+# installer copies it beside renewal-helper. Defines a function only.
+_fogNodeCertLib="$(dirname "${BASH_SOURCE[0]}")/../../packages/pki/node-cert-request.sh"
+[[ -r $_fogNodeCertLib ]] && . "$_fogNodeCertLib"
+unset _fogNodeCertLib
 dots() {
     local pad=$(printf "%0.1s" "."{1..60})
     printf " * %s%*.*s" "$1" 0 $((60-${#1})) "$pad"
@@ -8202,91 +8208,9 @@ _installPkiAdminHelper() {
     # prints its own dots()/OK pair and would run into an unterminated line.
     setSELinuxContext "$stagedir" fog_share_t
 }
-# Ask the master for a certificate, as a storage node.
-#
-# Returns non-zero on any failure, and every caller treats that as "carry on
-# with what this node did before". That fallback is not politeness: a node
-# install must not break against a master that has not been updated yet, and
-# during a staged rollout that is the normal case rather than the exception.
-#
-# Authentication is an HMAC over the request keyed with the fogstorage
-# password, which this node already holds because it is how it reaches the
-# master's database. The secret never crosses the wire. TLS verification is off
-# for the same reason it has to be: this runs before the node has a certificate
-# anything would trust, which is what it is here to fix.
-_requestNodeCert() {
-    local type="$1" keyout="$2" pemout="$3" chainout="$4"
-    local csr b64 mac resp tmpdir st=0
-
-    [[ -z ${DB_host} || -z ${DB_password} ]] && return 1
-    [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
-    command -v curl >/dev/null 2>&1 || return 1
-    command -v jq >/dev/null 2>&1 || return 1
-
-    tmpdir=$(mktemp -d) || return 1
-    csr="${tmpdir}/node.csr"
-    # A fresh keypair each time. The node has no certificate to preserve
-    # compatibility with -- unlike the communication key, nothing has pinned
-    # this one.
-    openssl genrsa -out "${tmpdir}/node.key" 4096 >>$error_log 2>&1 || st=1
-    # The subject is a formality: the master ignores the names in this request
-    # entirely and issues for what its own record of this node says. Sending
-    # them anyway keeps the CSR well-formed and readable in a log.
-    openssl req -new -sha256 -key "${tmpdir}/node.key" -out "$csr" \
-        -subj "/CN=${NET_hostname:-${NET_fog_server_ip}}" >>$error_log 2>&1 || st=1
-    if [[ $st -ne 0 ]]; then
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    # openssl base64 -A rather than base64 -w0: busybox base64 has no -w.
-    b64=$(openssl base64 -A -in "$csr" 2>>$error_log)
-    # Exactly the bytes the endpoint hashes: type, LF, the base64 body, and
-    # nothing after it. printf, not echo, because echo appends a newline and
-    # the two sides would then disagree by one byte and every request would be
-    # rejected as a bad signature.
-    mac=$(printf '%s\n%s' "$type" "$b64" \
-        | openssl dgst -sha256 -hmac "${DB_password}" -hex 2>>$error_log \
-        | awk '{print $NF}')
-    # -k on purpose. This is the node<->master bootstrap: a node that has
-    # never been issued a certificate has no anchor for the master either. The
-    # control on this request is not TLS but the HMAC computed just above, keyed
-    # on ${DB_password} -- a secret only a genuine node of this master holds -- and
-    # what comes back is a certificate chain the caller validates on its own
-    # terms. See registerStorageNode for the full reasoning.
-    # nodecert.php finds the node by the source address, so send from the
-    # address this node registered (${NET_fog_server_ip}), not the one the
-    # kernel picks on a node with more than one address.
-    local bind=()
-    [[ -n ${NET_fog_server_ip} ]] && bind=(--interface "${NET_fog_server_ip}")
-    resp=$(curl -sS --noproxy '*' -k "${bind[@]}" -X POST \
-        -d "type=${type}" \
-        -d "hmac=${mac}" \
-        --data-urlencode "csr=${b64}" \
-        "${WEB_url_proto:-http}://${DB_host}${WEB_root}service/nodecert.php" 2>>$error_log)
-
-    if [[ -z $resp ]] || ! echo "$resp" | jq -e '.leaf' >/dev/null 2>&1; then
-        # Surface the master's own explanation when it gave one -- "no storage
-        # node is registered at this address" is a different problem from "the
-        # master is too old", and they need different fixes.
-        local why
-        why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
-        [[ -n $why ]] && echo " * The master declined to issue a ${type} certificate: ${why}"
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    echo "$resp" | jq -r '.leaf'  > "$pemout" 2>>$error_log || st=1
-    echo "$resp" | jq -r '.chain' > "$chainout" 2>>$error_log || st=1
-    cp -f "${tmpdir}/node.key" "$keyout" >>$error_log 2>&1 || st=1
-    rm -rf "$tmpdir" >>$error_log 2>&1
-    [[ $st -ne 0 ]] && return 1
-    # A truncated or empty body passes the jq check above but produces a file
-    # openssl cannot read, so confirm the certificate before the vhost is
-    # pointed at it.
-    openssl x509 -in "$pemout" -noout >/dev/null 2>&1 || return 1
-    chmod 0600 "$keyout" >>$error_log 2>&1
-    chmod 0644 "$pemout" "$chainout" >>$error_log 2>&1
-    return 0
-}
+# _requestNodeCert, which asks the master for a node's certificate, lives in
+# packages/pki/node-cert-request.sh and is sourced at the top of this file. The
+# daily renewal job (renewal-helper) uses the same function (#2592).
 # Replace this node's self-signed web certificate with one the master issued.
 #
 # Runs LATE, after registerStorageNode, and that ordering is the whole reason
@@ -9351,7 +9275,8 @@ _pkiBoxLine() {
 }
 # Installs the daily job that renews the web leaf (#2590): it runs
 # "renewal-helper --zone web --if-due", which does nothing until the leaf is
-# within 30 days of expiry. $1 is an optional root prefix, empty on a real
+# within 30 days of expiry. On a storage node the same job asks the master for
+# the new leaf. $1 is an optional root prefix, empty on a real
 # install; the tests give a scratch directory.
 #   systemd:  fog-cert-renew.service + fog-cert-renew.timer in /etc/systemd/system
 #   Alpine:   /etc/periodic/daily/fog-cert-renew
@@ -9359,9 +9284,8 @@ _pkiBoxLine() {
 # The job names are extensionless on purpose: run-parts skips a name with a dot.
 _installCertRenewalJob() {
     local root="${1:-}" helper st=0 unitdir
-    # A storage node's web leaf comes from the master. renewal-helper would
-    # re-sign it with the node's own CA, which no client trusts, so no job.
-    [[ ${FOG_install_type} == [Ss] ]] && return 0
+    # A storage node gets the job too: there renewal-helper asks the master for
+    # a new leaf instead of signing one itself (#2592).
     helper="$(_pkiRootDir)/renewal-helper"
     if [[ $systemctl == yes ]]; then
         unitdir="${root}/etc/systemd/system"
@@ -9520,6 +9444,10 @@ _hardenPkiPermissions() {
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
     install -o root -g root -m 0755 ../packages/pki/renewal-helper \
         "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    # renewal-helper sources this beside itself on a storage node (#2592). It is
+    # a library, not a command, so 0644.
+    install -o root -g root -m 0644 ../packages/pki/node-cert-request.sh \
+        "$(_pkiRootDir)/node-cert-request.sh" >>$error_log 2>&1
     # The daily --if-due job (#2590). A failure here must not fail the install.
     _installCertRenewalJob \
         || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"

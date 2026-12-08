@@ -52,10 +52,12 @@
 
 cd "$(dirname "$0")/.." || exit 1
 FUNCS="lib/common/functions.sh"
+# _requestNodeCert (the nodecert.php call) moved here in #2592.
+NODECERT="packages/pki/node-cert-request.sh"
 PLUG="bin/fetch-plugins.sh"
 UPD="utils/FOGUpdater/fogupdater.sh"
 
-for f in "$FUNCS" "$PLUG" "$UPD"; do
+for f in "$FUNCS" "$NODECERT" "$PLUG" "$UPD"; do
     [[ -r $f ]] || { echo "cannot read $f -- run this from the repository"; exit 1; }
 done
 
@@ -126,7 +128,7 @@ while IFS= read -r line; do
         printf '        unverified: %s\n' \
             "$(printf '%s' "$line" | sed 's/^ *//;s/  */ /g' | cut -c1-96)"
     fi
-done < <(unverified "$FUNCS"; unverified "$PLUG"; unverified "$UPD")
+done < <(unverified "$FUNCS"; unverified "$NODECERT"; unverified "$PLUG"; unverified "$UPD")
 
 if [[ $stray -eq 0 ]]; then
     ok "no unverified call outside the node-bootstrap allowlist"
@@ -165,7 +167,7 @@ fi
 # regression that duplicated the nodecert call and deleted the others would
 # satisfy both assertions above. The two maintenance/ scripts must have none.
 for ep in check_node_exists.php create_update_node.php nodecert.php nodesshkey.php; do
-    n=$( { unverified "$FUNCS"; } | grep -c -- "$ep")
+    n=$( { unverified "$FUNCS"; unverified "$NODECERT"; } | grep -c -- "$ep")
     case "$ep:$n" in
         create_update_node.php:0|check_node_exists.php:0|nodecert.php:1|nodesshkey.php:1)
             ok "$ep: $n unverified call(s), as expected" ;;
