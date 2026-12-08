@@ -9317,6 +9317,71 @@ _installCATrustAnchor() {
 _pkiBoxLine() {
     printf "  #%-65s#\n" "$1"
 }
+# Installs the daily job that renews the web leaf (#2590): it runs
+# "renewal-helper --zone web --if-due", which does nothing until the leaf is
+# within 30 days of expiry. $1 is an optional root prefix, empty on a real
+# install; the tests give a scratch directory.
+#   systemd:  fog-cert-renew.service + fog-cert-renew.timer in /etc/systemd/system
+#   Alpine:   /etc/periodic/daily/fog-cert-renew
+#   others:   /etc/cron.daily/fog-cert-renew
+# The job names are extensionless on purpose: run-parts skips a name with a dot.
+_installCertRenewalJob() {
+    local root="${1:-}" helper st=0 unitdir
+    # A storage node's web leaf comes from the master. renewal-helper would
+    # re-sign it with the node's own CA, which no client trusts, so no job.
+    [[ ${FOG_install_type} == [Ss] ]] && return 0
+    helper="$(_pkiRootDir)/renewal-helper"
+    if [[ $systemctl == yes ]]; then
+        unitdir="${root}/etc/systemd/system"
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        cat > "${unitdir}/fog-cert-renew.service" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Renew the FOG web certificate when it is due
+
+[Service]
+Type=oneshot
+ExecStart=${helper} --zone web --if-due
+EOF
+        cat > "${unitdir}/fog-cert-renew.timer" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Check daily whether the FOG web certificate is due for renewal
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+        chmod 644 "${unitdir}/fog-cert-renew.service" "${unitdir}/fog-cert-renew.timer" >>$error_log 2>&1 || st=1
+        systemctl daemon-reload >>$error_log 2>&1 || st=1
+        systemctl enable --now fog-cert-renew.timer >>$error_log 2>&1 || st=1
+    else
+        if [[ ${FOG_os_id} -eq 3 ]]; then
+            unitdir="${root}/etc/periodic/daily"
+        else
+            unitdir="${root}/etc/cron.daily"
+        fi
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        printf '#!/bin/sh\nexec %s --zone web --if-due\n' "$helper" > "${unitdir}/fog-cert-renew" 2>>$error_log || st=1
+        chmod 755 "${unitdir}/fog-cert-renew" >>$error_log 2>&1 || st=1
+    fi
+    return $st
+}
+# The uninstaller's half of _installCertRenewalJob. Safe to repeat. It does
+# not reload systemd: its one caller, uninstallFOG, reloads once after it.
+_removeCertRenewalJob() {
+    local root="${1:-}"
+    if [[ $systemctl == yes ]]; then
+        systemctl disable --now fog-cert-renew.timer >>$error_log 2>&1
+    fi
+    rm -f "${root}/etc/systemd/system/fog-cert-renew.service" \
+        "${root}/etc/systemd/system/fog-cert-renew.timer" \
+        "${root}/etc/periodic/daily/fog-cert-renew" \
+        "${root}/etc/cron.daily/fog-cert-renew" >>$error_log 2>&1 || return 1
+    return 0
+}
 _hardenPkiPermissions() {
     dots "Restricting private key access"
     local sbca="$(_pkiZoneDir secureboot)/ca/.fogSBCA.key"
@@ -9423,6 +9488,9 @@ _hardenPkiPermissions() {
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
     install -o root -g root -m 0755 ../packages/pki/renewal-helper \
         "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    # The daily --if-due job (#2590). A failure here must not fail the install.
+    _installCertRenewalJob \
+        || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
     # A storage node does not hold the fleet's root CA -- whatever CA it
     # minted (or was issued) is local to itself, so "restore it to issue a
     # certificate for a new storage node" is nonsense advice on the node
