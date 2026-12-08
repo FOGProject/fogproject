@@ -7166,6 +7166,10 @@ msgstr "最終イメージ処理日時"
 msgid "Last imaging rate"
 msgstr "最終イメージ処理日時"
 
+#, fuzzy
+msgid "Last network discovery"
+msgstr "ホストのタスク履歴"
+
 msgid "Last operation result time (UTC)"
 msgstr ""
 
@@ -8901,6 +8905,10 @@ msgstr "未記録"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
+
+#, fuzzy
+msgid "Not discovered"
+msgstr "未記録"
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
