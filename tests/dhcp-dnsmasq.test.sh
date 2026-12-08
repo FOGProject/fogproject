@@ -352,6 +352,7 @@ pkgIsInstalled() { [[ " $INSTALLED " == *" $1 "* ]]; }
 pkgIsAvailable() { return 0; }
 dhcpname="isc-dhcp-server"; keapackage="kea-dhcp4-server"; keaservice="kea-dhcp4-server"
 dnsmasqpackage="dnsmasq"; dnsmasqservice="fog-dnsmasq"
+iscpkg=$dhcpname
 for installed in "" "isc-dhcp-server" "dnsmasq"; do
     INSTALLED="$installed"
     DHCP_engine=""; DHCP_enabled=yes; FOG_packages="bc isc-dhcp-server lftp"
@@ -407,25 +408,21 @@ echo "== a rerun that switches engine runs the new one and stops the old (#2575)
 # setting it. This one goes through resolveDHCPEngine, as a rerun does: the
 # saved DHCP_service_name is the old engine's, the saved package list names the
 # old engine's package, and --dhcp-engine names the new one.
-isccfg=$dhcpconfig
-iscpkg=isc-dhcp-server
-declare -A pkg svc
+# Saved to restore after the pairs: each pass changes these globals.
+saved_config=$dhcpconfig saved_name=$dhcpname saved_packages=$FOG_packages
+saved_svcname=$DHCP_service_name saved_engine=$DHCP_engine saved_installed=$INSTALLED
+# $iscpkg was read from dhcpname before the loops above changed it.
+declare -A pkg=([isc]=$iscpkg [kea]=$keapackage [dnsmasq]=$dnsmasqpackage)
+declare -A svc=([isc]=$iscservice [kea]=$keaservice [dnsmasq]=$dnsmasqservice)
 for pair in kea:isc isc:kea dnsmasq:isc isc:dnsmasq kea:dnsmasq dnsmasq:kea; do
     from=${pair%%:*}; to=${pair##*:}
-    for e in isc kea dnsmasq; do
-        case $e in
-            isc) pkg[$e]=$iscpkg; svc[$e]=$iscservice ;;
-            kea) pkg[$e]=$keapackage; svc[$e]=$keaservice ;;
-            dnsmasq) pkg[$e]=$dnsmasqpackage; svc[$e]=$dnsmasqservice ;;
-        esac
-    done
     : > "$SYSLOG"
     INSTALLED="${pkg[$from]}"
     FOG_packages="bc ${pkg[$from]} lftp"
     DHCP_service_name="${svc[$from]}"
     DHCP_engine=$to; DHCP_enabled=yes
     # The distro config re-seeds these on every run.
-    dhcpconfig=$isccfg; dhcpname=$iscpkg; dhcpconfigother=""
+    dhcpconfig=$saved_config; dhcpname=$iscpkg; dhcpconfigother=""
     resolveDHCPEngine >/dev/null 2>&1
     is "$DHCP_service_name" "${svc[$to]}" "$from -> $to: the service name is the new engine's"
     configureDHCP >/dev/null 2>&1
@@ -435,7 +432,9 @@ for pair in kea:isc isc:kea dnsmasq:isc isc:dnsmasq kea:dnsmasq dnsmasq:kea; do
     has "$log" "disable ${svc[$from]}" "$from -> $to: the old engine is disabled"
     hasnt "$log" "start -- ${svc[$from]}" "$from -> $to: the old engine is not started"
 done
-dhcpconfig=$isccfg
+dhcpconfig=$saved_config; dhcpname=$saved_name; FOG_packages=$saved_packages
+DHCP_service_name=$saved_svcname; DHCP_engine=$saved_engine; INSTALLED=$saved_installed
+unset pkg svc
 
 echo "== OpenRC: the same switches on Alpine =="
 # No systemd. rc-service and rc-update are logged in place of the real tools.
