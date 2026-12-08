@@ -107,11 +107,9 @@
           row = $('<tr class="firmware-filter-row"/>');
         api.columns().every(function(i) {
           var cell = $('<th/>');
+          // No click guard: DataTables sorts only from a cell carrying
+          // data-dt-column, which this added row does not have.
           $('<input type="text" class="form-control form-control-sm"/>')
-            .on('click', function(e) {
-              // A click in the box must not sort the column.
-              e.stopPropagation();
-            })
             .on('keyup change input', function() {
               api.column(i).search(this.value).draw();
             })

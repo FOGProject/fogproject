@@ -418,6 +418,43 @@ class FirmwareApproval extends FOGBase
         ];
     }
     /**
+     * The release groups the Firmware page lists for one user.
+     *
+     * groups() over the offer rows inside the host site limit, without a
+     * decided release that is offered only to hosts outside that limit.
+     *
+     * @param ?string $scope Authorization::scopedObjectWhere() on
+     *                       foHostID, or null for no limit
+     *
+     * @return array rows as groups() returns them
+     */
+    public static function scopedGroups(?string $scope): array
+    {
+        $groups = self::groups(
+            self::offerRows($scope),
+            self::fullDecisionRows()
+        );
+        if (null === $scope) {
+            return $groups;
+        }
+        // Decisions are server-wide, so a decided release offered only to
+        // hosts outside the user's sites would still list, with Hosts 0 and
+        // the other site's approver and date. Drop it. A decided release that
+        // no host is offered anywhere stays: it belongs to no site.
+        $offeredAnywhere = array_flip(
+            array_column(self::groups(self::offerRows(), []), 'key')
+        );
+        return array_values(
+            array_filter(
+                $groups,
+                function ($group) use ($offeredAnywhere) {
+                    return $group['hosts'] > 0
+                        || !isset($offeredAnywhere[$group['key']]);
+                }
+            )
+        );
+    }
+    /**
      * Group offers and decisions into the rows the Firmware page lists.
      *
      * The union of two sets: each distinct (GUIDs, version) in the offer

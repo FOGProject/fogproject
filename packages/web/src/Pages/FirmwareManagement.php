@@ -185,14 +185,11 @@ class FirmwareManagement extends FOGPage
     public function getFirmwareList()
     {
         header('Content-type: application/json');
-        $groups = FirmwareApproval::groups(
-            FirmwareApproval::offerRows(
-                Authorization::scopedObjectWhere(
-                    'host',
-                    '`firmwareOffer`.`foHostID`'
-                )
-            ),
-            FirmwareApproval::fullDecisionRows()
+        $groups = FirmwareApproval::scopedGroups(
+            Authorization::scopedObjectWhere(
+                'host',
+                '`firmwareOffer`.`foHostID`'
+            )
         );
         $data = [];
         foreach ($groups as $group) {

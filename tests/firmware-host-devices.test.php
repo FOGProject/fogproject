@@ -97,10 +97,17 @@ $offers = [
     ['foHostID' => 12, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.24'],
     ['foHostID' => 12, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.22'],
     ['foHostID' => 20, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.24'],
+    // Offered only to the site B host, and decided by a site B admin.
+    ['foHostID' => 20, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.30'],
 ];
+$decided = ['fdCab' => '', 'fdSha256' => '', 'fdName' => 'System BIOS', 'fdVendor' => 'Dell', 'fdPlugin' => 'uefi_capsule', 'fdDate' => '2026-12-02 10:00:00'];
 $decisions = [
-    ['fdGuid' => 'g1', 'fdVersion' => '1.24', 'fdState' => 'approved'],
-    ['fdGuid' => 'g2', 'fdVersion' => '1.22', 'fdState' => 'excluded'],
+    ['fdGuid' => 'g1', 'fdVersion' => '1.24', 'fdState' => 'approved', 'fdUser' => 'a-admin'] + $decided,
+    ['fdGuid' => 'g2', 'fdVersion' => '1.22', 'fdState' => 'excluded', 'fdUser' => 'a-admin'] + $decided,
+    ['fdGuid' => 'g1', 'fdVersion' => '1.30', 'fdState' => 'approved', 'fdUser' => 'b-admin'] + $decided,
+    ['fdGuid' => 'g2', 'fdVersion' => '1.30', 'fdState' => 'approved', 'fdUser' => 'b-admin'] + $decided,
+    // Decided, and offered to no host anywhere.
+    ['fdGuid' => 'g9', 'fdVersion' => '9.9', 'fdState' => 'excluded', 'fdUser' => 'a-admin'] + $decided,
 ];
 
 $db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware, $offers, $decisions) {
@@ -210,6 +217,23 @@ $t->check(
     ['1.22' => 1, '1.24' => 1] === $counts
 );
 
+// The page's release list: a release decided at site B and offered only
+// there does not list for a site A user; a decided release offered nowhere
+// still lists.
+$listed = array_column(
+    FirmwareApproval::scopedGroups(Authorization::scopedObjectWhere('host', '`firmwareOffer`.`foHostID`')),
+    'user',
+    'version'
+);
+$t->check(
+    'a release decided and offered only outside the site limit is not listed',
+    !isset($listed['1.30'])
+);
+$t->check(
+    'a decided release offered to no host still lists',
+    isset($listed['9.9'])
+);
+
 // A server with no sites: no clause, every row.
 FwhScopeHooks::$on = false;
 $none = Authorization::scopedObjectWhere('host', '`hostFirmware`.`hfHostID`');
@@ -240,7 +264,7 @@ $t->check(
         $page
     )
         && 1 === preg_match(
-            "/offerRows\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
+            "/scopedGroups\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
             $page
         )
 );
