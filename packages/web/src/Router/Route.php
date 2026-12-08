@@ -2996,7 +2996,9 @@ class Route extends FOGBase
                 )
                 ->fetch('', 'fetch_all')
                 ->get();
-            foreach ((array)$rows as $row) {
+            // get() is false on a failed query; (array)false is [false], a
+            // phantom id-0 row. `?: []` reads it as no rows.
+            foreach (($rows ?: []) as $row) {
                 $out[$key][] = [
                     'id' => (int)$row[$idCol],
                     'name' => (string)$row[$nameCol]
@@ -9988,7 +9990,10 @@ class Route extends FOGBase
                 )
             );
 
-            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // get() answers false when the query fails (a fresh database
+            // during the schema step has no tables yet). `?: []` reads that
+            // as an empty list; (array)false would be [false].
+            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             foreach ($vals as &$val) {
                 if (is_array($getField)) {
                     $row = [];
@@ -10349,7 +10354,9 @@ class Route extends FOGBase
             return [];
         }
 
-        return (array) $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // A failed fetch makes get() answer false; (array)false is [false],
+        // a phantom row. `?: []` reads it as no rows.
+        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
     }
     /**
      * Builds a grid column whose formatter resolves a related object.
@@ -12152,7 +12159,8 @@ class Route extends FOGBase
                     '`' . $classVars['databaseFields']['id'] . '`'
                 )
             );
-            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // false from get() (a failed query) reads as an empty list. See ids().
+            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             // Same value oracle listem() answers per row, and worse here:
             // this route returns only id and name, so there is no value for
             // maskSensitiveSetting() to strip and the row's mere presence IS
