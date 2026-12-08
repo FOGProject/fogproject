@@ -337,6 +337,7 @@ return array(
     'FOG\\Managers\\UserManager' => $baseDir . '/src/Managers/UserManager.php',
     'FOG\\Managers\\UserPrefManager' => $baseDir . '/src/Managers/UserPrefManager.php',
     'FOG\\Managers\\UserTrackingManager' => $baseDir . '/src/Managers/UserTrackingManager.php',
+    'FOG\\Net\\CertExpiry' => $baseDir . '/src/Net/CertExpiry.php',
     'FOG\\Net\\ContentEndpoint' => $baseDir . '/src/Net/ContentEndpoint.php',
     'FOG\\Net\\ContentSender' => $baseDir . '/src/Net/ContentSender.php',
     'FOG\\Net\\ContentToken' => $baseDir . '/src/Net/ContentToken.php',

@@ -20,6 +20,8 @@ use FOG\Db\DatabaseManager;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\PluginManager;
+use FOG\Net\CertExpiry;
+use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
@@ -250,6 +252,7 @@ class DashboardPage extends FOGPage
             self::displayAlert($title, $pluginPend, 'warning', true, true);
         }
         self::_userTrackingRetentionNotice();
+        self::_certExpiryNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -937,6 +940,64 @@ class DashboardPage extends FOGPage
                     . 'keeping them is what you want.')
             ),
             'warning',
+            true,
+            true
+        );
+    }
+    /**
+     * Warns an admin that the served HTTPS certificate is near its end or
+     * past it (#2590).
+     *
+     * The end time is cached for CertExpiry::CACHE_TTL, so the page does not
+     * open a TLS connection to this server on every load. No banner when no
+     * HTTPS listener answers or the certificate cannot be read. It shows to
+     * whoever can see the Dashboard.
+     *
+     * @return void
+     */
+    private static function _certExpiryNotice()
+    {
+        try {
+            // The session is the second tier when the cache file cannot be
+            // written. Without a session, only the file serves.
+            $none = null;
+            $session = &$none;
+            if (PHP_SESSION_ACTIVE === session_status()) {
+                $session = &$_SESSION;
+            }
+            $validTo = CertExpiry::cached(
+                function () {
+                    return CertExpiry::servedExpiry(new NetworkServices());
+                },
+                FOG_CACHE_DIR . DS . 'cert-expiry.cache.json',
+                time(),
+                $session
+            );
+            $banner = CertExpiry::banner(
+                CertExpiry::daysLeft($validTo, time())
+            );
+        } catch (\Throwable $ex) {
+            // The check cannot tell: no banner.
+            return;
+        }
+        if (null === $banner) {
+            return;
+        }
+        self::displayAlert(
+            'danger' === $banner['level']
+                ? _('The HTTPS certificate has expired')
+                : sprintf(
+                    ngettext(
+                        'The HTTPS certificate expires in %d day',
+                        'The HTTPS certificate expires in %d days',
+                        $banner['days']
+                    ),
+                    $banner['days']
+                ),
+            \Initiator::e(
+                _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web')
+            ),
+            $banner['level'],
             true,
             true
         );
