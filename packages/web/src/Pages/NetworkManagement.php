@@ -2082,7 +2082,9 @@ class NetworkManagement extends FOGPage
         header('Content-type: application/json');
         $title = _('DHCP Reservation');
 
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2390,9 +2392,10 @@ class NetworkManagement extends FOGPage
         NetworkReservationManager $manager,
         $title
     ) {
-        if (!Authorization::can('settings.edit')
-            || !Authorization::can('group.view')
-        ) {
+        try {
+            Authorization::assertPermission('settings.edit');
+            Authorization::assertPermission('group.view');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2947,7 +2950,9 @@ class NetworkManagement extends FOGPage
         header('Content-type: application/json');
         $title = _('DNS Record');
 
-        if (!Authorization::can('network.dns')) {
+        try {
+            Authorization::assertPermission('network.dns');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4086,7 +4091,9 @@ class NetworkManagement extends FOGPage
         header('Content-type: application/json');
         $title = _('DHCP Scope');
 
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4707,8 +4714,10 @@ class NetworkManagement extends FOGPage
             self::checkAuthAndCSRF();
             header('Content-type: application/json');
         }
-        if (!Authorization::can('network.vlan')) {
-            $text = _('You do not have permission to manage VLANs.');
+        try {
+            Authorization::assertPermission('network.vlan');
+        } catch (\Exception $denied) {
+            $text =_('You do not have permission to manage VLANs.');
             if ($list) {
                 $this->_jsonExit(
                     HTTPResponseCodes::HTTP_FORBIDDEN,
@@ -4963,7 +4972,9 @@ class NetworkManagement extends FOGPage
         header('Content-type: application/json');
         $title = _('VLANs');
 
-        if (!Authorization::can('network.vlan')) {
+        try {
+            Authorization::assertPermission('network.vlan');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5348,7 +5359,9 @@ class NetworkManagement extends FOGPage
     public function nettopologyexport()
     {
         self::is_authorized();
-        if (!Authorization::can('settings.view')) {
+        try {
+            Authorization::assertPermission('settings.view');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5717,7 +5730,9 @@ class NetworkManagement extends FOGPage
     public function netprofilesexport()
     {
         self::is_authorized();
-        if (!Authorization::can('settings.view')) {
+        try {
+            Authorization::assertPermission('settings.view');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5775,7 +5790,9 @@ class NetworkManagement extends FOGPage
         header('Content-type: application/json');
         $title = _('Network Profile');
 
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [

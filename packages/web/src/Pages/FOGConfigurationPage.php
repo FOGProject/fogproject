@@ -2684,7 +2684,9 @@ class FOGConfigurationPage extends FOGPage
     public function bootfilekeepPost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2750,7 +2752,9 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledefaultPost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2825,7 +2829,9 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledeletePost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4185,7 +4191,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.delete')) {
+        try {
+            Authorization::assertPermission('apitoken.delete');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4229,7 +4237,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.edit')) {
+        try {
+            Authorization::assertPermission('apitoken.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4276,7 +4286,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.create')) {
+        try {
+            Authorization::assertPermission('apitoken.create');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4561,7 +4573,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.view')) {
+        try {
+            Authorization::assertPermission('ipxe.view');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4618,7 +4632,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.create')) {
+        try {
+            Authorization::assertPermission('ipxe.create');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4672,7 +4688,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.delete')) {
+        try {
+            Authorization::assertPermission('ipxe.delete');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4859,7 +4877,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('task.task')) {
+        try {
+            Authorization::assertPermission('task.task');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4946,7 +4966,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('task.task')) {
+        try {
+            Authorization::assertPermission('task.task');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5001,7 +5023,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('bootpin.reveal')) {
+        try {
+            Authorization::assertPermission('bootpin.reveal');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -6961,7 +6985,9 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
         $title = _('Test Email Failed');
-        if (!Authorization::can('settings.edit')) {
+        try {
+            Authorization::assertPermission('settings.edit');
+        } catch (\Exception $denied) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -7220,7 +7246,9 @@ class FOGConfigurationPage extends FOGPage
                 // endpoint serves both export and import, and only the
                 // export half is a credential census; `about` aliases to
                 // `settings`, so the map would put both on settings.edit.
-                if (!Authorization::can('system.export')) {
+                try {
+                    Authorization::assertPermission('system.export');
+                } catch (\Exception $denied) {
                     $this->_jsonExit(
                         HTTPResponseCodes::HTTP_FORBIDDEN,
                         [
