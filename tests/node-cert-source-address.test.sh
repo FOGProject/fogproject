@@ -10,12 +10,12 @@
 # node as ${NET_fog_server_ip}, so the request binds to that address with
 # curl --interface.
 #
-# This runs the REAL function from lib/common/functions.sh with curl and
+# This runs the REAL function from packages/pki/node-cert-request.sh with curl and
 # openssl stubbed, and reads the curl argv the stub saw.
 #
 # No root, no network, no FOG install. Exit status 0 = pass, 1 = fail.
 cd "$(dirname "$0")/.." || exit 1
-FUNCS="lib/common/functions.sh"
+FUNCS="packages/pki/node-cert-request.sh"
 [[ -r $FUNCS ]] || { echo "cannot read $FUNCS -- run this from the repository"; exit 1; }
 PASS=0
 FAIL=0
