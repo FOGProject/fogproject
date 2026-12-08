@@ -20,9 +20,11 @@
 
 use FOG\Net\CertExpiry as C;
 use FOG\Net\PxeHealth;
+use FOG\Util\OwnedFile;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once dirname(__DIR__) . '/packages/web/src/Net/PxeHealth.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/OwnedFile.php';
 require_once dirname(__DIR__) . '/packages/web/src/Net/CertExpiry.php';
 
 FogTestHarness::boot('cert-expiry-banner');
@@ -83,10 +85,10 @@ C::cached($nul, $file2, 300, $none);
 $t->check('a damaged file is read again', 1 === $calls - $before);
 
 // The owner check: a file of another user is not trusted.
-$t->check('a file of this user is trusted', C::ownedByMe($file));
-$t->check('a missing file is not trusted', !C::ownedByMe($dir . '/missing.json'));
+$t->check('a file of this user is trusted', null !== OwnedFile::read($file));
+$t->check('a missing file is not trusted', null === OwnedFile::read($dir . '/missing.json'));
 if (0 !== posix_geteuid() && is_file('/etc/passwd')) {
-    $t->check('a file of another user is not trusted', !C::ownedByMe('/etc/passwd'));
+    $t->check('a file of another user is not trusted', null === OwnedFile::read('/etc/passwd'));
 }
 
 // A directory the process cannot write to: the session serves the second call.

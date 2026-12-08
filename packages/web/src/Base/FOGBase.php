@@ -32,6 +32,7 @@ use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\OwnedFile;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -3995,16 +3996,25 @@ abstract class FOGBase
 
         clearstatcache(true, $file);
         $payload = null;
-        if (is_file($file)) {
-            $raw = @file_get_contents($file);
-            if ($raw !== false) {
-                $payload = json_decode($raw, true);
-            }
+        // FOG_CACHE_DIR is world-writable, so another local user can plant
+        // this file. Only a file owned by this process's user is trusted; any
+        // other is a miss and the settings come from the database. It is not
+        // deleted or overwritten here (the sticky bit refuses that anyway), so
+        // the rebuild's rename may fail and the request keeps its in-memory
+        // settings.
+        // OwnedFile::read() also refuses a symlink, and checks the owner on
+        // the open handle it reads from.
+        $raw = OwnedFile::read($file);
+        if ($raw !== null) {
+            $payload = json_decode($raw, true);
         }
 
+        // A ts in the future is refused like a stale one: it would otherwise
+        // keep a payload fresh for longer than the TTL.
         if (is_array($payload)
             && isset($payload['ts'], $payload['data'])
             && is_array($payload['data'])
+            && (int) $payload['ts'] <= $now
             && ($now - (int) $payload['ts']) < self::$settingsCacheTTL
             && $flushMtime <= (int) $payload['ts']
         ) {

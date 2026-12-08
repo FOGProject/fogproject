@@ -13,6 +13,8 @@
 
 namespace FOG\Net;
 
+use FOG\Util\OwnedFile;
+
 /**
  * Reads when the served certificate ends, and decides the Dashboard banner.
  *
@@ -111,19 +113,6 @@ final class CertExpiry
         return null;
     }
     /**
-     * Whether a file exists and belongs to the user this process runs as.
-     *
-     * @param string $file the file
-     *
-     * @return bool false too when POSIX is absent: no file is trusted then
-     */
-    public static function ownedByMe(string $file): bool
-    {
-        return function_exists('posix_geteuid')
-            && is_file($file)
-            && fileowner($file) === posix_geteuid();
-    }
-    /**
      * Whether a stored read is well formed and inside the lifetime.
      *
      * @param mixed $data the stored value: ts and validTo
@@ -169,8 +158,10 @@ final class CertExpiry
         int $now,
         ?array &$session = null
     ): ?int {
-        $raw = self::ownedByMe($file) ? @file_get_contents($file) : false;
-        $data = false === $raw ? null : json_decode($raw, true);
+        // OwnedFile::read() refuses a symlink and checks the owner on the
+        // open handle it reads from.
+        $raw = OwnedFile::read($file);
+        $data = null === $raw ? null : json_decode($raw, true);
         if (self::_fresh($data, $now)) {
             return $data['validTo'];
         }
