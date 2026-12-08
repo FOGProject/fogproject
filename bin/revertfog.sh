@@ -373,8 +373,8 @@ fail() {
     "to put back. Restore the database from your own backup, then re-run" \
     "installfog.sh from your 1.5 checkout."
 
-command -v mysql >/dev/null 2>&1 || fail \
-    "the mysql client is not on PATH." \
+command -v $sqlclient >/dev/null 2>&1 || fail \
+    "the ${sqlclient} client is not on PATH." \
     "Nothing can be restored without it."
 
 # Pick the dump. --dump names one explicitly; otherwise the newest that passes.
@@ -435,7 +435,7 @@ dumpcount=$(_dumpSchemaCount "$dumpfile")
 # fallback for a client that demands TLS from a server offering none.
 [[ -n ${DB_host} ]] && host="--host=${DB_host}"
 sqloptionsuser="${host} -s --user=${DB_user}"
-if ! mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1; then
+if ! $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1; then
     if detectMysqlSslOption $sqloptionsuser --password="${DB_password}"; then
         sqloptionsuser="${sqloptionsuser} ${mysqlsslopt}"
     else
@@ -473,7 +473,7 @@ webdirdest="${webdirdest}/"
 webaside="${DB_backup_path%/}/fog_web_pre-revert_${timestamp}"
 predump="${dbbackupdir}/fog_sql_pre-revert_${version}_${timestamp}.sql"
 canpredump=0
-command -v mysqldump >/dev/null 2>&1 && canpredump=1
+command -v $sqldump >/dev/null 2>&1 && canpredump=1
 # #2336 moved PKI_client_cert_dir from $snapindir/ssl to the client zone, and
 # retired $snapindir/ssl. 1.5 reads `sslpath` as the directory holding
 # .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem, and the restored 1.5
@@ -501,7 +501,7 @@ if [[ $canpredump -eq 1 ]]; then
     echo "   1. dump the CURRENT (1.6) database to"
     echo "        ${predump}"
 else
-    echo "   1. SKIP the safety dump of the current database -- mysqldump is not on"
+    echo "   1. SKIP the safety dump of the current database -- ${sqldump} is not on"
     echo "      PATH. If this revert goes wrong the 1.6 database is not recoverable."
 fi
 echo "   2. stop the FOG daemons:"
@@ -572,7 +572,7 @@ if [[ $canpredump -eq 1 ]]; then
         # it meant the revert could never run at all on any host where
         # mysqldump is mariadb-dump, which is every current MariaDB.
         # Found by bin/revert-rehearsal-lab.sh, not by reading.
-        if mysqldump ${host} --user="${DB_user}" ${mysqlsslopt:-} \
+        if $sqldump ${host} --user="${DB_user}" ${mysqlsslopt:-} \
             --password="${DB_password}" "${DB_name}" > "$predump" 2>>$error_log; then
             chmod 600 "$predump" >>$error_log 2>&1
             errorStat 0
@@ -581,12 +581,12 @@ if [[ $canpredump -eq 1 ]]; then
             echo "Failed"
             echo " * Could not dump the current database. See $error_log."
             echo " * Stopping here: the database has not been touched, so nothing"
-            echo "   is lost. Fix the dump or re-run with mysqldump working."
+            echo "   is lost. Fix the dump or re-run with ${sqldump} working."
             exit 1
         fi
     fi
 else
-    skip "no safety dump of the current database -- mysqldump is not installed"
+    skip "no safety dump of the current database -- ${sqldump} is not installed"
 fi
 
 # --- 2. stop the daemons ----------------------------------------------------
@@ -613,10 +613,10 @@ else
     # survive, and a re-CREATE cannot land on a server where CREATE DATABASE
     # was not granted. FOREIGN_KEY_CHECKS off because 1.6 declares constraints
     # (ADR 0031) and SHOW TABLES is not dependency order.
-    tables=$(mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>$error_log)
+    tables=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>$error_log)
     if [[ -n $tables ]]; then
         droplist=$(printf '%s\n' "$tables" | sed 's/^/`/; s/$/`/' | paste -sd, -)
-        if ! mysql $sqloptionsuser --password="${DB_password}" \
+        if ! $sqlclient $sqloptionsuser --password="${DB_password}" \
             --execute="SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ${droplist}; SET FOREIGN_KEY_CHECKS=1;" \
             "${DB_name}" >>$error_log 2>&1; then
             echo "Failed"
@@ -630,7 +630,7 @@ else
     note "dropped $(printf '%s\n' "$tables" | grep -c .) tables from \`${DB_name}\`"
 
     dots "Restoring $(basename "$dumpfile")"
-    if mysql $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>$error_log 2>&1; then
+    if $sqlclient $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>$error_log 2>&1; then
         errorStat 0
         note "restored \`${DB_name}\` from ${dumpfile} (schema count ${dumpcount:-unknown})"
     else

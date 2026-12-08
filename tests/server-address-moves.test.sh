@@ -381,6 +381,7 @@ echo "3. moveAddressSettings"
 run_settings() {
     : > "$tmp/sql"
     bash -c "
+        sqlclient=mysql
         mysql() { printf '%s\n' \"\$*\" >> '$tmp/sql'; }
         errorStat() { :; }
         error_log=/dev/null

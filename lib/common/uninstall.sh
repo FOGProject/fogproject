@@ -435,7 +435,7 @@ uninstallFOG() {
     # cannot be reconstructed from the FOG sources.
     dots "Backing up database"
     if [[ -d ${DB_backup_path} ]]; then
-        mysqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
+        $sqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" "${DB_name}" \
             > "${DB_backup_path%/}/fog_uninstall_${DB_name}_${timestamp}.sql" 2>>$error_log
         errorStat $?
@@ -526,7 +526,7 @@ uninstallFOG() {
 
     if [[ $purgedb == 1 ]]; then
         dots "Dropping database '${DB_name}'"
-        mysql ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
+        $sqlclient ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" --execute="DROP DATABASE IF EXISTS \`${DB_name}\`;" \
             >>$error_log 2>&1
         errorStat $?

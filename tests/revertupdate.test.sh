@@ -79,6 +79,10 @@ echo "$c \$*" >> "\$STUBLOG"
 exit 0
 EOF
 done
+# #2526: the installer prefers the mariadb names when they are on the PATH, so
+# the stubs answer to those too, and still log the old name.
+ln -s mysql "$STUB/mariadb"
+ln -s mysqldump "$STUB/mariadb-dump"
 chmod +x "$STUB"/*
 
 # A checkout with two commits: OLD expects schema 410, NEW expects 415.

@@ -1754,6 +1754,8 @@ while [[ -z $blGo ]]; do
                     ;;
             esac
             installPackages
+            # #2526: the DB client only exists now on a fresh install.
+            _resolveSqlClients
             echo
             echo " * Confirming package installation"
             echo

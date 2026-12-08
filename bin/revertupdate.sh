@@ -335,7 +335,7 @@ if [[ -n $dumpfile ]]; then
     # Credentials, proven before anything is stopped -- same shape as
     # revertfog.sh, and for the same reason: a revert that cannot reach the
     # database can only get halfway.
-    if ! mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1; then
+    if ! $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1; then
         if detectMysqlSslOption $sqloptionsuser --password="${DB_password}"; then
             sqloptionsuser="${sqloptionsuser} ${mysqlsslopt}"
         else
@@ -365,8 +365,8 @@ if [[ -n $dumpfile ]]; then
     mkdir -p "$dumpdir" >>$error_log 2>&1
     # Not $sqloptionsuser: it carries -s, which mysqldump rejects. Found by
     # revertfog.sh's rehearsal, not by reading.
-    if command -v mysqldump >/dev/null 2>&1 \
-        && mysqldump ${host} --user="${DB_user}" ${mysqlsslopt:-} \
+    if command -v $sqldump >/dev/null 2>&1 \
+        && $sqldump ${host} --user="${DB_user}" ${mysqlsslopt:-} \
             --password="${DB_password}" "${DB_name}" > "$predump" 2>>$error_log; then
         chmod 600 "$predump" >>$error_log 2>&1
         errorStat 0
@@ -384,10 +384,10 @@ if [[ -n $dumpfile ]]; then
     # By name rather than DROP DATABASE, so the database object and the FOG
     # user's grants survive; FOREIGN_KEY_CHECKS off because 1.6 declares
     # constraints (ADR 0031) and SHOW TABLES is not dependency order.
-    tables=$(mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>$error_log)
+    tables=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>$error_log)
     if [[ -n $tables ]]; then
         droplist=$(printf '%s\n' "$tables" | sed 's/^/`/; s/$/`/' | paste -sd, -)
-        if ! mysql $sqloptionsuser --password="${DB_password}" \
+        if ! $sqlclient $sqloptionsuser --password="${DB_password}" \
             --execute="SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ${droplist}; SET FOREIGN_KEY_CHECKS=1;" \
             "${DB_name}" >>$error_log 2>&1; then
             echo "Failed"
@@ -400,7 +400,7 @@ if [[ -n $dumpfile ]]; then
     errorStat 0
 
     dots "Restoring $(basename "$dumpfile")"
-    if mysql $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>$error_log 2>&1; then
+    if $sqlclient $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>$error_log 2>&1; then
         errorStat 0
     else
         echo "Failed"
