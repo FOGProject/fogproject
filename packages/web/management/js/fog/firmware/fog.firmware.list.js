@@ -68,6 +68,71 @@
     });
   }
 
+  // The Host devices table: one row per host device and offered release,
+  // filtered in the browser. A second header row holds one text box per
+  // column, and the checkbox keeps the rows that have an offered version.
+  // Every cell escapes: the device text comes from a machine on the network.
+  var devices = $('#firmware-hosts'),
+    offeredOnly = $('#firmware-offered-only'),
+    hostLink = {
+      data: 'host',
+      render: function(d, t, row) {
+        return t === 'display'
+          ? '<a href="?node=host&sub=edit&id=' + (parseInt(row.hostID, 10) || 0)
+            + '#host-firmware">' + $.escapeHtml(d === null ? '' : String(d)) + '</a>'
+          : d;
+      }
+    },
+    deviceTable = devices.DataTable({
+      columns: [
+        hostLink,
+        escaped('manufacturer'),
+        escaped('model'),
+        escaped('device'),
+        escaped('vendor'),
+        escaped('installed'),
+        escaped('offered'),
+        escaped('decision'),
+        escaped('date')
+      ],
+      order: [[0, 'asc']],
+      processing: true,
+      serverSide: false,
+      ajax: {
+        url: base + 'getHostDeviceList',
+        type: 'get'
+      },
+      initComplete: function() {
+        var api = this.api(),
+          row = $('<tr class="firmware-filter-row"/>');
+        api.columns().every(function(i) {
+          var cell = $('<th/>');
+          $('<input type="text" class="form-control form-control-sm"/>')
+            .on('click', function(e) {
+              // A click in the box must not sort the column.
+              e.stopPropagation();
+            })
+            .on('keyup change input', function() {
+              api.column(i).search(this.value).draw();
+            })
+            .appendTo(cell);
+          row.append(cell);
+        });
+        $(api.table().header()).append(row);
+      }
+    });
+
+  // Keeps only the rows with an offered version when the box is ticked.
+  $.fn.dataTable.ext.search.push(function(settings, data) {
+    if (settings.nTable !== devices[0] || !offeredOnly.is(':checked')) {
+      return true;
+    }
+    return data[6] !== '';
+  });
+  offeredOnly.on('change', function() {
+    deviceTable.draw();
+  });
+
   approveBtn.on('click', function() {
     send('approve', approveBtn);
   });

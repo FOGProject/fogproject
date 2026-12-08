@@ -1,0 +1,248 @@
+<?php
+/**
+ * The Firmware page's Host devices table and the host site limit (#2457,
+ * phase 3).
+ *
+ * THE RISK. The new table lists the firmware of every host. A query that
+ * drops the host site limit shows a site-limited administrator the devices,
+ * models and offered updates of hosts in other sites, and the release
+ * table's Hosts count would still count them.
+ *
+ * WHAT THIS PINS, by running the real FirmwareApproval and Authorization
+ * code over a fake database that holds the hostFirmware, firmwareOffer,
+ * inventory, hosts and firmwareDecision rows. A scope listener
+ * (API_SCOPE_WHERE, the event Authorization::scopedObjectWhere() fires)
+ * limits the user to hosts 12 and 13. The fake joins the rows as the SQL
+ * does, and applies the scope clause it finds in the SQL, so a query with
+ * no clause returns every site:
+ *
+ *  - the site limit: host 20 (the other site) never appears, in the rows
+ *    or in the release table's offer rows and Hosts count
+ *  - with no scope listener every row appears
+ *  - the offer join: a device with no offer has one row with Offered
+ *    empty, a device with two offered releases has two rows
+ *  - the Decision column: approved, excluded or empty, per release
+ *  - a host with no inventory row lists with (blank) manufacturer and model
+ *  - gethostdevicelist maps to host.view, and the page passes the scope
+ *
+ * Needs no database.
+ *
+ * Usage: php tests/firmware-host-devices.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Base\HookManager;
+use FOG\Util\FirmwareApproval;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('firmware-host-devices');
+error_reporting(E_ERROR | E_PARSE);
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+$web = dirname(__DIR__) . '/packages/web';
+
+/**
+ * Answers API_SCOPE_WHERE with the hosts of one site, as a site plugin
+ * would. $on false is a server with no sites.
+ */
+class FwhScopeHooks extends HookManager
+{
+    public static $on = true;
+
+    public function processEvent($event, $arguments = [])
+    {
+        if ('API_SCOPE_WHERE' === $event) {
+            if (self::$on && 'host' === $arguments['classname']) {
+                $arguments['where'] = $arguments['idExpr'] . ' IN (12,13)';
+            }
+            return;
+        }
+        parent::processEvent($event, $arguments);
+    }
+}
+
+$user = new class {
+    public function isValid()
+    {
+        return true;
+    }
+
+    public function get($key = '')
+    {
+        return 'id' === $key || '' === $key ? 777 : '';
+    }
+};
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [777 => ['host.view']]);
+FogTestHarness::setStatic('FOGBase', 'HookManager', new FwhScopeHooks());
+
+// Hosts 12 and 13 are in site A, host 20 is in site B. Host 13 has no
+// inventory row.
+$hosts = [12 => 'dell-1', 13 => 'hp-1', 20 => 'dell-b'];
+$inventory = [
+    12 => ['Dell Inc.', 'OptiPlex 7090'],
+    20 => ['Dell Inc.', 'OptiPlex 7090'],
+];
+$hostFirmware = [
+    ['hfHostID' => 12, 'hfDeviceID' => 'd-bios', 'hfName' => 'System BIOS', 'hfVendor' => 'Dell', 'hfVersion' => '1.20', 'hfDate' => '2026-12-01 10:00:00'],
+    ['hfHostID' => 12, 'hfDeviceID' => 'd-tpm', 'hfName' => 'TPM', 'hfVendor' => 'Dell', 'hfVersion' => '7.2', 'hfDate' => '2026-12-01 10:00:00'],
+    ['hfHostID' => 13, 'hfDeviceID' => 'h-bios', 'hfName' => 'System BIOS', 'hfVendor' => 'HP', 'hfVersion' => '2.0', 'hfDate' => '2026-12-01 10:00:00'],
+    ['hfHostID' => 20, 'hfDeviceID' => 'd-bios', 'hfName' => 'System BIOS', 'hfVendor' => 'Dell', 'hfVersion' => '1.20', 'hfDate' => '2026-12-01 10:00:00'],
+];
+$offers = [
+    ['foHostID' => 12, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.24'],
+    ['foHostID' => 12, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.22'],
+    ['foHostID' => 20, 'foDeviceID' => 'd-bios', 'foGuids' => "G1\nG2", 'foVersion' => '1.24'],
+];
+$decisions = [
+    ['fdGuid' => 'g1', 'fdVersion' => '1.24', 'fdState' => 'approved'],
+    ['fdGuid' => 'g2', 'fdVersion' => '1.22', 'fdState' => 'excluded'],
+];
+
+$db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware, $offers, $decisions) {
+    $sql = (string)preg_replace('/\s+/', ' ', $sql);
+    // The scope clause, as the SQL carries it. No clause: every host.
+    $allowed = null;
+    if (preg_match('/`(?:hfHostID|foHostID)` IN \(([\d,]+)\)/', $sql, $m)) {
+        $allowed = array_map('intval', explode(',', $m[1]));
+    }
+    $inScope = function ($id) use ($allowed) {
+        return null === $allowed || in_array($id, $allowed, true);
+    };
+    if (false !== strpos($sql, 'FROM `hostFirmware`')) {
+        $out = [];
+        foreach ($hostFirmware as $hf) {
+            if (!$inScope($hf['hfHostID'])) {
+                continue;
+            }
+            $id = $hf['hfHostID'];
+            $row = $hf + [
+                'hostName' => $hosts[$id],
+                'iSysman' => $inventory[$id][0] ?? null,
+                'iSysproduct' => $inventory[$id][1] ?? null,
+                'foGuids' => null,
+                'foVersion' => null,
+            ];
+            $matched = false;
+            foreach ($offers as $o) {
+                if ($o['foHostID'] === $id && $o['foDeviceID'] === $hf['hfDeviceID']) {
+                    $out[] = ['foGuids' => $o['foGuids'], 'foVersion' => $o['foVersion']] + $row;
+                    $matched = true;
+                }
+            }
+            if (!$matched) {
+                $out[] = $row;
+            }
+        }
+        return $out;
+    }
+    if (false !== strpos($sql, 'FROM `firmwareOffer`')) {
+        return array_values(array_filter($offers, function ($o) use ($inScope) {
+            return $inScope($o['foHostID']);
+        }));
+    }
+    if (false !== strpos($sql, 'FROM `firmwareDecision`')) {
+        return $decisions;
+    }
+    return null;
+};
+
+$scope = Authorization::scopedObjectWhere('host', '`hostFirmware`.`hfHostID`');
+$rows = FirmwareApproval::hostDeviceRows($scope);
+$t->check(
+    'the scope listener answers a clause on the host id',
+    false !== strpos((string)$scope, '`hostFirmware`.`hfHostID` IN (12,13)')
+);
+$hostIDs = array_unique(array_column($rows, 'hostID'));
+sort($hostIDs);
+$t->check('the other site host never appears', [12, 13] === $hostIDs);
+
+// The offer join and the decision column.
+$bios = array_values(array_filter($rows, function ($r) {
+    return 12 === $r['hostID'] && 'System BIOS' === $r['device'];
+}));
+usort($bios, function ($a, $b) {
+    return strcmp($a['offered'], $b['offered']);
+});
+$t->check(
+    'a device with two offered releases gives two rows, each with its own decision',
+    2 === count($bios)
+        && '1.22' === $bios[0]['offered'] && 'excluded' === $bios[0]['decision']
+        && '1.24' === $bios[1]['offered'] && 'approved' === $bios[1]['decision']
+        && '1.20' === $bios[0]['installed'] && '1.20' === $bios[1]['installed']
+);
+$tpm = array_values(array_filter($rows, function ($r) {
+    return 'TPM' === $r['device'];
+}));
+$t->check(
+    'a device with no offer gives one row with Offered and Decision empty',
+    1 === count($tpm) && '' === $tpm[0]['offered'] && '' === $tpm[0]['decision']
+);
+$hp = array_values(array_filter($rows, function ($r) {
+    return 13 === $r['hostID'];
+}));
+$t->check(
+    'a host with no inventory row lists with (blank) manufacturer and model',
+    1 === count($hp) && '(blank)' === $hp[0]['manufacturer'] && '(blank)' === $hp[0]['model']
+);
+$t->check(
+    'the manufacturer, model, host name and report date come from their tables',
+    'Dell Inc.' === $bios[0]['manufacturer'] && 'OptiPlex 7090' === $bios[0]['model']
+        && 'dell-1' === $bios[0]['host'] && '2026-12-01 10:00:00' === $bios[0]['date']
+);
+
+// The release table: the same limit on the offer rows and the Hosts count.
+$groups = FirmwareApproval::groups(
+    FirmwareApproval::offerRows(Authorization::scopedObjectWhere('host', '`firmwareOffer`.`foHostID`')),
+    []
+);
+$counts = [];
+foreach ($groups as $g) {
+    $counts[$g['version']] = $g['hosts'];
+}
+ksort($counts);
+$t->check(
+    'the release table counts only the hosts in scope',
+    ['1.22' => 1, '1.24' => 1] === $counts
+);
+
+// A server with no sites: no clause, every row.
+FwhScopeHooks::$on = false;
+$none = Authorization::scopedObjectWhere('host', '`hostFirmware`.`hfHostID`');
+$all = FirmwareApproval::hostDeviceRows($none);
+$allIDs = array_unique(array_column($all, 'hostID'));
+sort($allIDs);
+$t->check(
+    'with no site limit the scope is null and every host appears',
+    null === $none && [12, 13, 20] === $allIDs
+);
+$groups = FirmwareApproval::groups(FirmwareApproval::offerRows(null), []);
+$counts = [];
+foreach ($groups as $g) {
+    $counts[$g['version']] = $g['hosts'];
+}
+$t->check('with no limit the release table counts every host', 2 === ($counts['1.24'] ?? 0));
+
+// The permission and the page.
+$t->check(
+    'gethostdevicelist maps to host.view on GET',
+    'host.view' === Authorization::resolvePagePermission('firmware', 'getHostDeviceList', false)
+);
+$page = (string)file_get_contents($web . '/src/Pages/FirmwareManagement.php');
+$t->check(
+    'the page passes the host scope to both lists',
+    1 === preg_match(
+        "/hostDeviceRows\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`hostFirmware`\.`hfHostID`'/",
+        $page
+    )
+        && 1 === preg_match(
+            "/offerRows\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
+            $page
+        )
+);
+
+$t->finish();
