@@ -1515,6 +1515,8 @@ checkServerAddress() {
         # new NIC: the new primary first, then its other IPv4 addresses, then
         # its IPv6 addresses. normalizeIpAddress and every certificate and
         # vhost step read this order.
+        # The --extra-server-ip addresses live in PKI_extra_ip_addresses, and
+        # _applyExtraServerIps adds them again after this rebuild.
         PKI_san_ip_addresses=$(echo ${newip} $(_globalAddresses "$newif" | grep -vxF "$newip") $(_globalAddresses6 "$newif"))
         NET_subnet_mask=$(cidr2mask $(getCidr "$newif" "$newip"))
     fi
@@ -11510,6 +11512,9 @@ writeUpdateFile() {
         # extra vhost/cert name(s) must carry forward on every upgrade, not just
         # the run they were set on.
         PKI_san_ip_addresses PKI_san_dns_names
+        # --extra-server-ip (GH-2598). Its own key, so a --server-ip move
+        # rebuilding PKI_san_ip_addresses from the NIC cannot lose it.
+        PKI_extra_ip_addresses
         # Where FOG's own four-zone PKI tree lives: /etc/fog/pki, reachable at
         # its historic $fogprogramdir/pki name through a symlink. An empty value
         # in a file written before the move means the same thing as the default,
@@ -12213,6 +12218,32 @@ normalizeIpAddress() {
     for a in $(_globalAddresses6 "${NET_interface}"); do
         [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
     done
+}
+# GH-2598: merges ${PKI_extra_ip_addresses} (the --extra-server-ip addresses,
+# IPv4 only) into ${PKI_san_ip_addresses}, after the primary and never first,
+# so ${NET_fog_server_ip} does not change. An address already in the list is
+# not added twice. .fogsettings persists PKI_extra_ip_addresses, so a plain
+# re-run keeps the addresses. Run after checkServerAddress, which rebuilds
+# PKI_san_ip_addresses from the NIC on a --server-ip move: the extras come
+# back from their own key, whether or not a NIC holds them.
+#
+# An address the existing Web CA does not permit stops the install before any
+# change, with the same message and --reissue-web-ca hint as a --server-ip
+# move. The check runs on every run that applies the list. A fresh install has
+# no Web CA, so the check passes.
+#
+# The web leaf is re-signed with no extra step: _createWebLeaf stamps a hash of
+# ca.cnf, and _writePkiNameConfs writes one IP.N line per list entry.
+_applyExtraServerIps() {
+    local a
+    [[ -n ${PKI_extra_ip_addresses} ]] || return 0
+    for a in ${PKI_extra_ip_addresses}; do
+        _requireWebCAcoversNewIp "$a"
+    done
+    for a in ${PKI_extra_ip_addresses}; do
+        [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
+    done
+    PKI_san_ip_addresses=$(echo ${PKI_san_ip_addresses})
 }
 emitNginxPhpBody() {
     echo "    set \$phproot ${WEB_docroot};" >> "$1"
