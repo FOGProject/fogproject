@@ -12432,13 +12432,12 @@ class Route extends FOGBase
             if ($exists) {
                 // An existing group is not net new: the hosts added below
                 // edit it, so it needs group.edit, not only the route's
-                // group.create (GH-1950).
-                if (!Authorization::can($classname . '.edit')) {
-                    throw new \Exception(
-                        _('You do not have permission to edit an existing group'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    );
-                }
+                // group.create (GH-1950). The refusal writes a DENIED audit
+                // row (#2559).
+                Authorization::assertPermission(
+                    $classname . '.edit',
+                    _('You do not have permission to edit an existing group')
+                );
                 foreach ($id as &$i) {
                     $ids[] = $i;
                     unset($i);

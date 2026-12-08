@@ -2594,16 +2594,15 @@ abstract class FOGPage extends FOGBase
     {
         // group.delete alone must not delete hosts (#2550). Checked before
         // the empty-list return, so "and hosts" without host.delete is
-        // refused even when no member is in reach.
-        if (!Authorization::can('host.delete')) {
-            throw new \Exception(
-                _(
-                    'You do not have permission to delete hosts.'
-                    . ' Nothing was deleted.'
-                ),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
+        // refused even when no member is in reach. The refusal writes a
+        // DENIED audit row (#2559).
+        Authorization::assertPermission(
+            'host.delete',
+            _(
+                'You do not have permission to delete hosts.'
+                . ' Nothing was deleted.'
+            )
+        );
         if (count($targets) < 1) {
             return;
         }

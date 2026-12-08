@@ -265,6 +265,8 @@ function printDeleteCalls()
     global $calls;
     echo "\nCODE=" . http_response_code() . "\n";
     $groups = 0;
+    // The DENIED host.delete audit rows the refusal wrote (#2559).
+    $denied = 0;
     foreach ($calls as $c) {
         if (0 === strpos($c[0], 'DELETE FROM `hosts`')) {
             echo 'HOSTS=' . implode(',', boundHostIDs($c, 'hostID')) . "\n";
@@ -272,8 +274,16 @@ function printDeleteCalls()
         if (0 === strpos($c[0], 'DELETE FROM `groups`')) {
             ++$groups;
         }
+        $values = array_values((array)$c[1]);
+        if (0 === strpos($c[0], 'INSERT INTO `auditLog`')
+            && in_array('denied', $values, true)
+            && in_array('host.delete', $values, true)
+        ) {
+            ++$denied;
+        }
     }
     echo 'GROUPS=' . $groups . "\n";
+    echo 'DENIED=' . $denied . "\n";
 }
 
 /**
@@ -761,6 +771,12 @@ foreach ($paths as $mode => $label) {
             . ' answers 403 with the refusal (' . $code . ')',
             403 === $code && false !== strpos($body, $refusal)
         );
+        // The refusal is in the audit log (#2559).
+        $t->check(
+            $label . ' with andHosts and no host.delete' . $note
+            . ' writes one DENIED host.delete audit row',
+            1 === preg_match('/^DENIED=1$/m', $body)
+        );
     }
 }
 list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
@@ -785,6 +801,10 @@ $t->check(
     // Group::destroy() runs deletemass() and then its parent's own DELETE,
     // so the group row sees two statements here.
     ['1,2'] === $hostDeletes && $groupDeletes > 0 && 200 === $code
+);
+$t->check(
+    'delete with andHosts and both permissions writes no DENIED row',
+    1 === preg_match('/^DENIED=0$/m', $body)
 );
 
 // --- a scope that really is empty ------------------------------------------

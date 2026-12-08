@@ -289,7 +289,10 @@ $t->check(
 );
 $t->check(
     'issueForSession() needs task.task',
-    false !== strpos(methodBody($pinSrc, 'issueForSession'), "Authorization::can('task.task')")
+    1 === preg_match(
+        "/Authorization::assertPermission\(\s*'task\.task'/",
+        methodBody($pinSrc, 'issueForSession')
+    )
 );
 $t->check(
     'and the Multi-Cast task type',
@@ -831,7 +834,10 @@ $t->check(
 
 // The store.
 $forImage = methodBody($pinSrc, 'issueForImage');
-$t->check('issueForImage() needs task.task', false !== strpos($forImage, "Authorization::can('task.task')"));
+$t->check(
+    'issueForImage() needs task.task',
+    1 === preg_match("/Authorization::assertPermission\(\s*'task\.task'/", $forImage)
+);
 $t->check(
     'and the Deploy task type',
     false !== strpos($forImage, 'Authorization::assertTaskType(')
