@@ -199,7 +199,10 @@ if (false !== $start) {
     );
 }
 
-$tryAt = strpos($body, 'try {');
+// The main try block. The group.create gate is a try of its own (#2559), so
+// the search starts after it.
+$gateAt = strpos($body, "Authorization::assertPermission('group.create')");
+$tryAt = false === $gateAt ? false : strpos($body, 'try {', $gateAt);
 check(
     'saveGroup() still has its try block',
     false !== $tryAt,
@@ -240,8 +243,8 @@ foreach ($gates as $label => $needle) {
 check(
     'saveGroup() demands group.create only when groups_new[] is non-empty',
     1 === preg_match(
-        '/if\s*\(\s*count\(\$groups_new\)\s*&&\s*'
-        . '!\s*Authorization::can\(\s*\'group\.create\'\s*\)\s*\)/',
+        '/try\s*\{\s*if\s*\(\s*count\(\$groups_new\)\s*\)\s*\{\s*'
+        . 'Authorization::assertPermission\(\s*\'group\.create\'\s*\)/',
         $body
     ),
     $failures,
@@ -284,7 +287,7 @@ check(
     $checks
 );
 
-$createGateAt = strpos($body, "Authorization::can('group.create')");
+$createGateAt = strpos($body, "Authorization::assertPermission('group.create')");
 check(
     'saveGroup() resolves names BEFORE demanding group.create'
     . ' (a name that already exists creates nothing)',
