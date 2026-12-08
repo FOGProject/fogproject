@@ -537,11 +537,37 @@ for n in 1 2; do
     eval "$block"
     is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;
     listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: fe80 and zone-id entries are skipped"
+    # The SAN spelling differs from the `ip` fixture. The held check compares canonical forms.
+    PKI_san_ip_addresses="10.0.0.5 2001:DB8:0:1:0:0:0:5"
+    : > "$etcconf"
+    eval "$block"
+    has "$(cat "$etcconf")" "listen [2001:DB8:0:1:0:0:0:5]:443 ssl http2;" "443 block $n: a differently spelled held address is bound"
     PKI_san_ip_addresses="10.0.0.5"
     : > "$etcconf"
     eval "$block"
     is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;" "443 block $n, no IPv6: exactly the one IPv4 line"
 done
+
+# Both vhost writers must call the sysctl helper (storage nodes use the same writer).
+is "$(grep -c '^ *_nginxIp6Sysctl$' "$FUNCS")" "2" "both nginx vhost arms call _nginxIp6Sysctl"
+
+# net.ipv6.ip_nonlocal_bind: written with IPv6 listeners, removed without (#2569).
+sysctlcalls="$WORK/sysctl.calls"
+sysctl() { echo "$*" >> "$sysctlcalls"; }
+nginxIp6SysctlFile="$WORK/90-fog-ipv6-nonlocal-bind.conf"
+other="$WORK/90-other.conf"; echo keep > "$other"
+: > "$sysctlcalls"
+PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::5"
+_nginxIp6Sysctl
+has "$(cat "$nginxIp6SysctlFile" 2>/dev/null)" "net.ipv6.ip_nonlocal_bind = 1" "IPv6 listener: the sysctl file holds ip_nonlocal_bind = 1"
+has "$(head -1 "$nginxIp6SysctlFile" 2>/dev/null)" "#2569" "IPv6 listener: the sysctl file starts with a comment that names why"
+is "$(cat "$sysctlcalls")" "-p $nginxIp6SysctlFile" "IPv6 listener: the sysctl is applied now with sysctl -p on that file"
+PKI_san_ip_addresses="10.0.0.5"
+_nginxIp6Sysctl
+[[ ! -e $nginxIp6SysctlFile ]] && ok "no IPv6 listener: the sysctl file is removed" || bad "no IPv6 listener: the sysctl file is still there"
+[[ -e $other ]] && ok "no IPv6 listener: another sysctl.d file is left alone" || bad "no IPv6 listener: another file was removed"
+unset -f sysctl
+unset nginxIp6SysctlFile
 
 # Apache needs no change. Its vhosts are *:80 and *:443, which cover both
 # families. The one Listen directive FOG writes names no address.

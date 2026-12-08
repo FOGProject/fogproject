@@ -1393,14 +1393,14 @@ _serverIp6List() {
 # $1 is the option suffix after "ssl", for example " http2". Each line binds
 # one address from _serverIp6List, like the IPv4 listener. FOG then answers
 # with its own certificate only on its own addresses, and a shared nginx keeps
-# the certificates of other sites (#2569). Cost: if an address is renumbered
-# and nginx can no longer bind it, nginx does not start until the installer
-# runs again. A changed IPv4 address does the same today. A link-local (fe80::)
+# the certificates of other sites (#2569). The sysctl that _nginxIp6Sysctl
+# writes is what keeps a tentative address (at boot, during DAD) or a later
+# dropped address from stopping nginx, IPv4 included. A link-local (fe80::)
 # or zone-id (%eth0) entry is skipped, because nginx cannot bind it as written.
 # An address is bound only when this host holds it now (stable, any interface).
 # The SAN list can name an address the host lacks, such as a NAT or public
-# address added by hand. Binding it stops nginx at install time and takes IPv4
-# down too. A server with no such address prints nothing: no IPv6 listener.
+# address added by hand. This filter keeps such an entry from getting a
+# listener. A server with no such address prints nothing: no IPv6 listener.
 _nginxListen6() {
     local a held want h
     held=$(ip -6 -o addr show scope global 2>/dev/null | awk '
@@ -1414,6 +1414,21 @@ _nginxListen6() {
             [[ $(_ipv6Canonical "$h") == "$want" ]] && { echo "    listen [$a]:443 ssl$1;"; break; }
         done
     done
+}
+# Bound IPv6 listeners need net.ipv6.ip_nonlocal_bind=1. At boot an address is
+# tentative during DAD and a bind to it fails, which stops all of nginx (#2569).
+# With a listener, write the sysctl drop-in and apply it now. Without one,
+# remove that one file. A failed apply is logged and printed, not fatal.
+_nginxIp6Sysctl() {
+    local f="${nginxIp6SysctlFile:-/etc/sysctl.d/90-fog-ipv6-nonlocal-bind.conf}"
+    if [[ -n $(_nginxListen6) ]]; then
+        printf '%s\n%s\n' "# FOG's nginx binds its IPv6 addresses (#2569). Keeps a tentative or dropped address from stopping nginx." "net.ipv6.ip_nonlocal_bind = 1" > "$f" 2>>$error_log
+        if ! sysctl -p "$f" >>$error_log 2>&1; then
+            echo " * Could not apply net.ipv6.ip_nonlocal_bind=1 from $f. See $error_log."
+        fi
+    else
+        rm -f "$f"
+    fi
 }
 # The IPv6 address this server offers to clients as its boot server. With
 # --dhcp6-range it is the server address in the /64 of the range start, the one
@@ -16485,9 +16500,10 @@ createSSLCA() {
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
                         # One bound listener per server IPv6 address, like the IPv4 one.
                         # FOG answers with its own certificate only on its own addresses
-                        # (#2569). Cost: a renumbered address nginx cannot bind stops
-                        # nginx until the installer runs again, as an IPv4 change does.
+                        # (#2569). The ip_nonlocal_bind sysctl keeps a tentative or later
+                        # dropped address from stopping nginx.
                         _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
+                        _nginxIp6Sysctl
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
@@ -16688,9 +16704,10 @@ createSSLCA() {
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
                         # One bound listener per server IPv6 address, like the IPv4 one.
                         # FOG answers with its own certificate only on its own addresses
-                        # (#2569). Cost: a renumbered address nginx cannot bind stops
-                        # nginx until the installer runs again, as an IPv4 change does.
+                        # (#2569). The ip_nonlocal_bind sysctl keeps a tentative or later
+                        # dropped address from stopping nginx.
                         _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
+                        _nginxIp6Sysctl
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
