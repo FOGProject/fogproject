@@ -100,8 +100,18 @@ fi
 # leaves nothing behind, which is why the read below still tries both files.
 # See .githooks/lib/write-version-file.sh for why the version is generated
 # rather than tracked (GH-1513).
+#
+# The installer runs as root, often on a clone another user owns. With no
+# SUDO_UID (su -, a root login) git refuses that clone as "dubious ownership",
+# so every git read below failed and the generator wrote nothing (GH-2563).
+# safe.directory is passed for this one repository, on the installer's own git
+# calls only. It adds no trust: the installer already runs this repository's
+# code as root. GIT_CONFIG_* reaches every git call in the generator and in
+# fog-version.sh, and git reads it as command-line config.
+fogRepoDir="$(cd .. && pwd -P)"
 if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
-    sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$fogRepoDir" \
+        sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
 fi
 
 # The generated file first, then the tracked fallback. Both carry the version
@@ -117,13 +127,13 @@ fi
 # GH-2563: a git checkout on a working branch that got no generated version.php
 # still reads the release constant above, so downloadfiles() took it for a
 # release and fetched the FOS release of that tag instead of Latest. A shallow
-# clone (git clone --depth 1) is the usual case: it has no release tag and no
-# commit count, so the generator writes nothing when it cannot fetch them.
-# master (the release pin), a detached release tag and a tarball with no .git
-# stay on the FOS release that matches their version.
+# clone (git clone --depth 1) is the usual case: its commit graph is truncated,
+# so the generator writes nothing for it. master (the release pin), a detached
+# release tag and a tarball with no .git stay on the FOS release that matches
+# their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(git -C .. branch --show-current 2>/dev/null)"
+    sourceBranch="$(git -c safe.directory="$fogRepoDir" -C .. branch --show-current 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1

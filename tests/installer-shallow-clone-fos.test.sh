@@ -6,17 +6,23 @@
 #
 #   tests/installer-shallow-clone-fos.test.sh
 #
-# A `git clone --depth 1` of dev-branch has no release tag and no commit count.
-# When the generator cannot fetch them, it writes no commons/version.php, the
-# installer reads the release constant (1.6.1) from System.php, and
-# downloadfiles() took that for a release: it fetched the FOS release tagged
-# 1.6.1 instead of Latest.
+# A `git clone --depth 1` of dev-branch has a truncated commit graph. The
+# generator either wrote nothing (origin unreachable) or a wrong count
+# (1.6.1.1 for build 1.6.1.1002). With nothing written, the installer read the
+# release constant (1.6.1) from System.php, and downloadfiles() took that for a
+# release: it fetched the FOS release tagged 1.6.1 instead of Latest. Now the
+# generator writes nothing for any shallow clone, and the installer marks the
+# checkout as unreleased.
+#
+# The installer also runs as root on a clone another user owns. With no
+# SUDO_UID git refuses that clone as "dubious ownership", and every git read
+# failed. GIT_TEST_ASSUME_DIFFERENT_OWNER=1 is git's own switch for that check,
+# so the cases below reproduce it without root.
 #
 # Builds a throwaway repo (master tagged 1.6.1, dev-branch two commits ahead)
-# and clones it each way. Each clone then runs the real chain: the generator,
-# installfog.sh's version read and checkout test, and downloadfiles()'s release
-# selection. Only the network is left out: origin is made unreachable, as it
-# was on the #2498 bench node.
+# and clones it each way. Each clone then runs the real chain: installfog.sh's
+# generator call, version read and checkout test, and downloadfiles()'s release
+# selection.
 #
 # Exit 0 = pass, 1 = fail.
 
@@ -32,8 +38,9 @@ bad() {
     rc=1
 }
 
-# The top-level blocks of installfog.sh that read the version and test the
-# checkout, from their first line to the next `fi` in column 0.
+# The top-level blocks of installfog.sh that run the generator, read the
+# version and test the checkout, from their first line to the next `fi` in
+# column 0.
 block() {
     awk -v start="$1" '
         index($0, start) == 1 { on = 1 }
@@ -41,8 +48,10 @@ block() {
         on && /^fi$/ { exit }
     ' "$installer"
 }
+generate="$(block 'fogRepoDir=')"
 readversion="$(block 'if [[ -z $version ]]; then')"
 checkout="$(block 'unreleasedCheckout=0')"
+[ -n "$generate" ] || { echo "installfog.sh has no generator block"; exit 1; }
 [ -n "$readversion" ] || { echo "installfog.sh has no version read block"; exit 1; }
 [ -n "$checkout" ] || { echo "installfog.sh has no unreleasedCheckout block"; exit 1; }
 
@@ -54,16 +63,14 @@ sel="$(awk '/^downloadfiles\(\) \{/ { in_fn = 1 }
     on && /^[[:space:]]*fi$/ { exit }' "$funcs" | sed 's/^[[:space:]]*local[[:space:]]*//')"
 [ -n "$sel" ] || { echo "downloadfiles() has no isRelease selection"; exit 1; }
 
-# Runs the chain in a tree's bin/, as installfog.sh does, and prints
-# "<version> <unreleasedCheckout> <fosRelease>".
+# Runs the chain in a tree's bin/, as installfog.sh does, with BOOT_fos_channel
+# set to $2, and prints "<version> <unreleasedCheckout> <fosRelease>".
 chain() {
     (
         cd "$1/bin" || exit 1
-        if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
-            sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
-        fi
         version=""
-        BOOT_fos_channel=""
+        BOOT_fos_channel="${2:-}"
+        eval "$generate"
         eval "$readversion"
         eval "$checkout"
         eval "$sel"
@@ -98,48 +105,65 @@ git -C "$fx" checkout -q -b dev-branch
 commit '2020-01-02T00:00:00Z' 'fix one'
 commit '2020-01-03T00:00:00Z' 'fix two'
 
-# A clone of the fixture with origin made unreachable afterward.
+# A clone of the fixture. "offline" makes origin unreachable afterward.
 clone() {
-    local dir="$tmp/$1"
-    shift
+    local name="$1" net="$2" dir="$tmp/$1"
+    shift 2
     git clone -q "$@" "file://$fx" "$dir" 2>/dev/null \
-        && git -C "$dir" remote set-url origin "$tmp/unreachable" \
-        || bad "could not build the $(basename "$dir") fixture."
+        || bad "could not build the $name fixture."
+    if [ "$net" = offline ]; then
+        git -C "$dir" remote set-url origin "$tmp/unreachable"
+    fi
 }
 
-# 1. The reported case: a shallow clone of dev-branch.
-clone shallow-dev --depth 1 --branch dev-branch
+expect() {
+    [ "$2" = "$3" ] || bad "$1: got '$2', want '$3'."
+}
+
+# 1. Shallow clones of dev-branch: no count from a truncated graph, so the
+# release fallback, and Latest FOS. With origin reachable the generator used
+# to fetch master and count over the one commit it had: 1.6.1.1.
+clone shallow-dev-offline offline --depth 1 --branch dev-branch
+expect "shallow dev-branch clone, origin unreachable" \
+    "$(chain "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
+clone shallow-dev online --depth 1 --branch dev-branch
+expect "shallow dev-branch clone, origin reachable" \
+    "$(chain "$tmp/shallow-dev")" "1.6.1 1 releases/latest"
 [ -f "$tmp/shallow-dev/packages/web/commons/version.php" ] \
-    && bad "precondition: the generator wrote version.php in a shallow dev-branch clone; this test no longer reproduces GH-2563."
-got=$(chain "$tmp/shallow-dev")
-[ "$got" = "1.6.1 1 releases/latest" ] \
-    || bad "shallow dev-branch clone: got '$got', want '1.6.1 1 releases/latest' (Latest FOS)."
+    && bad "the generator wrote version.php in a shallow clone."
 
-# 2. A full clone of dev-branch: the generator writes the build count.
-clone full-dev --branch dev-branch
-got=$(chain "$tmp/full-dev")
-[ "$got" = "1.6.1.2 0 releases/latest" ] \
-    || bad "full dev-branch clone: got '$got', want '1.6.1.2 0 releases/latest'."
+# A version.php left by an older generator is removed, so it cannot win.
+printf "<?php\ndefine('FOG_VERSION', '1.6.1.1');\n" > "$tmp/shallow-dev/packages/web/commons/version.php"
+expect "shallow dev-branch clone with a stale version.php" \
+    "$(chain "$tmp/shallow-dev")" "1.6.1 1 releases/latest"
 
-# 3. A shallow clone of master, the release pin: the release FOS.
-clone shallow-master --depth 1 --branch master
-got=$(chain "$tmp/shallow-master")
-[ "$got" = "1.6.1 0 releases/tags/1.6.1" ] \
-    || bad "shallow master clone: got '$got', want '1.6.1 0 releases/tags/1.6.1'."
+# 2. An explicit fos channel wins over the unreleased default.
+expect "shallow dev-branch clone, --fos-channel release" \
+    "$(chain "$tmp/shallow-dev" release)" "1.6.1 1 releases/tags/1.6.1"
+expect "shallow dev-branch clone, --fos-channel latest" \
+    "$(chain "$tmp/shallow-dev" latest)" "1.6.1 1 releases/latest"
 
-# 4. A shallow clone of the release tag (detached HEAD): the release FOS.
-clone shallow-tag --depth 1 --branch 1.6.1
-got=$(chain "$tmp/shallow-tag")
-[ "$got" = "1.6.1 0 releases/tags/1.6.1" ] \
-    || bad "shallow release-tag clone: got '$got', want '1.6.1 0 releases/tags/1.6.1'."
+# 3. A full clone of dev-branch: the generator writes the build count.
+clone full-dev offline --branch dev-branch
+expect "full dev-branch clone" "$(chain "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
 
-# 5. A source tarball of dev-branch, with no .git: nothing tells it from a
-# release, so it keeps the release FOS, as before.
+# 4. The installer as root on a clone another user owns.
+rm -f "$tmp/full-dev/packages/web/commons/version.php"
+expect "full dev-branch clone owned by another user" \
+    "$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 chain "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
+expect "shallow dev-branch clone owned by another user" \
+    "$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 chain "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
+
+# 5. Release trees keep the FOS release of their tag: a shallow clone of
+# master (the release pin), a shallow clone of the release tag (detached HEAD),
+# and a source tarball with no .git.
+clone shallow-master offline --depth 1 --branch master
+expect "shallow master clone" "$(chain "$tmp/shallow-master")" "1.6.1 0 releases/tags/1.6.1"
+clone shallow-tag offline --depth 1 --branch 1.6.1
+expect "shallow release-tag clone" "$(chain "$tmp/shallow-tag")" "1.6.1 0 releases/tags/1.6.1"
 mkdir -p "$tmp/tarball"
 git -C "$fx" archive dev-branch | tar -x -C "$tmp/tarball"
-got=$(chain "$tmp/tarball")
-[ "$got" = "1.6.1 0 releases/tags/1.6.1" ] \
-    || bad "tarball: got '$got', want '1.6.1 0 releases/tags/1.6.1'."
+expect "tarball" "$(chain "$tmp/tarball")" "1.6.1 0 releases/tags/1.6.1"
 
 [ $rc -eq 0 ] && echo "ok: shallow working-branch clones get Latest FOS; release trees keep their tag"
 exit $rc

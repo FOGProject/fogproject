@@ -18236,9 +18236,12 @@ downloadfiles() {
     #
     # unreleasedCheckout (GH-2563, set in installfog.sh) marks a working-branch
     # checkout that reads the release version only because no version.php was
-    # generated, such as a shallow clone. It is not a release, so it gets Latest.
+    # generated, such as a shallow clone. It is not a release, so it gets Latest
+    # by default. An explicit BOOT_fos_channel=release (--fos-channel release)
+    # still gets the release of that tag.
     local isRelease=0 fosRelease="releases/latest"
-    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest && ${unreleasedCheckout:-0} -ne 1 ]]; then
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest ]] \
+        && [[ ${unreleasedCheckout:-0} -ne 1 || ${BOOT_fos_channel} == release ]]; then
         isRelease=1
         fosRelease="releases/tags/${version}"
     fi
