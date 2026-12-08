@@ -222,6 +222,10 @@ msgid "%d decided, %d not: %s"
 msgstr "%d rozstrzygniętych, %d nierozstrzygniętych: %s"
 
 #, php-format
+msgid "%d firmware updates are running; the limit is %d"
+msgstr ""
+
+#, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
 msgstr[0] ""
@@ -547,6 +551,9 @@ msgstr ""
 
 msgid "(all)"
 msgstr "(wszystkie)"
+
+msgid "(blank)"
+msgstr ""
 
 #, php-format
 msgid "(deleted host %d)"
@@ -983,7 +990,7 @@ msgstr "Wymagany termin wykonania"
 msgid "A scope with this name already exists."
 msgstr "Rola o tej nazwie już istnieje!"
 
-msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
 msgid "A selected role no longer exists"
@@ -1890,6 +1897,9 @@ msgstr "Zatwierdzono zaznaczone adresy MAC!"
 msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr "Zatwierdzono. Klient FOG na tym komputerze otrzyma hasło dołączania do domeny."
 
+msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
 msgid "Approving the selected pending hosts."
 msgstr "Zatwierdzanie wybranych oczekujących komputerów."
 
@@ -2211,6 +2221,9 @@ msgstr "Ścieżka certyfikatu CA"
 
 msgid "CA Path"
 msgstr "Ścieżka CA"
+
+msgid "CAB"
+msgstr ""
 
 msgid "CPU Cache"
 msgstr "Pamięć podręczna CPU"
@@ -2754,6 +2767,10 @@ msgstr "Wyczyść jedną ze swoich preferencji"
 msgid "Clear schedules from member hosts"
 msgstr "Usuń harmonogramy z komputerów należących do grupy"
 
+#, fuzzy
+msgid "Clear selected"
+msgstr "Usuń zaznaczone"
+
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
@@ -3005,10 +3022,6 @@ msgstr "Prawa autorskie"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "Nie udało się zastosować %s: %s"
-
-#, fuzzy
-msgid "Could not create a temporary file."
-msgstr "Nie udało się utworzyć pliku tymczasowego."
 
 msgid "Could not create the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
@@ -3575,7 +3588,19 @@ msgstr "Opcje diagnostyczne"
 msgid "Debug Task"
 msgstr "Zadanie diagnostyczne"
 
+#, fuzzy
+msgid "Decided by"
+msgstr "Rozstrzygnięto."
+
+#, fuzzy
+msgid "Decided on"
+msgstr "Rozstrzygnięto."
+
 msgid "Decided."
+msgstr "Rozstrzygnięto."
+
+#, fuzzy
+msgid "Decision"
 msgstr "Rozstrzygnięto."
 
 msgid "Decompress MB/s"
@@ -4348,6 +4373,10 @@ msgstr "Na każdym wybranym komputerze zostanie wdrożony ten obraz. Obraz przyp
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+#, fuzzy
+msgid "Exclude selected"
+msgstr "Włącz wybrane"
+
 msgid "Exclusive"
 msgstr "Wyłączny"
 
@@ -4691,7 +4720,7 @@ msgstr "FOG wysyła wszystkie wiadomości e-mail za pomocą tego polecenia. Okre
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
-msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
+msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -5052,6 +5081,17 @@ msgstr "Zakończono"
 #, fuzzy
 msgid "Firmware"
 msgstr "Oprogramowanie układowe dysku"
+
+#, fuzzy
+msgid "Firmware Releases"
+msgstr "Wydanie FOS"
+
+msgid "Firmware decisions saved."
+msgstr ""
+
+#, php-format
+msgid "Firmware updates start only between %s and %s (server time)"
+msgstr ""
 
 msgid "First Check In"
 msgstr "Pierwsze zgłoszenie klienta"
@@ -5764,6 +5804,10 @@ msgstr "Pomyślnie zaktualizowano: komputer"
 msgid "Host added!"
 msgstr "Dodano komputer!"
 
+#, fuzzy
+msgid "Host devices"
+msgstr "Przegląd systemu"
+
 msgid "Host has no active task to cancel"
 msgstr "Komputer nie ma aktywnego zadania do anulowania"
 
@@ -6450,6 +6494,10 @@ msgstr "Importuj nową wtyczkę"
 
 msgid "Import failed!"
 msgstr "Import nie powiódł się!"
+
+#, fuzzy
+msgid "Import from the master node"
+msgstr " | To nie jest główny węzeł"
 
 #, fuzzy
 msgid "Import iPXE Menu Items"
@@ -7683,6 +7731,10 @@ msgstr "Zarządzanie"
 msgid "Management Login"
 msgstr "Logowanie administratora"
 
+#, fuzzy
+msgid "Manufacturer"
+msgstr "Producenci"
+
 msgid "Manufacturers"
 msgstr "Producenci"
 
@@ -7730,10 +7782,6 @@ msgstr "Węzeł główny"
 
 #, fuzzy
 msgid "Master node"
-msgstr "Węzeł główny"
-
-#, fuzzy, php-format
-msgid "Master node: %s (%s)"
 msgstr "Węzeł główny"
 
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
@@ -8537,6 +8585,10 @@ msgstr "Brak wyniku zapytania; najpierw użyj query()"
 msgid "No registration profile on this server has this name."
 msgstr "Profil rejestracji „%s” nie istnieje lub jest wyłączony."
 
+#, fuzzy
+msgid "No release was selected"
+msgstr "Nie wybrano żadnych adresów"
+
 msgid "No report text supplied"
 msgstr "Nie podano treści raportu"
 
@@ -8569,6 +8621,10 @@ msgstr "Nie znaleziono"
 msgid "No scope has this name."
 msgstr "Zapisano preferencję."
 
+#, fuzzy
+msgid "No selected release was found"
+msgstr "Nie znaleziono prawidłowych zadań"
+
 msgid "No settings match your search."
 msgstr "Żadne ustawienie nie pasuje do wyszukiwania."
 
@@ -8599,7 +8655,7 @@ msgstr "Nie powiązano żadnego oprogramowania."
 msgid "No status reported"
 msgstr "Nie zgłoszono statusu"
 
-msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgid "No storage group can be edited: no storage group uses its own copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -9125,6 +9181,9 @@ msgstr "Wyłączone — komputery nie aktualizują się"
 
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "Opcja domyślnie wyłączona celowo. Klient fog-client instaluje zaufanie do CA FOG na komputerze, więc wymuszony HTTPS przed rejestracją klientów odetnie maszyny, które nie mogą naprawić tego samodzielnie. Włącz po ustanowieniu zaufania. NIE wpływa to na netboot — ma osobne ustawienie poniżej. Wyłączenie przekierowania nie zawsze cofa skutki: FOG wysyła także HSTS, a przeglądarka, która otrzymała ten nagłówek, odrzuca HTTP do tego hosta przez pół roku na podstawie własnej pamięci podręcznej."
+
+msgid "Offered"
+msgstr ""
 
 msgid "Offered to every user on this grid."
 msgstr "Dostępne każdemu użytkownikowi tej tabeli."
@@ -10607,6 +10666,10 @@ msgstr ""
 msgid "Require Verified"
 msgstr "Zweryfikowano"
 
+#, fuzzy
+msgid "Required"
+msgstr "Zażądano"
+
 msgid "Required column lookup failed"
 msgstr "Nie udało się odszukać wymaganej kolumny"
 
@@ -10945,6 +11008,9 @@ msgstr "Uruchom w systemie"
 msgid "Run the FOG installer once to show these names."
 msgstr ""
 
+msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "Uruchamianie Windows"
@@ -11150,6 +11216,14 @@ msgid "Script Delete Success"
 msgstr "Usunięto pomyślnie"
 
 #, fuzzy
+msgid "Script Import Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Import Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
 msgid "Script Load Fail"
 msgstr "Nie udało się rozpocząć pobierania"
 
@@ -11183,6 +11257,10 @@ msgstr "Utworzono sesję!"
 
 msgid "Script saved!"
 msgstr ""
+
+#, fuzzy
+msgid "Script store: the FOG server"
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "Search"
 msgstr "Szukaj"
@@ -12334,10 +12412,6 @@ msgstr "Nie udało się utworzyć: grupa magazynowania"
 msgid "Storage Node"
 msgstr "Węzeł magazynowania"
 
-#, fuzzy, php-format
-msgid "Storage Node %s: SSH Connection has failed."
-msgstr "Połączenie SSH nie powiodło się"
-
 msgid "Storage Node Create Fail"
 msgstr "Nie udało się utworzyć: węzeł magazynowania"
 
@@ -12475,10 +12549,6 @@ msgstr "Zaktualizowano: węzeł magazynowania!"
 #, fuzzy
 msgid "Storage group"
 msgstr "Grupa magazynowania"
-
-#, fuzzy, php-format
-msgid "Storage group %s has no master node."
-msgstr "grupa nie ma włączonego węzła głównego"
 
 msgid "Storage nodes"
 msgstr "Węzły magazynu"
@@ -12985,7 +13055,7 @@ msgstr "Typ zadania jest nieprawidłowy"
 msgid "That session has already started"
 msgstr "Ta sesja została już uruchomiona"
 
-msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgid "That storage group cannot be edited here. It uses the central copy of these scripts."
 msgstr ""
 
 #, fuzzy
@@ -13095,9 +13165,23 @@ msgstr "Przed aktualizacją tej wtyczki trzeba zaktualizować schemat FOG: nie i
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
+msgstr ""
+
 #, php-format
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The HTTPS certificate expires in %d day"
+msgid_plural "The HTTPS certificate expires in %d days"
+msgstr[0] "Certyfikat został odrzucony"
+msgstr[1] "Certyfikat został odrzucony"
+msgstr[2] "Certyfikat został odrzucony"
+
+#, fuzzy
+msgid "The HTTPS certificate has expired"
+msgstr "Certyfikat został odrzucony"
 
 msgid "The ID token carries no subject"
 msgstr "Token ID nie zawiera identyfikatora podmiotu"
@@ -13593,6 +13677,10 @@ msgstr "Import nie powiódł się!"
 msgid "The import failed. Nothing was imported."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
+#, fuzzy, php-format
+msgid "The import failed: %s."
+msgstr "Import nie powiódł się!"
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -13698,10 +13786,6 @@ msgstr "Import nie powiódł się!"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
-
-#, php-format
-msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
-msgstr ""
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -13828,6 +13912,10 @@ msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zac
 msgid "The path %1$s has more than %2$d folders."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
+#, php-format
+msgid "The path %1$s is inside the FOG program folder %2$s on a storage node. A sync item cannot copy it."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The path %1$s is longer than %2$d characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
@@ -13862,6 +13950,10 @@ msgstr "Komputer jest nieprawidłowy"
 
 #, php-format
 msgid "The path %s is not in its canonical form."
+msgstr ""
+
+#, php-format
+msgid "The path %s is the script store folder of the FOG server. A sync item cannot copy it."
 msgstr ""
 
 #, php-format
@@ -14080,12 +14172,8 @@ msgid "The script could not be loaded."
 msgstr "Nie udało się usunąć instancji agenta."
 
 #, fuzzy
-msgid "The script could not be written to a temporary file on this server."
-msgstr "attr nie jest zainstalowane na serwerze"
-
-#, fuzzy
-msgid "The script directory does not exist and cannot be created."
-msgstr "nie istnieje i nie można utworzyć"
+msgid "The script could not be written."
+msgstr "Nie udało się zapisać rekordu."
 
 msgid "The script does not mention boot.php, so a client may not reach the menu."
 msgstr ""
@@ -14100,6 +14188,19 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The script store is not available: %s"
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+msgid "The scripts of this storage group are already in the script store."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store yet."
+msgstr ""
+
+msgid "The scripts of this storage group are not in the script store. Use Import from the master node."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts were imported."
+msgstr "Usunięto filtr."
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
@@ -14506,8 +14607,9 @@ msgstr ""
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
-msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
-msgstr ""
+#, fuzzy
+msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
+msgstr "Klucz klienta FOG zmienił się od załadowania strony. Odśwież ją i sprawdź ponownie."
 
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
@@ -15481,6 +15583,10 @@ msgid "Update a %s"
 msgstr "Zaktualizuj %s"
 
 msgid "Update not required"
+msgstr "Aktualizacja nie jest wymagana"
+
+#, fuzzy
+msgid "Update offered only"
 msgstr "Aktualizacja nie jest wymagana"
 
 msgid "Update selected"
@@ -16884,11 +16990,22 @@ msgstr "musi wynosić 0, 1 lub 2"
 msgid "must be a whole number from 0 to 100"
 msgstr "musi być liczbą całkowitą od 0 do 100"
 
+#, fuzzy
+msgid "must be a whole number from 0 to 10000"
+msgstr "musi być liczbą całkowitą od 0 do 100"
+
 msgid "must be an exact version, for example 0.1.8"
 msgstr "musi być dokładną wersją, np. 0.1.8"
 
 msgid "must be delays in days from 0 to 365, separated by commas, for example 0,3,7"
 msgstr "musi być opóźnieniami w dniach od 0 do 365, rozdzielonymi przecinkami, np. 0,3,7"
+
+msgid "must be empty or HH:MM-HH:MM with different start and end, for example 22:00-05:00"
+msgstr ""
+
+#, fuzzy
+msgid "must be off or required"
+msgstr "Aktualizacja nie jest wymagana"
 
 msgid "must be off, pinned or latest"
 msgstr "musi mieć wartość off, pinned lub latest"
@@ -17450,6 +17567,10 @@ msgstr "{node}"
 #~ msgid "Configuration"
 #~ msgstr "Konfiguracja"
 
+#, fuzzy
+#~ msgid "Could not create a temporary file."
+#~ msgstr "Nie udało się utworzyć pliku tymczasowego."
+
 #~ msgid "Could not find a Storage Node is"
 #~ msgstr "Nie udało się znaleźć węzła magazynu"
 
@@ -17598,6 +17719,10 @@ msgstr "{node}"
 #~ msgid "Management Username"
 #~ msgstr "Nazwa użytkownika zarządzającego"
 
+#, fuzzy, php-format
+#~ msgid "Master node: %s (%s)"
+#~ msgstr "Węzeł główny"
+
 #~ msgid "Membership"
 #~ msgstr "Członkostwo"
 
@@ -17716,6 +17841,10 @@ msgstr "{node}"
 #~ msgid "Storage Management"
 #~ msgstr "Zarządzanie magazynowaniem"
 
+#, fuzzy, php-format
+#~ msgid "Storage Node %s: SSH Connection has failed."
+#~ msgstr "Połączenie SSH nie powiodło się"
+
 #~ msgid "Storage Node Interface"
 #~ msgstr "Interfejs węzła magazynowania"
 
@@ -17734,6 +17863,10 @@ msgstr "{node}"
 #~ msgid "Storage Node deleted"
 #~ msgstr "Usunięto węzeł magazynu"
 
+#, fuzzy, php-format
+#~ msgid "Storage group %s has no master node."
+#~ msgstr "grupa nie ma włączonego węzła głównego"
+
 #~ msgid "System Tools"
 #~ msgstr "Narzędzia systemowe"
 
@@ -17748,6 +17881,14 @@ msgstr "{node}"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Ustawienie „Is Master Node” określa, który"
+
+#, fuzzy
+#~ msgid "The script could not be written to a temporary file on this server."
+#~ msgstr "attr nie jest zainstalowane na serwerze"
+
+#, fuzzy
+#~ msgid "The script directory does not exist and cannot be created."
+#~ msgstr "nie istnieje i nie można utworzyć"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "Węzeł magazynu przypisany do grupy magazynu jest nieprawidłowy"

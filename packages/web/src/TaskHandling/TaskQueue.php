@@ -31,6 +31,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareHold;
 use FOG\Util\Mailer;
 
 /**
@@ -220,6 +221,15 @@ class TaskQueue extends TaskingElement
                 }
             }
             $this->Task->taskCheckIn();
+            // The firmware hold (#2457). After taskCheckIn(), so a held task
+            // stays checked in, as a queued imaging task does. A task that
+            // was already in progress (a host that rebooted mid-flash) is
+            // never held. The hold delays a start; it stops nothing.
+            if (FirmwareHold::appliesTo((int)$this->Task->get('typeID'))
+                && $priorState !== (int)self::getProgressState()
+            ) {
+                FirmwareHold::assertMayStart($this->Task);
+            }
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
                     $this->Task->getImage()->set('size', '')->save();

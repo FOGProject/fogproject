@@ -49,9 +49,31 @@ if ('cli' !== PHP_SAPI) {
     define('FOG_BASE_DIR', (string)$case['base']);
     FogTestHarness::boot('firmware-cache-endpoint');
     $db = FogTestHarness::fakeDb();
-    $db->responder = firmwareTaskResponder(FCE_MAC, function () use ($case) {
+    $taskResponder = firmwareTaskResponder(FCE_MAC, function () use ($case) {
         return $case;
     });
+    // The approval setting and the decision rows (#2457, phase 3). The case
+    // names them: 'mode' (default off) and 'decisions' (fdCab, fdSha256,
+    // fdState rows, default none).
+    $db->responder = function ($sql, $params) use ($taskResponder, $case) {
+        $flat = (string)preg_replace('/\s+/', ' ', $sql);
+        if (false !== strpos($flat, 'FROM `globalSettings`')) {
+            return [[
+                'settingKey' => 'FOG_FIRMWARE_APPROVAL',
+                'settingValue' => $case['mode'] ?? 'off',
+            ]];
+        }
+        if (false !== strpos($flat, 'FROM `firmwareDecision`')) {
+            return array_values(array_filter(
+                (array)($case['decisions'] ?? []),
+                function ($row) use ($params) {
+                    return $row['fdSha256'] === ($params[':sha'] ?? null);
+                }
+            ));
+        }
+        return $taskResponder($sql, $params);
+    };
+    \FOG\Base\FOGBase::$settingsCacheTTL = 0;
     // The buffer base.inc.php opens, which the service must close.
     ob_start(['Initiator', 'sanitizeOutput']);
     $src = (string)file_get_contents(
@@ -237,6 +259,35 @@ $t->check(
 $t->check(
     'and the body is the file byte for byte: no ## added, no whitespace changed',
     $cab === $run['body']
+);
+// Firmware approval (#2457, phase 3), through the real service: the gate
+// reads the decision rows by the CAB name and SHA-256 of the request. The
+// CAB is in the cache, so a refusal is the gate and not a missing file.
+$row = function ($state) use ($good) {
+    return ['fdCab' => $good['file'], 'fdSha256' => $good['sha256'], 'fdState' => $state];
+};
+foreach ([
+    'off with an excluded row' => [['mode' => 'off', 'decisions' => [$row('excluded')]], 404],
+    'required with an excluded row' => [['mode' => 'required', 'decisions' => [$row('excluded')]], 404],
+    'required with no decision row' => [['mode' => 'required'], 404],
+    'a stored value that is not off or required, with no decision row' => [['mode' => 'maybe'], 404],
+    'required with an approved row' => [['mode' => 'required', 'decisions' => [$row('approved')]], 200],
+    'off with no decision row' => [['mode' => 'off'], 200],
+] as $what => list($over, $status)) {
+    $run = fceRun($bin, ['base' => $base] + $over, $good);
+    $t->check(
+        "approval, $what: status $status" . (404 === $status ? ' and an empty body' : ''),
+        $status === $run['status'] && (200 === $status || '' === $run['body'])
+    );
+}
+$run = fceRun(
+    $bin,
+    ['base' => $base, 'type' => TaskType::DBX_UPDATE, 'mode' => 'required', 'decisions' => [$row('excluded')]],
+    $good
+);
+$t->check(
+    'approval: a dbx task gets the CAB whatever the decision rows say',
+    200 === $run['status'] && $cab === $run['body']
 );
 // A Secure Boot dbx Update task in progress is served the same cached file (#2489).
 $run = fceRun($bin, ['base' => $base, 'type' => TaskType::DBX_UPDATE], $good);

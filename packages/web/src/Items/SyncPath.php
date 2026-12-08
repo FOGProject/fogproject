@@ -229,6 +229,20 @@ class SyncPath extends FOGController
         if (null !== $stored && (string)$stored->get('path') === $path) {
             return;
         }
+        // The script store holds the scripts FOS runs as root. No new item
+        // may name it, on any storage node.
+        $ftppaths = [];
+        foreach ((array)Route::getIds('storagenode') as $nodeID) {
+            $ftppaths[] = (string)(new StorageNode((int)$nodeID))->get('ftppath');
+        }
+        $why = SyncPathRules::scriptStoreRefusal(
+            $path,
+            $ftppaths,
+            defined('FOG_BASE_DIR') ? (string)FOG_BASE_DIR : '/opt/fog'
+        );
+        if (null !== $why) {
+            throw new \InvalidArgumentException($why, 400);
+        }
         $why = SyncPathRules::overlapReason($path, self::_takenPaths($others));
         if (null !== $why) {
             throw new \InvalidArgumentException($why, 400);

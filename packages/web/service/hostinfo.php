@@ -16,6 +16,8 @@ use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
+use FOG\Net\ReportToken;
+use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
@@ -479,6 +481,21 @@ try {
         $StorageNode ?? null,
         '1' === (string)FOGCore::requestParam('content', '')
     ) as $key => $val) {
+        $repFields[$key] = $val;
+    }
+    // The report token that the six report endpoints require (#2549). Last,
+    // as the content values are, and always sent, empty unless FOS asked with
+    // report=1: no listener and no kernel argument decides it. Minting it
+    // replaces the task's stored hash, so an earlier boot's token stops
+    // working.
+    $repFields[ReportToken::FIELD] = ReportToken::forTask(
+        $Task,
+        '1' === (string)FOGCore::requestParam('report', '')
+    );
+    // The firmware approval mode and the decision list (#2457, phase 3).
+    // Last, as debugsshkeys is, and always sent, empty unless the task is a
+    // Firmware Update task: no listener and no kernel argument decides them.
+    foreach (FirmwareApproval::hostinfoFields($Task) as $key => $val) {
         $repFields[$key] = $val;
     }
     foreach ((array)$repFields as $key => $val) {

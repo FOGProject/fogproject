@@ -43,6 +43,15 @@ If you need the full text without network access, it is in this repository's
 history — `git log --follow -p docs/SUPPORTED_CUSTOMIZATIONS.md` — and in
 fog-docs at `docs/1.6/management/server/supported-customizations.md`.
 
+## The script store
+
+`$fogprogramdir/fos-scripts/` (default `/opt/fog/fos-scripts/`) holds the
+scripts that FOS runs as root: one `postinit/` and one `postdownload/` folder
+for each storage group. It is **yours**, and the installer never overwrites
+its contents. The installer creates the folder and imports the old scripts
+from the shares once, at the upgrade. Back it up, and copy it when you move
+to a new server. See ADR 0047 and the docs site for the details.
+
 ## The short version
 
 There isn't one here any more, and that is deliberate.

@@ -423,7 +423,12 @@ class UbootTftpSync extends FOGBase
                 $name = basename($path);
                 // Only ever touch files this class's own naming convention
                 // produced -- anything else in pxelinux.cfg/ is not ours to
-                // judge, let alone delete.
+                // judge, let alone delete. That includes a sub-folder: this
+                // class writes only $dir/$name, and scanFilesystem() walks
+                // the whole tree.
+                if ($path !== rtrim($dir, '/') . '/' . $name) {
+                    continue;
+                }
                 if (!preg_match(self::NAME_PATTERN, $name)) {
                     continue;
                 }

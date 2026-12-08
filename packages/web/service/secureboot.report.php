@@ -16,6 +16,7 @@ use FOG\Base\FOGCore;
 use FOG\Boot\SecureBootState;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Net\ReportToken;
 use FOG\Router\Route;
 
 /**
@@ -51,7 +52,9 @@ use FOG\Router\Route;
  * enrollment task actually in flight. That is true by construction when FOS
  * calls this -- the task is what booted it -- and it means an arbitrary
  * caller who knows a MAC cannot stamp an enrollment onto a host that was never
- * asked to enroll. The one write that needs no task is the PXE menu's
+ * asked to enroll. The post must also carry the report token of that task
+ * (ReportToken::refusal(), #2549), or it answers notoken. The one write that
+ * needs no task is the PXE menu's
  * `mok-pending`, and it never overwrites a confirmed record -- see
  * IpxeBootMenu::_recordMokPending().
  *
@@ -106,6 +109,13 @@ if (!$Task->isValid()
     || TaskType::ENROLL_SECUREBOOT != $Task->get('typeID')
 ) {
     $done('notasking');
+}
+
+// The report token of the host's task (#2549). After the task check, so a
+// host with no enrollment task still answers notasking, and FOS still tells
+// that case apart.
+if ('' !== ReportToken::refusalForPost($Host)) {
+    $done('notoken');
 }
 
 // The words FOS may send, mapped onto the words the column stores. Only these.

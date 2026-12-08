@@ -158,10 +158,23 @@ const TABLE = [
     // so no RULES ancestry rule places it. Util for the same reason as
     // ImageIntegrity, whose rows it reads.
     'DeployPolicy' => 'Util',
+    // Firmware release approval (#2457, phase 3). Static, and it extends
+    // FOGBase only for the database handle and the settings, so no RULES
+    // ancestry rule places it. Util, beside DeployPolicy.
+    'FirmwareApproval' => 'Util',
+    // The firmware update window and limit (#2457, phase 3). Static, like
+    // FirmwareApproval, and it extends FOGBase only for the settings and the
+    // database handle. Util, beside it.
+    'FirmwareHold' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
     'ImageChunker' => 'Util',
+    // Reads a file only when the process's own user owns it (#2595). Static,
+    // no parent, so no RULES ancestry rule can place it. Util: the settings
+    // cache in Base and the certificate cache in Net both call it, and
+    // neither may depend on the other.
+    'OwnedFile' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -222,6 +235,14 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // The decisions of service/fosscripts.php: it serves the FOS root scripts
+    // from the script store, and extends FOGBase for the fault log. Net,
+    // beside ContentEndpoint.
+    'FosScriptsEndpoint' => 'Net',
+    // The per-task report token of the six FOS report endpoints (#2549): it
+    // follows ContentToken and extends FOGBase for the same reason. Net,
+    // beside it.
+    'ReportToken' => 'Net',
     // The retry decision of service/nodecert.php: static, no parent, so no RULES
     // ancestry rule can place it. Net, beside the other service decisions.
     'NodeCertIssuer' => 'Net',
@@ -264,6 +285,10 @@ const TABLE = [
     // The PXE Health checks (#2267): pure and static, no parent, so no RULES
     // ancestry rule can place it. Net, beside NetworkOverview.
     'PxeHealth' => 'Net',
+    // The served HTTPS certificate's end time and the dashboard banner rules
+    // (#2590): static, no parent, so no RULES ancestry rule can place it.
+    // Net, beside PxeHealth, whose threshold it shares.
+    'CertExpiry' => 'Net',
     // The LVFS firmware cache (#2465): no parent, so no RULES ancestry rule
     // can place it. Net, beside FOGURLRequests, which it downloads with.
     'FirmwareCache' => 'Net',
@@ -429,6 +454,12 @@ const TABLE = [
     // the scripts on the source node over SFTP; ShellScriptCheck runs bash -n.
     'StorageScripts' => 'Util',
     'ShellScriptCheck' => 'Util',
+    // Util for the same reason: the script store, its import, the listing
+    // rules and the editor all use them, and none owns them. No parent, so
+    // no RULES ancestry rule can place them.
+    'FosScriptStore' => 'Util',
+    'FosScriptImport' => 'Util',
+    'ScriptTree' => 'Util',
     // Util for the same reason: the sync replicator (FOGService) uses it now,
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).

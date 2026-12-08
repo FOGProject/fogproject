@@ -601,6 +601,11 @@ abstract class FOGPage extends FOGBase
                 _('Software'),
                 'fas fa-box-open'
             ],
+            // Firmware release approval (#2457, phase 3).
+            'firmware' => [
+                _('Firmware'),
+                'fas fa-microchip'
+            ],
             // Beside Hosts and Groups, which it names and registers.
             'regprofile' => [
                 _('Registration Profiles'),
@@ -1842,7 +1847,19 @@ abstract class FOGPage extends FOGBase
         $dismissable = true,
         $isCallout = false
     ) {
-        echo '<div class="';
+        // Bootstrap's dismiss trigger closes data-bs-target, else
+        // button.closest('.alert'). A callout has no .alert, so name it (#2596).
+        // Random, not a per-request counter: pages load over AJAX, so two
+        // fragments that each start at 1 can share one page.
+        $calloutId = '';
+        if ($isCallout && $dismissable) {
+            $calloutId = 'fog-callout-' . bin2hex(random_bytes(6));
+        }
+        echo '<div';
+        if ($calloutId) {
+            echo ' id="' . $calloutId . '"';
+        }
+        echo ' class="';
         echo(
             $isCallout ?
             'callout callout-' :
@@ -1858,7 +1875,9 @@ abstract class FOGPage extends FOGBase
                 '',
                 '',
                 'btn-close',
-                'type="button" data-bs-dismiss="alert" aria-label="' . _('Close') . '"'
+                'type="button" data-bs-dismiss="alert"'
+                . ($calloutId ? ' data-bs-target="#' . $calloutId . '"' : '')
+                . ' aria-label="' . _('Close') . '"'
             );
         }
         echo '<h4>'
@@ -2594,16 +2613,15 @@ abstract class FOGPage extends FOGBase
     {
         // group.delete alone must not delete hosts (#2550). Checked before
         // the empty-list return, so "and hosts" without host.delete is
-        // refused even when no member is in reach.
-        if (!Authorization::can('host.delete')) {
-            throw new \Exception(
-                _(
-                    'You do not have permission to delete hosts.'
-                    . ' Nothing was deleted.'
-                ),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
+        // refused even when no member is in reach. The refusal writes a
+        // DENIED audit row (#2559).
+        Authorization::assertPermission(
+            'host.delete',
+            _(
+                'You do not have permission to delete hosts.'
+                . ' Nothing was deleted.'
+            )
+        );
         if (count($targets) < 1) {
             return;
         }

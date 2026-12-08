@@ -548,6 +548,8 @@ class Route extends FOGBase
             'tokenHash',
             // The per-task read token's hash for service/content.php.
             'readTokenHash',
+            // The per-task report token's hash for the report endpoints.
+            'reportTokenHash',
         ],
         'storagenode' => [
             'pass',
@@ -655,6 +657,9 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that service/content.php accepts.
             'readTokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that the report endpoints accept.
+            'reportTokenHash',
             'mac',
         ],
         'host' => [
@@ -7523,17 +7528,17 @@ class Route extends FOGBase
                 return;
             }
             // Replacing cancels tasks: the permission Task Management's
-            // cancel needs.
-            if ('replace' === $task->conflicts
-                && !Authorization::can('task.task')
-            ) {
-                self::_sendCaught(
-                    new \Exception(
-                        _('You may not cancel tasks'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    )
-                );
-                return;
+            // cancel needs. The refusal writes a DENIED audit row (#2559).
+            if ('replace' === $task->conflicts) {
+                try {
+                    Authorization::assertPermission(
+                        'task.task',
+                        _('You may not cancel tasks')
+                    );
+                } catch (\Exception $e) {
+                    self::_sendCaught($e);
+                    return;
+                }
             }
         }
         // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
@@ -12427,13 +12432,12 @@ class Route extends FOGBase
             if ($exists) {
                 // An existing group is not net new: the hosts added below
                 // edit it, so it needs group.edit, not only the route's
-                // group.create (GH-1950).
-                if (!Authorization::can($classname . '.edit')) {
-                    throw new \Exception(
-                        _('You do not have permission to edit an existing group'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    );
-                }
+                // group.create (GH-1950). The refusal writes a DENIED audit
+                // row (#2559).
+                Authorization::assertPermission(
+                    $classname . '.edit',
+                    _('You do not have permission to edit an existing group')
+                );
                 foreach ($id as &$i) {
                     $ids[] = $i;
                     unset($i);

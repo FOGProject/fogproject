@@ -908,14 +908,8 @@ class Initiator
      */
     private static function _readPluginFileCache(string $file): ?array
     {
-        clearstatcache(true, $file);
-        if (!is_file($file)
-            || (time() - (int) filemtime($file)) > self::FILELIST_TTL
-        ) {
-            return null;
-        }
-        $json = @file_get_contents($file);
-        if ($json === false) {
+        $json = self::_readOwnedFileList($file);
+        if ($json === null) {
             return null;
         }
         $data = json_decode($json, true);
@@ -942,6 +936,44 @@ class Initiator
     }
 
     /**
+     * The raw text of a file-list cache, or null when it is missing, stale,
+     * or not owned by this process (#2595).
+     *
+     * FOG_CACHE_DIR is world-writable and sticky, so any local user can
+     * create these files first. The path check in each caller only keeps a
+     * planted list inside the tree; it can still drop or reorder classes.
+     * OwnedFile::read() trusts only a regular file this process owns, read
+     * through one open handle. Root never writes these files
+     * (_writeFileListCache), so root no longer reads the web user's copy and
+     * rescans instead: once per process, as the result is kept in memory.
+     *
+     * required, not autoloaded: OwnedFile lives under src/, and src/ is
+     * resolved through the very map this reads.
+     *
+     * @param string $file the cache file
+     *
+     * @return string|null
+     */
+    private static function _readOwnedFileList(string $file): ?string
+    {
+        if (!class_exists('FOG\Util\OwnedFile', false)) {
+            $helper = BASEPATH . DS . 'src' . DS . 'Util' . DS . 'OwnedFile.php';
+            // A tree without the helper trusts no cache: a miss, not a fatal.
+            if (!is_readable($helper)) {
+                return null;
+            }
+            require_once $helper;
+        }
+        clearstatcache(true, $file);
+        if (!is_file($file)
+            || (time() - (int) filemtime($file)) > self::FILELIST_TTL
+        ) {
+            return null;
+        }
+        return \FOG\Util\OwnedFile::read($file);
+    }
+
+    /**
      * Read a cached src/ map, or null when it is missing, stale or suspect.
      *
      * Same shape and same reasoning as _readPluginFileCache: FOG_CACHE_DIR
@@ -957,14 +989,8 @@ class Initiator
      */
     private static function _readSrcMapCache(string $file, string $root): ?array
     {
-        clearstatcache(true, $file);
-        if (!is_file($file)
-            || (time() - (int) filemtime($file)) > self::FILELIST_TTL
-        ) {
-            return null;
-        }
-        $json = @file_get_contents($file);
-        if ($json === false) {
+        $json = self::_readOwnedFileList($file);
+        if ($json === null) {
             return null;
         }
         $data = json_decode($json, true);

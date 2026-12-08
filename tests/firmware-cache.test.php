@@ -70,6 +70,12 @@ $spy = new class {
     public $calls = [];
     /** @var int|float|false */
     public $free = 0;
+    /** @var string the FOG_FIRMWARE_APPROVAL value */
+    public $mode = 'off';
+    /** @var array firmwareDecision rows: fdCab, fdSha256, fdState */
+    public $decisions = [];
+    /** @var int how many times firmwareDecision was read */
+    public $decisionQueries = 0;
 };
 // The checks read the counters through these. PHPStan keeps the value it
 // last saw assigned to a property, and the stubs change it out of its sight.
@@ -93,7 +99,7 @@ $updating = function (array $over = []) {
 // ---------------------------------------------------------------------------
 // The fake database: one host, 12, with the MAC above and one task.
 // ---------------------------------------------------------------------------
-$db->responder = firmwareTaskResponder(
+$taskResponder = firmwareTaskResponder(
     FWC_MAC,
     function () use ($spy) {
         return $spy->state;
@@ -102,6 +108,40 @@ $db->responder = firmwareTaskResponder(
         $spy->macLookups++;
     }
 );
+// The approval setting and the decision rows (#2457, phase 3). Every section
+// before 8 runs with FOG_FIRMWARE_APPROVAL off and no decision row, which is
+// today's behavior. The cache of settings is off, so a section changes the
+// mode by setting $spy->mode.
+\FOG\Base\FOGBase::$settingsCacheTTL = 0;
+// Read and reset through closures, as $calls and $lookups are: PHPStan keeps
+// the value it last saw assigned to a property, and the stubs change it out
+// of its sight.
+$decisionRows = function () use ($spy) {
+    return $spy->decisions;
+};
+$decisionQueries = function () use ($spy) {
+    return $spy->decisionQueries;
+};
+$resetQueries = function () use ($spy) {
+    $spy->decisionQueries = 0;
+};
+$db->responder = function ($sql, $params) use ($taskResponder, $spy, $decisionRows) {
+    // $spy is still used below for the mode and the query count.
+    $flat = (string)preg_replace('/\s+/', ' ', $sql);
+    if (false !== strpos($flat, 'FROM `globalSettings`')) {
+        return [['settingKey' => 'FOG_FIRMWARE_APPROVAL', 'settingValue' => $spy->mode]];
+    }
+    if (false !== strpos($flat, 'FROM `firmwareDecision`')) {
+        $spy->decisionQueries++;
+        return array_values(array_filter(
+            $decisionRows(),
+            function ($row) use ($params) {
+                return $row['fdSha256'] === ($params[':sha'] ?? null);
+            }
+        ));
+    }
+    return $taskResponder($sql, $params);
+};
 
 // ---------------------------------------------------------------------------
 // The stubs: a fetcher that counts its calls, and a free-space reader.
@@ -784,5 +824,124 @@ $t->check(
     'the cache directory is FOG_BASE_DIR/firmware',
     FOG_BASE_DIR . DIRECTORY_SEPARATOR . 'firmware' === FirmwareCache::storeDir()
 );
+$t->check(
+    'FirmwareApproval::FIRMWARE_UPDATE_TASK equals TaskType::FIRMWARE_UPDATE',
+    (new \ReflectionClassConstant(TaskType::class, 'FIRMWARE_UPDATE'))->getValue()
+        === (new \ReflectionClassConstant(\FOG\Util\FirmwareApproval::class, 'FIRMWARE_UPDATE_TASK'))->getValue()
+);
+
+// ---------------------------------------------------------------------------
+// 8. Firmware approval (#2457, phase 3): the CAB gate reads the host's active
+// task row and the decision rows, and never an offer row.
+// ---------------------------------------------------------------------------
+$apN = 0;
+// One request: the answer of resolve() for a fresh CAB, under a mode, with
+// decision rows for it, for a task type.
+$probe = function (string $mode, array $states, int $type, array $over = [])
+use ($spy, $freshDir, $cacheFor, $cdn, $calls, &$apN) {
+    $apN++;
+    $name = "ap$apN.cab";
+    $bytes = "approval body $apN";
+    $sha = hash('sha256', $bytes);
+    $spy->mode = $mode;
+    $spy->state = [
+        'hasTask' => true,
+        'type' => $type,
+        'state' => TaskState::getProgressState(),
+    ];
+    $spy->decisions = [];
+    foreach ($states as $state) {
+        $spy->decisions[] = array_merge(
+            ['fdCab' => $name, 'fdSha256' => $sha, 'fdState' => $state],
+            $over
+        );
+    }
+    $spy->answers = [$cdn . $name => [200, $bytes]];
+    $spy->calls = [];
+    $dir = $freshDir();
+    $got = $cacheFor($dir)->resolve(FWC_MAC, $name, $sha);
+    return [null === $got ? null : basename($got), $name, count($calls())];
+};
+$fw = TaskType::FIRMWARE_UPDATE;
+$cases = [
+    // [mode, decision states, served?]
+    ['off', [], true],
+    ['off', ['approved'], true],
+    ['off', ['excluded'], false],
+    ['off', ['approved', 'excluded'], false],
+    ['required', [], false],
+    ['required', ['approved'], true],
+    ['required', ['excluded'], false],
+    ['required', ['approved', 'excluded'], false],
+    // Any stored value other than off reads as required, an empty one too.
+    ['', [], false],
+    ['', ['approved'], true],
+    ['garbage', [], false],
+    ['REQUIRED', [], false],
+    ['OFF', [], true],
+];
+foreach ($cases as list($mode, $states, $served)) {
+    list($got, $name, $fetches) = $probe($mode, $states, $fw);
+    $t->check(
+        sprintf(
+            'a Firmware Update task, setting "%s", decisions [%s]: the CAB is %s',
+            $mode,
+            implode(',', $states),
+            $served ? 'served' : 'refused (null)'
+        ),
+        $served ? $name === $got : null === $got
+    );
+    if (!$served) {
+        $t->check(
+            sprintf('and a refused CAB ("%s", [%s]) is never fetched', $mode, implode(',', $states)),
+            0 === $fetches
+        );
+    }
+}
+// The decision must match the CAB name and the SHA-256 exactly.
+$resetQueries();
+list($got) = $probe('required', ['approved'], $fw, ['fdCab' => 'other.cab']);
+$t->check('required: an approved row for another CAB name does not approve this CAB', null === $got);
+list($got) = $probe('required', ['approved'], $fw, ['fdCab' => 'AP' . ($apN + 1) . '.CAB']);
+$t->check('required: the CAB name is compared exactly, so a case change does not approve it', null === $got);
+list($got) = $probe('required', ['approved'], $fw, ['fdSha256' => str_repeat('0', 64)]);
+$t->check('required: an approved row for another SHA-256 does not approve this CAB', null === $got);
+list($got) = $probe('off', ['excluded'], $fw, ['fdCab' => 'other.cab']);
+$t->check('off: an excluded row for another CAB name does not refuse this CAB', null !== $got);
+list($got) = $probe('off', ['excluded'], $fw, ['fdSha256' => str_repeat('0', 64)]);
+$t->check('off: an excluded row for another SHA-256 does not refuse this CAB', null !== $got);
+// The dbx task is not checked, in either setting, even for an excluded CAB.
+foreach (['off', 'required'] as $mode) {
+    list($got, $name) = $probe($mode, ['excluded'], TaskType::DBX_UPDATE);
+    $t->check("a dbx task, setting $mode, excluded: the CAB is served with no approval check", $name === $got);
+    list($got, $name) = $probe($mode, [], TaskType::DBX_UPDATE);
+    $t->check("a dbx task, setting $mode, no decision: the CAB is served", $name === $got);
+}
+$resetQueries();
+$probe('required', [], TaskType::DBX_UPDATE);
+$t->check('a dbx task reads no decision row', 0 === $decisionQueries());
+// The metadata is never checked.
+$spy->mode = 'required';
+$spy->state = $updating();
+$spy->decisions = [['fdCab' => $xml, 'fdSha256' => '', 'fdState' => 'excluded']];
+$resetQueries();
+$dir = $freshDir();
+$spy->answers = [
+    $cdn . $xml => [200, 'XML'],
+    $cdn . $jcat => [200, 'JCAT'],
+];
+$t->check(
+    'required: the metadata is served, and no decision row is read',
+    null !== $cacheFor($dir)->resolve(FWC_MAC, $xml, '') && 0 === $decisionQueries()
+);
+// A task that is not in progress is refused first, with no decision read.
+$resetQueries();
+$spy->state = $updating(['state' => TaskState::getQueuedState()]);
+$spy->mode = 'off';
+$cacheFor($freshDir())->resolve(FWC_MAC, 'x1.cab', $sha);
+$t->check('a task that has not checked in is refused before any decision is read', 0 === $decisionQueries());
+$spy->mode = 'off';
+$spy->decisions = [];
+$spy->state = $updating();
 
 $t->finish();

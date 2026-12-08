@@ -299,6 +299,9 @@ usage() {
     echo -e "\t                 \t\tasking. Without it, -y keeps them and warns"
     echo -e "\t      --extra-server-name\tAdd an extra vhost/cert name (repeatable)"
     echo -e "\t                       \t\talongside the primary hostname and detected IPs"
+    echo -e "\t      --extra-server-ip\t\tAdd an extra IPv4 address to the web certificate,"
+    echo -e "\t                       \t\tafter the primary (repeatable). The set you give"
+    echo -e "\t                       \t\treplaces the remembered one. The Web CA must permit it"
     echo -e "\t      --internal-domain\t\tPermit this domain in the Web and Secure Boot"
     echo -e "\t                 \t\t\tCAs' name constraints (repeatable). The server's"
     echo -e "\t                 \t\t\town domain is always permitted"
@@ -385,9 +388,11 @@ usage() {
 # -- the half of the PKI_ rename that reached the reader of this array but not
 # the --extra-server-name handler that fills it.
 sextraServerNames=()
+# Same for --extra-server-ip; it replaces PKI_extra_ip_addresses.
+sextraServerIps=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -479,6 +484,19 @@ while :; do
                 sextraServerNames+=("${2}")
             else
                 echo "Error: --extra-server-name requires a valid hostname"
+                exit 9
+            fi
+            shift 2
+            ;;
+        --extra-server-ip)
+            # GH-2598. IPv4 only: an IPv6 address in the SAN list would turn on
+            # the vsftpd and nginx IPv6 listeners on a box that has no IPv6.
+            # Replaces PKI_extra_ip_addresses; _applyExtraServerIps merges it
+            # into PKI_san_ip_addresses after the server address is settled.
+            if [[ -n "${2}" ]] && [[ $(validip "${2}") -eq 0 ]]; then
+                sextraServerIps+=("${2}")
+            else
+                echo "Error: --extra-server-ip requires a valid IPv4 address"
                 exit 9
             fi
             shift 2
@@ -1253,6 +1271,9 @@ _applyInstallMode
 # was silently discarded -- including on the ACME/public-cert installs that
 # exist to carry an extra name.
 [[ ${#sextraServerNames[@]} -gt 0 ]] && PKI_san_dns_names="${sextraServerNames[*]}"
+# GH-2598: the same for --extra-server-ip. Given now -> exactly that set;
+# not given -> the value .fogsettings holds stays.
+[[ ${#sextraServerIps[@]} -gt 0 ]] && PKI_extra_ip_addresses="${sextraServerIps[*]}"
 [[ -n ${sDHCP_range_start} ]] && DHCP_range_start=${sDHCP_range_start}
 [[ -n ${sDHCP_range_end} ]] && DHCP_range_end=${sDHCP_range_end}
 # After .fogsettings, so the flag beats a recorded pool. Never implies anything
@@ -1639,6 +1660,8 @@ normalizeIpAddress
 # will use. On an upgrade this is the only check that the recorded address is
 # still on the box.
 checkServerAddress
+# GH-2598: after checkServerAddress, which can rebuild the list from a new NIC.
+_applyExtraServerIps
 # And --update-dhcp-subnet on the run after one that kept the old DHCP.
 _dhcpFollowSubnet
 echo
@@ -2108,6 +2131,14 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: the scripts FOS runs as root live on the
+                    # FOG server, never on a share. The folder is made after
+                    # configureHttpd (the web user and the web root exist)
+                    # and the import runs after the schema update and after
+                    # the node credentials, which it reads over SFTP. A failed
+                    # import does not stop the install; see _importFosScripts.
+                    _ensureFosScriptsStore
+                    _importFosScripts
                     recordGitUpdateSettings
                     applyNewInstallDefaults
                     # Beside recordGitUpdateSettings because it is the same kind

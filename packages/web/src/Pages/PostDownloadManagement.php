@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Managers\StorageScriptRevisionManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\FosScriptImport;
 use FOG\Util\ShellScriptCheck;
 use FOG\Exception\StorageScriptConflict;
 use FOG\Util\StorageScripts;
@@ -26,11 +27,12 @@ use FOG\Util\StorageScripts;
 /**
  * Post-download and post-init script editor (#2322).
  *
- * The scripts live on the master node of a storage group, not in the
- * database, so the page is not an ORM page: it has no list, no add and no
- * model. Each tab has a storage group picker. Every request names the group,
- * and StorageScripts::requireGroup() checks it against the Storage Sync rule
- * each time. The sync replicator copies the files to the other nodes.
+ * The scripts live in the script store on the FOG server (FosScriptStore),
+ * not in the database and not on a share, so the page is not an ORM page: it
+ * has no list, no add and no model. Each tab has a storage group picker.
+ * Every request names the group, and StorageScripts::requireGroup() checks it
+ * against the Storage Sync rule each time. A group whose scripts are not in
+ * the store yet shows an Import from the master node button.
  *
  * A script runs as root in FOS on every host that deploys, so the permission
  * postdownload.edit equals admin (Authorization::coreRegistry()). A user with
@@ -216,12 +218,14 @@ class PostDownloadManagement extends FOGPage
                     'picker' => $picker,
                     'names' => $names,
                     'files' => [],
+                    'imported' => true,
                     'node' => '',
                     'error' => ''
                 ];
                 try {
                     $list = self::_listFor($root, $picker['default']);
                     $panes[$root]['files'] = $list['files'];
+                    $panes[$root]['imported'] = $list['imported'];
                     $panes[$root]['node'] = $list['node'];
                 } catch (\Exception $e) {
                     $panes[$root]['error'] = $e->getMessage();
@@ -245,11 +249,11 @@ class PostDownloadManagement extends FOGPage
         echo '<p>';
         echo \Initiator::e(
             _(
-                'A script is saved on the master node of the storage group '
-                . 'you choose. That master copies it to the other nodes of '
-                . 'its group. A storage group that receives the central '
-                . 'copy in Storage Sync is not listed. It is not editable '
-                . 'here.'
+                'A script is saved in the script store on the FOG server, '
+                . 'for the storage group you choose. FOS fetches it from '
+                . 'the FOG server on every boot, and no share holds a '
+                . 'copy. A storage group that uses the central copy in '
+                . 'Storage Sync is not listed. It is not editable here.'
             )
         );
         echo '</p>';
@@ -272,7 +276,8 @@ class PostDownloadManagement extends FOGPage
             echo '<div class="tab-pane fade' . ($first ? ' show active' : '')
                 . '" id="postdownload-pane-' . $root . '" role="tabpanel"'
                 . ' data-root="' . $root . '" data-entry="'
-                . \Initiator::e($entry) . '">';
+                . \Initiator::e($entry) . '" data-imported="'
+                . ($panes[$root]['imported'] ? '1' : '0') . '">';
             // The storage group of this tab. The primary group is the
             // central copy and is marked.
             $pane = $panes[$root];
@@ -294,6 +299,18 @@ class PostDownloadManagement extends FOGPage
             echo '</select>';
             echo '<div class="form-text postdownload-node">'
                 . \Initiator::e($pane['node']) . '</div>';
+            // A group whose scripts are not in the store yet: the upgrade
+            // import failed for it, or it has no folders. The button runs
+            // the import for the chosen group.
+            if ($editable) {
+                echo self::makeButton(
+                    '',
+                    _('Import from the master node'),
+                    'btn btn-primary postdownload-import mt-2'
+                        . ($pane['imported'] ? ' d-none' : ''),
+                    'type="button"'
+                );
+            }
             echo '<div class="alert alert-danger mt-2 mb-0 postdownload-error'
                 . ('' === $pane['error'] ? ' d-none' : '') . '">'
                 . \Initiator::e($pane['error']) . '</div>';
@@ -386,33 +403,34 @@ class PostDownloadManagement extends FOGPage
      * @throws \Exception 400 or 403 for a group the rule refuses, or a
      *                    group with no usable master.
      *
-     * @return array [StorageGroup, StorageNode]
+     * @return array [StorageGroup, StorageScripts]
      */
     private static function _target($root, $requested)
     {
         $group = StorageScripts::requireGroup($root, $requested);
-        return [$group, StorageScripts::sourceNode($group)];
+        return [$group, new StorageScripts($group)];
     }
     /**
-     * The files of a root on the master of a group.
+     * The files of a root in the script store, for a group.
      *
      * @param string $root      The root.
      * @param mixed  $requested The group id.
      *
-     * @throws \Exception When the group is refused or the node fails.
+     * @throws \Exception When the group is refused.
      *
-     * @return array files (names) and node (a label for the page)
+     * @return array files (names), imported (whether the group's scripts are
+     *               in the store) and node (a label for the page)
      */
     private static function _listFor($root, $requested)
     {
-        [, $node] = self::_target($root, $requested);
+        [$group, $scripts] = self::_target($root, $requested);
+        $imported = StorageScripts::isImported((int)$group->get('id'));
         return [
-            'files' => (new StorageScripts($node))->listFiles($root),
-            'node' => sprintf(
-                _('Master node: %s (%s)'),
-                (string)$node->get('name'),
-                (string)$node->get('ip')
-            )
+            'files' => $imported ? $scripts->listFiles($root) : [],
+            'imported' => $imported,
+            'node' => $imported
+                ? _('Script store: the FOG server')
+                : _('The scripts of this storage group are not in the script store yet.')
         ];
     }
     /**
@@ -624,11 +642,11 @@ class PostDownloadManagement extends FOGPage
             );
         }
         try {
-            [, $node] = self::_target(
+            [, $scripts] = self::_target(
                 $root,
                 filter_input(INPUT_GET, 'group')
             );
-            $file = (new StorageScripts($node))->read($root, $name);
+            $file = $scripts->read($root, $name);
         } catch (\Exception $e) {
             self::jsonSend(
                 self::_failCode($e),
@@ -682,10 +700,74 @@ class PostDownloadManagement extends FOGPage
                 [
                     'root' => $root,
                     'files' => $list['files'],
+                    'imported' => $list['imported'],
                     'node' => $list['node']
                 ]
             )
         );
+    }
+    /**
+     * Imports the scripts of a group from its master node. POST only.
+     *
+     * @return void
+     */
+    public function pullfrommaster()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Runs the script import for the posted group (FosScriptImport).
+     *
+     * The sub name does not start with import, which Authorization maps to a
+     * create permission this page does not register. A POST resolves to
+     * postdownload.edit. The group passes the picker rule first. A group
+     * that is already in the store is refused. A failed import leaves the
+     * group not imported and says why.
+     *
+     * @return void
+     */
+    public function pullfrommasterPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $root = (string)filter_input(INPUT_POST, 'root');
+            if (!StorageScripts::validRoot($root)) {
+                throw new \Exception(_('The script root or name is not valid.'));
+            }
+            $group = StorageScripts::requireGroup(
+                $root,
+                filter_input(INPUT_POST, 'group')
+            );
+            $groupID = (int)$group->get('id');
+            if (StorageScripts::isImported($groupID)) {
+                throw new \Exception(
+                    _('The scripts of this storage group are already in the script store.')
+                );
+            }
+            $result = FosScriptImport::importOne($groupID);
+            if (!$result['ok']) {
+                throw new \Exception(
+                    sprintf(
+                        _('The import failed: %s.'),
+                        (string)$result['reason']
+                    )
+                );
+            }
+            self::_sendDone(
+                $root,
+                '(import)',
+                sprintf(
+                    'scripts of group %s imported from its master node',
+                    (string)$group->get('name')
+                ),
+                _('The scripts were imported.'),
+                _('Script Import Success'),
+                null
+            );
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Script Import Fail'));
+        }
     }
     /**
      * Checks the script as it is typed. POST only.
@@ -755,12 +837,11 @@ class PostDownloadManagement extends FOGPage
             [$root, $name] = self::_postedTarget();
             $content = (string)filter_input(INPUT_POST, 'content');
             $old = (string)filter_input(INPUT_POST, 'hash');
-            // One lookup, so the audit names the group and node written.
-            [$group, $node] = self::_target(
+            // One lookup, so the audit names the group written.
+            [$group, $scripts] = self::_target(
                 $root,
                 filter_input(INPUT_POST, 'group')
             );
-            $scripts = new StorageScripts($node);
             // A script with no revision yet is kept as it is on disk now,
             // so the first save after the upgrade can be undone. The row is
             // stored after the write, so a refused save leaves no row.
@@ -800,12 +881,11 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> %s in group %s on %s%s',
+                    '%s: sha256 %s -> %s in group %s%s',
                     $name,
                     self::_short($old),
                     self::_short($new),
                     (string)$group->get('name'),
-                    (string)$node->get('name'),
                     self::_historyNote($stored)
                 ),
                 _('Script saved!'),
@@ -836,12 +916,12 @@ class PostDownloadManagement extends FOGPage
         header('Content-type: application/json');
         try {
             [$root, $name] = self::_postedTarget();
-            [$group, $node] = self::_target(
+            [$group, $scripts] = self::_target(
                 $root,
                 filter_input(INPUT_POST, 'group')
             );
             $header = "#!/bin/bash\n";
-            $new = (new StorageScripts($node))->write(
+            $new = $scripts->write(
                 $root,
                 $name,
                 $header,
@@ -852,11 +932,10 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 $name,
                 sprintf(
-                    '%s: created, sha256 %s in group %s on %s%s',
+                    '%s: created, sha256 %s in group %s%s',
                     $name,
                     self::_short($new),
                     (string)$group->get('name'),
-                    (string)$node->get('name'),
                     self::_historyNote($stored)
                 ),
                 _('Script created!'),
@@ -888,11 +967,11 @@ class PostDownloadManagement extends FOGPage
         try {
             [$root, $name] = self::_postedTarget();
             $old = (string)filter_input(INPUT_POST, 'hash');
-            [$group, $node] = self::_target(
+            [$group, $scripts] = self::_target(
                 $root,
                 filter_input(INPUT_POST, 'group')
             );
-            (new StorageScripts($node))->delete($root, $name, $old);
+            $scripts->delete($root, $name, $old);
             // No content and no hash: the version before it is the last one
             // that can be restored.
             $stored = self::_record($root, $name, $group, 'delete', '', '');
@@ -900,11 +979,10 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> deleted in group %s on %s%s',
+                    '%s: sha256 %s -> deleted in group %s%s',
                     $name,
                     self::_short($old),
                     (string)$group->get('name'),
-                    (string)$node->get('name'),
                     self::_historyNote($stored)
                 ),
                 _('Script deleted!'),
@@ -1052,8 +1130,7 @@ class PostDownloadManagement extends FOGPage
                 );
             }
             $old = (string)filter_input(INPUT_POST, 'hash');
-            $node = StorageScripts::sourceNode($group);
-            $new = (new StorageScripts($node))->write($root, $name, $content, $old);
+            $new = (new StorageScripts($group))->write($root, $name, $content, $old);
             // write() stores the normalized text and returns its hash, so the
             // restore row holds those same bytes. The raw copy (a CRLF
             // baseline, say) would not match $new and could never be
@@ -1070,13 +1147,12 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> %s restored from revision %d in group %s on %s%s',
+                    '%s: sha256 %s -> %s restored from revision %d in group %s%s',
                     $name,
                     self::_short($old),
                     self::_short($new),
                     (int)$row['ssrID'],
                     (string)$group->get('name'),
-                    (string)$node->get('name'),
                     self::_historyNote($stored)
                 ),
                 _('Script restored!'),

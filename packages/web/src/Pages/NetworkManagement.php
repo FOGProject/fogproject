@@ -28,6 +28,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\CertExpiry;
 use FOG\Net\NetworkAuditRows;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkDnsRecords;
@@ -556,26 +557,11 @@ class NetworkManagement extends FOGPage
             if (!$withCert) {
                 $in['cert'] = PxeHealth::NOT_CHECKED;
             } elseif (null !== $ns && is_array($in['services'] ?? null)) {
-                $listening = false;
-                foreach ($in['services'] as $svc) {
-                    if ('https' === $svc['key'] && true === $svc['listening']) {
-                        $listening = true;
-                    }
-                }
-                // The served leaf, as a client sees it. Asked only when
-                // something listens, so a closed port costs no wait.
-                if ($listening) {
-                    $names = $ns->serverNames();
-                    $pem = NetworkServices::servedCertificate(
-                        $names['hostname'],
-                        $ns->servedAddress()
-                    );
-                    $cert = null === $pem ? false : openssl_x509_parse($pem);
-                    if (is_array($cert) && isset($cert['validTo_time_t'])) {
-                        $in['cert'] = (int)ceil(
-                            ($cert['validTo_time_t'] - time()) / 86400
-                        );
-                    }
+                // The served leaf, as a client sees it (also read by the
+                // Dashboard banner).
+                $validTo = CertExpiry::servedExpiry($ns, $in['services']);
+                if (null !== $validTo) {
+                    $in['cert'] = CertExpiry::daysLeft($validTo, time());
                 }
             }
         } catch (\Throwable $ex) {

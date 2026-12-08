@@ -48,6 +48,8 @@ class World
     public static $primary = [];
     /** @var array Item id => deleteOnTarget. */
     public static $deleteOnTarget = [];
+    /** @var int[] The sync item ids that are built-in items. */
+    public static $builtIn = [];
     /** @var array The replicateItems() calls. */
     public static $calls = [];
     /** @var array Setting key => scripted value; null is a missing row. */
@@ -258,6 +260,15 @@ class Snapin extends Image
  */
 class SyncPath extends Image
 {
+    /**
+     * Is this one of the two built-in items? The ids are scripted.
+     *
+     * @return bool
+     */
+    public function isBuiltIn()
+    {
+        return in_array($this->id, World::$builtIn, true);
+    }
 }
 
 /**
@@ -575,6 +586,35 @@ check(
     'deleteOnTarget 0 keeps target-only files and 1 deletes them, group to group',
     [1 => false, 2 => true] === phase(pass('SyncReplicator', 1), true)
 );
+
+// The two built-in items are the script trees. The FOG server serves them
+// from the script store, so the replicator copies neither, in either phase,
+// and still copies the item that an administrator added. The built-in rows
+// stay: they hold the group association that decides which groups share a set.
+World::$enabled['syncpath'] = [1, 2, 3, 4];
+World::$assoc['syncpath'][3] = [1, 2];
+World::$assoc['syncpath'][4] = [1];
+World::$primary[3] = 1;
+World::$primary[4] = 1;
+World::$builtIn = [3, 4];
+$calls = pass('SyncReplicator', 1);
+check(
+    'the replicator skips both built-in sync items, group to group',
+    [1 => false, 2 => true] === phase($calls, true)
+);
+check(
+    'the replicator skips both built-in sync items, to nodes',
+    [1, 2] === array_keys(phase(pass('SyncReplicator', 3), false))
+);
+World::$enabled['syncpath'] = [3, 4];
+$calls = pass('SyncReplicator', 1);
+check(
+    'with only built-in items enabled the sync path pass copies nothing',
+    [] === phase($calls, true) && [] === phase($calls, false)
+);
+World::$builtIn = [];
+World::$enabled['syncpath'] = [1, 2];
+unset(World::$assoc['syncpath'][3], World::$assoc['syncpath'][4]);
 
 // A disabled item, or one set not to replicate, is not returned by the
 // router, and is skipped in both phases.

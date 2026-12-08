@@ -15182,3 +15182,95 @@ $this->schema[] = [
     "DELETE FROM `hostNetworkConnection` "
     . "WHERE `hncHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
 ];
+
+// 539
+$this->schema[] = [
+    // The sha256 of the per-task report token (#2549). service/hostinfo.php
+    // mints the token, and the six FOS report endpoints write only for a post
+    // that carries it. Only the hash is stored, so a database read does not
+    // yield a usable token. '' means the task has no report token.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskReportTokenHash` char(64) NOT NULL DEFAULT ''",
+];
+
+// 540
+$this->schema[] = [
+    // Firmware release approval (#2457, phase 3). firmwareDecision holds an
+    // administrator's decision on one release of one device GUID. The unique
+    // key makes a new decision replace the old one. fdCab, fdSha256, fdName,
+    // fdVendor and fdPlugin are copied from the offer row the administrator
+    // acted on, so a decision stands on its own after that row is gone.
+    // firmwareOffer holds the releases FOS reports as offered for each host.
+    // foHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14), so it is
+    // int(11) to match hosts.hostID.
+    "CREATE TABLE IF NOT EXISTS `firmwareDecision` ( "
+    . "`fdID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`fdGuid` varchar(64) NOT NULL, "
+    . "`fdVersion` varchar(128) NOT NULL, "
+    . "`fdCab` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdSha256` varchar(64) NOT NULL DEFAULT '', "
+    . "`fdName` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdVendor` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdPlugin` varchar(64) NOT NULL DEFAULT '', "
+    . "`fdState` varchar(16) NOT NULL DEFAULT 'approved', "
+    . "`fdUser` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`fdID`), "
+    . "UNIQUE KEY `fdGuidVersion` (`fdGuid`, `fdVersion`), "
+    . "KEY `fdSha256` (`fdSha256`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    "CREATE TABLE IF NOT EXISTS `firmwareOffer` ( "
+    . "`foID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`foHostID` int(11) NOT NULL, "
+    . "`foDeviceID` varchar(64) NOT NULL, "
+    . "`foGuids` text DEFAULT NULL, "
+    . "`foName` varchar(255) NOT NULL DEFAULT '', "
+    . "`foVendor` varchar(255) NOT NULL DEFAULT '', "
+    . "`foPlugin` varchar(64) NOT NULL DEFAULT '', "
+    . "`foVersion` varchar(128) NOT NULL DEFAULT '', "
+    . "`foCab` varchar(255) NOT NULL DEFAULT '', "
+    . "`foSha256` varchar(64) NOT NULL DEFAULT '', "
+    . "`foDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`foID`), "
+    . "KEY `foHostID` (`foHostID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The approval setting. off offers every release, except that an
+    // excluded one is skipped. required flashes only approved releases. off
+    // is the default, so an upgrade changes no behavior, and INSERT IGNORE
+    // keeps an administrator's value if the step runs again. The description
+    // holds no apostrophe: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARE_APPROVAL','Which firmware releases the Firmware Update "
+    . "task flashes. off flashes the newest release that fwupd offers, and "
+    . "skips a release that an administrator excluded. required flashes only "
+    . "a release that an administrator approved on the Firmware page, and "
+    . "never an excluded one. With required, the first Firmware Update run on "
+    . "a host flashes nothing: it only reports the releases on offer. A "
+    . "stored value other than off is read as required. (Default off)',"
+    . "'off','Firmware')",
+];
+
+// 541
+$this->schema[] = [
+    // The firmware hold (#2457, phase 3). FirmwareHold::assertMayStart() reads
+    // both at check-in of a Firmware Update or dbx Update task. An empty
+    // window and a cap of 0 are the defaults, so an upgrade changes no
+    // behavior, and INSERT IGNORE keeps an administrator's value if the step
+    // runs again. The descriptions hold no apostrophe: the SQL is a
+    // single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARE_WINDOW','The hours in which a Firmware Update or dbx "
+    . "Update task may start, as HH:MM-HH:MM in the server time zone, for "
+    . "example 22:00-05:00. The window may cross midnight. A host that checks "
+    . "in outside it waits. A flash that has started is never stopped. Empty "
+    . "means any time. (Default empty)','','Firmware'),"
+    . "('FOG_FIRMWARE_MAX_CONCURRENT','The most Firmware Update and dbx Update "
+    . "tasks that may flash at once, from 0 to 10000. A host waits while the "
+    . "limit is reached. Check-ins at the same moment can exceed the limit by "
+    . "a few. 0 means no limit. (Default 0)','0','Firmware')",
+];

@@ -30,8 +30,20 @@
  *     MAX_BODY + 1 bytes is refused after it.
  *   - invalid base64, invalid JSON, and JSON with no Devices: no write, so
  *     the old rows stay.
- *   - every path answers exactly `##`, status 200, with nothing in a log
- *     except an exception.
+ *   - the report token (#2549): every accepted post carries the token whose
+ *     hash the task holds. No token, an empty, wrong or non-hex token,
+ *     another host's token, an earlier boot's token, and a task with no
+ *     token issued: no write. Another host's token is the valid token of
+ *     host 13's task in progress (otherHostReportRows(), which the fake
+ *     database answers), posted with host 12's MAC.
+ *     A post with no credential or a wrong one is answered with HTTP 403
+ *     and the body `##`; no row of hostFirmware or firmwareOffer changes
+ *     (#2457, phase 3). A valid token with no running task is a 200 refusal.
+ *   - a post with a Releases key replaces the host's firmwareOffer rows in
+ *     the same request as its device rows; one with no Releases key leaves
+ *     them alone.
+ *   - every other path answers exactly `##`, status 200, with nothing in a
+ *     log except an exception.
  *
  * The cases SKIP without php-cgi.
  *
@@ -48,6 +60,8 @@ require __DIR__ . '/lib/hostless-fixture.php';
 
 const FWE_MAC = 'aa:bb:cc:dd:ee:ff';
 const FWE_MARK = "\n@@FWE ";
+// The report token of the host's task (#2549). The task row holds its hash.
+const FWE_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 // ---------------------------------------------------------------- child mode
 
@@ -75,6 +89,7 @@ if ('cli' !== PHP_SAPI) {
         'taskHostID' => 12,
         'taskStateID' => $case['state'],
         'taskTypeID' => $case['type'],
+        'taskReportTokenHash' => $case['reportHash'] ?? hash('sha256', FWE_TOKEN),
     ]);
     // Every write to hostFirmware, in order: 'DELETE' or the inserted row.
     $writes = [];
@@ -95,6 +110,11 @@ if ('cli' !== PHP_SAPI) {
         &$writes
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        // The second host and its task (#2549), before host 12's rows.
+        $other = otherHostReportRows($sql, (array)$params, $case['type']);
+        if (null !== $other) {
+            return $other;
+        }
         if (!empty($case['boom'])
             && false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')
         ) {
@@ -120,6 +140,13 @@ if ('cli' !== PHP_SAPI) {
         }
         if (0 === strpos($sql, 'INSERT INTO `hostFirmware`')) {
             $writes[] = ['INSERT', $params];
+        }
+        // The offer rows (#2457, phase 3), recorded apart from the device rows.
+        if (0 === strpos($sql, 'DELETE FROM `firmwareOffer`')) {
+            $writes[] = ['OFFER_DELETE', $params];
+        }
+        if (0 === strpos($sql, 'INSERT INTO `firmwareOffer`')) {
+            $writes[] = ['OFFER_INSERT', $params];
         }
         return null;
     };
@@ -234,16 +261,53 @@ function fweRun(array $case, $body)
 }
 
 /**
- * A POST body as FOS sends it: the base64 of the report, form encoded.
+ * The fwupdtool output of one device that carries a Releases list.
  *
- * @param string $report the fwupdtool output, or any text
- * @param string $mac    the posted MAC
+ * @param array $releases the Releases entries; the default is one valid one
  *
  * @return string
  */
-function fweBody($report, $mac = FWE_MAC)
+function fweOfferJson(array $releases = null)
 {
-    return http_build_query(['mac' => $mac, 'firmware' => base64_encode($report)]);
+    $releases = $releases ?? [
+        [
+            'Version' => '1.2.3',
+            'FogCab' => 'abc-1.2.3.cab',
+            'FogSha256' => str_repeat('ab', 32),
+        ],
+    ];
+    return json_encode([
+        'Devices' => [
+            [
+                'Name' => 'BIOS',
+                'DeviceId' => sprintf('%040x', 1),
+                'Vendor' => 'ACME',
+                'Version' => '1.2.1',
+                'Plugin' => 'uefi_capsule',
+                'Guid' => ['guid-a', 'guid-b'],
+                'Flags' => ['updatable'],
+                'Releases' => $releases,
+            ],
+        ],
+    ]);
+}
+
+/**
+ * A POST body as FOS sends it: the base64 of the report, form encoded.
+ *
+ * @param string      $report the fwupdtool output, or any text
+ * @param string      $mac    the posted MAC
+ * @param string|null $token  the posted report token; null sends none
+ *
+ * @return string
+ */
+function fweBody($report, $mac = FWE_MAC, $token = FWE_TOKEN)
+{
+    $post = ['mac' => $mac, 'firmware' => base64_encode($report)];
+    if (null !== $token) {
+        $post['fogreporttoken'] = $token;
+    }
+    return http_build_query($post);
 }
 
 FogTestHarness::boot('firmware-endpoint-cgi-parent');
@@ -370,6 +434,7 @@ $t->check(
 $run = fweRun([], http_build_query([
     'mac' => FWE_MAC,
     'firmware' => base64_encode(fweJson(['Dock'])),
+    'fogreporttoken' => FWE_TOKEN,
     'hostID' => '999',
     'hfHostID' => '999',
     'date' => '2000-01-01 00:00:00',
@@ -379,6 +444,47 @@ $t->check(
     is_array($run['writes']) && 2 === count($run['writes'])
         && 12 === ($run['writes'][1][1][':hfHostID_insert'] ?? null)
         && '2000-01-01 00:00:00' !== ($run['writes'][1][1][':hfDate_insert'] ?? null)
+);
+
+// --- the offered releases (#2457, phase 3) ---------------------------------------
+$run = fweRun(['type' => TaskType::FIRMWARE_UPDATE], fweBody(fweOfferJson()));
+$every['accepted with releases'] = $run['raw'];
+$w = (array)$run['writes'];
+$kinds = array_column($w, 0);
+$t->check(
+    'a post with Releases replaces the offer rows in the same request: offers first, then the device rows',
+    ['OFFER_DELETE', 'OFFER_INSERT', 'DELETE', 'INSERT'] === $kinds
+);
+$t->check(
+    'the offer row carries the host the server resolved, the GUIDs, the CAB and the SHA-256',
+    12 === ($w[0][1][':host'] ?? null)
+        && 12 === ($w[1][1][':foHostID_insert'] ?? null)
+        && "guid-a\nguid-b" === ($w[1][1][':foGuids_insert'] ?? null)
+        && '1.2.3' === ($w[1][1][':foVersion_insert'] ?? null)
+        && 'abc-1.2.3.cab' === ($w[1][1][':foCab_insert'] ?? null)
+        && str_repeat('ab', 32) === ($w[1][1][':foSha256_insert'] ?? null)
+        && 'BIOS' === ($w[1][1][':foName_insert'] ?? null)
+);
+$run = fweRun(['type' => TaskType::FIRMWARE_UPDATE], fweBody(fweOfferJson([])));
+$kinds = array_column((array)$run['writes'], 0);
+$t->check(
+    'an empty Releases key deletes the offer rows and inserts none',
+    ['OFFER_DELETE', 'DELETE', 'INSERT'] === $kinds
+);
+$run = fweRun(
+    ['type' => TaskType::FIRMWARE_UPDATE],
+    fweBody(fweOfferJson([
+        ['Version' => '9', 'FogCab' => '../x.cab', 'FogSha256' => str_repeat('ab', 32)],
+    ]))
+);
+$t->check(
+    'an entry with a bad CAB name stores no offer row',
+    ['OFFER_DELETE', 'DELETE', 'INSERT'] === array_column((array)$run['writes'], 0)
+);
+$run = fweRun(['type' => TaskType::FIRMWARE_UPDATE], fweBody(fweJson(['Dock'])));
+$t->check(
+    'a post with no Releases key leaves the offer rows alone',
+    ['DELETE', 'INSERT'] === array_column((array)$run['writes'], 0)
 );
 
 // --- refused: no write, same answer ---------------------------------------------
@@ -422,6 +528,7 @@ $refused = [
             // after the decode, and so would pass with the first check gone.
             'firmware' => base64_encode(fweJson(['Dock']))
                 . str_repeat("\n", HostFirmware::MAX_RAW),
+            'fogreporttoken' => FWE_TOKEN,
         ]),
     ],
     'a body of MAX_BODY + 1 bytes, refused after the decode' => [
@@ -430,14 +537,66 @@ $refused = [
     ],
     'invalid base64' => [
         [],
-        http_build_query(['mac' => FWE_MAC, 'firmware' => '!!not base64!!']),
+        http_build_query([
+            'mac' => FWE_MAC,
+            'firmware' => '!!not base64!!',
+            'fogreporttoken' => FWE_TOKEN,
+        ]),
     ],
-    'no firmware field' => [[], http_build_query(['mac' => FWE_MAC])],
+    'no firmware field' => [
+        [],
+        http_build_query(['mac' => FWE_MAC, 'fogreporttoken' => FWE_TOKEN]),
+    ],
     'invalid JSON' => [[], fweBody('{nope')],
     'JSON with no Devices' => [[], fweBody('{"Other":[]}')],
     'JSON where Devices is not a list' => [[], fweBody('{"Devices":"x"}')],
     'an exception while looking the host up' => [['boom' => true], $good],
 ];
+// The report token (#2549), inside HostFirmware::refusal(). These are the
+// credential refusals: HTTP 403, body ##, and no write.
+$credentialRefused = [
+    'no report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, null)],
+    'an empty report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, '')],
+    'a wrong report token' => [[], fweBody(fweJson(['Dock']), FWE_MAC, str_repeat('0', 64))],
+    'a report token that is not hex' => [[], fweBody(fweJson(['Dock']), FWE_MAC, str_repeat('z', 64))],
+    // Host 13's valid token, for its own task in progress, posted with host
+    // 12's MAC.
+    'another host\'s report token' => [
+        [],
+        fweBody(fweJson(['Dock']), FWE_MAC, OTHER_HOST_REPORT_TOKEN),
+    ],
+    // A later hostinfo.php call replaced the hash: the earlier boot's token.
+    'the report token of an earlier boot' => [
+        ['reportHash' => hash('sha256', str_repeat('c', 64))],
+        $good,
+    ],
+    'a task with no report token issued' => [['reportHash' => ''], $good],
+    // The same, for a Firmware Update task and its offers.
+    'no report token on a Firmware Update task with releases' => [
+        ['type' => TaskType::FIRMWARE_UPDATE],
+        fweBody(fweOfferJson(), FWE_MAC, null),
+    ],
+    'a wrong report token on a Firmware Update task with releases' => [
+        ['type' => TaskType::FIRMWARE_UPDATE],
+        fweBody(fweOfferJson(), FWE_MAC, str_repeat('0', 64)),
+    ],
+];
+foreach ($credentialRefused as $what => $spec) {
+    $run = fweRun($spec[0], $spec[1]);
+    $t->check(
+        "$what is answered with HTTP 403 and the body ##",
+        1 === preg_match('/^Status: 403\b/m', (string)$run['raw'])
+            && 1 === preg_match('/\r?\n\r?\n##$/', (string)$run['raw'])
+    );
+    $t->check(
+        "$what writes no hostFirmware row and no firmwareOffer row",
+        is_array($run['writes']) && [] === $run['writes']
+    );
+    $t->check(
+        "$what writes nothing to the fault log or the error log",
+        0 === ($run['logged'] ?? -1)
+    );
+}
 foreach ($refused as $what => $spec) {
     $run = fweRun($spec[0], $spec[1]);
     $every["refused $what"] = $run['raw'];

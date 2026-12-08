@@ -57,7 +57,7 @@ abstract class BootMenuBase extends FOGBase
      * @var array
      */
     const TASK_KEYS = [
-        'mac', 'ftp', 'storage', 'storageip', 'osid', 'osfamily', 'mcastrdv',
+        'mac', 'ftp', 'storage', 'fosscripts', 'storageip', 'osid', 'osfamily', 'mcastrdv',
         'hostname', 'chkdsk', 'img', 'imgType', 'imgPartitionType', 'imgid',
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
@@ -612,6 +612,14 @@ abstract class BootMenuBase extends FOGBase
                     );
                 $storageip = $ip;
             }
+            // The group of the node in `storage=`: FOS fetches the scripts
+            // it runs as root from the FOG server for this group
+            // (service/fosscripts.php). 0 means no valid node, so no
+            // script runs.
+            $fosscripts = ($StorageNode instanceof StorageNode
+                && $StorageNode->isValid())
+                ? (int)$StorageNode->get('storagegroupID')
+                : 0;
         }
         if (self::$Host->isValid()) {
             $mac = self::$Host->get('mac');
@@ -651,6 +659,7 @@ abstract class BootMenuBase extends FOGBase
             "mac=$mac",
             "ftp=" . (isset($ftp) ? $ftp : ''),
             "storage=" . (isset($storage) ? $storage : ''),
+            "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
             "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),

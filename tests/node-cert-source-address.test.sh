@@ -10,12 +10,12 @@
 # node as ${NET_fog_server_ip}, so the request binds to that address with
 # curl --interface.
 #
-# This runs the REAL function from lib/common/functions.sh with curl and
+# This runs the REAL function from packages/pki/node-cert-request.sh with curl and
 # openssl stubbed, and reads the curl argv the stub saw.
 #
 # No root, no network, no FOG install. Exit status 0 = pass, 1 = fail.
 cd "$(dirname "$0")/.." || exit 1
-FUNCS="lib/common/functions.sh"
+FUNCS="packages/pki/node-cert-request.sh"
 [[ -r $FUNCS ]] || { echo "cannot read $FUNCS -- run this from the repository"; exit 1; }
 PASS=0
 FAIL=0
@@ -25,10 +25,9 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
-# The function text: it opens "_requestNodeCert() {" and closes on a bare
-# brace in column one.
-awk '/^_requestNodeCert\(\) \{/ { inside = 1 } inside { print } inside && /^\}/ { exit }' \
-    "$FUNCS" > "$work/fn.sh"
+# The library defines _requestNodeCert and its _nodeCertHmac helper, and
+# nothing else, so the whole file is sourced.
+cp "$FUNCS" "$work/fn.sh"
 grep -q '^_requestNodeCert() {' "$work/fn.sh" || { echo "_requestNodeCert not found in $FUNCS"; exit 1; }
 
 # run <NET_fog_server_ip> -- one call; prints the curl argv, one per line.

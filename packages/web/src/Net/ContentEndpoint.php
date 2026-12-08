@@ -22,8 +22,8 @@ use FOG\Items\TaskState;
  *
  * service/content.php is a thin caller of handle(). The credential is the
  * header Authorization: Bearer <token>, never a query string, so it stays out
- * of access logs. The token reads the task's own image only, read-only, while
- * the task is queued, checked in or in progress. The answers:
+ * of access logs. The token reads the task's own image, read-only, while the
+ * task is queued, checked in or in progress. The answers:
  *
  *  - 401 no token, a wrong token, or a task that is not live;
  *  - 503 the task's node record is not this machine, or the web server has no
@@ -38,6 +38,10 @@ use FOG\Items\TaskState;
  *    line goes to the fault log;
  *  - 200 the manifest JSON, or the headers that make the web server send the
  *    file (ContentSender).
+ *
+ * The post-init and post-download scripts are not served here. They live on
+ * the FOG server, and FOS reads them from service/fosscripts.php, so op=scripts
+ * and op=script answer 404 like any unknown operation.
  *
  * "This node" is the task's own storage node record, because hostinfo.php
  * sent that node's URL. The main server can hold several records with the
@@ -122,6 +126,9 @@ class ContentEndpoint extends FOGBase
             return self::_text(503, 'unavailable');
         }
         $op = (string)($query['op'] ?? '');
+        // The post-init and post-download scripts are not served here. They
+        // live on the FOG server (service/fosscripts.php), so op=scripts and
+        // op=script fall to the unknown-operation answer below.
         if (!in_array($op, ['manifest', 'file'], true)) {
             return self::_text(404, 'not found');
         }

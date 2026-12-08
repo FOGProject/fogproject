@@ -1,0 +1,645 @@
+<?php
+/**
+ * Firmware release approval: which releases the Firmware Update task flashes.
+ *
+ * PHP version 7.4+
+ *
+ * @category FirmwareApproval
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Util;
+
+use FOG\Audit\Audit;
+use FOG\Base\FOGBase;
+use FOG\Managers\FirmwareDecisionManager;
+
+/**
+ * Decides which firmware releases the Firmware Update task may flash
+ * (#2457, phase 3).
+ *
+ * One global setting, FOG_FIRMWARE_APPROVAL, holds the mode:
+ *
+ *  - off: every offered release, except that an excluded release is skipped.
+ *  - required: only an approved release.
+ *
+ * Any stored value other than `off`, an empty one included, reads as
+ * `required`. So a deleted row, or a value written outside both checks,
+ * fails closed.
+ *
+ * A decision is keyed on one device GUID and one release version. A device
+ * has one or more GUIDs. For one device and one version, the state is
+ * `excluded` when any GUID has an excluded row, `approved` when any has an
+ * approved row and none is excluded, and none otherwise.
+ *
+ * Every caller uses this class: the Firmware page, service/hostinfo.php and
+ * FirmwareCache::resolve(). The database reads go through $DB, and the pure
+ * rules take plain values, so a test drives the real code.
+ *
+ * @category FirmwareApproval
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class FirmwareApproval extends FOGBase
+{
+    /**
+     * The globalSettings key of the mode.
+     *
+     * @var string
+     */
+    const SETTING = 'FOG_FIRMWARE_APPROVAL';
+    /**
+     * Mode: every offered release, except an excluded one.
+     *
+     * @var string
+     */
+    const OFF = 'off';
+    /**
+     * Mode: only an approved release.
+     *
+     * @var string
+     */
+    const REQUIRED = 'required';
+    /**
+     * The two values the setting may hold.
+     *
+     * @var array
+     */
+    const MODES = [self::OFF, self::REQUIRED];
+    /**
+     * The decision states.
+     *
+     * @var string
+     */
+    const APPROVED = 'approved';
+    const EXCLUDED = 'excluded';
+    /**
+     * The state apply() takes to delete the decision rows of a group.
+     *
+     * @var string
+     */
+    const CLEARED = 'cleared';
+    /**
+     * The task type id of the Firmware Update task. It equals
+     * TaskType::FIRMWARE_UPDATE, and a test pins that. The number is here
+     * so the hostinfo test harness needs no task type model.
+     *
+     * @var int
+     */
+    const FIRMWARE_UPDATE_TASK = 30;
+
+    /**
+     * The mode, from the setting.
+     *
+     * @return string OFF only for a stored `off`; any other value is REQUIRED
+     */
+    public static function mode(): string
+    {
+        $value = strtolower(trim((string)self::getSetting(self::SETTING)));
+        return self::OFF === $value ? self::OFF : self::REQUIRED;
+    }
+    /**
+     * Whether the mode is required.
+     *
+     * @return bool
+     */
+    public static function isRequired(): bool
+    {
+        return self::REQUIRED === self::mode();
+    }
+    /**
+     * Whether a value is one the setting may store.
+     *
+     * @param mixed $value the value
+     *
+     * @return bool
+     */
+    public static function isValidMode($value): bool
+    {
+        return is_string($value) && in_array($value, self::MODES, true);
+    }
+    /**
+     * The GUIDs of a device, from the newline-joined column.
+     *
+     * @param string $guids the hfGuids or foGuids value
+     *
+     * @return array lowercase, no empty entry, no repeat
+     */
+    public static function guidList(string $guids): array
+    {
+        $out = [];
+        foreach (preg_split('/\R/', $guids) ?: [] as $guid) {
+            $guid = strtolower(trim($guid));
+            if ('' !== $guid) {
+                $out[$guid] = $guid;
+            }
+        }
+        return array_values($out);
+    }
+    /**
+     * The state of one release of one device.
+     *
+     * @param array  $guids     the GUIDs of the device
+     * @param string $version   the release version
+     * @param array  $decisions rows with guid, version and state
+     *
+     * @return string|null EXCLUDED, APPROVED or null for no decision
+     */
+    public static function stateFor(
+        array $guids,
+        string $version,
+        array $decisions
+    ): ?string {
+        $guids = array_map('strtolower', array_map('strval', $guids));
+        $approved = false;
+        foreach ($decisions as $row) {
+            if ((string)$row['version'] !== $version
+                || !in_array(strtolower((string)$row['guid']), $guids, true)
+            ) {
+                continue;
+            }
+            if (self::EXCLUDED === $row['state']) {
+                return self::EXCLUDED;
+            }
+            if (self::APPROVED === $row['state']) {
+                $approved = true;
+            }
+        }
+        return $approved ? self::APPROVED : null;
+    }
+    /**
+     * Whether the mode lets a CAB through, given the states of the decision
+     * rows that name it.
+     *
+     * @param string $mode   OFF or REQUIRED
+     * @param array  $states the state of each decision row for the CAB
+     *
+     * @return bool
+     */
+    public static function cabAllowed(string $mode, array $states): bool
+    {
+        if (in_array(self::EXCLUDED, $states, true)) {
+            return false;
+        }
+        if (self::OFF === $mode) {
+            return true;
+        }
+        return in_array(self::APPROVED, $states, true);
+    }
+    /**
+     * Whether a CAB request is refused for the host's Firmware Update task.
+     *
+     * Reads only firmwareDecision. A row matches when its CAB name and its
+     * SHA-256 both equal the request exactly. The comparison is done in PHP,
+     * because the column collation ignores case.
+     *
+     * @param string $cab    the CAB name
+     * @param string $sha256 the SHA-256
+     *
+     * @return bool
+     */
+    public static function cabRefused(string $cab, string $sha256): bool
+    {
+        $rows = self::$DB->query(
+            'SELECT `fdCab`, `fdSha256`, `fdState` FROM `firmwareDecision` '
+            . 'WHERE `fdSha256` = :sha',
+            [],
+            [':sha' => $sha256]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $states = [];
+        foreach ((array)$rows as $row) {
+            if (is_array($row)
+                && (string)$row['fdCab'] === $cab
+                && (string)$row['fdSha256'] === $sha256
+            ) {
+                $states[] = (string)$row['fdState'];
+            }
+        }
+        return !self::cabAllowed(self::mode(), $states);
+    }
+    /**
+     * Every decision, as the rows stateFor() reads.
+     *
+     * @return array rows with guid, version and state
+     */
+    public static function decisionRows(): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `fdGuid`, `fdVersion`, `fdState` FROM `firmwareDecision`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'guid' => strtolower((string)$row['fdGuid']),
+                'version' => (string)$row['fdVersion'],
+                'state' => (string)$row['fdState']
+            ];
+        }
+        return $out;
+    }
+    /**
+     * Every offer row, as the rows groups() reads.
+     *
+     * The Firmware page passes the host site limit, so a site-limited user
+     * sees only the releases offered to hosts in their sites, and counts
+     * only those hosts. apply() passes none: a decision covers the release
+     * for the whole server, whatever the site of the person who made it.
+     *
+     * @param string|null $scope a WHERE fragment on `firmwareOffer`.`foHostID`
+     *                           from Authorization::scopedObjectWhere(), or
+     *                           null for no limit
+     *
+     * @return array
+     */
+    public static function offerRows(?string $scope = null): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `foHostID`, `foGuids`, `foName`, `foVendor`, `foPlugin`, '
+            . '`foVersion`, `foCab`, `foSha256` FROM `firmwareOffer`'
+            . (null === $scope ? '' : ' WHERE (' . $scope . ')')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'hostID' => (int)$row['foHostID'],
+                'guids' => (string)$row['foGuids'],
+                'name' => (string)$row['foName'],
+                'vendor' => (string)$row['foVendor'],
+                'plugin' => (string)$row['foPlugin'],
+                'version' => (string)$row['foVersion'],
+                'cab' => (string)$row['foCab'],
+                'sha256' => (string)$row['foSha256']
+            ];
+        }
+        return $out;
+    }
+    /**
+     * The Firmware page's Host devices rows: one per reported device and
+     * offered release.
+     *
+     * A device with no offer row gives one row with an empty offered version.
+     * A device with N offered releases gives N rows, each with its own
+     * decision (FOS reports every upgrade release). The offer is matched on
+     * the host and the device ID. A host with no inventory row still lists,
+     * with a blank manufacturer and model.
+     *
+     * @param string|null $scope a WHERE fragment on
+     *                           `hostFirmware`.`hfHostID` from
+     *                           Authorization::scopedObjectWhere(), or null
+     *                           for no limit
+     *
+     * @return array rows: hostID, host, manufacturer, model, device, vendor,
+     *               installed, offered, decision, date
+     */
+    public static function hostDeviceRows(?string $scope = null): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
+            . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
+            . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
+            . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
+            . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
+            . 'FROM `hostFirmware` '
+            . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
+            . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
+            . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
+            . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
+            . '`hostFirmware`.`hfDeviceID`'
+            . (null === $scope ? '' : ' WHERE (' . $scope . ')')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $decisions = self::decisionRows();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $offered = (string)($row['foVersion'] ?? '');
+            $manufacturer = trim((string)($row['iSysman'] ?? ''));
+            $model = trim((string)($row['iSysproduct'] ?? ''));
+            $out[] = [
+                'hostID' => (int)$row['hfHostID'],
+                'host' => (string)($row['hostName'] ?? ''),
+                'manufacturer' => '' === $manufacturer ?
+                    _('(blank)') : $manufacturer,
+                'model' => '' === $model ? _('(blank)') : $model,
+                'device' => (string)$row['hfName'],
+                'vendor' => (string)$row['hfVendor'],
+                'installed' => (string)$row['hfVersion'],
+                'offered' => $offered,
+                // No offer, no decision: stateFor() judges a release.
+                'decision' => '' === $offered ?
+                    '' :
+                    (string)self::stateFor(
+                        self::guidList((string)($row['foGuids'] ?? '')),
+                        $offered,
+                        $decisions
+                    ),
+                'date' => (string)($row['hfDate'] ?? '')
+            ];
+        }
+        return $out;
+    }
+    /**
+     * Every decision with its release facts, as the rows groups() reads.
+     *
+     * @return array
+     */
+    public static function fullDecisionRows(): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `fdGuid`, `fdVersion`, `fdCab`, `fdSha256`, `fdName`, '
+            . '`fdVendor`, `fdPlugin`, `fdState`, `fdUser`, `fdDate` '
+            . 'FROM `firmwareDecision`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'guid' => strtolower((string)$row['fdGuid']),
+                'version' => (string)$row['fdVersion'],
+                'cab' => (string)$row['fdCab'],
+                'sha256' => (string)$row['fdSha256'],
+                'name' => (string)$row['fdName'],
+                'vendor' => (string)$row['fdVendor'],
+                'plugin' => (string)$row['fdPlugin'],
+                'state' => (string)$row['fdState'],
+                'user' => (string)$row['fdUser'],
+                'date' => (string)$row['fdDate']
+            ];
+        }
+        return $out;
+    }
+    /**
+     * The hostinfo.php fields for a task.
+     *
+     * Both are empty unless the task type is Firmware Update. fwdecisions is
+     * the base64 of a compact JSON array, one object per decision row, so the
+     * value is one shell-safe token through escapeshellarg().
+     *
+     * @param object|null $Task the host's task
+     *
+     * @return array fwapproval and fwdecisions
+     */
+    public static function hostinfoFields($Task): array
+    {
+        if (!$Task
+            || self::FIRMWARE_UPDATE_TASK !== (int)$Task->get('typeID')
+        ) {
+            return ['fwapproval' => '', 'fwdecisions' => ''];
+        }
+        $list = [];
+        foreach (self::decisionRows() as $row) {
+            $list[] = [
+                'guid' => $row['guid'],
+                'version' => $row['version'],
+                'state' => $row['state']
+            ];
+        }
+        return [
+            'fwapproval' => self::mode(),
+            'fwdecisions' => base64_encode(
+                (string)json_encode($list, JSON_UNESCAPED_SLASHES)
+            )
+        ];
+    }
+    /**
+     * The release groups the Firmware page lists for one user.
+     *
+     * groups() over the offer rows inside the host site limit, without a
+     * decided release that is offered only to hosts outside that limit.
+     *
+     * @param ?string $scope Authorization::scopedObjectWhere() on
+     *                       foHostID, or null for no limit
+     *
+     * @return array rows as groups() returns them
+     */
+    public static function scopedGroups(?string $scope): array
+    {
+        $groups = self::groups(
+            self::offerRows($scope),
+            self::fullDecisionRows()
+        );
+        if (null === $scope) {
+            return $groups;
+        }
+        // Decisions are server-wide, so a decided release offered only to
+        // hosts outside the user's sites would still list, with Hosts 0 and
+        // the other site's approver and date. Drop it. A decided release that
+        // no host is offered anywhere stays: it belongs to no site.
+        $offeredAnywhere = array_flip(
+            array_column(self::groups(self::offerRows(), []), 'key')
+        );
+        return array_values(
+            array_filter(
+                $groups,
+                function ($group) use ($offeredAnywhere) {
+                    return $group['hosts'] > 0
+                        || !isset($offeredAnywhere[$group['key']]);
+                }
+            )
+        );
+    }
+    /**
+     * Group offers and decisions into the rows the Firmware page lists.
+     *
+     * The union of two sets: each distinct (GUIDs, version) in the offer
+     * rows, and each decision group with no offer row left. A group is one
+     * device and one version: for a decision, the GUIDs that share a
+     * (user, date, version, CAB, SHA-256) are the GUIDs of one approval.
+     * Offer rows of a uefi_dbx device are left out.
+     *
+     * @param array $offers    offer rows: guids, name, vendor, plugin,
+     *                         version, cab, sha256, hostID
+     * @param array $decisions decision rows: guid, version, state, cab,
+     *                         sha256, name, vendor, plugin, user, date
+     *
+     * @return array rows: key, guids, name, vendor, plugin, version, cab,
+     *               sha256, hosts, state, user, date
+     */
+    public static function groups(array $offers, array $decisions): array
+    {
+        $groups = [];
+        foreach ($offers as $offer) {
+            if ('uefi_dbx' === (string)$offer['plugin']) {
+                continue;
+            }
+            $guids = self::guidList((string)$offer['guids']);
+            sort($guids);
+            $key = self::groupKey($guids, (string)$offer['version']);
+            if (!isset($groups[$key])) {
+                $groups[$key] = [
+                    'key' => $key,
+                    'guids' => $guids,
+                    'name' => (string)$offer['name'],
+                    'vendor' => (string)$offer['vendor'],
+                    'plugin' => (string)$offer['plugin'],
+                    'version' => (string)$offer['version'],
+                    'cab' => (string)$offer['cab'],
+                    'sha256' => (string)$offer['sha256'],
+                    'hostIDs' => []
+                ];
+            }
+            $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+        }
+        // The decision rows of one approval share a version and the stored
+        // release facts, and they are written together, so they share a date.
+        $decided = [];
+        foreach ($decisions as $row) {
+            $id = implode(
+                "\n",
+                [
+                    $row['version'],
+                    $row['cab'],
+                    $row['sha256'],
+                    $row['date'],
+                    $row['user'],
+                    $row['state']
+                ]
+            );
+            $decided[$id]['guids'][] = strtolower((string)$row['guid']);
+            $decided[$id]['row'] = $row;
+        }
+        $out = [];
+        foreach ($decided as $set) {
+            $guids = array_values(array_unique($set['guids']));
+            sort($guids);
+            $row = $set['row'];
+            $key = self::groupKey($guids, (string)$row['version']);
+            if (isset($groups[$key])) {
+                $groups[$key]['state'] = $row['state'];
+                $groups[$key]['user'] = (string)$row['user'];
+                $groups[$key]['date'] = (string)$row['date'];
+                continue;
+            }
+            $out[$key . '|' . $row['state']] = [
+                'key' => $key,
+                'guids' => $guids,
+                'name' => (string)$row['name'],
+                'vendor' => (string)$row['vendor'],
+                'plugin' => (string)$row['plugin'],
+                'version' => (string)$row['version'],
+                'cab' => (string)$row['cab'],
+                'sha256' => (string)$row['sha256'],
+                'hosts' => 0,
+                'state' => (string)$row['state'],
+                'user' => (string)$row['user'],
+                'date' => (string)$row['date']
+            ];
+        }
+        foreach ($groups as $key => $group) {
+            $group['hosts'] = count($group['hostIDs']);
+            unset($group['hostIDs']);
+            $group += ['state' => '', 'user' => '', 'date' => ''];
+            $out[$key] = $group;
+        }
+        ksort($out);
+        return array_values($out);
+    }
+    /**
+     * Approve, exclude or clear the groups the keys name.
+     *
+     * The caller (the Firmware page) holds firmware.approve. Each key names
+     * a group read back from the offer and decision tables, so a post never
+     * supplies a GUID, a CAB name or a SHA-256. One decision row is written
+     * for each GUID of the device, and one audit row for each group, with
+     * the user, the GUIDs, the version, the CAB name and the new state. A
+     * key that names no group is skipped.
+     *
+     * @param string $state   approved, excluded or cleared
+     * @param array  $keys    the group keys
+     * @param string $user    the user name
+     * @param string $date    Y-m-d H:i:s
+     * @param array  $groups  the groups, or [] to read them
+     *
+     * @return int how many groups were changed
+     */
+    public static function apply(
+        string $state,
+        array $keys,
+        string $user,
+        string $date,
+        array $groups = []
+    ): int {
+        if (!in_array($state, [self::APPROVED, self::EXCLUDED, self::CLEARED], true)) {
+            throw new \InvalidArgumentException('unknown firmware state');
+        }
+        if ([] === $groups) {
+            $groups = self::groups(self::offerRows(), self::fullDecisionRows());
+        }
+        $byKey = [];
+        foreach ($groups as $group) {
+            $byKey[$group['key']] = $group;
+        }
+        $done = 0;
+        foreach ($keys as $key) {
+            $key = (string)$key;
+            if (!isset($byKey[$key])) {
+                continue;
+            }
+            $group = $byKey[$key];
+            if (self::CLEARED === $state) {
+                FirmwareDecisionManager::clear($group['guids'], $group['version']);
+            } else {
+                FirmwareDecisionManager::decide(
+                    $group['guids'],
+                    $group['version'],
+                    $group,
+                    $state,
+                    $user,
+                    $date
+                );
+            }
+            Audit::record(
+                [
+                    'type' => 'firmware.decision',
+                    'subjectType' => 'firmware',
+                    'subjectLabel' => $group['name'],
+                    'permission' => 'firmware.approve',
+                    'renderable' => 1,
+                    'affectedCount' => count($group['guids']),
+                    'text' => substr(
+                        sprintf(
+                            'firmware %s by %s: guids %s, version %s, cab %s',
+                            $state,
+                            $user,
+                            implode(' ', $group['guids']),
+                            $group['version'],
+                            $group['cab']
+                        ),
+                        0,
+                        Audit::MAX_DETAIL
+                    )
+                ]
+            );
+            $done++;
+        }
+        return $done;
+    }
+    /**
+     * The key of a group: its sorted GUIDs and its version.
+     *
+     * @param array  $guids   lowercase GUIDs, sorted
+     * @param string $version the release version
+     *
+     * @return string
+     */
+    public static function groupKey(array $guids, string $version): string
+    {
+        return sha1(implode("\n", $guids) . "\0" . $version);
+    }
+}

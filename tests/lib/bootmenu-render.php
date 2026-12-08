@@ -28,6 +28,12 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
+// And ReportToken::forTask() (#2549). With report=1 its UPDATE goes to the
+// harness database, whose query() answers, so the token is minted.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
+// And FirmwareApproval::hostinfoFields() (#2457, phase 3). It reads the
+// decision rows through the harness database below.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -223,6 +229,9 @@ Route::$rows = [
             'path' => '/images/',
             'isEnabled' => 1,
             'isMaster' => 1,
+            // The group of the node: the kernel line gives it to FOS as
+            // fosscripts=, for the scripts it fetches from the FOG server.
+            'storagegroupID' => 1,
         ],
     ],
     'image' => [
@@ -271,6 +280,14 @@ if (isset($scenario['storageNodeIp']) && !empty(Route::$rows['storagenode'])) {
 }
 
 /*
+ * The storage group of the default storage node, for a scenario that checks
+ * the fosscripts= value on the kernel line.
+ */
+if (isset($scenario['storageNodeGroup']) && !empty(Route::$rows['storagenode'])) {
+    Route::$rows['storagenode'][0]->storagegroupID = (int)$scenario['storageNodeGroup'];
+}
+
+/*
  * An install with no enabled storage node at all. Rare but reachable -- a
  * half-finished install, or every node disabled -- and it used to decide
  * whether the constructor emitted its header, '#!ipxe' included.
@@ -294,6 +311,8 @@ $verifyDbProp = new \ReflectionProperty(FOGBase::class, 'DB');
 $verifyDbProp->setAccessible(true);
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+// The firmwareDecision rows of a scenario (#2457, phase 3).
+\FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 /*
  * The scopes with their explicit site nodes, the storage nodes with their
  * addresses, the load of each node, and the node ids each storage group
@@ -581,9 +600,11 @@ register_shutdown_function(
                 . "use FOG\\Boot\\BootMenuBase;\n"
                 . "use FOG\\Items\\MulticastSession;\n"
                 . "use FOG\\Net\\ContentToken;\n"
+                . "use FOG\\Net\\ReportToken;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"
+                . "use FOG\\Util\\FirmwareApproval;\n"
                 . $initBlock
                 . substr($source, $from, $to - $from)
             );

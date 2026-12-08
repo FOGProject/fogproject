@@ -1,0 +1,341 @@
+<?php
+/**
+ * The Firmware page: approve or exclude firmware releases (#2457, phase 3).
+ *
+ * PHP version 7.4+
+ *
+ * @category FirmwareManagement
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Pages;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGPage;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Util\FirmwareApproval;
+
+/**
+ * The Firmware page.
+ *
+ * Lists the firmware releases that the Firmware Update task was offered, and
+ * the decisions an administrator made. The page is not a core API class: no
+ * REST route reads or writes a decision or an offer.
+ *
+ * It lists the union of two sets: each distinct (GUIDs, version) in
+ * firmwareOffer, and each decision group in firmwareDecision with no offer
+ * row left. Approve, Exclude and Clear work on both. The permission is
+ * `host.view` to read the page and `firmware.approve` to approve, exclude or
+ * clear (Authorization::SUB_OVERRIDES). The page never trusts posted GUIDs or
+ * CAB names: a post names a group by its key, and the server reads the group
+ * back from the tables.
+ *
+ * @category FirmwareManagement
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class FirmwareManagement extends FOGPage
+{
+    /**
+     * The node this page answers for.
+     *
+     * @var string
+     */
+    public $node = 'firmware';
+    /**
+     * Initializes the page.
+     */
+    public function __construct()
+    {
+        $this->name = _('Firmware');
+        parent::__construct($this->name);
+    }
+    /**
+     * Presents the release list.
+     *
+     * @param mixed ...$args unused, present for signature compatibility
+     *
+     * @return void
+     */
+    public function index(...$args)
+    {
+        $this->title = _('Firmware Releases');
+        $this->headerData = [
+            _('Device'),
+            _('Vendor'),
+            _('Plugin'),
+            _('Version'),
+            _('CAB'),
+            _('Hosts'),
+            _('State'),
+            _('Decided by'),
+            _('Decided on')
+        ];
+        $this->attributes = [[], [], [], [], [], [], [], [], []];
+        $buttons = self::makeButton(
+            'firmware-approve',
+            _('Approve selected'),
+            'btn btn-primary float-end'
+        );
+        $buttons .= self::makeButton(
+            'firmware-exclude',
+            _('Exclude selected'),
+            'btn btn-secondary float-end'
+        );
+        $buttons .= self::makeButton(
+            'firmware-clear',
+            _('Clear selected'),
+            'btn btn-danger float-start'
+        );
+        echo self::makeFormTag(
+            '',
+            'firmware-form',
+            $this->formAction,
+            'post',
+            'application/x-www-form-urlencoded',
+            true
+        );
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . $this->title . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . _(
+                'Approving a release lets the Firmware Update task flash it. '
+                . 'Excluding a release stops every host from flashing it.'
+            )
+            . '</p>';
+        $this->render(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false);
+        echo '</div>';
+        echo '</div>';
+        echo '</form>';
+        // The Host devices table: one row per host device and offered
+        // release. It sits outside the release form: it has no actions.
+        // The filter row under the titles is built by the script.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Host devices') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div class="form-check mb-2">';
+        echo '<input type="checkbox" class="form-check-input" '
+            . 'id="firmware-offered-only"/>';
+        echo '<label class="form-check-label" for="firmware-offered-only">'
+            . _('Update offered only') . '</label>';
+        echo '</div>';
+        echo '<table id="firmware-hosts" class="display table table-bordered '
+            . 'table-striped"><thead><tr>';
+        foreach (
+            [
+                _('Host'),
+                _('Manufacturer'),
+                _('Model'),
+                _('Device'),
+                _('Vendor'),
+                _('Installed'),
+                _('Offered'),
+                _('Decision'),
+                _('Reported')
+            ] as $title
+        ) {
+            echo '<th>' . \Initiator::e($title) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * Serves the Host devices rows as one JSON list.
+     *
+     * Every row is inside the host site limit. A host outside the user's
+     * sites never appears.
+     *
+     * @return void
+     */
+    public function getHostDeviceList()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => FirmwareApproval::hostDeviceRows(
+                        Authorization::scopedObjectWhere(
+                            'host',
+                            '`hostFirmware`.`hfHostID`'
+                        )
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * Serves the grid rows as one JSON list.
+     *
+     * The Hosts count and the releases listed are inside the host site limit.
+     *
+     * @return void
+     */
+    public function getFirmwareList()
+    {
+        header('Content-type: application/json');
+        $groups = FirmwareApproval::scopedGroups(
+            Authorization::scopedObjectWhere(
+                'host',
+                '`firmwareOffer`.`foHostID`'
+            )
+        );
+        $data = [];
+        foreach ($groups as $group) {
+            $data[] = [
+                'key' => $group['key'],
+                'name' => $group['name'],
+                'vendor' => $group['vendor'],
+                'plugin' => $group['plugin'],
+                'version' => $group['version'],
+                'cab' => $group['cab'],
+                'hosts' => $group['hosts'],
+                'state' => $group['state'],
+                'user' => $group['user'],
+                'date' => $group['date']
+            ];
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['data' => $data])
+        );
+    }
+    /**
+     * Dispatch anchor for sub=approve. A GET never does the work.
+     *
+     * @return void
+     */
+    public function approve()
+    {
+        $this->_postOnlyAnswer();
+    }
+    /**
+     * Dispatch anchor for sub=exclude. A GET never does the work.
+     *
+     * @return void
+     */
+    public function exclude()
+    {
+        $this->_postOnlyAnswer();
+    }
+    /**
+     * Dispatch anchor for sub=clear. A GET never does the work.
+     *
+     * @return void
+     */
+    public function clear()
+    {
+        $this->_postOnlyAnswer();
+    }
+    /**
+     * Approves the selected releases.
+     *
+     * @return void
+     */
+    public function approvePost()
+    {
+        $this->_decide(FirmwareApproval::APPROVED);
+    }
+    /**
+     * Excludes the selected releases.
+     *
+     * @return void
+     */
+    public function excludePost()
+    {
+        $this->_decide(FirmwareApproval::EXCLUDED);
+    }
+    /**
+     * Clears the decisions of the selected releases.
+     *
+     * @return void
+     */
+    public function clearPost()
+    {
+        $this->_decide(FirmwareApproval::CLEARED);
+    }
+    /**
+     * Answers a GET that reached a POST-only sub.
+     *
+     * @return void
+     */
+    private function _postOnlyAnswer()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Firmware')
+                ]
+            )
+        );
+    }
+    /**
+     * Writes one decision for each selected group, and one audit row each.
+     *
+     * The post names a group by its key. The group is read back from the
+     * offer and decision tables, and the CAB name, the SHA-256 and the device
+     * text are copied from it.
+     *
+     * @param string $state approved, excluded or cleared
+     *
+     * @return void
+     */
+    private function _decide($state)
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $keys = filter_input(
+                INPUT_POST,
+                'groups',
+                FILTER_DEFAULT,
+                FILTER_REQUIRE_ARRAY
+            );
+            if (!is_array($keys) || [] === $keys) {
+                throw new \Exception(_('No release was selected'), 400);
+            }
+            $done = FirmwareApproval::apply(
+                $state,
+                $keys,
+                (string)self::$FOGUser->get('name'),
+                self::niceDate()->format('Y-m-d H:i:s')
+            );
+            if (0 === $done) {
+                throw new \Exception(_('No selected release was found'), 404);
+            }
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $msg = json_encode(
+                [
+                    'msg' => _('Firmware decisions saved.'),
+                    'title' => _('Firmware')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Firmware')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+}

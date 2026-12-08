@@ -22,6 +22,12 @@
 _fogRepoOwnerLib="$(dirname "${BASH_SOURCE[0]}")/repoowner.sh"
 [[ -r $_fogRepoOwnerLib ]] && . "$_fogRepoOwnerLib"
 unset _fogRepoOwnerLib
+# _requestNodeCert: the one implementation of a storage node's certificate
+# request, shared with renewal-helper (#2592). It lives in packages/pki so the
+# installer copies it beside renewal-helper. Defines a function only.
+_fogNodeCertLib="$(dirname "${BASH_SOURCE[0]}")/../../packages/pki/node-cert-request.sh"
+[[ -r $_fogNodeCertLib ]] && . "$_fogNodeCertLib"
+unset _fogNodeCertLib
 dots() {
     local pad=$(printf "%0.1s" "."{1..60})
     printf " * %s%*.*s" "$1" 0 $((60-${#1})) "$pad"
@@ -1530,6 +1536,8 @@ checkServerAddress() {
         # new NIC: the new primary first, then its other IPv4 addresses, then
         # its IPv6 addresses. normalizeIpAddress and every certificate and
         # vhost step read this order.
+        # The --extra-server-ip addresses live in PKI_extra_ip_addresses, and
+        # _applyExtraServerIps adds them again after this rebuild.
         PKI_san_ip_addresses=$(echo ${newip} $(_globalAddresses "$newif" | grep -vxF "$newip") $(_globalAddresses6 "$newif"))
         NET_subnet_mask=$(cidr2mask $(getCidr "$newif" "$newip"))
     fi
@@ -5322,7 +5330,10 @@ configureMinHttpd() {
     echo "require '../commons/base.inc.php';" >> "$webdirdest/management/index.php"
     echo "require '../commons/text.php';" >> "$webdirdest/management/index.php"
     echo "ob_start();" >> "$webdirdest/management/index.php"
-    echo "FOGCore::getClass('FOGPageManager')->render();" >> "$webdirdest/management/index.php"
+    # Fully qualified: 1.6 no longer aliases core classes into the global
+    # namespace (ADR 0013), so a bare FOGCore here is a fatal error and every
+    # node-relayed request -- Wake-on-LAN above all -- answers 500 (#2594).
+    echo '(new \FOG\Base\FOGPageManager())->render();' >> "$webdirdest/management/index.php"
     echo "ob_end_clean();" >> "$webdirdest/management/index.php"
     echo "die(_('This is a storage node, please do not access the web ui here!'));" >> "$webdirdest/management/index.php"
 }
@@ -6298,7 +6309,10 @@ checkPhpRequirements() {
     local exts="curl ftp gettext json mbstring openssl pdo_mysql tokenizer"
     # The services also fork and signal, which FPM never does.
     checkPhpExtensions "PHP CLI" "$phpbin" $exts pcntl posix
-    checkPhpExtensions "PHP-FPM" "$found" $exts
+    # posix in FPM too: the web tier trusts a cache file in FOG_CACHE_DIR only
+    # when posix can confirm this process owns it (#2595). Without it every
+    # cache misses, and each request rescans the code tree.
+    checkPhpExtensions "PHP-FPM" "$found" $exts posix
 }
 # A warning, not a stop: the package step already confirmed the packages, and
 # a missing extension breaks one feature rather than the whole UI.
@@ -8220,91 +8234,9 @@ _installPkiAdminHelper() {
     # prints its own dots()/OK pair and would run into an unterminated line.
     setSELinuxContext "$stagedir" fog_share_t
 }
-# Ask the master for a certificate, as a storage node.
-#
-# Returns non-zero on any failure, and every caller treats that as "carry on
-# with what this node did before". That fallback is not politeness: a node
-# install must not break against a master that has not been updated yet, and
-# during a staged rollout that is the normal case rather than the exception.
-#
-# Authentication is an HMAC over the request keyed with the fogstorage
-# password, which this node already holds because it is how it reaches the
-# master's database. The secret never crosses the wire. TLS verification is off
-# for the same reason it has to be: this runs before the node has a certificate
-# anything would trust, which is what it is here to fix.
-_requestNodeCert() {
-    local type="$1" keyout="$2" pemout="$3" chainout="$4"
-    local csr b64 mac resp tmpdir st=0
-
-    [[ -z ${DB_host} || -z ${DB_password} ]] && return 1
-    [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
-    command -v curl >/dev/null 2>&1 || return 1
-    command -v jq >/dev/null 2>&1 || return 1
-
-    tmpdir=$(mktemp -d) || return 1
-    csr="${tmpdir}/node.csr"
-    # A fresh keypair each time. The node has no certificate to preserve
-    # compatibility with -- unlike the communication key, nothing has pinned
-    # this one.
-    openssl genrsa -out "${tmpdir}/node.key" 4096 >>$error_log 2>&1 || st=1
-    # The subject is a formality: the master ignores the names in this request
-    # entirely and issues for what its own record of this node says. Sending
-    # them anyway keeps the CSR well-formed and readable in a log.
-    openssl req -new -sha256 -key "${tmpdir}/node.key" -out "$csr" \
-        -subj "/CN=${NET_hostname:-${NET_fog_server_ip}}" >>$error_log 2>&1 || st=1
-    if [[ $st -ne 0 ]]; then
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    # openssl base64 -A rather than base64 -w0: busybox base64 has no -w.
-    b64=$(openssl base64 -A -in "$csr" 2>>$error_log)
-    # Exactly the bytes the endpoint hashes: type, LF, the base64 body, and
-    # nothing after it. printf, not echo, because echo appends a newline and
-    # the two sides would then disagree by one byte and every request would be
-    # rejected as a bad signature.
-    mac=$(printf '%s\n%s' "$type" "$b64" \
-        | openssl dgst -sha256 -hmac "${DB_password}" -hex 2>>$error_log \
-        | awk '{print $NF}')
-    # -k on purpose. This is the node<->master bootstrap: a node that has
-    # never been issued a certificate has no anchor for the master either. The
-    # control on this request is not TLS but the HMAC computed just above, keyed
-    # on ${DB_password} -- a secret only a genuine node of this master holds -- and
-    # what comes back is a certificate chain the caller validates on its own
-    # terms. See registerStorageNode for the full reasoning.
-    # nodecert.php finds the node by the source address, so send from the
-    # address this node registered (${NET_fog_server_ip}), not the one the
-    # kernel picks on a node with more than one address.
-    local bind=()
-    [[ -n ${NET_fog_server_ip} ]] && bind=(--interface "${NET_fog_server_ip}")
-    resp=$(curl -sS --noproxy '*' -k "${bind[@]}" -X POST \
-        -d "type=${type}" \
-        -d "hmac=${mac}" \
-        --data-urlencode "csr=${b64}" \
-        "${WEB_url_proto:-http}://${DB_host}${WEB_root}service/nodecert.php" 2>>$error_log)
-
-    if [[ -z $resp ]] || ! echo "$resp" | jq -e '.leaf' >/dev/null 2>&1; then
-        # Surface the master's own explanation when it gave one -- "no storage
-        # node is registered at this address" is a different problem from "the
-        # master is too old", and they need different fixes.
-        local why
-        why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
-        [[ -n $why ]] && echo " * The master declined to issue a ${type} certificate: ${why}"
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    echo "$resp" | jq -r '.leaf'  > "$pemout" 2>>$error_log || st=1
-    echo "$resp" | jq -r '.chain' > "$chainout" 2>>$error_log || st=1
-    cp -f "${tmpdir}/node.key" "$keyout" >>$error_log 2>&1 || st=1
-    rm -rf "$tmpdir" >>$error_log 2>&1
-    [[ $st -ne 0 ]] && return 1
-    # A truncated or empty body passes the jq check above but produces a file
-    # openssl cannot read, so confirm the certificate before the vhost is
-    # pointed at it.
-    openssl x509 -in "$pemout" -noout >/dev/null 2>&1 || return 1
-    chmod 0600 "$keyout" >>$error_log 2>&1
-    chmod 0644 "$pemout" "$chainout" >>$error_log 2>&1
-    return 0
-}
+# _requestNodeCert, which asks the master for a node's certificate, lives in
+# packages/pki/node-cert-request.sh and is sourced at the top of this file. The
+# daily renewal job (renewal-helper) uses the same function (#2592).
 # Replace this node's self-signed web certificate with one the master issued.
 #
 # Runs LATE, after registerStorageNode, and that ordering is the whole reason
@@ -8330,10 +8262,24 @@ _installNodeWebCert() {
     # the old one, so ask the master again. The text, not the exit status:
     # OpenSSL 1.1 exits 0 on a mismatch, 3.x exits 1.
     # An empty address prints "IP  does match" on both, so it is not a match.
+    #
+    # "Good" also means more than 30 days left, the same window the main
+    # server's web certificate uses (_createWebLeaf). Without it a leaf with 10
+    # days left still verifies, so the node kept it and asked the master again
+    # only after it had expired (#2592).
+    #
+    # issued: the master issued the leaf. -no_check_time, so an expired leaf
+    # still counts as the master's; the expiry has its own check below.
+    # named: the leaf names this node's address.
+    local issued=0 named=0
     if [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1 && \
+        openssl verify -no_check_time -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
+        issued=1
         openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkip "${NET_fog_server_ip}" 2>>$error_log \
-            | grep -q ' does match'; then
+            | grep -q ' does match' && named=1
+    fi
+    if [[ $issued -eq 1 && $named -eq 1 ]] && \
+        openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         # Still point ${PKI_web_trust_chain} at it. writeUpdateFile runs BEFORE this
         # function on a node (installfog.sh), so the assignment in the success
         # branch below is never persisted -- which means on every LATER run
@@ -8352,16 +8298,31 @@ _installNodeWebCert() {
         # certificate from memory until something else restarts it.
         systemctl reload "${WEB_server_engine}" >>$error_log 2>&1 || \
             systemctl restart "${WEB_server_engine}" >>$error_log 2>&1
-    elif [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
-        # The master issued one before, it still verifies, and the guard above
-        # turned it down only because it does not name this address.
+    elif [[ $issued -eq 1 ]]; then
+        # The master issued the leaf this node keeps serving, so the trust
+        # anchor is still the master's chain, the same as the early return
+        # above. Without this, a refused renewal anchors the node's own
+        # self-signed CA from .fogsettings.
+        PKI_web_trust_chain="$chain"
+        # The guard above turned the leaf down because it does not name this
+        # address, or because it has 30 days or fewer left, or has expired.
+        # Name the reason that applies (#2592).
         echo "Skipped"
-        echo " * This node keeps the certificate the master issued earlier. It"
-        echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
-        echo "   that address rejects it."
-        echo " * Make sure Storage Management lists this node at"
-        echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        if [[ $named -eq 1 ]]; then
+            local verb=expires
+            openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend 0 >/dev/null 2>&1 || verb=expired
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
+            echo "   and the master did not issue a new one."
+            echo " * Check that the master is reachable, then re-run the installer here"
+            echo "   before that date."
+        else
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
+            echo "   that address rejects it."
+            echo " * Make sure Storage Management lists this node at"
+            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        fi
     else
         echo "Skipped"
         echo " * This node keeps its own self-signed certificate, which is what"
@@ -9338,6 +9299,71 @@ _installCATrustAnchor() {
 _pkiBoxLine() {
     printf "  #%-65s#\n" "$1"
 }
+# Installs the daily job that renews the web leaf (#2590): it runs
+# "renewal-helper --zone web --if-due", which does nothing until the leaf is
+# within 30 days of expiry. On a storage node the same job asks the master for
+# the new leaf. $1 is an optional root prefix, empty on a real
+# install; the tests give a scratch directory.
+#   systemd:  fog-cert-renew.service + fog-cert-renew.timer in /etc/systemd/system
+#   Alpine:   /etc/periodic/daily/fog-cert-renew
+#   others:   /etc/cron.daily/fog-cert-renew
+# The job names are extensionless on purpose: run-parts skips a name with a dot.
+_installCertRenewalJob() {
+    local root="${1:-}" helper st=0 unitdir
+    # A storage node gets the job too: there renewal-helper asks the master for
+    # a new leaf instead of signing one itself (#2592).
+    helper="$(_pkiRootDir)/renewal-helper"
+    if [[ $systemctl == yes ]]; then
+        unitdir="${root}/etc/systemd/system"
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        cat > "${unitdir}/fog-cert-renew.service" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Renew the FOG web certificate when it is due
+
+[Service]
+Type=oneshot
+ExecStart=${helper} --zone web --if-due
+EOF
+        cat > "${unitdir}/fog-cert-renew.timer" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Check daily whether the FOG web certificate is due for renewal
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+        chmod 644 "${unitdir}/fog-cert-renew.service" "${unitdir}/fog-cert-renew.timer" >>$error_log 2>&1 || st=1
+        systemctl daemon-reload >>$error_log 2>&1 || st=1
+        systemctl enable --now fog-cert-renew.timer >>$error_log 2>&1 || st=1
+    else
+        if [[ ${FOG_os_id} -eq 3 ]]; then
+            unitdir="${root}/etc/periodic/daily"
+        else
+            unitdir="${root}/etc/cron.daily"
+        fi
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        printf '#!/bin/sh\nexec %s --zone web --if-due\n' "$helper" > "${unitdir}/fog-cert-renew" 2>>$error_log || st=1
+        chmod 755 "${unitdir}/fog-cert-renew" >>$error_log 2>&1 || st=1
+    fi
+    return $st
+}
+# The uninstaller's half of _installCertRenewalJob. Safe to repeat. It does
+# not reload systemd: its one caller, uninstallFOG, reloads once after it.
+_removeCertRenewalJob() {
+    local root="${1:-}"
+    if [[ $systemctl == yes ]]; then
+        systemctl disable --now fog-cert-renew.timer >>$error_log 2>&1
+    fi
+    rm -f "${root}/etc/systemd/system/fog-cert-renew.service" \
+        "${root}/etc/systemd/system/fog-cert-renew.timer" \
+        "${root}/etc/periodic/daily/fog-cert-renew" \
+        "${root}/etc/cron.daily/fog-cert-renew" >>$error_log 2>&1 || return 1
+    return 0
+}
 _hardenPkiPermissions() {
     dots "Restricting private key access"
     local sbca="$(_pkiZoneDir secureboot)/ca/.fogSBCA.key"
@@ -9444,6 +9470,13 @@ _hardenPkiPermissions() {
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
     install -o root -g root -m 0755 ../packages/pki/renewal-helper \
         "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    # renewal-helper sources this beside itself on a storage node (#2592). It is
+    # a library, not a command, so 0644.
+    install -o root -g root -m 0644 ../packages/pki/node-cert-request.sh \
+        "$(_pkiRootDir)/node-cert-request.sh" >>$error_log 2>&1
+    # The daily --if-due job (#2590). A failure here must not fail the install.
+    _installCertRenewalJob \
+        || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
     # A storage node does not hold the fleet's root CA -- whatever CA it
     # minted (or was issued) is local to itself, so "restore it to issue a
     # certificate for a new storage node" is nonsense advice on the node
@@ -9860,35 +9893,18 @@ configureStorage() {
             _asSvc mkdir -m 775 "$dir" >>$error_log 2>&1 || st=1
         fi
     done
-    # The starter files, written as the storage account. $1 is the share,
+    # The mount check files, written as the storage account. $1 is the share,
     # $2 the capture directory. Each step runs only when its target is absent,
     # and each runs on its own. A failure is logged and is not fatal, as it
     # was before: only the share and capture directories decide the status.
+    #
+    # No script folder or starter script is created here. The scripts FOS runs
+    # as root live in the script store on the FOG server (_ensureFosScriptsStore),
+    # because a host that reaches the share could write a script there. An
+    # existing copy on the share is never deleted or renamed.
     _asSvc /bin/sh -s -- "$share" "$capture" >>$error_log 2>&1 <<'EOF'
 [ -e "$1/.mntcheck" ] || { touch "$1/.mntcheck"; chmod 775 "$1/.mntcheck"; }
-[ -d "$1/postdownloadscripts" ] || mkdir -m 775 "$1/postdownloadscripts"
-f="$1/postdownloadscripts/fog.postdownload"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom postimaging scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post download scripts are' \
-        '#. ${postdownpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-fi
 [ -e "$2/.mntcheck" ] || { touch "$2/.mntcheck"; chmod 775 "$2/.mntcheck"; }
-[ -d "$2/postinitscripts" ] || mkdir -m 775 "$2/postinitscripts"
-f="$2/postinitscripts/fog.postinit"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom pre-imaging/post init loading scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post init scripts are' \
-        '#. ${postinitpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-elif ! head -1 "$f" | grep -q '^#!/bin/bash'; then
-    sed -i '1i#!/bin/bash' "$f"
-fi
 EOF
     errorStat $st
     # GH-964: on the lab this directory was unlabeled_t, which is worse than
@@ -9914,6 +9930,107 @@ EOF
     # fcontext registered for ${STORAGE_image_share_path} would not cover it.
     setSELinuxContext "${STORAGE_image_share_path}" fog_share_t
     setSELinuxContext "$storageLocationCapture" fog_share_t
+}
+# Runs a command as the web user, with no shell expansion of its arguments.
+# The script store is written by the web tier, so a folder the installer makes
+# for a storage group is made by the web user: root never writes inside a
+# folder that the web group can write, where a planted link would redirect it.
+_asWebUser() {
+    local cmd
+    printf -v cmd '%q ' "$@"
+    (cd / && su -s "$BASH" "$apacheuser" -c "$cmd" 2>>$error_log)
+}
+# The script store: ${fogprogramdir}/fos-scripts, FOG server install only.
+#
+# It holds the scripts FOS runs as root (the post-init and post-download
+# trees), one set per storage group, and FOS fetches them from the FOG server
+# over HTTPS (service/fosscripts.php). Nothing in it is reachable over NFS,
+# FTP or SFTP, so no host that reaches a share can write a script that FOS
+# runs as root.
+#
+# root:${apacheuser} 2770. PHP runs as the web user, so the web tier writes the
+# leaf folders. This adds no trust: the web tier already controls FOS through
+# the hostinfo.php reply. The storage account gets no access at all. Created
+# only when root alone controls ${fogprogramdir}, because root chowns and chmods
+# the folder: a parent another account can change could redirect that.
+# The folder is outside the web root, every ftppath, every NFS export and the
+# TFTP root.
+_ensureFosScriptsStore() {
+    local store="${fogprogramdir%/}/fos-scripts" st=0
+    dots "Creating the FOS script store"
+    if ! _rootControlledDir "${fogprogramdir%/}"; then
+        echo "Skipped (${fogprogramdir%/} is not controlled by root alone)"
+        return 0
+    fi
+    if [[ -L $store ]]; then
+        echo "Failed ($store is a symlink)"
+        return 1
+    fi
+    mkdir -p "$store" >>$error_log 2>&1 || st=1
+    chown "root:${apacheuser}" "$store" >>$error_log 2>&1 || st=1
+    chmod 2770 "$store" >>$error_log 2>&1 || st=1
+    errorStat $st
+    # Same reasoning as the cache directory: unlabeled, PHP cannot write it
+    # on an enforcing host.
+    setSELinuxContext "$store" httpd_sys_rw_content_t
+}
+# Creates an empty pair of script folders for every storage group that has
+# none, except a group listed in .import-pending: a group whose import failed
+# stays without folders (fail closed) until its import succeeds. Reads no
+# share. The folders are made by the web user (_asWebUser).
+_ensureFosScriptGroupDirs() {
+    local store="${fogprogramdir%/}/fos-scripts" body id name pending="" made=0
+    [[ -d $store && ! -L $store ]] || return 0
+    body=$(_runMaintenanceScript create_update_node.php listGroups) || {
+        echo " * The storage groups could not be listed, so no script folders were made."
+        return 0
+    }
+    if [[ -f $store/.import-pending ]]; then
+        pending=" $(tr -cs '0-9' ' ' <"$store/.import-pending") "
+    fi
+    while IFS=$'\t' read -r id name; do
+        [[ $id =~ ^[0-9]+$ ]] || continue
+        [[ $pending == *" $id "* ]] && continue
+        [[ -e $store/$id || -L $store/$id ]] && continue
+        # chmod after mkdir: the uutils mkdir that Ubuntu 26.04 ships drops
+        # the setgid bit of -m 2770, and chmod keeps it (as FosScriptStore).
+        if _asWebUser mkdir -m 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1 \
+            && _asWebUser chmod 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
+            made=$((made + 1))
+        else
+            echo " * The script folders of storage group ${id} could not be made; see ${error_log}."
+        fi
+    done < <(_parseStorageGroupList "$body")
+    [[ $made -gt 0 ]] && echo " * Made empty script folders for ${made} storage group(s)."
+    return 0
+}
+# The one-time import of the FOS scripts from the shares into the script store,
+# then the empty folders of the groups that have none. FOG server install only.
+#
+# import_fos_scripts.php is the only code that reads a share. It runs when the
+# store has no .import-done marker, as the web user, after the schema update.
+# It prints each imported set with its source folder and each file with its
+# sha256, and writes the same lines to IMPORT-REPORT-<timestamp>.txt in the
+# store. A group that fails is listed in .import-pending and stays not
+# imported. The install does not stop for it: the share copy is never changed,
+# so nothing is lost, and the report says how to retry.
+_importFosScripts() {
+    local store="${fogprogramdir%/}/fos-scripts" out st
+    [[ -d $store && ! -L $store ]] || return 0
+    if [[ ! -e $store/.import-done ]]; then
+        echo " * Importing the FOS scripts into the script store"
+        out=$(_runMaintenanceScript import_fos_scripts.php)
+        st=$?
+        [[ -n $out ]] && printf '   %s\n' "${out//$'\n'/$'\n'   }"
+        if [[ $st -ne 0 ]]; then
+            echo " * The import did not run (exit ${st}); see ${error_log}."
+            echo "   Use \"Import from the master node\" on the Post-download Scripts page, per group."
+        fi
+    fi
+    # Only after the import has run. An empty folder for a group the import
+    # never reached would read as imported, and its scripts would be lost.
+    [[ -e $store/.import-done ]] || return 0
+    _ensureFosScriptGroupDirs
 }
 clearScreen() {
     clear
@@ -11500,6 +11617,9 @@ writeUpdateFile() {
         # extra vhost/cert name(s) must carry forward on every upgrade, not just
         # the run they were set on.
         PKI_san_ip_addresses PKI_san_dns_names
+        # --extra-server-ip (GH-2598). Its own key, so a --server-ip move
+        # rebuilding PKI_san_ip_addresses from the NIC cannot lose it.
+        PKI_extra_ip_addresses
         # Where FOG's own four-zone PKI tree lives: /etc/fog/pki, reachable at
         # its historic $fogprogramdir/pki name through a symlink. An empty value
         # in a file written before the move means the same thing as the default,
@@ -12203,6 +12323,32 @@ normalizeIpAddress() {
     for a in $(_globalAddresses6 "${NET_interface}"); do
         [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
     done
+}
+# GH-2598: merges ${PKI_extra_ip_addresses} (the --extra-server-ip addresses,
+# IPv4 only) into ${PKI_san_ip_addresses}, after the primary and never first,
+# so ${NET_fog_server_ip} does not change. An address already in the list is
+# not added twice. .fogsettings persists PKI_extra_ip_addresses, so a plain
+# re-run keeps the addresses. Run after checkServerAddress, which rebuilds
+# PKI_san_ip_addresses from the NIC on a --server-ip move: the extras come
+# back from their own key, whether or not a NIC holds them.
+#
+# An address the existing Web CA does not permit stops the install before any
+# change, with the same message and --reissue-web-ca hint as a --server-ip
+# move. The check runs on every run that applies the list. A fresh install has
+# no Web CA, so the check passes.
+#
+# The web leaf is re-signed with no extra step: _createWebLeaf stamps a hash of
+# ca.cnf, and _writePkiNameConfs writes one IP.N line per list entry.
+_applyExtraServerIps() {
+    local a
+    [[ -n ${PKI_extra_ip_addresses} ]] || return 0
+    for a in ${PKI_extra_ip_addresses}; do
+        _requireWebCAcoversNewIp "$a"
+    done
+    for a in ${PKI_extra_ip_addresses}; do
+        [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
+    done
+    PKI_san_ip_addresses=$(echo ${PKI_san_ip_addresses})
 }
 emitNginxPhpBody() {
     echo "    set \$phproot ${WEB_docroot};" >> "$1"
@@ -15218,7 +15364,11 @@ _createWebLeaf() {
     want=$( { cat "$(_pkiConfDir)/ca.cnf" 2>/dev/null
               openssl x509 -in "${PKI_web_ca_cert}" -noout -fingerprint -sha256 2>/dev/null
             } | openssl md5 2>/dev/null)
-    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    # A leaf that expires within 30 days is re-signed even when the stamp
+    # matches. The leaf lives 825 days (see below), so an install or update
+    # run inside that window is the renewal.
+    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]] \
+        && openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         return 0
     fi
     dots "Creating SSL Certificate"
@@ -15232,11 +15382,13 @@ _createWebLeaf() {
     openssl req -new -sha512 -key "${PKI_web_vhost_key}" -out "${leafdir}/.webLeaf.csr" \
         -config "$(_pkiConfDir)/req.cnf" \
         -subj "/CN=$(_certLeafName)/O=FOG Project/OU=FOG Web UI" >>$error_log 2>&1 || st=1
-    # 5 years: short enough that a compromised leaf key ages out on its own,
-    # long enough not to need automatic renewal. renewal-helper (packages/pki)
-    # exists for an admin who wants to rotate it sooner.
+    # 825 days: Apple's limit for a TLS server certificate, a private CA's
+    # included. It was 1825, and macOS and iOS rejected that leaf as "not
+    # standards compliant". The expiry check above renews it on any installer
+    # run in its last 30 days. renewal-helper (packages/pki) exists for an
+    # admin who wants to rotate it sooner.
     openssl x509 -req -in "${leafdir}/.webLeaf.csr" -CA "${PKI_web_ca_cert}" -CAkey "${PKI_web_ca_key}" \
-        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 1825 -extensions v3_ca \
+        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 825 -extensions v3_web \
         -extfile "$(_pkiConfDir)/ca.cnf" >>$error_log 2>&1 || st=1
     [[ $st -eq 0 ]] && echo "$want" > "$stamp"
     chmod 0600 "${PKI_web_vhost_key}" >>$error_log 2>&1
@@ -15907,8 +16059,20 @@ _writePkiNameConfs() {
         [[ -n $dnsSanEntries ]] && dnsSanEntries="${dnsSanEntries}"$'\n'
         dnsSanEntries="${dnsSanEntries}DNS.${dnscount} = ${extraname}"
     done < <(_defaultServerNames)
+    # Two sections over one name list. [v3_ca] is the client communication
+    # leaf's, unchanged. [v3_web] is the web leaf's, and it carries what Apple
+    # requires of every TLS server certificate, a private CA's included: an
+    # extendedKeyUsage of serverAuth. Without it macOS and iOS reject the
+    # certificate as "not standards compliant", and an "Always Trust" on the
+    # root does not change that. The validity limit is the -days on the
+    # signing command in _createWebLeaf.
     cat > $(_pkiConfDir)/ca.cnf << EOF
 [v3_ca]
+subjectAltName = @alt_names
+[v3_web]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 [alt_names]
 $sanentries
@@ -18092,7 +18256,8 @@ die();
     fi
     errorStat $?
     createSSLCA
-    dots "Changing permissions on apache log files"
+    # Engine-neutral label: this step runs on nginx installs too (#2564).
+    dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
     chmod +rx $apacheerrlog
     chmod +rx $apacheacclog

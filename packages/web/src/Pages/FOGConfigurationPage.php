@@ -5722,6 +5722,34 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_FIRMWARE_APPROVAL':
+                // FirmwareApproval::mode() reads any other saved value as
+                // required (#2457).
+                $vals = [
+                    _('Off') => 'off',
+                    _('Required') => 'required'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
+            case 'FOG_FIRMWARE_WINDOW':
+            case 'FOG_FIRMWARE_MAX_CONCURRENT':
+                // The firmware hold (#2457). The placeholder shows the shape
+                // that save() accepts; empty and 0 mean no hold.
+                $window = 'FOG_FIRMWARE_WINDOW' === $row['settingKey'];
+                $input = self::makeInput(
+                    'form-control',
+                    $row['settingID'],
+                    $window ? '22:00-05:00' : '0',
+                    $window ? 'text' : 'number',
+                    $row['settingKey'],
+                    $row['settingValue']
+                );
+                break;
             case 'FOG_MULTICAST_DUPLEX':
                 $vals = [
                     'HALF_DUPLEX' => '--half-duplex',
@@ -6246,6 +6274,33 @@ class FOGConfigurationPage extends FOGPage
                                 $name . ' ' . _('must be off, pinned or latest')
                             );
                         }
+                        break;
+                    case 'FOG_FIRMWARE_APPROVAL':
+                        // $set is unset when the key came as a file upload.
+                        if (!\FOG\Util\FirmwareApproval::isValidMode($set ?? '')) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be off or required')
+                            );
+                        }
+                        break;
+                    case 'FOG_FIRMWARE_WINDOW':
+                        // FirmwareHold reads a bad window as no window, so
+                        // refuse it here rather than store a hold that does
+                        // nothing (#2457).
+                        if (!\FOG\Util\FirmwareHold::isValidWindow(trim((string)($set ?? '')))) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be empty or HH:MM-HH:MM with different start and end, for example 22:00-05:00')
+                            );
+                        }
+                        $set = trim((string)($set ?? ''));
+                        break;
+                    case 'FOG_FIRMWARE_MAX_CONCURRENT':
+                        if (!\FOG\Util\FirmwareHold::isValidMax(trim((string)($set ?? '')))) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be a whole number from 0 to 10000')
+                            );
+                        }
+                        $set = (string)(int)trim((string)($set ?? ''));
                         break;
                     case 'FOG_CLIENT_PRINTERMANAGER_DEFAULT_LEVEL':
                         // Refused rather than stored: a bad value would
