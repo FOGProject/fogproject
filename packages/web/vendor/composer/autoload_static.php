@@ -374,6 +374,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Managers\\UserManager' => __DIR__ . '/../..' . '/src/Managers/UserManager.php',
         'FOG\\Managers\\UserPrefManager' => __DIR__ . '/../..' . '/src/Managers/UserPrefManager.php',
         'FOG\\Managers\\UserTrackingManager' => __DIR__ . '/../..' . '/src/Managers/UserTrackingManager.php',
+        'FOG\\Net\\CertExpiry' => __DIR__ . '/../..' . '/src/Net/CertExpiry.php',
         'FOG\\Net\\ContentEndpoint' => __DIR__ . '/../..' . '/src/Net/ContentEndpoint.php',
         'FOG\\Net\\ContentSender' => __DIR__ . '/../..' . '/src/Net/ContentSender.php',
         'FOG\\Net\\ContentToken' => __DIR__ . '/../..' . '/src/Net/ContentToken.php',
