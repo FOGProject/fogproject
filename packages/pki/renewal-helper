@@ -25,8 +25,9 @@
 # 30 days), so nothing here needed to exist for correctness -- it exists so
 # an admin who wants to rotate a leaf on their
 # own schedule, without touching anything else installfog.sh might change,
-# has a one-command way to do it. Nothing here runs on a timer; wire it into
-# your own cron if you want that.
+# has a one-command way to do it. The installer also installs a daily job
+# (fog-cert-renew.timer, or a script in /etc/periodic/daily or /etc/cron.daily)
+# that runs "renewal-helper --zone web --if-due" so the web leaf renews itself.
 
 set -u
 
@@ -34,7 +35,7 @@ CONF="/opt/fog/.fogsettings"
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") --zone web|secureboot
+Usage: $(basename "$0") --zone web|secureboot [--if-due]
 
 Re-issues the certificate for the given zone's leaf, using its zone's own CA
 (falling back to the root, exactly as installfog.sh does, if this server's
@@ -42,7 +43,8 @@ root can't anchor a Web intermediate), and puts the new cert/key where the
 running install already expects them.
 
   --zone web          the certificate the web server (Apache) serves.
-                      Reloads Apache afterward so it picks up the new cert.
+                      Reloads the web server (Apache or nginx) afterward so it
+                      picks up the new cert.
                       Refuses if the leaf is managed outside FOG -- i.e. the
                       canonical path resolves outside the web PKI zone. Renew
                       that one through whatever issues it.
@@ -54,13 +56,21 @@ running install already expects them.
 
 Both refuse with the exact path to restore if the signing CA's private key
 isn't on this server.
+
+  --if-due            web zone only. Do nothing, and exit 0, unless the web leaf
+                      expires within 30 days (the installer's own threshold).
+                      Prints one line with the days left. A leaf that is
+                      managed outside FOG is skipped quietly with exit 0, so a
+                      daily timer does not fail on an ACME server.
 EOF
 }
 
 zone=""
+ifdue=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
+        --if-due) ifdue=1; shift ;;
         --zone)
             zone="${2:-}"
             shift 2 || { usage; exit 1; }
@@ -107,6 +117,77 @@ fi
 # authority on this path.
 : "${pkiconfdir:=${pkiroot}/conf}"
 
+# Rebuilds the two files the web server actually serves, the way the
+# installer's _writeWebChainFiles does for a leaf FOG issued: .webChain.pem
+# (the intermediates, for Apache) and .webFullChain.pem (leaf + intermediates,
+# for nginx), in the web zone's leaf/ directory. Same inputs: the leaf's issuers
+# are looked up in PKI_web_trust_chain and the Web CA certificate, walked up by
+# issuer name with `openssl verify -partial_chain`, and the self-signed root is
+# never included. The result is assembled beside the live file and installed
+# only if its first certificate matches the key, so a bad bundle never replaces
+# a working one. $1 leaf, $2 key, $3 Web CA certificate.
+_rebuildWebChain() {
+    local cert="$1" key="$2" capem="$3"
+    local leafdir="${pkiroot}/web/leaf"
+    local chainonly="${leafdir}/.webChain.pem" fullchain="${leafdir}/.webFullChain.pem"
+    local tmpd cur found f hop want subj issuer
+    tmpd="$(mktemp -d)" || return 1
+    cur="${tmpd}/cur.pem"
+    openssl x509 -in "$cert" -out "$cur" >/dev/null 2>&1 || { rm -rf "$tmpd"; return 1; }
+    { [[ -n ${PKI_web_trust_chain:-} && -s ${PKI_web_trust_chain} ]] && cat "${PKI_web_trust_chain}"
+      [[ -n $capem && -s $capem ]] && cat "$capem"
+    } 2>/dev/null | awk -v d="$tmpd" '
+        /-----BEGIN CERTIFICATE-----/ { n++; on = 1 }
+        on { print > (d "/c" n ".pem") }
+        /-----END CERTIFICATE-----/ { on = 0 }'
+    : > "${tmpd}/chainonly.pem"
+    for hop in 1 2 3 4 5 6 7 8; do
+        want="$(openssl x509 -in "$cur" -noout -issuer -nameopt RFC2253 2>/dev/null)"
+        want="${want#issuer=}"
+        [[ -n $want ]] || break
+        found=""
+        for f in "$tmpd"/c[0-9]*.pem; do
+            [[ -f $f ]] || continue
+            subj="$(openssl x509 -in "$f" -noout -subject -nameopt RFC2253 2>/dev/null)"
+            [[ -n $subj && ${subj#subject=} == "$want" ]] || continue
+            openssl verify -partial_chain -trusted "$f" "$cur" >/dev/null 2>&1 || continue
+            found="$f"
+            break
+        done
+        [[ -n $found ]] || break
+        subj="$(openssl x509 -in "$found" -noout -subject -nameopt RFC2253 2>/dev/null)"
+        issuer="$(openssl x509 -in "$found" -noout -issuer -nameopt RFC2253 2>/dev/null)"
+        # A self-signed match is the root, which is never sent.
+        [[ ${subj#subject=} == "${issuer#issuer=}" ]] && break
+        cat "$found" >> "${tmpd}/chainonly.pem"
+        cp -f "$found" "$cur" || break
+    done
+    # Leaf first, then the intermediates. Only the leaf out of $cert, as the
+    # installer does, so a cert file that is itself a bundle cannot grow.
+    { openssl x509 -in "$cert" 2>/dev/null; cat "${tmpd}/chainonly.pem"; } > "${fullchain}.new"
+    local leafpub keypub
+    leafpub="$(openssl x509 -in "${fullchain}.new" -noout -pubkey 2>/dev/null | openssl sha256 2>/dev/null)"
+    keypub="$(openssl pkey -in "$key" -pubout 2>/dev/null | openssl sha256 2>/dev/null)"
+    if [[ -z $leafpub || $leafpub != "$keypub" ]]; then
+        echo "WARNING: the assembled chain does not match ${key}; keeping the existing ${fullchain}." >&2
+        rm -f "${fullchain}.new"
+        rm -rf "$tmpd"
+        return 1
+    fi
+    if [[ -s ${tmpd}/chainonly.pem ]]; then
+        cp -f "${tmpd}/chainonly.pem" "$chainonly"
+    else
+        # A leaf signed directly by a root has no intermediates; the installer
+        # then removes the chain-only file.
+        rm -f "$chainonly"
+    fi
+    mv -f "${fullchain}.new" "$fullchain"
+    chmod 0644 "$fullchain" >/dev/null 2>&1
+    [[ -f $chainonly ]] && chmod 0644 "$chainonly" >/dev/null 2>&1
+    rm -rf "$tmpd"
+    return 0
+}
+
 _reissueWeb() {
     local key="${PKI_web_vhost_key:-${pkiroot}/web/leaf/.webLeaf.key}"
     local cert="${PKI_web_vhost_cert:-${pkiroot}/web/leaf/.webLeaf.pem}"
@@ -116,15 +197,49 @@ _reissueWeb() {
     # be typed in by hand and nothing re-checked it. The canonical path
     # resolving outside the web zone IS the signal -- the same test
     # _externallyManagedLeaf() makes in the installer.
-    local zonedir target
+    # A storage node's web leaf is issued by the MASTER, which its clients
+    # trust. Re-signing it here, with the node's own local CA, would produce a
+    # certificate nobody trusts. FOG_install_type is the installer's record
+    # (N master, S storage node), and _installNodeWebCert tests the same value.
+    if [[ ${FOG_install_type:-} == [Ss] ]]; then
+        if [[ $ifdue -eq 1 ]]; then
+            echo "This is a storage node; the master issues its web certificate."
+            return 0
+        fi
+        echo "Refusing: this is a storage node, and the master issues its web certificate." >&2
+        echo "Re-run the installer on this node to request a new one." >&2
+        return 1
+    fi
+    local zonedir target why=""
     zonedir="$(readlink -f "${pkiroot}/web" 2>/dev/null)"
     target="$(readlink -f "$cert" 2>/dev/null)"
+    # Either test means the certificate was issued outside FOG: the same OR
+    # _createWebLeaf makes in the installer.
     if [[ -n $zonedir && -n $target && $target != "$zonedir"/* ]]; then
+        why="${cert} resolves to ${target}, which is outside ${zonedir}."
+    elif [[ ${PKI_web_cert_publicly_trusted:-} == yes ]]; then
+        why="PKI_web_cert_publicly_trusted=yes."
+    fi
+    if [[ -n $why ]]; then
+        if [[ $ifdue -eq 1 ]]; then
+            echo "The web certificate is managed outside FOG; nothing to renew here."
+            return 0
+        fi
         echo "Refusing: this web certificate is managed outside FOG." >&2
-        echo "  ${cert}" >&2
-        echo "  resolves to ${target}, which is outside ${zonedir}." >&2
+        echo "  ${why}" >&2
         echo "Renew it through whatever issues it (an ACME client, your CA)." >&2
         return 1
+    fi
+    if [[ $ifdue -eq 1 ]]; then
+        # Same test and same 30 days as _createWebLeaf in the installer.
+        if [[ ! -f $cert ]]; then
+            echo "No web certificate at ${cert}; nothing to renew."
+            return 0
+        fi
+        if openssl x509 -in "$cert" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
+            echo "The web certificate is not due for renewal (more than 30 days left)."
+            return 0
+        fi
     fi
     if [[ -z $cakey || -z $capem ]]; then
         echo "Cannot renew: this install hasn't resolved a web signing CA yet." >&2
@@ -196,14 +311,29 @@ _reissueWeb() {
         echo "before relying on this certificate." >&2
     fi
     echo "New web certificate issued, valid 825 days: ${cert}"
+    # nginx serves .webFullChain.pem and Apache the chain-only file, and both
+    # were built from the OLD leaf. Without this, nginx keeps serving the old
+    # certificate and its next restart fails with "key values mismatch".
+    if ! _rebuildWebChain "$cert" "$key" "$capem"; then
+        echo "Not reloading the web server: the chain files still hold the old certificate." >&2
+        return 1
+    fi
+    # WEB_server_engine is the installer's own record of which server it
+    # configured; only nginx needs a different unit name here.
+    local svc="httpd"
+    [[ ${FOG_os_id:-} -eq 2 ]] && svc="apache2"
+    [[ ${WEB_server_engine:-} == nginx ]] && svc="nginx"
     if command -v systemctl >/dev/null 2>&1; then
-        local svc="httpd"
-        [[ ${FOG_os_id:-} -eq 2 ]] && svc="apache2"
         echo "Reloading ${svc} so it picks up the new certificate..."
         systemctl reload "$svc" >/dev/null 2>&1 || systemctl restart "$svc" >/dev/null 2>&1 || \
             echo "WARNING: could not reload/restart ${svc} -- reload it yourself." >&2
+    elif command -v rc-service >/dev/null 2>&1; then
+        # Alpine (OpenRC) has no systemctl, and defaults to nginx.
+        echo "Reloading ${svc} so it picks up the new certificate..."
+        rc-service "$svc" reload >/dev/null 2>&1 || rc-service "$svc" restart >/dev/null 2>&1 || \
+            echo "WARNING: could not reload/restart ${svc} -- reload it yourself." >&2
     else
-        echo "WARNING: no systemctl found -- reload your web server yourself." >&2
+        echo "WARNING: no systemctl or rc-service found -- reload your web server yourself." >&2
     fi
 }
 
@@ -254,6 +384,8 @@ _reissueSecureBoot() {
     echo "at ${cadir}/.fogSBCA.pem, not this leaf. fog-sign-kernel picks up the new"
     echo "leaf automatically on its next run."
 }
+
+[[ $ifdue -eq 1 && $zone != web ]] && { echo "--if-due applies to --zone web only." >&2; usage; exit 1; }
 
 case "$zone" in
     web) _reissueWeb ;;

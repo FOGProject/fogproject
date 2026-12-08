@@ -333,6 +333,10 @@ uninstallFOG() {
     esac
     _ifPresent "/var/log/fog"
     _ifPresent "/etc/cron.d/fog_reporting"
+    _ifPresent "/etc/systemd/system/fog-cert-renew.service"
+    _ifPresent "/etc/systemd/system/fog-cert-renew.timer"
+    _ifPresent "/etc/periodic/daily/fog-cert-renew"
+    _ifPresent "/etc/cron.daily/fog-cert-renew"
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
@@ -454,6 +458,8 @@ uninstallFOG() {
         fi
         rm -f "$initdpath/$serviceItem" >>$error_log 2>&1 || st=1
     done
+    # The daily web certificate renewal job (#2590).
+    _removeCertRenewalJob || st=1
     # Same trap as below: a false `[[ $systemctl == yes ]] &&` would leave $? = 1
     # and errorStat would abort the uninstall on every non-systemd host.
     if [[ $systemctl == yes ]]; then
