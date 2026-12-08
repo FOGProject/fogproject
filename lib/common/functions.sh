@@ -9971,7 +9971,10 @@ _ensureFosScriptGroupDirs() {
         [[ $id =~ ^[0-9]+$ ]] || continue
         [[ $pending == *" $id "* ]] && continue
         [[ -e $store/$id || -L $store/$id ]] && continue
-        if _asWebUser mkdir -m 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
+        # chmod after mkdir: the uutils mkdir that Ubuntu 26.04 ships drops
+        # the setgid bit of -m 2770, and chmod keeps it (as FosScriptStore).
+        if _asWebUser mkdir -m 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1 \
+            && _asWebUser chmod 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
             made=$((made + 1))
         else
             echo " * The script folders of storage group ${id} could not be made; see ${error_log}."
