@@ -95,6 +95,12 @@ class FakeDB
         return $this;
     }
 
+    /** Authorization::registry() fires an event that saves a HookEvent row. */
+    public function insertId()
+    {
+        return 1;
+    }
+
     public function fetch($mode = null, $type = '')
     {
         return $this;
@@ -172,6 +178,66 @@ check(
     $failures,
     $checks
 );
+
+// _rawRows(): a failed fetch must be no rows, not [false] (a phantom row).
+// Private, so reached by reflection; its caller _primeHostGroups() then reads
+// a row's columns, which warns on a false row.
+$rawRows = new \ReflectionMethod(Route::class, '_rawRows');
+$rawRows->setAccessible(true);
+$warnings->exchangeArray([]);
+$rows = $rawRows->invoke(null, 'SELECT 1');
+check(
+    '_rawRows() answers no rows on a failed fetch',
+    [] === $rows && 0 === count($warnings),
+    $failures,
+    $checks
+);
+$prime = new \ReflectionMethod(Route::class, '_primeHostGroups');
+$prime->setAccessible(true);
+$warnings->exchangeArray([]);
+$prime->invoke(null, [1]);
+check(
+    '_primeHostGroups() raises no warning when its read fails'
+    . (count($warnings) ? ' (' . $warnings[0] . ')' : ''),
+    0 === count($warnings),
+    $failures,
+    $checks
+);
+
+// savedfiltertargets(): a failed read must list no users, groups or roles,
+// not one {id: 0, name: ''} entry each. Signed in as a '*' holder so the
+// three view gates pass and the queries run.
+$stubUser = new class {
+    public function isValid()
+    {
+        return true;
+    }
+    public function get($k)
+    {
+        return 1;
+    }
+};
+$userProp = new \ReflectionProperty(\FOG\Auth\Authorization::class, 'FOGUser');
+$userProp->setAccessible(true);
+$permProp = new \ReflectionProperty(\FOG\Auth\Authorization::class, '_permCache');
+$permProp->setAccessible(true);
+$userProp->setValue(null, $stubUser);
+$permProp->setValue(null, [1 => ['*']]);
+$warnings->exchangeArray([]);
+Route::$data = '';
+Route::savedfiltertargets();
+$out = routeData();
+check(
+    'savedfiltertargets() answers three empty lists on a failed read',
+    is_array($out)
+    && [] === ($out['users'] ?? null)
+    && [] === ($out['groups'] ?? null)
+    && [] === ($out['roles'] ?? null),
+    $failures,
+    $checks
+);
+$userProp->setValue(null, null);
+$permProp->setValue(null, []);
 
 restore_error_handler();
 $dbProp->setValue(null, null);

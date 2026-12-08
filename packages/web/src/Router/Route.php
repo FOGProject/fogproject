@@ -2996,7 +2996,9 @@ class Route extends FOGBase
                 )
                 ->fetch('', 'fetch_all')
                 ->get();
-            foreach ((array)$rows as $row) {
+            // get() is false on a failed query; (array)false is [false], a
+            // phantom id-0 row. `?: []` reads it as no rows.
+            foreach (($rows ?: []) as $row) {
                 $out[$key][] = [
                     'id' => (int)$row[$idCol],
                     'name' => (string)$row[$nameCol]
@@ -10352,7 +10354,9 @@ class Route extends FOGBase
             return [];
         }
 
-        return (array) $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // A failed fetch makes get() answer false; (array)false is [false],
+        // a phantom row. `?: []` reads it as no rows.
+        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
     }
     /**
      * Builds a grid column whose formatter resolves a related object.
