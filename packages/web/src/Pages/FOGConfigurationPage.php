@@ -2684,9 +2684,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfilekeepPost()
     {
         self::checkAuthAndCSRF();
-        try {
-            Authorization::assertPermission('settings.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2752,9 +2750,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledefaultPost()
     {
         self::checkAuthAndCSRF();
-        try {
-            Authorization::assertPermission('settings.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2829,9 +2825,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledeletePost()
     {
         self::checkAuthAndCSRF();
-        try {
-            Authorization::assertPermission('settings.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4191,9 +4185,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.delete');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.delete')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4237,9 +4229,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4286,9 +4276,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.create');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.create')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4573,9 +4561,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('ipxe.view');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('ipxe.view')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4632,9 +4618,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('ipxe.create');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('ipxe.create')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4688,9 +4672,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('ipxe.delete');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('ipxe.delete')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4877,9 +4859,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('task.task');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('task.task')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4966,9 +4946,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('task.task');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('task.task')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5023,9 +5001,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('bootpin.reveal');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('bootpin.reveal')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -6453,7 +6429,7 @@ class FOGConfigurationPage extends FOGPage
                 // retention window also needs `audit.manage`, which is why
                 // the field is not rendered without it either.
                 if (Retention::isRetentionSetting($name)) {
-                    if (!Authorization::can('audit.manage')) {
+                    if (Authorization::refuses('audit.manage')) {
                         throw new \Exception(
                             _('Changing a retention window requires the '
                             . 'audit manage permission')
@@ -6985,9 +6961,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
         $title = _('Test Email Failed');
-        try {
-            Authorization::assertPermission('settings.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -7246,9 +7220,7 @@ class FOGConfigurationPage extends FOGPage
                 // endpoint serves both export and import, and only the
                 // export half is a credential census; `about` aliases to
                 // `settings`, so the map would put both on settings.edit.
-                try {
-                    Authorization::assertPermission('system.export');
-                } catch (\Exception $denied) {
+                if (Authorization::refuses('system.export')) {
                     $this->_jsonExit(
                         HTTPResponseCodes::HTTP_FORBIDDEN,
                         [

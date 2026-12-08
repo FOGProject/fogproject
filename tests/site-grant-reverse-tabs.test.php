@@ -138,7 +138,7 @@ foreach ($posts as $label => $where) {
         fwrite(STDERR, "FAIL: cannot find $label\n");
         exit(1);
     }
-    $gate = strpos($src, "Authorization::can('site.edit')");
+    $gate = strpos($src, "Authorization::refuses('site.edit')");
     $write = strpos($src, 'assocPostInverse');
     check("$label requires site.edit", false !== $gate);
     check("$label writes through assocPostInverse", false !== $write);

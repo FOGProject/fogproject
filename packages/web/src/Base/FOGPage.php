@@ -3020,8 +3020,12 @@ abstract class FOGPage extends FOGBase
         // edit forms, so require a permission that can write those fields.
         // The page gate alone resolves to host.view, which the read-only
         // Legacy Restricted role holds (GHSA-q38j-qx5x-w25v).
+        // refuses() writes the DENIED row only for the second permission,
+        // and only once the first has failed. The path serves the create,
+        // edit and mass edit forms, with no host id to pick one, so the row
+        // names host.edit (#2559).
         if (!Authorization::can('host.create')
-            && !Authorization::can('host.edit')
+            && Authorization::refuses('host.edit')
         ) {
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,

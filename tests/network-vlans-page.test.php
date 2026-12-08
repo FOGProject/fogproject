@@ -264,22 +264,22 @@ $get = methodBody($pageSrc, 'netvlans');
 $t->check('E: the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'E: the write checks network.vlan itself, before it reads anything',
-    '' !== $post && false !== strpos($post, "Authorization::assertPermission('network.vlan')")
-    && strpos($post, "Authorization::assertPermission('network.vlan')") < strpos($post, 'filter_input(')
-    && strpos($post, "Authorization::assertPermission('network.vlan')") < strpos($post, 'new NetworkVlanManager()')
+    '' !== $post && false !== strpos($post, "Authorization::refuses('network.vlan')")
+    && strpos($post, "Authorization::refuses('network.vlan')") < strpos($post, 'filter_input(')
+    && strpos($post, "Authorization::refuses('network.vlan')") < strpos($post, 'new NetworkVlanManager()')
     && false !== strpos($post, 'HTTP_FORBIDDEN')
 );
 $t->check(
     'E: the page checks network.vlan itself, before it reads a row',
-    '' !== $get && false !== strpos($get, "Authorization::assertPermission('network.vlan')")
-    && strpos($get, "Authorization::assertPermission('network.vlan')") < strpos($get, 'new NetworkVlanManager()')
+    '' !== $get && false !== strpos($get, "Authorization::refuses('network.vlan')")
+    && strpos($get, "Authorization::refuses('network.vlan')") < strpos($get, 'new NetworkVlanManager()')
     && false !== strpos($get, 'HTTP_FORBIDDEN')
 );
 $t->check(
     'E: the list answers only after the authorization and CSRF check',
     false !== strpos($get, 'self::checkAuthAndCSRF()')
-    && false !== strpos($get, "Authorization::assertPermission('network.vlan')")
-    && strpos($get, 'self::checkAuthAndCSRF()') < strpos($get, "Authorization::assertPermission('network.vlan')")
+    && false !== strpos($get, "Authorization::refuses('network.vlan')")
+    && strpos($get, 'self::checkAuthAndCSRF()') < strpos($get, "Authorization::refuses('network.vlan')")
 );
 $t->check(
     'E: the write reads with filter_input(), never $_REQUEST or $_POST',

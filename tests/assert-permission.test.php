@@ -251,6 +251,24 @@ $t->check(
 );
 $t->check('denied with no message: one row', 1 === count($sink->rows()));
 
+// ---- refuses() ------------------------------------------------------------
+
+grant(['host.view']);
+$sink->reset();
+$answer = Authorization::refuses('host.delete');
+$t->check('refuses() without the permission: true', true === $answer);
+$t->check(
+    'refuses() without the permission: exactly one DENIED host.delete row ('
+    . json_encode($sink->rows()) . ')',
+    1 === count($sink->rows()) && 1 === count(deniedFor($sink->rows(), 'host.delete'))
+);
+
+grant(['host.delete']);
+$sink->reset();
+$answer = Authorization::refuses('host.delete');
+$t->check('refuses() with the permission: false', false === $answer);
+$t->check('refuses() with the permission: no audit row', [] === $sink->rows());
+
 // ---- caller: BootPin::issueForImage() and issueForSession() ---------------
 
 $pinRefusal = 'You do not have permission to request a PIN.';

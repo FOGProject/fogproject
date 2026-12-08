@@ -1180,9 +1180,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.view');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.view')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1252,9 +1250,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.delete');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.delete')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1303,9 +1299,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        try {
-            Authorization::assertPermission('apitoken.edit');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.edit')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1409,9 +1403,7 @@ class UserManagement extends FOGPage
         // as any other POST here. Ordinary role checks still apply: reaching
         // this page at all requires user.edit.
         self::checkAuthAndCSRF();
-        try {
-            Authorization::assertPermission('apitoken.create');
-        } catch (\Exception $denied) {
+        if (Authorization::refuses('apitoken.create')) {
             header('Content-type: application/json');
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,

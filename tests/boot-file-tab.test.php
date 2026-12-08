@@ -111,7 +111,7 @@ foreach ($subs as $sub) {
     );
     $t->check(
         $sub . 'Post checks a permission explicitly',
-        false !== strpos($body, "Authorization::assertPermission('settings.edit')")
+        false !== strpos($body, "Authorization::refuses('settings.edit')")
     );
     $t->check(
         $sub . 'Post resolves the posted name against the directory',

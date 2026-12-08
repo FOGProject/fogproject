@@ -899,9 +899,9 @@ $methodBody = function ($name) use ($cfgSrc) {
 };
 $t->check(
     'each Post method checks the permission itself',
-    false !== strpos($methodBody('recentlydeletedlistPost'), "Authorization::assertPermission('ipxe.view')")
-        && false !== strpos($methodBody('recentlydeletedrestorePost'), "Authorization::assertPermission('ipxe.create')")
-        && false !== strpos($methodBody('recentlydeletedpurgePost'), "Authorization::assertPermission('ipxe.delete')")
+    false !== strpos($methodBody('recentlydeletedlistPost'), "Authorization::refuses('ipxe.view')")
+        && false !== strpos($methodBody('recentlydeletedrestorePost'), "Authorization::refuses('ipxe.create')")
+        && false !== strpos($methodBody('recentlydeletedpurgePost'), "Authorization::refuses('ipxe.delete')")
 );
 $t->check(
     'the menu label is in both sub menu lists',

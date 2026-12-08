@@ -820,7 +820,7 @@ $netSrc = (string)file_get_contents($web . '/src/Pages/NetworkManagement.php');
 $t->check(
     'the export checks settings.view again, and the feed checks the session and CSRF',
     1 === preg_match(
-        "/function nettopologyexport\(\)\s*\{\s*self::is_authorized\(\);\s*try \{\s*Authorization::assertPermission\('settings\.view'\);/",
+        "/function nettopologyexport\(\)\s*\{\s*self::is_authorized\(\);\s*if \(Authorization::refuses\('settings\.view'\)\)/",
         $netSrc
     )
         && 1 === preg_match("/function getnettopology\(\)\s*\{\s*self::checkAuthAndCSRF\(\);/", $netSrc)

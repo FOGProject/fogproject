@@ -30,14 +30,16 @@
 
 use FOG\Items\User;
 use FOG\Pages\NetworkManagement;
+use FOG\Pages\RoleManagement;
 use FOG\Pages\UserManagement;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
-if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile'], true)) {
+if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)) {
     FogTestHarness::boot('inline-refusal-audit-child');
     $db = FogTestHarness::fakeDb();
-    $perm = 'apitoken' === $argv[1] ? 'apitoken.view' : 'settings.view';
+    $perm = ['apitoken' => 'apitoken.view', 'profile' => 'settings.view',
+        'role' => 'site.edit'][$argv[1]];
     $denied = 0;
     $db->responder = function ($sql, $params) use (&$denied, $perm) {
         $values = array_values((array)$params);
@@ -63,18 +65,23 @@ if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile'], true)) {
         echo 'DENIED=' . $denied . "\n";
         echo 'BODY=' . $body . "\n";
     });
-    $class = 'apitoken' === $argv[1]
-        ? UserManagement::class
-        : NetworkManagement::class;
-    $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+    $classes = ['apitoken' => UserManagement::class,
+        'profile' => NetworkManagement::class, 'role' => RoleManagement::class];
+    $page = (new \ReflectionClass($classes[$argv[1]]))
+        ->newInstanceWithoutConstructor();
     try {
-        'apitoken' === $argv[1]
-            ? $page->userAPITokenListPost()
-            : $page->netprofilesexport();
+        if ('apitoken' === $argv[1]) {
+            $page->userAPITokenListPost();
+        } elseif ('profile' === $argv[1]) {
+            $page->netprofilesexport();
+        } else {
+            $page->roleSitePost();
+        }
     } catch (\Throwable $e) {
-        // Past the gate the handler needs more than this fake gives it; that
-        // is "allowed" for this test.
-        echo 'PASSED_GATE ' . get_class($e) . "\n";
+        // A refusal that throws (the role case) prints its code and message.
+        // Any other throw is past the gate: the handler needs more than this
+        // fake gives it, which is "allowed" for this test.
+        echo 'THROWN=' . $e->getCode() . '|' . $e->getMessage() . "\n";
     }
     exit(0);
 }
@@ -138,5 +145,24 @@ foreach ($cases as $case => $info) {
     );
     $t->check("$case with $perm: no DENIED row ($denied)", 0 === $denied);
 }
+
+// A refusal that throws with code 0 (RoleManagement::roleSitePost): the code
+// and the message are the ones it always threw, and now there is a row.
+$roleMsg = 'THROWN=0|You do not have permission to change site grants.';
+list($code, $denied, $out) = inlineRefusalChild('role', '');
+$t->check(
+    'role without site.edit: throws code 0 with the old message',
+    false !== strpos($out, $roleMsg)
+);
+$t->check(
+    "role without site.edit: one DENIED site.edit audit row ($denied)",
+    1 === $denied
+);
+list($code, $denied, $out) = inlineRefusalChild('role', 'site.edit');
+$t->check(
+    'role with site.edit: not refused',
+    false === strpos($out, $roleMsg)
+);
+$t->check("role with site.edit: no DENIED row ($denied)", 0 === $denied);
 
 $t->finish();

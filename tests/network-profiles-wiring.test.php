@@ -97,8 +97,8 @@ $t->check(
 );
 $t->check(
     'B settings.edit is checked again, before the upload is read',
-    false !== $at("Authorization::assertPermission('settings.edit')")
-    && $at("Authorization::assertPermission('settings.edit')") < $at('openImportUpload(')
+    false !== $at("Authorization::refuses('settings.edit')")
+    && $at("Authorization::refuses('settings.edit')") < $at('openImportUpload(')
 );
 $t->check(
     'B the upload is read by the importers\' own helper, with their type check',
@@ -149,7 +149,7 @@ $exp = methodBody($pageSrc, 'netprofilesexport');
 $t->check('C the handler exists', '' !== $exp);
 $t->check(
     'C the session is checked and settings.view is checked again',
-    false !== strpos($exp, 'self::is_authorized();') && false !== strpos($exp, "Authorization::assertPermission('settings.view')")
+    false !== strpos($exp, 'self::is_authorized();') && false !== strpos($exp, "Authorization::refuses('settings.view')")
 );
 $t->check(
     'C the VLAN section is exported only with network.vlan',

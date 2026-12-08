@@ -1180,8 +1180,34 @@ class Authorization extends FOGBase
      */
     public static function assertPermission($perm, $message = '')
     {
+        if (self::refuses($perm)) {
+            throw new \Exception(
+                '' !== (string)$message
+                    ? (string)$message
+                    : _('You do not have permission to perform this action.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+    }
+    /**
+     * Does the current user lack a permission? Records the refusal if so.
+     *
+     * For an inline refusal that answers with its own body (a JSON error, a
+     * warning box, a code-0 throw) rather than the 403 exception that
+     * assertPermission() throws. The caller keeps its own answer and writes
+     * `if (Authorization::refuses('x')) { ... }`. This is the one writer of
+     * the `inline` DENIED row (#2559), and assertPermission() uses it.
+     * Unlike a try around assertPermission(), a failure inside can() is not
+     * caught here, so a database fault is never turned into a refusal.
+     *
+     * @param string $perm the permission ('host.delete')
+     *
+     * @return bool true when the user lacks it, and a DENIED row was written
+     */
+    public static function refuses($perm)
+    {
         if (self::can($perm)) {
-            return;
+            return false;
         }
         $node = strstr((string)$perm, '.', true);
         self::_auditGate(
@@ -1190,12 +1216,7 @@ class Authorization extends FOGBase
             'inline',
             false !== $node ? $node : (string)$perm
         );
-        throw new \Exception(
-            '' !== (string)$message
-                ? (string)$message
-                : _('You do not have permission to perform this action.'),
-            HTTPResponseCodes::HTTP_FORBIDDEN
-        );
+        return true;
     }
     /**
      * Resolve a management page request to a required permission.
