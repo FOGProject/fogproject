@@ -913,6 +913,10 @@ class Registration extends FOGBase
             }
             if (null === $profile && !self::getSetting('FOG_QUICKREG_AUTOPOP')) {
                 $this->_quickReg();
+                // _quickReg() created the host and answered. Falling on
+                // would register the same MAC a second time, and addPriMAC()
+                // then rightly refuses it as in use (#2572).
+                return;
             }
         }
         try {
@@ -996,6 +1000,10 @@ class Registration extends FOGBase
                 );
             }
             self::$Host->load();
+            // Only after the save, as in _quickReg() and _fullReg():
+            // addMAC() writes the hostMAC rows at once with the id the
+            // object holds. Without it the secondary MACs were dropped.
+            self::$Host->addMAC($this->MACs);
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
