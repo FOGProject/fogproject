@@ -400,12 +400,12 @@ echo "3b. a storage node re-requests a certificate that names its old address"
 pki="$tmp/pki/web"
 mkdir -p "$pki/ca" "$pki/leaf"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$pki/ca/.nodeChain.pem" \
-    -subj "/CN=test web CA" -days 1 >/dev/null 2>&1
+    -subj "/CN=test web CA" -days 200 >/dev/null 2>&1
 openssl req -newkey rsa:2048 -nodes -keyout "$pki/leaf/node.key" -out "$tmp/node.csr" \
     -subj "/CN=node" >/dev/null 2>&1
 printf 'subjectAltName=IP:10.0.0.5\n' > "$tmp/san.ext"
 openssl x509 -req -in "$tmp/node.csr" -CA "$pki/ca/.nodeChain.pem" -CAkey "$tmp/ca.key" \
-    -CAcreateserial -out "$pki/leaf/node.pem" -days 1 -extfile "$tmp/san.ext" >/dev/null 2>&1
+    -CAcreateserial -out "$pki/leaf/node.pem" -days 100 -extfile "$tmp/san.ext" >/dev/null 2>&1
 { body _installNodeWebCert; } > "$tmp/nodecert.sh"
 
 # run_nodecert <node address> -- prints "requested" if it asked the master.
