@@ -105,6 +105,8 @@ FOGBase::$settings = array_merge(
         'FOG_DISABLE_CHKDSK' => '1',
         // #2354: ships off, so the stock kernel line has no diskcheck=.
         'FOG_DISK_HEALTH_CHECK' => 'off',
+        // #2640: ships off, so the stock kernel line has no diskselect=.
+        'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
@@ -249,6 +251,7 @@ Route::$rows = [
     ],
     // The firmware task types the menu creates (#2457, phase 5).
     'tasktype' => [
+        (object)['id' => 1, 'name' => 'Deploy'],
         (object)['id' => 29, 'name' => 'Firmware Inventory'],
         (object)['id' => 30, 'name' => 'Firmware Update'],
     ],
@@ -264,6 +267,27 @@ Route::$rows = [
  */
 foreach ((array)($scenario['mcastAssoc'] ?? []) as $assoc) {
     Route::$rows['multicastsessionassociation'][] = (object)$assoc;
+}
+// 'joinSession' makes one joinable session for the sessionJoin lookup
+// (#2641): ['id' => msID, 'name' => name, 'image' => image id]. It is the
+// session row, and the association row that gives it its image.
+// 'moreSessions' adds more sessions of the same shape after it, for a name
+// that two storage groups both use.
+Route::$rows['multicastsession'] = [];
+$sessionFixtures = array_merge(
+    empty($scenario['joinSession']) ? [] : [$scenario['joinSession']],
+    (array)($scenario['moreSessions'] ?? [])
+);
+foreach ($sessionFixtures as $js) {
+    Route::$rows['multicastsession'][] = (object)[
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'stateID' => 1,
+    ];
+    Route::$rows['multicastsessionassociation'][] = (object)[
+        'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
+        'image' => $js['image'],
+        'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
+    ];
 }
 // 'taskTypes' adds task type rows by id, for the Deploy (1) and Join
 // Multicast (8) branches (#2641). Off unless a scenario names them.
@@ -394,6 +418,7 @@ if (!empty($scenario['login'])) {
 \FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
 // 'outOfScopeHosts': host ids outside the account's site scope (#2641).
 \FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
+\FOG\Authorization::$zeroIdOutOfScope = !empty($scenario['zeroIdOutOfScope']);
 \FOG\Authorization::$outOfScopeImages = array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
@@ -663,6 +688,19 @@ register_shutdown_function(
         if (!empty($scenario['printTasks'])) {
             echo '#tasks ', json_encode(\FOG\StubHost::$packages), "\n";
         }
+        // The scope questions the menu asked for images (#2641): the image id
+        // and account each imageInScope() call received. Opt-in.
+        if (!empty($scenario['printScopeCalls'])) {
+            echo '#scopecalls ', json_encode(
+                [
+                    'image' => \FOG\BootPin::$imageCalls,
+                ]
+            ), "\n";
+        }
+        // Every createImagePackage() argument (#2640), opt-in too.
+        if (!empty($scenario['printPackageArgs'])) {
+            echo '#package-args ', json_encode(\FOG\StubHost::$packageArgs), "\n";
+        }
         if (\FOG\HostManager::$updates) {
             echo '#harness-writes ', json_encode(\FOG\HostManager::$updates), "\n";
         }
@@ -758,10 +796,28 @@ if ($falseTasking) {
             false
         );
     } else {
-        $menu->falseTasking('', $falseImage);
+        // 'falseTaskingNoAsk' is an unattended Boot PIN: $askDisk false
+        // (#2640).
+        $menu->falseTasking(
+            '',
+            $falseImage,
+            null,
+            empty($scenario['falseTaskingNoAsk'])
+        );
     }
     // What falseTasking() handed BootToken::issue(). The stub is
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.
     echo "\n#boottoken ", json_encode(\FOG\BootToken::$recorded), "\n";
+}
+
+/*
+ * A Boot PIN deploy of a registered host (#2640). deployImagePin() is public
+ * and the PIN dispatch that reaches it needs a PIN fixture, so a scenario
+ * names it: 'image' is the image row, 'askDisk' is its third argument.
+ */
+if (isset($scenario['deployImagePin'])) {
+    $pin = (array)$scenario['deployImagePin'];
+    $pinImage = (new \FOG\StubTask(['image' => (array)$pin['image']]))->getImage();
+    $menu->deployImagePin($pinImage, 'tech.admin', !empty($pin['askDisk']));
 }

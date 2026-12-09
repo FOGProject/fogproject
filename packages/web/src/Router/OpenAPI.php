@@ -3022,13 +3022,26 @@ class OpenAPI extends FOGBase
     /**
      * The 400 description of the two boot PIN routes.
      *
+     * @param bool $unattended True for the image route, which also refuses
+     *                         an `unattended` that is not a boolean.
+     *
      * @return string
      */
-    private static function _pinBadMinutes()
+    private static function _pinBadMinutes($unattended = false)
     {
         // The maximum is a server setting, so the document names the
         // setting and its default, two fixed constants, and never the
         // value a server has set, which would vary by server.
+        if ($unattended) {
+            return sprintf(
+                _('The body is not valid JSON, or minutes is not an integer '
+                . 'from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the '
+                . 'PIN would end too late to store, or unattended is not '
+                . 'true or false.'),
+                BootPin::MIN_MINUTES,
+                BootPin::DEFAULT_MAX_MINUTES
+            );
+        }
         return sprintf(
             _('The body is not valid JSON, or minutes is not an integer '
             . 'from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the '
@@ -3040,10 +3053,24 @@ class OpenAPI extends FOGBase
     /**
      * The optional request body of the two boot PIN routes.
      *
+     * @param bool $unattended True for the image route, which adds the
+     *                         `unattended` field. A session PIN is never
+     *                         unattended, so its route does not list it.
+     *
      * @return array
      */
-    private static function _pinRequestBody()
+    private static function _pinRequestBody($unattended = false)
     {
+        $extra = !$unattended ? [] : [
+            'unattended' => [
+                'type' => 'boolean',
+                'default' => false,
+                'description' => _('True starts the deploy as soon as the '
+                    . 'PIN is entered at the iPXE menu, with no "Deploy this '
+                    . 'image?" screen. The disk checks still run. Any value '
+                    . 'other than true or false is refused with 400.')
+            ]
+        ];
         return [
             'required' => false,
             'content' => ['application/json' => ['schema' => [
@@ -3064,7 +3091,7 @@ class OpenAPI extends FOGBase
                             BootPin::DEFAULT_MAX_MINUTES
                         )
                     ]
-                ]
+                ] + $extra
             ]]]
         ];
     }
@@ -4118,7 +4145,9 @@ class OpenAPI extends FOGBase
                         . 'that maximum if none is given, and '
                         . 'deploys this image only, to any host that uses '
                         . 'it before then. The host\'s own assigned image '
-                        . 'does not change. A task made by that deploy is '
+                        . 'does not change. With `unattended` true in the '
+                        . 'body the deploy starts with no confirmation '
+                        . 'screen. A task made by that deploy is '
                         . 'owned by the user who requested the PIN. Needs '
                         . 'the Deploy task type as well as task.task. '
                         . 'Audited as bootpin.issued.'),
@@ -4140,13 +4169,13 @@ class OpenAPI extends FOGBase
                                 ]
                             ]]]
                         ],
-                        '400' => ['description' => self::_pinBadMinutes()],
+                        '400' => ['description' => self::_pinBadMinutes(true)],
                         '404' => ['description' => _('No such image.')]
                     ] + self::_conflictResponse(
                         _('The image is not enabled.')
                     ),
                     [self::_idParameter()],
-                    self::_pinRequestBody()
+                    self::_pinRequestBody(true)
                 )
             ],
             '/image/{id}/integrity' => [

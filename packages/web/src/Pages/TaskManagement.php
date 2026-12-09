@@ -445,39 +445,7 @@ class TaskManagement extends FOGPage
             // Two states in one modal. The request state asks how long the
             // PIN works and issues nothing; the result state shows the PIN.
             // fog.task.list.js swaps them with d-none.
-            '<div id="boot-pin-request">'
-            . '<label for="boot-pin-minutes">'
-            . _('Expires after (minutes)')
-            . '</label>'
-            . '<input type="number" class="form-control" '
-            . 'id="boot-pin-minutes" min="'
-            . BootPin::MIN_MINUTES
-            . '" max="'
-            . BootPin::maxMinutes()
-            . '" placeholder="'
-            . BootPin::pinMinutes()
-            . '"/>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Default expiry is: %d minute',
-                    'Default expiry is: %d minutes',
-                    BootPin::pinMinutes()
-                ),
-                BootPin::pinMinutes()
-            )
-            . '</p>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Maximum: %d minute',
-                    'Maximum: %d minutes',
-                    BootPin::maxMinutes()
-                ),
-                BootPin::maxMinutes()
-            )
-            . '</p>'
-            . '</div>'
+            self::bootPinRequestFields('boot-pin')
             . '<div id="boot-pin-result" class="d-none">'
             . '<p>'
             . _('Type this PIN at the iPXE menu, under Join Multicast '

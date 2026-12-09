@@ -180,7 +180,8 @@ class BootPin extends FOGController
         'userID' => 'bpCreatedBy',
         'createdTime' => 'bpCreatedTime',
         'expires' => 'bpExpires',
-        'revoked' => 'bpRevoked'
+        'revoked' => 'bpRevoked',
+        'unattended' => 'bpUnattended'
     ];
 
     /**
@@ -319,6 +320,33 @@ class BootPin extends FOGController
     }
 
     /**
+     * A lifetime in the largest unit that divides it exactly, for the help
+     * lines on the PIN forms (#2638): 60 is "1 hour", 90 is "90 minutes",
+     * 2880 is "2 days", 20160 is "2 weeks". Months and years are not used:
+     * they have no fixed length in minutes.
+     *
+     * @param int $minutes The lifetime in minutes.
+     *
+     * @return string
+     */
+    public static function humanMinutes(int $minutes): string
+    {
+        if (0 !== $minutes && 0 === $minutes % 10080) {
+            $n = intdiv($minutes, 10080);
+            return sprintf(ngettext('%d week', '%d weeks', $n), $n);
+        }
+        if (0 !== $minutes && 0 === $minutes % 1440) {
+            $n = intdiv($minutes, 1440);
+            return sprintf(ngettext('%d day', '%d days', $n), $n);
+        }
+        if (0 !== $minutes && 0 === $minutes % 60) {
+            $n = intdiv($minutes, 60);
+            return sprintf(ngettext('%d hour', '%d hours', $n), $n);
+        }
+        return sprintf(ngettext('%d minute', '%d minutes', $minutes), $minutes);
+    }
+
+    /**
      * Checks a lifetime a caller chose for one PIN.
      *
      * Null means the caller chose none, so pinMinutes() applies. Anything
@@ -433,6 +461,9 @@ class BootPin extends FOGController
      *                         passes it.
      * @param int    $minutes  How long this PIN works, MIN_MINUTES to
      *                         maxMinutes(). Null uses pinMinutes().
+     * @param bool   $unattended An image PIN that deploys with no confirm
+     *                         screen at the iPXE menu. Ignored for a
+     *                         session PIN, which is never unattended.
      *
      * @throws \Exception With code 400 if $minutes is not allowed.
      *
@@ -443,7 +474,8 @@ class BootPin extends FOGController
         $targetID,
         $userID,
         $now = null,
-        $minutes = null
+        $minutes = null,
+        $unattended = false
     ) {
         // First, so a bad lifetime never reaches the database.
         $minutes = self::lifetimeMinutes($minutes, $now);
@@ -473,6 +505,10 @@ class BootPin extends FOGController
         );
         $length = self::pinLength();
         $expires = self::_shift($now, $minutes * 60);
+        // Image PINs only: a session PIN always keeps its join screen.
+        $unattendedFlag = self::SCOPE_IMAGE === $scope && true === $unattended
+            ? 1
+            : 0;
         for ($draw = 0; $draw < self::MAX_DRAWS; $draw++) {
             $pin = str_pad(
                 (string)random_int(0, (10 ** $length) - 1),
@@ -490,9 +526,10 @@ class BootPin extends FOGController
             $result = self::$DB->query(
                 'INSERT INTO `bootPins`'
                 . ' (`bpHash`,`bpScope`,`bpTargetID`,`bpCreatedBy`,'
-                . '`bpCreatedTime`,`bpExpires`,`bpRevoked`,`bpSecret`)'
+                . '`bpCreatedTime`,`bpExpires`,`bpRevoked`,`bpSecret`,'
+                . '`bpUnattended`)'
                 . ' VALUES (:hash,:scope,:target,:user,:created,:expires,0,'
-                . ':secret)',
+                . ':secret,:unattended)',
                 [],
                 [
                     ':hash' => $hash,
@@ -505,7 +542,8 @@ class BootPin extends FOGController
                     // otherwise: the PIN works, it is not recoverable.
                     ':secret' => self::SCOPE_IMAGE === $scope
                         ? self::sealPin($pin)
-                        : null
+                        : null,
+                    ':unattended' => $unattendedFlag
                 ]
             );
             // A failed insert must not hand back a PIN that opens nothing.
@@ -518,6 +556,8 @@ class BootPin extends FOGController
                 $scope,
                 $targetID,
                 sprintf('pin=%d expires=%s', $id, $expires)
+                // The audit shows who issued a PIN that skips the screen.
+                . ($unattendedFlag ? ' unattended=1' : '')
             );
             return ['id' => $id, 'pin' => $pin, 'expires' => $expires];
         }
@@ -608,16 +648,23 @@ class BootPin extends FOGController
      * before this runs; the Deploy task type is checked here, because a PIN is
      * the Deploy Image menu item without its password.
      *
-     * @param int $imageID The image.
-     * @param int $userID  The requesting user.
-     * @param int $minutes How long the PIN works. Null uses pinMinutes().
+     * @param int  $imageID    The image.
+     * @param int  $userID     The requesting user.
+     * @param int  $minutes    How long the PIN works. Null uses pinMinutes().
+     * @param bool $unattended True deploys with no confirm screen at the
+     *                         iPXE menu. The same permission covers it: the
+     *                         screen is a convenience, not an authorization.
      *
      * @throws \Exception With an HTTP status as its code.
      *
      * @return array id, pin, expires.
      */
-    public static function issueForImage($imageID, $userID, $minutes = null)
-    {
+    public static function issueForImage(
+        $imageID,
+        $userID,
+        $minutes = null,
+        $unattended = false
+    ) {
         // Before any lookup, so a bad lifetime never reaches the database.
         $minutes = self::lifetimeMinutes($minutes);
         // The refusal writes a DENIED audit row (#2559).
@@ -656,7 +703,8 @@ class BootPin extends FOGController
             (int)$imageID,
             (int)$userID,
             null,
-            $minutes
+            $minutes,
+            true === $unattended
         );
         if (false === $issued) {
             throw new \Exception(
@@ -1051,7 +1099,8 @@ class BootPin extends FOGController
      *
      * @return array result ('ok', 'wrong' or 'locked'), key (the locked key
      *               for 'locked', else ''), and pin (id, scope, targetID,
-     *               userID, expires for 'ok', else null).
+     *               userID, expires, unattended 0 or 1 for 'ok', else
+     *               null). unattended comes from the stored row only.
      */
     public static function resolve($pin, $scope, $ip, $mac, $now = null)
     {
@@ -1068,7 +1117,7 @@ class BootPin extends FOGController
             $found = self::$DB
                 ->query(
                     'SELECT `bpID`,`bpScope`,`bpTargetID`,`bpCreatedBy`,'
-                    . '`bpExpires` FROM `bootPins`'
+                    . '`bpExpires`,`bpUnattended` FROM `bootPins`'
                     . ' WHERE `bpHash` = :hash AND `bpScope` = :scope'
                     . ' AND `bpRevoked` = 0 AND `bpExpires` > :now'
                     . ' ORDER BY `bpID` DESC LIMIT 1',
@@ -1099,7 +1148,8 @@ class BootPin extends FOGController
                 'scope' => (string)$row['bpScope'],
                 'targetID' => (int)$row['bpTargetID'],
                 'userID' => (int)$row['bpCreatedBy'],
-                'expires' => (string)$row['bpExpires']
+                'expires' => (string)$row['bpExpires'],
+                'unattended' => 1 === (int)($row['bpUnattended'] ?? 0) ? 1 : 0
             ]
         ];
     }

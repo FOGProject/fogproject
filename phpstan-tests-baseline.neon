@@ -639,13 +639,13 @@ parameters:
 		-
 			message: '#^Access to an undefined static property FOG\\Route\:\:\$rows\.$#'
 			identifier: staticProperty.notFound
-			count: 6
+			count: 7
 			path: tests/lib/bootmenu-harness.php
 
 		-
 			message: '#^Parameter \#1 \$class of class FOG\\Image constructor expects string, array given\.$#'
 			identifier: argument.type
-			count: 1
+			count: 2
 			path: tests/lib/bootmenu-harness.php
 
 		-

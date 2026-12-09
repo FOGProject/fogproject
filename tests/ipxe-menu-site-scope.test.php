@@ -94,7 +94,7 @@ function scopePost(array $post, array $more = [])
         'login' => true,
         'host' => [
             'id' => 1, 'name' => 'testhost',
-            'image' => ['id' => 5, 'name' => 'img', 'isEnabled' => 1],
+            'image' => ['id' => 1, 'name' => 'img', 'isEnabled' => 1],
         ],
         'printTasks' => true,
         'taskTypes' => [1, 8],
@@ -102,7 +102,7 @@ function scopePost(array $post, array $more = [])
 }
 
 $branches = [
-    'qihost' => ['qihost' => '1', 'imageID' => '5'],
+    'qihost' => ['qihost' => '1', 'imageID' => '1'],
     'sessionJoin' => [
         'sessionJoin' => '1', 'sessname' => 'lab', 'sessclients' => '2',
         'sessminutes' => '1',
@@ -150,13 +150,14 @@ foreach ($branches as $label => $post) {
 }
 
 // A host with no record: the menu skips the host check and images it through
-// falseTasking(). The stub mirrors Authorization::objectInScope id<1, so this
-// pins the menu's own isValid() early return, not the real rule.
+// falseTasking(). The real objectInScope() answers true for id < 1; the stub
+// is told to answer false (`zeroIdOutOfScope`), so only the menu's own
+// isValid() early return keeps this host from being refused.
 $out = scopeRender(
     scopePost(
         $branches['qihost'],
         ['host' => [], 'regMenu' => ['fog.deployimage' => 0],
-            'outOfScopeHosts' => [1]]
+            'zeroIdOutOfScope' => true]
     )
 );
 $check(
@@ -207,7 +208,7 @@ foreach ($branches as $label => $post) {
 // BootPin::imageInScope() makes for a user.
 $imageRefusal = 'echo That image is not in a site this account manages.';
 $regDeploy = ['regMenu' => ['fog.deployimage' => 0]];
-$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [5]]));
+$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [1]]));
 $check(
     false !== strpos($out, $imageRefusal) && [] === scopeTasks($out),
     'qihost: an image out of scope is refused for a registered host, no task',
@@ -216,7 +217,7 @@ $check(
 $out = scopeRender(
     scopePost(
         $branches['qihost'],
-        ['host' => [], 'outOfScopeImages' => [5]] + $regDeploy
+        ['host' => [], 'outOfScopeImages' => [1]] + $regDeploy
     )
 );
 $check(
@@ -224,10 +225,166 @@ $check(
     'qihost: an image out of scope is refused for an unregistered host, no token',
     $out
 );
-$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [6]]));
+$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [2]]));
 $check(
     false === strpos($out, $imageRefusal) && 1 === count((array)scopeTasks($out)),
     'qihost: a different image out of scope does not refuse this one',
+    $out
+);
+// Both image questions carry the signed-in account's id (the stub account is
+// 1). A call with no user would only check the image exists, so an
+// out-of-scope image would pass.
+$scopeCalls = function ($out) {
+    return 1 === preg_match('/^#scopecalls (.*)$/m', $out, $m)
+        ? json_decode($m[1], true)
+        : null;
+};
+$out = scopeRender(scopePost($branches['qihost'], ['printScopeCalls' => true]));
+$calls = $scopeCalls($out);
+$check(
+    [[1, 1]] === ($calls['image'] ?? null),
+    'qihost: the image check receives the signed-in account id',
+    $out
+);
+$out = scopeRender(
+    scopePost(
+        ['imageID' => ''] + $branches['qihost'],
+        ['settings' => ['FOG_IMAGE_LIST_MENU' => '1'], 'printScopeCalls' => true]
+    )
+);
+$calls = $scopeCalls($out);
+$listCalls = (array)($calls['image'] ?? []);
+$check(
+    [] !== $listCalls
+    && [] === array_filter($listCalls, function ($c) {
+        return 1 !== $c[1];
+    }),
+    'the image list asks the rule once per image, as the signed-in account',
+    $out
+);
+// Join Multicast to an existing session: the session's image has to be in the
+// account's scope (#2641). The session is image 2; the account's own host
+// image is 1, so a refusal cannot come from the host's image.
+$joinPost = [
+    'sessionJoin' => '1', 'sessname' => 'lab',
+];
+$joinSess = ['id' => 7, 'name' => 'lab', 'image' => 2];
+$sessRefusal = "echo That session's image is not in a site this account manages.";
+$joinHosts = [
+    'registered' => [],
+    'unregistered' => ['host' => [], 'regMenu' => ['fog.multijoin' => 0]],
+];
+foreach ($joinHosts as $kind => $hostSc) {
+    $out = scopeRender(
+        scopePost(
+            $joinPost,
+            $hostSc + [
+                'joinSession' => $joinSess, 'outOfScopeImages' => [2],
+                'printScopeCalls' => true,
+            ]
+        )
+    );
+    $calls = $scopeCalls($out);
+    $check(
+        false !== strpos($out, $sessRefusal)
+        && [[2, 1]] === ($calls['image'] ?? null)
+        && [] === scopeTasks($out) && false === strpos($out, 'fogtoken='),
+        "sessionJoin: a session image out of scope is refused ($kind host), no task, no join",
+        $out
+    );
+    $out = scopeRender(
+        scopePost(
+            $joinPost,
+            $hostSc + ['joinSession' => $joinSess, 'printScopeCalls' => true]
+        )
+    );
+    $calls = $scopeCalls($out);
+    $joined = 'registered' === $kind
+        ? 1 === count((array)scopeTasks($out))
+        : false !== strpos($out, 'fogtoken=');
+    $check(
+        false === strpos($out, $sessRefusal) && $joined
+        && [[2, 1]] === ($calls['image'] ?? null),
+        "sessionJoin: a session image in scope joins ($kind host), checked as account 1",
+        $out
+    );
+}
+// A session whose image row is gone (id 0) has no image to scope: no site
+// refusal, the old behavior.
+$out = scopeRender(
+    scopePost(
+        $joinPost,
+        [
+            'joinSession' => ['id' => 7, 'name' => 'lab', 'image' => 0],
+            'outOfScopeImages' => [1, 2], 'printScopeCalls' => true,
+        ]
+    )
+);
+$calls = $scopeCalls($out);
+$check(
+    false === strpos($out, $sessRefusal) && [] === ($calls['image'] ?? null),
+    'sessionJoin: a session with no image is not refused for its site',
+    $out
+);
+// Create Session: the session multicasts the host's own image (1), which has
+// to be in the account's scope.
+$createPost = $branches['sessionJoin'];
+$createPost['sessminutes'] = '5';
+$createRefusal = 'echo That image is not in a site this account manages.';
+$out = scopeRender(
+    scopePost($createPost, ['outOfScopeImages' => [1], 'printScopeCalls' => true])
+);
+$calls = $scopeCalls($out);
+$check(
+    false !== strpos($out, $createRefusal) && [] === scopeTasks($out)
+    && [[1, 1]] === ($calls['image'] ?? null),
+    'Create Session: the host image out of scope is refused, no task, as account 1',
+    $out
+);
+$out = scopeRender(scopePost($createPost, ['printScopeCalls' => true]));
+$calls = $scopeCalls($out);
+$check(
+    false === strpos($out, $createRefusal) && 1 === count((array)scopeTasks($out))
+    && [[1, 1]] === ($calls['image'] ?? null),
+    'Create Session: the host image in scope creates the session, as account 1',
+    $out
+);
+// The join goes by name inside the host's own storage group
+// (Host::createImagePackage()), so the session the menu checked is not
+// always the one joined. Every joinable session with the name is checked.
+// Create Session onto a name an out-of-scope session already uses: the
+// host's image (1) is in scope, the existing session's image (2) is not.
+$out = scopeRender(
+    scopePost(
+        $createPost,
+        ['joinSession' => $joinSess, 'outOfScopeImages' => [2], 'printScopeCalls' => true]
+    )
+);
+$calls = $scopeCalls($out);
+$check(
+    false !== strpos($out, $sessRefusal) && [] === scopeTasks($out)
+    && in_array([2, 1], (array)($calls['image'] ?? []), true),
+    'Create Session: a name an out-of-scope session uses is refused, no task',
+    $out
+);
+// Two sessions named "lab": the one the menu finds first (7, image 1) is in
+// scope, the other (8, image 2) is not. The check reads every session with
+// the name, so the fixture needs no storage group.
+$out = scopeRender(
+    scopePost(
+        $joinPost,
+        [
+            'joinSession' => ['id' => 7, 'name' => 'lab', 'image' => 1],
+            'moreSessions' => [['id' => 8, 'name' => 'lab', 'image' => 2]],
+            'outOfScopeImages' => [2], 'printScopeCalls' => true,
+        ]
+    )
+);
+$calls = $scopeCalls($out);
+$check(
+    false !== strpos($out, $sessRefusal) && [] === scopeTasks($out)
+    && in_array([2, 1], (array)($calls['image'] ?? []), true),
+    'sessionJoin: a second session with the name and an out-of-scope image is refused',
     $out
 );
 // The list shows the images the account may deploy and hides the others.

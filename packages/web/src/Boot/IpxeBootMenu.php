@@ -1585,15 +1585,19 @@ class IpxeBootMenu extends BootMenuBase
      * Checks that a session is valid and integrates the host to that
      * tasking.
      *
+     * @param int|null $userID The account that signed in at the menu, whose
+     *                         site scope the session's image has to be in
+     *                         (#2641)
+     *
      * @return void
      */
-    public function sesscheck()
+    public function sesscheck($userID = null)
     {
         // The operator has already been told the name does not exist and
         // answered the size and wait prompts, so this is a create, not a
         // lookup.
         if (self::hasRequestParam('sessclients')) {
-            $this->sesscreate();
+            $this->sesscreate($userID);
             return;
         }
         // cancel() and complete() blank msName, so an empty name is not a
@@ -1658,7 +1662,7 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        $this->multijoin($MulticastSession->get('id'));
+        $this->multijoin($MulticastSession->get('id'), null, $userID);
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -1765,7 +1769,15 @@ class IpxeBootMenu extends BootMenuBase
             str_replace("\0", '', (string)IpxeForm::param('sessname', ''))
         );
     }
-    public function sesscreate()
+    /**
+     * Creates a multicast session from the console, or joins one by name.
+     *
+     * @param int|null $userID the account that signed in at the menu, for
+     *                         the image scope checks (#2641). Null skips them.
+     *
+     * @return void
+     */
+    public function sesscreate($userID = null)
     {
         $sessname = self::_sessName();
         $expected = (int)self::requestParam('sessclients');
@@ -1783,6 +1795,24 @@ class IpxeBootMenu extends BootMenuBase
                     'sleep 3',
                 ]
             );
+            return;
+        }
+        // The session multicasts the host's own image, so that image must be
+        // in the signed-in account's scope, as for Deploy Image (#2641).
+        $hostImage = (int)self::$Host->get('imageID');
+        if (null !== $userID
+            && $hostImage >= 1
+            && !BootPin::imageInScope($hostImage, $userID)
+        ) {
+            $this->_say(
+                'sessimageoutofscope',
+                ['echo That image is not in a site this account manages.']
+            );
+            return;
+        }
+        // createImagePackage() joins an existing session with this name if
+        // it finds one, and that session carries its own image.
+        if ($this->_refuseSessionNameOutOfScope($sessname, $userID)) {
             return;
         }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
@@ -1809,6 +1839,49 @@ class IpxeBootMenu extends BootMenuBase
             $minutes * 60
         );
         $this->_chainBoot(false, true);
+    }
+    /**
+     * Refuses a join by name when a joinable session with that name carries
+     * an image outside the account's site scope (#2641).
+     *
+     * Host::createImagePackage() joins by name inside the host's own storage
+     * group. That is not always the session this menu found or showed, so
+     * every joinable session with the name is checked. A session whose image
+     * is gone (id 0) has no image to scope and is not refused.
+     *
+     * @param string   $name   the session name the join uses
+     * @param int|null $userID the signed-in account; null skips the check
+     *
+     * @return bool true when refused; the refusal is already printed
+     */
+    private function _refuseSessionNameOutOfScope($name, $userID)
+    {
+        if (null === $userID) {
+            return false;
+        }
+        $Sessions = Route::getList(
+            'multicastsession',
+            [
+                'name' => $name,
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+            ]
+        );
+        foreach ((array)$Sessions as $Session) {
+            $imageID = (int)(new MulticastSession($Session->id))
+                ->getImage()
+                ->get('id');
+            if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
+                $this->_say(
+                    'sessimageoutofscope',
+                    ['echo That session\'s image is not in a site this account manages.']
+                );
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Asks user what the name of the session is they want to join
@@ -1946,9 +2019,12 @@ class IpxeBootMenu extends BootMenuBase
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        // The session's image must be in the requester's scope, as for a
+        // join at the menu (#2641): the PIN carries that account's rights.
         $this->multijoin(
             (int)$row['targetID'],
-            (string)$requester->get('name')
+            (string)$requester->get('name'),
+            (int)$requester->get('id')
         );
     }
     /**
@@ -2157,6 +2233,9 @@ class IpxeBootMenu extends BootMenuBase
      * because the confirm post is an ordinary POST that a client can send
      * without ever having seen the menu.
      *
+     * An unattended PIN (#2639) makes the task on the first post, with no
+     * confirm menu. Every check before the menu still runs first.
+     *
      * The PIN is the only credential, and the task runs as the administrator
      * who requested it, who is checked again now. The host's own assigned
      * image is not changed: the task carries the PIN's image.
@@ -2212,8 +2291,14 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        if (!self::hasRequestParam('imagePinConfirm')
-            || !self::requestParam('imagePinConfirm')
+        // An unattended PIN (#2639) skips the confirm menu, as a posted
+        // imagePinConfirm=1 does. Only here, after every check above has
+        // passed. The flag comes from the stored row that _pinResolve()
+        // returned, never from a request parameter.
+        $unattended = 1 === (int)($row['unattended'] ?? 0);
+        if (!$unattended
+            && (!self::hasRequestParam('imagePinConfirm')
+            || !self::requestParam('imagePinConfirm'))
         ) {
             $this->_pinImageConfirm($image);
             return;
@@ -2222,7 +2307,8 @@ class IpxeBootMenu extends BootMenuBase
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_IMAGE,
             (int)$row['targetID'],
-            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac),
+            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac)
+            . ($unattended ? ' unattended=1' : ''),
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
@@ -2231,7 +2317,13 @@ class IpxeBootMenu extends BootMenuBase
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        $this->deployImagePin($image, (string)$requester->get('name'));
+        // An unattended PIN never asks for the target disk (#2640): nobody
+        // is at the console to answer, and the menu would time out.
+        $this->deployImagePin(
+            $image,
+            (string)$requester->get('name'),
+            !$unattended
+        );
     }
     /**
      * Loads the two records a matched image PIN stands for.
@@ -2278,13 +2370,15 @@ class IpxeBootMenu extends BootMenuBase
      * @param Image  $Image    the image the PIN names
      * @param string $username the administrator who requested the PIN, and
      *                         the owner of the task
+     * @param bool   $askDisk  false for an unattended PIN: the deploy never
+     *                         asks for the target disk (#2640)
      *
      * @return void
      */
-    public function deployImagePin(Image $Image, $username)
+    public function deployImagePin(Image $Image, $username, $askDisk = true)
     {
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', $Image, $username);
+            $this->falseTasking('', $Image, $username, $askDisk);
             return;
         }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
@@ -2313,7 +2407,8 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 NodeAddress::FAMILY_AUTO,
                 0,
-                (int)$Image->get('id')
+                (int)$Image->get('id'),
+                $askDisk ? $this->_consoleDiskSelect($Image) : 0
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -2330,6 +2425,30 @@ class IpxeBootMenu extends BootMenuBase
                 false
             );
         }
+    }
+    /**
+     * The disk-select mode of a boot-menu Deploy Image for a registered
+     * host (#2640).
+     *
+     * 2 (FOS asks for the target disk when several qualify) when
+     * FOG_DISKSELECT_CONSOLE is on, the image is not a multiple-disk (mpa)
+     * image, and the host has no Host Primary Disk. A Host Primary Disk is
+     * an explicit admin choice and wins; FOS also skips the menu then.
+     * Otherwise 0.
+     *
+     * @param Image $Image the image the task deploys
+     *
+     * @return int 0 or 2
+     */
+    private function _consoleDiskSelect(Image $Image)
+    {
+        if (1 !== (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
+            || 'mpa' === $Image->getImageType()->get('type')
+            || '' !== trim((string)self::$Host->get('kernelDevice'))
+        ) {
+            return 0;
+        }
+        return 2;
     }
     /**
      * Shows what an image PIN deploys and asks the technician to confirm.
@@ -2394,11 +2513,18 @@ class IpxeBootMenu extends BootMenuBase
      *                              username the menu posted. A deploy by
      *                              boot PIN posts none, and passes the
      *                              account that requested the PIN.
+     * @param bool        $askDisk  false for an unattended Boot PIN: the
+     *                              deploy never asks for the target disk
+     *                              (#2640)
      *
      * @return void
      */
-    public function falseTasking($mc = false, $Image = false, $username = null)
-    {
+    public function falseTasking(
+        $mc = false,
+        $Image = false,
+        $username = null,
+        $askDisk = true
+    ) {
         $this->_kernel = str_replace(
             $this->_storage,
             '',
@@ -2414,6 +2540,7 @@ class IpxeBootMenu extends BootMenuBase
         $serviceNames = [
             'FOG_DISABLE_CHKDSK',
             'FOG_DISK_HEALTH_CHECK',
+            'FOG_DISKSELECT_CONSOLE',
             'FOG_KERNEL_ARGS',
             'FOG_KERNEL_DEBUG',
             'FOG_MULTICAST_RENDEZVOUS',
@@ -2422,6 +2549,7 @@ class IpxeBootMenu extends BootMenuBase
         list(
             $chkdsk,
             $diskcheck,
+            $diskselConsole,
             $kargs,
             $kdebug,
             $mcastrdv,
@@ -2618,6 +2746,18 @@ class IpxeBootMenu extends BootMenuBase
                 'active' => in_array($diskcheck, ['warn', 'block'], true),
             ],
             [
+                // #2640: FOS asks for the target disk when several qualify.
+                // Not on a multicast join or an mpa image, not for an
+                // unattended Boot PIN, and not when FOG_NONREG_DEVICE names
+                // the disk: fdrive= below is the admin's explicit choice.
+                'value' => 'diskselect=multi',
+                'active' => $askDisk
+                    && !$mc
+                    && 1 === (int)$diskselConsole
+                    && 'mpa' !== $imgType
+                    && !$nondev,
+            ],
+            [
                 'value' => 'debug',
                 'active' => $kdebug,
             ],
@@ -2666,17 +2806,16 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
-            // Only the images the account may deploy: the rule setTasking()
-            // asks, so a listed image is never one it then refuses.
+            // Only the images the account may deploy, by the same rule
+            // setTasking() refuses with. scopedObjectIDs() does not read
+            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
+            // image the deploy then refuses.
             if (null !== $userID) {
                 $Images = array_values(
                     array_filter(
                         (array)$Images,
                         function ($Image) use ($userID) {
-                            return BootPin::imageInScope(
-                                (int)$Image->id,
-                                $userID
-                            );
+                            return BootPin::imageInScope((int)$Image->id, $userID);
                         }
                     )
                 );
@@ -2769,16 +2908,26 @@ class IpxeBootMenu extends BootMenuBase
      *                         username the menu posted. A join by boot PIN
      *                         posts none, and passes the account that
      *                         requested the PIN.
+     * @param int|null $userID The account that signed in at the menu, whose
+     *                         site scope the session's image has to be in
+     *                         (#2641). A join by boot PIN passes the account
+     *                         that requested the PIN. Null skips the check.
      *
      * @return void
      */
-    public function multijoin($msid, $username = null)
+    public function multijoin($msid, $username = null, $userID = null)
     {
         $MultiSess = new MulticastSession($msid);
         if (!$MultiSess->isValid()) {
             return;
         }
         $msImage = $MultiSess->getImage()->get('id');
+        // Before the host is changed and before any task, for a registered
+        // host and for falseTasking() alike. The join goes by name, so every
+        // session with this name is checked, not only this one.
+        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
+            return;
+        }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $h_Image = 0;
             $Image = self::$Host->getImage();
@@ -3041,10 +3190,11 @@ class IpxeBootMenu extends BootMenuBase
      * Is this host in a site the account manages (#2641)?
      *
      * The web UI and the REST API refuse a host outside the account's site
-     * scope, so a task made from the menu has to as well. A host with no
-     * record (id below 1) is in every scope: objectInScope() answers true,
-     * so an unregistered host is imaged as before. Says why not on the
-     * client screen when the host is out of scope.
+     * scope, so a task made from the menu has to as well. An invalid
+     * (unregistered) host and a pending host return false before the scope
+     * is asked: they are imaged through falseTasking(), make no host-bound
+     * task, and have no host to scope. Says why not on the client screen
+     * when a registered host is out of scope.
      *
      * @param object $tmpUser the account that signed in at the menu
      *
@@ -3265,7 +3415,7 @@ class IpxeBootMenu extends BootMenuBase
                 // The name can arrive with the credentials, in which case
                 // there is nothing left to prompt for.
                 if (self::hasRequestParam('sessname')) {
-                    $this->sesscheck();
+                    $this->sesscheck((int)$tmpUser->get('id'));
                 } else {
                     $this->sessjoin();
                 }
@@ -3386,7 +3536,20 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)IpxeForm::param('username', '')
+                (string)IpxeForm::param('username', ''),
+                '',
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                NodeAddress::FAMILY_AUTO,
+                0,
+                0,
+                // #2640: ask for the target disk when several qualify.
+                $this->_consoleDiskSelect(self::$Host->getImage())
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {

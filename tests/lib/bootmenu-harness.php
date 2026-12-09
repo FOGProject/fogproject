@@ -686,12 +686,23 @@ class MulticastSession extends StubModel
                         'port' => $assoc->port ?? '',
                         'maxwait' => $assoc->maxwait ?? '',
                         'family' => $assoc->family ?? 0,
+                        'name' => $assoc->name ?? '',
+                        'imageRow' => (array)($assoc->imageRow ?? []),
                     ];
                     break;
                 }
             }
         }
         parent::__construct($data);
+    }
+    /**
+     * A session the scenario lists can be joined (#2641).
+     *
+     * @return bool
+     */
+    public function isJoinable()
+    {
+        return true;
     }
     /**
      * The minutes FOS waits for a sender.
@@ -752,6 +763,15 @@ class MulticastSessionAssociation extends StubModel
             ]
         );
     }
+}
+
+/**
+ * NodeAddress stub: createImagePackage() callers read only the family
+ * constant (#2640). The real class is a FOGController.
+ */
+class NodeAddress
+{
+    const FAMILY_AUTO = 0;
 }
 
 /**
@@ -820,6 +840,11 @@ class StubHost extends StubModel
                 return new StubModel(
                     ['id' => 1, 'sysuuid' => $this->data['sysuuid'] ?? '']
                 );
+            case 'imageID':
+                // The host's own image column: a scenario's own value, else
+                // the id of its fixture image (#2641).
+                return $this->data['imageID']
+                    ?? ((array)($this->data['image'] ?? []))['id'] ?? '';
         }
         return parent::get($key);
     }
@@ -830,6 +855,13 @@ class StubHost extends StubModel
      * @var array
      */
     public static $packages = [];
+    /**
+     * Every argument of each createImagePackage() call, in order (#2640).
+     * A scenario prints it with `printPackageArgs`.
+     *
+     * @var array
+     */
+    public static $packageArgs = [];
     /**
      * Records a task the menu asks for. The real method writes the task row
      * and is covered by its own tests; here the call is the evidence.
@@ -854,16 +886,20 @@ class StubHost extends StubModel
         $username = ''
     ) {
         self::$packages[] = [(int)$TaskType->id, $taskName, $username];
+        // Positional, as the caller passed them: slot 19 is index 18.
+        self::$packageArgs[] = func_get_args();
         return '';
     }
     /**
      * Returns the assigned image.
      *
-     * @return StubModel
+     * An Image, not a bare record: the boot menu asks it for its type (#2640).
+     *
+     * @return Image
      */
     public function getImage()
     {
-        return new StubModel((array)($this->data['image'] ?? []));
+        return new Image((array)($this->data['image'] ?? []));
     }
     /**
      * Every MAC on the host.
@@ -1772,7 +1808,10 @@ class Authorization
     {
         $id = (int)$id;
         if ($id < 1) {
-            return true;
+            // The real answer is true. A scenario can flip it
+            // (`zeroIdOutOfScope`) to prove the menu never asks for a host
+            // with no record.
+            return !self::$zeroIdOutOfScope;
         }
         if ('image' === $node) {
             return !in_array($id, self::$outOfScopeImages, true);
@@ -1780,6 +1819,13 @@ class Authorization
         return !('host' === $node
             && in_array($id, self::$outOfScopeHosts, true));
     }
+    /**
+     * When true, the stub answers false for an id below 1, which the real
+     * method never does. Off by default.
+     *
+     * @var bool
+     */
+    public static $zeroIdOutOfScope = false;
     /**
      * Allowed unless the scenario denies the type.
      *
@@ -1928,10 +1974,17 @@ class BootPin
      */
     public static $resolveCalls = 0;
     /**
-     * The image rule (#2641): the real method asks
-     * Authorization::objectInScope('image', ...) for a user, as the stub
-     * does. Core SiteScope has no image node, so the real answer for an
-     * image comes from a plugin; the scenario's `outOfScopeImages` plays it.
+     * Each imageInScope() call: [image id, user id as received].
+     *
+     * @var array
+     */
+    public static $imageCalls = [];
+    /**
+     * The image rule (#2641), as BootPin::imageInScope() has it. With a user, it asks
+     * Authorization::objectInScope('image', ...). With no user (null), the
+     * real method only checks that the image exists, so a plugin's scope is
+     * not asked. Core SiteScope has no image node: the scenario's
+     * `outOfScopeImages` plays the plugin.
      *
      * @param int      $imageID the image
      * @param int|null $userID  the account
@@ -1940,8 +1993,19 @@ class BootPin
      */
     public static function imageInScope($imageID, $userID = null)
     {
-        return (int)$imageID >= 1
-            && Authorization::objectInScope('image', (int)$imageID, $userID);
+        self::$imageCalls[] = [(int)$imageID, $userID];
+        if ((int)$imageID < 1) {
+            return false;
+        }
+        if (null === $userID) {
+            foreach ((array)(Route::$rows['image'] ?? []) as $row) {
+                if ((int)$row->id === (int)$imageID) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return Authorization::objectInScope('image', (int)$imageID, $userID);
     }
     /**
      * A lookup that never matches.
