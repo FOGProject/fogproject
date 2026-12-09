@@ -347,6 +347,41 @@ check(
     $checks
 );
 
+// 8. Mode 2, the boot-menu Deploy Image (#2640). The kernel line for the
+// stored 2 (diskselect=multi) is pinned by tests/hostinfo-kernel-parity.test.php.
+$selectOf = function ($rows) {
+    return 1 === count($rows) ? (string)($rows[0]['taskDiskSelect'] ?? 'missing') : 'norow';
+};
+$error = taskHost($deploy, 2);
+check('mode 2 on a unicast deploy throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('mode 2 on a unicast deploy stores taskDiskSelect 2', '2' === $selectOf(taskRows($inserts)), $fails, $checks);
+
+// The caller is responsible for mpa: mode 2 is never refused, and stored 2.
+$GLOBALS['hostImageMpa'] = true;
+$error = taskHost($deploy, 2);
+check('mode 2 on an mpa image is not refused (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('mode 2 on an mpa image stores taskDiskSelect 2', '2' === $selectOf(taskRows($inserts)), $fails, $checks);
+$GLOBALS['hostImageMpa'] = false;
+
+// Anything but a unicast Deploy stores 0, and is not refused.
+$error = taskHost($capture, 2);
+check('mode 2 on a capture is not refused (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('mode 2 on a capture stores taskDiskSelect 0', '0' === $selectOf(taskRows($inserts)), $fails, $checks);
+$error = taskHost($multicast, 2);
+$rows = taskRows($inserts);
+check('mode 2 on a multicast is not refused (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('mode 2 on a multicast stores no 2 (got: ' . $selectOf($rows) . ')', '2' !== $selectOf($rows), $fails, $checks);
+
+// Mode 1 and true are unchanged.
+$error = taskHost($deploy, 1);
+check('mode 1 on a unicast deploy stores taskDiskSelect 1 (got: ' . $error . ')', '' === $error && '1' === $selectOf(taskRows($inserts)), $fails, $checks);
+$error = taskHost($capture, 1);
+check('mode 1 on a capture is still refused (got: ' . $error . ')', $notDeploy === $error, $fails, $checks);
+$GLOBALS['hostImageMpa'] = true;
+$error = taskHost($deploy, 1);
+check('mode 1 on an mpa image is still refused (got: ' . $error . ')', $multiDisk === $error, $fails, $checks);
+$GLOBALS['hostImageMpa'] = false;
+
 $GLOBALS['reported'] = true;
 if ($fails) {
     fwrite(STDERR, "FAIL: host disk select tasking\n  - " . implode("\n  - ", $fails) . "\n");

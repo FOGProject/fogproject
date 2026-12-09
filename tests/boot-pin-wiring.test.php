@@ -692,7 +692,9 @@ $t->check('a use is audited as BOOTPIN_USED, by the requester', false !== strpos
 $t->check(
     'the task is made for the requester\'s name',
     1 === preg_match(
-        "/\\\$this->deployImagePin\(\\\$image, \(string\)\\\$requester->get\('name'\)\)/",
+        // The third argument is #2640: an unattended PIN never asks for the
+        // target disk.
+        "/\\\$this->deployImagePin\(\s*\\\$image,\s*\(string\)\\\$requester->get\('name'\),\s*!\\\$unattended\s*\)/",
         $imgBoot
     )
 );
@@ -707,19 +709,20 @@ $t->check(
 $t->check(
     'it hands createImagePackage() the PIN\'s image as the trailing argument',
     1 === preg_match(
-        '/NodeAddress::FAMILY_AUTO,\s*0,\s*\(int\)\$Image->get\(\'id\'\)\s*\);/',
+        // Then the disk-select mode (#2640), the 19th argument.
+        '/NodeAddress::FAMILY_AUTO,\s*0,\s*\(int\)\$Image->get\(\'id\'\),\s*\$askDisk \? \$this->_consoleDiskSelect\(\$Image\) : 0\s*\);/',
         $deployBody
     )
 );
 $t->check(
     'an unregistered or pending host goes through falseTasking() with the owner',
     false !== strpos($deployBody, "!self::\$Host->isValid() || self::\$Host->get('pending')")
-    && false !== strpos($deployBody, "falseTasking('', \$Image, \$username)")
+    && false !== strpos($deployBody, "falseTasking('', \$Image, \$username, \$askDisk)")
 );
 $t->check(
     'falseTasking() takes the owner, and falls back to the posted username',
     1 === preg_match(
-        '/function falseTasking\(\$mc = false, \$Image = false, \$username = null\)/',
+        '/function falseTasking\(\s*\$mc = false,\s*\$Image = false,\s*\$username = null,\s*\$askDisk = true\s*\)/',
         $menuSrc
     )
     && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
@@ -823,9 +826,9 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN (18), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN and Quick Image on the boot menu (19 each, #2640), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
     count($packageArgCounts) >= 6
-    && [18] === ($wide['IpxeBootMenu.php'] ?? [])
+    && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])

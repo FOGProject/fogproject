@@ -14435,7 +14435,8 @@ $this->schema[] = [
     // #2419: the Deploy option "Choose the target disk at the client". A
     // task with taskDiskSelect = 1 puts diskselect=1 on the boot line, and
     // FOS then shows a disk menu before it deploys. Default 0 keeps every
-    // existing task and every new task on the old behavior.
+    // existing task and every new task on the old behavior. Value 2 (step
+    // 548, #2640) puts diskselect=multi on the line instead.
     //
     // A closure for the same reason as step 509: ADD COLUMN has no
     // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
@@ -15422,4 +15423,28 @@ $this->schema[] = [
 
         return true;
     },
+];
+// 548
+$this->schema[] = [
+    // Ask for the target disk on a boot-menu Deploy Image (#2640). 1 makes
+    // Deploy Image from the boot menu (registered, unregistered, or by an
+    // interactive Boot PIN) send diskselect=multi, so FOS asks for the
+    // target disk only when more than one disk qualifies. Default 0 keeps
+    // every boot line as it was. INSERT IGNORE keeps an administrator's
+    // value if the step runs again. The description holds no apostrophe:
+    // the SQL is a single-quoted literal.
+    //
+    // No DDL: taskDiskSelect (step 518) is a tinyint(1) and now holds three
+    // values. 0 = off. 1 = always ask (the web Deploy tick), diskselect=1.
+    // 2 = ask when several disks qualify (this setting), diskselect=multi.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_DISKSELECT_CONSOLE','Deploy Image from the boot menu "
+    . "(registered, unregistered, or by Boot PIN) asks for the target disk "
+    . "when the client has more than one eligible disk. One eligible disk "
+    . "deploys without asking. A host with a Host Primary Disk deploys to "
+    . "that disk. Needs a FOS that supports diskselect=multi; an older FOS "
+    . "ignores it and deploys to the usual disk.',"
+    . "'0','FOG Boot Settings')",
 ];

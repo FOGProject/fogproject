@@ -2228,7 +2228,13 @@ class IpxeBootMenu extends BootMenuBase
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        $this->deployImagePin($image, (string)$requester->get('name'));
+        // An unattended PIN never asks for the target disk (#2640): nobody
+        // is at the console to answer, and the menu would time out.
+        $this->deployImagePin(
+            $image,
+            (string)$requester->get('name'),
+            !$unattended
+        );
     }
     /**
      * Loads the two records a matched image PIN stands for.
@@ -2275,13 +2281,15 @@ class IpxeBootMenu extends BootMenuBase
      * @param Image  $Image    the image the PIN names
      * @param string $username the administrator who requested the PIN, and
      *                         the owner of the task
+     * @param bool   $askDisk  false for an unattended PIN: the deploy never
+     *                         asks for the target disk (#2640)
      *
      * @return void
      */
-    public function deployImagePin(Image $Image, $username)
+    public function deployImagePin(Image $Image, $username, $askDisk = true)
     {
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', $Image, $username);
+            $this->falseTasking('', $Image, $username, $askDisk);
             return;
         }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
@@ -2310,7 +2318,8 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 NodeAddress::FAMILY_AUTO,
                 0,
-                (int)$Image->get('id')
+                (int)$Image->get('id'),
+                $askDisk ? $this->_consoleDiskSelect($Image) : 0
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -2327,6 +2336,30 @@ class IpxeBootMenu extends BootMenuBase
                 false
             );
         }
+    }
+    /**
+     * The disk-select mode of a boot-menu Deploy Image for a registered
+     * host (#2640).
+     *
+     * 2 (FOS asks for the target disk when several qualify) when
+     * FOG_DISKSELECT_CONSOLE is on, the image is not a multiple-disk (mpa)
+     * image, and the host has no Host Primary Disk. A Host Primary Disk is
+     * an explicit admin choice and wins; FOS also skips the menu then.
+     * Otherwise 0.
+     *
+     * @param Image $Image the image the task deploys
+     *
+     * @return int 0 or 2
+     */
+    private function _consoleDiskSelect(Image $Image)
+    {
+        if (1 !== (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
+            || 'mpa' === $Image->getImageType()->get('type')
+            || '' !== trim((string)self::$Host->get('kernelDevice'))
+        ) {
+            return 0;
+        }
+        return 2;
     }
     /**
      * Shows what an image PIN deploys and asks the technician to confirm.
@@ -2391,11 +2424,18 @@ class IpxeBootMenu extends BootMenuBase
      *                              username the menu posted. A deploy by
      *                              boot PIN posts none, and passes the
      *                              account that requested the PIN.
+     * @param bool        $askDisk  false for an unattended Boot PIN: the
+     *                              deploy never asks for the target disk
+     *                              (#2640)
      *
      * @return void
      */
-    public function falseTasking($mc = false, $Image = false, $username = null)
-    {
+    public function falseTasking(
+        $mc = false,
+        $Image = false,
+        $username = null,
+        $askDisk = true
+    ) {
         $this->_kernel = str_replace(
             $this->_storage,
             '',
@@ -2411,6 +2451,7 @@ class IpxeBootMenu extends BootMenuBase
         $serviceNames = [
             'FOG_DISABLE_CHKDSK',
             'FOG_DISK_HEALTH_CHECK',
+            'FOG_DISKSELECT_CONSOLE',
             'FOG_KERNEL_ARGS',
             'FOG_KERNEL_DEBUG',
             'FOG_MULTICAST_RENDEZVOUS',
@@ -2419,6 +2460,7 @@ class IpxeBootMenu extends BootMenuBase
         list(
             $chkdsk,
             $diskcheck,
+            $diskselConsole,
             $kargs,
             $kdebug,
             $mcastrdv,
@@ -2613,6 +2655,18 @@ class IpxeBootMenu extends BootMenuBase
                 // the setting decides (#2354).
                 'value' => "diskcheck=$diskcheck",
                 'active' => in_array($diskcheck, ['warn', 'block'], true),
+            ],
+            [
+                // #2640: FOS asks for the target disk when several qualify.
+                // Not on a multicast join or an mpa image, not for an
+                // unattended Boot PIN, and not when FOG_NONREG_DEVICE names
+                // the disk: fdrive= below is the admin's explicit choice.
+                'value' => 'diskselect=multi',
+                'active' => $askDisk
+                    && !$mc
+                    && 1 === (int)$diskselConsole
+                    && 'mpa' !== $imgType
+                    && !$nondev,
             ],
             [
                 'value' => 'debug',
@@ -3269,7 +3323,20 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)IpxeForm::param('username', '')
+                (string)IpxeForm::param('username', ''),
+                '',
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                NodeAddress::FAMILY_AUTO,
+                0,
+                0,
+                // #2640: ask for the target disk when several qualify.
+                $this->_consoleDiskSelect(self::$Host->getImage())
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
