@@ -3262,9 +3262,19 @@ class HostManagement extends FOGPage
         );
 
         // =========================================================
-        // Edit one MAC's description. The MAC is shown read-only: it is
-        // the row's identity, and changing it is delete + add. The JS
-        // fills both fields from the row and posts `updatedesc`.
+        // Edit one MAC: its description, and the host it belongs to. The
+        // MAC is shown read-only: it is the row's identity, and changing
+        // it is delete + add. The JS fills the fields from the row and
+        // posts `updatedesc`, plus `newHost` when the host changed.
+        // The host select starts with this host as its one option; the
+        // JS searches the rest through the scoped /host/names route.
+        $hostSelect = '<select class="form-control" name="macdescHost" id="macdescHost">'
+            . '<option value="'
+            . (int)$this->obj->get('id')
+            . '" selected>'
+            . \Initiator::e($this->obj->get('name'))
+            . '</option>'
+            . '</select>';
         $descButtons = self::makeButton(
             'macdesc-cancel',
             _('Cancel'),
@@ -3278,7 +3288,7 @@ class HostManagement extends FOGPage
         );
         $macDescModal = self::makeModal(
             'macdescModal',
-            _('Edit MAC Address Description'),
+            _('Edit MAC Address'),
             self::makeFormTag(
                 '',
                 'macdesc-form',
@@ -3319,7 +3329,12 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     'macdescDesc'
-                )
+                ),
+                self::makeLabel(
+                    'col-sm-3 col-form-label',
+                    'macdescHost',
+                    _('Host')
+                ) => $hostSelect
             ])
             . '</form>',
             $descButtons,
@@ -3466,6 +3481,62 @@ class HostManagement extends FOGPage
             if (count($exists ?: []) < 1) {
                 throw new \Exception(_('MAC Address not found on this host'));
             }
+            $fields = ['description' => $desc];
+            // Optional move to another host. Every check runs before the
+            // write, so a refused move changes nothing, description included.
+            $newHost = (int)filter_input(INPUT_POST, 'newHost');
+            if ($newHost > 0 && $newHost != $this->obj->get('id')) {
+                // The target host must exist. objectInScope() alone would
+                // pass an unknown id when no site is in use. wasFound(), not
+                // isValid(): isValid() also applies today's hostname rule,
+                // which an older host's stored name can fail.
+                $target = new Host($newHost);
+                if (!$target->wasFound()) {
+                    throw new \Exception(_('Target host not found'));
+                }
+                // This page's gate checked host.edit and this host's scope.
+                // The target is a second host, so it gets the same scope
+                // check: a user may only move a MAC to a host they can see.
+                Authorization::requirePageObjectScope('host', $newHost);
+                // The primary MAC stays: a host with no primary MAC cannot
+                // be found at boot. Make another MAC primary first.
+                $isPrimary = Route::getIds(
+                    'macaddressassociation',
+                    [
+                        'id' => [$macid],
+                        'hostID' => $this->obj->get('id'),
+                        'primary' => [1]
+                    ]
+                );
+                if (count($isPrimary ?: []) > 0) {
+                    throw new \Exception(
+                        _('Cannot move the primary MAC address. Make another MAC address primary first.')
+                    );
+                }
+                // No move while either host has an active task (queued or
+                // in progress, any type). FOG finds a booting machine by its
+                // MAC, so a move can hand this machine the target's queued
+                // deploy, or take it away from the source's running one.
+                // The snapin job counts too: after a deploy the task row is
+                // complete, but its snapin job stays queued for the client,
+                // which also finds its host by MAC.
+                foreach ([$this->obj, $target] as $taskHost) {
+                    if ($taskHost->getActiveTaskCount() > 0
+                        || $taskHost->get('snapinjob')->isValid()
+                    ) {
+                        throw new \Exception(
+                            sprintf(
+                                _('Cannot move the MAC address while %s has an active task. Cancel or finish the task first.'),
+                                $taskHost->get('name')
+                            )
+                        );
+                    }
+                }
+                // It arrives as an additional MAC; the target keeps its
+                // own primary.
+                $fields['hostID'] = $newHost;
+                $fields['primary'] = 0;
+            }
             (new MACAddressAssociationManager())
                 ->update(
                     [
@@ -3473,7 +3544,7 @@ class HostManagement extends FOGPage
                         'hostID' => $this->obj->get('id')
                     ],
                     '',
-                    ['description' => $desc]
+                    $fields
                 );
         }
         if (isset($_POST['updateprimary'])) {

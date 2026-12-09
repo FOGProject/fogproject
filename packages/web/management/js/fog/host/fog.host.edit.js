@@ -549,7 +549,37 @@
         macDescMac = $('#macdescMac'),
         macDescField = $('#macdescDesc'),
         macDescSendBtn = $('#macdesc-send'),
+        macDescHost = $('#macdescHost'),
         macDescId = 0;
+    // The host the MAC belongs to. PHP renders this host as the one
+    // option; typing searches the rest through /host/names, which returns
+    // only hosts in the user's scope. dropdownParent keeps the list inside
+    // the modal, or it opens behind it.
+    macDescHost.select2({
+        width: '100%',
+        dropdownParent: macDescModal,
+        minimumInputLength: 1,
+        ajax: {
+            delay: 250,
+            url: function(params) {
+                // `*` is the route's wildcard. A `%` here is decoded a
+                // second time on the server, so a term starting with two
+                // hex digits ("7550" -> "%75" -> "u") matched nothing.
+                return '../host/names/name='
+                    + encodeURIComponent('*' + params.term + '*');
+            },
+            dataType: 'json',
+            processResults: function(data) {
+                // Same envelope handling as the group picker.
+                var rows = (data && data.data) ? data.data : data;
+                return {
+                    results: $.map(rows, function(item) {
+                        return {id: item.id, text: item.name};
+                    })
+                };
+            }
+        }
+    });
     macTable.on('click', '.macdesc-edit', function(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -560,6 +590,8 @@
         macDescId = row.id;
         macDescMac.val(row.mac);
         macDescField.val(row.description || '');
+        // Start each edit on this host, whatever the last edit picked.
+        macDescHost.val(String(Common.id)).trigger('change');
         macDescModal.modal('show');
     });
     // No inline onsubmit: the CSP refuses inline handlers.
@@ -588,7 +620,10 @@
             opts = {
                 updatedesc: 1,
                 macid: macDescId,
-                description: macDescField.val()
+                description: macDescField.val(),
+                // The server moves the MAC only when this differs from
+                // the host the page is on.
+                newHost: macDescHost.val()
             };
         macDescSendBtn.prop('disabled', true);
         $.apiCall(method, action, opts, function(err) {

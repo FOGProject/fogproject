@@ -2606,6 +2606,13 @@ msgstr ""
 msgid "Cannot filter setting ids on: value"
 msgstr ""
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 msgid "Cannot notify from the hook manager"
 msgstr ""
 
@@ -4595,8 +4602,8 @@ msgid "Edit Capone ID"
 msgstr "出口Snapins"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "打印机说明"
+msgid "Edit MAC Address"
+msgstr "MAC地址列表"
 
 #, fuzzy
 msgid "Edit groups"
@@ -14381,6 +14388,10 @@ msgid "Target computer account"
 msgstr ""
 
 #, fuzzy
+msgid "Target host not found"
+msgstr "存储组名称"
+
+#, fuzzy
 msgid "Target lookup is unavailable."
 msgstr "没有可用的散列"
 
@@ -19842,6 +19853,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "域用户名"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "打印机说明"
 
 #, fuzzy
 #~ msgid "Effective Software"

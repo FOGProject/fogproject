@@ -2382,6 +2382,13 @@ msgstr "%s を次の条件で絞り込めません: %s"
 msgid "Cannot filter setting ids on: value"
 msgstr "設定 ID を value で絞り込むことはできません"
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 msgid "Cannot notify from the hook manager"
 msgstr "フックマネージャーから通知できません"
 
@@ -4178,8 +4185,8 @@ msgid "Edit Capone ID"
 msgstr "Capone ID を編集"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "サイトの説明"
+msgid "Edit MAC Address"
+msgstr "MAC アドレス"
 
 msgid "Edit groups"
 msgstr "グループを編集"
@@ -13008,6 +13015,10 @@ msgid "Target computer account"
 msgstr ""
 
 #, fuzzy
+msgid "Target host not found"
+msgstr "ストレージグループが見つかりません"
+
+#, fuzzy
 msgid "Target lookup is unavailable."
 msgstr "パスは利用できません"
 
@@ -18333,6 +18344,10 @@ msgstr "{node}"
 
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "サイトの説明"
 
 #~ msgid "Edit User"
 #~ msgstr "ユーザーを編集"
