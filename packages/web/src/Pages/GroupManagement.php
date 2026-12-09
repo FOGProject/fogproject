@@ -399,11 +399,15 @@ class GroupManagement extends FOGPage
             _('Delete'),
             'btn btn-danger'
         );
-        $buttons .= self::makeButton(
-            'reset-encryption-data',
-            _('Reset Encryption Data'),
-            'btn btn-warning'
-        );
+        // The reset posts to clearAES, which needs host.edit whatever the
+        // page (#2627); without it the button only leads to a 403.
+        if (Authorization::can('host.edit')) {
+            $buttons .= self::makeButton(
+                'reset-encryption-data',
+                _('Reset Encryption Data'),
+                'btn btn-warning'
+            );
+        }
         $buttons .= '</div>';
 
         self::$HookManager->processEvent(

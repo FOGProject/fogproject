@@ -2785,11 +2785,15 @@ class HostManagement extends FOGPage
             _('Delete'),
             'btn btn-danger'
         );
-        $buttons .= self::makeButton(
-            'reset-encryption-data',
-            _('Reset Encryption Data'),
-            'btn btn-warning'
-        );
+        // The reset posts to clearAES, which needs host.edit whatever the
+        // page (#2627); without it the button only leads to a 403.
+        if (Authorization::can('host.edit')) {
+            $buttons .= self::makeButton(
+                'reset-encryption-data',
+                _('Reset Encryption Data'),
+                'btn btn-warning'
+            );
+        }
         $buttons .= '</div>';
 
         self::$HookManager->processEvent(
@@ -8761,9 +8765,10 @@ class HostManagement extends FOGPage
      * `task` -- so `taskPowerMulti` is gated as host.task, and renaming it to
      * something tidier like `powerMulti` would silently reclassify it as
      * host.EDIT on the POST. Anyone who could rename a host could then shut
-     * down the fleet. The same convention already covers `wakeemup` and
-     * `clearpmtasks`, which that function lists by name because they do not
-     * carry a prefix; this one carries the prefix instead.
+     * down the fleet. The same convention already covers `wakeemup`,
+     * which that function lists by name because it does not carry a prefix
+     * (`clearpmtasks` resolves through GLOBAL_SUB_OVERRIDES); this one
+     * carries the prefix instead.
      * tests/host-list-queue-task.test.php executes the resolution rather than
      * trusting the reading.
      *

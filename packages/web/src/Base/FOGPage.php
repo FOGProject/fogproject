@@ -4239,6 +4239,7 @@ abstract class FOGPage extends FOGBase
      */
     public function clearAES()
     {
+        self::requirePostMethod();
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
         global $groupid;
@@ -4291,6 +4292,7 @@ abstract class FOGPage extends FOGBase
      */
     public function clearPMTasks()
     {
+        self::requirePostMethod();
         self::checkAuthAndCSRF();
         global $groupid;
         if (!is_numeric($groupid)) {
