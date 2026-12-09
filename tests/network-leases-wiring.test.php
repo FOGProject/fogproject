@@ -287,7 +287,7 @@ $t->check(
 );
 $t->check(
     'the pass of the master replaces its own rows only: DELETE with WHERE nlEngine <> import (the imported rows stay)',
-    false !== strpos(methodBody($mgr, 'replaceAll'), "DELETE FROM `networkLeases` WHERE `nlEngine` <> 'import'")
-);
+    false !== strpos(methodBody($mgr, 'replaceAll'), "DELETE FROM `networkLeases` WHERE `nlEngine` <> '")
+    && false !== strpos(methodBody($mgr, 'replaceAll'), 'self::ENGINE_IMPORT'));
 
 $t->finish();

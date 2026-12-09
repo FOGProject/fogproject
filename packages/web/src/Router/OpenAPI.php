@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -4201,7 +4202,11 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '400' => ['description' => _('The body is not a JSON object with a leases list, or the source name is not allowed.')],
-                        '413' => ['description' => _('The body is over 8 MiB, or there are more than 20,000 leases. Nothing is stored.')]
+                        '413' => ['description' => sprintf(
+                            _('The body is over %d MiB, or there are more than %s leases. Nothing is stored.'),
+                            intdiv(LeaseImport::MAX_BODY, 1048576),
+                            number_format(LeaseImport::MAX_LEASES)
+                        )]
                     ],
                     [],
                     [
@@ -4213,13 +4218,13 @@ class OpenAPI extends FOGBase
                                 'source' => [
                                     'type' => 'string',
                                     'minLength' => 1,
-                                    'maxLength' => 64,
+                                    'maxLength' => LeaseImport::MAX_SOURCE,
                                     'pattern' => '^[A-Za-z0-9._-]+$',
                                     'description' => _('The name of the external DHCP server.')
                                 ],
                                 'leases' => [
                                     'type' => 'array',
-                                    'maxItems' => 20000,
+                                    'maxItems' => LeaseImport::MAX_LEASES,
                                     'items' => [
                                         'type' => 'object',
                                         'required' => ['family', 'address'],

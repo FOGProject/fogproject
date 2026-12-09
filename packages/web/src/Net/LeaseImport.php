@@ -104,7 +104,10 @@ class LeaseImport
                 $source
             )
         ) {
-            return _('source must be 1 to 64 characters of letters, digits, dot, underscore and hyphen');
+            return sprintf(
+                _('source must be 1 to %d characters of letters, digits, dot, underscore and hyphen'),
+                self::MAX_SOURCE
+            );
         }
         foreach ($reserved as $name) {
             if (0 === strcasecmp($source, (string)$name)) {
@@ -189,31 +192,31 @@ class LeaseImport
         $expires = null;
         $rawExpires = $lease['expires'] ?? null;
         if (null !== $rawExpires && '' !== $rawExpires) {
-            // ISO 8601 with an offset, so the instant is not guessed.
-            if (!is_string($rawExpires)
-                || 1 !== preg_match(
+            // ISO 8601 with an offset, so the instant is not guessed. Any
+            // other value keeps the lease and stores no expiry: the address
+            // is in use, and only its end is unknown.
+            if (is_string($rawExpires)
+                && 1 === preg_match(
                     '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)\z/',
                     $rawExpires
                 )
             ) {
-                return null;
-            }
-            try {
-                $expires = (new \DateTimeImmutable($rawExpires))->getTimestamp();
-            } catch (\Exception $e) {
-                return null;
+                try {
+                    $expires = (new \DateTimeImmutable($rawExpires))->getTimestamp();
+                } catch (\Exception $e) {
+                    $expires = null;
+                }
             }
         }
         $hostname = is_string($lease['hostname'] ?? null)
             ? $lease['hostname']
             : '';
-        $hostname = (string)preg_replace('/[^\x20-\x7E]/', '', $hostname);
         return [
             'family' => $family,
             'address' => strtolower($address),
             'mac' => $mac,
             'duid' => $duid,
-            'hostname' => substr(trim($hostname), 0, LeaseParser::MAX_HOSTNAME),
+            'hostname' => LeaseParser::hostname($hostname),
             'expires' => $expires,
         ];
     }

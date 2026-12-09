@@ -515,6 +515,7 @@ $t->check(
     false !== strpos(
         $sql,
         "EXISTS (SELECT 1 FROM `networkLeases` WHERE `networkLeases`.`nlFamily` = 'v4' "
+        . "AND `networkLeases`.`nlEngine` <> 'import' "
         . 'AND LOWER(`networkLeases`.`nlMAC`) = LOWER(`hostNetworkNeighbor`.`hnnMAC`) '
         . 'AND INET_ATON(`networkLeases`.`nlAddress`) BETWEEN :scopeLow AND :scopeHigh)'
     )

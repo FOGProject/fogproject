@@ -182,6 +182,10 @@ $t->check(
     && false !== strpos($handler, 'ownServerNames()')
     && false !== strpos($handler, 'sourceProblem(')
 );
+$t->check(
+    'the route also reserves the name and hostname of every storage node',
+    false !== strpos($handler, 'storageNodeNames()')
+);
 
 // 3. One lease.
 $ok = LeaseImport::lease([
@@ -218,12 +222,23 @@ $skips = [
     'a MAC that is too short' => ['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aa:bb:cc'],
     'a MAC that is not hex' => ['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'zz:bb:cc:dd:ee:ff'],
     'an unknown family' => ['family' => 'v5', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff'],
-    'an expiry that is not ISO 8601' => ['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff', 'expires' => 'tomorrow'],
-    'an expiry with no offset' => ['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff', 'expires' => '2026-12-06T08:00:00'],
     'a lease that is not an object' => 'string',
 ];
 foreach ($skips as $label => $lease) {
     $t->check($label . ' is skipped', null === LeaseImport::lease($lease));
+}
+// An expiry that cannot be read keeps the lease and stores no expiry.
+foreach ([
+    'an expiry that is not ISO 8601' => 'tomorrow',
+    'an expiry with no offset' => '2026-12-06T08:00:00',
+    'an expiry that is not a string' => 12345,
+    'an expiry that is not a date' => '2026-99-99T99:99:99Z',
+] as $label => $value) {
+    $kept = LeaseImport::lease(['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff', 'expires' => $value]);
+    $t->check(
+        $label . ' keeps the lease with no expiry',
+        is_array($kept) && '10.0.0.1' === $kept['address'] && null === $kept['expires']
+    );
 }
 list($rows, $skipped) = LeaseImport::rows([
     ['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff'],
@@ -516,6 +531,54 @@ $t->check(
 $t->check(
     'total() counts every row, as the Leases grid shows them all',
     5 === $mgr->total()
+);
+
+// The storage node names an import may not take.
+$pdo->exec($manifest['tables']['nfsGroupMembers']['create']);
+$pdo->exec(
+    "INSERT INTO `nfsGroupMembers` (`ngmMemberName`,`ngmHostname`,`ngmGroupID`,`ngmRootPath`,`ngmFTPPath`,`ngmUser`,`ngmPass`)"
+    . " VALUES ('DefaultMember','10.0.0.9',1,'/images','/images','u','p'),"
+    . "('node2','node2.example.lab',1,'/images','/images','u','p')"
+);
+$nodeNames = $mgr->storageNodeNames();
+$t->check(
+    'storageNodeNames() lists the name and the hostname of every storage node',
+    ['10.0.0.9', 'DefaultMember', 'node2', 'node2.example.lab'] === (function ($n) {
+        sort($n);
+        return $n;
+    })($nodeNames)
+);
+$t->check(
+    'so a source equal to a storage node name or hostname (any case) is refused, and dhcp01 is not',
+    '' !== LeaseImport::sourceProblem('defaultmember', $nodeNames)
+    && '' !== LeaseImport::sourceProblem('NODE2.example.lab', $nodeNames)
+    && '' === LeaseImport::sourceProblem('dhcp01', $nodeNames)
+);
+
+// The scope filter of the topology page ignores the imported rows. A scope
+// is one of FOG's own DHCP scopes, so a lease an external server pushed in
+// its range does not put the neighbor in the filter.
+$pdo->exec($manifest['tables']['networkScopes']['create']);
+$pdo->exec($manifest['tables']['hostNetworkNeighbor']['create']);
+$pdo->exec(
+    "INSERT INTO `networkScopes` (`nsName`,`nsKind`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`)"
+    . " VALUES ('lab','dhcp','10.50.0.0',24,'10.50.0.10','10.50.0.200')"
+);
+$pdo->exec(
+    "INSERT INTO `hostNetworkNeighbor` (`hnnHostID`,`hnnMAC`) VALUES (1,'02:00:00:aa:bb:01'),(2,'02:00:00:aa:bb:02')"
+);
+$pdo->exec('DELETE FROM `networkLeases`');
+$mgr->replaceAll('fog1', [$own('10.50.0.20', '02:00:00:aa:bb:01')], '2026-12-05 12:00:00');
+$mgr->replaceImported('dhcp01', [$imp('10.50.0.21', '02:00:00:aa:bb:02')], '2026-12-05 12:00:00');
+$fake->responder = function ($sql, $params) use ($pdo) {
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+};
+$topo = FOG\Managers\HostNetworkNeighborManager::topology(['scope' => 1], null, '', [], 0, 25);
+$t->check(
+    'the scope filter keeps the neighbor with a lease of FOG in the range and drops the one with an imported lease',
+    ['02:00:00:aa:bb:01'] === array_column($topo['rows'], 'hnnMAC') && 1 === $topo['filtered']
 );
 
 $t->finish();

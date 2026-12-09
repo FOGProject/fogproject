@@ -1630,11 +1630,13 @@ class HostManagement extends FOGPage
         // host and mac in the URL. Used only when the POST value is empty.
         // Passed on raw: makeInput() escapes it, so escaping here would do it
         // twice.
-        if (empty($host) && is_string($given = self::requestParam('host'))) {
-            $host = $given;
+        $givenHost = self::requestParam('host');
+        if (empty($host) && is_string($givenHost)) {
+            $host = $givenHost;
         }
-        if (empty($mac) && is_string($given = self::requestParam('mac'))) {
-            $mac = $given;
+        $givenMac = self::requestParam('mac');
+        if (empty($mac) && is_string($givenMac)) {
+            $mac = $givenMac;
         }
         $description = filter_input(INPUT_POST, 'description');
         $key = filter_input(INPUT_POST, 'key');

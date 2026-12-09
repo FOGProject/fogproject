@@ -52,6 +52,12 @@ class NetworkLeaseManager extends FOGManagerController
      */
     const BATCH = 200;
     /**
+     * The nlEngine of a row that an external DHCP server pushed.
+     *
+     * @var string
+     */
+    const ENGINE_IMPORT = 'import';
+    /**
      * Replaces FOG's own leases with these leases, in one transaction.
      *
      * Only the master node writes FOG's own rows, so a pass replaces all of
@@ -74,7 +80,8 @@ class NetworkLeaseManager extends FOGManagerController
     public function replaceAll($server, array $rows, $now = null)
     {
         return $this->_replace(
-            "DELETE FROM `networkLeases` WHERE `nlEngine` <> 'import'",
+            "DELETE FROM `networkLeases` WHERE `nlEngine` <> '"
+            . self::ENGINE_IMPORT . "'",
             [],
             $server,
             $rows,
@@ -99,11 +106,12 @@ class NetworkLeaseManager extends FOGManagerController
     public function replaceImported($source, array $rows, $now = null)
     {
         foreach ($rows as &$row) {
-            $row['engine'] = 'import';
+            $row['engine'] = self::ENGINE_IMPORT;
         }
         unset($row);
         $this->_replace(
-            "DELETE FROM `networkLeases` WHERE `nlEngine` = 'import'"
+            "DELETE FROM `networkLeases` WHERE `nlEngine` = '"
+            . self::ENGINE_IMPORT . "'"
             . ' AND `nlServer` = ?',
             [(string)$source],
             $source,
@@ -184,10 +192,37 @@ class NetworkLeaseManager extends FOGManagerController
     {
         $stmt = self::$DB->link()->prepare(
             "SELECT DISTINCT `nlServer` FROM `networkLeases`"
-            . " WHERE `nlEngine` <> 'import'"
+            . " WHERE `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
         );
         $stmt->execute();
         $out = array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return $out;
+    }
+    /**
+     * The name and the hostname of every storage node.
+     *
+     * An import may not take one of these names either: the master writes its
+     * own rows under its own name, and a node that is not the master could
+     * otherwise import under that name before the master writes. Read from
+     * the table directly so a site scope cannot hide a node.
+     *
+     * @return array of names
+     */
+    public function storageNodeNames()
+    {
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `ngmMemberName`,`ngmHostname` FROM `nfsGroupMembers`'
+        );
+        $stmt->execute();
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            foreach ($row as $name) {
+                if ('' !== (string)$name) {
+                    $out[] = (string)$name;
+                }
+            }
+        }
         $stmt->closeCursor();
         return $out;
     }
@@ -300,7 +335,9 @@ class NetworkLeaseManager extends FOGManagerController
                 'SELECT `nlID`,`nlServer`,`nlFamily`,`nlAddress`,`nlMAC`,'
                 . '`nlDUID`,`nlHostname`,`nlExpires`,`nlEngine`,`nlSeen`'
                 . ' FROM `networkLeases`'
-                . ($withImported ? '' : " WHERE `nlEngine` <> 'import'")
+                . ($withImported
+                    ? ''
+                    : " WHERE `nlEngine` <> '" . self::ENGINE_IMPORT . "'")
                 . ' ORDER BY (`nlExpires` IS NULL) DESC,`nlExpires` DESC,'
                 . '`nlID`'
                 . ' LIMIT ' . (int)self::MAX_LISTED
@@ -349,7 +386,7 @@ class NetworkLeaseManager extends FOGManagerController
         $now = null === $now ? self::storageNow() : (string)$now;
         $stmt = self::$DB->link()->prepare(
             'SELECT `nlAddress` FROM `networkLeases` WHERE `nlFamily` = ?'
-            . " AND `nlEngine` <> 'import'"
+            . " AND `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
             . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
         );
         $stmt->execute([(string)$family, $now]);
@@ -382,7 +419,7 @@ class NetworkLeaseManager extends FOGManagerController
                 'SELECT `nlFamily`,`nlMAC`,`nlAddress` FROM `networkLeases`'
                 . ' WHERE `nlMAC` IN ('
                 . implode(',', array_fill(0, count($chunk), '?')) . ')'
-                . " AND `nlEngine` <> 'import'"
+                . " AND `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
                 . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
                 . ' ORDER BY (`nlExpires` IS NULL) DESC,`nlExpires` DESC,'
                 . '`nlID`'

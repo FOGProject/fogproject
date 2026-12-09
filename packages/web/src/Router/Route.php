@@ -3991,10 +3991,16 @@ class Route extends FOGBase
         }
         $manager = new NetworkLeaseManager();
         // FOG's own rows carry gethostname() of the master, so that name is
-        // reserved even when FOG runs no DHCP server and has no rows.
+        // reserved even when FOG runs no DHCP server and has no rows. So is
+        // the name and hostname of every storage node: the master is one of
+        // them, and this request may run on a node that is not the master.
         $problem = LeaseImport::sourceProblem(
             $vars['source'] ?? null,
-            array_merge([(string)gethostname()], $manager->ownServerNames())
+            array_merge(
+                [(string)gethostname()],
+                $manager->ownServerNames(),
+                $manager->storageNodeNames()
+            )
         );
         if ('' !== $problem) {
             self::setErrorMessage(
