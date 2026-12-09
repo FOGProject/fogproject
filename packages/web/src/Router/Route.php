@@ -670,6 +670,13 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that the report endpoints accept.
             'reportTokenHash',
+            // Only FOG\Net\TaskBootArm and FosSecretsEndpoint set them
+            // (#2607). A REST caller choosing bootIP could own a task's
+            // secrets, and one resetting secretsServed could release them
+            // a second time.
+            'bootIP',
+            'bootTime',
+            'secretsServed',
             'mac',
         ],
         'host' => [

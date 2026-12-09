@@ -17,6 +17,7 @@ use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\ReportToken;
+use FOG\Net\TaskBootArm;
 use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
@@ -492,6 +493,19 @@ try {
         $Task,
         '1' === (string)FOGCore::requestParam('report', '')
     );
+    // The first IP that boots a task owns its FOS secrets (#2607). A FOS that
+    // asked for the report token arms the task here when no boot has armed it
+    // yet: a registration that runs on into a deploy never passed
+    // getTasking(), and neither did a USB boot. It is not a new boot, so it
+    // never resets a release that an iPXE boot armed.
+    if ('' !== $repFields[ReportToken::FIELD]) {
+        TaskBootArm::arm(
+            (int)$Task->get('id'),
+            (string)FOGCore::$remoteaddr,
+            false,
+            (string)FOGCore::$Host->get('name')
+        );
+    }
     // The firmware approval mode and the decision list (#2457, phase 3).
     // Last, as debugsshkeys is, and always sent, empty unless the task is a
     // Firmware Update task: no listener and no kernel argument decides them.

@@ -23,6 +23,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Net\TaskBootArm;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -68,6 +69,9 @@ class BootToken extends FOGBase
      * @param string                $createdBy the menu user.
      * @param MulticastSession|null $mc        the session being joined, which
      *                                         gets an association row.
+     * @param string                $bootIp    the IP that booted it
+     *                                         (REMOTE_ADDR), which owns the
+     *                                         task's FOS secrets (#2607).
      *
      * @return string|null the raw token, or null if no task was saved.
      */
@@ -77,7 +81,8 @@ class BootToken extends FOGBase
         $StorageNode,
         $mac,
         $createdBy,
-        $mc = null
+        $mc = null,
+        $bootIp = ''
     ) {
         try {
             $mac = strtolower(trim((string)$mac));
@@ -129,6 +134,15 @@ class BootToken extends FOGBase
             }
             // The Queued row that recordState() writes for every new task.
             TaskLog::recordState($Task);
+            // The first IP that boots a task owns its FOS secrets (#2607).
+            // This boot is a new boot of the task. arm() never throws, and
+            // an empty $bootIp arms nothing, so this cannot block imaging.
+            TaskBootArm::arm(
+                (int)$Task->get('id'),
+                (string)$bootIp,
+                true,
+                $mac
+            );
             return $raw;
         } catch (\Exception $e) {
             // Imaging must never be blocked by this: the caller boots the

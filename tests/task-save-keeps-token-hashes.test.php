@@ -30,6 +30,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Net\ReportToken;
+use FOG\Net\TaskBootArm;
 use FOG\TaskHandling\BootToken;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -247,5 +248,101 @@ $t->check(
     'a new task INSERTs taskReportTokenHash',
     $stale === ($row['taskReportTokenHash'] ?? null)
 );
+
+// ---------------------------------------------------------------------
+// 5. The boot arm (#2607). A task is loaded while its secrets are unserved.
+//    The secrets then go out (secretsServed = 1, by a narrow UPDATE). The
+//    loaded object is saved, as progress.php and hostinfo.php save it. The
+//    save must not write secretsServed = 0 back: that would release the
+//    secrets a second time. The same holds for bootIP and bootTime.
+// ---------------------------------------------------------------------
+$writes = taskWrites(
+    function () {
+        $loaded = (new Task())
+            ->set('id', 42)
+            ->set('hostID', 7)
+            ->set('typeID', 1)
+            ->set('stateID', 3)
+            ->set('bootIP', '')
+            ->set('bootTime', 0)
+            ->set('secretsServed', 0);
+        TaskBootArm::release(42, '10.0.0.5');
+        $loaded->set('pct', 50)->save();
+    }
+);
+if ($t->check('the release and the save each write the tasks row', 2 === count($writes))) {
+    $t->check(
+        'the release is the narrow UPDATE of taskSecretsServed',
+        false !== strpos($writes[0]['sql'], 'SET `taskSecretsServed` = 1')
+    );
+    $save = $writes[1]['sql'];
+    $t->check(
+        'the save of the earlier object names none of taskBootIP, taskBootTime, taskSecretsServed',
+        false === stripos($save, 'taskBootIP')
+        && false === stripos($save, 'taskBootTime')
+        && false === stripos($save, 'taskSecretsServed')
+    );
+}
+
+// A new task INSERTs the three columns (the INSERT, unlike an UPDATE, may).
+$writes = taskWrites(
+    function () {
+        (new Task())
+            ->set('hostID', 7)
+            ->set('typeID', 1)
+            ->set('stateID', 1)
+            ->set('bootIP', '10.0.0.5')
+            ->save();
+    }
+);
+$row = $writes ? insertedRow($writes[0]) : [];
+$t->check(
+    'a new task INSERTs taskBootIP, so the field is insert-only and not dropped',
+    '10.0.0.5' === ($row['taskBootIP'] ?? null)
+);
+
+// ---------------------------------------------------------------------
+// 6. BootToken::issue() arms the hostless task for the IP that booted it.
+// ---------------------------------------------------------------------
+$writes = taskWrites(
+    function () {
+        BootToken::issue(
+            (new KeepHashType())->set('id', 1),
+            (new KeepHashImage())->set('id', 5),
+            (new KeepHashNode())->set('id', 3)->set('storagegroupID', 2),
+            'AA:BB:CC:DD:EE:FF',
+            'menuuser',
+            null,
+            '10.0.0.5'
+        );
+    }
+);
+$armed = null;
+foreach ($writes as $write) {
+    if (false !== strpos($write['sql'], 'SET `taskBootIP` = :ip')) {
+        $armed = $write;
+    }
+}
+$t->check(
+    'issue() with an IP sends the arm UPDATE for that IP, after the INSERT',
+    null !== $armed && '10.0.0.5' === ($armed['params'][':ip'] ?? null)
+    && 0 === stripos(ltrim($writes[0]['sql']), 'INSERT')
+);
+$writes = taskWrites(
+    function () {
+        BootToken::issue(
+            (new KeepHashType())->set('id', 1),
+            (new KeepHashImage())->set('id', 5),
+            (new KeepHashNode())->set('id', 3)->set('storagegroupID', 2),
+            'AA:BB:CC:DD:EE:FF',
+            'menuuser'
+        );
+    }
+);
+$armed = false;
+foreach ($writes as $write) {
+    $armed = $armed || false !== strpos($write['sql'], 'taskBootIP` = :ip');
+}
+$t->check('issue() with no IP arms nothing', !$armed);
 
 $t->finish();

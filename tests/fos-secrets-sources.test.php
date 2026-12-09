@@ -133,6 +133,13 @@ $io = [
     'secrets' => function () use ($sealed): array {
         return $sealed;
     },
+    // The boot-IP release is tested in tests/fos-secrets-release-cgi.test.php;
+    // this test is about the source rule and the token.
+    'release' => function (int $taskId, string $ip): string {
+        return '';
+    },
+    'log' => function (string $line): void {
+    },
 ];
 $want = FosSecret::wireLine('SMB_PASS', "p\nw ");
 

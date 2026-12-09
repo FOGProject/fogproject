@@ -15302,3 +15302,16 @@ $this->schema[] = [
     . "UNIQUE KEY `fsName` (`fsName`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+
+// 544
+$this->schema[] = [
+    // The first IP that boots a task owns its FOS secrets (#2607). taskBootIP
+    // is that IP, '' until a boot arms the task. taskBootTime is when it was
+    // armed. taskSecretsServed is 1 once service/fossecrets.php sent the
+    // secrets for this arm. All three are written only by raw atomic SQL
+    // (FOG\Net\TaskBootArm and FosSecretsEndpoint), never by Task::save().
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskBootIP` varchar(45) NOT NULL DEFAULT '', "
+    . "ADD COLUMN `taskBootTime` int(11) NOT NULL DEFAULT 0, "
+    . "ADD COLUMN `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0",
+];

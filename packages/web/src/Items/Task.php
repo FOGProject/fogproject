@@ -93,7 +93,14 @@ class Task extends TaskType
         'linkMbps' => 'taskLinkMbps',
         // '1' on a unicast deploy that installs the approved firmware
         // updates first (#2457, phase 4). '0' on every other task.
-        'firmwareFirst' => 'taskFirmwareFirst'
+        'firmwareFirst' => 'taskFirmwareFirst',
+        // The first IP that booted the task, when it booted, and whether
+        // the FOS secrets were sent for that boot (#2607). Server-owned:
+        // only FOG\Net\TaskBootArm and FosSecretsEndpoint write them, by
+        // raw atomic SQL.
+        'bootIP' => 'taskBootIP',
+        'bootTime' => 'taskBootTime',
+        'secretsServed' => 'taskSecretsServed'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -102,12 +109,18 @@ class Task extends TaskType
      * and ReportToken::forTask() replaces reportTokenHash the same way
      * (#2549). A task loaded before that, such as the one
      * service/progress.php saves, must not write the old hash back.
+     * The same holds for bootIP, bootTime and secretsServed (#2607): a stale
+     * save() must not reset secretsServed to 0 and so release the secrets
+     * a second time.
      *
      * @var array
      */
     protected $databaseFieldsInsertOnly = [
         'readTokenHash',
-        'reportTokenHash'
+        'reportTokenHash',
+        'bootIP',
+        'bootTime',
+        'secretsServed'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
