@@ -100,6 +100,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s: %2$s"
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "Nie udało się usunąć %1$s (ID %2$s)"
 
@@ -123,6 +127,10 @@ msgstr "%1$s (stan na %2$s)"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s h"
+msgstr "%1$s: %2$s"
+
 #, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
@@ -130,6 +138,10 @@ msgstr ""
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s min"
+msgstr "brakujące"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -210,6 +222,13 @@ msgstr "Unieważnione kody PIN rozruchu: %d."
 msgid "%d certificates in this file"
 msgstr "Liczba certyfikatów w pliku: %d"
 
+#, fuzzy, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "Pozostał %d dzień"
+msgstr[1] "Pozostały %d dni"
+msgstr[2] "Pozostało %d dni"
+
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -244,6 +263,13 @@ msgstr "Liczba komputerów w tej grupie, które mają już zadanie: %d"
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d komputerów w tej grupie znajduje się poza Twoimi lokalizacjami i nie zostało uwzględnionych."
 
+#, fuzzy, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "godzina"
+msgstr[1] "godzina"
+msgstr[2] "godzina"
+
 #, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
@@ -255,6 +281,13 @@ msgstr "Nie przesłano żadnych pozycji menu."
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "brakujące"
+
+#, fuzzy, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] "brakujące"
+msgstr[1] "brakujące"
+msgstr[2] "brakujące"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -332,6 +365,13 @@ msgstr "Włączono %d tokenów."
 #, php-format
 msgid "%d token(s) revoked."
 msgstr "Unieważniono %d tokenów."
+
+#, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
 
 #, php-format
 msgid "%s \"%s\" already exists"
@@ -707,6 +747,9 @@ msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] "Czas ważności kodu PIN musi mieścić się w zakresie od %1$d do %2$d min."
 msgstr[1] "Czas ważności kodu PIN musi mieścić się w zakresie od %1$d do %2$d min."
 msgstr[2] "Czas ważności kodu PIN musi mieścić się w zakresie od %1$d do %2$d min."
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Drukarka korzystająca z portu TCP/IP wymaga adresu IP lub nazwy hosta."
@@ -3648,13 +3691,6 @@ msgstr "Domyślne"
 msgid "Default Choice"
 msgstr "Domyślny wybór"
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] "Domyślny czas ważności: %d minuta"
-msgstr[1] "Domyślny czas ważności: %d minuty"
-msgstr[2] "Domyślny czas ważności: %d minut"
-
 #, fuzzy
 msgid "Default iPXE script"
 msgstr "Domyślna drukarka komputera"
@@ -3680,8 +3716,16 @@ msgstr "Domyślne jądro, i386"
 msgid "Default kernel, x86_64"
 msgstr "Domyślne jądro, x86_64"
 
+#, php-format
+msgid "Default lifetime: %s"
+msgstr ""
+
 msgid "Default nested group depth"
 msgstr "Domyślna głębokość zagnieżdżenia grup"
+
+#, fuzzy, php-format
+msgid "Default: %s"
+msgstr "Domyślne"
 
 msgid "Delayed"
 msgstr "Opóźnione"
@@ -4462,8 +4506,13 @@ msgstr "Wygasł"
 msgid "Expires"
 msgstr "Wygasa"
 
-msgid "Expires after (minutes)"
-msgstr "Wygasa po (minuty)"
+#, fuzzy
+msgid "Expires at"
+msgstr "Wygasa"
+
+#, fuzzy
+msgid "Expires at must be later than now."
+msgstr "Pole Exists musi mieć wartość logiczną"
 
 msgid "Export"
 msgstr "Eksportuj"
@@ -5985,6 +6034,10 @@ msgstr "Klawisz skrótu włączony"
 msgid "Hourly"
 msgstr "Co godzinę"
 
+#, fuzzy
+msgid "Hours"
+msgstr "1 godzina"
+
 msgid "Hours field is invalid"
 msgstr "Nieprawidłowa wartość pola godzin"
 
@@ -7358,6 +7411,9 @@ msgstr "Poziom musi być liczbą całkowitą"
 msgid "License"
 msgstr "Licencja"
 
+msgid "Lifetime"
+msgstr ""
+
 msgid "Light"
 msgstr "Jasny"
 
@@ -7882,12 +7938,9 @@ msgstr "Maksymalna liczba klientów"
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Maksymalna liczba wierszy na klasę; 0 lub brak oznacza bez ograniczeń."
 
-#, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] "Maksimum: %d minuta"
-msgstr[1] "Maksimum: %d minuty"
-msgstr[2] "Maksimum: %d minut"
+#, fuzzy, php-format
+msgid "Maximum: %s"
+msgstr "Maksimum: %d minuta"
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Można wysyłać z nagłówkiem Content-Encoding: gzip; lista oprogramowania komputera zajmuje kilkaset KB w JSON, a po kompresji około jednej dziesiątej tego rozmiaru."
@@ -7976,6 +8029,10 @@ msgstr "Minimalny limit czasu dla automatycznego wylogowania to 5 minut."
 msgid "Mint an agent enrollment token"
 msgstr "Wygeneruj token rejestracyjny agenta"
 
+#, fuzzy
+msgid "Minutes"
+msgstr "2 minuty"
+
 msgid "Minutes field is invalid"
 msgstr "Nieprawidłowe pole minut"
 
@@ -8057,6 +8114,10 @@ msgstr "Nieprawidłowe pole miesiąca"
 
 msgid "Monthly"
 msgstr "Co miesiąc"
+
+#, fuzzy
+msgid "Months"
+msgstr "6 miesięcy"
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
 msgstr "Dodatkowe adresy IP tego węzła. Adres na karcie „Ogólne” pozostaje adresem podstawowym. Zadanie multicast w IPv4 lub IPv6 używa odpowiedniego adresu z tej listy, jeśli adres podstawowy należy do innej rodziny."
@@ -9453,6 +9514,9 @@ msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "Opcjonalnie. Wybierz typ, aby wstępnie uzupełnić poniższe pola poleceń; później można je edytować. Pozycja Chocolatey oczekuje przesłanego pliku packages.config z listą pakietów do instalacji."
+
+msgid "Optional. When set, it replaces the lifetime above."
+msgstr ""
 
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "Lub jeden plik PKCS#12 zawierający wszystkie elementy (.p12/.pfx)"
@@ -13195,6 +13259,10 @@ msgstr "Ten dostawca tożsamości jest wyłączony"
 msgid "That image is not enabled."
 msgstr "Ten obraz nie jest włączony."
 
+#, fuzzy, php-format
+msgid "That is longer than the maximum of %s."
+msgstr "Archiwum przekracza limit %s."
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "Oznacza to jednorazową wizytę przy ekranie UEFI na każdym komputerze; podczas tej samej wizyty można później włączyć Secure Boot."
 
@@ -15636,6 +15704,9 @@ msgstr "Odinstalowanie wtyczek nie powiodło się!"
 msgid "Uninstall selected"
 msgstr "Odinstaluj wybrane"
 
+msgid "Unit"
+msgstr ""
+
 msgid "Unit of time must be a string"
 msgstr "Jednostka czasu musi być łańcuchem znaków"
 
@@ -16242,6 +16313,10 @@ msgstr "Łańcuch zaufania WWW"
 msgid "Weekly"
 msgstr "Co tydzień"
 
+#, fuzzy
+msgid "Weeks"
+msgstr "Co tydzień"
+
 msgid "What"
 msgstr "Co"
 
@@ -16427,6 +16502,10 @@ msgstr "R-m-d H:i:s, czas serwera."
 
 msgid "Yearly"
 msgstr "Co roku"
+
+#, fuzzy
+msgid "Years"
+msgstr "1 rok"
 
 msgid "Yes"
 msgstr "Tak"
@@ -17821,6 +17900,13 @@ msgstr "{node}"
 #~ msgid "Day of week value is not valid"
 #~ msgstr "Wartość dnia tygodnia jest nieprawidłowa"
 
+#, php-format
+#~ msgid "Default expiry is: %d minute"
+#~ msgid_plural "Default expiry is: %d minutes"
+#~ msgstr[0] "Domyślny czas ważności: %d minuta"
+#~ msgstr[1] "Domyślny czas ważności: %d minuty"
+#~ msgstr[2] "Domyślny czas ważności: %d minut"
+
 #~ msgid "Deploy Method"
 #~ msgstr "Metoda wdrażania"
 
@@ -17839,6 +17925,9 @@ msgstr "{node}"
 
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "Szacowana liczba instalacji FOG"
+
+#~ msgid "Expires after (minutes)"
+#~ msgstr "Wygasa po (minuty)"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Eksportuj konfigurację"

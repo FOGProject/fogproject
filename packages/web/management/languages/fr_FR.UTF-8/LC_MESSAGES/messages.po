@@ -105,6 +105,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s : %2$s"
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "%1$s (ID %2$s) n'a pas pu être supprimé"
 
@@ -128,6 +132,10 @@ msgstr "%1$s (au %2$s)"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s h"
+msgstr "%1$s : %2$s"
+
 #, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
@@ -135,6 +143,10 @@ msgstr ""
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s min"
+msgstr "manquant"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -214,6 +226,12 @@ msgstr "%d jetons révoqués."
 msgid "%d certificates in this file"
 msgstr "%d certificats dans ce fichier"
 
+#, fuzzy, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "%d jour restant"
+msgstr[1] "%d jours restants"
+
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -246,6 +264,12 @@ msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
 
+#, fuzzy, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "heure"
+msgstr[1] "heure"
+
 #, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
@@ -257,6 +281,12 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "manquant"
+
+#, fuzzy, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] "manquant"
+msgstr[1] "manquant"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -327,6 +357,12 @@ msgstr "%d jetons activés."
 #, php-format
 msgid "%d token(s) revoked."
 msgstr "%d jetons révoqués."
+
+#, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%s \"%s\" already exists"
@@ -701,6 +737,9 @@ msgid "A PIN lifetime must be %1$d to %2$d minute."
 msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Une imprimante à port TCP/IP nécessite une adresse IP ou un nom d'hôte."
@@ -3670,12 +3709,6 @@ msgstr "Par défaut"
 msgid "Default Choice"
 msgstr "Choix par défaut"
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
-
 #, fuzzy
 msgid "Default iPXE script"
 msgstr "Par défaut Largeur"
@@ -3701,8 +3734,16 @@ msgstr "Noyau par défaut, i386"
 msgid "Default kernel, x86_64"
 msgstr "Noyau par défaut, x86_64"
 
+#, fuzzy, php-format
+msgid "Default lifetime: %s"
+msgstr "Par défaut Taux de rafraîchissement"
+
 msgid "Default nested group depth"
 msgstr "Profondeur de groupe imbriqué par défaut"
+
+#, fuzzy, php-format
+msgid "Default: %s"
+msgstr "Par défaut"
 
 msgid "Delayed"
 msgstr "Différé"
@@ -4485,8 +4526,13 @@ msgstr "Expiré"
 msgid "Expires"
 msgstr "Expire"
 
-msgid "Expires after (minutes)"
-msgstr ""
+#, fuzzy
+msgid "Expires at"
+msgstr "Expire"
+
+#, fuzzy
+msgid "Expires at must be later than now."
+msgstr "Le champ « exists » doit être un booléen"
 
 msgid "Export"
 msgstr "Exporter"
@@ -6014,6 +6060,10 @@ msgstr "Raccourci clavier activé"
 msgid "Hourly"
 msgstr "Toutes les heures"
 
+#, fuzzy
+msgid "Hours"
+msgstr "1 heure"
+
 msgid "Hours field is invalid"
 msgstr "Le champ « Heures » est invalide."
 
@@ -7393,6 +7443,9 @@ msgstr "Le niveau doit être un entier"
 msgid "License"
 msgstr "Licence"
 
+msgid "Lifetime"
+msgstr ""
+
 msgid "Light"
 msgstr "Clair"
 
@@ -7923,10 +7976,8 @@ msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Nombre maximal de lignes par classe ; 0 ou absence signifie pas de limite."
 
 #, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
+msgid "Maximum: %s"
+msgstr ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Peut être envoyé avec Content-Encoding: gzip ; la liste des logiciels d'un hôte représente quelques centaines de kilo-octets de JSON, dont environ un dixième est compressé."
@@ -8015,6 +8066,10 @@ msgstr "Le délai minimum pour que la déconnexion automatique soit activée est
 msgid "Mint an agent enrollment token"
 msgstr "Émettre un jeton d'inscription d'agent"
 
+#, fuzzy
+msgid "Minutes"
+msgstr "2 minutes"
+
 msgid "Minutes field is invalid"
 msgstr "Le champ Minutes est invalide."
 
@@ -8096,6 +8151,10 @@ msgstr "Le champ Mois est invalide."
 
 msgid "Monthly"
 msgstr "Mensuel"
+
+#, fuzzy
+msgid "Months"
+msgstr "6 mois"
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
 msgstr ""
@@ -9510,6 +9569,9 @@ msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "Facultatif. Choisissez un type pour préremplir les champs de commande ci-dessous ; vous pourrez les modifier ultérieurement. L’entrée Chocolatey attend que le fichier téléversé soit un fichier packages.config de Chocolatey indiquant les paquets à installer."
+
+msgid "Optional. When set, it replaces the lifetime above."
+msgstr ""
 
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "Ou un seul fichier PKCS#12 contenant tout (.p12/.pfx)"
@@ -13282,6 +13344,10 @@ msgstr "Ce fournisseur d'identité n'est pas activé."
 msgid "That image is not enabled."
 msgstr "L'image n'est pas activée."
 
+#, fuzzy, php-format
+msgid "That is longer than the maximum of %s."
+msgstr "L'archive est plus volumineuse que la limite %s."
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "Cela correspond à une seule visite de l'écran du firmware par machine, et il peut s'agir de la même visite qui activera ensuite le démarrage sécurisé."
 
@@ -15735,6 +15801,9 @@ msgstr "La désinstallation des plugins a échoué !"
 msgid "Uninstall selected"
 msgstr "Désinstaller la sélection"
 
+msgid "Unit"
+msgstr ""
+
 msgid "Unit of time must be a string"
 msgstr "L'unité de temps doit être une chaîne de caractères."
 
@@ -16344,6 +16413,10 @@ msgstr "chaîne de confiance Web"
 msgid "Weekly"
 msgstr "Hebdomadaire"
 
+#, fuzzy
+msgid "Weeks"
+msgstr "Hebdomadaire"
+
 msgid "What"
 msgstr "Quoi"
 
@@ -16532,6 +16605,10 @@ msgstr "Y-m-d H:i:s, heure du serveur."
 
 msgid "Yearly"
 msgstr "Annuel"
+
+#, fuzzy
+msgid "Years"
+msgstr "1 an"
 
 msgid "Yes"
 msgstr "Oui"
@@ -18129,9 +18206,6 @@ msgstr "{node}"
 
 #~ msgid "Default Height"
 #~ msgstr "Hauteur par défaut"
-
-#~ msgid "Default Refresh Rate"
-#~ msgstr "Par défaut Taux de rafraîchissement"
 
 #, fuzzy
 #~ msgid "Delete All"

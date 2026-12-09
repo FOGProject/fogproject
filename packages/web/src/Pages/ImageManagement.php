@@ -1219,39 +1219,7 @@ class ImageManagement extends FOGPage
             // Two states in one modal. The request state asks how long the
             // PIN works and issues nothing; the result state shows the PIN.
             // fog.image.edit.js swaps them with d-none.
-            '<div id="image-boot-pin-request">'
-            . '<label for="image-boot-pin-minutes">'
-            . _('Expires after (minutes)')
-            . '</label>'
-            . '<input type="number" class="form-control" '
-            . 'id="image-boot-pin-minutes" min="'
-            . BootPin::MIN_MINUTES
-            . '" max="'
-            . BootPin::maxMinutes()
-            . '" placeholder="'
-            . BootPin::pinMinutes()
-            . '"/>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Default expiry is: %d minute',
-                    'Default expiry is: %d minutes',
-                    BootPin::pinMinutes()
-                ),
-                BootPin::pinMinutes()
-            )
-            . '</p>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Maximum: %d minute',
-                    'Maximum: %d minutes',
-                    BootPin::maxMinutes()
-                ),
-                BootPin::maxMinutes()
-            )
-            . '</p>'
-            . '</div>'
+            self::bootPinRequestFields('image-boot-pin')
             . '<div id="image-boot-pin-result" class="d-none">'
             . '<p>'
             . _('Type this PIN at the iPXE menu, under Deploy Image by '
