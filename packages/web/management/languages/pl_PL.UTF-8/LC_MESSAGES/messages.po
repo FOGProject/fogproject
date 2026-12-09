@@ -993,6 +993,9 @@ msgstr "Rola o tej nazwie już istnieje!"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of a DHCP server of FOG. Needs the network.leaseimport permission."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr "Wybrana rola już nie istnieje"
 
@@ -1182,6 +1185,9 @@ msgstr "Nieobecny"
 
 msgid "Absent removes the package if it is installed."
 msgstr "Wartość „Nieobecny” usuwa pakiet, jeśli jest zainstalowany."
+
+msgid "Accepted for v6."
+msgstr ""
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
 msgstr "Przyjmuje taki sam opcjonalny filtr jak lista. Zwraca rzeczywistą liczbę wyników i ignoruje stronicowanie."
@@ -3315,6 +3321,10 @@ msgstr "Utwórz %s"
 
 msgid "Create a snapin and upload its file"
 msgstr "Utwórz pakiet i prześlij jego plik"
+
+#, fuzzy
+msgid "Create host"
+msgstr "Dodaj nowy komputer"
 
 msgid "Create new Session Task"
 msgstr "Utwórz nowe zadanie sesji"
@@ -6011,6 +6021,9 @@ msgstr ""
 msgid "IPv6 router advertisements"
 msgstr ""
 
+msgid "ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z."
+msgstr ""
+
 msgid "Icon"
 msgstr "Ikona"
 
@@ -6505,6 +6518,9 @@ msgstr "Ustawienia pozycji menu iPXE"
 
 msgid "Import known mac address makers"
 msgstr "Importuj znanych producentów adresów MAC"
+
+msgid "Import the leases of an external DHCP server"
+msgstr ""
 
 msgid "Imported root"
 msgstr "Zaimportowany certyfikat główny"
@@ -9292,6 +9308,9 @@ msgstr ""
 msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SLAAC, so the router must send both the M and A flags. FOS needs an init from 2026-11-30 or later to fall back to SLAAC."
 msgstr ""
 
+msgid "Only leases with no FOG host"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "Potrzebne tylko do netboot HTTPS za PRYWATNYM CA; każda instalacja wymaga wtedy 10–25 minut kompilacji. Utrudnia również Secure Boot: plik binarny z prywatnym CA nie jest podpisaną wersją upstream, więc łańcuch musi przekazać sterowanie do wersji FOG podpisanej przez MOK, a MOK musi być wcześniej zarejestrowany."
 
@@ -10642,7 +10661,15 @@ msgstr "Uzyskaj kod PIN rozruchu dla sesji multicast"
 msgid "Request a boot PIN for an image"
 msgstr "Uzyskaj kod PIN rozruchu dla obrazu"
 
+#, fuzzy
+msgid "Request body is too large"
+msgstr "Nieprawidłowa treść żądania."
+
 msgid "Request body must be a JSON object"
+msgstr "Treść żądania musi być obiektem JSON"
+
+#, fuzzy
+msgid "Request body must be a JSON object with source and leases"
 msgstr "Treść żądania musi być obiektem JSON"
 
 msgid "Requested"
@@ -10675,6 +10702,10 @@ msgstr "Nie udało się odszukać wymaganej kolumny"
 
 msgid "Required database field is empty"
 msgstr "Wymagane pole bazy danych jest puste"
+
+#, fuzzy
+msgid "Required for v4."
+msgstr "Zażądano"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr "Wymagane i unikatowe dla tego konta &mdash; tylko ta nazwa pozwala rozróżnić tokeny podczas ich unieważniania."
@@ -12562,6 +12593,10 @@ msgstr "Zapisz jedną ze swoich preferencji (PUT)"
 msgid "Stored addresses used"
 msgstr "Użyto zapisanych adresów"
 
+#, fuzzy
+msgid "Stored."
+msgstr "Węzeł magazynowania"
+
 msgid "Streams a full SQL dump as an attachment."
 msgstr "Przesyła pełny zrzut SQL jako załącznik."
 
@@ -13298,9 +13333,17 @@ msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
+#, fuzzy
+msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr "Treść żądania nie jest prawidłowym dokumentem JSON, wartość minutes nie jest liczbą całkowitą z zakresu od %d do FOG_BOOT_PIN_MAX_MINUTES (domyślnie %d) lub termin wygaśnięcia kodu PIN jest zbyt odległy, aby można go było zapisać."
+
+#, php-format
+msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
+msgstr ""
 
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr "Treść żądania ma postać {\"value\": \"...\"}; akceptowane jest także pole formularza o tej nazwie. PUSTA wartość usuwa preferencję, zamiast zapisywać pusty wpis. Reset nie pozostawia więc wiersza oznaczającego „brak preferencji”. Wartości mają limit 64 KB i są odrzucane, a nie obcinane — przy ponownym odczycie nie można odróżnić obciętego zapisu od uszkodzonych danych. Klucz display.language przyjmuje kod języka obsługiwanego przez FOG (np. fr lub pl), a dla innych kodów zwracany jest status 400. Zapisanie tej preferencji przełącza również bieżącą sesję na wybrany język, a jej usunięcie przywraca język FOG_DEFAULT_LOCALE."
@@ -13828,6 +13871,10 @@ msgstr "Plik lub ścieżka są niedostępne"
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the external DHCP server."
+msgstr "Wprowadź poprawną nazwę %s"
 
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
@@ -15169,6 +15216,9 @@ msgstr "lub rozpocznij działanie"
 
 msgid "Too many MACs"
 msgstr "Za dużo adresów MAC"
+
+msgid "Too many leases in one request"
+msgstr ""
 
 msgid "Topic Endpoint"
 msgstr "Punkt końcowy tematu"
@@ -16852,6 +16902,10 @@ msgstr "obrazy do grupy magazynu"
 msgid "impersonated by %s"
 msgstr "podszywa się %s"
 
+#, fuzzy
+msgid "imported"
+msgstr "Zaimportowano certyfikat główny"
+
 msgid "in"
 msgstr "w"
 
@@ -17265,6 +17319,13 @@ msgstr "jeśli wydaje się, że proces się zawiesił, poczekaj cierpliwie"
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "jeśli nie możesz uruchomić klienta, warto"
+
+msgid "source is the name of one of the DHCP servers of FOG"
+msgstr ""
+
+#, php-format
+msgid "source must be 1 to %d characters of letters, digits, dot, underscore and hyphen"
+msgstr ""
 
 msgid "source2.msix has no Public/index.db"
 msgstr ""
