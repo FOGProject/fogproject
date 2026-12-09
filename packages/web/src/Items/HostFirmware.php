@@ -330,12 +330,11 @@ class HostFirmware extends FOGController
         }
         // A deploy with the firmware first flag reports like a Firmware
         // Update task (#2457, phase 4).
-        if (!FirmwareApproval::isFirmwareFirst($Task)
+        if (!FirmwareApproval::isFirmwareTask($Task)
             && !in_array(
                 (int)$Task->get('typeID'),
                 [
                     TaskType::FIRMWARE_INVENTORY,
-                    TaskType::FIRMWARE_UPDATE,
                     TaskType::DBX_UPDATE,
                 ],
                 true

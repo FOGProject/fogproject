@@ -171,8 +171,9 @@ namespace {
         }
         return $taskResponder($sql, $params);
     };
-    $root = sys_get_temp_dir() . '/ffd-' . getmypid();
-    @mkdir($root, 0700, true);
+    $root = (string)tempnam(sys_get_temp_dir(), 'ffd-');
+    unlink($root);
+    mkdir($root, 0700, true);
     register_shutdown_function(function () use ($root) {
         foreach ((array)glob($root . '/{,.}*', GLOB_BRACE) as $f) {
             if (is_file($f)) {

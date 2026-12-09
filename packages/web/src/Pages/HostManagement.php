@@ -9189,13 +9189,7 @@ class HostManagement extends FOGPage
             Authorization::assertTaskType($TaskType->get('id'), 'host');
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
-            $firmwareFirst = isset($_POST['firmwarefirst']);
-            if ($firmwareFirst) {
-                Authorization::assertTaskType(
-                    TaskType::FIRMWARE_UPDATE,
-                    'host'
-                );
-            }
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed('host');
             $this->assertSelectionTaskable($TaskType, count($hosts));
 
             // Pending hosts cannot be tasked -- the same refusal the single
@@ -9593,14 +9587,10 @@ class HostManagement extends FOGPage
             );
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
-            $firmwareFirst = isset($_POST['firmwarefirst']);
-            if ($firmwareFirst) {
-                Authorization::assertTaskType(
-                    TaskType::FIRMWARE_UPDATE,
-                    'host',
-                    $this->obj->get('id')
-                );
-            }
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
+                'host',
+                $this->obj->get('id')
+            );
             // Pending check.
             if ($this->obj->get('pending')) {
                 throw new \Exception(_('Pending hosts cannot be tasked'));
@@ -9682,11 +9672,11 @@ class HostManagement extends FOGPage
                     _('Choosing the target disk at the client needs an instant task')
                 );
             }
-            if ($firmwareFirst && $scheduleType != 'instant') {
-                throw new \Exception(
-                    _('Updating firmware first needs an instant task')
-                );
-            }
+            $this->_assertFirmwareFirstAllowed(
+                'host',
+                $this->obj->get('id'),
+                $scheduleType != 'instant'
+            );
 
             // The multicast IP family (#2152). A scheduled task cannot hold
             // one, so a non-Auto family is refused there.

@@ -3736,14 +3736,10 @@ class GroupManagement extends FOGPage
             );
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
-            $firmwareFirst = isset($_POST['firmwarefirst']);
-            if ($firmwareFirst) {
-                Authorization::assertTaskType(
-                    TaskType::FIRMWARE_UPDATE,
-                    'group',
-                    $this->obj->get('id')
-                );
-            }
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
+                'group',
+                $this->obj->get('id')
+            );
             // Host checks. Only the members the user can reach (#2384). An
             // empty id filter matches every host, so none is refused here.
             $hosts = $this->obj->targetHostIDs();
@@ -3848,11 +3844,11 @@ class GroupManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
-            if ($firmwareFirst && $scheduleType != 'instant') {
-                throw new \Exception(
-                    _('Updating firmware first needs an instant task')
-                );
-            }
+            $this->_assertFirmwareFirstAllowed(
+                'group',
+                $this->obj->get('id'),
+                $scheduleType != 'instant'
+            );
 
             // The multicast IP family (#2152). A scheduled task cannot hold
             // one, so a non-Auto family is refused there.

@@ -517,6 +517,30 @@ class Task extends TaskType
         return $this;
     }
     /**
+     * The firmwareFirst flag as 0 or 1, or null for a value that is neither.
+     *
+     * Strict: only 0, 1, '0', '1', true and false are a flag. A value such
+     * as "01", " 1", "+1" or "1.0" is not, because MySQL would store it as 1
+     * after a string gate saw something else. NULL and '' read as 0, which
+     * is what a row loaded without the column holds.
+     *
+     * @param mixed $value the value
+     *
+     * @return int|null
+     */
+    public static function normalizeFirmwareFirst($value)
+    {
+        if (null === $value || '' === $value || false === $value
+            || 0 === $value || '0' === $value
+        ) {
+            return 0;
+        }
+        if (true === $value || 1 === $value || '1' === $value) {
+            return 1;
+        }
+        return null;
+    }
+    /**
      * Custom Set method.
      *
      * @param string $key   The key to set.
@@ -526,6 +550,16 @@ class Task extends TaskType
      */
     public function set($key, $value)
     {
+        // No writer stores anything but 0 or 1 in firmwareFirst (#2457).
+        if ($this->key($key) == 'firmwareFirst') {
+            $flag = self::normalizeFirmwareFirst($value);
+            if (null === $flag) {
+                throw new \InvalidArgumentException(
+                    _('firmwareFirst must be 0 or 1')
+                );
+            }
+            $value = $flag;
+        }
         if (($this->key($key) == 'checkInTime' || $this->key($key) == 'scheduledStartTime')
             && is_numeric($value)
             && strlen($value) == 10

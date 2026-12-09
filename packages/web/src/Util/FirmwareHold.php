@@ -96,8 +96,10 @@ class FirmwareHold extends FOGBase
      */
     public static function appliesTo($Task): bool
     {
-        return in_array((int)$Task->get('typeID'), self::TYPES, true)
-            || FirmwareApproval::isFirmwareFirst($Task);
+        // The firmware task types live in one predicate; dbx Update
+        // (TYPES[1], 32) keeps its own handling and is held as well.
+        return FirmwareApproval::isFirmwareTask($Task)
+            || self::TYPES[1] === (int)$Task->get('typeID');
     }
     /**
      * Parses a window.

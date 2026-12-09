@@ -393,6 +393,63 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     $line = ffaRest("join:$f", ['ids' => [7], 'firmwareFirst' => '1'], 'PUT');
     $t->check("REST /join: with tasktype.30 the same body is not refused by the gate ($line)",
         false === strpos($line, $noPermission));
+
+    // Spellings that MySQL stores as 1 but a string compare does not read as
+    // 1: refused with a 400 on every path, for every user, and no write.
+    $badSpellings = ['01', ' 1', '+1', '1.0', '2', 'yes', '', 2, [1]];
+    $paths = [
+        'create' => [$flagged, 'POST'],
+        'edit' => [[], 'PUT'],
+        'join' => [['ids' => [7]], 'PUT'],
+    ];
+    foreach ($paths as $verb => list($base, $method)) {
+        foreach ([$u, $f] as $user) {
+            foreach ($badSpellings as $spelling) {
+                $line = ffaRest("$verb:$user", array_merge($base, ['firmwareFirst' => $spelling]), $method);
+                $t->check(
+                    "REST $verb: user $user, firmwareFirst " . json_encode($spelling) . ' is refused with the 400 and no write (' . $line . ')',
+                    0 === strpos($line, 'REFUSED')
+                        && false !== strpos($line, 'firmwareFirst must be 0 or 1')
+                        && false !== strpos($line, 'WRITES 0')
+                );
+            }
+        }
+        // The strict forms still reach the gate: 1, true and "1" need
+        // tasktype.30, and 0 and false do not.
+        foreach ([1, true, '1'] as $good) {
+            $line = ffaRest("$verb:$u", array_merge($base, ['firmwareFirst' => $good]), $method);
+            $t->check(
+                "REST $verb: tasktype.1 only, firmwareFirst " . json_encode($good) . ' is refused by the gate (' . $line . ')',
+                false !== strpos($line, $noPermission) && false !== strpos($line, 'WRITES 0')
+            );
+        }
+        foreach ([0, false, '0'] as $good) {
+            $line = ffaRest("$verb:$u", array_merge($base, ['firmwareFirst' => $good]), $method);
+            $t->check(
+                "REST $verb: tasktype.1 only, firmwareFirst " . json_encode($good) . ' is not refused by the gate (' . $line . ')',
+                false === strpos($line, $noPermission)
+                    && false === strpos($line, 'firmwareFirst must be 0 or 1')
+            );
+        }
+    }
+    // What a holder of tasktype.30 stores is 0 or 1, never the raw body.
+    $t->check(
+        'Task::set() stores only 0 or 1',
+        1 === \FOG\Items\Task::normalizeFirmwareFirst('1')
+            && 1 === \FOG\Items\Task::normalizeFirmwareFirst(true)
+            && 0 === \FOG\Items\Task::normalizeFirmwareFirst('0')
+            && null === \FOG\Items\Task::normalizeFirmwareFirst('01')
+            && null === \FOG\Items\Task::normalizeFirmwareFirst(' 1')
+            && null === \FOG\Items\Task::normalizeFirmwareFirst('1.0')
+    );
+    $threw = false;
+    try {
+        (new \FOG\Items\Task())->set('firmwareFirst', '+1');
+    } catch (\InvalidArgumentException $e) {
+        $threw = true;
+    }
+    $stored = (new \FOG\Items\Task())->set('firmwareFirst', '1')->get('firmwareFirst');
+    $t->check('Task::set() refuses "+1" and stores "1" as int 1', $threw && 1 === $stored);
 }
 
 // ---- CSV import -----------------------------------------------------------

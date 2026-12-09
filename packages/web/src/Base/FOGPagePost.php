@@ -24,7 +24,9 @@
 
 namespace FOG\Base;
 
+use FOG\Auth\Authorization;
 use FOG\Items\Site;
+use FOG\Items\TaskType;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
@@ -463,6 +465,45 @@ trait FOGPagePost
                 $this->obj->{$orderMethod}($order);
             }
         }
+    }
+
+    /**
+     * Whether the deploy post asks to update firmware first (#2457), and the
+     * refusals for it: it needs tasktype.30 on top of the deploy permission,
+     * and it needs an instant task. Call it before any task is created.
+     *
+     * @param string $subject   The subject named in the 403 ('host', 'group').
+     * @param mixed  $id        The subject id, or null for a selection.
+     * @param bool   $scheduled True when the posted task is not instant.
+     *
+     * @throws \Exception If the task is scheduled.
+     *
+     * @return bool
+     */
+    protected function _assertFirmwareFirstAllowed(
+        $subject,
+        $id = null,
+        $scheduled = false
+    ) {
+        if (!isset($_POST['firmwarefirst'])) {
+            return false;
+        }
+        if (null === $id) {
+            Authorization::assertTaskType(TaskType::FIRMWARE_UPDATE, $subject);
+        } else {
+            Authorization::assertTaskType(
+                TaskType::FIRMWARE_UPDATE,
+                $subject,
+                $id
+            );
+        }
+        if ($scheduled) {
+            throw new \Exception(
+                _('Updating firmware first needs an instant task')
+            );
+        }
+
+        return true;
     }
 
     /**

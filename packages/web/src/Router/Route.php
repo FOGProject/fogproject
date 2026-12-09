@@ -6922,6 +6922,7 @@ class Route extends FOGBase
      */
     private static function _applyEditFields($class, $classname, $classVars, $vars)
     {
+        self::_normalizeFirmwareFirst($classname, $vars);
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
@@ -7206,6 +7207,42 @@ class Route extends FOGBase
         }
     }
     /**
+     * Turns a task body's firmwareFirst into int 0 or 1, or refuses it (#2457).
+     *
+     * Only 0, 1, '0', '1', true and false are accepted, strictly. A spelling
+     * such as "01", " 1", "+1" or "1.0" would pass a string comparison as
+     * not 1 and still be stored by MySQL as 1, past the tasktype.30 gate.
+     * Runs before the fields are applied, so the gate reads the normalized
+     * value. Other classes and bodies without the field pass through.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 for any other value
+     *
+     * @return void
+     */
+    private static function _normalizeFirmwareFirst($classname, $vars)
+    {
+        if ('task' !== $classname || !property_exists($vars, 'firmwareFirst')) {
+            return;
+        }
+        // A null is skipped by the field loops, as for every field.
+        if (null === $vars->firmwareFirst) {
+            return;
+        }
+        $flag = '' === $vars->firmwareFirst
+            ? null
+            : Task::normalizeFirmwareFirst($vars->firmwareFirst);
+        if (null === $flag) {
+            self::setErrorMessage(
+                _('firmwareFirst must be 0 or 1'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $vars->firmwareFirst = $flag;
+    }
+    /**
      * Refuse a task or scheduled task row of a type the user may not start.
      *
      * The generic create and update routes write these rows directly, so
@@ -7235,7 +7272,7 @@ class Route extends FOGBase
             (int)$class->get('id')
         );
         if ('task' === $classname
-            && '1' === (string)$class->get('firmwareFirst')
+            && 1 === (int)$class->get('firmwareFirst')
         ) {
             if (TaskType::DEPLOY !== (int)$class->get('typeID')) {
                 self::setErrorMessage(
@@ -7743,6 +7780,7 @@ class Route extends FOGBase
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
+        self::_normalizeFirmwareFirst($classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
