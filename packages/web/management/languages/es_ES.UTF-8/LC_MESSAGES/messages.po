@@ -8143,6 +8143,10 @@ msgstr "Versión del sistema"
 msgid "Lease address"
 msgstr "Dirección IP ha cambiado"
 
+#, fuzzy
+msgid "Lease import"
+msgstr "ID de inventario"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 

@@ -8083,6 +8083,10 @@ msgstr "最新版本"
 msgid "Lease address"
 msgstr "IP地址"
 
+#, fuzzy
+msgid "Lease import"
+msgstr "库存"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 

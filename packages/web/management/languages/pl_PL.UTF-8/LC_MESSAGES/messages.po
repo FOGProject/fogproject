@@ -7249,6 +7249,10 @@ msgstr "Najnowsza wersja"
 msgid "Lease address"
 msgstr "Nowy adres"
 
+#, fuzzy
+msgid "Lease import"
+msgstr "Zaimportowano certyfikat główny"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 

@@ -6995,6 +6995,9 @@ msgstr ""
 msgid "Lease address"
 msgstr ""
 
+msgid "Lease import"
+msgstr ""
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 

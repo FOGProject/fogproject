@@ -7946,6 +7946,10 @@ msgstr "Ultima versione"
 msgid "Lease address"
 msgstr "Indirizzo IP"
 
+#, fuzzy
+msgid "Lease import"
+msgstr "Consigliato"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 

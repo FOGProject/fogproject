@@ -7284,6 +7284,10 @@ msgstr "Dernière version"
 msgid "Lease address"
 msgstr "Adresse"
 
+#, fuzzy
+msgid "Lease import"
+msgstr "Racine importée"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
