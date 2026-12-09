@@ -3828,6 +3828,32 @@ class Route extends FOGBase
         self::$data = ['id' => (int)$id, 'msg' => _('success')];
     }
     /**
+     * The optional JSON body of the two boot PIN routes, decoded once.
+     *
+     * The one parse _pinMinutes() and _pinUnattended() share, so the two
+     * cannot disagree on what an empty or a malformed body is.
+     *
+     * @param bool $malformed Set true when the body is not valid JSON.
+     *
+     * @return object|null The body object, or null for a missing, empty or
+     *                     whitespace-only body, one that is not a JSON
+     *                     object, or one that is not valid JSON.
+     */
+    private static function _pinBody(&$malformed)
+    {
+        $malformed = false;
+        $raw = trim(self::_rawRequestBody());
+        if ('' === $raw) {
+            return null;
+        }
+        $vars = json_decode($raw);
+        if (JSON_ERROR_NONE !== json_last_error()) {
+            $malformed = true;
+            return null;
+        }
+        return is_object($vars) ? $vars : null;
+    }
+    /**
      * The PIN lifetime a request body asks for, or null for the default.
      *
      * The body is optional. A missing, empty or whitespace-only body, or one
@@ -3841,18 +3867,43 @@ class Route extends FOGBase
      */
     private static function _pinMinutes()
     {
-        $raw = trim(self::_rawRequestBody());
-        if ('' === $raw) {
-            return null;
-        }
-        $vars = json_decode($raw);
-        if (JSON_ERROR_NONE !== json_last_error()) {
+        $vars = self::_pinBody($malformed);
+        if ($malformed) {
             return false;
         }
-        if (!is_object($vars) || !property_exists($vars, 'minutes')) {
+        if (null === $vars || !property_exists($vars, 'minutes')) {
             return null;
         }
         return $vars->minutes ?? false;
+    }
+    /**
+     * Whether an image PIN request body asks for an unattended PIN (#2639).
+     *
+     * The sibling of _pinMinutes(), for POST /image/{id}/pin only. A missing
+     * or empty body, or one without an `unattended` key, means false. A body
+     * that is not valid JSON also gives false here: _pinMinutes() already
+     * hands that body on to be refused with 400. Only JSON true or false is
+     * accepted; anything else ("yes", 1, "true", null) is refused with 400,
+     * as a bad `minutes` is, so a typo never issues a PIN that skips the
+     * confirm screen.
+     *
+     * @throws \Exception With code 400 for a value that is not a boolean.
+     *
+     * @return bool
+     */
+    private static function _pinUnattended()
+    {
+        $vars = self::_pinBody($malformed);
+        if (null === $vars || !property_exists($vars, 'unattended')) {
+            return false;
+        }
+        if (!is_bool($vars->unattended)) {
+            throw new \Exception(
+                _('unattended must be true or false.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return $vars->unattended;
     }
     /**
      * Requests a boot PIN for one multicast session. The PIN is in this
@@ -3904,10 +3955,14 @@ class Route extends FOGBase
         // cannot see (site scope); a plugin scope listener is consulted here.
         Authorization::requireApiObjectScope('image', (int)$id);
         try {
+            // Read before the PIN is issued, so a bad value stores nothing.
+            $minutes = self::_pinMinutes();
+            $unattended = self::_pinUnattended();
             $issued = BootPin::issueForImage(
                 (int)$id,
                 (int)self::$FOGUser->get('id'),
-                self::_pinMinutes()
+                $minutes,
+                $unattended
             );
         } catch (\Exception $e) {
             self::_sendCaught($e);

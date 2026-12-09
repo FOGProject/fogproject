@@ -34,6 +34,8 @@
       $.escapedColumn('createdTime'),
       $.escapedColumn('expires'),
       $.escapedColumn('state'),
+      // Unattended or Interactive for an image PIN, blank for a session PIN.
+      $.escapedColumn('mode'),
       // Reveal PIN. A button only when the server says canReveal (an active
       // image PIN with a copy, for a user who holds bootpin.reveal), labeled
       // with the server's text; otherwise that text is the server's own

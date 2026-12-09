@@ -164,6 +164,11 @@
     return {
         lifetime: lifetime,
         parseLocal: parseLocal,
-        describe: describe
+        describe: describe,
+        // The image PIN's Unattended deploy warning names the expiry in
+        // the same format, and fills its text the same way, as the
+        // preview (#2639).
+        formatLocal: formatLocal,
+        sprintf: sprintf
     };
 }));

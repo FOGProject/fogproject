@@ -80,7 +80,8 @@ class BootPinManager extends FOGManagerController
      *
      * @return array id, scope, targetID, targetName, requestedBy,
      *               createdTime, expires, state ('active', 'expired' or
-     *               'revoked'), hasSecret (a Reveal PIN copy exists).
+     *               'revoked'), hasSecret (a Reveal PIN copy exists),
+     *               unattended (an image PIN that skips the confirm menu).
      */
     public function listing($now = null)
     {
@@ -91,6 +92,7 @@ class BootPinManager extends FOGManagerController
             ->query(
                 'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,'
                 . '`p`.`bpCreatedTime`,`p`.`bpExpires`,`p`.`bpRevoked`,'
+                . '`p`.`bpUnattended`,'
                 // Whether a Reveal PIN copy exists. The ciphertext itself
                 // never leaves BootPin::reveal().
                 . '(`p`.`bpSecret` IS NOT NULL) AS `bpHasSecret`,'
@@ -142,7 +144,8 @@ class BootPinManager extends FOGManagerController
                 'createdTime' => (string)$row['bpCreatedTime'],
                 'expires' => (string)$row['bpExpires'],
                 'state' => $state,
-                'hasSecret' => (int)($row['bpHasSecret'] ?? 0) > 0
+                'hasSecret' => (int)($row['bpHasSecret'] ?? 0) > 0,
+                'unattended' => (int)($row['bpUnattended'] ?? 0) > 0
             ];
         }
         return $out;

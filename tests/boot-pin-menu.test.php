@@ -375,6 +375,12 @@ $db->responder = function ($sql, $p) use ($world) {
     if (0 === strpos($sql, 'SELECT `bpID`,`bpScope`')) {
         // The scope is part of the lookup, as it is in the real SQL.
         $row = $world->pins[$p[':hash']] ?? [];
+        // bpUnattended comes back only when the SELECT names it, as a real
+        // server would answer, so a resolve() that stops reading it makes
+        // every PIN interactive and the unattended checks below fail.
+        if (false === strpos($sql, '`bpUnattended`')) {
+            unset($row['bpUnattended']);
+        }
         return $row && $row['bpScope'] === $p[':scope'] ? $row : [];
     }
     if (0 === strpos($sql, 'INSERT INTO `bootPinFailures`')
@@ -396,13 +402,14 @@ $db->responder = function ($sql, $p) use ($world) {
 /**
  * Makes a live PIN row in the fake.
  *
- * @param string $pin    the digits
- * @param string $scope  session or image
- * @param int    $target the session or image id
+ * @param string $pin        the digits
+ * @param string $scope      session or image
+ * @param int    $target     the session or image id
+ * @param int    $unattended the stored bpUnattended, 0 or 1 (#2639)
  *
  * @return void
  */
-function livePin($pin, $scope = 'session', $target = 12)
+function livePin($pin, $scope = 'session', $target = 12, $unattended = 0)
 {
     global $world;
     $world->pins[hash('sha256', $pin)] = [
@@ -410,7 +417,8 @@ function livePin($pin, $scope = 'session', $target = 12)
         'bpScope' => $scope,
         'bpTargetID' => $target,
         'bpCreatedBy' => 5,
-        'bpExpires' => '2099-01-01 00:00:00'
+        'bpExpires' => '2099-01-01 00:00:00',
+        'bpUnattended' => $unattended
     ];
 }
 
@@ -1049,6 +1057,109 @@ $t->check(
 $t->check(
     'and none of them was counted as a wrong PIN',
     $beforeFails === ($world->fails['ip:10.0.1.9']['count'] ?? 0)
+);
+
+// ---------------------------------------------------------------------------
+// Unattended image PINs (#2639): the stored flag skips the confirm menu.
+// ---------------------------------------------------------------------------
+livePin('626262', 'image', 21, 1);
+
+// The first post of an unattended PIN makes the task at once.
+$world->setField('audit', []);
+$deployHost->forget();
+$menu = newMenu();
+$out = postPin(['bootpin' => '626262', 'imagePinDeploy' => 1], $menu, '10.0.2.1');
+$t->check(
+    'an unattended PIN makes the task on the first post, with no confirm menu',
+    1 === count($deployHost->calls)
+    && 21 === ($deployHost->calls[0][17] ?? null)
+    && 'tech.admin' === ($deployHost->calls[0][6] ?? null)
+    && false === strpos($out, 'bootpinimageconfirm')
+    && false === strpos($out, 'menu Deploy this image?')
+    && false === strpos($out, 'param imagePinConfirm')
+);
+$t->check(
+    'and clears the PIN and chains on, as the confirm post does',
+    false !== strpos($out, 'clear bootpin')
+    && false !== strpos($out, 'chain -ar http://fog.test/fog/ipxe/boot.php')
+);
+$used = auditRows('bootpin.used');
+$t->check(
+    'and audits one bootpin.used row that says unattended=1',
+    1 === count($used) && rowHas($used[0], 'unattended=1')
+    && in_array('tech.admin', $used[0], true)
+    && !rowHas($used[0], '626262')
+);
+
+// An interactive PIN is unchanged: the menu, no task, and a confirm post
+// that is audited without the unattended mark.
+$world->setField('audit', []);
+$deployHost->forget();
+$out = postImagePin(['imagePinDeploy' => 1], newMenu(), '10.0.2.2');
+$t->check(
+    'an interactive PIN still gets the bootpinimageconfirm menu and no task',
+    false !== strpos($out, 'menu Deploy this image?')
+    && 0 === count($deployHost->calls)
+);
+postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.2.2');
+$used = auditRows('bootpin.used');
+$t->check(
+    'and its confirm post deploys, audited without unattended=1',
+    1 === count($deployHost->calls)
+    && 1 === count($used) && !rowHas($used[0], 'unattended')
+);
+
+// No request parameter turns it on: only the stored row does.
+$deployHost->forget();
+$out = postImagePin(
+    ['imagePinDeploy' => 1, 'unattended' => 1, 'bpUnattended' => 1],
+    newMenu(),
+    '10.0.2.3'
+);
+$t->check(
+    'a posted unattended or bpUnattended does not skip the menu of an interactive PIN',
+    false !== strpos($out, 'menu Deploy this image?')
+    && 0 === count($deployHost->calls)
+);
+
+// Every check before the menu still runs for an unattended PIN. Moving the
+// unattended branch above them makes these deploy, and fail.
+$world->setField('audit', []);
+foreach ($refusals as $r) {
+    $menu = newMenu();
+    $r[3]($menu);
+    $deployHost->forget();
+    $out = postPin(['bootpin' => '626262', 'imagePinDeploy' => 1], $menu, '10.0.2.4');
+    $t->check(
+        "unattended, {$r[0]}: refused exactly as an interactive PIN is, with no task",
+        false !== strpos($out, $r[2])
+        && 0 === count($deployHost->calls)
+        && false === strpos($out, 'menu Deploy')
+    );
+    setPerms(['task.task', 'tasktype.1']);
+    $hooks->hidden = [];
+}
+$t->check(
+    'and each of those refusals is audited as matched but refused',
+    count($refusals) === count(array_filter(auditRows('bootpin.rejected'), function ($r) {
+        return rowHas($r, 'matched but refused');
+    }))
+);
+$t->check('and none of them wrote a bootpin.used row', 0 === count(auditRows('bootpin.used')));
+
+// A locked-out client is refused before the PIN is looked at, unattended or
+// not: 10.0.0.1 was locked by the six wrong PINs above.
+$deployHost->forget();
+$out = postPin(['bootpin' => '626262', 'imagePinDeploy' => 1], newMenu(), '10.0.0.1');
+$t->check(
+    'an unattended PIN from a locked-out client is refused, with no task',
+    false !== strpos($out, 'Too many wrong PINs') && 0 === count($deployHost->calls)
+);
+// A wrong PIN is wrong whatever any live PIN's mode is.
+$out = postPin(['bootpin' => '626263', 'imagePinDeploy' => 1], newMenu(), '10.0.2.5');
+$t->check(
+    'a wrong PIN beside a live unattended one is refused, with no task',
+    false !== strpos($out, 'echo That PIN is not valid.') && 0 === count($deployHost->calls)
 );
 
 $t->finish();
