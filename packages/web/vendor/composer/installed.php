@@ -38,9 +38,9 @@
             'dev_requirement' => false,
         ),
         'nikic/fast-route' => array(
-            'pretty_version' => '1.3.1',
-            'version' => '1.3.1.0',
-            'reference' => '7476684f39bb9124b3be69ed3d84b66723920298',
+            'pretty_version' => '1.4.0',
+            'version' => '1.4.0.0',
+            'reference' => 'e3febd71f3b51ff318f696a37d96e82ce6eaa8de',
             'type' => 'library',
             'install_path' => __DIR__ . '/../nikic/fast-route',
             'aliases' => array(),
