@@ -11637,6 +11637,10 @@ msgid "Redirect URI"
 msgstr ""
 
 #, fuzzy
+msgid "Refresh"
+msgstr "Padrão Refresh Rate"
+
+#, fuzzy
 msgid "Refresh Settings Cache"
 msgstr "status do serviço"
 
@@ -20371,10 +20375,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Registros atuais"
-
-#, fuzzy
-#~ msgid "Refresh"
-#~ msgstr "Padrão Refresh Rate"
 
 #, fuzzy
 #~ msgid "Release Version"

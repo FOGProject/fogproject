@@ -11446,6 +11446,10 @@ msgid "Redirect URI"
 msgstr ""
 
 #, fuzzy
+msgid "Refresh"
+msgstr "Predefinito: frequenza aggiornamento"
+
+#, fuzzy
 msgid "Refresh Settings Cache"
 msgstr "Stato servizio"
 
@@ -20083,10 +20087,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Consigliato"
-
-#, fuzzy
-#~ msgid "Refresh"
-#~ msgstr "Predefinito: frequenza aggiornamento"
 
 #~ msgid "Register must be managed from hooks or events"
 #~ msgstr "Registro deve essere gestito da hook o eventi"

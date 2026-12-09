@@ -10514,6 +10514,10 @@ msgstr "Rediriger la connexion vers ce fournisseur"
 msgid "Redirect URI"
 msgstr "URI de redirection"
 
+#, fuzzy
+msgid "Refresh"
+msgstr "Par défaut Taux de rafraîchissement"
+
 msgid "Refresh Settings Cache"
 msgstr "Actualiser le cache des paramètres"
 
@@ -18699,10 +18703,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Enregistrements courants"
-
-#, fuzzy
-#~ msgid "Refresh"
-#~ msgstr "Par défaut Taux de rafraîchissement"
 
 #, fuzzy
 #~ msgid "Release Version"

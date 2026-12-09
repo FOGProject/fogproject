@@ -11648,6 +11648,10 @@ msgid "Redirect URI"
 msgstr ""
 
 #, fuzzy
+msgid "Refresh"
+msgstr "Standard-Bildwiederholrate"
+
+#, fuzzy
 msgid "Refresh Settings Cache"
 msgstr "Service-Status"
 
@@ -20449,10 +20453,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "(empfohlen)"
-
-#, fuzzy
-#~ msgid "Refresh"
-#~ msgstr "Standard-Bildwiederholrate"
 
 #~ msgid "Register must be managed from hooks or events"
 #~ msgstr "Register muss von Haken oder Ereignissen gemanagt werden"

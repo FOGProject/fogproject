@@ -10522,6 +10522,10 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
 
+#, fuzzy
+msgid "Refresh"
+msgstr "キャッシュを更新しました"
+
 msgid "Refresh Settings Cache"
 msgstr "設定キャッシュを更新"
 
