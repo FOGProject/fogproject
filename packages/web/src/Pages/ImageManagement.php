@@ -1219,39 +1219,8 @@ class ImageManagement extends FOGPage
             // Two states in one modal. The request state asks how long the
             // PIN works and issues nothing; the result state shows the PIN.
             // fog.image.edit.js swaps them with d-none.
-            '<div id="image-boot-pin-request">'
-            . '<label for="image-boot-pin-minutes">'
-            . _('Expires after (minutes)')
-            . '</label>'
-            . '<input type="number" class="form-control" '
-            . 'id="image-boot-pin-minutes" min="'
-            . BootPin::MIN_MINUTES
-            . '" max="'
-            . BootPin::maxMinutes()
-            . '" placeholder="'
-            . BootPin::pinMinutes()
-            . '"/>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Default expiry is: %d minute',
-                    'Default expiry is: %d minutes',
-                    BootPin::pinMinutes()
-                ),
-                BootPin::pinMinutes()
-            )
-            . '</p>'
-            . '<p class="form-text">'
-            . sprintf(
-                ngettext(
-                    'Maximum: %d minute',
-                    'Maximum: %d minutes',
-                    BootPin::maxMinutes()
-                ),
-                BootPin::maxMinutes()
-            )
-            . '</p>'
-            . '</div>'
+            self::bootPinRequestFields('image-boot-pin')
+            . self::_bootPinModeFields()
             . '<div id="image-boot-pin-result" class="d-none">'
             . '<p>'
             . _('Type this PIN at the iPXE menu, under Deploy Image by '
@@ -1291,6 +1260,51 @@ class ImageManagement extends FOGPage
             '',
             'success'
         );
+    }
+    /**
+     * The Unattended deploy box of the image PIN request state (#2639).
+     *
+     * Unticked by default. While it is ticked, fog.image.edit.js shows the
+     * warning line with the expiry the lifetime fields give: lifetime()'s
+     * expires, or now plus the default lifetime when the fields are empty,
+     * or no date while the lifetime is an error. The warning blocks
+     * nothing; the administrator decides what lifetime to accept. The texts
+     * are rendered here with _() into data- attributes, so the JS carries
+     * no English.
+     *
+     * @return string
+     */
+    private static function _bootPinModeFields()
+    {
+        $data = [
+            'default-minutes' => (string)BootPin::pinMinutes(),
+            // %1$s is the expiry, in this computer's clock.
+            'warning' => _('Any computer that boots this PIN is erased and '
+                . 'deployed with no confirmation, until %1$s. A longer '
+                . 'lifetime gives more time to guess the PIN.'),
+            'warning-no-date' => _('Any computer that boots this PIN is '
+                . 'erased and deployed with no confirmation, until the PIN '
+                . 'expires. A longer lifetime gives more time to guess the '
+                . 'PIN.')
+        ];
+        return '<div id="image-boot-pin-mode" class="mt-3">'
+            . '<div class="form-check">'
+            . '<input class="form-check-input" type="checkbox" '
+            . 'id="image-boot-pin-unattended"/>'
+            . '<label class="form-check-label" '
+            . 'for="image-boot-pin-unattended">'
+            . _('Unattended deploy: skip the image confirmation')
+            . '</label>'
+            . '</div>'
+            . '<p class="form-text">'
+            . _('The deploy starts as soon as the PIN is entered. The disk '
+                . 'checks still run.')
+            . '</p>'
+            . '<div id="image-boot-pin-unattended-warning" '
+            . 'class="alert alert-warning d-none" role="alert"'
+            . self::dataAttributes($data)
+            . '></div>'
+            . '</div>';
     }
     /**
      * Dispatch anchor for sub=requestpin. A GET never does the work.
@@ -1339,11 +1353,19 @@ class ImageManagement extends FOGPage
             $minutes = (null === $minutes || '' === $minutes)
                 ? null
                 : filter_var($minutes, FILTER_VALIDATE_INT);
+            // The Unattended deploy box (#2639). Anything that is not a
+            // true value, or no value, issues an interactive PIN.
+            $unattended = true === filter_input(
+                INPUT_POST,
+                'unattended',
+                FILTER_VALIDATE_BOOLEAN
+            );
             // issueForImage() answers 404 for an id this user cannot see.
             $issued = BootPin::issueForImage(
                 $id,
                 (int)self::$FOGUser->get('id'),
-                $minutes
+                $minutes,
+                $unattended
             );
             $code = HTTPResponseCodes::HTTP_CREATED;
             $msg = json_encode(

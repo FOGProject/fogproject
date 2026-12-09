@@ -95,6 +95,8 @@ $scenarios = [
     // that is not a deploy never does, whatever its row holds.
     'disk-select' => parityScenario(PARITY_DEPLOY, [], ['diskselect' => 1]),
     'disk-select-capture' => parityScenario(PARITY_CAPTURE, [], ['diskselect' => 1]),
+    // #2640: mode 2, the boot-menu Deploy Image, sends diskselect=multi.
+    'disk-select-multi' => parityScenario(PARITY_DEPLOY, [], ['diskselect' => 2]),
     // array_unique drops the host's repeated chkdsk=1, so the kernel line
     // ends with chkdsk=0 and the reply must too.
     'chkdsk-precedence' => parityScenario(PARITY_DEPLOY, ['kernelArgs' => 'chkdsk=1'], [], [
@@ -240,6 +242,11 @@ list($v, $f) = $results['disk-select'];
 $t->check(
     'disk select: a Deploy task with diskselect set carries diskselect=1 in both outputs',
     '1' === ($v['diskselect'] ?? '') && '1' === ($f['diskselect'] ?? '')
+);
+list($v, $f) = $results['disk-select-multi'];
+$t->check(
+    'disk select: mode 2 carries diskselect=multi in both outputs',
+    'multi' === ($v['diskselect'] ?? '') && 'multi' === ($f['diskselect'] ?? '')
 );
 list($v, $f) = $results['disk-select-capture'];
 $t->check(

@@ -105,6 +105,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s : %2$s"
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "%1$s (ID %2$s) n'a pas pu être supprimé"
 
@@ -128,6 +132,10 @@ msgstr "%1$s (au %2$s)"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s h"
+msgstr "%1$s : %2$s"
+
 #, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
@@ -135,6 +143,10 @@ msgstr ""
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s min"
+msgstr "manquant"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -214,6 +226,12 @@ msgstr "%d jetons révoqués."
 msgid "%d certificates in this file"
 msgstr "%d certificats dans ce fichier"
 
+#, fuzzy, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "%d jour restant"
+msgstr[1] "%d jours restants"
+
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -246,6 +264,12 @@ msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
 
+#, fuzzy, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "heure"
+msgstr[1] "heure"
+
 #, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
@@ -257,6 +281,12 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "manquant"
+
+#, fuzzy, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] "manquant"
+msgstr[1] "manquant"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -327,6 +357,12 @@ msgstr "%d jetons activés."
 #, php-format
 msgid "%d token(s) revoked."
 msgstr "%d jetons révoqués."
+
+#, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%s \"%s\" already exists"
@@ -701,6 +737,9 @@ msgid "A PIN lifetime must be %1$d to %2$d minute."
 msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Une imprimante à port TCP/IP nécessite une adresse IP ou un nom d'hôte."
@@ -1821,6 +1860,13 @@ msgstr "Renvoie une valeur vide lorsque la clé n'a jamais été définie, au li
 msgid "Any"
 msgstr ""
 
+#, php-format
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until %1$s. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until the PIN expires. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
 msgid "Any version"
 msgstr "Toute version"
 
@@ -2393,6 +2439,13 @@ msgstr "Impossible de filtrer %s sur : %s"
 
 msgid "Cannot filter setting ids on: value"
 msgstr "Impossible de filtrer les identifiants de paramètres sur : valeur"
+
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
 
 msgid "Cannot notify from the hook manager"
 msgstr "Impossible d'envoyer de notification depuis le gestionnaire de hooks"
@@ -3663,12 +3716,6 @@ msgstr "Par défaut"
 msgid "Default Choice"
 msgstr "Choix par défaut"
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
-
 #, fuzzy
 msgid "Default iPXE script"
 msgstr "Par défaut Largeur"
@@ -3694,8 +3741,16 @@ msgstr "Noyau par défaut, i386"
 msgid "Default kernel, x86_64"
 msgstr "Noyau par défaut, x86_64"
 
+#, fuzzy, php-format
+msgid "Default lifetime: %s"
+msgstr "Par défaut Taux de rafraîchissement"
+
 msgid "Default nested group depth"
 msgstr "Profondeur de groupe imbriqué par défaut"
+
+#, fuzzy, php-format
+msgid "Default: %s"
+msgstr "Par défaut"
 
 msgid "Delayed"
 msgstr "Différé"
@@ -4188,8 +4243,8 @@ msgid "Edit Capone ID"
 msgstr "Modifier l'identifiant de Capone"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "Description du site"
+msgid "Edit MAC Address"
+msgstr "Adresse MAC"
 
 msgid "Edit groups"
 msgstr "Modifier les groupes"
@@ -4478,8 +4533,13 @@ msgstr "Expiré"
 msgid "Expires"
 msgstr "Expire"
 
-msgid "Expires after (minutes)"
-msgstr ""
+#, fuzzy
+msgid "Expires at"
+msgstr "Expire"
+
+#, fuzzy
+msgid "Expires at must be later than now."
+msgstr "Le champ « exists » doit être un booléen"
 
 msgid "Export"
 msgstr "Exporter"
@@ -6007,6 +6067,10 @@ msgstr "Raccourci clavier activé"
 msgid "Hourly"
 msgstr "Toutes les heures"
 
+#, fuzzy
+msgid "Hours"
+msgstr "1 heure"
+
 msgid "Hours field is invalid"
 msgstr "Le champ « Heures » est invalide."
 
@@ -6733,6 +6797,10 @@ msgstr "Intel 32 bits"
 msgid "Intel 64 Bit"
 msgstr "Intel 64 bits"
 
+#, fuzzy
+msgid "Interactive"
+msgstr "Interface"
+
 msgid "Interface"
 msgstr "Interface"
 
@@ -7386,6 +7454,9 @@ msgstr "Le niveau doit être un entier"
 msgid "License"
 msgstr "Licence"
 
+msgid "Lifetime"
+msgstr ""
+
 msgid "Light"
 msgstr "Clair"
 
@@ -7916,10 +7987,8 @@ msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Nombre maximal de lignes par classe ; 0 ou absence signifie pas de limite."
 
 #, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
+msgid "Maximum: %s"
+msgstr ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Peut être envoyé avec Content-Encoding: gzip ; la liste des logiciels d'un hôte représente quelques centaines de kilo-octets de JSON, dont environ un dixième est compressé."
@@ -8008,6 +8077,10 @@ msgstr "Le délai minimum pour que la déconnexion automatique soit activée est
 msgid "Mint an agent enrollment token"
 msgstr "Émettre un jeton d'inscription d'agent"
 
+#, fuzzy
+msgid "Minutes"
+msgstr "2 minutes"
+
 msgid "Minutes field is invalid"
 msgstr "Le champ Minutes est invalide."
 
@@ -8089,6 +8162,10 @@ msgstr "Le champ Mois est invalide."
 
 msgid "Monthly"
 msgstr "Mensuel"
+
+#, fuzzy
+msgid "Months"
+msgstr "6 mois"
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
 msgstr ""
@@ -9504,6 +9581,9 @@ msgstr ""
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "Facultatif. Choisissez un type pour préremplir les champs de commande ci-dessous ; vous pourrez les modifier ultérieurement. L’entrée Chocolatey attend que le fichier téléversé soit un fichier packages.config de Chocolatey indiquant les paquets à installer."
 
+msgid "Optional. When set, it replaces the lifetime above."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "Ou un seul fichier PKCS#12 contenant tout (.p12/.pfx)"
 
@@ -10513,6 +10593,10 @@ msgstr "Rediriger la connexion vers ce fournisseur"
 
 msgid "Redirect URI"
 msgstr "URI de redirection"
+
+#, fuzzy
+msgid "Refresh"
+msgstr "Par défaut Taux de rafraîchissement"
 
 msgid "Refresh Settings Cache"
 msgstr "Actualiser le cache des paramètres"
@@ -12994,6 +13078,10 @@ msgstr ""
 msgid "Target computer account"
 msgstr "Compte de l'ordinateur cible"
 
+#, fuzzy
+msgid "Target host not found"
+msgstr "Groupe de stockage introuvable"
+
 msgid "Target lookup is unavailable."
 msgstr "La recherche de cibles est indisponible."
 
@@ -13266,6 +13354,10 @@ msgstr "Ce fournisseur d'identité n'est pas activé."
 #, fuzzy
 msgid "That image is not enabled."
 msgstr "L'image n'est pas activée."
+
+#, fuzzy, php-format
+msgid "That is longer than the maximum of %s."
+msgstr "L'archive est plus volumineuse que la limite %s."
 
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "Cela correspond à une seule visite de l'écran du firmware par machine, et il peut s'agir de la même visite qui activera ensuite le démarrage sécurisé."
@@ -13542,6 +13634,10 @@ msgid "The body is not a JSON object with a leases list, or the source name is n
 msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
 
 #, php-format
+msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store, or unattended is not true or false."
+msgstr ""
+
+#, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
@@ -13667,6 +13763,9 @@ msgstr ""
 #, fuzzy
 msgid "The delete was not confirmed"
 msgstr "La préférence a été enregistrée."
+
+msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
+msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "État souhaité : révision, capacités et un bloc par capacité répertoriée. Absent lorsque l’agent est à jour."
@@ -14969,6 +15068,9 @@ msgstr "Cet hôte a signalé pour la dernière fois que le démarrage sécurisé
 msgid "This host last reported UEFI firmware whose Secure Boot state could not be read, so FOS has nowhere to write the certificate."
 msgstr "Cet hôte a signalé un micrologiciel UEFI dont l’état Secure Boot n’a pas pu être lu ; FOS ne peut donc pas y enregistrer le certificat."
 
+msgid "This host name breaks the hostname rule. Rename the host on the General tab first."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "Cet hôte a signalé que son gestionnaire de paquets n'est pas installé. Chocolatey doit être installé sur l'hôte pour que la gestion des logiciels soit possible."
@@ -15214,7 +15316,7 @@ msgid "This reservation does not exist."
 msgstr "Le fichier n'existe pas."
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -15499,6 +15601,9 @@ msgstr "Le transport vers le nœud de stockage principal a échoué, ou la ligne
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
 msgstr "Vrai uniquement lorsque le serveur a limité une requête illimitée à MAX_ROWS. Jamais défini lorsque l'appelant a envoyé start/length."
 
+msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
 msgid "Trust anchor bundle"
 msgstr "Ensemble d'ancres de confiance"
 
@@ -15665,6 +15770,13 @@ msgstr "Impossible de créer le site par défaut"
 msgid "Unassigned"
 msgstr "Non attribué"
 
+#, fuzzy
+msgid "Unattended"
+msgstr "Non attribué"
+
+msgid "Unattended deploy: skip the image confirmation"
+msgstr ""
+
 msgid "Unattributed"
 msgstr "Non attribué"
 
@@ -15716,6 +15828,9 @@ msgstr "La désinstallation des plugins a échoué !"
 
 msgid "Uninstall selected"
 msgstr "Désinstaller la sélection"
+
+msgid "Unit"
+msgstr ""
 
 msgid "Unit of time must be a string"
 msgstr "L'unité de temps doit être une chaîne de caractères."
@@ -16326,6 +16441,10 @@ msgstr "chaîne de confiance Web"
 msgid "Weekly"
 msgstr "Hebdomadaire"
 
+#, fuzzy
+msgid "Weeks"
+msgstr "Hebdomadaire"
+
 msgid "What"
 msgstr "Quoi"
 
@@ -16514,6 +16633,10 @@ msgstr "Y-m-d H:i:s, heure du serveur."
 
 msgid "Yearly"
 msgstr "Annuel"
+
+#, fuzzy
+msgid "Years"
+msgstr "1 an"
 
 msgid "Yes"
 msgstr "Oui"
@@ -17753,6 +17876,9 @@ msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session
 msgid "unable to be updated"
 msgstr "Impossible de mettre à jour"
 
+msgid "unattended must be true or false."
+msgstr ""
+
 msgid "unavailable"
 msgstr "indisponible"
 
@@ -18112,9 +18238,6 @@ msgstr "{node}"
 #~ msgid "Default Height"
 #~ msgstr "Hauteur par défaut"
 
-#~ msgid "Default Refresh Rate"
-#~ msgstr "Par défaut Taux de rafraîchissement"
-
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Supprimer les données de fichiers"
@@ -18142,6 +18265,10 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "Domaine Nom d'utilisateur"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "Description du site"
 
 #~ msgid "End"
 #~ msgstr "Fin"
@@ -18699,10 +18826,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Enregistrements courants"
-
-#, fuzzy
-#~ msgid "Refresh"
-#~ msgstr "Par défaut Taux de rafraîchissement"
 
 #, fuzzy
 #~ msgid "Release Version"

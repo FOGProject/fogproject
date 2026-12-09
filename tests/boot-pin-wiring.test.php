@@ -411,10 +411,34 @@ $pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
-    'the Boot PINs grid has its six text columns',
-    6 === substr_count($cols, '$.escapedColumn(')
+    'the Boot PINs grid has its seven text columns',
+    7 === substr_count($cols, '$.escapedColumn(')
 );
-// The seventh is the Reveal PIN column, a button. It is the one column with
+// The Mode column (#2639): Unattended or Interactive for an image PIN,
+// blank for a session PIN, between State and the Reveal PIN column, so the
+// Created sort index does not move.
+$t->check(
+    'the Boot PINs grid shows Mode after State, and the page heads it Mode',
+    1 === preg_match("/\\$\\.escapedColumn\\('state'\\),\\s*(\\/\\/[^\\n]*\\s*)*\\$\\.escapedColumn\\('mode'\\),/", $cols)
+    && 1 === preg_match("/_\\('State'\\),\\s*(\\/\\/[^\\n]*\\s*)*_\\('Mode'\\),/", $confSrc)
+    && false !== strpos($pinJs, "order: [[3, 'desc']]")
+);
+$t->check(
+    'bootpinlistPost() sends mode: Unattended or Interactive for an image PIN, blank otherwise',
+    1 === preg_match(
+        '/\'mode\' => \$isImage\s*\?\s*\(\$pin\[\'unattended\'\] \? _\(\'Unattended\'\) : _\(\'Interactive\'\)\)\s*:\s*\'\',/',
+        methodBody($confSrc, 'bootpinlistPost')
+    )
+);
+$t->check(
+    'BootPinManager::listing() selects bpUnattended and returns it as unattended',
+    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'listing'), '`p`.`bpUnattended`')
+    && false !== strpos(
+        methodBody($src('src/Managers/BootPinManager.php'), 'listing'),
+        '\'unattended\' => (int)($row[\'bpUnattended\'] ?? 0) > 0'
+    )
+);
+// The eighth is the Reveal PIN column, a button. It is the one column with
 // its own renderer, and that renderer escapes what it prints.
 $t->check(
     'and the only other column is the Reveal PIN one, which escapes its text',
@@ -668,7 +692,9 @@ $t->check('a use is audited as BOOTPIN_USED, by the requester', false !== strpos
 $t->check(
     'the task is made for the requester\'s name',
     1 === preg_match(
-        "/\\\$this->deployImagePin\(\\\$image, \(string\)\\\$requester->get\('name'\)\)/",
+        // The third argument is #2640: an unattended PIN never asks for the
+        // target disk.
+        "/\\\$this->deployImagePin\(\s*\\\$image,\s*\(string\)\\\$requester->get\('name'\),\s*!\\\$unattended\s*\)/",
         $imgBoot
     )
 );
@@ -683,19 +709,20 @@ $t->check(
 $t->check(
     'it hands createImagePackage() the PIN\'s image as the trailing argument',
     1 === preg_match(
-        '/NodeAddress::FAMILY_AUTO,\s*0,\s*\(int\)\$Image->get\(\'id\'\)\s*\);/',
+        // Then the disk-select mode (#2640), the 19th argument.
+        '/NodeAddress::FAMILY_AUTO,\s*0,\s*\(int\)\$Image->get\(\'id\'\),\s*\$askDisk \? \$this->_consoleDiskSelect\(\$Image\) : 0\s*\);/',
         $deployBody
     )
 );
 $t->check(
     'an unregistered or pending host goes through falseTasking() with the owner',
     false !== strpos($deployBody, "!self::\$Host->isValid() || self::\$Host->get('pending')")
-    && false !== strpos($deployBody, "falseTasking('', \$Image, \$username)")
+    && false !== strpos($deployBody, "falseTasking('', \$Image, \$username, \$askDisk)")
 );
 $t->check(
     'falseTasking() takes the owner, and falls back to the posted username',
     1 === preg_match(
-        '/function falseTasking\(\$mc = false, \$Image = false, \$username = null\)/',
+        '/function falseTasking\(\s*\$mc = false,\s*\$Image = false,\s*\$username = null,\s*\$askDisk = true\s*\)/',
         $menuSrc
     )
     && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
@@ -799,9 +826,9 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN (18), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN and Quick Image on the boot menu (19 each, #2640), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
     count($packageArgCounts) >= 6
-    && [18] === ($wide['IpxeBootMenu.php'] ?? [])
+    && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])
@@ -959,7 +986,7 @@ foreach (['issue', 'issueForSession', 'issueForImage'] as $fn) {
 $t->check(
     'issueForSession() and issueForImage() pass the lifetime to issue()',
     1 === preg_match('/self::issue\(\s*self::SCOPE_SESSION,.*?\$minutes\s*\)/s', methodBody($pinSrc, 'issueForSession'))
-    && 1 === preg_match('/self::issue\(\s*self::SCOPE_IMAGE,.*?\$minutes\s*\)/s', methodBody($pinSrc, 'issueForImage'))
+    && 1 === preg_match('/self::issue\(\s*self::SCOPE_IMAGE,.*?\$minutes,\s*true === \$unattended\s*\)/s', methodBody($pinSrc, 'issueForImage'))
 );
 // Both page handlers: empty means the default, text that is not an int is
 // refused through the validator (false), never replaced by the default.
@@ -968,7 +995,7 @@ foreach ([['task', $taskSrc, 'issueForSession'], ['image', $imgSrc, 'issueForIma
     $t->check(
         "the {$h[0]} requestpinPost() reads POST minutes and passes it to {$h[2]}()",
         false !== strpos($body, "filter_input(INPUT_POST, 'minutes')")
-        && 1 === preg_match('/BootPin::' . $h[2] . '\(.*?\$minutes\s*\)/s', $body)
+        && 1 === preg_match('/BootPin::' . $h[2] . '\(.*?\$minutes(,\s*\$unattended)?\s*\)/s', $body)
     );
     $t->check(
         "the {$h[0]} handler sends '' to the default and a non-int to the validator",
@@ -984,7 +1011,8 @@ $t->check(
     'the REST routes pass the body lifetime on, and share one php://input reader',
     false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), 'self::_pinMinutes()')
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'self::_pinMinutes()')
-    && false !== strpos(methodBody($routeSrc, '_pinMinutes'), 'self::_rawRequestBody()')
+    && false !== strpos(methodBody($routeSrc, '_pinMinutes'), 'self::_pinBody($malformed)')
+    && false !== strpos(methodBody($routeSrc, '_pinBody'), 'self::_rawRequestBody()')
     && false !== strpos(methodBody($routeSrc, '_requestBody'), 'self::_rawRequestBody()')
     && false !== strpos(methodBody($routeSrc, '_rawRequestBody'), "'php://input'")
     && false === strpos(methodBody($routeSrc, '_requestBody'), 'php://input')
@@ -1070,6 +1098,93 @@ $t->check('{"minutes":0} is refused', $refused($pinMinutesFor('{"minutes":0}')))
 $t->check('{"minutes":1441} is refused', $refused($pinMinutesFor('{"minutes":1441}')));
 $t->check('malformed JSON is refused, not the default', $refused($pinMinutesFor('{"minutes":')));
 $t->check('text that is not JSON is refused', $refused($pinMinutesFor('minutes=5')));
+
+// POST /image/{id}/pin takes an optional JSON boolean `unattended` (#2639).
+// Route::_pinUnattended() is run against each body: true, false, absent,
+// and the values that must answer 400 rather than issue a PIN.
+/**
+ * Runs Route::_pinUnattended() against a request body.
+ *
+ * @param string $body the raw body
+ *
+ * @return mixed true or false, or [code, message] when it threw
+ */
+$pinUnattendedFor = function ($body) {
+    PinFakeInput::$body = $body;
+    stream_wrapper_unregister('php');
+    stream_wrapper_register('php', 'PinFakeInput');
+    try {
+        $m = new \ReflectionMethod('FOG\Router\Route', '_pinUnattended');
+        $m->setAccessible(true);
+        return $m->invoke(null);
+    } catch (\Exception $e) {
+        return [$e->getCode(), $e->getMessage()];
+    } finally {
+        stream_wrapper_restore('php');
+    }
+};
+$t->check('{"unattended":true} is true', true === $pinUnattendedFor('{"unattended":true}'));
+$t->check(
+    '{"minutes":30,"unattended":true} is true',
+    true === $pinUnattendedFor('{"minutes":30,"unattended":true}')
+);
+$t->check('{"unattended":false} is false', false === $pinUnattendedFor('{"unattended":false}'));
+$t->check('no body is false', false === $pinUnattendedFor(''));
+$t->check('{} is false', false === $pinUnattendedFor('{}'));
+$t->check('a body with only minutes is false', false === $pinUnattendedFor('{"minutes":5}'));
+foreach (['"yes"', '1', '"true"', 'null', '0', '[]'] as $bad) {
+    $t->check(
+        "{\"unattended\":$bad} answers 400",
+        [400, 'unattended must be true or false.'] === $pinUnattendedFor('{"unattended":' . $bad . '}')
+    );
+}
+// Malformed JSON is refused by _pinMinutes(); this helper must not call it
+// unattended.
+$t->check('malformed JSON is not unattended', false === $pinUnattendedFor('{"unattended":tr'));
+// imagePin() reads both before issuing, so a 400 stores nothing, and hands
+// the flag on. The session route never reads it.
+$imagePinBody = methodBody($routeSrc, 'imagePin');
+$t->check(
+    'imagePin() reads _pinUnattended() inside the try, before issueForImage(), and passes it on',
+    1 === preg_match(
+        '/try \{.*?\$unattended = self::_pinUnattended\(\);.*?BootPin::issueForImage\(.*?\$minutes,\s*\$unattended\s*\)/s',
+        $imagePinBody
+    )
+    && strpos($imagePinBody, 'self::_pinUnattended()') < strpos($imagePinBody, '$issued = BootPin::issueForImage(')
+);
+$t->check(
+    'multicastSessionPin() does not read unattended',
+    false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'unattended')
+    && false !== strpos(methodBody($routeSrc, '_pinUnattended'), 'self::_pinBody($malformed)')
+);
+// The OpenAPI body: the image route lists unattended, the session route
+// does not.
+$pinBody = new \ReflectionMethod('FOG\Router\OpenAPI', '_pinRequestBody');
+$pinBody->setAccessible(true);
+$imgProps = $pinBody->invoke(null, true)['content']['application/json']['schema']['properties'] ?? [];
+$sesProps = $pinBody->invoke(null)['content']['application/json']['schema']['properties'] ?? [];
+$t->check(
+    'the OpenAPI image PIN body has minutes and a boolean unattended, default false',
+    isset($imgProps['minutes'])
+    && 'boolean' === ($imgProps['unattended']['type'] ?? '')
+    && false === ($imgProps['unattended']['default'] ?? null)
+);
+$t->check(
+    'the OpenAPI session PIN body has minutes and no unattended',
+    isset($sesProps['minutes']) && !isset($sesProps['unattended'])
+);
+$openapiSrc = $src('src/Router/OpenAPI.php');
+$t->check(
+    'the image route uses the unattended body and 400 text, the session route the plain ones',
+    1 === preg_match(
+        "/'\/image\/\{id\}\/pin' => \[.*?_pinBadMinutes\(true\).*?_pinRequestBody\(true\)/s",
+        $openapiSrc
+    )
+    && 1 === preg_match(
+        "/'\/multicastsession\/\{id\}\/pin' => \[.*?_pinBadMinutes\(\)\].*?_pinRequestBody\(\)\s*\)/s",
+        $openapiSrc
+    )
+);
 // The two modals, rendered for real.
 $renderModal = function ($class, $minutes, $max = null) {
     $cache = ['FOG_BOOT_PIN_MINUTES' => ['value' => (string)$minutes, 'ts' => time()]];
@@ -1089,47 +1204,98 @@ foreach ([
 ] as $m) {
     $html = $renderModal($m[0], 90);
     $p = $m[1];
+    // The lifetime fields (#2638): a number, a unit, an optional exact
+    // expiry and a preview line. The old minutes-only box is gone.
     $t->check(
-        "{$m[1]} modal has the minutes input with min 1, max 1440, empty, placeholder = the default",
+        "{$m[1]} modal has the Lifetime number, empty, and no minutes-only box",
         1 === preg_match(
-            '/<input type="number"[^>]*id="' . $p . '-minutes" min="1" max="1440" placeholder="90"\/>/',
+            '/<label for="' . $p . '-amount">Lifetime<\/label><div class="input-group">'
+            . '<input type="number" class="form-control" id="' . $p . '-amount" min="0" step="any"\/>/',
             $html
         )
-        && false === strpos($html, 'id="' . $p . '-minutes" value')
+        && false === strpos($html, 'id="' . $p . '-minutes"')
     );
     $t->check(
-        "{$m[1]} modal says the default, in the plural",
-        false !== strpos($html, 'Default expiry is: 90 minutes')
+        "{$m[1]} modal has the unit select, minutes selected, all six units in order",
+        1 === preg_match(
+            '/<select class="form-select" id="' . $p . '-unit" aria-label="Unit">'
+            . '<option value="minutes" selected>Minutes<\/option>'
+            . '<option value="hours">Hours<\/option>'
+            . '<option value="days">Days<\/option>'
+            . '<option value="weeks" disabled>Weeks<\/option>'
+            . '<option value="months" disabled>Months<\/option>'
+            . '<option value="years" disabled>Years<\/option><\/select>/',
+            $html
+        )
     );
     $t->check(
-        "{$m[1]} modal says the default, in the singular",
-        false !== strpos($renderModal($m[0], 1), 'Default expiry is: 1 minute<')
+        "{$m[1]} modal has the Expires at datetime-local and the preview line",
+        1 === preg_match(
+            '/<label for="' . $p . '-expires-at">Expires at<\/label>'
+            . '<input type="datetime-local" class="form-control" id="' . $p . '-expires-at"\/>/',
+            $html
+        )
+        && false !== strpos($html, '<p id="' . $p . '-preview" aria-live="polite"></p>')
+        // The issued-expiry text keeps its own id.
+        && false !== strpos($html, '<span id="' . $p . '-expires"></span>')
     );
-    // The maximum is the administrator's setting: the input and the line
-    // both show it, and the default shown is clamped to it.
+    // Every text the JS shows comes from PHP, in data- attributes on the
+    // request div.
     $t->check(
-        "{$m[1]} modal with no maximum set shows max 1440 and 'Maximum: 1440 minutes'",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1440"/', $html)
-        && false !== strpos($html, 'Maximum: 1440 minutes<')
+        "{$m[1]} request div carries the maximum and every text the JS shows",
+        1 === preg_match('/<div id="' . $p . '-request"([^>]*)>/', $html, $attrs)
+        && false !== strpos($attrs[1], ' data-max-minutes="1440"')
+        && false !== strpos(
+            $attrs[1],
+            ' data-preview="%1$s (%2$s) · expires %3$s (this computer&#039;s clock)"'
+        )
+        && false !== strpos($attrs[1], ' data-minutes-text="%1$s min"')
+        && false !== strpos($attrs[1], ' data-hours-text="%1$s h"')
+        && false !== strpos($attrs[1], ' data-default-text="Default lifetime: 90 minutes"')
+        && false !== strpos($attrs[1], ' data-error-past="')
+        && false !== strpos($attrs[1], ' data-error-min="')
+        && false !== strpos($attrs[1], ' data-error-max="That is longer than the maximum of 1 day."')
     );
+    // The help lines read in human units, through BootPin::humanMinutes().
+    $sixty = $renderModal($m[0], 60);
+    $t->check(
+        "{$m[1]} modal on a default install reads 'Default: 1 hour' and 'Maximum: 1 day'",
+        false !== strpos($sixty, '>Default: 1 hour<')
+        && false !== strpos($sixty, '>Maximum: 1 day<')
+    );
+    $t->check(
+        "{$m[1]} modal with a default of 90 reads 'Default: 90 minutes'",
+        false !== strpos($html, '>Default: 90 minutes<')
+    );
+    // The maximum is the administrator's setting: the help line shows it,
+    // the units longer than it are disabled, and the default shown is
+    // clamped to it.
     $big = $renderModal($m[0], 90, 100000);
     $t->check(
-        "{$m[1]} modal with a maximum of 100000 shows max 100000 (no developer cap)",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="100000" placeholder="90"/', $big)
-        && false !== strpos($big, 'Maximum: 100000 minutes<')
+        "{$m[1]} modal with a maximum of 100000 enables weeks and months, not years (no developer cap)",
+        false !== strpos($big, '>Maximum: 100000 minutes<')
+        && false !== strpos($big, ' data-max-minutes="100000"')
+        && false !== strpos($big, '<option value="weeks">')
+        && false !== strpos($big, '<option value="months">')
+        && false !== strpos($big, '<option value="years" disabled>')
+    );
+    $t->check(
+        "{$m[1]} modal with a maximum of 525600 enables every unit",
+        false === strpos($renderModal($m[0], 90, 525600), ' disabled>')
     );
     $one = $renderModal($m[0], 60, 1);
     $t->check(
-        "{$m[1]} modal with a maximum of 1 reads 'Maximum: 1 minute' and clamps the default to 1",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1" placeholder="1"/', $one)
-        && false !== strpos($one, 'Maximum: 1 minute<')
-        && false !== strpos($one, 'Default expiry is: 1 minute<')
+        "{$m[1]} modal with a maximum of 1 reads 'Maximum: 1 minute', clamps the default to 1, and enables only minutes",
+        false !== strpos($one, '>Maximum: 1 minute<')
+        && false !== strpos($one, '>Default: 1 minute<')
+        && false !== strpos($one, '<option value="minutes" selected>')
+        && false !== strpos($one, '<option value="hours" disabled>')
     );
     $fifteen = $renderModal($m[0], 60, 15);
     $t->check(
         "{$m[1]} modal with a maximum of 15 and a default of 60 shows a default of 15",
-        false !== strpos($fifteen, 'Default expiry is: 15 minutes<')
-        && false !== strpos($fifteen, 'Maximum: 15 minutes<')
+        false !== strpos($fifteen, '>Default: 15 minutes<')
+        && false !== strpos($fifteen, '>Maximum: 15 minutes<')
     );
     $t->check(
         "{$m[1]} Request PIN is primary on the right, Cancel outline on the left",
@@ -1145,20 +1311,147 @@ foreach ([
         && 1 === preg_match('/id="' . $p . '-close" class="[^"]*d-none"/', $html)
     );
 }
-// The JS: Request PIN no longer issues; the modal's own button posts minutes.
+// The Unattended deploy box (#2639): on the image modal only, unticked, with
+// its help line and a hidden warning that carries its texts and the default
+// lifetime in data- attributes.
+$imgModal = $renderModal('FOG\Pages\ImageManagement', 90);
+$t->check(
+    'the image modal has the Unattended deploy box, unticked, with its label and help line',
+    1 === preg_match(
+        '/<input class="form-check-input" type="checkbox" id="image-boot-pin-unattended"\/>'
+        . '<label class="form-check-label" for="image-boot-pin-unattended">'
+        . 'Unattended deploy: skip the image confirmation<\/label>/',
+        $imgModal
+    )
+    && false === strpos($imgModal, 'checked')
+    && false !== strpos(
+        $imgModal,
+        '<p class="form-text">The deploy starts as soon as the PIN is entered. '
+        . 'The disk checks still run.</p>'
+    )
+);
+$t->check(
+    'the image modal has the hidden alert-warning with the default lifetime and both texts',
+    1 === preg_match(
+        '/<div id="image-boot-pin-unattended-warning" class="alert alert-warning d-none" role="alert"([^>]*)><\/div>/',
+        $imgModal,
+        $warnAttrs
+    )
+    && false !== strpos($warnAttrs[1], ' data-default-minutes="90"')
+    && false !== strpos(
+        $warnAttrs[1],
+        ' data-warning="Any computer that boots this PIN is erased and deployed with no '
+        . 'confirmation, until %1$s. A longer lifetime gives more time to guess the PIN."'
+    )
+    && false !== strpos(
+        $warnAttrs[1],
+        ' data-warning-no-date="Any computer that boots this PIN is erased and deployed with no '
+        . 'confirmation, until the PIN expires. A longer lifetime gives more time to guess the PIN."'
+    )
+);
+$t->check(
+    'the box sits in the request state, before the result',
+    strpos($imgModal, 'id="image-boot-pin-mode"') > strpos($imgModal, 'id="image-boot-pin-request"')
+    && strpos($imgModal, 'id="image-boot-pin-mode"') < strpos($imgModal, 'id="image-boot-pin-result"')
+);
+$t->check(
+    'the multicast modal has no Unattended deploy box',
+    false === strpos($renderModal('FOG\Pages\TaskManagement', 90), 'unattended')
+);
+$t->check(
+    'the image requestpinPost() reads unattended as a boolean and passes it to issueForImage()',
+    1 === preg_match(
+        '/\$unattended = true === filter_input\(\s*INPUT_POST,\s*\'unattended\',\s*FILTER_VALIDATE_BOOLEAN\s*\);/',
+        methodBody($imgSrc, 'requestpinPost')
+    )
+    && 1 === preg_match(
+        '/BootPin::issueForImage\(.*?\$minutes,\s*\$unattended\s*\)/s',
+        methodBody($imgSrc, 'requestpinPost')
+    )
+);
+$t->check(
+    'the image JS posts unattended, unticks it on every open, and hides it with the request state',
+    false !== strpos($imgJs, "opts.unattended = \$('#image-boot-pin-unattended').is(':checked') ? 1 : 0;")
+    && 1 === preg_match(
+        "/function showPinRequestState\(\) \{[^}]*?\\\$\('#image-boot-pin-unattended'\)\.prop\('checked', false\);/s",
+        $imgJs
+    )
+    && false !== strpos($imgJs, "\$('#image-boot-pin-request, #image-boot-pin-mode').removeClass('d-none');")
+    && false !== strpos($imgJs, "\$('#image-boot-pin-request, #image-boot-pin-mode').addClass('d-none');")
+);
+$t->check(
+    'the warning redraws with the lifetime and the box, and never touches Request PIN',
+    1 === preg_match('/showUnattendedWarning\(result\);\s*\$\(\'#image-boot-pin-submit\'\)/', $imgJs)
+    && 1 === preg_match("/'#image-boot-pin-amount, #image-boot-pin-unit, #image-boot-pin-expires-at, '\\s*\\+\\s*'#image-boot-pin-unattended'/", $imgJs)
+    && 1 === preg_match('/function showUnattendedWarning\(result\) \{(.*?)\n    \}\n/s', $imgJs, $warnFn)
+    && false === strpos($warnFn[1], '-submit')
+);
+
+// The JS: Request PIN no longer issues; the modal's own button posts the
+// minutes fog.bootpin.lifetime.js converted, the same ones the preview shows.
 foreach ([[$taskJs, 'boot-pin', 'pinSessionId'], [$imgJs, 'image-boot-pin', 'Common.id']] as $j) {
+    $submitAt = (int)strpos($j[0], "'click', '#" . $j[1] . "-submit'");
+    $submitBody = substr($j[0], $submitAt, 2000);
     $t->check(
-        "the {$j[1]} JS posts minutes only when the box is not empty, from the modal's own button",
-        false !== strpos($j[0], "'click', '#" . $j[1] . "-submit'")
-        && 1 === preg_match("/if \(minutes !== ''\) \{\s*opts\.minutes = minutes;/", $j[0])
+        "the {$j[1]} JS converts the lifetime with FogBootPinLifetime and draws the preview from it",
+        1 === preg_match(
+            '/function showPinLifetime\(\) \{.*?FogBootPinLifetime\.lifetime\(.*?'
+            . "FogBootPinLifetime\.describe\(result, form\.data\(\)\);.*?"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-preview'\)\.text\(shown\.text\).*?"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-submit'\)\.prop\('disabled', shown\.error \|\| pinBusy\);"
+            . '\s*return result;/s',
+            $j[0]
+        )
+    );
+    // A number the browser cannot parse reads as ''; it must become an
+    // error, not a silent default lifetime.
+    $t->check(
+        "the {$j[1]} JS turns an unparseable number into an error, not the default",
+        1 === preg_match(
+            '/amountField\[0\]\.validity\.badInput\s*\?\s*NaN\s*:/',
+            $j[0]
+        )
+    );
+    // An edit while a request is out must not turn Request PIN back on: a
+    // second click would issue a second PIN.
+    $t->check(
+        "the {$j[1]} JS keeps Request PIN off while a request is out",
+        1 === preg_match(
+            '/pinBusy = true;\s*btn\.prop\(\'disabled\', true\);\s*\$\.apiCall\(/',
+            $submitBody
+        )
+        && 1 === preg_match(
+            '/if \(mySeq !== pinSeq\) \{\s*return;\s*\}(\s*\/\/[^\n]*\n)*\s*pinBusy = false;\s*showPinLifetime\(\);/',
+            $submitBody
+        )
     );
     $t->check(
-        "the {$j[1]} JS resets to the request state with an empty box when the modal closes",
+        "the {$j[1]} JS posts nothing on an error, and minutes only when a lifetime was chosen",
+        $submitAt > 0
+        && 1 === preg_match(
+            '/lifetime = showPinLifetime\(\),.*?if \(lifetime\.error\) \{\s*return;\s*\}'
+            . '.*?if \(lifetime\.minutes !== null\) \{\s*opts\.minutes = lifetime\.minutes;/s',
+            $submitBody
+        )
+        // The post comes after the error return, never before it.
+        && strpos($submitBody, 'if (lifetime.error)') < strpos($submitBody, '$.apiCall(')
+    );
+    $t->check(
+        "the {$j[1]} JS resets the number, the unit, Expires at and the preview when the modal closes",
         1 === preg_match(
             "/hidden\.bs\.modal', function\(\) \{.*?showPinRequestState\(\);/s",
             $j[0]
         )
-        && false !== strpos($j[0], "\$('#" . $j[1] . "-minutes').val('');")
+        && 1 === preg_match(
+            '/function showPinRequestState\(\) \{\s*'
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-amount'\)\.val\(''\);\s*"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-unit'\)\.val\('minutes'\);\s*"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-expires-at'\)\.val\(''\);"
+            . "[^}]*?pinBusy = false;"
+            . '\s*showPinLifetime\(\);\s*\}/s',
+            $j[0]
+        )
+        && false === strpos($j[0], "-minutes')")
     );
 }
 // The text between the row/tab button handler and the modal's submit handler

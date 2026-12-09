@@ -75,8 +75,9 @@
         );
     }
 
-    // One row per enrolled host (#2385). Filled once when the page opens:
-    // the list is the whole fleet, too much to fetch on every poll. The
+    // One row per enrolled host (#2385). Filled when the page opens and on
+    // the card's Refresh: the list is the whole fleet, too much to fetch on
+    // every poll. The
     // name opens the host; the version opens the host list filtered to it
     // (fog.host.list.js reads ?agentVersion=); refused and cannot open the
     // hosts in that state, as the old summary did.
@@ -147,9 +148,16 @@
                 rowId: 'id',
                 language: {emptyTable: t.noAgents || ''}
             });
+        fetchAgentHosts(table);
+        return table;
+    }
+
+    // Fills the agent table. The card's Refresh calls it again.
+    function fetchAgentHosts(table, done) {
         $.ajax({
             url: '../management/index.php?node=host&sub=getOverviewAgentHosts',
             dataType: 'json',
+            complete: done,
             success: function(res) {
                 // The user may have left the page while this was in flight.
                 if (!document.querySelector('#host-overview-agent-hosts')) {
@@ -164,7 +172,7 @@
         });
     }
 
-    function load() {
+    function load(done) {
         // doPageLoad() clears intervals, but a request in flight can land
         // after the page is gone, so end quietly when the page is not here.
         if (!document.querySelector(ROOT)) {
@@ -174,13 +182,42 @@
             $.ajax({
                 url: '../management/index.php?node=host&sub=getOverview',
                 dataType: 'json',
+                complete: done,
                 success: render
             });
         });
     }
 
+    // A card's Refresh button (HostManagement::overview()). The button is
+    // disabled and its icon spins until every request it started is done,
+    // so a click that returns the same data still shows that it ran.
+    function refreshButton(sel, fetches) {
+        $(sel).on('click', function() {
+            var btn = $(this),
+                left = fetches.length,
+                done = function() {
+                    if (--left === 0) {
+                        btn.prop('disabled', false).find('i').removeClass('fa-spin');
+                    }
+                };
+            btn.prop('disabled', true).find('i').addClass('fa-spin');
+            $.each(fetches, function(i, fetch) {
+                fetch(done);
+            });
+        });
+    }
+
     load();
-    agentHostsTable();
+    var agentTable = agentHostsTable();
+    refreshButton('#host-overview-offline-refresh', [load]);
+    // The headline above the table comes from getOverview, so the agent
+    // card's Refresh runs both requests.
+    refreshButton('#host-overview-agents-refresh', [
+        load,
+        function(done) {
+            fetchAgentHosts(agentTable, done);
+        }
+    ]);
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(load, POLL_MS);
 })(jQuery);

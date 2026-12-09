@@ -96,6 +96,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s: %2$s"
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "%1$s（ID: %2$s）の削除に失敗しました"
 
@@ -119,6 +123,10 @@ msgstr "%1$s（%2$s 時点）"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s h"
+msgstr "%1$s: %2$s"
+
 #, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
@@ -126,6 +134,10 @@ msgstr ""
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s min"
+msgstr "不足"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -204,6 +216,11 @@ msgstr "%d 件のトークンを失効させました。"
 msgid "%d certificates in this file"
 msgstr "このファイルに含まれる証明書: %d 件"
 
+#, fuzzy, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] "残り %d 日"
+
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -234,6 +251,11 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "時間"
+
 #, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
@@ -245,6 +267,11 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "不足"
+
+#, fuzzy, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] "不足"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -308,6 +335,11 @@ msgstr "%d 件のトークンを有効にしました。"
 #, php-format
 msgid "%d token(s) revoked."
 msgstr "%d 件のトークンを失効させました。"
+
+#, fuzzy, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] "曜日"
 
 #, fuzzy, php-format
 msgid "%s \"%s\" already exists"
@@ -681,6 +713,9 @@ msgstr ""
 msgid "A PIN lifetime must be %1$d to %2$d minute."
 msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "TCP/IP ポートプリンターには IP アドレスまたはホスト名が必要です。"
@@ -1807,6 +1842,13 @@ msgstr "キーが一度も設定されていない場合は、404 ではなく�
 msgid "Any"
 msgstr ""
 
+#, php-format
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until %1$s. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until the PIN expires. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
 msgid "Any version"
 msgstr "すべてのバージョン"
 
@@ -2381,6 +2423,13 @@ msgstr "%s を次の条件で絞り込めません: %s"
 
 msgid "Cannot filter setting ids on: value"
 msgstr "設定 ID を value で絞り込むことはできません"
+
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
 
 msgid "Cannot notify from the hook manager"
 msgstr "フックマネージャーから通知できません"
@@ -3652,11 +3701,6 @@ msgstr "既定"
 msgid "Default Choice"
 msgstr "既定の選択肢"
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] ""
-
 #, fuzzy
 msgid "Default iPXE script"
 msgstr "既定の幅"
@@ -3682,8 +3726,16 @@ msgstr "既定のカーネル（i386）"
 msgid "Default kernel, x86_64"
 msgstr "既定のカーネル（x86_64）"
 
+#, fuzzy, php-format
+msgid "Default lifetime: %s"
+msgstr "既定の更新レート"
+
 msgid "Default nested group depth"
 msgstr "ネストされたグループの既定の階層数"
+
+#, fuzzy, php-format
+msgid "Default: %s"
+msgstr "既定"
 
 msgid "Delayed"
 msgstr "遅延"
@@ -4178,8 +4230,8 @@ msgid "Edit Capone ID"
 msgstr "Capone ID を編集"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "サイトの説明"
+msgid "Edit MAC Address"
+msgstr "MAC アドレス"
 
 msgid "Edit groups"
 msgstr "グループを編集"
@@ -4468,8 +4520,13 @@ msgstr "期限切れ"
 msgid "Expires"
 msgstr "有効期限"
 
-msgid "Expires after (minutes)"
-msgstr ""
+#, fuzzy
+msgid "Expires at"
+msgstr "有効期限"
+
+#, fuzzy
+msgid "Expires at must be later than now."
+msgstr "Exists 項目はブール値である必要があります"
 
 msgid "Export"
 msgstr "エクスポート"
@@ -6004,6 +6061,10 @@ msgstr "ホットキーを有効化"
 msgid "Hourly"
 msgstr "毎時"
 
+#, fuzzy
+msgid "Hours"
+msgstr "1時間"
+
 msgid "Hours field is invalid"
 msgstr "時間フィールドが無効です"
 
@@ -6729,6 +6790,10 @@ msgstr "Intel 32 ビット"
 msgid "Intel 64 Bit"
 msgstr "Intel 64 ビット"
 
+#, fuzzy
+msgid "Interactive"
+msgstr "インターフェイス"
+
 msgid "Interface"
 msgstr "インターフェイス"
 
@@ -7386,6 +7451,10 @@ msgstr "レベルは整数である必要があります"
 msgid "License"
 msgstr "ライセンス"
 
+#, fuzzy
+msgid "Lifetime"
+msgstr "ログイン時刻"
+
 msgid "Light"
 msgstr "ライト"
 
@@ -7915,9 +7984,8 @@ msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "クラスごとの最大行数です。0 または未指定の場合は上限なしです。"
 
 #, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] ""
+msgid "Maximum: %s"
+msgstr ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Content-Encoding: gzip を指定して送信できます。ホストのソフトウェア一覧は JSON 形式で数百 KB 程度ですが、圧縮すると約 10 分の 1 になります。"
@@ -8007,6 +8075,10 @@ msgstr "自動ログアウトを有効にするには、時間制限を 5 分以
 msgid "Mint an agent enrollment token"
 msgstr "エージェント登録トークンを発行"
 
+#, fuzzy
+msgid "Minutes"
+msgstr "2分"
+
 msgid "Minutes field is invalid"
 msgstr "分フィールドが無効です"
 
@@ -8088,6 +8160,10 @@ msgstr "月フィールドが無効です"
 
 msgid "Monthly"
 msgstr "毎月"
+
+#, fuzzy
+msgid "Months"
+msgstr "6か月"
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
 msgstr ""
@@ -9509,6 +9585,9 @@ msgstr ""
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "任意。種類を選択すると、下のコマンド欄に初期値が入力されます。その後でも編集できます。Chocolatey を選択した場合は、インストールするパッケージを記載した Chocolatey 形式の packages.config ファイルをアップロードしてください。"
 
+msgid "Optional. When set, it replaces the lifetime above."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "または、すべてを含む PKCS#12 ファイル 1 つ（.p12/.pfx）"
 
@@ -10521,6 +10600,10 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
+
+#, fuzzy
+msgid "Refresh"
+msgstr "キャッシュを更新しました"
 
 msgid "Refresh Settings Cache"
 msgstr "設定キャッシュを更新"
@@ -13008,6 +13091,10 @@ msgid "Target computer account"
 msgstr ""
 
 #, fuzzy
+msgid "Target host not found"
+msgstr "ストレージグループが見つかりません"
+
+#, fuzzy
 msgid "Target lookup is unavailable."
 msgstr "パスは利用できません"
 
@@ -13279,6 +13366,10 @@ msgstr "この ID プロバイダーは有効になっていません"
 #, fuzzy
 msgid "That image is not enabled."
 msgstr "イメージが有効ではありません"
+
+#, fuzzy, php-format
+msgid "That is longer than the maximum of %s."
+msgstr "アーカイブのサイズが上限の %s を超えています。"
 
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "端末ごとにファームウェア設定画面を操作する必要があるのは一度だけです。その際に続けて Secure Boot を有効化することもできます。"
@@ -13556,6 +13647,10 @@ msgid "The body is not a JSON object with a leases list, or the source name is n
 msgstr ""
 
 #, php-format
+msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store, or unattended is not true or false."
+msgstr ""
+
+#, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
@@ -13681,6 +13776,9 @@ msgstr ""
 #, fuzzy
 msgid "The delete was not confirmed"
 msgstr "個人設定を保存しました。"
+
+msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
+msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "目標状態です。リビジョン、機能一覧、および一覧にある各機能の設定ブロックを含みます。エージェントが最新の状態にある場合は含まれません。"
@@ -14980,6 +15078,9 @@ msgstr "このホストは前回、Secure Boot がオンであると報告しま
 msgid "This host last reported UEFI firmware whose Secure Boot state could not be read, so FOS has nowhere to write the certificate."
 msgstr "このホストは前回、Secure Boot の状態を読み取れない UEFI ファームウェアを報告しました。そのため、FOS は証明書を書き込む先を特定できません。"
 
+msgid "This host name breaks the hostname rule. Rename the host on the General tab first."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "このホストではパッケージマネージャーがインストールされていないと報告されています。ソフトウェアを管理するには、先にホストへ Chocolatey をインストールしてください。"
@@ -15229,7 +15330,7 @@ msgid "This reservation does not exist."
 msgstr "ファイルが存在しません"
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -15514,6 +15615,9 @@ msgstr "マスターストレージノードへの転送に失敗したか、フ
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
 msgstr "サーバーが件数無制限の要求を MAX_ROWS に制限した場合にのみ true になります。呼び出し元が start/length を指定した場合は設定されません。"
 
+msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
 msgid "Trust anchor bundle"
 msgstr "信頼の起点となる証明書バンドル"
 
@@ -15680,6 +15784,13 @@ msgstr "キャッチオールサイトを作成できませんでした"
 msgid "Unassigned"
 msgstr "未割り当て"
 
+#, fuzzy
+msgid "Unattended"
+msgstr "帰属先不明"
+
+msgid "Unattended deploy: skip the image confirmation"
+msgstr ""
+
 msgid "Unattributed"
 msgstr "帰属先不明"
 
@@ -15732,6 +15843,9 @@ msgstr "プラグインのアンインストールに失敗しました！"
 
 msgid "Uninstall selected"
 msgstr "選択した項目をアンインストール"
+
+msgid "Unit"
+msgstr ""
 
 msgid "Unit of time must be a string"
 msgstr "時間の単位は文字列で指定してください"
@@ -16343,6 +16457,10 @@ msgstr "Web の信頼チェーン"
 msgid "Weekly"
 msgstr "毎週"
 
+#, fuzzy
+msgid "Weeks"
+msgstr "毎週"
+
 msgid "What"
 msgstr "内容"
 
@@ -16532,6 +16650,10 @@ msgstr "Y-m-d H:i:s 形式、サーバー時刻。"
 
 msgid "Yearly"
 msgstr "毎年"
+
+#, fuzzy
+msgid "Years"
+msgstr "1年"
 
 msgid "Yes"
 msgstr "はい"
@@ -17772,6 +17894,9 @@ msgstr "これ以上参加できません"
 msgid "unable to be updated"
 msgstr "更新できません"
 
+msgid "unattended must be true or false."
+msgstr ""
+
 msgid "unavailable"
 msgstr "利用不可"
 
@@ -18262,9 +18387,6 @@ msgstr "{node}"
 #~ msgid "Default Height"
 #~ msgstr "既定の高さ"
 
-#~ msgid "Default Refresh Rate"
-#~ msgstr "既定の更新レート"
-
 #~ msgid "Delayed Start"
 #~ msgstr "遅延開始"
 
@@ -18333,6 +18455,10 @@ msgstr "{node}"
 
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "サイトの説明"
 
 #~ msgid "Edit User"
 #~ msgstr "ユーザーを編集"
@@ -19114,9 +19240,6 @@ msgstr "{node}"
 
 #~ msgid "Login accepted"
 #~ msgstr "ログインが承認されました"
-
-#~ msgid "Login time"
-#~ msgstr "ログイン時刻"
 
 #~ msgid "Login with the FOG credentials and you will see the menu"
 #~ msgstr "FOG の認証情報でログインすると、メニューが表示されます"
@@ -20389,9 +20512,6 @@ msgstr "{node}"
 
 #~ msgid "day of month"
 #~ msgstr "日（月内の日付）"
-
-#~ msgid "day of week"
-#~ msgstr "曜日"
 
 #~ msgid "defined reports that may not be a part of"
 #~ msgstr "一部ではない可能性がある定義済みレポート"

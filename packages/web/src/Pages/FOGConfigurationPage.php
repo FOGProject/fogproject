@@ -4743,10 +4743,14 @@ class FOGConfigurationPage extends FOGPage
             _('Created'),
             _('Expires'),
             _('State'),
+            // Unattended or Interactive for an image PIN (#2639); blank for
+            // a session PIN, which always shows its join screen.
+            _('Mode'),
             // Reveal PIN: a button, or why there is none.
             _('PIN')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -4910,6 +4914,9 @@ class FOGConfigurationPage extends FOGPage
                 ),
                 'expires' => self::formatTime($pin['expires'], 'Y-m-d H:i:s'),
                 'state' => $states[$pin['state']],
+                'mode' => $isImage
+                    ? ($pin['unattended'] ? _('Unattended') : _('Interactive'))
+                    : '',
                 'canReveal' => $canReveal,
                 // The button's label, or the reason there is none.
                 'reveal' => $canReveal
@@ -5307,6 +5314,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_LOG_DEBUG' => true,
             // The boot IP match for FOS secrets (schema 545): a 1/0 flag.
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
+            // Ask for the target disk on a boot-menu deploy (schema 548).
+            'FOG_DISKSELECT_CONSOLE' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',

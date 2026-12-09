@@ -70,11 +70,15 @@
             tokenSeparators: [',', ';'],
             ajax: {
                 url: function(params) {
+                    // `*` is the route's wildcard. A `%` here is decoded a
+                    // second time on the server, so a term starting with
+                    // two hex digits ("2024 Lab" -> "%20" -> " ") matched
+                    // nothing.
                     return '../group/names/name='
                         + encodeURIComponent(
-                            '%'
+                            '*'
                             + params.term
-                            + '%'
+                            + '*'
                         );
                 },
                 dataType: 'json',

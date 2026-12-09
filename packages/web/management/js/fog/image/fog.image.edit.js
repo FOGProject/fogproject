@@ -108,19 +108,91 @@
         // Counts requests. Submit and closing the modal each bump it, so a
         // reply that comes back after the modal closed finds its number
         // stale and draws nothing.
-        pinSeq = 0;
+        pinSeq = 0,
+        // True while a request is out, so an edit to the lifetime fields
+        // cannot turn Request PIN back on and issue a second PIN.
+        pinBusy = false;
 
-    // Puts the modal back in its request state: the lifetime box empty, the
-    // PIN gone, Cancel and Request PIN shown and Done hidden.
+    // Converts the lifetime fields to minutes with fog.bootpin.lifetime.js,
+    // draws the preview line, and disables Request PIN on an error. Returns
+    // the lifetime() result, so submit posts the same minutes the preview
+    // shows. The texts are PHP's, in the request div's data- attributes.
+    function showPinLifetime() {
+        var form = $('#image-boot-pin-request'),
+            expiresAt = $('#image-boot-pin-expires-at').val(),
+            amountField = $('#image-boot-pin-amount'),
+            amount = $.trim(amountField.val()),
+            result = FogBootPinLifetime.lifetime(
+                // A number the browser cannot parse ("2-") reads as '';
+                // NaN makes it an error instead of a silent default.
+                amountField[0].validity.badInput
+                    ? NaN
+                    : (amount === '' ? null : Number(amount)),
+                $('#image-boot-pin-unit').val(),
+                FogBootPinLifetime.parseLocal(expiresAt),
+                new Date(),
+                Number(form.data('maxMinutes'))
+            ),
+            shown = FogBootPinLifetime.describe(result, form.data());
+        // "Expires at" replaces the number and the unit.
+        $('#image-boot-pin-amount, #image-boot-pin-unit').prop('disabled', expiresAt !== '');
+        $('#image-boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
+        showUnattendedWarning(result);
+        $('#image-boot-pin-submit').prop('disabled', shown.error || pinBusy);
+        return result;
+    }
+    // The Unattended deploy warning (#2639): shown while the box is ticked,
+    // with the expiry from the same lifetime() result as the preview. Empty
+    // fields mean the server default, so the expiry is now plus that
+    // default; a lifetime error shows the warning with no date. It is a
+    // warning only: it never disables Request PIN.
+    function showUnattendedWarning(result) {
+        var warn = $('#image-boot-pin-unattended-warning'),
+            expires = result.expires;
+        if (!$('#image-boot-pin-unattended').is(':checked')) {
+            warn.addClass('d-none').text('');
+            return;
+        }
+        if (!result.error && null === expires) {
+            expires = new Date(Date.now() + Number(warn.data('defaultMinutes')) * 60000);
+        }
+        // text(), never html(): the date and the texts reach the page as text.
+        warn.text(
+            result.error
+                ? String(warn.data('warningNoDate'))
+                : FogBootPinLifetime.sprintf(
+                    warn.data('warning'),
+                    [FogBootPinLifetime.formatLocal(expires)]
+                )
+        ).removeClass('d-none');
+    }
+    pinModal.on(
+        'input change',
+        '#image-boot-pin-amount, #image-boot-pin-unit, #image-boot-pin-expires-at, '
+            + '#image-boot-pin-unattended',
+        showPinLifetime
+    );
+
+    // Puts the modal back in its request state: the lifetime fields empty
+    // and the unit back to minutes, the PIN gone, Cancel and Request PIN
+    // shown and Done hidden. showPinLifetime() then replaces the old preview
+    // with the default lifetime line.
     function showPinRequestState() {
-        $('#image-boot-pin-minutes').val('');
+        $('#image-boot-pin-amount').val('');
+        $('#image-boot-pin-unit').val('minutes');
+        $('#image-boot-pin-expires-at').val('');
+        // Unticked on every open: unattended is chosen per PIN.
+        $('#image-boot-pin-unattended').prop('checked', false);
         $('#image-boot-pin-value').val('');
         $('#image-boot-pin-expires').text('');
         $('#image-boot-pin-result').addClass('d-none');
-        $('#image-boot-pin-request').removeClass('d-none');
+        $('#image-boot-pin-request, #image-boot-pin-mode').removeClass('d-none');
         $('#image-boot-pin-cancel, #image-boot-pin-submit').removeClass('d-none');
         $('#image-boot-pin-close').addClass('d-none');
-        $('#image-boot-pin-submit').prop('disabled', false);
+        // No request is out for a modal in this state; showPinLifetime()
+        // turns Request PIN on unless the lifetime is an error.
+        pinBusy = false;
+        showPinLifetime();
     }
 
     // Request PIN opens the modal and issues nothing: the lifetime is chosen
@@ -138,12 +210,21 @@
             // object, so the image travels as imageid, as sessionid does on
             // the task page.
             opts = {imageid: Common.id},
-            minutes = $.trim($('#image-boot-pin-minutes').val()),
-            mySeq = ++pinSeq;
-        // An empty box sends nothing, and the server uses the default.
-        if (minutes !== '') {
-            opts.minutes = minutes;
+            // Converted again now, so an "Expires at" counts from the click.
+            lifetime = showPinLifetime(),
+            mySeq;
+        // An error posts nothing; the preview already shows why.
+        if (lifetime.error) {
+            return;
         }
+        mySeq = ++pinSeq;
+        // Empty fields send no minutes, and the server uses the default.
+        if (lifetime.minutes !== null) {
+            opts.minutes = lifetime.minutes;
+        }
+        // The Unattended deploy box, always sent: 1 or 0.
+        opts.unattended = $('#image-boot-pin-unattended').is(':checked') ? 1 : 0;
+        pinBusy = true;
         btn.prop('disabled', true);
         $.apiCall(
             'post',
@@ -155,7 +236,10 @@
                 if (mySeq !== pinSeq) {
                     return;
                 }
-                btn.prop('disabled', false);
+                // Request PIN comes back on unless the fields were edited
+                // into an error while the request was out.
+                pinBusy = false;
+                showPinLifetime();
                 // An error stays in the request state; apiCall has already
                 // shown the server's message.
                 if (err || !data || !data.pin) {
@@ -166,7 +250,7 @@
                 // should this page.
                 $('#image-boot-pin-value').val(data.pin);
                 $('#image-boot-pin-expires').text(data.expires);
-                $('#image-boot-pin-request').addClass('d-none');
+                $('#image-boot-pin-request, #image-boot-pin-mode').addClass('d-none');
                 $('#image-boot-pin-result').removeClass('d-none');
                 $('#image-boot-pin-cancel, #image-boot-pin-submit').addClass('d-none');
                 $('#image-boot-pin-close').removeClass('d-none');

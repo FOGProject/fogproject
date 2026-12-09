@@ -344,12 +344,26 @@ class HostManagement extends FOGPage
             'Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown.'
         );
         echo '</p>';
+        // A card's Refresh: the same icon and label as a grid's toolbar
+        // Refresh. The cards are filled by script, not by an ajax grid, so
+        // fog.host.overview.js wires the click.
+        $refreshButton = function ($id) {
+            return '<div class="card-tools float-end">'
+                . self::makeButton(
+                    $id,
+                    '<i class="fas fa-arrows-rotate"></i> ' . _('Refresh'),
+                    'btn btn-secondary btn-sm',
+                    'type="button"'
+                )
+                . '</div>';
+        };
         echo '<div class="row">';
         // Offline hosts.
         echo '<div class="col-md-6">';
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Offline Hosts') . '</h4>';
+        echo $refreshButton('host-overview-offline-refresh');
         echo '</div>';
         echo '<div class="card-body">';
         echo '<table class="table table-sm mb-2" id="host-overview-offline">';
@@ -367,12 +381,14 @@ class HostManagement extends FOGPage
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Agent Versions') . '</h4>';
+        echo $refreshButton('host-overview-agents-refresh');
         echo '</div>';
         echo '<div class="card-body">';
         echo '<p class="mb-2" id="host-overview-agent-headline"></p>';
         // One row per enrolled host (#2385): the name opens the host, the
-        // version opens the host list filtered to it. Filled once from
-        // getOverviewAgentHosts, not on the poll: it is the whole fleet.
+        // version opens the host list filtered to it. Filled from
+        // getOverviewAgentHosts when the page opens and on the card's
+        // Refresh, not on the poll: it is the whole fleet.
         echo '<table class="table table-sm w-100" id="host-overview-agent-hosts">';
         echo '<thead><tr>';
         echo '<th>' . _('Host') . '</th>';
@@ -3262,9 +3278,19 @@ class HostManagement extends FOGPage
         );
 
         // =========================================================
-        // Edit one MAC's description. The MAC is shown read-only: it is
-        // the row's identity, and changing it is delete + add. The JS
-        // fills both fields from the row and posts `updatedesc`.
+        // Edit one MAC: its description, and the host it belongs to. The
+        // MAC is shown read-only: it is the row's identity, and changing
+        // it is delete + add. The JS fills the fields from the row and
+        // posts `updatedesc`, plus `newHost` when the host changed.
+        // The host select starts with this host as its one option; the
+        // JS searches the rest through the scoped /host/names route.
+        $hostSelect = '<select class="form-control" name="macdescHost" id="macdescHost">'
+            . '<option value="'
+            . (int)$this->obj->get('id')
+            . '" selected>'
+            . \Initiator::e($this->obj->get('name'))
+            . '</option>'
+            . '</select>';
         $descButtons = self::makeButton(
             'macdesc-cancel',
             _('Cancel'),
@@ -3278,7 +3304,7 @@ class HostManagement extends FOGPage
         );
         $macDescModal = self::makeModal(
             'macdescModal',
-            _('Edit MAC Address Description'),
+            _('Edit MAC Address'),
             self::makeFormTag(
                 '',
                 'macdesc-form',
@@ -3319,7 +3345,12 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     'macdescDesc'
-                )
+                ),
+                self::makeLabel(
+                    'col-sm-3 col-form-label',
+                    'macdescHost',
+                    _('Host')
+                ) => $hostSelect
             ])
             . '</form>',
             $descButtons,
@@ -3466,6 +3497,62 @@ class HostManagement extends FOGPage
             if (count($exists ?: []) < 1) {
                 throw new \Exception(_('MAC Address not found on this host'));
             }
+            $fields = ['description' => $desc];
+            // Optional move to another host. Every check runs before the
+            // write, so a refused move changes nothing, description included.
+            $newHost = (int)filter_input(INPUT_POST, 'newHost');
+            if ($newHost > 0 && $newHost != $this->obj->get('id')) {
+                // The target host must exist. objectInScope() alone would
+                // pass an unknown id when no site is in use. wasFound(), not
+                // isValid(): isValid() also applies today's hostname rule,
+                // which an older host's stored name can fail.
+                $target = new Host($newHost);
+                if (!$target->wasFound()) {
+                    throw new \Exception(_('Target host not found'));
+                }
+                // This page's gate checked host.edit and this host's scope.
+                // The target is a second host, so it gets the same scope
+                // check: a user may only move a MAC to a host they can see.
+                Authorization::requirePageObjectScope('host', $newHost);
+                // The primary MAC stays: a host with no primary MAC cannot
+                // be found at boot. Make another MAC primary first.
+                $isPrimary = Route::getIds(
+                    'macaddressassociation',
+                    [
+                        'id' => [$macid],
+                        'hostID' => $this->obj->get('id'),
+                        'primary' => [1]
+                    ]
+                );
+                if (count($isPrimary ?: []) > 0) {
+                    throw new \Exception(
+                        _('Cannot move the primary MAC address. Make another MAC address primary first.')
+                    );
+                }
+                // No move while either host has an active task (queued or
+                // in progress, any type). FOG finds a booting machine by its
+                // MAC, so a move can hand this machine the target's queued
+                // deploy, or take it away from the source's running one.
+                // The snapin job counts too: after a deploy the task row is
+                // complete, but its snapin job stays queued for the client,
+                // which also finds its host by MAC.
+                foreach ([$this->obj, $target] as $taskHost) {
+                    if ($taskHost->getActiveTaskCount() > 0
+                        || $taskHost->get('snapinjob')->isValid()
+                    ) {
+                        throw new \Exception(
+                            sprintf(
+                                _('Cannot move the MAC address while %s has an active task. Cancel or finish the task first.'),
+                                $taskHost->get('name')
+                            )
+                        );
+                    }
+                }
+                // It arrives as an additional MAC; the target keeps its
+                // own primary.
+                $fields['hostID'] = $newHost;
+                $fields['primary'] = 0;
+            }
             (new MACAddressAssociationManager())
                 ->update(
                     [
@@ -3473,7 +3560,7 @@ class HostManagement extends FOGPage
                         'hostID' => $this->obj->get('id')
                     ],
                     '',
-                    ['description' => $desc]
+                    $fields
                 );
         }
         if (isset($_POST['updateprimary'])) {
@@ -6816,6 +6903,18 @@ class HostManagement extends FOGPage
             _('Host Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                // Host::save() below refuses a name that breaks the hostname
+                // rule, but several tabs write their own rows first (MAC
+                // add, delete, move). On a host whose stored name predates
+                // the rule, those writes stuck and the user saw "Host is not
+                // valid!" (#2635). Refuse before any tab writes. The General
+                // tab is the way out: it renames the host and checks the
+                // new name itself.
+                if ('host-general' !== $tab && !$this->obj->isHostnameSafe()) {
+                    throw new \Exception(
+                        _('This host name breaks the hostname rule. Rename the host on the General tab first.')
+                    );
+                }
                 switch ($tab) {
                     case 'host-site':
                         $this->hostSitePost();

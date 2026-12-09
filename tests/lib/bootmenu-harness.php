@@ -766,6 +766,15 @@ class MulticastSessionAssociation extends StubModel
 }
 
 /**
+ * NodeAddress stub: createImagePackage() callers read only the family
+ * constant (#2640). The real class is a FOGController.
+ */
+class NodeAddress
+{
+    const FAMILY_AUTO = 0;
+}
+
+/**
  * Host stub, with the nested objects IpxeBootMenu reaches through.
  */
 class StubHost extends StubModel
@@ -838,6 +847,13 @@ class StubHost extends StubModel
      */
     public static $packages = [];
     /**
+     * Every argument of each createImagePackage() call, in order (#2640).
+     * A scenario prints it with `printPackageArgs`.
+     *
+     * @var array
+     */
+    public static $packageArgs = [];
+    /**
      * Records a task the menu asks for. The real method writes the task row
      * and is covered by its own tests; here the call is the evidence.
      *
@@ -861,16 +877,20 @@ class StubHost extends StubModel
         $username = ''
     ) {
         self::$packages[] = [(int)$TaskType->id, $taskName, $username];
+        // Positional, as the caller passed them: slot 19 is index 18.
+        self::$packageArgs[] = func_get_args();
         return '';
     }
     /**
      * Returns the assigned image.
      *
-     * @return StubModel
+     * An Image, not a bare record: the boot menu asks it for its type (#2640).
+     *
+     * @return Image
      */
     public function getImage()
     {
-        return new StubModel((array)($this->data['image'] ?? []));
+        return new Image((array)($this->data['image'] ?? []));
     }
     /**
      * Every MAC on the host.
