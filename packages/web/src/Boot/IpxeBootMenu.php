@@ -2857,6 +2857,16 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
+        // A pending host gets no write. _refuseOutOfScope() exempts it because
+        // tasking goes through falseTasking(), but this writes the host's own
+        // row, so the scope check below must not be skipped for it.
+        if (self::$Host->get('pending')) {
+            $this->_say(
+                'keypending',
+                ['echo This host must be registered before its product key can be set.']
+            );
+            return;
+        }
         if ($this->_refuseOutOfScope($tmpUser)) {
             return;
         }
@@ -3171,7 +3181,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // The password of the item this request is for, if it has one (#2254).
         // The posted menupass values are the proof, so a direct post does not
-        // get round the stub. For advLog, keyreg and debugAccess it is asked
+        // get round the stub. For advLog, keyreg, key and debugAccess it is asked
         // here, before any credential is read. Deploy (qihost), join
         // (sessionJoin) and firmware (fwTask) are asked inside their own
         // branch, after the login and after _refuseUnregistered(): a host
@@ -4337,8 +4347,9 @@ class IpxeBootMenu extends BootMenuBase
      * The items a posted credential request is for, by name (#2254).
      *
      * The same order verifyCreds() takes its branches in: advLog is its own
-     * check, then the first of keyreg, qihost, sessionJoin, fwTask, menuaccess
-     * and debugAccess. menuaccess is the Back entry, not an item. qihost,
+     * check, then the first of keyreg, key, qihost, sessionJoin, fwTask,
+     * menuaccess and debugAccess. key is the key hop of keyreg and counts
+     * when posted empty too. menuaccess is the Back entry, not an item. qihost,
      * sessionJoin and fwTask name no item here: verifyCreds() asks for them in
      * their own branch. They stay in the list so the first match is the same.
      *
@@ -4368,7 +4379,10 @@ class IpxeBootMenu extends BootMenuBase
                 'debugAccess' => 'fog.debug',
             ] as $param => $name
         ) {
-            if (self::hasRequestParam($param) && self::requestParam($param)) {
+            // A key of '' clears the stored key, so it is asked for too.
+            if (self::hasRequestParam($param)
+                && ('key' === $param || self::requestParam($param))
+            ) {
                 if ('' !== $name) {
                     $names[] = $name;
                 }

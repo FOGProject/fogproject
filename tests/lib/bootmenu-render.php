@@ -391,7 +391,7 @@ if (!empty($scenario['login'])) {
 \FOG\StubLogin::$valid = empty($scenario['badLogin']);
 // 'denyPerms': permissions the signed-in account lacks (#2645).
 \FOG\StubLogin::$denyPerms = (array)($scenario['denyPerms'] ?? []);
-\FOG\Authorization::$denied =array_map('intval', (array)($scenario['denyTypes'] ?? []));
+\FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
 // 'outOfScopeHosts': host ids outside the account's site scope (#2641).
 \FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
 \FOG\Authorization::$outOfScopeImages = array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));

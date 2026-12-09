@@ -19,7 +19,7 @@
  *   - a valid login with host.edit on a host in scope writes the key.
  *   - an empty key clears the stored key; an invalid key says "Failed to
  *     change key" and writes nothing.
- *   - keyset() called directly with no account refuses.
+ *   - a pending host is refused and nothing is written.
  *
  * WHAT THIS DOES NOT COVER. The harness stubs Authorization::objectInScope()
  * and the account's can(); this pins that the menu asks them, in order.
@@ -101,13 +101,15 @@ $check = function ($ok, $label, $render = '') use (&$results, &$renders) {
 
 // The key prompt carries the login on the key hop, as a session join does.
 $out = keyRender(
-    keyScenario(
-        ['keyreg' => '1', 'key' => null],
-        ['request' => [
+    [
+        'request' => [
             'arch' => 'x86_64', 'platform' => 'bios',
             'username' => 'menuuser', 'password' => 'x', 'keyreg' => '1',
-        ]]
-    )
+        ],
+        'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
+        'login' => true,
+        'host' => ['id' => 1, 'name' => 'testhost'],
+    ]
 );
 $check(
     false !== strpos($out, "param key \${key}\n")
@@ -119,12 +121,14 @@ $check(
 
 // No username: the old anonymous write.
 $out = keyRender(
-    keyScenario(
-        [],
-        ['request' => [
+    [
+        'request' => [
             'arch' => 'x86_64', 'platform' => 'bios', 'key' => $good,
-        ], 'login' => false]
-    )
+        ],
+        'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
+        'login' => false,
+        'host' => ['id' => 1, 'name' => 'testhost'],
+    ]
 );
 $check(
     null === keyWrites($out)
@@ -216,15 +220,13 @@ $check(
     $out
 );
 
-// keyset() called with no account.
-$source = (string)file_get_contents($classFile);
+// A pending host gets no write, even for an account that may edit hosts.
+$out = keyRender(keyScenario([], ['host' => ['id' => 1, 'name' => 'testhost', 'pending' => 1]]));
 $check(
-    1 === preg_match(
-        '/function keyset\(\$tmpUser = null\)\s*\{\s*if \(!self::\$Host->isValid\(\)\) \{\s*return;\s*\}\s*'
-        . '[^}]*?if \(!is_object\(\$tmpUser\) \|\| !\$tmpUser->isValid\(\)\)/s',
-        $source
-    ),
-    'keyset() refuses a call with no valid account (source shape)'
+    null === keyWrites($out)
+    && false !== strpos($out, 'echo This host must be registered before its product key can be set.'),
+    'a pending host with a valid login, host.edit and a key is refused and nothing is written',
+    $out
 );
 
 $fail = 0;

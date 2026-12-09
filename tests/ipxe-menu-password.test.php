@@ -903,6 +903,8 @@ $paths = [
     // The key hop carries the login (#2645): an anonymous key is refused.
     'key' => [$who + ['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'], 4, 'pw4',
         ['login' => true]],
+    // An empty key clears the stored key, so it is asked like a full one.
+    'key clear' => [$who + ['key' => ''], 4, 'pw4', ['login' => true]],
     'sbenroll' => [['sbenroll' => '1'], 14, 'pw14', []],
     'session PIN' => [['bootpin' => '123456', 'sessionPinJoin' => '1'], 300,
         'pw300', []],

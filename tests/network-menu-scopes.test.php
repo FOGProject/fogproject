@@ -500,10 +500,6 @@ $handlers = [
 foreach ($handlers as $label => $h) {
     foreach ([false => 'an unregistered host', true => 'a registered host'] as $known => $who) {
         $known = (bool) $known;
-        // keyset() does nothing for a host with no record, before any ask.
-        if ('verifyCreds key (fog.keyreg)' === $label && !$known) {
-            continue;
-        }
         $out = $handled($h[0], $h[1], '203.0.113.5', $known);
         $t->check("$label, $who on the primary network: refused", false !== strpos($out, $refused));
         $out = $handled($h[0], $h[1], '10.9.9.40', $known);
