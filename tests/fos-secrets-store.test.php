@@ -97,6 +97,13 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
         ) . "\n";
     });
     ob_start();
+    // The allowed sources the page reads, for the warning callout.
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        ['FOG_HOSTKEY_ALLOWED_SOURCES' => ['value' => (string)($argv[4] ?? '')]]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
     $page = new FosSecretManagement();
     $method = (string)$argv[3];
     $page->{$method}();
@@ -106,13 +113,14 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
 /**
  * Runs one page method in a child process.
  *
- * @param string $method the page method
+ * @param string $method  the page method
+ * @param string $sources the FOG_HOSTKEY_ALLOWED_SOURCES setting value
  *
  * @return array body, status, queries and the sealed text the child used
  */
-function fssRun($method)
+function fssRun($method, $sources = '')
 {
-    $cmd = [PHP_BINARY, __FILE__, 'child', FOG_PKI_DIR, $method];
+    $cmd = [PHP_BINARY, __FILE__, 'child', FOG_PKI_DIR, $method, $sources];
     $pipes = [];
     $proc = proc_open(
         $cmd,
@@ -275,6 +283,66 @@ $t->check(
 $t->check(
     'the index page value box starts empty',
     1 === preg_match('/id="fossecret-value" value=""/', $run['body'])
+);
+$t->check(
+    'the index page has one Delete selected button, the standard one',
+    1 === substr_count($run['body'], 'Delete selected')
+    && 1 === substr_count($run['body'], 'id="deleteSelected"')
+    && false === strpos($run['body'], 'fossecret-delete')
+);
+$t->check(
+    'the index page carries the standard confirm modal',
+    1 === substr_count($run['body'], 'id="deleteModal"')
+    && 1 === substr_count($run['body'], 'id="confirmDeleteModal"')
+);
+$t->check(
+    'with no allowed source the index page warns, linking the setting',
+    false !== strpos($run['body'], 'id="fossecret-no-sources"')
+    && false !== strpos($run['body'], 'alert alert-warning')
+    && false !== strpos($run['body'], 'node=about&sub=settings')
+    && false !== strpos($run['body'], 'FOG_HOSTKEY_ALLOWED_SOURCES</b></a> lists your imaging networks')
+);
+$blank = fssRun('index', '   ');
+$t->check(
+    'a blank allowed-source setting still warns',
+    false !== strpos($blank['body'], 'id="fossecret-no-sources"')
+);
+$set = fssRun('index', '10.0.0.0/8');
+$t->check(
+    'with an allowed source set the index page shows no warning',
+    false === strpos($set['body'], 'fossecret-no-sources')
+    && false !== strpos($set['body'], 'id="fossecret-value"')
+);
+// The sidebar: one list entry named for the page, no create entry.
+$menu = new \ReflectionMethod(\FOG\Base\FOGPage::class, '_buildSubMenuItems');
+$menu->setAccessible(true);
+$user = (new \FOG\Items\User())->set('id', 7)->set('name', 'tester');
+$GLOBALS['currentUser'] = $user;
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $user);
+}
+FogTestHarness::setStatic(
+    'Authorization',
+    '_permCache',
+    [7 => ['fossecret.view', 'fossecret.create', 'fossecret.edit', 'fossecret.delete']]
+);
+$items = (array)$menu->invoke(null, 'fossecret');
+// A lone list entry collapses: the node is a direct link, with no sub-entries
+// such as "List All Fossecrets" or "Create New Fossecret".
+$t->check(
+    'the sidebar has no sub-entries, so no generated label and no create entry',
+    [] === $items
+);
+$t->check(
+    'the sidebar node is labeled FOS Secrets',
+    false !== strpos(
+        (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/FOGPage.php'),
+        "'fossecret' => [\n                _('FOS Secrets'),"
+    )
+    && false !== strpos(
+        (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/FOGPage.php'),
+        "case 'fossecret':"
+    )
 );
 $t->check(
     'the page has no edit form to hold a value',

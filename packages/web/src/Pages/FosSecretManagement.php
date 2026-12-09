@@ -126,6 +126,21 @@ class FosSecretManagement extends FOGPage
             _('Replace value'),
             'btn btn-secondary float-end'
         );
+        // With no allowed source the endpoint sends nothing, so say so.
+        if ('' === trim((string)self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES'))) {
+            echo '<div class="alert alert-warning" role="alert" '
+                . 'id="fossecret-no-sources">'
+                . sprintf(
+                    _(
+                        'FOS receives no secrets until FOG Settings > %s '
+                        . 'lists your imaging networks. Until then every '
+                        . 'script sees each $FOGSECRET_ variable empty.'
+                    ),
+                    '<a href="?node=about&sub=settings"><b>'
+                    . 'FOG_HOSTKEY_ALLOWED_SOURCES</b></a>'
+                )
+                . '</div>';
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Save a secret') . '</h4>';
@@ -149,11 +164,6 @@ class FosSecretManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-footer">' . $addButtons . '</div>';
         echo '</div>';
-        $buttons = self::makeButton(
-            'fossecret-delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
         echo self::makeFormTag(
             '',
             'fossecret-list-form',
@@ -170,7 +180,7 @@ class FosSecretManagement extends FOGPage
         $this->render(
             12,
             'dataTable',
-            $buttons,
+            '',
             'display table table-bordered table-striped',
             false
         );
@@ -255,9 +265,15 @@ class FosSecretManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
+            // The standard confirm modal ($.deleteSelected) posts
+            // confirmdel=1 after the user confirms, and the ids as remitems.
+            // The row id of the grid is the secret name.
+            if (1 !== (int)filter_input(INPUT_POST, 'confirmdel')) {
+                throw new \Exception(_('The delete was not confirmed'), 400);
+            }
             $names = filter_input(
                 INPUT_POST,
-                'names',
+                'remitems',
                 FILTER_DEFAULT,
                 FILTER_REQUIRE_ARRAY
             );

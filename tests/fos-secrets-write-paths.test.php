@@ -208,7 +208,7 @@ $all = ['fossecret.view', 'fossecret.create', 'fossecret.edit', 'fossecret.delet
 $subs = [
     'addsecret' => ['name' => 'NEWONE', 'value' => FSW_PLAIN],
     'editsecret' => ['name' => 'EXISTING', 'value' => FSW_PLAIN],
-    'deletesecret' => ['names' => ['EXISTING']],
+    'deletesecret' => ['confirmdel' => 1, 'remitems' => ['EXISTING']],
 ];
 $exists = ['addsecret' => false, 'editsecret' => true, 'deletesecret' => true];
 
@@ -236,6 +236,23 @@ $t->check(
     'control: an added secret is written sealed (iv|cipher)',
     1 === preg_match('/[0-9a-f]{32}\|[0-9a-f]+/', (string)json_encode($run['writes']))
 );
+
+// --- the confirm step -----------------------------------------------------------
+foreach (
+    [
+        'no confirmdel' => ['remitems' => ['EXISTING']],
+        'confirmdel of 0' => ['confirmdel' => 0, 'remitems' => ['EXISTING']],
+    ] as $what => $post
+) {
+    $run = fswRun(
+        ['sub' => 'deletesecret', 'perms' => $all, 'exists' => true],
+        $post + ['_csrf' => FSW_CSRF]
+    );
+    $t->check(
+        "deletesecret with $what is refused and nothing is written",
+        400 === $run['status'] && [] === $run['writes']
+    );
+}
 
 // --- CSRF -----------------------------------------------------------------------
 foreach ($subs as $sub => $post) {

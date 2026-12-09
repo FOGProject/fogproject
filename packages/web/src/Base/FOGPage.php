@@ -1171,6 +1171,10 @@ abstract class FOGPage extends FOGBase
                 return ['overview' => _('Overview'),
                         'list' => _('List All Images'),
                         'add' => _('Create New Image')];
+            case 'fossecret':
+                // One page: the list and the save card share it. There is
+                // no create page, so no 'add' entry (#2607).
+                return ['list' => _('List FOS Secrets')];
             case 'ipxe':
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];

@@ -4,7 +4,7 @@
  * A client-side grid over one JSON list of names. The list never holds a
  * value, and the value box is cleared after every save: a saved value is
  * never shown again. Add secret and Replace value post the name and the value
- * in the request body. Delete selected posts the names.
+ * in the request body. Delete selected is the standard one: it asks first.
  */
 (function($) {
   var form = $('#fossecret-list-form'),
@@ -12,7 +12,7 @@
     valueInput = $('#fossecret-value'),
     addBtn = $('#fossecret-add'),
     replaceBtn = $('#fossecret-replace'),
-    deleteBtn = $('#fossecret-delete'),
+    deleteBtn = $('#deleteSelected'),
     base = '../management/index.php?node=' + Common.node + '&sub=';
 
   if (!form.length) {
@@ -76,17 +76,20 @@
   replaceBtn.on('click', function() {
     save('editsecret', replaceBtn);
   });
+  // The standard flow: $.deleteSelected opens the confirm modal, and posts
+  // the selected row ids (the names) to deletesecret only after the user
+  // confirms.
   deleteBtn.on('click', function(e) {
     e.preventDefault();
     deleteBtn.prop('disabled', true);
-    $.apiCall(
-      'POST',
-      base + 'deletesecret',
-      {names: $.getSelectedIds(table)},
-      function() {
-        table.ajax.reload(null, false);
+    $.deleteSelected(table, function(err) {
+      // The rows still exist and are selected when the delete did not run.
+      if (err) {
+        deleteBtn.prop('disabled', false);
+        return;
       }
-    );
+      table.ajax.reload(null, false);
+    }, {url: base + 'deletesecret', noun: 'secret'});
   });
   form.on('submit', function(e) {
     e.preventDefault();
