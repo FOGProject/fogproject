@@ -83,7 +83,7 @@ class TaskBootArm extends FOGBase
         try {
             return self::_arm($taskId, $ip, $newBoot, $who, $io);
         } catch (\Throwable $e) {
-            self::_say($io, $taskId, $who, $ip, 'arm failed: ' . get_class($e));
+            self::_say($io, $taskId, $who, $ip, 'arm failed: ' . self::shortName($e));
             return 'skipped';
         }
     }
@@ -248,11 +248,11 @@ class TaskBootArm extends FOGBase
      * The host and the IP can come from the request, so each is cut to a
      * safe alphabet and a length: a request cannot forge a second line.
      *
-     * @param string $source  bootarm or fossecrets
-     * @param int    $taskId  the task, 0 when not known
-     * @param string $who     the host name or MAC
-     * @param string $ip      the requester
-     * @param string $result  what happened
+     * @param string $source bootarm or fossecrets
+     * @param int    $taskId the task, 0 when not known
+     * @param string $who    the host name or MAC
+     * @param string $ip     the requester
+     * @param string $result what happened
      *
      * @return string
      */

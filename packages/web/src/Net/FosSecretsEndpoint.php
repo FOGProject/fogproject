@@ -85,7 +85,7 @@ class FosSecretsEndpoint extends FOGBase
      * @param array $in the POST values and the caller: mac, reporttoken,
      *                  boottoken, remote (REMOTE_ADDR)
      * @param array $io seams: resolve(string): array [Host|null, macs],
-     *                  bootTask(array, string): bool|int, secrets(): array
+     *                  bootTask(array, string): int, secrets(): array
      *                  name => stored value, release(int, string): string
      *                  ('' or the reason), log(string)
      *
@@ -105,9 +105,8 @@ class FosSecretsEndpoint extends FOGBase
             'release' => function (int $taskId, string $ip): string {
                 return TaskBootArm::release($taskId, $ip);
             },
-            'log' => function (string $line): void {
-                self::logFault($line);
-            },
+            // The same log seam as TaskBootArm: one writer for both.
+            'log' => TaskBootArm::defaultIo()['log'],
         ];
         // The source rule first. The empty check is made here because
         // hostKeySourceAllowed() allows every source when the setting is

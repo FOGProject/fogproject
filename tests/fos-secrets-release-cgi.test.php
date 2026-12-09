@@ -16,7 +16,7 @@
  * left out of a statement changes the answer. A child in `arm` mode calls
  * TaskBootArm::arm() with the same arguments that BootMenuBase::getTasking(),
  * BootToken::issue() and service/hostinfo.php pass. (Those call sites are
- * pinned in tests/bootmenu-ipxe-output.test.php and
+ * pinned in tests/boot-arm-call-sites.test.php and
  * tests/task-save-keeps-token-hashes.test.php.)
  *
  *   - the boot IP fetches: the values, once. A second fetch: nothing;

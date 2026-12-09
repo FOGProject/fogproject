@@ -127,8 +127,8 @@ $io = [
     'resolve' => function (string $mac) use ($hosts): array {
         return [$hosts[$mac] ?? null, [$mac]];
     },
-    'bootTask' => function (array $macs, string $raw): bool {
-        return ['dd:dd:dd:dd:dd:dd'] === $macs && 'boot' === $raw;
+    'bootTask' => function (array $macs, string $raw): int {
+        return ['dd:dd:dd:dd:dd:dd'] === $macs && 'boot' === $raw ? 8 : 0;
     },
     'secrets' => function () use ($sealed): array {
         return $sealed;

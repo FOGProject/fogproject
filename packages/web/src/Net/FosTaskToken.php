@@ -45,8 +45,8 @@ class FosTaskToken extends FOGBase
      * @param array       $macs      the MACs the request names
      * @param string      $reportRaw the posted fogreporttoken, as sent
      * @param string      $bootRaw   the posted fogtoken, as sent
-     * @param array       $io        seam: bootTask(array, string): bool|int.
-     *                               An int is the matched task's id.
+     * @param array       $io        seam: bootTask(array, string): int, the
+     *                               matched task's id, 0 for no match
      * @param int|null    $taskId    set to the id of the task the token
      *                               matched, 0 when the seam gave no id
      *
@@ -58,7 +58,7 @@ class FosTaskToken extends FOGBase
         string $reportRaw,
         string $bootRaw,
         array $io = [],
-        &$taskId = null
+        ?int &$taskId = null
     ): string {
         $io += [
             'bootTask' => function (array $macs, string $raw): int {
@@ -78,9 +78,9 @@ class FosTaskToken extends FOGBase
             return '';
         }
         if ('' !== $bootRaw) {
-            $matched = $io['bootTask']($macs, $bootRaw);
-            if ($matched) {
-                $taskId = is_int($matched) ? $matched : 0;
+            $matched = (int)$io['bootTask']($macs, $bootRaw);
+            if ($matched > 0) {
+                $taskId = $matched;
                 return '';
             }
         }
