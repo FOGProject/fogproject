@@ -795,6 +795,10 @@ class StubHost extends StubModel
                 // `taskAfterFirstRead`: the first read (the constructor's
                 // "does this host have a task" test) sees none, later reads see
                 // the task, so a handler that runs after it meets an active task.
+                // This assumes the constructor's read (IpxeBootMenu.php, the
+                // getTasking() test) is the first one on the login path. A new
+                // earlier read would use it up; the fwactive cases would then
+                // fail, not pass silently.
                 if (!empty($this->data['taskAfterFirstRead']) && !$this->_taskRead) {
                     $this->_taskRead = true;
                     return new StubTask([]);

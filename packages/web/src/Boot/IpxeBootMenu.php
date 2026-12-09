@@ -3001,10 +3001,13 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Makes the Firmware Inventory or Firmware Update task of the host.
      *
-     * The caller has done every refusal and the permission check. The task
-     * boots through getTasking() with the kernel arguments of its own type,
-     * so this builds no kernel line. A failure (an active task on the host,
-     * say) is shown and the menu returns, as for Deploy Image.
+     * The caller has done the menu refusals and the permission check. This
+     * refuses a host that is not registered or is pending, and a host that
+     * already has an active task of any type (createImagePackage() would
+     * reuse that task, not refuse it). The task boots through getTasking()
+     * with the kernel arguments of its own type, so this builds no kernel
+     * line. Any other createImagePackage() error is shown and the menu
+     * returns, as for Deploy Image.
      *
      * @param int    $typeID   the task type
      * @param string $taskName the name of the task
