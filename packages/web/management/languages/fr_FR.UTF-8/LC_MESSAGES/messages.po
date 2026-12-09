@@ -991,8 +991,15 @@ msgstr "Un rôle portant ce nom existe déjà !"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script names a secret as $FOGSECRET_ followed by the secret name. FOS gets the value only for a task that runs with its task token, and only when FOG_HOSTKEY_ALLOWED_SOURCES is set and the FOS machine is inside it. A boot with no task gets no secret. A name starts with a capital letter and holds only capital letters, digits and underscores, up to 64 characters."
+msgstr ""
+
 msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of this FOG server, one of its storage nodes, or its DHCP server. Needs the network.leaseimport permission."
 msgstr ""
+
+#, fuzzy
+msgid "A secret with this name exists. Use Replace value."
+msgstr "Un rôle portant ce nom existe déjà !"
 
 msgid "A selected role no longer exists"
 msgstr "Le rôle sélectionné n'existe plus."
@@ -1391,6 +1398,10 @@ msgstr "L'ajout du rôle a échoué !"
 
 #, fuzzy
 msgid "Add scope"
+msgstr "Ajouter la sélection"
+
+#, fuzzy
+msgid "Add secret"
 msgstr "Ajouter la sélection"
 
 msgid "Add selected"
@@ -2536,9 +2547,17 @@ msgstr "Modifier le contenu de la requête (facultatif)"
 msgid "Changed"
 msgstr "Canal"
 
+#, fuzzy
+msgid "Changed by"
+msgstr "Canal"
+
 #, fuzzy, php-format
 msgid "Changed in the last %d days"
 msgstr "Déploiements d'images sur les derniers"
+
+#, fuzzy
+msgid "Changed on"
+msgstr "Canal"
 
 msgid "Changing a retention window requires the audit manage permission"
 msgstr "La modification d'une période de rétention nécessite l'autorisation de gestion des audits."
@@ -4793,6 +4812,13 @@ msgstr "Noyau FOS"
 msgid "FOS Release"
 msgstr "Version FOS"
 
+#, fuzzy
+msgid "FOS Secrets"
+msgstr "Noyau FOS"
+
+msgid "FOS Secrets (values reach FOS for the root-run scripts)"
+msgstr ""
+
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -4824,6 +4850,10 @@ msgstr "Versions du noyau FOS disponibles au téléchargement"
 
 msgid "FOS kernels on this server are signed for UEFI Secure Boot"
 msgstr "Les noyaux FOS de ce serveur sont signés pour le démarrage sécurisé UEFI"
+
+#, php-format
+msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
+msgstr ""
 
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
@@ -7523,6 +7553,10 @@ msgstr "Lister tous les utilisateurs"
 msgid "List Available Plugins"
 msgstr "Liste des plugins disponibles"
 
+#, fuzzy
+msgid "List FOS Secrets"
+msgstr "Secret du client"
+
 msgid "List of MACs"
 msgstr "Liste des adresses MAC"
 
@@ -8689,7 +8723,19 @@ msgid "No scope has this name."
 msgstr "La préférence a été enregistrée."
 
 #, fuzzy
+msgid "No secret has this name. Use Add secret."
+msgstr "La préférence a été enregistrée."
+
+#, fuzzy
+msgid "No secret was selected"
+msgstr "Aucun hôte n'est sélectionné"
+
+#, fuzzy
 msgid "No selected release was found"
+msgstr "Aucune tâche valide trouvée"
+
+#, fuzzy
+msgid "No selected secret was found"
 msgstr "Aucune tâche valide trouvée"
 
 msgid "No settings match your search."
@@ -10692,6 +10738,10 @@ msgstr ""
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr "Réparation de %1$d lignes de travail orphelines sur %2$d colonnes"
 
+#, fuzzy
+msgid "Replace value"
+msgstr "Valeur"
+
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr "Remplacer le certificat racine lui-même (afin que l'ancre de FOG devienne une ancre intermédiaire de la vôtre) constitue une migration et non une simple modification de configuration. Cette opération modifie le certificat que chaque client FOG enregistré épingle, ce qui empêche toute authentification jusqu'à ce que le certificat soit réépinglé. Cette opération ne pouvant être effectuée en un seul clic via un formulaire web, elle n'est pas décrite sur cette page."
 
@@ -11200,6 +11250,10 @@ msgid "Save a filter"
 msgstr "Enregistrer un filtre"
 
 #, fuzzy
+msgid "Save a secret"
+msgstr "Enregistrer un filtre"
+
+#, fuzzy
 msgid "Save changes"
 msgstr "Sauvegarder les modifications"
 
@@ -11457,6 +11511,49 @@ msgstr ""
 #, fuzzy
 msgid "Seconds."
 msgstr "secondes"
+
+#, fuzzy
+msgid "Secret Create Fail"
+msgstr "Échec de la création du site"
+
+#, fuzzy
+msgid "Secret Create Success"
+msgstr "Site créé avec succès"
+
+#, fuzzy
+msgid "Secret Delete Fail"
+msgstr "Échec de la suppression"
+
+#, fuzzy
+msgid "Secret Delete Success"
+msgstr "Suppression réussie"
+
+#, fuzzy
+msgid "Secret Update Fail"
+msgstr "Échec de la mise à jour du noyau"
+
+#, fuzzy
+msgid "Secret Update Success"
+msgstr "Mise à jour du schéma réussie"
+
+#, fuzzy
+msgid "Secret added!"
+msgstr "Site ajouté !"
+
+#, fuzzy
+msgid "Secret deleted!"
+msgstr "Site mis à jour !"
+
+#, fuzzy
+msgid "Secret name"
+msgstr "Nom du serveur LDAP"
+
+#, fuzzy
+msgid "Secret updated!"
+msgstr "Site mis à jour !"
+
+msgid "Secret value"
+msgstr ""
 
 msgid "Sector Size"
 msgstr "Taille du secteur"
@@ -12682,6 +12779,10 @@ msgid "Stored addresses used"
 msgstr "Adresses enregistrées utilisées"
 
 #, fuzzy
+msgid "Stored secrets"
+msgstr "Rapport de stockage"
+
+#, fuzzy
 msgid "Stored."
 msgstr "Nœud de stockage"
 
@@ -13552,6 +13653,10 @@ msgstr "L'imprimante par défaut des hôtes de ce groupe. Un hôte possédant d�
 msgid "The default route of this server cannot be read, so the removal is refused."
 msgstr ""
 
+#, fuzzy
+msgid "The delete was not confirmed"
+msgstr "La préférence a été enregistrée."
+
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "État souhaité : révision, capacités et un bloc par capacité répertoriée. Absent lorsque l’agent est à jour."
 
@@ -13964,6 +14069,9 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 msgid "The name is blank."
 msgstr "Le nom d'utilisateur était vide."
 
+msgid "The name must start with a capital letter and hold only capital letters, digits and underscores, up to 64 characters."
+msgstr ""
+
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
@@ -14358,6 +14466,10 @@ msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS 
 msgstr ""
 
 #, fuzzy
+msgid "The secret could not be saved."
+msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "Cela est irréversible."
 
@@ -14366,6 +14478,9 @@ msgstr "Le site sélectionné n'existe plus."
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr "Le serveur annonce l'identité du répertoire AD et les fonctionnalités de ciblage."
+
+msgid "The server has no key to protect a secret, so nothing was saved."
+msgstr ""
 
 msgid "The server holds no hardware inventory hash for this host and wants the block on the next poll."
 msgstr "Le serveur ne possède aucune empreinte de l’inventaire matériel de cet hôte et demande la transmission de ce bloc lors du prochain passage de l’agent."
@@ -14550,6 +14665,14 @@ msgstr "Le fichier téléversé dépasse la taille maximale autorisée (upload_m
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Le fichier n'a été téléversé que partiellement."
+
+#, fuzzy
+msgid "The value is never shown again"
+msgstr "La valeur du mois est invalide"
+
+#, fuzzy, php-format
+msgid "The value must be 1 to %d bytes."
+msgstr "Ce fichier est trop volumineux pour être un certificat."
 
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
@@ -16045,6 +16168,10 @@ msgid "Value"
 msgstr "Valeur"
 
 msgid "Variable contains"
+msgstr "La variable contient"
+
+#, fuzzy
+msgid "Variable in a script"
 msgstr "La variable contient"
 
 #, fuzzy
@@ -18621,10 +18748,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Rule Update Success"
 #~ msgstr "utilisateur créé"
-
-#, fuzzy
-#~ msgid "Rule Value"
-#~ msgstr "Valeur"
 
 #, fuzzy
 #~ msgid "Rule added!"
