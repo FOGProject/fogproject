@@ -4165,6 +4165,10 @@ msgstr "Edytuj Capone"
 msgid "Edit Capone ID"
 msgstr "Edytuj Capone ID"
 
+#, fuzzy
+msgid "Edit MAC Address Description"
+msgstr "Opis lokalizacji"
+
 msgid "Edit groups"
 msgstr "Edytuj grupy"
 
@@ -7698,6 +7702,10 @@ msgstr "Adres MAC już istnieje"
 msgid "MAC Address is invalid!"
 msgstr "Nieprawidłowy adres MAC!"
 
+#, fuzzy
+msgid "MAC Address not found on this host"
+msgstr "nie znaleziono na tym węźle"
+
 msgid "MAC Addresses"
 msgstr "Adresy MAC"
 
@@ -9420,6 +9428,9 @@ msgstr "Opcjonalne"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
 msgstr "Opcjonalna obserwacja Windows tylko do odczytu wysyłana w odpowiedzi na directory_check. Nie zawiera danych logowania."
+
+msgid "Optional, for example \"Dock NIC\""
+msgstr ""
 
 msgid "Optional. Chocolatey: a feed URL, folder or share. Flatpak: a remote name (empty means flathub). Snap: a channel (empty means the snap's default). WinGet: a source name (empty means winget; msstore is not supported)."
 msgstr "Opcjonalne. Chocolatey: adres URL źródła pakietów, katalog lub udział sieciowy. Flatpak: nazwa zdalnego repozytorium (puste pole oznacza flathub). Snap: kanał (puste pole oznacza domyślny kanał pakietu Snap). WinGet: nazwa źródła (puste pole oznacza winget; msstore nie jest obsługiwane)."

@@ -4177,6 +4177,10 @@ msgstr "Capone を編集"
 msgid "Edit Capone ID"
 msgstr "Capone ID を編集"
 
+#, fuzzy
+msgid "Edit MAC Address Description"
+msgstr "サイトの説明"
+
 msgid "Edit groups"
 msgstr "グループを編集"
 
@@ -7734,6 +7738,10 @@ msgstr "この MAC アドレスは既に存在します"
 msgid "MAC Address is invalid!"
 msgstr "MAC アドレスが無効です！"
 
+#, fuzzy
+msgid "MAC Address not found on this host"
+msgstr "このノード上に見つかりません"
+
 msgid "MAC Addresses"
 msgstr "MAC アドレス"
 
@@ -9481,6 +9489,9 @@ msgid "Optional"
 msgstr "任意"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
+msgstr ""
+
+msgid "Optional, for example \"Dock NIC\""
 msgstr ""
 
 msgid "Optional. Chocolatey: a feed URL, folder or share. Flatpak: a remote name (empty means flathub). Snap: a channel (empty means the snap's default). WinGet: a source name (empty means winget; msstore is not supported)."
