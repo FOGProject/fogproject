@@ -3192,6 +3192,18 @@ class HostManagement extends FOGPage
                 false,
                 12,
                 17
+            ),
+            // Optional. Saved on the new association row (hostMAC.hmDesc).
+            self::makeLabel(
+                'col-sm-3 col-form-label',
+                'newMacDesc',
+                _('Description')
+            ) => self::makeInput(
+                'form-control',
+                'newMacDesc',
+                _('Optional, for example "Dock NIC"'),
+                'text',
+                'newMacDesc'
             )
         ];
 
@@ -3245,6 +3257,72 @@ class HostManagement extends FOGPage
             )
             . '</form>',
             $buttons,
+            '',
+            'info'
+        );
+
+        // =========================================================
+        // Edit one MAC's description. The MAC is shown read-only: it is
+        // the row's identity, and changing it is delete + add. The JS
+        // fills both fields from the row and posts `updatedesc`.
+        $descButtons = self::makeButton(
+            'macdesc-cancel',
+            _('Cancel'),
+            'btn btn-outline-secondary float-start',
+            'data-bs-dismiss="modal"'
+        );
+        $descButtons .= self::makeButton(
+            'macdesc-send',
+            _('Update'),
+            'btn btn-primary float-end'
+        );
+        $macDescModal = self::makeModal(
+            'macdescModal',
+            _('Edit MAC Address Description'),
+            self::makeFormTag(
+                '',
+                'macdesc-form',
+                self::makeTabUpdateURL(
+                    'host-macaddress',
+                    $this->obj->get('id')
+                ),
+                'post',
+                'application/x-www-form-urlencoded',
+                true
+            )
+            . self::formFields([
+                self::makeLabel(
+                    'col-sm-3 col-form-label',
+                    'macdescMac',
+                    _('MAC Address')
+                ) => self::makeInput(
+                    'form-control',
+                    'macdescMac',
+                    '',
+                    'text',
+                    'macdescMac',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    '',
+                    true
+                ),
+                self::makeLabel(
+                    'col-sm-3 col-form-label',
+                    'macdescDesc',
+                    _('Description')
+                ) => self::makeInput(
+                    'form-control',
+                    'macdescDesc',
+                    '',
+                    'text',
+                    'macdescDesc'
+                )
+            ])
+            . '</form>',
+            $descButtons,
             '',
             'info'
         );
@@ -3325,6 +3403,7 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-footer">';
         echo $macAddModal;
+        echo $macDescModal;
         echo '</div>';
         echo '</div>';
         echo '</div>';
@@ -3356,6 +3435,46 @@ class HostManagement extends FOGPage
                 );
             }
             $this->obj->addMAC($mac);
+            // addMAC() inserts hostID + mac only; the optional description
+            // is set on the row it just made. addMAC() lowercases the MAC.
+            $desc = (string)filter_input(INPUT_POST, 'newMacDesc');
+            if ($desc !== '') {
+                (new MACAddressAssociationManager())
+                    ->update(
+                        [
+                            'mac' => strtolower($mac),
+                            'hostID' => $this->obj->get('id')
+                        ],
+                        '',
+                        ['description' => $desc]
+                    );
+            }
+        }
+        if (isset($_POST['updatedesc'])) {
+            // One row's description. Scoped to this host's rows, like
+            // every other action here, so a posted id from another host
+            // changes nothing.
+            $macid = (int)filter_input(INPUT_POST, 'macid');
+            $desc = (string)filter_input(INPUT_POST, 'description');
+            $exists = Route::getIds(
+                'macaddressassociation',
+                [
+                    'id' => [$macid],
+                    'hostID' => $this->obj->get('id')
+                ]
+            );
+            if (count($exists ?: []) < 1) {
+                throw new \Exception(_('MAC Address not found on this host'));
+            }
+            (new MACAddressAssociationManager())
+                ->update(
+                    [
+                        'id' => $macid,
+                        'hostID' => $this->obj->get('id')
+                    ],
+                    '',
+                    ['description' => $desc]
+                );
         }
         if (isset($_POST['updateprimary'])) {
             $primary = (int)filter_input(

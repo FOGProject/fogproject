@@ -174,6 +174,7 @@
         function(e) {
             newmacField.off('keypress');
             newmacField.val('');
+            $('#newMacDesc').val('');
             $(this).modal('hide');
         }
     );
@@ -190,6 +191,7 @@
                 return;
             }
             newmacField.val('');
+            $('#newMacDesc').val('');
             newMacModal.modal('hide');
             macsTable.draw(false);
             macsTable.rows({selected: true}).deselect();
@@ -215,7 +217,9 @@
         ],
         columns: [
             {data: 'mac'},
-            {data: 'description'},
+            // A per-MAC label, so a real column, not the row tooltip every
+            // other grid's description becomes (fogKeptDescriptionColumns).
+            {data: 'description', fogKeepColumn: true},
             {data: 'primary'},
             {data: 'imageIgnore'},
             {data: 'clientIgnore'},
@@ -235,8 +239,20 @@
             },
             {
                 responsivePriority: -1,
+                // The description is free text (the API and the edit
+                // modal write it), so it is escaped for display. It was
+                // returned raw, which made it an HTML sink. Other types
+                // (sort, search, export) get the plain text.
                 render: function(data, type, row) {
-                    return data;
+                    if (type !== 'display') {
+                        return data;
+                    }
+                    // The tooltip reuses the modal's own title, which PHP
+                    // translated, so this script carries no English.
+                    return '<button type="button" class="btn btn-link btn-sm p-0 me-1 macdesc-edit"'
+                        + ' title="' + $.escapeHtml($.trim($('#macdescModal .modal-header').text())) + '">'
+                        + '<i class="fas fa-pen"></i></button>'
+                        + $.escapeHtml(data);
                 },
                 targets: 1
             },
@@ -524,6 +540,64 @@
             }
             macsTable.draw(false);
             macsTable.rows({selected: true}).deselect();
+        });
+    });
+
+    // Edit one MAC's description. Delegated, because the grid redraws its
+    // rows. stopPropagation keeps the click from toggling row selection.
+    var macDescModal = $('#macdescModal'),
+        macDescMac = $('#macdescMac'),
+        macDescField = $('#macdescDesc'),
+        macDescSendBtn = $('#macdesc-send'),
+        macDescId = 0;
+    macTable.on('click', '.macdesc-edit', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var row = macsTable.row($(this).closest('tr')).data();
+        if (!row) {
+            return;
+        }
+        macDescId = row.id;
+        macDescMac.val(row.mac);
+        macDescField.val(row.description || '');
+        macDescModal.modal('show');
+    });
+    // No inline onsubmit: the CSP refuses inline handlers.
+    $('#macdesc-form').on('submit', function(e) {
+        e.preventDefault();
+    });
+    macDescModal.on('shown.bs.modal', function() {
+        macDescField.trigger('focus');
+    });
+    macDescField.on('keypress', function(e) {
+        // Same guard as the add modal: a second Enter while the request
+        // is in flight must not post again.
+        if (e.which == 13) {
+            e.preventDefault();
+            if (!macDescSendBtn.prop('disabled')) {
+                macDescSendBtn.trigger('click');
+            }
+        }
+    });
+    macDescSendBtn.on('click', function(e) {
+        e.preventDefault();
+        // The modal's own form carries the endpoint.
+        var macDescForm = $('#macdesc-form'),
+            method = macDescForm.attr('method'),
+            action = macDescForm.attr('action'),
+            opts = {
+                updatedesc: 1,
+                macid: macDescId,
+                description: macDescField.val()
+            };
+        macDescSendBtn.prop('disabled', true);
+        $.apiCall(method, action, opts, function(err) {
+            macDescSendBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            macDescModal.modal('hide');
+            macsTable.draw(false);
         });
     });
 

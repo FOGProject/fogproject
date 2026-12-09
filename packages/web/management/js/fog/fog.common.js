@@ -413,6 +413,10 @@ function fogDescriptionColumns(columns) {
     if (!col || col.data !== 'description') {
       continue;
     }
+    // Opted out: see fogKeptDescriptionColumns().
+    if (col.fogKeepColumn === true) {
+      continue;
+    }
     col.visible = false;
     col.className = (col.className ? col.className + ' ' : '') + 'noVis';
     found.push(i);
@@ -442,6 +446,58 @@ function fogHideDescriptionState(indexes, state) {
   for (i = 0; i < indexes.length; i++) {
     if (state.columns[indexes[i]]) {
       state.columns[indexes[i]].visible = false;
+    }
+  }
+  return state;
+}
+
+/**
+ * The description columns a page keeps as real columns.
+ *
+ * The tooltip rule above is for a description that is prose about the
+ * record. Some grids carry a short label under the same field name -- the
+ * host MAC Address tab's per-MAC description ("Dock NIC") -- and there the
+ * label IS a value to line up against the others. Such a column sets
+ * `fogKeepColumn: true` and fogDescriptionColumns() leaves it alone.
+ *
+ * @param {Array} columns the DataTables column list
+ *
+ * @return {Array} indexes of the kept description columns
+ */
+function fogKeptDescriptionColumns(columns) {
+  var found = [],
+    i;
+  for (i = 0; i < (columns || []).length; i++) {
+    if (columns[i] && columns[i].data === 'description' &&
+      columns[i].fogKeepColumn === true
+    ) {
+      found.push(i);
+    }
+  }
+  return found;
+}
+
+/**
+ * Forces a kept description column visible in a saved state.
+ *
+ * The mirror of fogHideDescriptionState(): a layout saved while the tooltip
+ * rule hid the column stores it as hidden, and the state wins over the
+ * column definition, so without this the column would stay hidden for every
+ * user who loaded the grid before it was kept.
+ *
+ * @param {Array}  indexes the kept columns, from fogKeptDescriptionColumns
+ * @param {object} state   the state about to be handed to DataTables
+ *
+ * @return {object} the same state
+ */
+function fogShowKeptDescriptionState(indexes, state) {
+  var i;
+  if (!state || !state.columns) {
+    return state;
+  }
+  for (i = 0; i < indexes.length; i++) {
+    if (state.columns[indexes[i]]) {
+      state.columns[indexes[i]].visible = true;
     }
   }
   return state;
@@ -5882,7 +5938,8 @@ $.fn.registerTable = function(onSelect, opts) {
   // Which columns are Description, filled in once opts and the defaults have
   // been merged. Declared here so stateLoadCallback below closes over it --
   // that callback is defined before the answer is known and runs long after.
-  var descriptionColumns = [];
+  var descriptionColumns = [],
+    keptDescriptionColumns = [];
 
   // Default row count comes from FOG_VIEW_DEFAULT_SCREEN (hidden #pageLength).
   var pageLength = parseInt($('#pageLength').val());
@@ -6047,6 +6104,7 @@ $.fn.registerTable = function(onSelect, opts) {
           if (state.fogColWidths) {
             fogColWidthStore[settings.sTableId] = state.fogColWidths;
           }
+          state = fogShowKeptDescriptionState(keptDescriptionColumns, state);
           callback(fogHideDescriptionState(descriptionColumns, state));
         } catch (e) {
           // A corrupt or truncated value means "no saved layout", not a
@@ -6202,6 +6260,7 @@ $.fn.registerTable = function(onSelect, opts) {
   // Description becomes the row tooltip on every grid, not a column on any of
   // them. Applied after the merge so it covers the columns the caller passed.
   descriptionColumns = fogDescriptionColumns(opts.columns);
+  keptDescriptionColumns = fogKeptDescriptionColumns(opts.columns);
 
   // Teach the Filter button what each column IS, and hide from it the columns
   // it could never filter.
