@@ -768,6 +768,12 @@ class StubHost extends StubModel
      */
     private $_task = null;
     /**
+     * Whether the task has been read once (see `taskAfterFirstRead`).
+     *
+     * @var bool
+     */
+    private $_taskRead = false;
+    /**
      * Reads a field, materialising the nested objects IpxeBootMenu expects.
      *
      * @param string $key the field to read
@@ -786,6 +792,13 @@ class StubHost extends StubModel
                     ]
                 );
             case 'task':
+                // `taskAfterFirstRead`: the first read (the constructor's
+                // "does this host have a task" test) sees none, later reads see
+                // the task, so a handler that runs after it meets an active task.
+                if (!empty($this->data['taskAfterFirstRead']) && !$this->_taskRead) {
+                    $this->_taskRead = true;
+                    return new StubTask([]);
+                }
                 if (null === $this->_task) {
                     $this->_task = new StubTask((array)($this->data['task'] ?? []));
                 }

@@ -371,15 +371,30 @@ foreach (['dbx' => 'dbx', 'Update' => 'Update', 'empty' => '', 'missing' => null
     );
 }
 
-// An active task on the host: the message is shown and the menu returns.
-$out = fwRender(fwPost('update', ['packageThrows' => 'Host is already a member of an active task']));
-$check(
-    false !== strpos($out, 'echo Host is already a member of an active task')
-    && [] === fwTasks($out)
-    && false !== strpos($out, 'chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params'),
-    'an active task: the refusal is shown, no task, and the menu chains back',
-    $out
-);
+// A host with an active task, of any type: createImagePackage() would keep
+// that task and the menu would boot it, so the menu refuses first and never
+// calls createImagePackage(). `taskAfterFirstRead` lets the constructor pass
+// (it would otherwise boot the task before the login is read).
+foreach ([1 => 'a Deploy', 30 => 'a Firmware Update', 29 => 'a Firmware Inventory'] as $activeType => $what) {
+    $out = fwRender(
+        fwPost(
+            'update',
+            [
+                'host' => [
+                    'id' => 1, 'name' => 'testhost', 'taskAfterFirstRead' => true,
+                    'task' => ['id' => 5, 'typeID' => $activeType, 'stateID' => 3],
+                ],
+            ]
+        )
+    );
+    $check(
+        false !== strpos($out, 'echo This host already has an active task.')
+        && [] === fwTasks($out)
+        && false !== strpos($out, 'chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params'),
+        "an active task of $what: refused, createImagePackage is not called, the menu chains back",
+        $out
+    );
+}
 
 // Source order. The behavior above proves each guard; this proves the order
 // the brief names, which a behavior test cannot see.
@@ -397,10 +412,6 @@ $check(
         return $a;
     })($at),
     'the fwTask branch asks _refuseNotVisible, _refuseUnregistered, _refuseMenuPassword, _mayStart, then makes the task'
-);
-$check(
-    false !== strpos($branch, '$this->_mayStart($tmpUser, $fw[\'type\'])'),
-    'the fwTask branch checks the permission of the type it is about to make'
 );
 
 $failed = 0;

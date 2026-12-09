@@ -3020,11 +3020,18 @@ class IpxeBootMenu extends BootMenuBase
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
             $this->_say(
                 'fwmustregister',
-                [
-                    'echo ' . self::_setSafe(
-                        _('This host must be registered before it can start a firmware task.')
-                    ),
-                ]
+                ['echo This host must be registered before it can start a firmware task.']
+            );
+            return;
+        }
+        // createImagePackage() refuses an active task only for an imaging
+        // type. For a firmware type it keeps the task the host has, and
+        // _chainBoot() would then boot that task, so refuse here, whatever
+        // type the task is.
+        if (self::$Host->get('task')->isValid()) {
+            $this->_say(
+                'fwactive',
+                ['echo This host already has an active task.']
             );
             return;
         }
@@ -3075,10 +3082,9 @@ class IpxeBootMenu extends BootMenuBase
         // get round the stub. For advLog, keyreg and debugAccess it is asked
         // here, before any credential is read. Deploy (qihost), join
         // (sessionJoin) and firmware (fwTask) are asked inside their own
-        // branch, after the login
-        // and after _refuseUnregistered(): a host that is refused anyway gets
-        // no counted check, and no answer that tells a right guess from a
-        // wrong one.
+        // branch, after the login and after _refuseUnregistered(): a host
+        // that is refused anyway gets no counted check, and no answer that
+        // tells a right guess from a wrong one.
         foreach (self::_credentialItems((bool)$advLogin) as $itemName) {
             if ($this->_refuseNotVisible($itemName)
                 || $this->_refuseMenuPassword($itemName)
@@ -3156,7 +3162,7 @@ class IpxeBootMenu extends BootMenuBase
                 if (null === $fw) {
                     $this->_say(
                         'fwunknown',
-                        ['echo ' . self::_setSafe(_('Unknown firmware task.'))]
+                        ['echo Unknown firmware task.']
                     );
                     return;
                 }
