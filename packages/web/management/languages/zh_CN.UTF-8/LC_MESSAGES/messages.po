@@ -7230,10 +7230,6 @@ msgid "Import Windows Keys"
 msgstr "Windows 8的"
 
 #, fuzzy
-msgid "Import a new Plugin"
-msgstr "已安装的插件"
-
-#, fuzzy
 msgid "Import failed!"
 msgstr "图片更新"
 
@@ -16524,6 +16520,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "发现主机没有活动任务"
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -20018,6 +20018,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "进口主机"
+
+#, fuzzy
+#~ msgid "Import a new Plugin"
+#~ msgstr "已安装的插件"
 
 #, fuzzy
 #~ msgid "Init images present on disk"

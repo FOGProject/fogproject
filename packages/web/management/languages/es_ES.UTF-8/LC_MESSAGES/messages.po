@@ -7275,10 +7275,6 @@ msgid "Import Windows Keys"
 msgstr "Impresora TCP / IP Port"
 
 #, fuzzy
-msgid "Import a new Plugin"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Import failed!"
 msgstr "imagen actualizada"
 
@@ -16622,6 +16618,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "No se encontró Clase FOGPage para este nodo"
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -20117,6 +20117,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "Importar"
+
+#, fuzzy
+#~ msgid "Import a new Plugin"
+#~ msgstr "snapins"
 
 #, fuzzy
 #~ msgid "Init images present on disk"

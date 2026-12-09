@@ -7230,10 +7230,6 @@ msgid "Import Windows Keys"
 msgstr "Windows 8"
 
 #, fuzzy
-msgid "Import a new Plugin"
-msgstr "Plugins instalados"
-
-#, fuzzy
 msgid "Import failed!"
 msgstr "imagem atualizada"
 
@@ -16524,6 +16520,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "Nenhuma tarefa ativa encontrada para o Host"
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -20018,6 +20018,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "Hosts de importação"
+
+#, fuzzy
+#~ msgid "Import a new Plugin"
+#~ msgstr "Plugins instalados"
 
 #, fuzzy
 #~ msgid "Init images present on disk"

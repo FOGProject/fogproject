@@ -6535,9 +6535,6 @@ msgstr "Importer des utilisateurs"
 msgid "Import Windows Keys"
 msgstr "Importer les clés Windows"
 
-msgid "Import a new Plugin"
-msgstr "Importer un nouveau plugin"
-
 msgid "Import failed!"
 msgstr "L'importation a échoué !"
 
@@ -15054,6 +15051,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -18334,6 +18335,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "Hôtes d'importation"
+
+#~ msgid "Import a new Plugin"
+#~ msgstr "Importer un nouveau plugin"
 
 #, fuzzy
 #~ msgid "Init images present on disk"

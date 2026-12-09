@@ -7119,10 +7119,6 @@ msgid "Import Windows Keys"
 msgstr "Importa chiavi Windows"
 
 #, fuzzy
-msgid "Import a new Plugin"
-msgstr "plugin installati"
-
-#, fuzzy
 msgid "Import failed!"
 msgstr "immagine aggiornata"
 
@@ -16261,6 +16257,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "Nessun compito attivo trovato per Host"
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -19715,6 +19715,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "Importa Report"
+
+#, fuzzy
+#~ msgid "Import a new Plugin"
+#~ msgstr "plugin installati"
 
 #, fuzzy
 #~ msgid "Init images present on disk"
