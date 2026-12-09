@@ -67,6 +67,11 @@ foreach ([
     'No Asset Tag',
     'Asset-1234567890',
     'asset-1234567890',
+    // #2625: a listed UUID in the other SMBIOS byte order. AMI's
+    // unprogrammed UUID, as a pre-2.6 reader prints it, and the second
+    // listed UUID swapped the same way.
+    '03000200-0400-0500-0006-000700080009',
+    '78563412-3412-7856-90ab-cddeefaabbcc',
 ] as $bad) {
     $t->check(
         "placeholder rejected: '$bad'",
@@ -80,6 +85,8 @@ foreach ([
     'VirtualBox-95274a9a-3a76-4573-8db1-255950c35eb0',
     '70638948',
     'f0900000-0000-1000-8000-1a2b3c4d5e6f',
+    // #2625: a real UUID in the other byte order is still a real UUID.
+    '4445344c-3100-104a-8052-b2c04f4a3733',
 ] as $good) {
     $t->check(
         "real value accepted: '$good'",
@@ -102,6 +109,14 @@ $t->check(
 );
 $t->check('admin list: other values still usable', SmbiosIdentity::isUsable('ABC1234'));
 $t->check('admin list: read once per request', $reads === 1);
+// #2625: an administrator's UUID covers its other byte order too.
+SmbiosIdentity::ignoreFrom(function () {
+    return "11223344-5566-7788-99aa-bbccddeeff00\n";
+});
+$t->check(
+    'admin list: UUID rejected in the other byte order',
+    !SmbiosIdentity::isUsable('44332211-6655-8877-99aa-bbccddeeff00')
+);
 SmbiosIdentity::ignoreFrom(null);
 $t->check('admin list: removed reader, value usable again', SmbiosIdentity::isUsable('Site-Default'));
 
