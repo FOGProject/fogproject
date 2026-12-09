@@ -371,10 +371,11 @@ foreach (['dbx' => 'dbx', 'Update' => 'Update', 'empty' => '', 'missing' => null
     );
 }
 
-// A host with an active task, of any type: createImagePackage() would keep
-// that task and the menu would boot it, so the menu refuses first and never
-// calls createImagePackage(). `taskAfterFirstRead` lets the constructor pass
-// (it would otherwise boot the task before the login is read).
+// A task the constructor did not see, of any type: createImagePackage() would
+// keep that task and the menu would boot it, so the menu refuses first and
+// never calls createImagePackage(). A host whose task the constructor sees
+// boots it and never reaches the login, so this guard is defense in depth.
+// `taskAfterFirstRead` hides the task from the constructor's read only.
 foreach ([1 => 'a Deploy', 30 => 'a Firmware Update', 29 => 'a Firmware Inventory'] as $activeType => $what) {
     $out = fwRender(
         fwPost(
