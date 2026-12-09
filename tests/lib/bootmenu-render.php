@@ -268,15 +268,20 @@ foreach ((array)($scenario['mcastAssoc'] ?? []) as $assoc) {
 // 'joinSession' makes one joinable session for the sessionJoin lookup
 // (#2641): ['id' => msID, 'name' => name, 'image' => image id]. It is the
 // session row, and the association row that gives it its image.
+// 'moreSessions' adds more sessions of the same shape after it, for a name
+// that two storage groups both use.
 Route::$rows['multicastsession'] = [];
-if (!empty($scenario['joinSession'])) {
-    $js = $scenario['joinSession'];
+$sessionFixtures = array_merge(
+    empty($scenario['joinSession']) ? [] : [$scenario['joinSession']],
+    (array)($scenario['moreSessions'] ?? [])
+);
+foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
         'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
         'stateID' => 1,
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
-        'id' => 90, 'msID' => $js['id'], 'name' => $js['name'],
+        'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];

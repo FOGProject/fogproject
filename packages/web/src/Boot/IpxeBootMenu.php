@@ -1756,6 +1756,14 @@ class IpxeBootMenu extends BootMenuBase
             str_replace("\0", '', (string)IpxeForm::param('sessname', ''))
         );
     }
+    /**
+     * Creates a multicast session from the console, or joins one by name.
+     *
+     * @param int|null $userID the account that signed in at the menu, for
+     *                         the image scope checks (#2641). Null skips them.
+     *
+     * @return void
+     */
     public function sesscreate($userID = null)
     {
         $sessname = self::_sessName();
@@ -1789,6 +1797,11 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
+        // createImagePackage() joins an existing session with this name if
+        // it finds one, and that session carries its own image.
+        if ($this->_refuseSessionNameOutOfScope($sessname, $userID)) {
+            return;
+        }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
         $isdebug = self::_wantsDebug(self::_extraArgs());
         $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
@@ -1813,6 +1826,49 @@ class IpxeBootMenu extends BootMenuBase
             $minutes * 60
         );
         $this->_chainBoot(false, true);
+    }
+    /**
+     * Refuses a join by name when a joinable session with that name carries
+     * an image outside the account's site scope (#2641).
+     *
+     * Host::createImagePackage() joins by name inside the host's own storage
+     * group. That is not always the session this menu found or showed, so
+     * every joinable session with the name is checked. A session whose image
+     * is gone (id 0) has no image to scope and is not refused.
+     *
+     * @param string   $name   the session name the join uses
+     * @param int|null $userID the signed-in account; null skips the check
+     *
+     * @return bool true when refused; the refusal is already printed
+     */
+    private function _refuseSessionNameOutOfScope($name, $userID)
+    {
+        if (null === $userID) {
+            return false;
+        }
+        $Sessions = Route::getList(
+            'multicastsession',
+            [
+                'name' => $name,
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+            ]
+        );
+        foreach ((array)$Sessions as $Session) {
+            $imageID = (int)(new MulticastSession($Session->id))
+                ->getImage()
+                ->get('id');
+            if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
+                $this->_say(
+                    'sessimageoutofscope',
+                    ['echo That session\'s image is not in a site this account manages.']
+                );
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Asks user what the name of the session is they want to join
@@ -2790,17 +2846,9 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike. A session whose image is gone
-        // (deleted while queued) has no image to scope, and keeps the old
-        // behavior rather than a site message that would be wrong.
-        if (null !== $userID
-            && (int)$msImage >= 1
-            && !BootPin::imageInScope((int)$msImage, $userID)
-        ) {
-            $this->_say(
-                'sessimageoutofscope',
-                ['echo That session\'s image is not in a site this account manages.']
-            );
+        // host and for falseTasking() alike. The join goes by name, so every
+        // session with this name is checked, not only this one.
+        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
             return;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {

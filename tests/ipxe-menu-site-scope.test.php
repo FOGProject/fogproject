@@ -328,7 +328,7 @@ $check(
 );
 // Create Session: the session multicasts the host's own image (1), which has
 // to be in the account's scope.
-$createPost = $branches['sessionJoin'] + [];
+$createPost = $branches['sessionJoin'];
 $createPost['sessminutes'] = '5';
 $createRefusal = 'echo That image is not in a site this account manages.';
 $out = scopeRender(
@@ -347,6 +347,43 @@ $check(
     false === strpos($out, $createRefusal) && 1 === count((array)scopeTasks($out))
     && [[1, 1]] === ($calls['image'] ?? null),
     'Create Session: the host image in scope creates the session, as account 1',
+    $out
+);
+// The join goes by name inside the host's own storage group
+// (Host::createImagePackage()), so the session the menu checked is not
+// always the one joined. Every joinable session with the name is checked.
+// Create Session onto a name an out-of-scope session already uses: the
+// host's image (1) is in scope, the existing session's image (2) is not.
+$out = scopeRender(
+    scopePost(
+        $createPost,
+        ['joinSession' => $joinSess, 'outOfScopeImages' => [2], 'printScopeCalls' => true]
+    )
+);
+$calls = $scopeCalls($out);
+$check(
+    false !== strpos($out, $sessRefusal) && [] === scopeTasks($out)
+    && in_array([2, 1], (array)($calls['image'] ?? []), true),
+    'Create Session: a name an out-of-scope session uses is refused, no task',
+    $out
+);
+// Two sessions named "lab": the one the menu finds first (7, image 1) is in
+// scope, the other (8, image 2, another storage group) is not.
+$out = scopeRender(
+    scopePost(
+        $joinPost,
+        [
+            'joinSession' => ['id' => 7, 'name' => 'lab', 'image' => 1],
+            'moreSessions' => [['id' => 8, 'name' => 'lab', 'image' => 2]],
+            'outOfScopeImages' => [2], 'printScopeCalls' => true,
+        ]
+    )
+);
+$calls = $scopeCalls($out);
+$check(
+    false !== strpos($out, $sessRefusal) && [] === scopeTasks($out)
+    && in_array([2, 1], (array)($calls['image'] ?? []), true),
+    'sessionJoin: a second session with the name and an out-of-scope image is refused',
     $out
 );
 // The list shows the images the account may deploy and hides the others.
