@@ -2606,6 +2606,13 @@ msgstr ""
 msgid "Cannot filter setting ids on: value"
 msgstr ""
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 msgid "Cannot notify from the hook manager"
 msgstr ""
 
@@ -4595,8 +4602,8 @@ msgid "Edit Capone ID"
 msgstr "Export Snapins"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "Printer Description"
+msgid "Edit MAC Address"
+msgstr "MAC Address List"
 
 #, fuzzy
 msgid "Edit groups"
@@ -14394,6 +14401,10 @@ msgid "Target computer account"
 msgstr ""
 
 #, fuzzy
+msgid "Target host not found"
+msgstr "Storage Group Name"
+
+#, fuzzy
 msgid "Target lookup is unavailable."
 msgstr "No hash available"
 
@@ -19853,6 +19864,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "Domain Username"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "Printer Description"
 
 #, fuzzy
 #~ msgid "Effective Software"

@@ -2314,6 +2314,13 @@ msgstr ""
 msgid "Cannot filter setting ids on: value"
 msgstr ""
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 msgid "Cannot notify from the hook manager"
 msgstr ""
 
@@ -4019,7 +4026,7 @@ msgstr ""
 msgid "Edit Capone ID"
 msgstr ""
 
-msgid "Edit MAC Address Description"
+msgid "Edit MAC Address"
 msgstr ""
 
 msgid "Edit groups"
@@ -12383,6 +12390,9 @@ msgid "Target"
 msgstr ""
 
 msgid "Target computer account"
+msgstr ""
+
+msgid "Target host not found"
 msgstr ""
 
 msgid "Target lookup is unavailable."

@@ -2376,6 +2376,13 @@ msgstr "Nie można filtrować %s według: %s"
 msgid "Cannot filter setting ids on: value"
 msgstr "Nie można filtrować identyfikatorów ustawień według wartości"
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 msgid "Cannot notify from the hook manager"
 msgstr "Nie można wysłać powiadomienia z menedżera hooków"
 
@@ -4166,8 +4173,8 @@ msgid "Edit Capone ID"
 msgstr "Edytuj Capone ID"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "Opis lokalizacji"
+msgid "Edit MAC Address"
+msgstr "Adres MAC"
 
 msgid "Edit groups"
 msgstr "Edytuj grupy"
@@ -12910,6 +12917,10 @@ msgstr "Cel"
 msgid "Target computer account"
 msgstr "Docelowe konto komputera"
 
+#, fuzzy
+msgid "Target host not found"
+msgstr "Nie znaleziono grupy magazynu"
+
 msgid "Target lookup is unavailable."
 msgstr "Wyszukiwanie obiektu docelowego jest niedostępne."
 
@@ -17811,6 +17822,10 @@ msgstr "{node}"
 
 #~ msgid "Display"
 #~ msgstr "Wyświetlanie"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "Opis lokalizacji"
 
 #~ msgid "Equipment Loan"
 #~ msgstr "Wypożyczenie sprzętu"

@@ -2605,6 +2605,13 @@ msgstr ""
 msgid "Cannot filter setting ids on: value"
 msgstr ""
 
+#, php-format
+msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
+msgstr ""
+
+msgid "Cannot move the primary MAC address. Make another MAC address primary first."
+msgstr ""
+
 #, fuzzy
 msgid "Cannot notify from the hook manager"
 msgstr "Prüfe, ob ich der Gruppenmanager bin"
@@ -4595,8 +4602,8 @@ msgid "Edit Capone ID"
 msgstr "Snapins exportieren"
 
 #, fuzzy
-msgid "Edit MAC Address Description"
-msgstr "Site Beschreibung"
+msgid "Edit MAC Address"
+msgstr "MAC-Adresse"
 
 #, fuzzy
 msgid "Edit groups"
@@ -14394,6 +14401,10 @@ msgid "Target computer account"
 msgstr ""
 
 #, fuzzy
+msgid "Target host not found"
+msgstr "Name der Speichergruppe"
+
+#, fuzzy
 msgid "Target lookup is unavailable."
 msgstr "Pfad ist nicht verfügbar"
 
@@ -19872,6 +19883,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "Domänen-Benutzername"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "Site Beschreibung"
 
 #, fuzzy
 #~ msgid "Effective Software"
