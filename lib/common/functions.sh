@@ -20901,8 +20901,9 @@ _espAutoexecScript() {
 # step below:
 # BIOS builds have no IPv6.
 #
-# One more difference, and it is deliberate: the :setserv and :fogserver steps
-# try tftp://<this FOG server>/default.ipxe when the DHCP route fails. A stick
+# One more difference, and it is deliberate: when the installer knew this FOG
+# server's address, the :setserv and :fogserver steps try
+# tftp://<this FOG server>/default.ipxe when the DHCP route fails. A stick
 # booted on a NIC with no PXE ROM often gets a next-server that is not FOG.
 ESPAUTOEXEC
     _bootDelayBlock

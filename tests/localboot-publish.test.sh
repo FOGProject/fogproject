@@ -463,6 +463,9 @@ for s in autoexec.ipxe fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe;
         || bad "$s: the :setserv fallback does not end in 'goto askserv'"
     grep -q '^chain tftp://192.0.2.77/default.ipxe && exit || goto chainloadfailed$' "$X/$s" \
         || bad "$s: the :fogserver chain does not end in 'goto chainloadfailed'"
+    # No generator marker may reach iPXE, which would not know the command.
+    ! grep -qE '@FB@|@NOFB@|@FOGSERVERIP@' "$X/$s" \
+        || bad "$s: a generator marker is left in the script"
 done
 # With no server address there is no fallback, and no half-made line either.
 E="$(NET_fog_server_ip="" _espAutoexecScript)"
