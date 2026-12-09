@@ -53,7 +53,7 @@ $t->check(
 );
 
 $registry = Authorization::coreRegistry();
-$t->check("the registry declares a 'network' node with the vlan and dns actions", ['vlan', 'dns'] === ($registry['network'] ?? null));
+$t->check("the registry declares a 'network' node with the vlan, dns and leaseimport actions", ['vlan', 'dns', 'leaseimport'] === ($registry['network'] ?? null));
 $t->check('the node is core-owned', Authorization::isCoreOwnedNode('network'));
 
 // Deny by default: no schema step may seed it into a role.

@@ -365,6 +365,10 @@ class HostNetworkNeighborManager extends FOGManagerController
             } else {
                 $where[] = 'EXISTS (SELECT 1 FROM `networkLeases` '
                     . "WHERE `networkLeases`.`nlFamily` = 'v4' "
+                    // A scope is one of FOG's own DHCP scopes; a lease an
+                    // external server pushed is not in it.
+                    . "AND `networkLeases`.`nlEngine` <> '"
+                    . NetworkLeaseManager::ENGINE_IMPORT . "' "
                     . 'AND LOWER(`networkLeases`.`nlMAC`) = LOWER(' . $t . '.`hnnMAC`) '
                     . 'AND INET_ATON(`networkLeases`.`nlAddress`) '
                     . 'BETWEEN :scopeLow AND :scopeHigh)';

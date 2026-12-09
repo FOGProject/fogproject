@@ -1626,6 +1626,18 @@ class HostManagement extends FOGPage
         // Check all the post fields if they've already been set.
         $host = filter_input(INPUT_POST, 'host');
         $mac = filter_input(INPUT_POST, 'mac');
+        // The Create host button of the DHCP Leases page opens this page with
+        // host and mac in the URL. Used only when the POST value is empty.
+        // Passed on raw: makeInput() escapes it, so escaping here would do it
+        // twice.
+        $givenHost = self::requestParam('host');
+        if (empty($host) && is_string($givenHost)) {
+            $host = $givenHost;
+        }
+        $givenMac = self::requestParam('mac');
+        if (empty($mac) && is_string($givenMac)) {
+            $mac = $givenMac;
+        }
         $description = filter_input(INPUT_POST, 'description');
         $key = filter_input(INPUT_POST, 'key');
         $image = filter_input(INPUT_POST, 'image');

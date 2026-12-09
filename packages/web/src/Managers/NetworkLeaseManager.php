@@ -20,9 +20,10 @@ use FOG\Router\Route;
 /**
  * Network lease manager.
  *
- * Two jobs. FOGNetworkServices (root, on the master node) replaces the whole
- * table with replaceAll(). The DHCP Leases page reads it with listing(),
- * which matches each lease to a FOG host by MAC in one query.
+ * Three jobs. FOGNetworkServices (root, on the master node) replaces FOG's own
+ * rows with replaceAll(). The import route replaces one external DHCP
+ * server's rows with replaceImported(). The DHCP Leases page reads the table
+ * with listing(), which matches each lease to a FOG host by MAC in one query.
  *
  * @category NetworkLeaseManager
  * @package  FOGProject
@@ -51,14 +52,22 @@ class NetworkLeaseManager extends FOGManagerController
      */
     const BATCH = 200;
     /**
-     * Replaces the whole table with these leases, in one transaction.
+     * The nlEngine of a row that an external DHCP server pushed.
      *
-     * Only the master node writes this table, so a pass replaces everything:
-     * the rows of a server that was renamed or retired go, and so does the
-     * clash between two servers that share a hostname. Delete, then insert,
-     * in one transaction: the page never reads a half-written table, and a
-     * failed insert leaves the old rows in place. An empty list empties the
-     * table. DELETE and not TRUNCATE, which commits on its own.
+     * @var string
+     */
+    const ENGINE_IMPORT = 'import';
+    /**
+     * Replaces FOG's own leases with these leases, in one transaction.
+     *
+     * Only the master node writes FOG's own rows, so a pass replaces all of
+     * them: the rows of a server that was renamed or retired go, and so does
+     * the clash between two servers that share a hostname. The rows that an
+     * external DHCP server pushed (nlEngine 'import', see replaceImported())
+     * are not this pass's rows, so it keeps them. Delete, then insert, in one
+     * transaction: the page never reads a half-written table, and a failed
+     * insert leaves the old rows in place. An empty list removes all of
+     * FOG's own rows. DELETE and not TRUNCATE, which commits on its own.
      *
      * @param string $server the hostname of the master, kept in nlServer
      *                       for information
@@ -66,17 +75,72 @@ class NetworkLeaseManager extends FOGManagerController
      * @param string $now    the storage-zone datetime for nlSeen; only a test
      *                       passes it
      *
-     * @return int how many rows the table had before
+     * @return int how many of FOG's own rows the table had before
      */
     public function replaceAll($server, array $rows, $now = null)
+    {
+        return $this->_replace(
+            "DELETE FROM `networkLeases` WHERE `nlEngine` <> '"
+            . self::ENGINE_IMPORT . "'",
+            [],
+            $server,
+            $rows,
+            $now
+        );
+    }
+    /**
+     * Replaces the leases of one external DHCP server, in one transaction.
+     *
+     * The rows go in with nlEngine 'import' and nlServer the source name.
+     * Only that source's rows are deleted: another source and FOG's own rows
+     * stay. An empty list empties the source.
+     *
+     * @param string $source the source name, already validated
+     * @param array  $rows   rows as replaceAll() takes them; the engine is
+     *                       set here
+     * @param string $now    the storage-zone datetime for nlSeen; only a test
+     *                       passes it
+     *
+     * @return int how many rows it inserted
+     */
+    public function replaceImported($source, array $rows, $now = null)
+    {
+        foreach ($rows as &$row) {
+            $row['engine'] = self::ENGINE_IMPORT;
+        }
+        unset($row);
+        $this->_replace(
+            "DELETE FROM `networkLeases` WHERE `nlEngine` = '"
+            . self::ENGINE_IMPORT . "'"
+            . ' AND `nlServer` = ?',
+            [(string)$source],
+            $source,
+            $rows,
+            $now
+        );
+        return count($rows);
+    }
+    /**
+     * Deletes with the given statement, then inserts the rows, in one
+     * transaction.
+     *
+     * @param string $deleteSql  the DELETE statement
+     * @param array  $deleteArgs its bound values
+     * @param string $server     the nlServer of every inserted row
+     * @param array  $rows       rows with an 'engine'
+     * @param string|null $now   storage-zone datetime for nlSeen, or null
+     *
+     * @return int how many rows the DELETE removed
+     */
+    private function _replace($deleteSql, array $deleteArgs, $server, array $rows, $now)
     {
         $now = null === $now ? self::storageNow() : (string)$now;
         $zone = self::storageTimeZone();
         $db = self::$DB->link();
         $db->beginTransaction();
         try {
-            $del = $db->prepare('DELETE FROM `networkLeases`');
-            $del->execute();
+            $del = $db->prepare($deleteSql);
+            $del->execute($deleteArgs);
             $removed = (int)$del->rowCount();
             foreach (array_chunk($rows, self::BATCH) as $chunk) {
                 $values = [];
@@ -116,6 +180,51 @@ class NetworkLeaseManager extends FOGManagerController
             throw $e;
         }
         return $removed;
+    }
+    /**
+     * The nlServer of every row that is not an import.
+     *
+     * An import may not take one of these names (LeaseImport::sourceProblem()).
+     *
+     * @return array of server names
+     */
+    public function ownServerNames()
+    {
+        $stmt = self::$DB->link()->prepare(
+            "SELECT DISTINCT `nlServer` FROM `networkLeases`"
+            . " WHERE `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
+        );
+        $stmt->execute();
+        $out = array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return $out;
+    }
+    /**
+     * The name and the hostname of every storage node.
+     *
+     * An import may not take one of these names either: the master writes its
+     * own rows under its own name, and a node that is not the master could
+     * otherwise import under that name before the master writes. Read from
+     * the table directly so a site scope cannot hide a node.
+     *
+     * @return array of names
+     */
+    public function storageNodeNames()
+    {
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `ngmMemberName`,`ngmHostname` FROM `nfsGroupMembers`'
+        );
+        $stmt->execute();
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            foreach ($row as $name) {
+                if ('' !== (string)$name) {
+                    $out[] = (string)$name;
+                }
+            }
+        }
+        $stmt->closeCursor();
+        return $out;
     }
     /**
      * The host IDs the acting user may see.
@@ -208,19 +317,27 @@ class NetworkLeaseManager extends FOGManagerController
      * first, then the one that expires last, so the cap drops the leases
      * that ended longest ago.
      *
+     * @param bool $withImported true for the Leases grid, the one reader that
+     *                           shows the leases an external DHCP server
+     *                           pushed; every other caller describes FOG's
+     *                           own DHCP server and leaves them out
+     *
      * @return array each: id, server, family, address, mac, duid, hostname,
      *               expires (storage-zone datetime or null), engine, seen,
      *               hostID (0 when no host or not visible), hostName,
      *               hostHidden (a host has the MAC and the user may not see
      *               it)
      */
-    public function listing()
+    public function listing(bool $withImported = false)
     {
         $rows = self::$DB
             ->query(
                 'SELECT `nlID`,`nlServer`,`nlFamily`,`nlAddress`,`nlMAC`,'
                 . '`nlDUID`,`nlHostname`,`nlExpires`,`nlEngine`,`nlSeen`'
                 . ' FROM `networkLeases`'
+                . ($withImported
+                    ? ''
+                    : " WHERE `nlEngine` <> '" . self::ENGINE_IMPORT . "'")
                 . ' ORDER BY (`nlExpires` IS NULL) DESC,`nlExpires` DESC,'
                 . '`nlID`'
                 . ' LIMIT ' . (int)self::MAX_LISTED
@@ -269,6 +386,7 @@ class NetworkLeaseManager extends FOGManagerController
         $now = null === $now ? self::storageNow() : (string)$now;
         $stmt = self::$DB->link()->prepare(
             'SELECT `nlAddress` FROM `networkLeases` WHERE `nlFamily` = ?'
+            . " AND `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
             . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
         );
         $stmt->execute([(string)$family, $now]);
@@ -301,6 +419,7 @@ class NetworkLeaseManager extends FOGManagerController
                 'SELECT `nlFamily`,`nlMAC`,`nlAddress` FROM `networkLeases`'
                 . ' WHERE `nlMAC` IN ('
                 . implode(',', array_fill(0, count($chunk), '?')) . ')'
+                . " AND `nlEngine` <> '" . self::ENGINE_IMPORT . "'"
                 . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
                 . ' ORDER BY (`nlExpires` IS NULL) DESC,`nlExpires` DESC,'
                 . '`nlID`'

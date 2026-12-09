@@ -1537,7 +1537,8 @@ class NetworkManagement extends FOGPage
             _('Client hostname'),
             _('Expires'),
             _('FOG host'),
-            _('Reserve')
+            _('Reserve'),
+            _('Create host')
         ];
         $this->attributes = [
             [],
@@ -1547,8 +1548,21 @@ class NetworkManagement extends FOGPage
             [],
             [],
             [],
+            [],
             []
         ];
+        // The toggle and the labels the script prints. Create host is shown
+        // only to a user who may create a host.
+        $tools = '<div id="leaseTools" data-can-create-host="'
+            . (Authorization::can('host.create') ? 1 : 0)
+            . '" data-create-label="' . \Initiator::e(_('Create host'))
+            . '" data-imported-label="' . \Initiator::e(_('imported'))
+            . '" class="form-check mb-3">'
+            . '<input type="checkbox" class="form-check-input" '
+            . 'id="leaseNoHost"> <label class="form-check-label" '
+            . 'for="leaseNoHost">'
+            . \Initiator::e(_('Only leases with no FOG host'))
+            . '</label></div>';
 
         echo $this->_box(
             _('DHCP Leases'),
@@ -1571,6 +1585,7 @@ class NetworkManagement extends FOGPage
             . '</p>'
             . $pool
             . $capped
+            . $tools
             . $this->process(
                 12,
                 'dataTable',
@@ -5127,7 +5142,9 @@ class NetworkManagement extends FOGPage
         ];
         $rows = [];
         $manager = new NetworkLeaseManager();
-        $leases = $manager->listing();
+        // The one reader that shows the leases an external DHCP server
+        // pushed (engine 'import').
+        $leases = $manager->listing(true);
         // What the Reserve button prefills for an IPv4 lease. On ISC DHCP a
         // lease address is inside the pool, which ISC refuses for a
         // reservation, so suggestV4() offers a free address outside it.
@@ -5176,6 +5193,12 @@ class NetworkManagement extends FOGPage
                     : self::formatTime($lease['expires'], 'Y-m-d H:i:s'),
                 'hostID' => $lease['hostID'],
                 'hostName' => $lease['hostName'],
+                // 'import' for a lease an external DHCP server pushed: the
+                // grid adds the "imported" badge and no Reserve button.
+                'engine' => $lease['engine'],
+                // A host has the MAC and this user may not see it: not a
+                // lease "with no FOG host" for the toggle or Create host.
+                'hostHidden' => $lease['hostHidden'],
                 // What the host column shows when it has no link. A host
                 // the user may not see is not "Unregistered": one has the
                 // MAC, in a site this user is not in.

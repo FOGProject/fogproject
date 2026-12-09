@@ -527,6 +527,10 @@ class Authorization extends FOGBase
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
         'imageverify' => 'image.edit',
+        // Leases an external DHCP server pushes (forum 18347). Its own narrow
+        // permission, so the account of a script on that server needs
+        // nothing broader.
+        'networkleaseimport' => 'network.leaseimport',
         'export' => 'system.export',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',
@@ -986,7 +990,10 @@ class Authorization extends FOGBase
             // the web certificate again and rewrites the vhost. The page read
             // stays on settings.view; only the write takes it. Deny by default
             // in the same way: no schema step seeds it.
-            'network' => ['vlan', 'dns'],
+            // `leaseimport` (forum 18347) is the one permission of the route
+            // that takes the leases of an external DHCP server. It reads
+            // nothing and reaches no other route. Deny by default as well.
+            'network' => ['vlan', 'dns', 'leaseimport'],
             // Impersonation (ADR 0033). ONE action, and it is `start` --
             // there is deliberately no `impersonate.end`, because ending is
             // never checked against anything. A user holding no roles is a

@@ -105,7 +105,12 @@ class RoleManagement extends FOGPage
             'edit' => _('Edit'),
             'delete' => _('Delete'),
             'task' => _('Task'),
-            'export' => _('Export')
+            'export' => _('Export'),
+            // The network node's own actions; ucfirst() reads "Vlan",
+            // "Dns" and "Leaseimport" (forum 18347).
+            'vlan' => _('VLAN'),
+            'dns' => _('DNS'),
+            'leaseimport' => _('Lease import')
         ];
     }
     /**

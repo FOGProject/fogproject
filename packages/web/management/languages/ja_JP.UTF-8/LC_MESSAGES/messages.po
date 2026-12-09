@@ -971,6 +971,9 @@ msgstr "この名前のロールは既に存在します！"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of a DHCP server of FOG. Needs the network.leaseimport permission."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr "選択したロールは既に存在しません"
 
@@ -1162,6 +1165,10 @@ msgstr "未インストール"
 
 msgid "Absent removes the package if it is installed."
 msgstr "「未インストール」を指定すると、パッケージがインストール済みの場合は削除されます。"
+
+#, fuzzy
+msgid "Accepted for v6."
+msgstr "承認済み"
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
 msgstr "一覧取得と同じ省略可能なフィルターを指定できます。ページ分割は無視され、フィルターに一致した正確な総件数が返されます。"
@@ -3328,6 +3335,10 @@ msgstr "%s を作成"
 
 msgid "Create a snapin and upload its file"
 msgstr "スナップインを作成し、ファイルをアップロード"
+
+#, fuzzy
+msgid "Create host"
+msgstr "新しいホストを作成"
 
 msgid "Create new Session Task"
 msgstr "新しいセッションタスクを作成"
@@ -6036,6 +6047,9 @@ msgstr ""
 msgid "IPv6 router advertisements"
 msgstr ""
 
+msgid "ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z."
+msgstr ""
+
 msgid "Icon"
 msgstr "アイコン"
 
@@ -6534,6 +6548,9 @@ msgstr "iPXE メニュー項目設定"
 
 msgid "Import known mac address makers"
 msgstr "既知の MAC アドレスベンダー情報をインポート"
+
+msgid "Import the leases of an external DHCP server"
+msgstr ""
 
 msgid "Imported root"
 msgstr "インポート済みルート証明書"
@@ -7263,6 +7280,10 @@ msgstr "最新バージョン"
 #, fuzzy
 msgid "Lease address"
 msgstr "アドレス"
+
+#, fuzzy
+msgid "Lease import"
+msgstr "内容を確認しました"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -9352,6 +9373,9 @@ msgstr ""
 msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SLAAC, so the router must send both the M and A flags. FOS needs an init from 2026-11-30 or later to fall back to SLAAC."
 msgstr ""
 
+msgid "Only leases with no FOG host"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "プライベート CA を使用した HTTPS ネットワークブートにのみ必要で、インストールのたびにビルドに 10～25 分かかります。また、Secure Boot を簡単にするどころか複雑にします。プライベート CA を含むバイナリは upstream が署名したものではないため、MOK で署名した FOG ビルドにブートチェーンを引き継ぐ必要があり、その前に MOK を登録しなければなりません。"
 
@@ -10726,7 +10750,14 @@ msgstr ""
 msgid "Request a boot PIN for an image"
 msgstr ""
 
+#, fuzzy
+msgid "Request body is too large"
+msgstr "現在のユーザーが無効です。"
+
 msgid "Request body must be a JSON object"
+msgstr ""
+
+msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
 msgid "Requested"
@@ -10760,6 +10791,10 @@ msgstr "必須列の参照に失敗しました"
 
 msgid "Required database field is empty"
 msgstr "必須のデータベースフィールドが空です"
+
+#, fuzzy
+msgid "Required for v4."
+msgstr "要求済み"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr "必須項目です。また、このアカウント内で一意である必要があります &mdash; トークンを失効させる際に、ほかのトークンと区別できる唯一の情報です。"
@@ -12658,6 +12693,10 @@ msgstr "個人設定を 1 件保存"
 msgid "Stored addresses used"
 msgstr "使用した保存済みアドレス"
 
+#, fuzzy
+msgid "Stored."
+msgstr "ストレージノード"
+
 msgid "Streams a full SQL dump as an attachment."
 msgstr "完全な SQL ダンプを添付ファイルとしてストリーミング配信します。"
 
@@ -13400,8 +13439,15 @@ msgstr "アーカイブにはプラグインディレクトリをちょうど 1 
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
+msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr ""
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
+msgstr ""
+
+#, php-format
+msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
 #, fuzzy
@@ -13939,6 +13985,10 @@ msgstr "ファイルまたはパスにアクセスできません"
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the external DHCP server."
+msgstr "有効な %s 名を入力してください"
 
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
@@ -15282,6 +15332,9 @@ msgstr "または start を指定して操作します"
 
 msgid "Too many MACs"
 msgstr "MAC アドレスが多すぎます"
+
+msgid "Too many leases in one request"
+msgstr ""
 
 msgid "Topic Endpoint"
 msgstr "トピックのエンドポイント"
@@ -16994,6 +17047,10 @@ msgstr "イメージをストレージグループへ"
 msgid "impersonated by %s"
 msgstr "%s による代理ログイン中"
 
+#, fuzzy
+msgid "imported"
+msgstr "ルート CA 証明書をインポートしました"
+
 msgid "in"
 msgstr "内"
 
@@ -17413,6 +17470,13 @@ msgstr "処理が停止しているように見えても、しばらくお待ち
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "クライアントを起動できない場合は、次を試してください"
 
+msgid "source is the name of one of the DHCP servers of FOG"
+msgstr ""
+
+#, php-format
+msgid "source must be 1 to %d characters of letters, digits, dot, underscore and hyphen"
+msgstr ""
+
 msgid "source2.msix has no Public/index.db"
 msgstr ""
 
@@ -17733,9 +17797,6 @@ msgstr "{node}"
 
 #~ msgid "About FOG Reports"
 #~ msgstr "FOG レポートについて"
-
-#~ msgid "Accepted"
-#~ msgstr "承認済み"
 
 #~ msgid "Access Control Management"
 #~ msgstr "アクセス制御管理"

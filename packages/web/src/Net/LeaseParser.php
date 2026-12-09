@@ -101,7 +101,7 @@ class LeaseParser
                 'address' => $address,
                 'mac' => $v6 ? '' : self::mac($f[1]),
                 'duid' => $v6 ? self::_duid($f[4] ?? '') : '',
-                'hostname' => self::_hostname('*' === $f[3] ? '' : $f[3]),
+                'hostname' => self::hostname('*' === $f[3] ? '' : $f[3]),
                 'expires' => (int)$f[0] > 0 ? (int)$f[0] : null,
             ];
         }
@@ -219,7 +219,7 @@ class LeaseParser
                 'address' => $address,
                 'mac' => self::mac($r['hwaddr']),
                 'duid' => 'v6' === $family ? self::_duid($r['duid']) : '',
-                'hostname' => self::_hostname($r['hostname']),
+                'hostname' => self::hostname($r['hostname']),
                 'expires' => ctype_digit($r['expire']) && (int)$r['expire'] > 0
                     ? (int)$r['expire']
                     : null,
@@ -316,7 +316,7 @@ class LeaseParser
                 $line,
                 $m
             )) {
-                $host = self::_hostname($m[1]);
+                $host = self::hostname($m[1]);
             } elseif ('ends never;' === $line) {
                 $expires = null;
             } elseif (preg_match(
@@ -415,7 +415,7 @@ class LeaseParser
      *
      * @return string the hostname
      */
-    private static function _hostname(string $name): string
+    public static function hostname(string $name): string
     {
         $name = (string)preg_replace('/[^\x20-\x7E]/', '', $name);
         return substr(trim($name), 0, self::MAX_HOSTNAME);

@@ -181,9 +181,11 @@ $t->check(
 // ---- 5. The page escapes, and matches hosts in one query -------------
 $escaped = preg_match_all('/\$\.escapedColumn\(\'(\w+)\'\)/', $js, $cols);
 $t->check(
-    'the grid escapes server, family, address, client, hostname and expires',
-    6 === $escaped
-    && ['server', 'family', 'address', 'client', 'hostname', 'expires'] === $cols[1]
+    'the grid escapes family, address, client, hostname and expires, and the server column (its own renderer, for the imported badge) escapes too',
+    5 === $escaped
+    && ['family', 'address', 'client', 'hostname', 'expires'] === $cols[1]
+    && false !== strpos($js, "data: 'server'")
+    && false !== strpos($js, "var text = \$.escapeHtml(d === null ? '' : String(d));")
 );
 $t->check(
     'the host column escapes the name and casts the id to a number',
@@ -212,10 +214,12 @@ $t->check(
     || false !== strpos(methodBody($mgr, 'hostsByMAC'), 'array_fill(0, count($chunk)')
 );
 $t->check(
-    'the replace is one transaction',
-    false !== strpos(methodBody($mgr, 'replaceAll'), 'beginTransaction()')
-    && false !== strpos(methodBody($mgr, 'replaceAll'), '$db->commit()')
-    && false !== strpos(methodBody($mgr, 'replaceAll'), '$db->rollBack()')
+    'the replace is one transaction (replaceAll() and replaceImported() both go through _replace())',
+    false !== strpos(methodBody($mgr, '_replace'), 'beginTransaction()')
+    && false !== strpos(methodBody($mgr, '_replace'), '$db->commit()')
+    && false !== strpos(methodBody($mgr, '_replace'), '$db->rollBack()')
+    && false !== strpos(methodBody($mgr, 'replaceAll'), '$this->_replace(')
+    && false !== strpos(methodBody($mgr, 'replaceImported'), '$this->_replace(')
 );
 $page = methodBody($pageSrc, 'netleases');
 $t->check(
@@ -282,8 +286,8 @@ $t->check(
     false !== strpos($js, 'row.hostNote')
 );
 $t->check(
-    'the whole table is replaced: DELETE with no WHERE',
-    false !== strpos(methodBody($mgr, 'replaceAll'), "prepare('DELETE FROM `networkLeases`')")
-);
+    'the pass of the master replaces its own rows only: DELETE with WHERE nlEngine <> import (the imported rows stay)',
+    false !== strpos(methodBody($mgr, 'replaceAll'), "DELETE FROM `networkLeases` WHERE `nlEngine` <> '")
+    && false !== strpos(methodBody($mgr, 'replaceAll'), 'self::ENGINE_IMPORT'));
 
 $t->finish();

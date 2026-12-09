@@ -991,6 +991,9 @@ msgstr "Un rôle portant ce nom existe déjà !"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of a DHCP server of FOG. Needs the network.leaseimport permission."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr "Le rôle sélectionné n'existe plus."
 
@@ -1182,6 +1185,9 @@ msgstr "Absent"
 
 msgid "Absent removes the package if it is installed."
 msgstr "Absent supprime le paquet s'il est installé."
+
+msgid "Accepted for v6."
+msgstr ""
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
 msgstr "Accepte le même filtre optionnel qu'une liste. Affiche le total filtré réel et ignore la pagination."
@@ -3338,6 +3344,10 @@ msgstr "Créez un %s"
 
 msgid "Create a snapin and upload its file"
 msgstr "Créer un snapin et téléverser son fichier"
+
+#, fuzzy
+msgid "Create host"
+msgstr "Créer une nouvelle machine"
 
 msgid "Create new Session Task"
 msgstr "Créer une nouvelle tâche de session"
@@ -6040,6 +6050,9 @@ msgstr ""
 msgid "IPv6 router advertisements"
 msgstr ""
 
+msgid "ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z."
+msgstr ""
+
 msgid "Icon"
 msgstr "Icône"
 
@@ -6538,6 +6551,9 @@ msgstr "Paramètres des éléments de menu iPXE"
 
 msgid "Import known mac address makers"
 msgstr "Importer la liste des fabricants d'adresses MAC connus"
+
+msgid "Import the leases of an external DHCP server"
+msgstr ""
 
 msgid "Imported root"
 msgstr "Autorité racine importée"
@@ -7267,6 +7283,10 @@ msgstr "Dernière version"
 #, fuzzy
 msgid "Lease address"
 msgstr "Adresse"
+
+#, fuzzy
+msgid "Lease import"
+msgstr "Racine importée"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -9347,6 +9367,9 @@ msgstr ""
 msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SLAAC, so the router must send both the M and A flags. FOS needs an init from 2026-11-30 or later to fall back to SLAAC."
 msgstr ""
 
+msgid "Only leases with no FOG host"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une autorité de certification privée, et cela engendre un temps de compilation de 10 à 25 minutes à chaque installation. De plus, cela complexifie le démarrage sécurisé : un binaire contenant une autorité de certification privée n'est pas signé par le système d'origine ; la chaîne doit donc passer par une version FOG signée par une clé d'autorisation de mise à jour (MOK), et cette dernière doit être préalablement enregistrée."
 
@@ -10719,7 +10742,15 @@ msgstr ""
 msgid "Request a boot PIN for an image"
 msgstr ""
 
+#, fuzzy
+msgid "Request body is too large"
+msgstr "Le corps de la requête est invalide."
+
 msgid "Request body must be a JSON object"
+msgstr "Le corps de la requête doit être un objet JSON"
+
+#, fuzzy
+msgid "Request body must be a JSON object with source and leases"
 msgstr "Le corps de la requête doit être un objet JSON"
 
 msgid "Requested"
@@ -10753,6 +10784,10 @@ msgstr "La recherche de colonne requise a échoué"
 
 msgid "Required database field is empty"
 msgstr "Un champ obligatoire de la base de données est vide"
+
+#, fuzzy
+msgid "Required for v4."
+msgstr "Demandé"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr "Obligatoire et unique pour ce compte &mdash; c'est le seul élément qui permet de distinguer un jeton d'un autre au moment de révoquer l'un d'eux."
@@ -12646,6 +12681,10 @@ msgstr "Enregistrez une de vos préférences (PUT)"
 msgid "Stored addresses used"
 msgstr "Adresses enregistrées utilisées"
 
+#, fuzzy
+msgid "Stored."
+msgstr "Nœud de stockage"
+
 msgid "Streams a full SQL dump as an attachment."
 msgstr "Transmet un dump SQL complet en pièce jointe."
 
@@ -13386,8 +13425,16 @@ msgstr "L'archive doit contenir exactement un répertoire de plugin."
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
+#, fuzzy
+msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
+msgstr ""
+
+#, php-format
+msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
 #, fuzzy
@@ -13927,6 +13974,10 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the external DHCP server."
+msgstr "Saisissez un nom %s valide"
 
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
@@ -15267,6 +15318,9 @@ msgstr "ou commencer à fonctionner"
 
 msgid "Too many MACs"
 msgstr "Trop d’adresses MAC"
+
+msgid "Too many leases in one request"
+msgstr ""
 
 msgid "Topic Endpoint"
 msgstr "Point de terminaison du sujet"
@@ -16976,6 +17030,10 @@ msgstr "images vers un groupe de stockage"
 msgid "impersonated by %s"
 msgstr "emprunt de l'identité par %s"
 
+#, fuzzy
+msgid "imported"
+msgstr "Racine importée"
+
 msgid "in"
 msgstr "dans"
 
@@ -17394,6 +17452,13 @@ msgstr "Si le processus semble bloqué, veuillez patienter."
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "Si vous ne parvenez pas à démarrer un client, vous pouvez souhaiter"
+
+msgid "source is the name of one of the DHCP servers of FOG"
+msgstr ""
+
+#, php-format
+msgid "source must be 1 to %d characters of letters, digits, dot, underscore and hyphen"
+msgstr ""
 
 msgid "source2.msix has no Public/index.db"
 msgstr ""

@@ -16,7 +16,27 @@
   // name and casts the id to a number.
   var canEdit = $('#reservations').data('canEdit') === 1,
     // The translated label, printed by the server beside the permission flag.
-    reserveLabel = String($('#reservations').data('reserveLabel') || '');
+    reserveLabel = String($('#reservations').data('reserveLabel') || ''),
+    // Printed by the server beside the permission flag (#leaseTools): the
+    // Create host button shows only for a user who holds host.create.
+    $tools = $('#leaseTools'),
+    canCreateHost = $tools.data('canCreateHost') === 1,
+    createLabel = String($tools.data('createLabel') || ''),
+    importedLabel = String($tools.data('importedLabel') || ''),
+    tableNode = $('#dataTable').get(0);
+
+  // "Only leases with no FOG host": a row whose host id is empty and whose
+  // host is not merely hidden from this user ("Not in your sites"). Scoped
+  // to this table by node identity -- ext.search is global.
+  $.fn.dataTable.ext.search.push(function(settings, data, dataIndex, row) {
+    if (settings.nTable !== tableNode || !$('#leaseNoHost').is(':checked')) {
+      return true;
+    }
+    return (parseInt(row.hostID, 10) || 0) < 1 && !row.hostHidden;
+  });
+  $('#leaseNoHost').on('change', function() {
+    $('#dataTable').DataTable().draw();
+  });
 
   $('#dataTable').registerTable(function() {}, {
     order: [[0, 'asc'], [1, 'asc'], [2, 'asc']],
@@ -26,7 +46,21 @@
       type: 'get'
     },
     columns: [
-      $.escapedColumn('server'),
+      {
+        // The source name of an imported lease, with an "imported" badge.
+        data: 'server',
+        render: function(d, t, row) {
+          if (t !== 'display') {
+            return d;
+          }
+          var text = $.escapeHtml(d === null ? '' : String(d));
+          if (row.engine === 'import') {
+            text += ' <span class="badge text-bg-info">' +
+              $.escapeHtml(importedLabel) + '</span>';
+          }
+          return text;
+        }
+      },
       $.escapedColumn('family'),
       $.escapedColumn('address'),
       $.escapedColumn('client'),
@@ -55,11 +89,41 @@
         data: null,
         orderable: false,
         render: function(d, t) {
-          if (t !== 'display' || !canEdit) {
+          // No Reserve button on an imported lease: a reservation is FOG's
+          // own DHCP server's, not the external server's.
+          if (t !== 'display' || !canEdit || d.engine === 'import') {
             return '';
           }
           return '<button type="button" class="btn btn-secondary btn-sm ' +
             'lease-reserve">' + $.escapeHtml(reserveLabel) + '</button>';
+        }
+      },
+      // Create host: a lease with no FOG host opens the host create page
+      // with the name and MAC filled in. Both go through encodeURIComponent,
+      // and the form escapes them when it prints them.
+      {
+        data: null,
+        orderable: false,
+        render: function(d, t) {
+          if (t !== 'display' || !canCreateHost) {
+            return '';
+          }
+          if ((parseInt(d.hostID, 10) || 0) > 0 || d.hostHidden) {
+            return '';
+          }
+          // The first label of a name: the host name field takes no dots.
+          var name = String(d.hostname === null ? '' : d.hostname)
+              .split('.')[0],
+            mac = String(d.familyCode === 'v4' ? d.client : '');
+          // A host needs a MAC. A v6 lease holds a DUID, and a lease can
+          // hold neither.
+          if (mac === '') {
+            return '';
+          }
+          return '<a class="btn btn-secondary btn-sm lease-create-host" ' +
+            'href="../management/index.php?node=host&sub=add&host=' +
+            encodeURIComponent(name) + '&mac=' + encodeURIComponent(mac) +
+            '">' + $.escapeHtml(createLabel) + '</a>';
         }
       }
     ]

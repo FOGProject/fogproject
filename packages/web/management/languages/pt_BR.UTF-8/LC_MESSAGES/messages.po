@@ -1025,6 +1025,9 @@ msgstr "Um nome de host com esse nome já existe."
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of a DHCP server of FOG. Needs the network.leaseimport permission."
+msgstr ""
+
 #, fuzzy
 msgid "A selected role no longer exists"
 msgstr " não existe mais"
@@ -1240,6 +1243,9 @@ msgid "Absent"
 msgstr ""
 
 msgid "Absent removes the package if it is installed."
+msgstr ""
+
+msgid "Accepted for v6."
 msgstr ""
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
@@ -3659,6 +3665,10 @@ msgstr "Criar novo %s"
 
 msgid "Create a snapin and upload its file"
 msgstr ""
+
+#, fuzzy
+msgid "Create host"
+msgstr "Criar novo Anfitrião"
 
 #, fuzzy
 msgid "Create new Session Task"
@@ -6665,6 +6675,9 @@ msgstr ""
 msgid "IPv6 router advertisements"
 msgstr ""
 
+msgid "ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z."
+msgstr ""
+
 msgid "Icon"
 msgstr "Ícone"
 
@@ -7233,6 +7246,9 @@ msgid "Import iPXE Menu Items"
 msgstr "Configurações"
 
 msgid "Import known mac address makers"
+msgstr ""
+
+msgid "Import the leases of an external DHCP server"
 msgstr ""
 
 #, fuzzy
@@ -8066,6 +8082,10 @@ msgstr "Última versão"
 #, fuzzy
 msgid "Lease address"
 msgstr "Endereço de IP"
+
+#, fuzzy
+msgid "Lease import"
+msgstr "Inventário"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -10339,6 +10359,9 @@ msgstr ""
 msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SLAAC, so the router must send both the M and A flags. FOS needs an init from 2026-11-30 or later to fall back to SLAAC."
 msgstr ""
 
+msgid "Only leases with no FOG host"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
 
@@ -11860,7 +11883,14 @@ msgstr ""
 msgid "Request a boot PIN for an image"
 msgstr ""
 
+#, fuzzy
+msgid "Request body is too large"
+msgstr "tipo de tarefa não é válido"
+
 msgid "Request body must be a JSON object"
+msgstr ""
+
+msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
 msgid "Requested"
@@ -11895,6 +11925,10 @@ msgstr "atualização do utilizador falhou"
 
 msgid "Required database field is empty"
 msgstr "campo de banco de dados necessário está vazio"
+
+#, fuzzy
+msgid "Required for v4."
+msgstr "Inventário"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr ""
@@ -14009,6 +14043,10 @@ msgstr ""
 msgid "Stored addresses used"
 msgstr "Nome Storage Node"
 
+#, fuzzy
+msgid "Stored."
+msgstr "Nó de armazenamento"
+
 msgid "Streams a full SQL dump as an attachment."
 msgstr ""
 
@@ -14830,8 +14868,15 @@ msgstr ""
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
+msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr ""
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
+msgstr ""
+
+#, php-format
+msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
@@ -15376,6 +15421,10 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the external DHCP server."
+msgstr "Por favor insira um nome de host válido"
 
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
@@ -16744,6 +16793,9 @@ msgstr ""
 #, fuzzy
 msgid "Too many MACs"
 msgstr "Hospedeiro primário MAC"
+
+msgid "Too many leases in one request"
+msgstr ""
 
 msgid "Topic Endpoint"
 msgstr ""
@@ -18642,6 +18694,10 @@ msgid "impersonated by %s"
 msgstr ""
 
 #, fuzzy
+msgid "imported"
+msgstr "Inventário"
+
+#, fuzzy
 msgid "in"
 msgstr "minutos"
 
@@ -19091,6 +19147,13 @@ msgid "so if it seems like the process is hanging please be patient"
 msgstr ""
 
 msgid "so if you are unable to boot a client you may wish to"
+msgstr ""
+
+msgid "source is the name of one of the DHCP servers of FOG"
+msgstr ""
+
+#, php-format
+msgid "source must be 1 to %d characters of letters, digits, dot, underscore and hyphen"
 msgstr ""
 
 msgid "source2.msix has no Public/index.db"

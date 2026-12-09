@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -1995,6 +1996,7 @@ class OpenAPI extends FOGBase
             'imagepin' => 'IssuePin',
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
+            'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke'
         ];
         $key = strtolower((string)$routeName);
@@ -2044,6 +2046,7 @@ class OpenAPI extends FOGBase
             'imagepin' => 'Image',
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
+            'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin'
         ];
         $key = strtolower((string)$routeName);
@@ -4169,6 +4172,87 @@ class OpenAPI extends FOGBase
                         '404' => ['description' => _('No such image.')]
                     ],
                     [self::_idParameter()]
+                )
+            ],
+            '/network/leases/import' => [
+                'post' => self::_op(
+                    '',
+                    'networkleaseimport',
+                    _('Import the leases of an external DHCP server'),
+                    _('A script on an external DHCP server (Windows Server '
+                        . 'DHCP, for example) sends its leases. FOG never '
+                        . 'connects to that server. The request replaces the '
+                        . 'leases of the named source and no others, and an '
+                        . 'empty list empties the source. The leases show on '
+                        . 'the Leases page next to the leases of the DHCP '
+                        . 'server of FOG. A lease with a bad address or MAC '
+                        . 'is skipped and counted. The source may not be the '
+                        . 'name of a DHCP server of FOG. Needs the '
+                        . 'network.leaseimport permission.'),
+                    [
+                        '200' => [
+                            'description' => _('Stored.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'source' => ['type' => 'string'],
+                                    'stored' => ['type' => 'integer'],
+                                    'skipped' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '400' => ['description' => _('The body is not a JSON object with a leases list, or the source name is not allowed.')],
+                        '413' => ['description' => sprintf(
+                            _('The body is over %d MiB, or there are more than %s leases. Nothing is stored.'),
+                            intdiv(LeaseImport::MAX_BODY, 1048576),
+                            number_format(LeaseImport::MAX_LEASES)
+                        )]
+                    ],
+                    [],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['source', 'leases'],
+                            'properties' => [
+                                'source' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'maxLength' => LeaseImport::MAX_SOURCE,
+                                    'pattern' => '^[A-Za-z0-9._-]+$',
+                                    'description' => _('The name of the external DHCP server.')
+                                ],
+                                'leases' => [
+                                    'type' => 'array',
+                                    'maxItems' => LeaseImport::MAX_LEASES,
+                                    'items' => [
+                                        'type' => 'object',
+                                        'required' => ['family', 'address'],
+                                        'properties' => [
+                                            'family' => [
+                                                'type' => 'string',
+                                                'enum' => ['v4', 'v6']
+                                            ],
+                                            'address' => ['type' => 'string'],
+                                            'mac' => [
+                                                'type' => 'string',
+                                                'description' => _('Required for v4.')
+                                            ],
+                                            'duid' => [
+                                                'type' => 'string',
+                                                'description' => _('Accepted for v6.')
+                                            ],
+                                            'hostname' => ['type' => 'string'],
+                                            'expires' => [
+                                                'type' => 'string',
+                                                'description' => _('ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z.')
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/bootpin/{id}' => [
