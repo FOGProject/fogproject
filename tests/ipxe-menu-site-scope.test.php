@@ -22,6 +22,13 @@
  *   - a host in a scope the scenario does not list stays in scope: only the
  *     listed host is refused.
  *
+ *   - a pending host is not refused by the host check (falseTasking path).
+ *   - the permission refusal wins over the scope refusal.
+ *   - the image half: an image out of scope is refused (registered and
+ *     unregistered host), another image is not, and the image list hides it.
+ *     Core SiteScope has no `image` node, so image scoping comes from
+ *     plugins; the harness stub plays that plugin (`outOfScopeImages`).
+ *
  * WHAT THIS DOES NOT COVER. The harness stub of Authorization::objectInScope()
  * answers from the scenario. The real method, with its hook and its site
  * rules, has its own tests; this one pins that the menu asks it.
@@ -142,7 +149,9 @@ foreach ($branches as $label => $post) {
     );
 }
 
-// A host with no record has no id to scope: it is imaged as before.
+// A host with no record: the menu skips the host check and images it through
+// falseTasking(). The stub mirrors Authorization::objectInScope id<1, so this
+// pins the menu's own isValid() early return, not the real rule.
 $out = scopeRender(
     scopePost(
         $branches['qihost'],
@@ -153,20 +162,96 @@ $out = scopeRender(
 $check(
     false === strpos($out, $refusal)
     && false !== strpos($out, 'fogtoken='),
-    'qihost on an unregistered host: the scope check does not apply (falseTasking)',
+    'qihost on an unregistered host: no host check, imaged through falseTasking',
+    $out
+);
+// A pending host has an id, and the stub lists it out of scope. It makes no
+// host-bound task, so it is not refused either.
+$out = scopeRender(
+    scopePost(
+        $branches['qihost'],
+        ['host' => ['id' => 1, 'name' => 'testhost', 'pending' => 1],
+            'regMenu' => ['fog.deployimage' => 6],
+            'outOfScopeHosts' => [1]]
+    )
+);
+$check(
+    false === strpos($out, $refusal)
+    && false !== strpos($out, 'fogtoken='),
+    'qihost on a pending host out of scope: no host check, imaged through falseTasking',
     $out
 );
 
-// The scope check comes after the task type check in each branch.
-$src = (string)file_get_contents($classFile);
-$at = strpos($src, 'function verifyCreds');
-$body = false === $at ? '' : substr($src, $at);
+// The task type permission wins: an account with neither gets the
+// permission line and no scope line.
+foreach ($branches as $label => $post) {
+    $types = ['qihost' => 1, 'sessionJoin' => 8, 'fwTask update' => 30];
+    $out = scopeRender(
+        scopePost(
+            $post,
+            ['denyTypes' => [$types[$label]], 'outOfScopeHosts' => [1]]
+        )
+    );
+    $check(
+        false !== strpos($out, 'echo That account may not start')
+        && false === strpos($out, $refusal)
+        && [] === scopeTasks($out),
+        "$label: the permission refusal comes before the scope refusal",
+        $out
+    );
+}
+
+// The image half (#2641). Core SiteScope has no `image` node, so an image is
+// scoped by a plugin; the harness stub plays that plugin with
+// `outOfScopeImages`, answering the same Authorization::objectInScope() call
+// BootPin::imageInScope() makes for a user.
+$imageRefusal = 'echo That image is not in a site this account manages.';
+$regDeploy = ['regMenu' => ['fog.deployimage' => 0]];
+$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [5]]));
 $check(
-    3 === preg_match_all(
-        '/_mayStart\([^)]*\)\) \{\s*return;\s*\}\s*if \(\$this->_refuseOutOfScope\(\$tmpUser\)\) \{\s*return;\s*\}/',
-        $body
-    ),
-    'qihost, sessionJoin and fwTask each ask _refuseOutOfScope right after _mayStart'
+    false !== strpos($out, $imageRefusal) && [] === scopeTasks($out),
+    'qihost: an image out of scope is refused for a registered host, no task',
+    $out
+);
+$out = scopeRender(
+    scopePost(
+        $branches['qihost'],
+        ['host' => [], 'outOfScopeImages' => [5]] + $regDeploy
+    )
+);
+$check(
+    false !== strpos($out, $imageRefusal) && false === strpos($out, 'fogtoken='),
+    'qihost: an image out of scope is refused for an unregistered host, no token',
+    $out
+);
+$out = scopeRender(scopePost($branches['qihost'], ['outOfScopeImages' => [6]]));
+$check(
+    false === strpos($out, $imageRefusal) && 1 === count((array)scopeTasks($out)),
+    'qihost: a different image out of scope does not refuse this one',
+    $out
+);
+// The list shows the images the account may deploy and hides the others.
+$list = ['imageID' => ''] + $branches['qihost'];
+$out = scopeRender(
+    scopePost($list, ['settings' => ['FOG_IMAGE_LIST_MENU' => '1']])
+);
+$check(
+    false !== strpos($out, 'item win11 Win11 (1)')
+    && false !== strpos($out, 'item ubuntu Ubuntu (2)'),
+    'the image list shows every image when none is out of scope (control)',
+    $out
+);
+$out = scopeRender(
+    scopePost(
+        $list,
+        ['settings' => ['FOG_IMAGE_LIST_MENU' => '1'], 'outOfScopeImages' => [2]]
+    )
+);
+$check(
+    false !== strpos($out, 'item win11 Win11 (1)')
+    && false === strpos($out, 'Ubuntu'),
+    'the image list hides an image out of scope',
+    $out
 );
 
 $failed = 0;

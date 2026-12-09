@@ -2620,9 +2620,12 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prints the image list for the ipxe menu
      *
+     * @param int|null $userID The account whose site scope the list obeys
+     *                         (#2641). Null lists every image, as before.
+     *
      * @return void
      */
-    public function printImageList()
+    public function printImageList($userID = null)
     {
         $Send['ImageListing'] = [
             'goto MENU',
@@ -2650,6 +2653,21 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
+            // Only the images the account may deploy: the rule setTasking()
+            // asks, so a listed image is never one it then refuses.
+            if (null !== $userID) {
+                $Images = array_values(
+                    array_filter(
+                        (array)$Images,
+                        function ($Image) use ($userID) {
+                            return BootPin::imageInScope(
+                                (int)$Image->id,
+                                $userID
+                            );
+                        }
+                    )
+                );
+            }
         }
         if (!$Images) {
             $this->_say(
@@ -2984,6 +3002,11 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _refuseOutOfScope($tmpUser)
     {
+        // An unregistered or pending host has no host-bound task: it is
+        // imaged through falseTasking(), so there is no host to scope.
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            return false;
+        }
         if (Authorization::objectInScope(
             'host',
             (int)self::$Host->get('id'),
@@ -3157,7 +3180,10 @@ class IpxeBootMenu extends BootMenuBase
                 if ($this->_refuseOutOfScope($tmpUser)) {
                     return;
                 }
-                $this->setTasking(self::requestParam('imageID', ''));
+                $this->setTasking(
+                    self::requestParam('imageID', ''),
+                    (int)$tmpUser->get('id')
+                );
             } elseif (self::hasRequestParam('sessionJoin') && self::requestParam('sessionJoin')) {
                 // Same refusal as qihost, for the join item.
                 if ($this->_refuseNotVisible('fog.multijoin')
@@ -3250,16 +3276,27 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Sets a tasking element as needed
      *
-     * @param mixed $imgID The image id to associate
+     * @param mixed    $imgID  The image id to associate
+     * @param int|null $userID The account that signed in at the menu, whose
+     *                         site scope the image has to be in (#2641)
      *
      * @return void
      */
-    public function setTasking($imgID = '')
+    public function setTasking($imgID = '', $userID = null)
     {
         $shutdown = self::_wantsShutdown(self::_extraArgs());
         $isdebug = self::_wantsDebug(self::_extraArgs());
         if (!$imgID) {
-            $this->printImageList();
+            $this->printImageList($userID);
+            return;
+        }
+        // The image is the account's choice, so this holds for an
+        // unregistered or pending host too.
+        if (!BootPin::imageInScope((int)$imgID, $userID)) {
+            $this->_say(
+                'imageoutofscope',
+                ['echo That image is not in a site this account manages.']
+            );
             return;
         }
         // A pending host is imaged as an unregistered one: a normal task

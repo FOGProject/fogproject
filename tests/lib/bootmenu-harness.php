@@ -1737,7 +1737,14 @@ class Authorization
      */
     public static $outOfScopeHosts = [];
     /**
-     * In scope unless the scenario lists the host. Like the real method, an
+     * The image ids outside the account's scope (#2641), as a plugin would
+     * report them: core SiteScope has no image node.
+     *
+     * @var array
+     */
+    public static $outOfScopeImages = [];
+    /**
+     * In scope unless the scenario lists the object. Like the real method, an
      * id below 1 (a host with no record) is always in scope.
      *
      * @param string $node   the node
@@ -1751,6 +1758,9 @@ class Authorization
         $id = (int)$id;
         if ($id < 1) {
             return true;
+        }
+        if ('image' === $node) {
+            return !in_array($id, self::$outOfScopeImages, true);
         }
         return !('host' === $node
             && in_array($id, self::$outOfScopeHosts, true));
@@ -1902,6 +1912,22 @@ class BootPin
      * @var int how many times a PIN was looked up
      */
     public static $resolveCalls = 0;
+    /**
+     * The image rule (#2641): the real method asks
+     * Authorization::objectInScope('image', ...) for a user, as the stub
+     * does. Core SiteScope has no image node, so the real answer for an
+     * image comes from a plugin; the scenario's `outOfScopeImages` plays it.
+     *
+     * @param int      $imageID the image
+     * @param int|null $userID  the account
+     *
+     * @return bool
+     */
+    public static function imageInScope($imageID, $userID = null)
+    {
+        return (int)$imageID >= 1
+            && Authorization::objectInScope('image', (int)$imageID, $userID);
+    }
     /**
      * A lookup that never matches.
      *
