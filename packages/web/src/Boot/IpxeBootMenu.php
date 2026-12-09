@@ -1147,6 +1147,10 @@ class IpxeBootMenu extends BootMenuBase
             // anonymous branches below.
             $this->bootPin();
         } elseif (self::hasRequestParam('key')) {
+            // A key posted with no username writes nothing (#2645). The
+            // key hop now carries the login and reaches keyset() through
+            // verifyCreds(); this branch stays so a menu cached before that
+            // gets a clear message, not a silent write.
             $this->keyset();
         } elseif (self::hasRequestParam('sbenroll')) {
             // Ahead of the unregistered branch: an unregistered machine can
@@ -1564,7 +1568,16 @@ class IpxeBootMenu extends BootMenuBase
                 'echo -n Please enter the product key : ',
                 'read key',
             ],
-            $this->_chainParams(['param key ${key}'])
+            $this->_chainParams(
+                [
+                    'param key ${key}',
+                    // The key hop carries the login the way a session join
+                    // does (_sessChain), so keyset() can check the account
+                    // (#2645).
+                    'param username ${username}',
+                    'param password ${password}',
+                ]
+            )
         );
         $this->_parseMe($Send);
     }
@@ -2808,11 +2821,25 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Set's the product key
      *
+     * Writes only for an account that signed in on this request (#2645):
+     * verifyCreds() passes it in. Called with no account it refuses.
+     *
+     * @param object|null $tmpUser the account that signed in at the menu
+     *
      * @return void
      */
-    public function keyset()
+    public function keyset($tmpUser = null)
     {
         if (!self::$Host->isValid()) {
+            return;
+        }
+        // The key hop carries the login. A key with no valid account behind
+        // it is the old anonymous write, and it is refused.
+        if (!is_object($tmpUser) || !$tmpUser->isValid()) {
+            $this->_say(
+                'keylogin',
+                ['echo Sign in to update the product key.']
+            );
             return;
         }
         // The key is the answer to the fog.keyreg item, so its password
@@ -2820,6 +2847,17 @@ class IpxeBootMenu extends BootMenuBase
         if ($this->_refuseNotVisible('fog.keyreg')
             || $this->_refuseMenuPassword('fog.keyreg')
         ) {
+            return;
+        }
+        // The product key is a host edit, in the web UI as here.
+        if (!$tmpUser->can('host.edit')) {
+            $this->_say(
+                'nokeyperm',
+                ['echo That account may not edit hosts.']
+            );
+            return;
+        }
+        if ($this->_refuseOutOfScope($tmpUser)) {
             return;
         }
         // Aisle 029: boot.php is unauthenticated and the request is neither escaped
@@ -3163,6 +3201,9 @@ class IpxeBootMenu extends BootMenuBase
             }
             if (self::hasRequestParam('keyreg') && self::requestParam('keyreg')) {
                 $this->keyreg();
+            } elseif (self::hasRequestParam('key')) {
+                // The key hop of fog.keyreg (#2645), with the login.
+                $this->keyset($tmpUser);
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
@@ -4133,6 +4174,12 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $pick) {
             return false;
         }
+        // Already proved on this request: verifyCreds() asks the key item
+        // before the login, and keyset() asks it again (#2645). The second
+        // ask must not count or audit the same password twice.
+        if ([] === array_diff($pick['path'], $this->_carry)) {
+            return false;
+        }
         if (!$this->_menuPasswordsOk($pick['id'], $pick['path'])) {
             return true;
         }
@@ -4310,6 +4357,8 @@ class IpxeBootMenu extends BootMenuBase
         foreach (
             [
                 'keyreg' => 'fog.keyreg',
+                // The key hop of the same item (#2645).
+                'key' => 'fog.keyreg',
                 // Asked in their own branch, after _refuseUnregistered().
                 'qihost' => '',
                 'sessionJoin' => '',

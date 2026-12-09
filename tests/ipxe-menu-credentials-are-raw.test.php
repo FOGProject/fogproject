@@ -51,7 +51,12 @@ $keyOut = (string)shell_exec(sprintf(
     escapeshellarg(PHP_BINARY),
     escapeshellarg($renderer),
     escapeshellarg(json_encode([
-        'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'key' => ' '],
+        // The key hop carries the login (#2645); an anonymous key is refused.
+        'request' => [
+            'arch' => 'x86_64', 'platform' => 'bios', 'key' => ' ',
+            'username' => 'menuuser', 'password' => 'x',
+        ],
+        'login' => true,
         'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
         'host' => ['id' => 1, 'name' => 'testhost'],
     ])),
