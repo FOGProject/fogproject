@@ -179,6 +179,94 @@ $t->check(
 );
 $table->matched = false;
 
+// --- FOG_FOS_SECRETS_REQUIRE_BOOT_IP = 0 ----------------------------------------
+// The IP condition goes. The task must still be armed and unserved.
+$off = ['matchBootIp' => function (): bool {
+    return false;
+}];
+$table->addTask(20, '10.0.0.5');
+$t->check(
+    'match off: another IP releases once, and the boot IP is reported',
+    '' === TaskBootArm::release(20, '10.0.0.9', $off)
+    && '10.0.0.5' === TaskBootArm::differsFrom(20, '10.0.0.9', $off)
+    && 1 === $table->row(20)['taskSecretsServed']
+);
+$t->check(
+    'match off: a second release from any IP is refused',
+    'already released' === TaskBootArm::release(20, '10.0.0.9', $off)
+    && 'already released' === TaskBootArm::release(20, '10.0.0.5', $off)
+);
+$table->addTask(21, '10.0.0.5');
+$t->check(
+    'match off: the boot IP releases, and nothing is reported as differing',
+    '' === TaskBootArm::release(21, '10.0.0.5', $off)
+    && null === TaskBootArm::differsFrom(21, '10.0.0.5', $off)
+);
+$table->addTask(22);
+$t->check(
+    'match off: a task that no boot armed releases nothing',
+    'no boot' === TaskBootArm::release(22, '10.0.0.9', $off)
+    && 0 === $table->row(22)['taskSecretsServed']
+);
+$table->addTask(23, '10.0.0.5');
+$t->check(
+    'match off: the arm of a second IP changes nothing and logs the other wording',
+    'refused' === TaskBootArm::arm(23, '10.0.0.9', true, 'lab-12', $off + $io)
+    && '10.0.0.5' === $table->row(23)['taskBootIP']
+    && 'FOG bootarm: host lab-12 task 7 ip 10.0.0.9: arm: other IP 10.0.0.9, owner 10.0.0.5 (boot IP match off)'
+        === str_replace('task 23', 'task 7', $last())
+);
+$on = ['matchBootIp' => function (): bool {
+    return true;
+}];
+$table->addTask(24, '10.0.0.5');
+$t->check(
+    'match on: another IP is refused, and the arm keeps the theft wording',
+    'not the boot IP (owner 10.0.0.5)' === TaskBootArm::release(24, '10.0.0.9', $on)
+    && 'refused' === TaskBootArm::arm(24, '10.0.0.9', true, 'lab-12', $on + $io)
+    && false !== strpos($last(), 'arm refused: task owned by 10.0.0.5')
+);
+$t->check(
+    'match on: differsFrom is null',
+    null === TaskBootArm::differsFrom(24, '10.0.0.9', $on)
+);
+$t->check(
+    'a seam that throws keeps the match on (fail closed)',
+    'not the boot IP (owner 10.0.0.5)' === TaskBootArm::release(
+        24,
+        '10.0.0.9',
+        ['matchBootIp' => function (): bool {
+            throw new \RuntimeException('no setting');
+        }]
+    )
+);
+// The default seam reads the setting: only a stored 0 turns the match off.
+$settingRows = [];
+$db->responder = function ($sql, $params) use ($table, $db, &$settingRows) {
+    if (false !== strpos($sql, 'FROM `globalSettings`')) {
+        return $settingRows;
+    }
+    return $table->answer($sql, $params, $db);
+};
+$readSeam = TaskBootArm::defaultIo()['matchBootIp'];
+$cases = [
+    'a stored 0' => [[['settingKey' => 'FOG_FOS_SECRETS_REQUIRE_BOOT_IP', 'settingValue' => '0']], false],
+    'a stored 1' => [[['settingKey' => 'FOG_FOS_SECRETS_REQUIRE_BOOT_IP', 'settingValue' => '1']], true],
+    'a stray value' => [[['settingKey' => 'FOG_FOS_SECRETS_REQUIRE_BOOT_IP', 'settingValue' => 'off']], true],
+    'no row' => [[], true],
+];
+foreach ($cases as $name => [$rows, $expect]) {
+    $settingRows = $rows;
+    // The settings cache is per process: clear the key between cases.
+    $ref = new \ReflectionProperty(\FOG\Base\FOGBase::class, '_settingsCache');
+    $ref->setAccessible(true);
+    $ref->setValue(null, []);
+    $t->check("the default seam reads $name", $expect === $readSeam());
+}
+$db->responder = function ($sql, $params) use ($table, $db) {
+    return $table->answer($sql, $params, $db);
+};
+
 // --- a database that throws -----------------------------------------------------
 $db->responder = function ($sql, $params) {
     throw new \RuntimeException('database gone');

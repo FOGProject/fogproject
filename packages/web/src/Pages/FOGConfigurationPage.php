@@ -5305,6 +5305,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_LOG_INFO' => true,
             'FOG_LOG_ERROR' => true,
             'FOG_LOG_DEBUG' => true,
+            // The boot IP match for FOS secrets (schema 545): a 1/0 flag.
+            'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',

@@ -30,6 +30,10 @@
  *   - a task that no boot armed: nothing, logged `refused: no boot`;
  *   - a hostless task (boot token): the same rules;
  *   - two fetches at once: one gets the values;
+ *   - FOG_FOS_SECRETS_REQUIRE_BOOT_IP = 0: FOS at another IP gets the values
+ *     once, a second fetch from any IP is refused, an unarmed task gets
+ *     nothing, and the log says so. A 1, a stray value, an empty value and a
+ *     missing row all keep the IP match;
  *   - the log holds the host, the task, the IP and the result of each request
  *     that passed the source rule, and no token and no value; a caller
  *     outside the sources is not logged.
@@ -130,12 +134,20 @@ if ('cli' !== PHP_SAPI) {
             return $armed;
         }
         if (false !== strpos($sql, 'FROM `globalSettings`')) {
-            return [
+            $settings = [
                 [
                     'settingKey' => 'FOG_HOSTKEY_ALLOWED_SOURCES',
                     'settingValue' => (string)$case['sources'],
                 ],
             ];
+            // No 'bootIp' in the case = the row is missing.
+            if (isset($case['bootIp'])) {
+                $settings[] = [
+                    'settingKey' => 'FOG_FOS_SECRETS_REQUIRE_BOOT_IP',
+                    'settingValue' => (string)$case['bootIp'],
+                ];
+            }
+            return $settings;
         }
         if (false !== strpos($sql, 'FROM `fosSecrets`')) {
             $rows = [];
@@ -422,6 +434,69 @@ $t->check(
         return '' === $b;
     }))
 );
+
+// --- FOG_FOS_SECRETS_REQUIRE_BOOT_IP = 0: FOS has another IP than iPXE ---------
+[$state, $table] = $fresh();
+$s = ['state' => $state, 'bootIp' => '0'];
+$arm($s);
+$t->check(
+    'match off: a second IP arming changes nothing, and the log is not a theft line',
+    'refused' === $arm($s + ['remote' => '10.0.0.9'])
+    && false !== strpos($log(), 'ip 10.0.0.9: arm: other IP 10.0.0.9, owner 10.0.0.5 (boot IP match off)')
+    && false === strpos($log(), 'arm refused')
+);
+$t->check(
+    'match off: FOS at another IP gets the values',
+    $want === $fetch($s + ['remote' => '10.0.0.9'])
+);
+$t->check(
+    'match off: the log says the IP differs from the boot IP',
+    false !== strpos($log(), 'task 7 ip 10.0.0.9: released: IP differs from boot IP 10.0.0.5 (boot IP match off)')
+);
+$t->check(
+    'match off: a second fetch from any IP is refused',
+    '' === $fetch($s + ['remote' => '10.0.0.9'])
+    && '' === $fetch($s + ['remote' => '10.0.0.5'])
+    && '' === $fetch($s + ['remote' => '10.0.0.77'])
+    && false !== strpos($log(), 'task 7 ip 10.0.0.5: refused: already released')
+);
+$t->check(
+    'match off: the log holds no token and no value',
+    false === strpos($log(), FSR_REPORT) && false === strpos($log(), $plain['SMB_PASS'])
+);
+[$state, $table] = $fresh();
+$s = ['state' => $state, 'bootIp' => '0'];
+$arm($s);
+$t->check('match off: the boot IP itself gets the values', $want === $fetch($s));
+$t->check(
+    'match off: a same-IP release logs plain released',
+    false !== strpos($log(), 'task 7 ip 10.0.0.5: released')
+    && false === strpos($log(), 'IP differs')
+);
+[$state, $table] = $fresh();
+$t->check(
+    'match off: a task that no boot armed still gets nothing',
+    '' === $fetch(['state' => $state, 'bootIp' => '0', 'remote' => '10.0.0.9'])
+    && false !== strpos($log(), 'task 7 ip 10.0.0.9: refused: no boot')
+);
+
+// --- match on (1), missing and unreadable values: the IP is required ------------
+foreach ([
+    'set to 1' => ['bootIp' => '1'],
+    'a stray value' => ['bootIp' => 'x'],
+    'empty' => ['bootIp' => ''],
+    'missing' => [],
+] as $name => $extra) {
+    [$state, $table] = $fresh();
+    $s = ['state' => $state] + $extra;
+    $arm($s);
+    $t->check(
+        "setting $name: FOS at another IP gets nothing",
+        '' === $fetch($s + ['remote' => '10.0.0.9'])
+        && false !== strpos($log(), 'ip 10.0.0.9: refused: not the boot IP (owner 10.0.0.5)')
+    );
+    $t->check("setting $name: the boot IP still gets the values", $want === $fetch($s));
+}
 
 // --- the source rule is first, and a refused source is not logged ---------------
 [$state, $table] = $fresh();
