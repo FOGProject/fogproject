@@ -33,6 +33,14 @@ use FOG\Managers\FosSecretManager;
  *     empty check is made first.
  *  2. The POST body names a MAC and a valid task token (FosTaskToken::refusal()).
  *     A token in the query string is never read.
+ *  3. The caller's IP is the IP that armed the task (TaskBootArm), and the
+ *     secrets were not yet sent for that arm. The release is one atomic
+ *     UPDATE before the reply is built. The first IP that boots a task owns
+ *     it, so a computer that copies a MAC and boots first takes the release,
+ *     and the real host is refused and the log shows two IPs.
+ *
+ * Every request that passes rule 1 is logged (TaskBootArm::line()): the host,
+ * the task, the caller's IP and the result. No token and no value is logged.
  *
  * Every other case answers one shape: status 200, no body. A caller cannot
  * tell a refused token from an empty setting from a caller outside the
@@ -77,8 +85,9 @@ class FosSecretsEndpoint extends FOGBase
      * @param array $in the POST values and the caller: mac, reporttoken,
      *                  boottoken, remote (REMOTE_ADDR)
      * @param array $io seams: resolve(string): array [Host|null, macs],
-     *                  bootTask(array, string): bool, secrets(): array
-     *                  name => stored value
+     *                  bootTask(array, string): int, secrets(): array
+     *                  name => stored value, release(int, string): string
+     *                  ('' or the reason), log(string)
      *
      * @return array status, type, body and why (the reason of an empty
      *               answer, for the log and for a test; never sent)
@@ -93,6 +102,11 @@ class FosSecretsEndpoint extends FOGBase
             'secrets' => function (): array {
                 return FosSecretManager::sealedByName();
             },
+            'release' => function (int $taskId, string $ip): string {
+                return TaskBootArm::release($taskId, $ip);
+            },
+            // The same log seam as TaskBootArm: one writer for both.
+            'log' => TaskBootArm::defaultIo()['log'],
         ];
         // The source rule first. The empty check is made here because
         // hostKeySourceAllowed() allows every source when the setting is
@@ -103,21 +117,38 @@ class FosSecretsEndpoint extends FOGBase
         ) {
             return self::_empty('source');
         }
+        $ip = trim((string)($in['remote'] ?? ''));
         $mac = trim((string)($in['mac'] ?? ''));
         if ('' === $mac) {
+            self::_record($io, 0, '', $ip, 'refused: no mac');
             return self::_empty('no mac');
         }
         [$Host, $macs] = $io['resolve']($mac);
+        $taskId = 0;
         $why = FosTaskToken::refusal(
             $Host,
             (array)$macs,
             (string)($in['reporttoken'] ?? ''),
             (string)($in['boottoken'] ?? ''),
-            isset($io['bootTask']) ? ['bootTask' => $io['bootTask']] : []
+            isset($io['bootTask']) ? ['bootTask' => $io['bootTask']] : [],
+            $taskId
         );
+        $who = ($Host && $Host->isValid())
+            ? (string)$Host->get('name')
+            : $mac;
         if ('' !== $why) {
+            self::_record($io, 0, $who, $ip, 'refused: token');
             return self::_empty($why);
         }
+        // The release: only the IP that armed the task, and once for each
+        // arm. The statement is atomic and runs BEFORE the reply is built,
+        // so two requests at once cannot both get the values.
+        $denied = (string)$io['release']((int)$taskId, $ip);
+        if ('' !== $denied) {
+            self::_record($io, (int)$taskId, $who, $ip, 'refused: ' . $denied);
+            return self::_empty('release: ' . $denied);
+        }
+        self::_record($io, (int)$taskId, $who, $ip, 'released');
         $rows = (array)$io['secrets']();
         ksort($rows, SORT_STRING);
         $body = '';
@@ -141,6 +172,30 @@ class FosSecretsEndpoint extends FOGBase
             'body' => $body,
             'why' => ''
         ];
+    }
+    /**
+     * Log one request that passed the source rule (#2607).
+     *
+     * The line holds the host, the task, the requester IP and the result. It
+     * never holds a token or a value. logFault() writes it to
+     * faults-web.log, which the Log Viewer lists.
+     *
+     * @param array  $io     the seams
+     * @param int    $taskId the task, 0 when the token proved none
+     * @param string $who    the host name, or the posted MAC
+     * @param string $ip     the requester
+     * @param string $result released, or refused: and the reason
+     *
+     * @return void
+     */
+    private static function _record(
+        array $io,
+        int $taskId,
+        string $who,
+        string $ip,
+        string $result
+    ): void {
+        $io['log'](TaskBootArm::line('fossecrets', $taskId, $who, $ip, $result));
     }
     /**
      * The one answer to every refusal: 200 and no body.

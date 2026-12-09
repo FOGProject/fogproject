@@ -46,6 +46,7 @@ if ('cli' === PHP_SAPI) {
         str_repeat('0123456789abcdef', 4) . "\n"
     );
     register_shutdown_function(function () use ($keyRoot) {
+        @unlink($keyRoot . '/boot-arm-state.json');
         @unlink($keyRoot . '/secrets/bootpin.key');
         @rmdir($keyRoot . '/secrets');
         @rmdir($keyRoot);
@@ -58,6 +59,7 @@ if ('cli' === PHP_SAPI) {
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require __DIR__ . '/lib/hostless-fixture.php';
+require __DIR__ . '/lib/boot-arm-table.php';
 
 const FSE_MAC = 'aa:bb:cc:dd:ee:ff';
 const FSE_MARK = "\n@@FSE ";
@@ -99,13 +101,23 @@ if ('cli' !== PHP_SAPI) {
     ];
     $seen = [];
     $hostless = hostlessResponder($tasks, $seen);
+    // The boot-arm columns (#2607): both tasks were armed by the caller's IP
+    // before the request, as getTasking() and BootToken::issue() arm them.
+    // The release rules have their own test, fos-secrets-release-cgi.
+    $armTable = new BootArmTable((string)$case['state']);
     $db->responder = function ($sql, $params) use (
         $case,
         $hostRow,
         $task,
-        $hostless
+        $hostless,
+        $armTable,
+        $db
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        $armed = $armTable->answer($sql, $params, $db);
+        if (null !== $armed) {
+            return $armed;
+        }
         if (false !== strpos($sql, 'FROM `globalSettings`')) {
             return [
                 [
@@ -254,12 +266,19 @@ $t->check(
 $expectBody = FosSecret::wireLine('API_KEY', $awkward)
     . FosSecret::wireLine('SMB_PASS', 'hunter2');
 
+// Task 7 (the host's) and task 8 (hostless) are armed by the caller's IP.
+$stateFile = FOG_PKI_DIR . '/boot-arm-state.json';
+$armTable = new BootArmTable($stateFile);
+$armTable->addTask(7, '10.1.2.3');
+$armTable->addTask(8, '10.1.2.3');
+
 $base = [
     'mode' => 'report',
     'sources' => '10.0.0.0/8',
     'remote' => '10.1.2.3',
     'pki' => FOG_PKI_DIR,
     'secrets' => $sealed,
+    'state' => $stateFile,
 ];
 
 // --- valid ----------------------------------------------------------------------

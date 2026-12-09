@@ -127,11 +127,18 @@ $io = [
     'resolve' => function (string $mac) use ($hosts): array {
         return [$hosts[$mac] ?? null, [$mac]];
     },
-    'bootTask' => function (array $macs, string $raw): bool {
-        return ['dd:dd:dd:dd:dd:dd'] === $macs && 'boot' === $raw;
+    'bootTask' => function (array $macs, string $raw): int {
+        return ['dd:dd:dd:dd:dd:dd'] === $macs && 'boot' === $raw ? 8 : 0;
     },
     'secrets' => function () use ($sealed): array {
         return $sealed;
+    },
+    // The boot-IP release is tested in tests/fos-secrets-release-cgi.test.php;
+    // this test is about the source rule and the token.
+    'release' => function (int $taskId, string $ip): string {
+        return '';
+    },
+    'log' => function (string $line): void {
     },
 ];
 $want = FosSecret::wireLine('SMB_PASS', "p\nw ");

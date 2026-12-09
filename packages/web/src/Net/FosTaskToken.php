@@ -45,7 +45,10 @@ class FosTaskToken extends FOGBase
      * @param array       $macs      the MACs the request names
      * @param string      $reportRaw the posted fogreporttoken, as sent
      * @param string      $bootRaw   the posted fogtoken, as sent
-     * @param array       $io        seam: bootTask(array, string): bool
+     * @param array       $io        seam: bootTask(array, string): int, the
+     *                               matched task's id, 0 for no match
+     * @param int|null    $taskId    set to the id of the task the token
+     *                               matched, 0 when the seam gave no id
      *
      * @return string '' on a match, else a reason for the log
      */
@@ -54,23 +57,32 @@ class FosTaskToken extends FOGBase
         array $macs,
         string $reportRaw,
         string $bootRaw,
-        array $io = []
+        array $io = [],
+        ?int &$taskId = null
     ): string {
         $io += [
-            'bootTask' => function (array $macs, string $raw): bool {
-                return BootToken::taskFor($macs, $raw)->isValid();
+            'bootTask' => function (array $macs, string $raw): int {
+                $Task = BootToken::taskFor($macs, $raw);
+                return $Task->isValid() ? (int)$Task->get('id') : 0;
             },
         ];
+        $taskId = 0;
         if ('' === $reportRaw && '' === $bootRaw) {
             return 'no token';
         }
         if ('' !== $reportRaw
             && '' === ReportToken::refusal($Host, $reportRaw)
         ) {
+            // ReportToken::refusal() has just proved the host and its task.
+            $taskId = (int)$Host->get('task')->get('id');
             return '';
         }
-        if ('' !== $bootRaw && $io['bootTask']($macs, $bootRaw)) {
-            return '';
+        if ('' !== $bootRaw) {
+            $matched = (int)$io['bootTask']($macs, $bootRaw);
+            if ($matched > 0) {
+                $taskId = $matched;
+                return '';
+            }
         }
         return 'token refused';
     }

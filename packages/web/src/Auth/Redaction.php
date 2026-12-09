@@ -135,9 +135,13 @@ class Redaction extends FOGBase
         ],
         // passreset is "reset the password on next boot", a flag; and
         // bypassbitlocker matches only because "bypass" contains "pass".
+        // secretsServed is a 0/1 flag: the FOS secrets went out for this
+        // boot (#2607). It matches on "secret", like the entries above: it
+        // is named for what it counts and holds no secret.
         'task' => [
             'passreset',
             'bypassbitlocker',
+            'secretsserved',
         ],
         // A preference's NAME -- 'dt.host.list.dataTable' and the like. It
         // matches only because the field is called "key"; there is no secret

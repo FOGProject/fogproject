@@ -22,6 +22,7 @@ use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
+use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
@@ -294,6 +295,18 @@ abstract class BootMenuBase extends FOGBase
                     }
                 }
             }
+            // The first IP that boots a task owns its FOS secrets (#2607).
+            // After every DeployRefused return above: a refused deploy never
+            // boots FOS. This is a new boot of the task, so a boot from the
+            // same IP (the capsule reboot of a firmware-first deploy) gets
+            // the secrets again, and a boot from another IP is logged and
+            // changes nothing. A raw UPDATE, not $Task->save().
+            TaskBootArm::arm(
+                (int)$Task->get('id'),
+                (string)self::$remoteaddr,
+                true,
+                (string)self::$Host->get('name')
+            );
             // Read-only: the node, group, hooks and task saves are above.
             $kernelArgsArray = self::taskKernelArgs(
                 $Task,

@@ -2543,7 +2543,9 @@ class IpxeBootMenu extends BootMenuBase
             null === $username
                 ? (string)IpxeForm::param('username', '')
                 : (string)$username,
-            $mc ?: null
+            $mc ?: null,
+            // The first IP that boots the task owns its FOS secrets (#2607).
+            (string)self::$remoteaddr
         );
         $kernelArgsArray = [
             "mac=$mac",

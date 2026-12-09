@@ -372,6 +372,7 @@ return array(
     'FOG\\Net\\PxeHealth' => $baseDir . '/src/Net/PxeHealth.php',
     'FOG\\Net\\RelayDiagnostics' => $baseDir . '/src/Net/RelayDiagnostics.php',
     'FOG\\Net\\ReportToken' => $baseDir . '/src/Net/ReportToken.php',
+    'FOG\\Net\\TaskBootArm' => $baseDir . '/src/Net/TaskBootArm.php',
     'FOG\\Pages\\ActivityManagement' => $baseDir . '/src/Pages/ActivityManagement.php',
     'FOG\\Pages\\AgentActivityManagement' => $baseDir . '/src/Pages/AgentActivityManagement.php',
     'FOG\\Pages\\ApiDocumentation' => $baseDir . '/src/Pages/ApiDocumentation.php',

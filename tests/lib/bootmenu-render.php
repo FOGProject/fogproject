@@ -601,6 +601,7 @@ register_shutdown_function(
                 . "use FOG\\Items\\MulticastSession;\n"
                 . "use FOG\\Net\\ContentToken;\n"
                 . "use FOG\\Net\\ReportToken;\n"
+                . "use FOG\\Net\\TaskBootArm;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"
@@ -610,6 +611,11 @@ register_shutdown_function(
             );
             echo '#hostinfo-fields ', json_encode($repFields), "\n";
             echo '#task-keys ', json_encode(\FOG\Boot\BootMenuBase::TASK_KEYS), "\n";
+        }
+        // What the menu and hostinfo.php armed (#2607), opt-in too.
+        if (!empty($scenario['printArm'])) {
+            echo '#arm ', json_encode(\FOG\TaskBootArm::$calls), "\n";
+            echo '#arm-issue ', json_encode(\FOG\BootToken::$bootIps), "\n";
         }
         // Opt-in, so no other scenario's bytes change.
         if (!empty($scenario['reportAuth'])) {

@@ -1540,6 +1540,12 @@ class BootToken
      */
     public static $recorded = [];
     /**
+     * The boot IP of each call, in order (#2607).
+     *
+     * @var array
+     */
+    public static $bootIps = [];
+    /**
      * Records one issue.
      *
      * @param mixed  $TaskType    the task type
@@ -1557,7 +1563,8 @@ class BootToken
         $StorageNode,
         $mac,
         $createdBy,
-        $mc = null
+        $mc = null,
+        $bootIp = ''
     ) {
         self::$recorded[] = [
             'taskType' => $TaskType->get('name'),
@@ -1565,7 +1572,50 @@ class BootToken
             'mac' => $mac,
             'createdBy' => $createdBy,
         ];
+        // The IP that owns the task's FOS secrets (#2607). Kept apart from
+        // $recorded, which a golden prints: only a scenario that asks sees it.
+        self::$bootIps[] = $bootIp;
         return self::FIXED;
+    }
+}
+
+/**
+ * TaskBootArm stub (#2607). The real arm() runs one atomic UPDATE; this keeps
+ * what the boot menu and hostinfo.php asked it to arm, so a scenario can print
+ * the task, the IP, the new-boot flag and the host. The real arm() has its own
+ * tests (tests/task-boot-arm.test.php).
+ */
+class TaskBootArm
+{
+    /**
+     * The calls received, in order.
+     *
+     * @var array
+     */
+    public static $calls = [];
+    /**
+     * Records one arm.
+     *
+     * @param int    $taskId  the task
+     * @param string $ip      the requester
+     * @param bool   $newBoot whether the request is a new boot
+     * @param string $who     the host name or MAC
+     *
+     * @return string
+     */
+    public static function arm(
+        int $taskId,
+        string $ip,
+        bool $newBoot,
+        string $who = ''
+    ): string {
+        self::$calls[] = [
+            'task' => $taskId,
+            'ip' => $ip,
+            'newBoot' => $newBoot,
+            'who' => $who,
+        ];
+        return 'owned';
     }
 }
 

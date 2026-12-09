@@ -243,6 +243,17 @@ $check(
     && in_array('reportTokenHash', $task, true)
 );
 
+// The boot arm of the FOS secrets (#2607). Only TaskBootArm and the secrets
+// endpoint write these: a REST caller that could set bootIP would own a task's
+// secrets, and one that could reset secretsServed would release them twice.
+foreach (['bootIP', 'bootTime', 'secretsServed'] as $armKey) {
+    $check(
+        "task.$armKey is a real Task key, and it is server-owned",
+        $armKey === $taskModel->key($armKey)
+        && in_array($armKey, $task, true)
+    );
+}
+
 // The pin FOS checks a node's certificate against (ADR 0046) is written only
 // by service/nodecert.php. serveHttps, the admin's switch, stays writable.
 $nodeOwned = Route::serverOwnedFields('storagenode');

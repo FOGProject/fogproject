@@ -245,6 +245,9 @@ const TABLE = [
     // FosScriptsEndpoint.
     'FosSecretsEndpoint' => 'Net',
     'FosTaskToken' => 'Net',
+    // The first IP that boots a task owns its FOS secrets (#2607): arm() and
+    // release() beside the FosSecretsEndpoint that calls release().
+    'TaskBootArm' => 'Net',
     // The per-task report token of the six FOS report endpoints (#2549): it
     // follows ContentToken and extends FOGBase for the same reason. Net,
     // beside it.

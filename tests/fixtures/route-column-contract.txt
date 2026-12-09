@@ -757,6 +757,9 @@ task	38	taskReportTokenHash	reportTokenHash	-	-
 task	39	taskMulticastSessionID	multicastSessionID	-	-
 task	40	taskLinkMbps	linkMbps	-	-
 task	41	taskFirmwareFirst	firmwareFirst	-	-
+task	42	taskBootIP	bootIP	-	-
+task	43	taskBootTime	bootTime	-	-
+task	44	taskSecretsServed	secretsServed	-	-
 tasklog	0	id	id	-	-
 tasklog	1	id	DT_RowId	f	-
 tasklog	2	taskID	taskID	-	-
