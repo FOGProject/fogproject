@@ -348,6 +348,7 @@ return array(
     'FOG\\Net\\FOGURLRequests' => $baseDir . '/src/Net/FOGURLRequests.php',
     'FOG\\Net\\FirmwareCache' => $baseDir . '/src/Net/FirmwareCache.php',
     'FOG\\Net\\FosScriptsEndpoint' => $baseDir . '/src/Net/FosScriptsEndpoint.php',
+    'FOG\\Net\\LeaseImport' => $baseDir . '/src/Net/LeaseImport.php',
     'FOG\\Net\\LeaseParser' => $baseDir . '/src/Net/LeaseParser.php',
     'FOG\\Net\\NetworkAuditRows' => $baseDir . '/src/Net/NetworkAuditRows.php',
     'FOG\\Net\\NetworkCounts' => $baseDir . '/src/Net/NetworkCounts.php',

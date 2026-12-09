@@ -260,6 +260,10 @@ const TABLE = [
     // Pure text-to-rows parsers for the DHCP lease files, with no parent, so
     // no RULES ancestry rule can place it. Net, beside NetworkServices.
     'LeaseParser' => 'Net',
+    // The importer for leases read from an external DHCP server (forum
+    // 18347): static, no parent, so no RULES ancestry rule can place it.
+    // Net, beside LeaseParser, which it reuses.
+    'LeaseImport' => 'Net',
     // The validator and renderer for DHCP reservations (#2267 phase 4b):
     // static, no parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkSettings.

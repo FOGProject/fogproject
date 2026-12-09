@@ -385,6 +385,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\FOGURLRequests' => __DIR__ . '/../..' . '/src/Net/FOGURLRequests.php',
         'FOG\\Net\\FirmwareCache' => __DIR__ . '/../..' . '/src/Net/FirmwareCache.php',
         'FOG\\Net\\FosScriptsEndpoint' => __DIR__ . '/../..' . '/src/Net/FosScriptsEndpoint.php',
+        'FOG\\Net\\LeaseImport' => __DIR__ . '/../..' . '/src/Net/LeaseImport.php',
         'FOG\\Net\\LeaseParser' => __DIR__ . '/../..' . '/src/Net/LeaseParser.php',
         'FOG\\Net\\NetworkAuditRows' => __DIR__ . '/../..' . '/src/Net/NetworkAuditRows.php',
         'FOG\\Net\\NetworkCounts' => __DIR__ . '/../..' . '/src/Net/NetworkCounts.php',
