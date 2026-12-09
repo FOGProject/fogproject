@@ -427,7 +427,11 @@ class Authorization extends FOGBase
         // clearPMTasks deletes a group's members' power management tasks.
         // Both verbs, because a global override cannot vary by method.
         'clearaes' => 'host.edit',
-        'clearpmtasks' => 'host.task'
+        'clearpmtasks' => 'host.task',
+        // Public static on FOGBase, so ?sub= reached it: it TRUNCATEs the
+        // OUI table. The MAC list page that offers the reset is
+        // node=about&sub=maclist, which resolves to settings.edit on POST.
+        'clearmaclookuptable' => 'settings.edit'
     ];
     /**
      * API route name => permission action, for the class-parameterized
@@ -1387,7 +1391,7 @@ class Authorization extends FOGBase
                 return 'task';
             }
         }
-        if (in_array($sub, ['wakeemup', 'clearpmtasks'], true)) {
+        if ('wakeemup' === $sub) {
             return 'task';
         }
         if ('' === $sub

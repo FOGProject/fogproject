@@ -229,6 +229,10 @@ function boundHostIDs(array $stmt, $column)
 // status code and the number of UPDATE `hosts` statements it ran.
 if ('clearaes' === ($argv[1] ?? '')) {
     $GLOBALS['saved_group'] = true;
+    // clearAES() refuses a non-POST request (#2627), as the button's POST is.
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SESSION['_csrf_token'] = 'test-token';
+    $_POST = ['_csrf' => 'test-token'];
     $world['members'] = array_values(array_filter(
         array_map('intval', explode(',', (string)($argv[2] ?? '')))
     ));

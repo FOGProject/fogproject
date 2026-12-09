@@ -126,6 +126,27 @@ class FOGPageManager extends FOGBase
         return in_array(strtolower($method), ['delete', 'deletemulti'], true);
     }
     /**
+     * Whether ?sub= may dispatch to this method.
+     *
+     * method_exists() is true for a protected or a static method too, and
+     * this class extends FOGBase, so PHP let render() call a protected
+     * FOGBase method on the page object. A sub is a public instance
+     * method; anything else answers like an unknown sub (#2627).
+     *
+     * @param object $class  the page
+     * @param string $method the method name
+     *
+     * @return bool
+     */
+    private static function _isDispatchable($class, string $method): bool
+    {
+        if ('' === $method || !method_exists($class, $method)) {
+            return false;
+        }
+        $ref = new \ReflectionMethod($class, $method);
+        return $ref->isPublic() && !$ref->isStatic();
+    }
+    /**
      * Gets the name of the page
      *
      * @return string
@@ -192,7 +213,7 @@ class FOGPageManager extends FOGBase
             }
             $class = $this->getFOGPageClass();
             if ($this->classValue == 'schema'
-                || !method_exists($class, $method)
+                || !self::_isDispatchable($class, $method)
                 || empty($method)
             ) {
                 $method = 'index';
@@ -209,10 +230,10 @@ class FOGPageManager extends FOGBase
             // Authorization::EXEMPT_NODES entry, so they pass the gate below.
             $schemaBootstrap = ($node === 'schema'
                 && self::validSchemaBootstrap());
-            if (self::$ajax && method_exists($class, $method.'Ajax')) {
+            if (self::$ajax && self::_isDispatchable($class, $method.'Ajax')) {
                 $method .= 'Ajax';
             }
-            if (self::$post && method_exists($class, $method.'Post')) {
+            if (self::$post && self::_isDispatchable($class, $method.'Post')) {
                 $method .= 'Post';
             }
             // The destructive handlers must arrive by POST. The CSRF check

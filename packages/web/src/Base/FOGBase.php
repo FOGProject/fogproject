@@ -5079,6 +5079,11 @@ abstract class FOGBase
      */
     public static function clearMACLookupTable()
     {
+        // Public, so ?sub=clearMACLookupTable could reach it on a GET with
+        // no permission and no CSRF (#2627). The page path (maclistPost)
+        // already POSTs with both checks; this keeps a direct call honest.
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         $OUITable = self::getClass('OUI', '', true);
         $OUITable = $OUITable['databaseTable'];
         return self::$DB->query("TRUNCATE TABLE `$OUITable`");
@@ -5516,6 +5521,26 @@ abstract class FOGBase
     {
         self::is_authorized();
         CSRF::requireForStateChanging();
+    }
+    /**
+     * Refuses a request that is not a POST, before the handler writes.
+     *
+     * CSRF::requireForStateChanging() skips GET by design, so a handler
+     * that changes data and calls only checkAuthAndCSRF() runs unchecked
+     * on a plain GET (#2627). Answers 405 as FOGPageManager does for
+     * delete. Protected: it is a guard, not a sub.
+     *
+     * @return void
+     */
+    protected static function requirePostMethod()
+    {
+        if ('POST' === strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')) {
+            return;
+        }
+        header('Content-type: application/json');
+        http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
+        echo json_encode(['error' => _('Method Not Allowed')]);
+        exit;
     }
     /**
      * Validates the per-install schema bootstrap token.
