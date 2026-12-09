@@ -1550,11 +1550,19 @@ class Host extends FOGController
      *                                $imageID to a host as well, and a host
      *                                has always ignored it. Ignored for
      *                                anything but a unicast Deploy.
-     * @param bool   $diskSelect      the task asks FOS to let the person at
-     *                                the client choose the target disk
-     *                                (#2419). Refused for anything but a
+     * @param bool|int $diskSelect    the task asks FOS to let the person at
+     *                                the client choose the target disk.
+     *                                0 (or false) is off. 1 (or true)
+     *                                always asks, the web Deploy tick
+     *                                (#2419): refused for anything but a
      *                                unicast Deploy of an image that is not
-     *                                a multiple-disk (mpa) image.
+     *                                a multiple-disk (mpa) image. 2 asks
+     *                                only when several disks qualify, the
+     *                                boot-menu Deploy Image (#2640): never
+     *                                refused, because its callers ask for
+     *                                it only where it applies. It is
+     *                                stored 0 on anything but a unicast
+     *                                Deploy.
      * @param bool   $firmwareFirst   a unicast Deploy (type 1) installs the
      *                                approved firmware updates before it
      *                                images (#2457). Stored '0' for every
@@ -1589,6 +1597,12 @@ class Host extends FOGController
         // the host's image, and a multicast session carries its own.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
         $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
+        // The disk-select mode the task row stores (#2640): 0, 1 or 2. A
+        // bool true is the web tick, mode 1. Mode 2 is never refused, so a
+        // task type it does not apply to stores 0, not a stray 2.
+        $diskSelectMode = (2 === (int)$diskSelect)
+            ? ($isUnicastDeploy ? 2 : 0)
+            : ($diskSelect ? 1 : 0);
         if (!$sessionjoin) {
             $taskName .= ' - '
                 . $this->get('name')
@@ -1612,8 +1626,9 @@ class Host extends FOGController
             }
             // #2419: choosing the target disk at the client is for a
             // single-host unicast Deploy of a single-disk image. Refuse
-            // before anything is written.
-            if ($diskSelect) {
+            // before anything is written. Mode 1 only: the boot-menu mode 2
+            // is asked for only where it applies (#2640).
+            if (1 === $diskSelectMode) {
                 if (!$isUnicastDeploy) {
                     throw new \Exception(
                         _('Choosing the target disk at the client works only for a single-host unicast Deploy')
@@ -1960,8 +1975,9 @@ class Host extends FOGController
                     'imageID',
                     $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
                 );
-                // #2419: the boot line carries diskselect=1 for this task.
-                $Task->set('diskselect', $diskSelect ? 1 : 0);
+                // #2419: the boot line carries diskselect=1 for mode 1, and
+                // diskselect=multi for mode 2 (#2640).
+                $Task->set('diskselect', $diskSelectMode);
                 // #2457: only a type 1 Deploy keeps the flag.
                 $Task->set(
                     'firmwareFirst',

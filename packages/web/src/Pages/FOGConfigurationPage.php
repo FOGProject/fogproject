@@ -5314,6 +5314,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_LOG_DEBUG' => true,
             // The boot IP match for FOS secrets (schema 545): a 1/0 flag.
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
+            // Ask for the target disk on a boot-menu deploy (schema 548).
+            'FOG_DISKSELECT_CONSOLE' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',

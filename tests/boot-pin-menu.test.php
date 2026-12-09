@@ -182,6 +182,27 @@ class MenuPinDeployImage extends Image
         $os->osName = $this->osName;
         return $os;
     }
+
+    /**
+     * A single-disk image type, for the disk-select decision (#2640).
+     *
+     * @return MenuPinImageType
+     */
+    public function getImageType()
+    {
+        return new MenuPinImageType();
+    }
+}
+
+/**
+ * The image type of MenuPinDeployImage: a single-disk image.
+ */
+class MenuPinImageType
+{
+    public function get($key = '')
+    {
+        return 'type' === $key ? 'n' : '';
+    }
 }
 
 /**
@@ -292,9 +313,13 @@ class MenuPinMenu extends IpxeBootMenu
         $this->joins[] = [$msid, $username];
     }
 
-    public function falseTasking($mc = false, $Image = false, $username = null)
-    {
-        $this->falseCalls[] = [$mc, $Image, $username];
+    public function falseTasking(
+        $mc = false,
+        $Image = false,
+        $username = null,
+        $askDisk = true
+    ) {
+        $this->falseCalls[] = [$mc, $Image, $username, $askDisk];
     }
 
     protected function _pinParties(array $row)
@@ -865,7 +890,8 @@ $t->check('named as Deploy Image names it', 'AutoRegTask' === ($args[1] ?? ''));
 $t->check('owned by the requester, not by a typed username', 'tech.admin' === ($args[6] ?? ''));
 $t->check('not a shutdown', false === ($args[2] ?? null));
 $t->check('and not a debug task', false === ($args[3] ?? null));
-$t->check('the host method is told the image as its LAST argument', 18 === count($args) && 21 === $args[17]);
+$t->check('the host method is told the image as its taskImageID argument', 19 === count($args) && 21 === $args[17]);
+$t->check('and the disk-select slot is 0 with FOG_DISKSELECT_CONSOLE unset (#2640)', 0 === $args[18]);
 $t->check('and the Group-style imageID argument stays 0', 0 === $args[16]);
 $t->check('the host is not written to at all', 0 === count($deployHost->writes));
 $t->check('the host still holds its own image', 77 === $deployHost->get('imageID'));
@@ -1161,5 +1187,57 @@ $t->check(
     'a wrong PIN beside a live unattended one is refused, with no task',
     false !== strpos($out, 'echo That PIN is not valid.') && 0 === count($deployHost->calls)
 );
+
+// ---------------------------------------------------------------------------
+// FOG_DISKSELECT_CONSOLE (#2640): an interactive PIN may ask for the target
+// disk; an unattended one never does.
+// ---------------------------------------------------------------------------
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['FOG_DISKSELECT_CONSOLE' => ['value' => '1', 'ts' => time()]]
+);
+livePin('737373', 'image', 21, 0);
+livePin('747474', 'image', 21, 1);
+
+// A registered host: slot 19 of createImagePackage() is 2 for an interactive
+// PIN and 0 for an unattended one.
+$deployHost->forget();
+postPin(['bootpin' => '737373', 'imagePinConfirm' => 1, 'imagePinDeploy' => 1], newMenu(), '10.0.3.1');
+$t->check(
+    'setting on: an interactive PIN asks for the disk (slot 19 is 2)',
+    1 === count($deployHost->calls) && 2 === ($deployHost->calls[0][18] ?? null)
+);
+$deployHost->forget();
+postPin(['bootpin' => '747474', 'imagePinDeploy' => 1], newMenu(), '10.0.3.2');
+$t->check(
+    'setting on: an unattended PIN never asks for the disk (slot 19 is 0)',
+    1 === count($deployHost->calls) && 0 === ($deployHost->calls[0][18] ?? null)
+);
+
+// A host that is not registered: deployImagePin() hands its askDisk value to
+// falseTasking(). Called directly, as above: bootPin() for an unregistered
+// host first reads the menu rows in _refuseUnregistered(), which this fake
+// has none of.
+$deployHost->valid = false;
+foreach ([true, false] as $askDisk) {
+    $menu = newMenu();
+    ob_start();
+    $menu->deployImagePin($menu->image, 'tech.admin', $askDisk);
+    ob_end_clean();
+    $t->check(
+        'hostless: deployImagePin() passes askDisk ' . var_export($askDisk, true) . ' to falseTasking()',
+        1 === count($menu->falseCalls) && $askDisk === $menu->falseCalls[0][3]
+    );
+}
+$menu = newMenu();
+ob_start();
+$menu->deployImagePin($menu->image, 'tech.admin');
+ob_end_clean();
+$t->check(
+    'hostless: deployImagePin() asks for the disk by default',
+    1 === count($menu->falseCalls) && true === $menu->falseCalls[0][3]
+);
+$deployHost->valid = true;
 
 $t->finish();

@@ -105,6 +105,8 @@ FOGBase::$settings = array_merge(
         'FOG_DISABLE_CHKDSK' => '1',
         // #2354: ships off, so the stock kernel line has no diskcheck=.
         'FOG_DISK_HEALTH_CHECK' => 'off',
+        // #2640: ships off, so the stock kernel line has no diskselect=.
+        'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
@@ -249,6 +251,7 @@ Route::$rows = [
     ],
     // The firmware task types the menu creates (#2457, phase 5).
     'tasktype' => [
+        (object)['id' => 1, 'name' => 'Deploy'],
         (object)['id' => 29, 'name' => 'Firmware Inventory'],
         (object)['id' => 30, 'name' => 'Firmware Update'],
     ],
@@ -653,6 +656,10 @@ register_shutdown_function(
         if (!empty($scenario['printTasks'])) {
             echo '#tasks ', json_encode(\FOG\StubHost::$packages), "\n";
         }
+        // Every createImagePackage() argument (#2640), opt-in too.
+        if (!empty($scenario['printPackageArgs'])) {
+            echo '#package-args ', json_encode(\FOG\StubHost::$packageArgs), "\n";
+        }
         if (\FOG\HostManager::$updates) {
             echo '#harness-writes ', json_encode(\FOG\HostManager::$updates), "\n";
         }
@@ -748,10 +755,28 @@ if ($falseTasking) {
             false
         );
     } else {
-        $menu->falseTasking('', $falseImage);
+        // 'falseTaskingNoAsk' is an unattended Boot PIN: $askDisk false
+        // (#2640).
+        $menu->falseTasking(
+            '',
+            $falseImage,
+            null,
+            empty($scenario['falseTaskingNoAsk'])
+        );
     }
     // What falseTasking() handed BootToken::issue(). The stub is
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.
     echo "\n#boottoken ", json_encode(\FOG\BootToken::$recorded), "\n";
+}
+
+/*
+ * A Boot PIN deploy of a registered host (#2640). deployImagePin() is public
+ * and the PIN dispatch that reaches it needs a PIN fixture, so a scenario
+ * names it: 'image' is the image row, 'askDisk' is its third argument.
+ */
+if (isset($scenario['deployImagePin'])) {
+    $pin = (array)$scenario['deployImagePin'];
+    $pinImage = (new \FOG\StubTask(['image' => (array)$pin['image']]))->getImage();
+    $menu->deployImagePin($pinImage, 'tech.admin', !empty($pin['askDisk']));
 }
