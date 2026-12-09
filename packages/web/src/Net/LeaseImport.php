@@ -112,8 +112,12 @@ class LeaseImport
             );
         }
         // Whole name and first DNS label, so fog1 and fog1.lab clash either
-        // way round.
+        // way round. An IP address has no labels: its first octet would
+        // match every address on the LAN, so an IP compares whole only.
         $label = function (string $name): string {
+            if (false !== filter_var($name, FILTER_VALIDATE_IP)) {
+                return '';
+            }
             return strtolower(strstr($name, '.', true) ?: $name);
         };
         foreach ($reserved as $name) {

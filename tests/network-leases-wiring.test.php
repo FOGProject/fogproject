@@ -254,8 +254,8 @@ $t->check(
 // ---- 6. The cap does not truncate silently ----------------------------
 $data = methodBody($pageSrc, 'getnetleases');
 $t->check(
-    'recordsTotal is the real count, from total()',
-    false !== strpos($data, "'recordsTotal' => \$manager->total()")
+    'recordsTotal is the real count, from total(true), the same rows as listing(true)',
+    false !== strpos($data, "'recordsTotal' => \$manager->total(true)")
     && false !== strpos(methodBody($mgr, 'total'), 'COUNT(*)')
 );
 $t->check(

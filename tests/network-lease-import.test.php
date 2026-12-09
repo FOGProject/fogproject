@@ -180,6 +180,15 @@ $t->check(
     && '' !== LeaseImport::sourceProblem('fogmaster', ['FogMaster.example.lab'])
     && '' === LeaseImport::sourceProblem('fog1x.lab', $reserved)
 );
+// A storage node's hostname is usually an IP. Its first octet is not a
+// label, so another address on the same LAN is not refused; the same
+// address is.
+$t->check(
+    'an IP source is compared whole, never by its first octet',
+    '' === LeaseImport::sourceProblem('10.0.0.5', ['10.0.0.9'])
+    && '' === LeaseImport::sourceProblem('192.168.1.20', ['192.168.7.3', 'node2'])
+    && '' !== LeaseImport::sourceProblem('10.0.0.9', ['10.0.0.9'])
+);
 $t->check(
     'the route reserves gethostname() and every nlServer that is not an import',
     false !== strpos($handler, 'gethostname()')

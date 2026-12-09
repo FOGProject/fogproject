@@ -5214,7 +5214,9 @@ class NetworkManagement extends FOGPage
             json_encode(
                 [
                     'draw' => (int)filter_input(INPUT_GET, 'draw') ?: 0,
-                    'recordsTotal' => $manager->total(),
+                    // The grid lists the imported rows, so its total
+                    // counts them too.
+                    'recordsTotal' => $manager->total(true),
                     'recordsFiltered' => count($rows),
                     'data' => $rows
                 ]
