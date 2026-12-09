@@ -20803,8 +20803,8 @@ echo Checking for next-server...
 isset ${next-server} && goto netboot || goto setserv
 
 :setserv
-echo No next-server, trying the FOG server at @FOGSERVERIP@...
-chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto askserv
+@FB@echo No next-server, trying the FOG server at @FOGSERVERIP@...
+@FB@chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto askserv
 
 :askserv
 echo -n Please enter tftp server: && read next-server && goto netboot || goto askserv
@@ -20814,16 +20814,24 @@ prompt --key s --timeout 10000 Chainloading failed, hit 's' for the iPXE shell; 
 
 :netboot
 echo starting netboot to default.ipxe...
-chain tftp://${next-server}/default.ipxe && exit || goto fogserver
+@FB@chain tftp://${next-server}/default.ipxe && exit || goto fogserver
+@NOFB@chain tftp://${next-server}/default.ipxe || goto chainloadfailed
 
-:fogserver
-echo Netboot failed, trying the FOG server at @FOGSERVERIP@...
-chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto chainloadfailed
+@FB@:fogserver
+@FB@echo Netboot failed, trying the FOG server at @FOGSERVERIP@...
+@FB@chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto chainloadfailed
 ESPWALK
 )
     # The installer's own address for this server, the same
     # ${NET_fog_server_ip} it writes as next-server into the DHCP configuration.
-    printf '%s\n' "${walk//@FOGSERVERIP@/${NET_fog_server_ip%%[[:space:]]*}}"
+    # With no address the @FB@ lines go and the script is the plain walk.
+    local ip="${NET_fog_server_ip%%[[:space:]]*}"
+    if [[ -n $ip ]]; then
+        walk=$(printf '%s\n' "$walk" | sed -e '/^@NOFB@/d' -e 's/^@FB@//')
+        printf '%s\n' "${walk//@FOGSERVERIP@/$ip}"
+    else
+        printf '%s\n' "$walk" | sed -e '/^@FB@/d' -e 's/^@NOFB@//'
+    fi
 }
 # THE archive's autoexec.ipxe. One generator, one script, copied verbatim into
 # every directory that holds a bootable binary and once at the archive root.
@@ -20892,6 +20900,10 @@ _espAutoexecScript() {
 # binaries still embed. All of them must behave identically, except the :ipv6
 # step below:
 # BIOS builds have no IPv6.
+#
+# One more difference, and it is deliberate: the :setserv and :fogserver steps
+# try tftp://<this FOG server>/default.ipxe when the DHCP route fails. A stick
+# booted on a NIC with no PXE ROM often gets a next-server that is not FOG.
 ESPAUTOEXEC
     _bootDelayBlock
     _espBootWalk
