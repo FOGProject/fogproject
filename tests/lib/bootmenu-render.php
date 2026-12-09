@@ -202,6 +202,11 @@ $rows = [
     [15, 'fog.enrollsecurebootunattended',
         'Enroll Secure Boot Key (Unattended - secure boot in setup mode '
         . 'required)', '0', '2', 'mode=enrollsb', ''],
+    // Schema step 546 (#2457, phase 5): registered hosts only.
+    [16, 'fog.fwinventory', 'Firmware Inventory', '0', '1', null,
+        $loginParams("fwTask 1\nparam fwtype inventory")],
+    [17, 'fog.fwupdate', 'Firmware Update', '0', '1', null,
+        $loginParams("fwTask 1\nparam fwtype update")],
 ];
 
 Route::$rows = [
@@ -241,6 +246,11 @@ Route::$rows = [
         (object)[
             'id' => 2, 'name' => 'Ubuntu', 'path' => 'ubuntu', 'isEnabled' => 1,
         ],
+    ],
+    // The firmware task types the menu creates (#2457, phase 5).
+    'tasktype' => [
+        (object)['id' => 29, 'name' => 'Firmware Inventory'],
+        (object)['id' => 30, 'name' => 'Firmware Update'],
     ],
     'host' => [],
     'inventory' => [],
@@ -325,6 +335,7 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkSettings.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkScopes.php';
 \FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
+\FOG\NetworkScopeManager::$limits = (array)($scenario['menuLimits'] ?? []);
 \FOG\NetworkScopeManager::$nodes = [];
 foreach ((array)($scenario['siteNodes'] ?? []) as $nodeID => $address) {
     \FOG\NetworkScopeManager::$nodes[(int)$nodeID] = [
@@ -370,6 +381,11 @@ $_GET = (array)($scenario['request'] ?? []);
 if (!empty($scenario['login'])) {
     FOGBase::$login = new \FOG\StubLogin();
 }
+// A wrong password, a task type the account may not start, and a refusal from
+// createImagePackage() (#2457, phase 5). All off unless a scenario names them.
+\FOG\StubLogin::$valid = empty($scenario['badLogin']);
+\FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
+\FOG\StubHost::$packageThrows = (string)($scenario['packageThrows'] ?? '');
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.
@@ -632,6 +648,11 @@ register_shutdown_function(
                     'authRead' => null !== FOGBase::$authArgs
                 ]
             ), "\n";
+        }
+        // The tasks the menu asked the host to create (#2457, phase 5),
+        // opt-in so no other scenario's bytes change.
+        if (!empty($scenario['printTasks'])) {
+            echo '#tasks ', json_encode(\FOG\StubHost::$packages), "\n";
         }
         if (\FOG\HostManager::$updates) {
             echo '#harness-writes ', json_encode(\FOG\HostManager::$updates), "\n";

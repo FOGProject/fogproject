@@ -275,6 +275,8 @@ class TaskType extends StubModel
     const DEPLOY = 1;
     const DEBUG = 3;
     const MULTICAST = 8;
+    const FIRMWARE_INVENTORY = 29;
+    const FIRMWARE_UPDATE = 30;
     /**
      * The names of the task types falseTasking() builds by id.
      *
@@ -794,6 +796,48 @@ class StubHost extends StubModel
                 );
         }
         return parent::get($key);
+    }
+    /**
+     * Each createImagePackage() call, as [task type id, task name, username].
+     * A scenario prints it with `printTasks` (#2457, phase 5).
+     *
+     * @var array
+     */
+    public static $packages = [];
+    /**
+     * A message createImagePackage() throws, or '' for none.
+     *
+     * @var string
+     */
+    public static $packageThrows = '';
+    /**
+     * Records a task the menu asks for. The real method writes the task row
+     * and is covered by its own tests; here the call is the evidence.
+     *
+     * @param mixed  $TaskType the task type row
+     * @param string $taskName the task name
+     * @param bool   $shutdown shutdown after the task
+     * @param bool   $debug    debug mode
+     * @param mixed  $snapins  the snapin choice
+     * @param bool   $isGroup  whether a group makes the task
+     * @param string $username the account that started it
+     *
+     * @return string
+     */
+    public function createImagePackage(
+        $TaskType,
+        $taskName = '',
+        $shutdown = false,
+        $debug = false,
+        $snapins = false,
+        $isGroup = false,
+        $username = ''
+    ) {
+        if ('' !== self::$packageThrows) {
+            throw new \Exception(self::$packageThrows);
+        }
+        self::$packages[] = [(int)$TaskType->id, $taskName, $username];
+        return '';
     }
     /**
      * Returns the assigned image.
@@ -1626,13 +1670,20 @@ class TaskBootArm
 class StubLogin
 {
     /**
-     * Always a real account.
+     * Whether the account is valid. True unless a scenario says the password
+     * was wrong (`badLogin`).
+     *
+     * @var bool
+     */
+    public static $valid = true;
+    /**
+     * A real account, unless the scenario sets a bad login.
      *
      * @return bool
      */
     public function isValid()
     {
-        return true;
+        return self::$valid;
     }
     /**
      * The account id.
@@ -1659,12 +1710,19 @@ class StubLogin
 }
 
 /**
- * Authorization stub: every task type is allowed.
+ * Authorization stub: every task type is allowed, except the ids a scenario
+ * lists in `denyTypes`.
  */
 class Authorization
 {
     /**
-     * Allowed.
+     * The task type ids the account may not start.
+     *
+     * @var array
+     */
+    public static $denied = [];
+    /**
+     * Allowed unless the scenario denies the type.
      *
      * @param int $typeID the ttID
      * @param int $userID the account id
@@ -1673,16 +1731,16 @@ class Authorization
      */
     public static function canTaskType($typeID, $userID)
     {
-        return true;
+        return !in_array((int)$typeID, self::$denied, true);
     }
     /**
-     * No names are needed while everything is allowed.
+     * The names the refusal screen prints.
      *
      * @return array
      */
     public static function taskTypeNames()
     {
-        return [];
+        return [29 => 'Firmware Inventory', 30 => 'Firmware Update'];
     }
 }
 
@@ -1944,8 +2002,15 @@ class NetworkScopeManager
      */
     public function menuLimits()
     {
-        return [];
+        return self::$limits;
     }
+    /**
+     * The networks each limited menu entry is shown to, as a scenario gives
+     * them (`menuLimits`): menuID, network, prefix. Empty limits nothing.
+     *
+     * @var array
+     */
+    public static $limits = [];
     /**
      * The scopes that name a registration profile.
      *

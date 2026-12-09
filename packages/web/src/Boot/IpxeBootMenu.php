@@ -2970,6 +2970,93 @@ class IpxeBootMenu extends BootMenuBase
         return false;
     }
     /**
+     * The menu item, task type and task name of a firmware menu entry.
+     *
+     * Only the two types the menu offers. Secure Boot dbx Update stays off
+     * the menu on purpose: a wrong dbx can stop the machine booting.
+     *
+     * @param mixed $fwtype the posted fwtype value
+     *
+     * @return array|null item, type and name, or null for any other value
+     */
+    private static function _firmwareItem($fwtype)
+    {
+        // Strict: a loose match would let a non-string value pass.
+        if ('inventory' === $fwtype) {
+            return [
+                'item' => 'fog.fwinventory',
+                'type' => TaskType::FIRMWARE_INVENTORY,
+                'name' => 'iPXE Firmware Inventory',
+            ];
+        }
+        if ('update' === $fwtype) {
+            return [
+                'item' => 'fog.fwupdate',
+                'type' => TaskType::FIRMWARE_UPDATE,
+                'name' => 'iPXE Firmware Update',
+            ];
+        }
+        return null;
+    }
+    /**
+     * Makes the Firmware Inventory or Firmware Update task of the host.
+     *
+     * The caller has done every refusal and the permission check. The task
+     * boots through getTasking() with the kernel arguments of its own type,
+     * so this builds no kernel line. A failure (an active task on the host,
+     * say) is shown and the menu returns, as for Deploy Image.
+     *
+     * @param int    $typeID   the task type
+     * @param string $taskName the name of the task
+     *
+     * @return void
+     */
+    private function _firmwareTasking($typeID, $taskName)
+    {
+        // _refuseUnregistered() asks what the menu shows, and an
+        // administrator can show these items to a host with no record. A
+        // firmware task is for a registered host only: the report needs the
+        // record, and a pending host cannot check in. No falseTasking() path.
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            $this->_say(
+                'fwmustregister',
+                [
+                    'echo ' . self::_setSafe(
+                        _('This host must be registered before it can start a firmware task.')
+                    ),
+                ]
+            );
+            return;
+        }
+        try {
+            $tasktype = $this->_taskTypeItem($typeID);
+            if (!$tasktype) {
+                throw new \Exception(
+                    sprintf(
+                        _('Task type %d is missing from this server.'),
+                        $typeID
+                    )
+                );
+            }
+            self::$Host->createImagePackage(
+                $tasktype,
+                $taskName,
+                false,
+                false,
+                -1,
+                false,
+                (string)IpxeForm::param('username', '')
+            );
+            $this->_chainBoot(false, true);
+        } catch (\Exception $e) {
+            // The message is shown and the menu returns.
+            $this->_say(
+                'fwfail',
+                [sprintf('echo %s', self::_setSafe($e->getMessage()))]
+            );
+        }
+    }
+    /**
      * Verifies credentials for us
      *
      * @return void
@@ -2986,8 +3073,9 @@ class IpxeBootMenu extends BootMenuBase
         // The password of the item this request is for, if it has one (#2254).
         // The posted menupass values are the proof, so a direct post does not
         // get round the stub. For advLog, keyreg and debugAccess it is asked
-        // here, before any credential is read. Deploy (qihost) and join
-        // (sessionJoin) are asked inside their own branch, after the login
+        // here, before any credential is read. Deploy (qihost), join
+        // (sessionJoin) and firmware (fwTask) are asked inside their own
+        // branch, after the login
         // and after _refuseUnregistered(): a host that is refused anyway gets
         // no counted check, and no answer that tells a right guess from a
         // wrong one.
@@ -3059,6 +3147,35 @@ class IpxeBootMenu extends BootMenuBase
                 } else {
                     $this->sessjoin();
                 }
+            } elseif (self::hasRequestParam('fwTask') && self::requestParam('fwTask')) {
+                // Firmware Inventory and Firmware Update (#2457, phase 5).
+                // The type is read first: it names the item and the task
+                // type, so an unknown value is refused before any check that
+                // needs them and before any task exists.
+                $fw = self::_firmwareItem(IpxeForm::param('fwtype', ''));
+                if (null === $fw) {
+                    $this->_say(
+                        'fwunknown',
+                        ['echo ' . self::_setSafe(_('Unknown firmware task.'))]
+                    );
+                    return;
+                }
+                // The same order as Deploy Image: the item is hidden from
+                // this network, then from an unregistered or pending host
+                // (no host means no record for the report, so there is no
+                // falseTasking() path), then the item password.
+                if ($this->_refuseNotVisible($fw['item'])
+                    || $this->_refuseUnregistered($fw['item'])
+                    || $this->_refuseMenuPassword($fw['item'])
+                ) {
+                    return;
+                }
+                // The account needs the task type permission, the check the
+                // web UI and Deploy Image use.
+                if (!$this->_mayStart($tmpUser, $fw['type'])) {
+                    return;
+                }
+                $this->_firmwareTasking($fw['type'], $fw['name']);
             } elseif (self::hasRequestParam('menuaccess') && self::requestParam('menuaccess')) {
                 //unset($this->_hiddenmenu);
                 $this->_hiddenmenu = false;
@@ -4090,10 +4207,10 @@ class IpxeBootMenu extends BootMenuBase
      * The items a posted credential request is for, by name (#2254).
      *
      * The same order verifyCreds() takes its branches in: advLog is its own
-     * check, then the first of keyreg, qihost, sessionJoin, menuaccess and
-     * debugAccess. menuaccess is the Back entry, not an item. qihost and
-     * sessionJoin name no item here: verifyCreds() asks for them in their own
-     * branch. They stay in the list so the first match is the same.
+     * check, then the first of keyreg, qihost, sessionJoin, fwTask, menuaccess
+     * and debugAccess. menuaccess is the Back entry, not an item. qihost,
+     * sessionJoin and fwTask name no item here: verifyCreds() asks for them in
+     * their own branch. They stay in the list so the first match is the same.
      *
      * @param bool $advLogin the FOG_ADVANCED_MENU_LOGIN setting
      *
@@ -4113,6 +4230,8 @@ class IpxeBootMenu extends BootMenuBase
                 // Asked in their own branch, after _refuseUnregistered().
                 'qihost' => '',
                 'sessionJoin' => '',
+                // Asked in its own branch too: the item depends on fwtype.
+                'fwTask' => '',
                 'menuaccess' => '',
                 'debugAccess' => 'fog.debug',
             ] as $param => $name

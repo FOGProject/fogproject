@@ -626,6 +626,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -731,6 +733,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -912,6 +962,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -1017,6 +1069,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -1146,6 +1246,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -1251,6 +1353,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -1296,6 +1446,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -1401,6 +1553,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -1449,6 +1649,8 @@ item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.enrollsecureboot Enroll Secure Boot Key
 item fog.enrollsecurebootunattended Enroll Secure Boot Key (Unattended - secure boot in setup mode required)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 imgfetch ${boot-url}/service/ipxe/refind.conf
@@ -1590,6 +1792,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=enrollsb
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -1709,6 +1959,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -1814,6 +2066,54 @@ goto bootme
 kernel custom-bzImage loglevel=4 initrd=custom-init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 nomodeset storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch custom-init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -1858,6 +2158,8 @@ item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.enrollsecureboot Enroll Secure Boot Key
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 chain -ar ${boot-url}/service/ipxe/refind_aa64.efi || goto MENU
@@ -1962,6 +2264,54 @@ echo Secure Boot signing is not configured on this FOG server.
 echo Nothing to enroll -- returning to the menu...
 sleep 5
 goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -2005,6 +2355,8 @@ item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.enrollsecureboot Enroll Secure Boot Key
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 chain -ar ${boot-url}/service/ipxe/refind_aa64.efi || goto MENU
@@ -2109,6 +2461,54 @@ echo Secure Boot signing is not configured on this FOG server.
 echo Nothing to enroll -- returning to the menu...
 sleep 5
 goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -2154,6 +2554,8 @@ item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.enrollsecureboot Enroll Secure Boot Key
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 imgfetch ${boot-url}/service/ipxe/refind.conf
@@ -2265,6 +2667,54 @@ echo Secure Boot signing is not configured on this FOG server.
 echo Nothing to enroll -- returning to the menu...
 sleep 5
 goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -2309,6 +2759,8 @@ item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.enrollsecureboot Enroll Secure Boot Key
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 chain -ar ${boot-url}/service/ipxe/refind_aa64.efi || goto MENU
@@ -2413,6 +2865,54 @@ echo Secure Boot signing is not configured on this FOG server.
 echo Nothing to enroll -- returning to the menu...
 sleep 5
 goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -2457,6 +2957,8 @@ item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
 item fog.debug Debug Mode
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 console && sanboot --no-describe --drive 0x80 || sanboot --no-describe --drive 0x81 || sanboot --no-describe --drive 0x82 || goto MENU
@@ -2566,6 +3068,54 @@ boot || goto MENU
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=onlydebug
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
@@ -3660,6 +4210,8 @@ item fog.deployimage Deploy Image
 item fog.multijoin Join Multicast Session
 item fog.quickdel Quick Host Deletion
 item fog.sysinfo Client System Information (Compatibility)
+item fog.fwinventory Firmware Inventory
+item fog.fwupdate Firmware Update
 choose --default fog.local --timeout 3000 target && goto ${target}
 :fog.local
 exit 0 || goto MENU
@@ -3765,6 +4317,54 @@ goto bootme
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
 imgfetch init.xz
 boot || goto MENU
+:fog.fwinventory
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype inventory
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
+:fog.fwupdate
+login
+params
+param mac0 ${net0/mac}
+param arch ${arch}
+param username ${username}
+param password ${password}
+param fwTask 1
+param fwtype update
+isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
+isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
+param sysuuid ${uuid}
+param sysserial ${serial}
+param mbserial ${board-serial}
+param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
+goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
