@@ -36,8 +36,8 @@ use FOG\Managers\FosSecretManager;
  *  3. The caller's IP is the IP that armed the task (TaskBootArm), and the
  *     secrets were not yet sent for that arm. With
  *     FOG_FOS_SECRETS_REQUIRE_BOOT_IP set to 0, the IP part is skipped: any
- *     IP gets the release, once, after a boot armed the task. The release is one atomic
- *     UPDATE before the reply is built. The first IP that boots a task owns
+ *     IP gets the release, once, after a boot armed the task. The release
+ *     is one atomic UPDATE before the reply is built. The first IP that boots a task owns
  *     it, so a computer that copies a MAC and boots first takes the release,
  *     and the real host is refused and the log shows two IPs.
  *
