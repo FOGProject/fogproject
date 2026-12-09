@@ -6903,6 +6903,18 @@ class HostManagement extends FOGPage
             _('Host Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                // Host::save() below refuses a name that breaks the hostname
+                // rule, but several tabs write their own rows first (MAC
+                // add, delete, move). On a host whose stored name predates
+                // the rule, those writes stuck and the user saw "Host is not
+                // valid!" (#2635). Refuse before any tab writes. The General
+                // tab is the way out: it renames the host and checks the
+                // new name itself.
+                if ('host-general' !== $tab && !$this->obj->isHostnameSafe()) {
+                    throw new \Exception(
+                        _('This host name breaks the hostname rule. Rename the host on the General tab first.')
+                    );
+                }
                 switch ($tab) {
                     case 'host-site':
                         $this->hostSitePost();
