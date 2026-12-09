@@ -104,6 +104,7 @@ errorStat() { :; }
 version="1.6.0-test"
 ipxeVer="v2.0.0-fog.test"
 apacheuser="$(id -un)"
+NET_fog_server_ip="192.0.2.77"
 
 # A python reader, so the manifest is parsed by something other than the shell
 # that wrote it.
@@ -446,6 +447,33 @@ for s in autoexec.ipxe fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe;
     fi
 done
 ok "every copy of autoexec.ipxe carries the full DHCP/proxyDHCP/next-server/IPv6 walk"
+# The kit's one deliberate difference from fog-ipxe's script (forum 18348): a
+# stick booted on a NIC with no PXE ROM gets next-server = the DHCP server, so
+# when that route fails, or no next-server exists, the script tries THIS
+# server's own address before it prompts.
+for s in autoexec.ipxe fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe; do
+    [[ -f $X/$s ]] || continue
+    is "$(grep -c '^chain tftp://192.0.2.77/default.ipxe && exit' "$X/$s")" "2" \
+       "$s falls back to this server's own default.ipxe from :setserv and :netboot"
+    # Routing, not just presence: a failed :netboot chain goes to :fogserver,
+    # and a failed :setserv fallback goes on to the :askserv prompt.
+    grep -q '^chain tftp://${next-server}/default.ipxe && exit || goto fogserver$' "$X/$s" \
+        || bad "$s: the :netboot chain does not end in 'goto fogserver'"
+    grep -q '^chain tftp://192.0.2.77/default.ipxe && exit || goto askserv$' "$X/$s" \
+        || bad "$s: the :setserv fallback does not end in 'goto askserv'"
+    grep -q '^chain tftp://192.0.2.77/default.ipxe && exit || goto chainloadfailed$' "$X/$s" \
+        || bad "$s: the :fogserver chain does not end in 'goto chainloadfailed'"
+done
+# With no server address there is no fallback, and no half-made line either.
+E="$(NET_fog_server_ip="" _espAutoexecScript)"
+if grep -qE 'tftp:///|@FOGSERVERIP@|@FB@|@NOFB@|^:fogserver' <<<"$E"; then
+    bad "an empty NET_fog_server_ip leaves a fallback line or a placeholder in the script"
+elif ! grep -q '^chain tftp://${next-server}/default.ipxe || goto chainloadfailed$' <<<"$E" \
+  || ! grep -q '^:askserv$' <<<"$E"; then
+    bad "an empty NET_fog_server_ip does not give the plain walk"
+else
+    ok "an empty NET_fog_server_ip emits no fallback and no tftp:/// line"
+fi
 L="$X/fog-ipxe/autoexec.ipxe"
 for s in fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe; do
     [[ -f $X/$s ]] || continue

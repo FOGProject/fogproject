@@ -20736,9 +20736,15 @@ _espFileNote() {
 # every bug report. The :ipv6 step is the one exception, because BIOS builds
 # have no IPv6. The body below is a copy of fog-ipxe's autoexec.ipxe body. One
 # comment differs: here it says "fog-ipxe's src/ipxescript", because that path
-# is not in this repo.
+# is not in this repo. The second deliberate difference is the :fogserver
+# fallback. A kit booted from a USB stick on a NIC with no PXE ROM gets a DHCP
+# answer whose next-server is the DHCP server, not FOG. When that route fails,
+# the kit tries tftp://<this server's ${NET_fog_server_ip}>/default.ipxe before it
+# prompts. The TFTP copy and fog-ipxe have no such fallback, because they were
+# loaded from FOG, so ${next-server} already is FOG there.
 _espBootWalk() {
-    cat <<'ESPWALK'
+    local walk
+    walk=$(cat <<'ESPWALK'
 # Each IPv4 step names its configurator: "ifconf -c dhcp", not "dhcp". In
 # iPXE 2.x "dhcp" is a synonym for "ifconf" with every configurator, IPv6
 # included. The EFI builds have IPv6, so a bare "dhcp" has two effects:
@@ -20797,15 +20803,35 @@ echo Checking for next-server...
 isset ${next-server} && goto netboot || goto setserv
 
 :setserv
-echo -n Please enter tftp server: && read next-server && goto netboot || goto setserv
+@FB@echo No next-server, trying the FOG server at @FOGSERVERIP@...
+@FB@chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto askserv
+
+:askserv
+echo -n Please enter tftp server: && read next-server && goto netboot || goto askserv
 
 :chainloadfailed
 prompt --key s --timeout 10000 Chainloading failed, hit 's' for the iPXE shell; reboot in 10 seconds && shell || reboot
 
 :netboot
 echo starting netboot to default.ipxe...
-chain tftp://${next-server}/default.ipxe || goto chainloadfailed
+@FB@chain tftp://${next-server}/default.ipxe && exit || goto fogserver
+@NOFB@chain tftp://${next-server}/default.ipxe || goto chainloadfailed
+
+@FB@:fogserver
+@FB@echo Netboot failed, trying the FOG server at @FOGSERVERIP@...
+@FB@chain tftp://@FOGSERVERIP@/default.ipxe && exit || goto chainloadfailed
 ESPWALK
+)
+    # The installer's own address for this server, the same
+    # ${NET_fog_server_ip} it writes as next-server into the DHCP configuration.
+    # With no address the @FB@ lines go and the script is the plain walk.
+    local ip="${NET_fog_server_ip%%[[:space:]]*}"
+    if [[ -n $ip ]]; then
+        walk=$(printf '%s\n' "$walk" | sed -e '/^@NOFB@/d' -e 's/^@FB@//')
+        printf '%s\n' "${walk//@FOGSERVERIP@/$ip}"
+    else
+        printf '%s\n' "$walk" | sed -e '/^@FB@/d' -e 's/^@NOFB@//'
+    fi
 }
 # THE archive's autoexec.ipxe. One generator, one script, copied verbatim into
 # every directory that holds a bootable binary and once at the archive root.
@@ -20874,6 +20900,10 @@ _espAutoexecScript() {
 # binaries still embed. All of them must behave identically, except the :ipv6
 # step below:
 # BIOS builds have no IPv6.
+#
+# One more difference, and it is deliberate: the :setserv and :fogserver steps
+# try tftp://<this FOG server>/default.ipxe when the DHCP route fails. A stick
+# booted on a NIC with no PXE ROM often gets a next-server that is not FOG.
 ESPAUTOEXEC
     _bootDelayBlock
     _espBootWalk
