@@ -2108,7 +2108,7 @@ msgid "Blocked"
 msgstr "Bloqué"
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "Le corps de la requête accepte taskTypeID (obligatoire), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, passreset, sessionjoin et wol. En cas de succès, le serveur renvoie HTTP 200 avec un corps de réponse vide : consultez la liste des tâches pour retrouver la tâche mise en file d’attente. Le Wake-on-LAN passe par cette même route avec wol activé, et non par une route distincte. L’appelant doit également disposer de l’autorisation tasktype.{taskTypeID} (ou tasktype.*) ; sinon, le serveur renvoie HTTP 403. Les routes génériques de création et de mise à jour de task et scheduledtask contrôlent cette même autorisation selon le type de tâche."
 
 msgid "Boot File Deleted"
@@ -3813,6 +3813,9 @@ msgstr ""
 #, fuzzy
 msgid "Deploy after registration"
 msgstr "Enregistrement de l'hôte"
+
+msgid "Deploy only. 1 installs the approved firmware before the image. Needs the Firmware Update permission, tasktype.30, or the answer is 403. Any value other than 0 or 1 answers 400, as does a task type other than Deploy."
+msgstr ""
 
 msgid "Depth"
 msgstr "Profondeur"
