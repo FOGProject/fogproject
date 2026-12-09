@@ -225,7 +225,7 @@ final class SmbiosIdentity
      * and '/0000000/' both fall out) are all "the firmware did not say".
      * A known placeholder is one in PLACEHOLDERS or in the administrator's
      * list (ignoreFrom()). A UUID also matches a listed UUID in the other
-     * byte order (uuidByteSwap(), #2625).
+     * byte order (_uuidByteSwap(), #2625).
      *
      * @param string $value the CANONICALIZED value
      *
@@ -237,7 +237,7 @@ final class SmbiosIdentity
         if ($value === '') {
             return false;
         }
-        $forms = array_unique([$value, self::uuidByteSwap($value)]);
+        $forms = array_unique([$value, self::_uuidByteSwap($value)]);
         foreach (array_merge(self::PLACEHOLDERS, self::_ignored()) as $bad) {
             foreach ($forms as $form) {
                 if (strcasecmp($form, $bad) === 0) {
@@ -266,7 +266,7 @@ final class SmbiosIdentity
      *
      * @return string
      */
-    public static function uuidByteSwap($value)
+    private static function _uuidByteSwap($value)
     {
         $value = (string)$value;
         $m = [];
