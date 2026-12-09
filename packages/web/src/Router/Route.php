@@ -570,6 +570,13 @@ class Route extends FOGBase
         'userauth' => [
             'password',
         ],
+        // A FOS secret's sealed value (#2607). fossecret is not in
+        // $validClasses, so no route emits it. The entry is here because the
+        // audit trail reads this registry too, and a credential column that
+        // no route happens to expose is still a credential column.
+        'fossecret' => [
+            'secretValue',
+        ],
     ];
     /**
      * Memoized union of the core tiers above and what plugins declare

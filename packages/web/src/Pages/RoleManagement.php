@@ -80,6 +80,7 @@ class RoleManagement extends FOGPage
             'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
             'ipxe' => _('iPXE Menu'),
             'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
+            'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'task' => _('Tasks'),
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),

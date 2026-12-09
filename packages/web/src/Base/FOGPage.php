@@ -665,6 +665,11 @@ abstract class FOGPage extends FOGBase
                 _('Post-download Scripts'),
                 'fas fa-file-code'
             ],
+            // The FOS secret store (#2607), beside the scripts that name it.
+            'fossecret' => [
+                _('FOS Secrets'),
+                'fas fa-key'
+            ],
             // The network pages (services, DHCP leases, settings) moved out of
             // FOG Configuration into a node of their own. Authorization::
             // NODE_ALIASES maps `network` onto the same gate as `about`.
