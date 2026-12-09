@@ -5654,7 +5654,7 @@ abstract class FOGPage extends FOGBase
         // task's tasktype.N, for one). The built menu is the source: it
         // carries the plugin hooks' Import entries and the user's rights.
         if (!isset(self::_buildSubMenuItems($this->node)['import'])) {
-            self::jsonSend(
+            $this->jsonSend(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 json_encode(
                     [

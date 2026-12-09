@@ -195,9 +195,10 @@ foreach ([['host', IG_HOST], ['ipxe', IG_IPXE], ['site', IG_SITE]] as list($node
     $r = igRun("$node:$user", $csv);
     $t->check(
         "$node.create holder, node=$node: not refused by the gate (" . json_encode($r) . ')',
-        0 !== ($r['code'] ?? 0) || '' !== ($r['body'] ?? '')
-            ? IG_MSG !== ($r['error'] ?? '') && 0 !== strpos((string)($r['error'] ?? ''), 'NO MARKER')
-            : false
+        // The child answered at all, and not with the gate's refusal.
+        (0 !== ($r['code'] ?? 0) || '' !== ($r['body'] ?? ''))
+            && IG_MSG !== ($r['error'] ?? '')
+            && 0 !== strpos((string)($r['error'] ?? ''), 'NO MARKER')
     );
 }
 
