@@ -724,9 +724,9 @@ $t->check(
 
 // The host's own image is never changed by the task.
 $t->check(
-    'Host::createImagePackage() takes $taskImageID after $imageID, and $diskSelect (#2419) last',
+    'Host::createImagePackage() takes $taskImageID after $imageID, $diskSelect (#2419), then $firmwareFirst (#2457) last',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false\s*\) \{/',
         $hostSrc
     )
 );

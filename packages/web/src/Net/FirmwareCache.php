@@ -306,6 +306,11 @@ final class FirmwareCache
         }
         $Task = $Host->get('task');
         $type = $Task ? (int)$Task->get('typeID') : 0;
+        // A deploy with the firmware first flag takes the Firmware Update
+        // path: the same files, and the same approval check (#2457).
+        if ($Task && FirmwareApproval::isFirmwareTask($Task)) {
+            $type = TaskType::FIRMWARE_UPDATE;
+        }
         return $Task
             && $Task->isValid()
             && in_array(

@@ -225,7 +225,7 @@ class TaskQueue extends TaskingElement
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
             // never held. The hold delays a start; it stops nothing.
-            if (FirmwareHold::appliesTo((int)$this->Task->get('typeID'))
+            if (FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
                 FirmwareHold::assertMayStart($this->Task);

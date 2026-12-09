@@ -92,6 +92,41 @@ class FirmwareApproval extends FOGBase
      * @var int
      */
     const FIRMWARE_UPDATE_TASK = 30;
+    /**
+     * The task type id of the unicast deploy, the only type that may carry
+     * the firmware first flag. A literal for the same reason as above.
+     *
+     * @var int
+     */
+    const DEPLOY_TASK = 1;
+
+    /**
+     * Whether a deploy task installs firmware updates first (#2457, phase 4).
+     *
+     * @param object|null $task the host's task
+     *
+     * @return bool true for a unicast deploy with firmwareFirst '1'
+     */
+    public static function isFirmwareFirst($task): bool
+    {
+        return $task
+            && self::DEPLOY_TASK === (int)$task->get('typeID')
+            && '1' === (string)$task->get('firmwareFirst');
+    }
+    /**
+     * Whether a task runs firmware updates: a Firmware Update task (ttID 30)
+     * or a unicast deploy with the firmware first flag. A dbx Update task
+     * (ttID 32) is not one; it keeps its own handling.
+     *
+     * @param object $task the host's task
+     *
+     * @return bool
+     */
+    public static function isFirmwareTask($task): bool
+    {
+        return self::FIRMWARE_UPDATE_TASK === (int)$task->get('typeID')
+            || self::isFirmwareFirst($task);
+    }
 
     /**
      * The mode, from the setting.
@@ -387,7 +422,8 @@ class FirmwareApproval extends FOGBase
     /**
      * The hostinfo.php fields for a task.
      *
-     * Both are empty unless the task type is Firmware Update. fwdecisions is
+     * Both are empty unless the task is a Firmware Update task or a deploy
+     * with the firmware first flag. fwdecisions is
      * the base64 of a compact JSON array, one object per decision row, so the
      * value is one shell-safe token through escapeshellarg().
      *
@@ -397,9 +433,7 @@ class FirmwareApproval extends FOGBase
      */
     public static function hostinfoFields($Task): array
     {
-        if (!$Task
-            || self::FIRMWARE_UPDATE_TASK !== (int)$Task->get('typeID')
-        ) {
+        if (!$Task || !self::isFirmwareTask($Task)) {
             return ['fwapproval' => '', 'fwdecisions' => ''];
         }
         $list = [];

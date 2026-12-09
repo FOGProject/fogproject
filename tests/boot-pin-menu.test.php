@@ -251,7 +251,8 @@ class MenuPinDeployHost extends Host
         $family = 0,
         $imageID = 0,
         $taskImageID = 0,
-        $diskSelect = false
+        $diskSelect = false,
+        $firmwareFirst = false
     ) {
         $this->calls[] = func_get_args();
         if ('' !== $this->throws) {

@@ -154,7 +154,7 @@ check('only an imaging type asks', 1 === preg_match('/\$conflicts = \$imagingTas
 check('deployPost calls no method on the plain tasktype object', 0 === preg_match('/\$tasktype->\w+\(/', $deploy), $fails, $checks);
 check('the helper keeps only the cancelable ids', 1 === preg_match('/function replaceableTaskIDs\(array \$conflicts\)\s+\{\s+\$ids = \[\];\s+foreach \(\$conflicts as \$conflict\) \{\s+if \(\$conflict\[\'cancelable\'\]\) \{\s+\$ids\[\] = \(int\)\$conflict\[\'taskID\'\];/', $groupSrc), $fails, $checks);
 // The speed split answer (#2391) follows the storage group one.
-check('deployPost passes the ids in and cancels nothing itself', 1 === preg_match('/\$imageID,\s+\$replaceTaskIDs,\s+\$leftOutIDs,\s+\/\/[^\n]*\n(?:\s+\/\/[^\n]*\n)*\s+\'1\' === \(string\)filter_input\(\s+INPUT_POST,\s+\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs\s+\);/', $deploy) && false === strpos($deploy, '->cancel('), $fails, $checks);
+check('deployPost passes the ids in and cancels nothing itself', 1 === preg_match('/\$imageID,\s+\$replaceTaskIDs,\s+\$leftOutIDs,\s+\/\/[^\n]*\n(?:\s+\/\/[^\n]*\n)*\s+\'1\' === \(string\)filter_input\(\s+INPUT_POST,\s+\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst\s+\);/', $deploy) && false === strpos($deploy, '->cancel('), $fails, $checks);
 check('the success message names the hosts left out', 1 === preg_match('/Left out %d hosts that already have a task: %s/', $deploy), $fails, $checks);
 check('the conflict check is inside the instant branch', strpos($deploy, "\$scheduleType == 'instant'") < strpos($deploy, 'getTaskConflicts'), $fails, $checks);
 
@@ -173,7 +173,7 @@ check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONF
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);
 
 // The replace parameters of createImagePackage().
-check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\]\s+\) \{/', $groupSrc), $fails, $checks);
+check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\],\s+\$firmwareFirst = false\s+\) \{/', $groupSrc), $fails, $checks);
 check('a host whose only tasks are to be replaced is not skipped', 1 === preg_match('/if \(!in_array\(\(int\)\$active\[\'id\'\], \$replaceTaskIDs, true\)\) \{\s+\$busy\[\] = \$active\[\'hostID\'\];/', $groupSrc), $fails, $checks);
 check('the cancel re-reads the state and takes only a queued task', 1 === preg_match('/\$cancelable = in_array\(\(int\)\$task\[\'id\'\], \$replaceTaskIDs, true\)\s+&& \(int\)\$task\[\'stateID\'\] === \$queued;\s+if \(!\$cancelable\) \{\s+\$dropped\[/', $groupSrc), $fails, $checks);
 check('the cancel lives in the helper', 1 === preg_match('/function _cancelReplaced\(.*?\(new TaskManager\(\)\)->cancel\(\$cancelIDs\)/s', $groupSrc), $fails, $checks);

@@ -3734,6 +3734,12 @@ class GroupManagement extends FOGPage
                 'group',
                 $this->obj->get('id')
             );
+            // Update firmware first needs the deploy permission above and
+            // tasktype.30 (#2457). Refused before any task is created.
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
+                'group',
+                $this->obj->get('id')
+            );
             // Host checks. Only the members the user can reach (#2384). An
             // empty id filter matches every host, so none is refused here.
             $hosts = $this->obj->targetHostIDs();
@@ -3838,6 +3844,11 @@ class GroupManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
+            $this->_assertFirmwareFirstAllowed(
+                'group',
+                $this->obj->get('id'),
+                $scheduleType != 'instant'
+            );
 
             // The multicast IP family (#2152). A scheduled task cannot hold
             // one, so a non-Auto family is refused there.
@@ -3988,7 +3999,8 @@ class GroupManagement extends FOGPage
                     // Asks, then re-posted with the conflicts choice and the
                     // storage group confirmation above.
                     $speedSplit,
-                    $slowHostIDs
+                    $slowHostIDs,
+                    $firmwareFirst
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.

@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
+use FOG\Util\FirmwareApproval;
 
 /**
  * One firmware device reported for a host (#2457).
@@ -327,15 +328,18 @@ class HostFirmware extends FOGController
         if ('' !== $credential) {
             return self::CREDENTIAL_REASON . $credential;
         }
-        if (!in_array(
-            (int)$Task->get('typeID'),
-            [
-                TaskType::FIRMWARE_INVENTORY,
-                TaskType::FIRMWARE_UPDATE,
-                TaskType::DBX_UPDATE,
-            ],
-            true
-        )) {
+        // A deploy with the firmware first flag reports like a Firmware
+        // Update task (#2457, phase 4).
+        if (!FirmwareApproval::isFirmwareTask($Task)
+            && !in_array(
+                (int)$Task->get('typeID'),
+                [
+                    TaskType::FIRMWARE_INVENTORY,
+                    TaskType::DBX_UPDATE,
+                ],
+                true
+            )
+        ) {
             return 'The task type does not report firmware';
         }
         if (TaskState::getProgressState() != $Task->get('stateID')) {

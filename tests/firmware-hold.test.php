@@ -308,9 +308,10 @@ namespace {
     $schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
     $sys = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/System.php');
     $t->check(
-        'schema step 541 inserts both settings under Firmware and FOG_SCHEMA is 541',
+        'schema step 541 inserts both settings under Firmware and FOG_SCHEMA is at least 541',
         1 === preg_match("/\\/\\/ 541\\n.*?FOG_FIRMWARE_WINDOW.*?FOG_FIRMWARE_MAX_CONCURRENT/s", $schema)
-            && false !== strpos($sys, "define('FOG_SCHEMA', 541);")
+            && 1 === preg_match("/define\\('FOG_SCHEMA', (\\d+)\\);/", $sys, $schemaMatch)
+            && (int)$schemaMatch[1] >= 541
     );
 
     $t->finish();

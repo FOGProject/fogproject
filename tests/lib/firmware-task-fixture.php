@@ -22,7 +22,7 @@ require_once __DIR__ . '/hostless-fixture.php';
  *                                   finds no host
  * @param callable      $task        returns the task the database holds:
  *                                   ['hasTask' => bool, 'type' => int,
- *                                   'state' => int]
+ *                                   'state' => int, 'firmwareFirst' => '0'|'1']
  * @param callable|null $onMacLookup called on each lookup by MAC
  *
  * @return callable
@@ -71,6 +71,8 @@ function firmwareTaskResponder(string $mac, callable $task, ?callable $onMacLook
                 'taskHostID' => 12,
                 'taskStateID' => $held['state'],
                 'taskTypeID' => $held['type'],
+                // Update firmware first (#2457); '0' when the case names none.
+                'taskFirmwareFirst' => $held['firmwareFirst'] ?? '0',
             ]));
         }
         return null;

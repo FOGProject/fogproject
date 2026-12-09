@@ -15582,6 +15582,10 @@ msgstr "Stan aktualizacji agenta"
 msgid "Update a %s"
 msgstr "Zaktualizuj %s"
 
+#, fuzzy
+msgid "Update firmware first"
+msgstr "Zaktualizuj %s"
+
 msgid "Update not required"
 msgstr "Aktualizacja nie jest wymagana"
 
@@ -15595,6 +15599,9 @@ msgstr "Zaktualizuj wybrane"
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr "Zaktualizowano %1$d pól na %2$d komputerach."
+
+msgid "Updating firmware first needs an instant task"
+msgstr ""
 
 msgid "Upgraded"
 msgstr "Zaktualizowano do nowszej wersji"
@@ -16687,6 +16694,12 @@ msgstr "rozmiar pliku"
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
 msgstr "odcisk: SHA-256 głównego certyfikatu na stronie Konfiguracja FOG → Certyfikaty."
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
+msgstr ""
 
 msgid "fog-admins"
 msgstr "fog-admins"

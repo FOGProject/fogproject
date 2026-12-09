@@ -9187,6 +9187,9 @@ class HostManagement extends FOGPage
                 );
             }
             Authorization::assertTaskType($TaskType->get('id'), 'host');
+            // Update firmware first needs the deploy permission above and
+            // tasktype.30 (#2457). Refused before any task is created.
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed('host');
             $this->assertSelectionTaskable($TaskType, count($hosts));
 
             // Pending hosts cannot be tasked -- the same refusal the single
@@ -9328,7 +9331,8 @@ class HostManagement extends FOGPage
                 // Asks, then re-posted with the storage group confirmation
                 // above.
                 $speedSplit,
-                $slowHostIDs
+                $slowHostIDs,
+                $firmwareFirst
             );
 
             $code = HTTPResponseCodes::HTTP_CREATED;
@@ -9581,6 +9585,12 @@ class HostManagement extends FOGPage
                 'host',
                 $this->obj->get('id')
             );
+            // Update firmware first needs the deploy permission above and
+            // tasktype.30 (#2457). Refused before any task is created.
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
+                'host',
+                $this->obj->get('id')
+            );
             // Pending check.
             if ($this->obj->get('pending')) {
                 throw new \Exception(_('Pending hosts cannot be tasked'));
@@ -9662,6 +9672,11 @@ class HostManagement extends FOGPage
                     _('Choosing the target disk at the client needs an instant task')
                 );
             }
+            $this->_assertFirmwareFirstAllowed(
+                'host',
+                $this->obj->get('id'),
+                $scheduleType != 'instant'
+            );
 
             // The multicast IP family (#2152). A scheduled task cannot hold
             // one, so a non-Auto family is refused there.
@@ -9708,7 +9723,8 @@ class HostManagement extends FOGPage
                     $family,
                     0,
                     0,
-                    $diskSelect
+                    $diskSelect,
+                    $firmwareFirst
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())
