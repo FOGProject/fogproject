@@ -6259,9 +6259,6 @@ msgstr ""
 msgid "Import Windows Keys"
 msgstr ""
 
-msgid "Import a new Plugin"
-msgstr ""
-
 msgid "Import failed!"
 msgstr ""
 
@@ -14293,6 +14290,9 @@ msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes 
 msgstr ""
 
 msgid "This page does not verify signatures. That needs tools that run as root."
+msgstr ""
+
+msgid "This page has no import."
 msgstr ""
 
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."

@@ -6518,9 +6518,6 @@ msgstr "OU をインポート"
 msgid "Import Windows Keys"
 msgstr "Windows キーをインポート"
 
-msgid "Import a new Plugin"
-msgstr "新しいプラグインをインポート"
-
 msgid "Import failed!"
 msgstr "インポートに失敗しました！"
 
@@ -15018,6 +15015,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -18735,6 +18736,9 @@ msgstr "{node}"
 
 #~ msgid "Import Reports"
 #~ msgstr "レポートをインポート"
+
+#~ msgid "Import a new Plugin"
+#~ msgstr "新しいプラグインをインポート"
 
 #~ msgid "Info"
 #~ msgstr "情報"

@@ -6489,9 +6489,6 @@ msgstr "Importuj jednostki OU"
 msgid "Import Windows Keys"
 msgstr "Importuj klucze Windows"
 
-msgid "Import a new Plugin"
-msgstr "Importuj nową wtyczkę"
-
 msgid "Import failed!"
 msgstr "Import nie powiódł się!"
 
@@ -14906,6 +14903,10 @@ msgstr ""
 msgid "This page does not verify signatures. That needs tools that run as root."
 msgstr ""
 
+#, fuzzy
+msgid "This page has no import."
+msgstr "Element nie jest aktywnym wpisem tego komputera."
+
 msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
 msgstr ""
 
@@ -17695,6 +17696,9 @@ msgstr "{node}"
 
 #~ msgid "Import Configuration"
 #~ msgstr "Importuj konfigurację"
+
+#~ msgid "Import a new Plugin"
+#~ msgstr "Importuj nową wtyczkę"
 
 #~ msgid "Invalid Class"
 #~ msgstr "Nieprawidłowa klasa"
