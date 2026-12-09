@@ -7687,6 +7687,32 @@ class Route extends FOGBase
         }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
+        // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
+        // needs the Firmware Update permission, as the UI forms and the
+        // generic task routes do. Checked here, outside the try below, so
+        // no refusal can turn into a 500. Nothing is created on a refusal.
+        $firmwareFirst = false;
+        try {
+            // The helper only acts on the 'task' class name.
+            self::_normalizeFirmwareFirst('task', $task);
+            $firmwareFirst = 1 === ($task->firmwareFirst ?? 0);
+            if ($firmwareFirst) {
+                if (TaskType::DEPLOY !== (int)$task->taskTypeID) {
+                    self::setErrorMessage(
+                        _('firmwareFirst applies only to a Deploy task'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                Authorization::assertTaskType(
+                    TaskType::FIRMWARE_UPDATE,
+                    $classname,
+                    $id
+                );
+            }
+        } catch (\Exception $e) {
+            self::_sendCaught($e);
+            return;
+        }
         try {
             $deploySnapins = false;
             $snapinAbortOnFailure = false;
@@ -7744,6 +7770,13 @@ class Route extends FOGBase
                 // the old choice. A host ignores it.
                 (int)($task->imageID ?? 0),
             ];
+            if ($class instanceof Host) {
+                // Slots 17 and 18: taskImageID and diskSelect, which this
+                // route leaves at their defaults, then firmwareFirst.
+                $packageArgs[] = 0;
+                $packageArgs[] = false;
+                $packageArgs[] = $firmwareFirst;
+            }
             if ($class instanceof Group) {
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
                 // $taskImageID on a Host, so a Host never receives it.
@@ -7753,6 +7786,13 @@ class Route extends FOGBase
                 $leftOut = [];
                 $packageArgs[] = &$leftOut;
                 $packageArgs[] = $splitByStorageGroup;
+            }
+            if ($class instanceof Group) {
+                // Slots 20 and 21: the two arguments after the split
+                // confirmation, left at their defaults, then firmwareFirst.
+                $packageArgs[] = 'keep';
+                $packageArgs[] = [];
+                $packageArgs[] = $firmwareFirst;
             }
             $class->createImagePackage(...$packageArgs);
         } catch (MulticastSplitRequired $e) {
