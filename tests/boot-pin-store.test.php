@@ -152,7 +152,13 @@ $respond = function ($sql, $params) use ($world) {
             'bpCreatedBy' => $p[':user'],
             'bpCreatedTime' => $p[':created'],
             'bpExpires' => $p[':expires'],
-            'bpRevoked' => 0
+            'bpRevoked' => 0,
+            // The bound :unattended (#2639), stored only when the INSERT
+            // names the column, as a real server would. Otherwise the
+            // column default, 0.
+            'bpUnattended' => false !== strpos($sql, '`bpUnattended`')
+                ? (int)($p[':unattended'] ?? 0)
+                : 0
         ];
         $GLOBALS['db']->nextInsertId = $id;
         return [];
@@ -213,6 +219,12 @@ $respond = function ($sql, $params) use ($world) {
             ) {
                 $best = $row;
             }
+        }
+        // bpUnattended comes back only when the SELECT names it (#2639),
+        // the way the flags above are read out of the SQL: a resolve() that
+        // stops selecting it then reads every PIN as interactive.
+        if ($best && false === strpos($sql, '`bpUnattended`')) {
+            unset($best['bpUnattended']);
         }
         return $best ?: [];
     }
@@ -1062,6 +1074,84 @@ $world->setField('pins', [
 $t->check(
     'seeing a SESSION with the same id does not reveal an image PIN',
     0 === $mgr->revokeMany([1]) && 0 === $world->pins[1]['bpRevoked']
+);
+
+// ---------------------------------------------------------------------------
+// Unattended image PINs (#2639): stored on the row, returned by resolve().
+// ---------------------------------------------------------------------------
+$fresh();
+pinSettings(6, 60);
+$un = BootPin::issue('image', 21, 3, at(0), null, true);
+$t->check(
+    'an unattended image PIN stores bpUnattended = 1',
+    is_array($un) && 1 === ($world->pins[$un['id']]['bpUnattended'] ?? null)
+);
+$r = BootPin::resolve($un['pin'], 'image', '10.9.0.1', '', at(60));
+$t->check(
+    'and resolve() returns it as unattended = 1',
+    'ok' === $r['result'] && 1 === ($r['pin']['unattended'] ?? null)
+);
+$t->check(
+    'and the bootpin.issued audit row says unattended=1',
+    1 === count(array_filter($world->audit, function ($a) {
+        return in_array('bootpin.issued', $a, true)
+            && 0 < count(array_filter($a, function ($v) {
+                return false !== strpos((string)$v, 'unattended=1');
+            }));
+    }))
+);
+$plain = BootPin::issue('image', 21, 3, at(0));
+$t->check(
+    'an image PIN issued with the default stores 0',
+    is_array($plain) && 0 === ($world->pins[$plain['id']]['bpUnattended'] ?? null)
+);
+$r = BootPin::resolve($plain['pin'], 'image', '10.9.0.1', '', at(60));
+$t->check(
+    'and resolve() returns it as unattended = 0',
+    'ok' === $r['result'] && 0 === ($r['pin']['unattended'] ?? null)
+);
+// issueForSession() takes no flag, and the issue() it calls refuses one
+// for a session: a session PIN keeps its join screen.
+$t->check(
+    'issueForSession() has no unattended parameter; issueForImage() has one, default false',
+    !in_array('unattended', array_map(function ($p) {
+        return $p->getName();
+    }, (new \ReflectionMethod(BootPin::class, 'issueForSession'))->getParameters()), true)
+    && (function () {
+        foreach ((new \ReflectionMethod(BootPin::class, 'issueForImage'))->getParameters() as $p) {
+            if ('unattended' === $p->getName()) {
+                return $p->isOptional() && false === $p->getDefaultValue();
+            }
+        }
+        return false;
+    })()
+);
+$sess = BootPin::issue('session', 12, 3, at(0), null, true);
+$t->check(
+    'a session PIN asked for as unattended stores 0',
+    is_array($sess) && 0 === ($world->pins[$sess['id']]['bpUnattended'] ?? null)
+);
+$r = BootPin::resolve($sess['pin'], 'session', '10.9.0.1', '', at(60));
+$t->check(
+    'and resolve() returns it as unattended = 0',
+    'ok' === $r['result'] && 0 === ($r['pin']['unattended'] ?? null)
+);
+// A warning, never a cap: an unattended PIN at the maximum lifetime issues.
+$long = BootPin::issue('image', 21, 3, at(0), 1440, true);
+$t->check(
+    'an unattended PIN at the maximum lifetime (1440) still issues, unattended',
+    is_array($long) && at(1440 * 60) === $long['expires']
+    && 1 === ($world->pins[$long['id']]['bpUnattended'] ?? null)
+);
+// The expiry and the revoke apply to an unattended PIN as to any other.
+$t->check(
+    'an unattended PIN does not resolve once it has expired',
+    'wrong' === BootPin::resolve($un['pin'], 'image', '10.9.0.2', '', at(3600))['result']
+);
+$t->check('an unattended PIN is revoked', true === BootPin::revoke($un['id']));
+$t->check(
+    'and a revoked unattended PIN does not resolve',
+    'wrong' === BootPin::resolve($un['pin'], 'image', '10.9.0.3', '', at(60))['result']
 );
 
 $t->finish();

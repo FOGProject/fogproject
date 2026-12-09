@@ -2183,6 +2183,25 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * Texts for a page's JS, as escaped data- attributes.
+     *
+     * The Boot PIN forms render every text their JS shows with _() into
+     * data- attributes, so the JS carries no English. One copy of the
+     * escaping for all of them.
+     *
+     * @param array $data The attribute name after data-, to its value.
+     *
+     * @return string Each pair as ' data-name="value"', escaped.
+     */
+    protected static function dataAttributes(array $data)
+    {
+        $attrs = '';
+        foreach ($data as $key => $value) {
+            $attrs .= ' data-' . $key . '="' . \Initiator::e($value) . '"';
+        }
+        return $attrs;
+    }
+    /**
      * The request state of a Boot PIN modal: how long the PIN works (#2638).
      *
      * Shared by the image Boot PIN tab (prefix image-boot-pin) and the
@@ -2239,11 +2258,7 @@ abstract class FOGPage extends FOGBase
                 BootPin::humanMinutes($max)
             )
         ];
-        $attrs = '';
-        foreach ($data as $key => $value) {
-            $attrs .= ' data-' . $key . '="' . \Initiator::e($value) . '"';
-        }
-        return '<div id="' . $prefix . '-request"' . $attrs . '>'
+        return '<div id="' . $prefix . '-request"' . self::dataAttributes($data) . '>'
             . '<label for="' . $prefix . '-amount">'
             . _('Lifetime')
             . '</label>'

@@ -137,12 +137,39 @@
         // "Expires at" replaces the number and the unit.
         $('#image-boot-pin-amount, #image-boot-pin-unit').prop('disabled', expiresAt !== '');
         $('#image-boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
+        showUnattendedWarning(result);
         $('#image-boot-pin-submit').prop('disabled', shown.error || pinBusy);
         return result;
     }
+    // The Unattended deploy warning (#2639): shown while the box is ticked,
+    // with the expiry from the same lifetime() result as the preview. Empty
+    // fields mean the server default, so the expiry is now plus that
+    // default; a lifetime error shows the warning with no date. It is a
+    // warning only: it never disables Request PIN.
+    function showUnattendedWarning(result) {
+        var warn = $('#image-boot-pin-unattended-warning'),
+            expires = result.expires;
+        if (!$('#image-boot-pin-unattended').is(':checked')) {
+            warn.addClass('d-none').text('');
+            return;
+        }
+        if (!result.error && null === expires) {
+            expires = new Date(Date.now() + Number(warn.data('defaultMinutes')) * 60000);
+        }
+        // text(), never html(): the date and the texts reach the page as text.
+        warn.text(
+            result.error
+                ? String(warn.data('warningNoDate'))
+                : FogBootPinLifetime.sprintf(
+                    warn.data('warning'),
+                    [FogBootPinLifetime.formatLocal(expires)]
+                )
+        ).removeClass('d-none');
+    }
     pinModal.on(
         'input change',
-        '#image-boot-pin-amount, #image-boot-pin-unit, #image-boot-pin-expires-at',
+        '#image-boot-pin-amount, #image-boot-pin-unit, #image-boot-pin-expires-at, '
+            + '#image-boot-pin-unattended',
         showPinLifetime
     );
 
@@ -154,10 +181,12 @@
         $('#image-boot-pin-amount').val('');
         $('#image-boot-pin-unit').val('minutes');
         $('#image-boot-pin-expires-at').val('');
+        // Unticked on every open: unattended is chosen per PIN.
+        $('#image-boot-pin-unattended').prop('checked', false);
         $('#image-boot-pin-value').val('');
         $('#image-boot-pin-expires').text('');
         $('#image-boot-pin-result').addClass('d-none');
-        $('#image-boot-pin-request').removeClass('d-none');
+        $('#image-boot-pin-request, #image-boot-pin-mode').removeClass('d-none');
         $('#image-boot-pin-cancel, #image-boot-pin-submit').removeClass('d-none');
         $('#image-boot-pin-close').addClass('d-none');
         // No request is out for a modal in this state; showPinLifetime()
@@ -193,6 +222,8 @@
         if (lifetime.minutes !== null) {
             opts.minutes = lifetime.minutes;
         }
+        // The Unattended deploy box, always sent: 1 or 0.
+        opts.unattended = $('#image-boot-pin-unattended').is(':checked') ? 1 : 0;
         pinBusy = true;
         btn.prop('disabled', true);
         $.apiCall(
@@ -219,7 +250,7 @@
                 // should this page.
                 $('#image-boot-pin-value').val(data.pin);
                 $('#image-boot-pin-expires').text(data.expires);
-                $('#image-boot-pin-request').addClass('d-none');
+                $('#image-boot-pin-request, #image-boot-pin-mode').addClass('d-none');
                 $('#image-boot-pin-result').removeClass('d-none');
                 $('#image-boot-pin-cancel, #image-boot-pin-submit').addClass('d-none');
                 $('#image-boot-pin-close').removeClass('d-none');

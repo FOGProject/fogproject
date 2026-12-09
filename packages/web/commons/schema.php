@@ -15396,3 +15396,30 @@ $this->schema[] = [
     . "WHERE NOT EXISTS "
     . "(SELECT 1 FROM `pxeMenu` WHERE `pxeName`='fog.fwupdate')",
 ];
+// 547
+$this->schema[] = [
+    // Unattended image Boot PINs (#2639). bpUnattended = 1 makes Deploy
+    // Image by PIN start the deploy at once, with no "Deploy this image?"
+    // screen. The requester sets it when the PIN is issued; nothing at boot
+    // time can set it. Default 0 keeps every existing PIN, and every session
+    // PIN, on the confirm screen.
+    //
+    // A closure for the same reason as step 518: ADD COLUMN has no
+    // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'bootPins' "
+            . "AND `COLUMN_NAME` = 'bpUnattended'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `bootPins` "
+                . "ADD COLUMN `bpUnattended` tinyint(1) NOT NULL DEFAULT 0 "
+                . "AFTER `bpSecret`"
+            );
+        }
+
+        return true;
+    },
+];

@@ -2144,6 +2144,9 @@ class IpxeBootMenu extends BootMenuBase
      * because the confirm post is an ordinary POST that a client can send
      * without ever having seen the menu.
      *
+     * An unattended PIN (#2639) makes the task on the first post, with no
+     * confirm menu. Every check before the menu still runs first.
+     *
      * The PIN is the only credential, and the task runs as the administrator
      * who requested it, who is checked again now. The host's own assigned
      * image is not changed: the task carries the PIN's image.
@@ -2199,8 +2202,14 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        if (!self::hasRequestParam('imagePinConfirm')
-            || !self::requestParam('imagePinConfirm')
+        // An unattended PIN (#2639) skips the confirm menu, as a posted
+        // imagePinConfirm=1 does. Only here, after every check above has
+        // passed. The flag comes from the stored row that _pinResolve()
+        // returned, never from a request parameter.
+        $unattended = 1 === (int)($row['unattended'] ?? 0);
+        if (!$unattended
+            && (!self::hasRequestParam('imagePinConfirm')
+            || !self::requestParam('imagePinConfirm'))
         ) {
             $this->_pinImageConfirm($image);
             return;
@@ -2209,7 +2218,8 @@ class IpxeBootMenu extends BootMenuBase
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_IMAGE,
             (int)$row['targetID'],
-            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac),
+            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac)
+            . ($unattended ? ' unattended=1' : ''),
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
