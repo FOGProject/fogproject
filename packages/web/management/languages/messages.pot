@@ -82,6 +82,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
 
@@ -106,11 +110,19 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s h"
+msgstr ""
+
+#, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
 
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
+msgstr ""
+
+#, php-format
+msgid "%1$s min"
 msgstr ""
 
 #, php-format
@@ -192,6 +204,12 @@ msgid "%d certificates in this file"
 msgstr ""
 
 #, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
 msgstr[0] ""
@@ -224,6 +242,12 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
 #, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
 
@@ -234,6 +258,12 @@ msgstr ""
 #, php-format
 msgid "%d min"
 msgstr ""
+
+#, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%d missing"
@@ -304,6 +334,12 @@ msgstr ""
 #, php-format
 msgid "%d token(s) revoked."
 msgstr ""
+
+#, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%s \"%s\" already exists"
@@ -678,6 +714,9 @@ msgid "A PIN lifetime must be %1$d to %2$d minute."
 msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
@@ -3527,12 +3566,6 @@ msgstr ""
 msgid "Default Choice"
 msgstr ""
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
-
 msgid "Default iPXE script"
 msgstr ""
 
@@ -3557,7 +3590,15 @@ msgstr ""
 msgid "Default kernel, x86_64"
 msgstr ""
 
+#, php-format
+msgid "Default lifetime: %s"
+msgstr ""
+
 msgid "Default nested group depth"
+msgstr ""
+
+#, php-format
+msgid "Default: %s"
 msgstr ""
 
 msgid "Delayed"
@@ -4308,7 +4349,10 @@ msgstr ""
 msgid "Expires"
 msgstr ""
 
-msgid "Expires after (minutes)"
+msgid "Expires at"
+msgstr ""
+
+msgid "Expires at must be later than now."
 msgstr ""
 
 msgid "Export"
@@ -5772,6 +5816,9 @@ msgstr ""
 msgid "Hourly"
 msgstr ""
 
+msgid "Hours"
+msgstr ""
+
 msgid "Hours field is invalid"
 msgstr ""
 
@@ -7096,6 +7143,9 @@ msgstr ""
 msgid "License"
 msgstr ""
 
+msgid "Lifetime"
+msgstr ""
+
 msgid "Light"
 msgstr ""
 
@@ -7608,10 +7658,8 @@ msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
 
 #, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
+msgid "Maximum: %s"
+msgstr ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr ""
@@ -7697,6 +7745,9 @@ msgstr ""
 msgid "Mint an agent enrollment token"
 msgstr ""
 
+msgid "Minutes"
+msgstr ""
+
 msgid "Minutes field is invalid"
 msgstr ""
 
@@ -7777,6 +7828,9 @@ msgid "Month field is invalid"
 msgstr ""
 
 msgid "Monthly"
+msgstr ""
+
+msgid "Months"
 msgstr ""
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
@@ -9091,6 +9145,9 @@ msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
+msgstr ""
+
+msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
@@ -12660,6 +12717,10 @@ msgstr ""
 msgid "That image is not enabled."
 msgstr ""
 
+#, php-format
+msgid "That is longer than the maximum of %s."
+msgstr ""
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr ""
 
@@ -14954,6 +15015,9 @@ msgstr ""
 msgid "Uninstall selected"
 msgstr ""
 
+msgid "Unit"
+msgstr ""
+
 msgid "Unit of time must be a string"
 msgstr ""
 
@@ -15542,6 +15606,9 @@ msgstr ""
 msgid "Weekly"
 msgstr ""
 
+msgid "Weeks"
+msgstr ""
+
 msgid "What"
 msgstr ""
 
@@ -15725,6 +15792,9 @@ msgid "Y-m-d H:i:s, server time."
 msgstr ""
 
 msgid "Yearly"
+msgstr ""
+
+msgid "Years"
 msgstr ""
 
 msgid "Yes"

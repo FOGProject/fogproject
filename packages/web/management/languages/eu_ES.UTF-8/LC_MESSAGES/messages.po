@@ -103,6 +103,10 @@ msgid "%1$s (%2$d hosts)"
 msgstr "Dieser Host ist bereits vorhanden."
 
 #, php-format
+msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
 
@@ -127,12 +131,20 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s h"
+msgstr ""
+
+#, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
 
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s min"
+msgstr "Version"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -213,6 +225,12 @@ msgid "%d certificates in this file"
 msgstr ""
 
 #, php-format
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
 msgstr[0] ""
@@ -244,6 +262,12 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] "Stunde"
+msgstr[1] "Stunde"
+
 #, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
@@ -255,6 +279,12 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "Version"
+
+#, fuzzy, php-format
+msgid "%d minute"
+msgid_plural "%d minutes"
+msgstr[0] "Version"
+msgstr[1] "Version"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -325,6 +355,12 @@ msgstr "gibt es eine aktivierte"
 #, php-format
 msgid "%d token(s) revoked."
 msgstr ""
+
+#, php-format
+msgid "%d week"
+msgid_plural "%d weeks"
+msgstr[0] ""
+msgstr[1] ""
 
 #, fuzzy, php-format
 msgid "%s \"%s\" already exists"
@@ -706,6 +742,9 @@ msgid "A PIN lifetime must be %1$d to %2$d minute."
 msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "A PIN must work for at least 1 minute."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
@@ -4012,12 +4051,6 @@ msgstr "Standard"
 msgid "Default Choice"
 msgstr "Standard-Eintrag:"
 
-#, php-format
-msgid "Default expiry is: %d minute"
-msgid_plural "Default expiry is: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
-
 #, fuzzy
 msgid "Default iPXE script"
 msgstr "Standardbreite"
@@ -4049,9 +4082,17 @@ msgstr "Standarddrucker aktualisieren"
 msgid "Default kernel, x86_64"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Default lifetime: %s"
+msgstr "Standard-Bildwiederholrate"
+
 #, fuzzy
 msgid "Default nested group depth"
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy, php-format
+msgid "Default: %s"
+msgstr "Standard"
 
 msgid "Delayed"
 msgstr "Verzögert"
@@ -4915,8 +4956,13 @@ msgstr "Sitzungsname"
 msgid "Expires"
 msgstr ""
 
-msgid "Expires after (minutes)"
-msgstr ""
+#, fuzzy
+msgid "Expires at"
+msgstr "Sitzungsname"
+
+#, fuzzy
+msgid "Expires at must be later than now."
+msgstr "Bestehendes Objekt muss boolean sein"
 
 msgid "Export"
 msgstr "Export"
@@ -6640,6 +6686,10 @@ msgid "Hourly"
 msgstr "Stündlich"
 
 #, fuzzy
+msgid "Hours"
+msgstr "1 Stunde"
+
+#, fuzzy
 msgid "Hours field is invalid"
 msgstr "Stundenwert ist nicht gültig"
 
@@ -8197,6 +8247,9 @@ msgstr "Level muss eine integer sein."
 msgid "License"
 msgstr "Lizenz"
 
+msgid "Lifetime"
+msgstr ""
+
 #, fuzzy
 msgid "Light"
 msgstr "Mitternacht"
@@ -8792,10 +8845,8 @@ msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
 
 #, php-format
-msgid "Maximum: %d minute"
-msgid_plural "Maximum: %d minutes"
-msgstr[0] ""
-msgstr[1] ""
+msgid "Maximum: %s"
+msgstr ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr ""
@@ -8898,6 +8949,10 @@ msgid "Mint an agent enrollment token"
 msgstr "Ausstehende registrierte Hosts"
 
 #, fuzzy
+msgid "Minutes"
+msgstr "2 Minuten"
+
+#, fuzzy
 msgid "Minutes field is invalid"
 msgstr "Minutenwert ist nicht gültig"
 
@@ -8996,6 +9051,10 @@ msgid "Month field is invalid"
 msgstr "Monats-Wert ist nicht gültig"
 
 msgid "Monthly"
+msgstr "Monatlich"
+
+#, fuzzy
+msgid "Months"
 msgstr "Monatlich"
 
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
@@ -10514,6 +10573,9 @@ msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
+msgstr ""
+
+msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
@@ -14729,6 +14791,10 @@ msgstr "Abbild ist nicht aktiv"
 msgid "That image is not enabled."
 msgstr "Abbild ist nicht aktiv"
 
+#, php-format
+msgid "That is longer than the maximum of %s."
+msgstr ""
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr ""
 
@@ -17257,6 +17323,9 @@ msgstr "Plugins installieren"
 msgid "Uninstall selected"
 msgstr "Ausgewählte löschen"
 
+msgid "Unit"
+msgstr ""
+
 #, fuzzy
 msgid "Unit of time must be a string"
 msgstr "Zeiteinheit muss eine Zeichenfolge sein."
@@ -17937,6 +18006,10 @@ msgstr ""
 msgid "Weekly"
 msgstr "Wöchentlich"
 
+#, fuzzy
+msgid "Weeks"
+msgstr "Wöchentlich"
+
 msgid "What"
 msgstr ""
 
@@ -18140,6 +18213,10 @@ msgid "Y-m-d H:i:s, server time."
 msgstr ""
 
 msgid "Yearly"
+msgstr "Jährlich"
+
+#, fuzzy
+msgid "Years"
 msgstr "Jährlich"
 
 msgid "Yes"
@@ -19857,9 +19934,6 @@ msgstr ""
 
 #~ msgid "Default Height"
 #~ msgstr "Standardhöhe"
-
-#~ msgid "Default Refresh Rate"
-#~ msgstr "Standard-Bildwiederholrate"
 
 #, fuzzy
 #~ msgid "Delete All"
