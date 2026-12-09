@@ -10458,6 +10458,10 @@ msgstr "Przekieruj logowanie do tego dostawcy"
 msgid "Redirect URI"
 msgstr "Adres URI przekierowania"
 
+#, fuzzy
+msgid "Refresh"
+msgstr "Odświeżono pamięć podręczną"
+
 msgid "Refresh Settings Cache"
 msgstr "Odśwież pamięć podręczną ustawień"
 

@@ -344,12 +344,26 @@ class HostManagement extends FOGPage
             'Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown.'
         );
         echo '</p>';
+        // A card's Refresh: the same icon and label as a grid's toolbar
+        // Refresh. The cards are filled by script, not by an ajax grid, so
+        // fog.host.overview.js wires the click.
+        $refreshButton = function ($id) {
+            return '<div class="card-tools float-end">'
+                . self::makeButton(
+                    $id,
+                    '<i class="fas fa-arrows-rotate"></i> ' . _('Refresh'),
+                    'btn btn-secondary btn-sm',
+                    'type="button"'
+                )
+                . '</div>';
+        };
         echo '<div class="row">';
         // Offline hosts.
         echo '<div class="col-md-6">';
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Offline Hosts') . '</h4>';
+        echo $refreshButton('host-overview-offline-refresh');
         echo '</div>';
         echo '<div class="card-body">';
         echo '<table class="table table-sm mb-2" id="host-overview-offline">';
@@ -367,12 +381,14 @@ class HostManagement extends FOGPage
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Agent Versions') . '</h4>';
+        echo $refreshButton('host-overview-agents-refresh');
         echo '</div>';
         echo '<div class="card-body">';
         echo '<p class="mb-2" id="host-overview-agent-headline"></p>';
         // One row per enrolled host (#2385): the name opens the host, the
-        // version opens the host list filtered to it. Filled once from
-        // getOverviewAgentHosts, not on the poll: it is the whole fleet.
+        // version opens the host list filtered to it. Filled from
+        // getOverviewAgentHosts when the page opens and on the card's
+        // Refresh, not on the poll: it is the whole fleet.
         echo '<table class="table table-sm w-100" id="host-overview-agent-hosts">';
         echo '<thead><tr>';
         echo '<th>' . _('Host') . '</th>';

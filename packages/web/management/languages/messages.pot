@@ -10065,6 +10065,9 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
+msgid "Refresh"
+msgstr ""
+
 msgid "Refresh Settings Cache"
 msgstr ""
 
