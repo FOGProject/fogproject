@@ -239,6 +239,12 @@ const TABLE = [
     // from the script store, and extends FOGBase for the fault log. Net,
     // beside ContentEndpoint.
     'FosScriptsEndpoint' => 'Net',
+    // The FOS secret store (#2607): the decisions of service/fossecrets.php
+    // and its task token check. Both extend FOGBase for the settings and the
+    // fault log, which no RULES ancestry rule places. Net, beside
+    // FosScriptsEndpoint.
+    'FosSecretsEndpoint' => 'Net',
+    'FosTaskToken' => 'Net',
     // The per-task report token of the six FOS report endpoints (#2549): it
     // follows ContentToken and extends FOGBase for the same reason. Net,
     // beside it.

@@ -1025,8 +1025,15 @@ msgstr "使用此名称的主机名已经存在。"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
+msgid "A script names a secret as $FOGSECRET_ followed by the secret name. FOS gets the value only for a task that runs with its task token, and only when FOG_HOSTKEY_ALLOWED_SOURCES is set and the FOS machine is inside it. A boot with no task gets no secret. A name starts with a capital letter and holds only capital letters, digits and underscores, up to 64 characters."
+msgstr ""
+
 msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of this FOG server, one of its storage nodes, or its DHCP server. Needs the network.leaseimport permission."
 msgstr ""
+
+#, fuzzy
+msgid "A secret with this name exists. Use Replace value."
+msgstr "使用此名称的主机名已经存在。"
 
 #, fuzzy
 msgid "A selected role no longer exists"
@@ -1488,6 +1495,10 @@ msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add scope"
+msgstr "打印机"
+
+#, fuzzy
+msgid "Add secret"
 msgstr "打印机"
 
 #, fuzzy
@@ -2777,9 +2788,17 @@ msgstr ""
 msgid "Changed"
 msgstr "保存更改"
 
+#, fuzzy
+msgid "Changed by"
+msgstr "保存更改"
+
 #, fuzzy, php-format
 msgid "Changed in the last %d days"
 msgstr "成像在过去30天"
+
+#, fuzzy
+msgid "Changed on"
+msgstr "保存更改"
 
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
@@ -5248,6 +5267,13 @@ msgstr "核心"
 msgid "FOS Release"
 msgstr ""
 
+#, fuzzy
+msgid "FOS Secrets"
+msgstr "核心"
+
+msgid "FOS Secrets (values reach FOS for the root-run scripts)"
+msgstr ""
+
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -5278,6 +5304,10 @@ msgid "FOS kernel releases available to download"
 msgstr ""
 
 msgid "FOS kernels on this server are signed for UEFI Secure Boot"
+msgstr ""
+
+#, php-format
+msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
@@ -8339,6 +8369,10 @@ msgid "List Available Plugins"
 msgstr "已安装的插件"
 
 #, fuzzy
+msgid "List FOS Secrets"
+msgstr "设置"
+
+#, fuzzy
 msgid "List of MACs"
 msgstr "列表中的所有%s"
 
@@ -9633,7 +9667,19 @@ msgid "No scope has this name."
 msgstr "捐款将被禁用"
 
 #, fuzzy
+msgid "No secret has this name. Use Add secret."
+msgstr "捐款将被禁用"
+
+#, fuzzy
+msgid "No secret was selected"
+msgstr "在任务主机"
+
+#, fuzzy
 msgid "No selected release was found"
+msgstr "发送无有效类"
+
+#, fuzzy
+msgid "No selected secret was found"
 msgstr "发送无有效类"
 
 msgid "No settings match your search."
@@ -11829,6 +11875,10 @@ msgstr ""
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr ""
 
+#, fuzzy
+msgid "Replace value"
+msgstr "值"
+
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr ""
 
@@ -12375,6 +12425,10 @@ msgid "Save a filter"
 msgstr "打印机更新失败！"
 
 #, fuzzy
+msgid "Save a secret"
+msgstr "打印机更新失败！"
+
+#, fuzzy
 msgid "Save changes"
 msgstr "保存更改"
 
@@ -12650,6 +12704,49 @@ msgstr ""
 #, fuzzy
 msgid "Seconds."
 msgstr "图标"
+
+#, fuzzy
+msgid "Secret Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Secret Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Secret Delete Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Secret Delete Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Secret Update Fail"
+msgstr "内核更新"
+
+#, fuzzy
+msgid "Secret Update Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Secret added!"
+msgstr "打印机名称"
+
+#, fuzzy
+msgid "Secret deleted!"
+msgstr "打印机更新！"
+
+#, fuzzy
+msgid "Secret name"
+msgstr "LDAP服务器名称"
+
+#, fuzzy
+msgid "Secret updated!"
+msgstr "打印机更新！"
+
+msgid "Secret value"
+msgstr ""
 
 #, fuzzy
 msgid "Sector Size"
@@ -14043,6 +14140,10 @@ msgid "Stored addresses used"
 msgstr "存储节点名称"
 
 #, fuzzy
+msgid "Stored secrets"
+msgstr "主机ID"
+
+#, fuzzy
 msgid "Stored."
 msgstr "存储节点"
 
@@ -14995,6 +15096,10 @@ msgstr ""
 msgid "The default route of this server cannot be read, so the removal is refused."
 msgstr ""
 
+#, fuzzy
+msgid "The delete was not confirmed"
+msgstr "不复存在"
+
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
 
@@ -15410,6 +15515,9 @@ msgstr "方法不存在"
 msgid "The name is blank."
 msgstr "用户名"
 
+msgid "The name must start with a capital letter and hold only capital letters, digits and underscores, up to 64 characters."
+msgstr ""
+
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
@@ -15812,6 +15920,10 @@ msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS 
 msgstr ""
 
 #, fuzzy
+msgid "The secret could not be saved."
+msgstr "已成功更新"
+
+#, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "无法读取临时文件"
 
@@ -15820,6 +15932,9 @@ msgid "The selected site no longer exists"
 msgstr "不复存在"
 
 msgid "The server advertises AD directory identity and target-operation features."
+msgstr ""
+
+msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
 
 msgid "The server holds no hardware inventory hash for this host and wants the block on the next poll."
@@ -16011,6 +16126,14 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
+
+#, fuzzy
+msgid "The value is never shown again"
+msgstr "一个月值无效"
+
+#, fuzzy, php-format
+msgid "The value must be 1 to %d bytes."
+msgstr "未能保存"
 
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
@@ -17618,6 +17741,10 @@ msgstr "值"
 
 msgid "Variable contains"
 msgstr ""
+
+#, fuzzy
+msgid "Variable in a script"
+msgstr "启用"
 
 #, fuzzy
 msgid "Vendor"
@@ -20294,10 +20421,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Rule Update Success"
 #~ msgstr "用户创建"
-
-#, fuzzy
-#~ msgid "Rule Value"
-#~ msgstr "值"
 
 #, fuzzy
 #~ msgid "Rule added!"

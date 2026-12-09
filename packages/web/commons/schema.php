@@ -15284,3 +15284,21 @@ $this->schema[] = [
     "ALTER TABLE `tasks` "
     . "ADD COLUMN `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0",
 ];
+
+// 543
+$this->schema[] = [
+    // The FOS secret store (#2607). fosSecrets holds named secrets that a
+    // post-init or post-download script reads as $FOGSECRET_<NAME>. fsValue is
+    // the sealed value (FOG\Items\FosSecret::seal()), never the plain text. A
+    // secret is global, not per storage group. fsName is unique, so a name is
+    // one row. No other table points at it, so it needs no constraint.
+    "CREATE TABLE IF NOT EXISTS `fosSecrets` ( "
+    . "`fsID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`fsName` varchar(64) NOT NULL, "
+    . "`fsValue` text DEFAULT NULL, "
+    . "`fsUser` varchar(255) NOT NULL DEFAULT '', "
+    . "`fsDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`fsID`), "
+    . "UNIQUE KEY `fsName` (`fsName`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

@@ -398,6 +398,16 @@ return [
                 'foDate' => 'datetime DEFAULT NULL',
             ],
         ],
+        'fosSecrets' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `fosSecrets` ( `fsID` int(11) NOT NULL AUTO_INCREMENT, `fsName` varchar(64) NOT NULL, `fsValue` text DEFAULT NULL, `fsUser` varchar(255) NOT NULL DEFAULT \'\', `fsDate` datetime DEFAULT NULL, PRIMARY KEY (`fsID`), UNIQUE KEY `fsName` (`fsName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'fsID' => 'int(11) NOT NULL',
+                'fsName' => 'varchar(64) NOT NULL',
+                'fsValue' => 'text DEFAULT NULL',
+                'fsUser' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'fsDate' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'globalSettings' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `globalSettings` ( `settingID` int(11) NOT NULL AUTO_INCREMENT, `settingKey` varchar(255) NOT NULL, `settingDesc` longtext NOT NULL DEFAULT \'\', `settingValue` longtext NOT NULL DEFAULT \'\', `settingCategory` longtext NOT NULL DEFAULT \'\', PRIMARY KEY (`settingID`), UNIQUE KEY `settingKey` (`settingKey`), UNIQUE KEY `settingKey_2` (`settingKey`), UNIQUE KEY `settingKey_3` (`settingKey`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

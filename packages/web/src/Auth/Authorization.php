@@ -855,6 +855,13 @@ class Authorization extends FOGBase
             // postdownload.edit equals admin. No schema step seeds it, so
             // only '*' holders get it until an administrator grants it.
             'postdownload' => ['view', 'edit'],
+            // The FOS secret store (#2607). A secret reaches FOS for the
+            // root-run scripts, and the value is write-only: view lists the
+            // names, create adds a name, edit replaces a value, delete
+            // removes a name, and none of them reads a value back. No schema
+            // step seeds it, so only '*' holders get it until an
+            // administrator grants it.
+            'fossecret' => ['view', 'create', 'edit', 'delete'],
             // Storage Sync (#2322). syncpath.edit decides which storage
             // group's root-run scripts replace which other groups', so it
             // equals admin. No schema step seeds it, so only '*' holders get
