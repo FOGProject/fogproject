@@ -231,6 +231,9 @@ class MenuPinDeployHost extends Host
         if ('pending' === $key) {
             return $this->pending;
         }
+        if ('id' === $key) {
+            return 31;
+        }
         // The host's own assigned image, which must stay what it is.
         return 'imageID' === $key ? 77 : '';
     }
@@ -346,9 +349,43 @@ class MenuPinHooks
 {
     /** @var array image ids the requester may not see */
     public $hidden = [];
+    /** @var array host ids the requester may not see (#2641) */
+    public $hiddenHosts = [];
+    /** @var array each host scope question, as [id, userID] (#2641) */
+    public $hostAsked = [];
+
+    /**
+     * Forgets the host scope questions. A method, so a static analyzer
+     * does not narrow the property to the literal it was last set to.
+     *
+     * @return void
+     */
+    public function forgetAsked()
+    {
+        $this->hostAsked = [];
+    }
+
+    /**
+     * Were the host scope questions exactly these?
+     *
+     * @param array $expected each [id, userID]
+     *
+     * @return bool
+     */
+    public function askedIs(array $expected)
+    {
+        return $expected === $this->hostAsked;
+    }
 
     public function processEvent($event, $arguments = [])
     {
+        if ('OBJECT_SCOPE_CHECK' === $event && 'host' === $arguments['node']) {
+            $this->hostAsked[] = [$arguments['id'], $arguments['userID']];
+            if (in_array((int)$arguments['id'], $this->hiddenHosts, true)) {
+                $arguments['allowed'] = false;
+            }
+            return;
+        }
         if ('OBJECT_SCOPE_CHECK' === $event
             && in_array((int)$arguments['id'], $this->hidden, true)
         ) {
@@ -1240,5 +1277,99 @@ $t->check(
     1 === count($menu->falseCalls) && true === $menu->falseCalls[0][3]
 );
 $deployHost->valid = true;
+
+// ---------------------------------------------------------------------------
+// The host's site scope (#2641): the PIN carries the requester's rights, so a
+// registered host outside the requester's sites is refused, as at the console.
+// ---------------------------------------------------------------------------
+$msg = 'echo This host is not in a site this account manages.';
+$deployHost->forget();
+$deployHost->valid = true;
+$deployHost->pending = false;
+$hooks->hiddenHosts = [31];
+$hooks->forgetAsked();
+$world->setField('audit', []);
+livePin('818181', 'image', 21, 0);
+livePin('828282', 'image', 21, 1);
+livePin('838383', 'session', 12, 0);
+setPerms(['task.task', 'tasktype.1', 'tasktype.8']);
+
+// Image PIN, confirm post: refused, no task, and the PIN is not used.
+$menu = newMenu();
+$out = postPin(['bootpin' => '818181', 'imagePinConfirm' => 1, 'imagePinDeploy' => 1], $menu, '10.0.4.1');
+$t->check('image PIN, host out of scope: refused with the console message', false !== strpos($out, $msg));
+$t->check('and the PIN variable is cleared', false !== strpos($out, 'clear bootpin'));
+$t->check(
+    'and no task is made',
+    0 === count($deployHost->calls) && 0 === count($menu->falseCalls)
+);
+$t->check('and the PIN is not audited as used', 0 === count(auditRows('bootpin.used')));
+$t->check(
+    'and the scope was asked for the host with the requester id (5)',
+    $hooks->askedIs([[31, 5]])
+);
+// An unattended PIN, which would skip the confirm menu, is refused too.
+$deployHost->forget();
+$menu = newMenu();
+$out = postPin(['bootpin' => '828282', 'imagePinDeploy' => 1], $menu, '10.0.4.2');
+$t->check(
+    'unattended image PIN, host out of scope: refused, no task',
+    false !== strpos($out, $msg) && 0 === count($deployHost->calls)
+);
+// The refusal comes before the confirm menu.
+$menu = newMenu();
+$out = postPin(['bootpin' => '818181', 'imagePinDeploy' => 1], $menu, '10.0.4.3');
+$t->check('the confirm menu is not shown either', false === strpos($out, 'menu Deploy this image?'));
+
+// In scope: deploys as before.
+$hooks->hiddenHosts = [];
+$hooks->forgetAsked();
+$deployHost->forget();
+$out = postPin(['bootpin' => '818181', 'imagePinConfirm' => 1, 'imagePinDeploy' => 1], newMenu(), '10.0.4.4');
+$t->check(
+    'image PIN, host in scope: deploys',
+    1 === count($deployHost->calls) && false === strpos($out, $msg)
+);
+$t->check('and the scope was asked with the requester id (5)', $hooks->askedIs([[31, 5]]));
+
+// Session PIN: refused, no join.
+$hooks->hiddenHosts = [31];
+$menu = newMenu();
+$out = postPin(['bootpin' => '838383', 'sessionPinConfirm' => 1], $menu, '10.0.4.5');
+$t->check(
+    'session PIN, host out of scope: refused, no join',
+    false !== strpos($out, $msg) && 0 === count($menu->joins)
+);
+$menu = newMenu();
+$out = postPin(['bootpin' => '838383', 'sessionPinJoin' => 1], $menu, '10.0.4.6');
+$t->check('and no confirm menu', false === strpos($out, 'menu Join this multicast session?'));
+$hooks->hiddenHosts = [];
+$menu = newMenu();
+$out = postPin(['bootpin' => '838383', 'sessionPinConfirm' => 1], $menu, '10.0.4.7');
+$t->check('session PIN, host in scope: joins', 1 === count($menu->joins));
+
+// An unregistered host is not refused for site: no host to scope.
+$hooks->hiddenHosts = [31];
+$hooks->forgetAsked();
+// bootPin() reads menu rows for an unregistered host, which this fake has
+// none of, so the host check is called as the PIN paths call it.
+$hostCheck = new \ReflectionMethod(IpxeBootMenu::class, '_hostOutOfScope');
+$hostCheck->setAccessible(true);
+$deployHost->valid = false;
+$t->check(
+    'unregistered host: not refused for site, and scope not asked',
+    false === $hostCheck->invoke(newMenu(), 5) && $hooks->askedIs([])
+);
+$deployHost->valid = true;
+$deployHost->pending = true;
+$t->check(
+    'pending host: not refused for site, and scope not asked',
+    false === $hostCheck->invoke(newMenu(), 5) && $hooks->askedIs([])
+);
+$deployHost->pending = false;
+$t->check(
+    'registered host out of scope: refused',
+    true === $hostCheck->invoke(newMenu(), 5)
+);
 
 $t->finish();

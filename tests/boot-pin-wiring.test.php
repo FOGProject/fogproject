@@ -685,8 +685,15 @@ $t->check(
 );
 $t->check(
     'every refusal goes through _pinRefused() in the image scope',
-    2 === substr_count($imgBoot, '_pinRefused(')
-    && 2 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+    3 === substr_count($imgBoot, '_pinRefused(')
+    && 3 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+$t->check(
+    'the host must be in the requester\'s site scope, before the confirm (#2641)',
+    1 === preg_match(
+        "/_hostOutOfScope\(\s*\(int\)\\\$requester->get\('id'\)\s*\).*?_pinImageConfirm/s",
+        $imgBoot
+    )
 );
 $t->check('a use is audited as BOOTPIN_USED, by the requester', false !== strpos($imgBoot, 'Audit::BOOTPIN_USED') && false !== strpos($imgBoot, "'createdBy' => (string)\$requester->get('name')"));
 $t->check(

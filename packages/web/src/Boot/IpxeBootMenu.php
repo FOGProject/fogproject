@@ -2000,6 +2000,18 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
+        // The PIN carries the requester's rights, so the host must be in the
+        // requester's site scope, as for the console login (#2641). Before
+        // the confirm menu, the audit row and any join.
+        if ($this->_hostOutOfScope((int)$requester->get('id'))) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'host outside the requester site scope',
+                'This host is not in a site this account manages.'
+            );
+            return;
+        }
         if (!self::hasRequestParam('sessionPinConfirm')
             || !self::requestParam('sessionPinConfirm')
         ) {
@@ -2287,6 +2299,18 @@ class IpxeBootMenu extends BootMenuBase
                 $mac,
                 $gone,
                 'That image is no longer available.',
+                BootPin::SCOPE_IMAGE
+            );
+            return;
+        }
+        // The same host check as the console login (#2641), before the
+        // confirm menu and before any task.
+        if ($this->_hostOutOfScope((int)$requester->get('id'))) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'host outside the requester site scope',
+                'This host is not in a site this account manages.',
                 BootPin::SCOPE_IMAGE
             );
             return;
@@ -3202,16 +3226,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _refuseOutOfScope($tmpUser)
     {
-        // An unregistered or pending host has no host-bound task: it is
-        // imaged through falseTasking(), so there is no host to scope.
-        if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            return false;
-        }
-        if (Authorization::objectInScope(
-            'host',
-            (int)self::$Host->get('id'),
-            (int)$tmpUser->get('id')
-        )) {
+        if (!$this->_hostOutOfScope((int)$tmpUser->get('id'))) {
             return false;
         }
         $this->_say(
@@ -3219,6 +3234,28 @@ class IpxeBootMenu extends BootMenuBase
             ['echo This host is not in a site this account manages.']
         );
         return true;
+    }
+    /**
+     * Is the registered host outside this account's site scope (#2641)?
+     *
+     * Shared by the console login and the boot PIN paths. An unregistered
+     * or pending host has no host-bound task: it is imaged through
+     * falseTasking(), so there is no host to scope and this is false.
+     *
+     * @param int $userID the account whose scope is asked
+     *
+     * @return bool true when the host is registered and out of scope
+     */
+    private function _hostOutOfScope($userID)
+    {
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            return false;
+        }
+        return !Authorization::objectInScope(
+            'host',
+            (int)self::$Host->get('id'),
+            (int)$userID
+        );
     }
     /**
      * The menu item, task type and task name of a firmware menu entry.
