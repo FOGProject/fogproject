@@ -2970,6 +2970,34 @@ class IpxeBootMenu extends BootMenuBase
         return false;
     }
     /**
+     * Is this host in a site the account manages (#2641)?
+     *
+     * The web UI and the REST API refuse a host outside the account's site
+     * scope, so a task made from the menu has to as well. A host with no
+     * record (id below 1) is in every scope: objectInScope() answers true,
+     * so an unregistered host is imaged as before. Says why not on the
+     * client screen when the host is out of scope.
+     *
+     * @param object $tmpUser the account that signed in at the menu
+     *
+     * @return bool true when the menu refused
+     */
+    private function _refuseOutOfScope($tmpUser)
+    {
+        if (Authorization::objectInScope(
+            'host',
+            (int)self::$Host->get('id'),
+            (int)$tmpUser->get('id')
+        )) {
+            return false;
+        }
+        $this->_say(
+            'hostoutofscope',
+            ['echo This host is not in a site this account manages.']
+        );
+        return true;
+    }
+    /**
      * The menu item, task type and task name of a firmware menu entry.
      *
      * Only the two types the menu offers. Secure Boot dbx Update stays off
@@ -3126,6 +3154,9 @@ class IpxeBootMenu extends BootMenuBase
                 if (!$this->_mayStart($tmpUser, TaskType::DEPLOY)) {
                     return;
                 }
+                if ($this->_refuseOutOfScope($tmpUser)) {
+                    return;
+                }
                 $this->setTasking(self::requestParam('imageID', ''));
             } elseif (self::hasRequestParam('sessionJoin') && self::requestParam('sessionJoin')) {
                 // Same refusal as qihost, for the join item.
@@ -3147,6 +3178,9 @@ class IpxeBootMenu extends BootMenuBase
                     return;
                 }
                 if (!$this->_mayStart($tmpUser, TaskType::MULTICAST)) {
+                    return;
+                }
+                if ($this->_refuseOutOfScope($tmpUser)) {
                     return;
                 }
                 // The name can arrive with the credentials, in which case
@@ -3182,6 +3216,9 @@ class IpxeBootMenu extends BootMenuBase
                 // The account needs the task type permission, the check the
                 // web UI and Deploy Image use.
                 if (!$this->_mayStart($tmpUser, $fw['type'])) {
+                    return;
+                }
+                if ($this->_refuseOutOfScope($tmpUser)) {
                     return;
                 }
                 $this->_firmwareTasking($fw['type'], $fw['name']);

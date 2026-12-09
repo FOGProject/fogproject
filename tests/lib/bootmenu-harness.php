@@ -1730,6 +1730,32 @@ class Authorization
      */
     public static $denied = [];
     /**
+     * The host ids outside the account's site scope (#2641). Empty by
+     * default: every host is in scope.
+     *
+     * @var array
+     */
+    public static $outOfScopeHosts = [];
+    /**
+     * In scope unless the scenario lists the host. Like the real method, an
+     * id below 1 (a host with no record) is always in scope.
+     *
+     * @param string $node   the node
+     * @param int    $id     the object id
+     * @param int    $userID the account id
+     *
+     * @return bool
+     */
+    public static function objectInScope($node, $id, $userID = null)
+    {
+        $id = (int)$id;
+        if ($id < 1) {
+            return true;
+        }
+        return !('host' === $node
+            && in_array($id, self::$outOfScopeHosts, true));
+    }
+    /**
      * Allowed unless the scenario denies the type.
      *
      * @param int $typeID the ttID

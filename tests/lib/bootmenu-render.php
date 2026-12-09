@@ -265,6 +265,11 @@ Route::$rows = [
 foreach ((array)($scenario['mcastAssoc'] ?? []) as $assoc) {
     Route::$rows['multicastsessionassociation'][] = (object)$assoc;
 }
+// 'taskTypes' adds task type rows by id, for the Deploy (1) and Join
+// Multicast (8) branches (#2641). Off unless a scenario names them.
+foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
+    Route::$rows['tasktype'][] = (object)['id' => (int)$ttID, 'name' => "Type $ttID"];
+}
 // Image rows `new Image($id)` finds, for a task whose image the session replaces.
 Route::$rows['imagesbyid'] = (array)($scenario['imagesById'] ?? []);
 
@@ -385,6 +390,8 @@ if (!empty($scenario['login'])) {
 // phase 5). Both off unless a scenario names them.
 \FOG\StubLogin::$valid = empty($scenario['badLogin']);
 \FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
+// 'outOfScopeHosts': host ids outside the account's site scope (#2641).
+\FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.
