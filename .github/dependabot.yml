@@ -6,15 +6,15 @@
 # than as a follow-up -- before there is anything to watch, so the watch is
 # never retrofitted onto a dependency that has already been sitting there.
 #
-# TWO THINGS THIS FILE NEEDS THAT IT CANNOT DO ITSELF:
+# WHAT THIS FILE NEEDS THAT IT CANNOT DO ITSELF:
 #
 # 1. GitHub reads dependabot.yml from the repository's DEFAULT branch, which
-#    is `stable`. This file living on working-1.6 does nothing until it
-#    reaches stable -- which happens when working-1.6 becomes the release
-#    line, not before. Until then, treat dependency updates as manual:
-#    `composer outdated --direct` in packages/web.
-# 2. Dependabot must be enabled for the repository in its settings. That is
-#    not a file in this tree.
+#    is `stable`. An edit here takes effect when it reaches stable.
+# 2. Dependabot must be enabled for the repository in its settings.
+# 3. Dependabot updates composer.lock only, and vendor/ is committed.
+#    workflows/dependabot-vendor.yml installs vendor/ on its PRs. That job,
+#    automerge.yml and the regenerate job need FOG_WORKFLOWS_PRIVATE_KEY as a
+#    Dependabot secret: a run Dependabot starts cannot read Actions secrets.
 #
 # target-branch is not optional. Without it Dependabot opens against the
 # default branch, `stable`, where PRs are auto-closed -- so every update it

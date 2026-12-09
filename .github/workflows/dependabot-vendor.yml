@@ -1,0 +1,109 @@
+# Installs vendor/ on a Dependabot composer pull request (#2654).
+#
+# FOG commits packages/web/vendor/, and Dependabot updates composer.lock
+# only. So every Dependabot bump fails the required check "fogproject /
+# vendor matches composer.lock" until someone installs the tree. This job
+# installs it the way that check does, and pushes it to the Dependabot branch.
+#
+# Trust: the fog-workflows App already pushes PSR-2 and gettext fixes to PR
+# branches (the regenerate job). This job adds a push of vendor/ to Dependabot
+# composer branches. It is limited three ways:
+# - Dependabot opened the PR and started this run (a human re-run is skipped),
+#   from a branch in this repo whose name starts with dependabot/composer/,
+#   against dev-branch. The job builds the exact commit that event named, so
+#   a push fails if anyone moved the branch since.
+# - composer runs with --no-scripts --no-plugins, so no code from a package
+#   runs. The checkout keeps no credentials, and the App token is used only
+#   in the final push step.
+# - The push carries vendor/ only. The required checks still gate the merge.
+#
+# The App's push starts a new run whose actor is the App, so this job skips
+# that run: it cannot loop. If the regenerate job pushes first, this push is
+# rejected as not a fast-forward; re-run the job from a new Dependabot push
+# (comment `@dependabot recreate`). After the App's commit, Dependabot no
+# longer rebases the PR by itself; `@dependabot recreate` rebuilds it, and
+# this job runs again.
+#
+# Needs FOG_WORKFLOWS_PRIVATE_KEY as a DEPENDABOT secret. A run that Dependabot
+# starts reads Dependabot secrets only, not Actions secrets. Without it, the
+# token step fails and the vendor check stays red, as before.
+name: Dependabot vendor
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [dev-branch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-vendor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  vendor:
+    name: install vendor/ for Dependabot
+    if: >-
+      github.actor == 'dependabot[bot]'
+      && github.triggering_actor == 'dependabot[bot]'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.event.pull_request.head.ref, 'dependabot/composer/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # The same PHP and Composer as "vendor matches composer.lock" in
+      # fog-workflows fogproject-tests.yml. A different Composer writes
+      # different vendor/composer/ files, and the check fails.
+      - name: Set up PHP 7.4 and Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          tools: composer:2.10.3
+          extensions: json, openssl
+          coverage: none
+
+      - name: Install from the lock
+        working-directory: packages/web
+        run: composer install --no-interaction --no-progress --no-scripts --no-plugins
+
+      - name: Did vendor/ change?
+        id: diff
+        run: |
+          git add -A packages/web/vendor
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo 'vendor/ already matches composer.lock.'
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+            git diff --cached --stat | tail -1
+          fi
+
+      - name: Mint the App token
+        if: steps.diff.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.FOG_WORKFLOWS_APPID }}
+          private-key: ${{ secrets.FOG_WORKFLOWS_PRIVATE_KEY }}
+          owner: FOGProject
+          repositories: "fogproject"
+
+      - name: Commit and push vendor/
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          uid=$(gh api "/users/${BOT_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${BOT_SLUG}[bot]"
+          git config user.email "${uid}+${BOT_SLUG}[bot]@users.noreply.github.com"
+          git commit -q -m "deps: install vendor/ from composer.lock"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${HEAD_REF}"
