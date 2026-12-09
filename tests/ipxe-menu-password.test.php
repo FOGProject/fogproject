@@ -900,7 +900,11 @@ $paths = [
         ['login' => true]],
     'advLog' => [$who + ['advLog' => '1'], 12, 'pw12',
         ['login' => true, 'settings' => ['FOG_ADVANCED_MENU_LOGIN' => '1']]],
-    'key' => [['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'], 4, 'pw4', []],
+    // The key hop carries the login (#2645): an anonymous key is refused.
+    'key' => [$who + ['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'], 4, 'pw4',
+        ['login' => true]],
+    // An empty key clears the stored key, so it is asked like a full one.
+    'key clear' => [$who + ['key' => ''], 4, 'pw4', ['login' => true]],
     'sbenroll' => [['sbenroll' => '1'], 14, 'pw14', []],
     'session PIN' => [['bootpin' => '123456', 'sessionPinJoin' => '1'], 300,
         'pw300', []],
@@ -1060,9 +1064,9 @@ $t->check('advLog: the chain to advanced.php posts the password back',
         . 'chain -ar https://10.0.0.1/fog/service/ipxe/advanced.php##params'
     ));
 list($out) = $gateRun(
-    ['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE', 'menupass4' => 'pw4'],
+    $who + ['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE', 'menupass4' => 'pw4'],
     [4 => 'pw4'],
-    []
+    ['login' => true]
 );
 $t->check('key: the answer posts the password back too',
     ['4'] === $passParams($out));

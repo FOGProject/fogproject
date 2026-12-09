@@ -794,6 +794,15 @@ class StubHost extends StubModel
      */
     private $_taskRead = false;
     /**
+     * The manager whose update() records a write (#2645).
+     *
+     * @return HostManager
+     */
+    public function getManager()
+    {
+        return new HostManager();
+    }
+    /**
      * Reads a field, materialising the nested objects IpxeBootMenu expects.
      *
      * @param string $key the field to read
@@ -1741,7 +1750,13 @@ class StubLogin
         return 1;
     }
     /**
-     * Holds every permission.
+     * The permissions the account lacks (#2645). Empty by default.
+     *
+     * @var array
+     */
+    public static $denyPerms = [];
+    /**
+     * Holds every permission, except the ones a scenario denies.
      *
      * @param string $perm the permission
      *
@@ -1749,7 +1764,7 @@ class StubLogin
      */
     public function can($perm)
     {
-        return true;
+        return !in_array($perm, self::$denyPerms, true);
     }
 }
 

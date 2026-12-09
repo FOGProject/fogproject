@@ -489,7 +489,8 @@ $handled = function ($method, array $post, $remote, $known) use ($menuFor) {
     return $out;
 };
 $handlers = [
-    'keyset (fog.keyreg)' => ['keyset', ['key' => 'x']],
+    // The key hop carries the login (#2645), so it comes in by verifyCreds().
+    'verifyCreds key (fog.keyreg)' => ['verifyCreds', ['username' => 'u', 'password' => 'p', 'key' => 'x']],
     'sbEnroll (fog.enrollsecureboot)' => ['sbEnroll', ['sbenroll' => '1']],
     'bootPin, session scope (fog.multijoinpin)' => ['bootPin', ['bootpin' => '1']],
     'bootPin, image scope (fog.deployimagepin)' => ['bootPin', ['bootpin' => '1', 'imagePinDeploy' => '1']],
@@ -499,10 +500,6 @@ $handlers = [
 foreach ($handlers as $label => $h) {
     foreach ([false => 'an unregistered host', true => 'a registered host'] as $known => $who) {
         $known = (bool) $known;
-        // keyset() does nothing for a host with no record, before any ask.
-        if ('keyset' === $h[0] && !$known) {
-            continue;
-        }
         $out = $handled($h[0], $h[1], '203.0.113.5', $known);
         $t->check("$label, $who on the primary network: refused", false !== strpos($out, $refused));
         $out = $handled($h[0], $h[1], '10.9.9.40', $known);
@@ -569,7 +566,7 @@ $t->check('a failed read leaves only fog.local in the menu, for a registered hos
 unset($world->menu[9]);
 $out = $asked(20, '10.9.8.40', false);
 $t->check('a failed read refuses an open submenu asked for by id', false !== strpos($out, $refused));
-$out = $handled('keyset', ['key' => 'x'], '10.9.8.40', true);
+$out = $handled('verifyCreds', ['username' => 'u', 'password' => 'p', 'key' => 'x'], '10.9.8.40', true);
 $t->check('a failed read refuses a handler that names an item', false !== strpos($out, $refused));
 $t->check('a failed read refuses the advanced menu script', [] !== $gate('10.9.8.40')['refusal']);
 $world->limitsFail = 1146;

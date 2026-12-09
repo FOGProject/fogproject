@@ -1147,6 +1147,10 @@ class IpxeBootMenu extends BootMenuBase
             // anonymous branches below.
             $this->bootPin();
         } elseif (self::hasRequestParam('key')) {
+            // A key posted with no username writes nothing (#2645). The
+            // key hop now carries the login and reaches keyset() through
+            // verifyCreds(); this branch stays so a menu cached before that
+            // gets a clear message, not a silent write.
             $this->keyset();
         } elseif (self::hasRequestParam('sbenroll')) {
             // Ahead of the unregistered branch: an unregistered machine can
@@ -1564,7 +1568,16 @@ class IpxeBootMenu extends BootMenuBase
                 'echo -n Please enter the product key : ',
                 'read key',
             ],
-            $this->_chainParams(['param key ${key}'])
+            $this->_chainParams(
+                [
+                    'param key ${key}',
+                    // The key hop carries the login the way a session join
+                    // does (_sessChain), so keyset() can check the account
+                    // (#2645).
+                    'param username ${username}',
+                    'param password ${password}',
+                ]
+            )
         );
         $this->_parseMe($Send);
     }
@@ -2957,11 +2970,27 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Set's the product key
      *
+     * Writes only for an account that signed in on this request (#2645):
+     * verifyCreds() passes it in. Called with no account it refuses. It also
+     * refuses a pending host, an account without host.edit, and a host
+     * outside the account's site scope, in that order.
+     *
+     * @param object|null $tmpUser the account that signed in at the menu
+     *
      * @return void
      */
-    public function keyset()
+    public function keyset($tmpUser = null)
     {
         if (!self::$Host->isValid()) {
+            return;
+        }
+        // The key hop carries the login. A key with no valid account behind
+        // it is the old anonymous write, and it is refused.
+        if (!is_object($tmpUser) || !$tmpUser->isValid()) {
+            $this->_say(
+                'keylogin',
+                ['echo Sign in to update the product key.']
+            );
             return;
         }
         // The key is the answer to the fog.keyreg item, so its password
@@ -2969,6 +2998,27 @@ class IpxeBootMenu extends BootMenuBase
         if ($this->_refuseNotVisible('fog.keyreg')
             || $this->_refuseMenuPassword('fog.keyreg')
         ) {
+            return;
+        }
+        // The product key is a host edit, in the web UI as here.
+        if (!$tmpUser->can('host.edit')) {
+            $this->_say(
+                'nokeyperm',
+                ['echo That account may not edit hosts.']
+            );
+            return;
+        }
+        // A pending host gets no write. _refuseOutOfScope() exempts it because
+        // tasking goes through falseTasking(), but this writes the host's own
+        // row, so the scope check below must not be skipped for it.
+        if (self::$Host->get('pending')) {
+            $this->_say(
+                'keypending',
+                ['echo This host must be registered before its product key can be set.']
+            );
+            return;
+        }
+        if ($this->_refuseOutOfScope($tmpUser)) {
             return;
         }
         // Aisle 029: boot.php is unauthenticated and the request is neither escaped
@@ -3283,7 +3333,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // The password of the item this request is for, if it has one (#2254).
         // The posted menupass values are the proof, so a direct post does not
-        // get round the stub. For advLog, keyreg and debugAccess it is asked
+        // get around the stub. For advLog, keyreg, key and debugAccess it is asked
         // here, before any credential is read. Deploy (qihost), join
         // (sessionJoin) and firmware (fwTask) are asked inside their own
         // branch, after the login and after _refuseUnregistered(): a host
@@ -3313,6 +3363,9 @@ class IpxeBootMenu extends BootMenuBase
             }
             if (self::hasRequestParam('keyreg') && self::requestParam('keyreg')) {
                 $this->keyreg();
+            } elseif (self::hasRequestParam('key')) {
+                // The key hop of fog.keyreg (#2645), with the login.
+                $this->keyset($tmpUser);
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
@@ -4296,6 +4349,12 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $pick) {
             return false;
         }
+        // Already proved on this request: verifyCreds() asks the key item
+        // before the login, and keyset() asks it again (#2645). The second
+        // ask must not count or audit the same password twice.
+        if ([] === array_diff($pick['path'], $this->_carry)) {
+            return false;
+        }
         if (!$this->_menuPasswordsOk($pick['id'], $pick['path'])) {
             return true;
         }
@@ -4453,8 +4512,9 @@ class IpxeBootMenu extends BootMenuBase
      * The items a posted credential request is for, by name (#2254).
      *
      * The same order verifyCreds() takes its branches in: advLog is its own
-     * check, then the first of keyreg, qihost, sessionJoin, fwTask, menuaccess
-     * and debugAccess. menuaccess is the Back entry, not an item. qihost,
+     * check, then the first of keyreg, key, qihost, sessionJoin, fwTask,
+     * menuaccess and debugAccess. key is the key hop of keyreg and counts
+     * when posted empty too. menuaccess is the Back entry, not an item. qihost,
      * sessionJoin and fwTask name no item here: verifyCreds() asks for them in
      * their own branch. They stay in the list so the first match is the same.
      *
@@ -4473,6 +4533,8 @@ class IpxeBootMenu extends BootMenuBase
         foreach (
             [
                 'keyreg' => 'fog.keyreg',
+                // The key hop of the same item (#2645).
+                'key' => 'fog.keyreg',
                 // Asked in their own branch, after _refuseUnregistered().
                 'qihost' => '',
                 'sessionJoin' => '',
@@ -4482,7 +4544,10 @@ class IpxeBootMenu extends BootMenuBase
                 'debugAccess' => 'fog.debug',
             ] as $param => $name
         ) {
-            if (self::hasRequestParam($param) && self::requestParam($param)) {
+            // A key of '' clears the stored key, so it is asked for too.
+            if (self::hasRequestParam($param)
+                && ('key' === $param || self::requestParam($param))
+            ) {
                 if ('' !== $name) {
                     $names[] = $name;
                 }
