@@ -15333,3 +15333,66 @@ $this->schema[] = [
     . "go out once per boot, and every request is logged. (Default on)',"
     . "'1','Security')",
 ];
+
+// 546
+$this->schema[] = [
+    // Firmware Inventory and Firmware Update on the iPXE boot menu (#2457,
+    // phase 5). Two registered-host items: pxeRegOnly 1 shows them only to a
+    // registered host, because the firmware report needs a host record.
+    //
+    // Keyed on pxeName with no pxeID, as IpxeBootMenu::_menuOpt() matches
+    // these rows by name. pxeMenu is user-writable with an auto_increment
+    // key, so "the next free id" is only true on a pristine install. The
+    // NOT EXISTS makes a second run add nothing, and an administrator who
+    // already made an item of that name keeps it.
+    //
+    // pxeParams is the login chain of fog.deployimage as step 374 left it,
+    // with the handler flag fwTask and the param fwtype that
+    // IpxeBootMenu::verifyCreds() reads. pxeHotKeyEnable and pxeKeySequence
+    // are NOT NULL columns added by a later ALTER, so they are listed. The
+    // text holds no apostrophe: each value is a single-quoted SQL literal.
+    "INSERT INTO `pxeMenu` "
+    . "(`pxeName`,`pxeDesc`,`pxeParams`,`pxeRegOnly`,`pxeArgs`,`pxeDefault`,"
+    . "`pxeHotKeyEnable`,`pxeKeySequence`) "
+    . "SELECT 'fog.fwinventory','Firmware Inventory','login\n"
+    . "params\n"
+    . "param mac0 \${net0/mac}\n"
+    . "param arch \${arch}\n"
+    . "param username \${username}\n"
+    . "param password \${password}\n"
+    . "param fwTask 1\n"
+    . "param fwtype inventory\n"
+    . "isset \${netX/mac} && param macboot \${netX/mac} ||\n"
+    . "isset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\n"
+    . "isset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\n"
+    . "isset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\n"
+    . "isset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\n"
+    . "isset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\n"
+    . "isset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\n"
+    . "isset \${net7/mac} && param mac7 \${net7/mac} || goto bootme',"
+    . "1,NULL,0,'0','' FROM DUAL "
+    . "WHERE NOT EXISTS "
+    . "(SELECT 1 FROM `pxeMenu` WHERE `pxeName`='fog.fwinventory')",
+    "INSERT INTO `pxeMenu` "
+    . "(`pxeName`,`pxeDesc`,`pxeParams`,`pxeRegOnly`,`pxeArgs`,`pxeDefault`,"
+    . "`pxeHotKeyEnable`,`pxeKeySequence`) "
+    . "SELECT 'fog.fwupdate','Firmware Update','login\n"
+    . "params\n"
+    . "param mac0 \${net0/mac}\n"
+    . "param arch \${arch}\n"
+    . "param username \${username}\n"
+    . "param password \${password}\n"
+    . "param fwTask 1\n"
+    . "param fwtype update\n"
+    . "isset \${netX/mac} && param macboot \${netX/mac} ||\n"
+    . "isset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\n"
+    . "isset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\n"
+    . "isset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\n"
+    . "isset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\n"
+    . "isset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\n"
+    . "isset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\n"
+    . "isset \${net7/mac} && param mac7 \${net7/mac} || goto bootme',"
+    . "1,NULL,0,'0','' FROM DUAL "
+    . "WHERE NOT EXISTS "
+    . "(SELECT 1 FROM `pxeMenu` WHERE `pxeName`='fog.fwupdate')",
+];
