@@ -289,7 +289,7 @@ class MenuPinMenu extends IpxeBootMenu
 
     public function multijoin($msid, $username = null, $userID = null)
     {
-        $this->joins[] = [$msid, $username];
+        $this->joins[] = [$msid, $username, $userID];
     }
 
     public function falseTasking($mc = false, $Image = false, $username = null)
@@ -641,6 +641,7 @@ $out = postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0
 $t->check('the confirm post joins once', 1 === count($menu->joins));
 $t->check('the join is for the PIN\'s session', 12 === ($menu->joins[0][0] ?? 0));
 $t->check('and runs as the requester, not as a typed username', 'tech.admin' === ($menu->joins[0][1] ?? ''));
+$t->check('and is scoped as the requester (id 5), for the session image (#2641)', 5 === ($menu->joins[0][2] ?? null));
 $t->check('the PIN variable is cleared before the join', false !== strpos($out, 'clear bootpin'));
 $used = auditRows('bootpin.used');
 $t->check('one bootpin.used audit row', 1 === count($used));

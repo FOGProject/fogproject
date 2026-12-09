@@ -409,7 +409,7 @@ if (!empty($scenario['login'])) {
 // 'outOfScopeHosts': host ids outside the account's site scope (#2641).
 \FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
 \FOG\Authorization::$zeroIdOutOfScope = !empty($scenario['zeroIdOutOfScope']);
-\FOG\Authorization::$outOfScopeImages =array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
+\FOG\Authorization::$outOfScopeImages = array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.
@@ -684,7 +684,6 @@ register_shutdown_function(
             echo '#scopecalls ', json_encode(
                 [
                     'image' => \FOG\BootPin::$imageCalls,
-                    'list' => \FOG\Authorization::$listCalls,
                 ]
             ), "\n";
         }

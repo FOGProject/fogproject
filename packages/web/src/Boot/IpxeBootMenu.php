@@ -1584,7 +1584,7 @@ class IpxeBootMenu extends BootMenuBase
         // answered the size and wait prompts, so this is a create, not a
         // lookup.
         if (self::hasRequestParam('sessclients')) {
-            $this->sesscreate();
+            $this->sesscreate($userID);
             return;
         }
         // cancel() and complete() blank msName, so an empty name is not a
@@ -1756,7 +1756,7 @@ class IpxeBootMenu extends BootMenuBase
             str_replace("\0", '', (string)IpxeForm::param('sessname', ''))
         );
     }
-    public function sesscreate()
+    public function sesscreate($userID = null)
     {
         $sessname = self::_sessName();
         $expected = (int)self::requestParam('sessclients');
@@ -1773,6 +1773,19 @@ class IpxeBootMenu extends BootMenuBase
                     'echo Only a registered host can create a session.',
                     'sleep 3',
                 ]
+            );
+            return;
+        }
+        // The session multicasts the host's own image, so that image must be
+        // in the signed-in account's scope, as for Deploy Image (#2641).
+        $hostImage = (int)self::$Host->get('imageID');
+        if (null !== $userID
+            && $hostImage >= 1
+            && !BootPin::imageInScope($hostImage, $userID)
+        ) {
+            $this->_say(
+                'sessimageoutofscope',
+                ['echo That image is not in a site this account manages.']
             );
             return;
         }
@@ -1937,9 +1950,12 @@ class IpxeBootMenu extends BootMenuBase
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        // The session's image must be in the requester's scope, as for a
+        // join at the menu (#2641): the PIN carries that account's rights.
         $this->multijoin(
             (int)$row['targetID'],
-            (string)$requester->get('name')
+            (string)$requester->get('name'),
+            (int)$requester->get('id')
         );
     }
     /**
@@ -2657,15 +2673,16 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
-            // Only the images the account may deploy: the list boundary,
-            // where null means no narrowing.
-            $allowed = Authorization::scopedObjectIDs('image', $userID);
-            if (null !== $allowed) {
+            // Only the images the account may deploy, by the same rule
+            // setTasking() refuses with. scopedObjectIDs() does not read
+            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
+            // image the deploy then refuses.
+            if (null !== $userID) {
                 $Images = array_values(
                     array_filter(
                         (array)$Images,
-                        function ($Image) use ($allowed) {
-                            return in_array((int)$Image->id, $allowed, true);
+                        function ($Image) use ($userID) {
+                            return BootPin::imageInScope((int)$Image->id, $userID);
                         }
                     )
                 );
@@ -2760,8 +2777,8 @@ class IpxeBootMenu extends BootMenuBase
      *                         requested the PIN.
      * @param int|null $userID The account that signed in at the menu, whose
      *                         site scope the session's image has to be in
-     *                         (#2641). A join by boot PIN passes none: the
-     *                         PIN's own checks cover it.
+     *                         (#2641). A join by boot PIN passes the account
+     *                         that requested the PIN. Null skips the check.
      *
      * @return void
      */
@@ -2773,8 +2790,13 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike.
-        if (null !== $userID && !BootPin::imageInScope((int)$msImage, $userID)) {
+        // host and for falseTasking() alike. A session whose image is gone
+        // (deleted while queued) has no image to scope, and keeps the old
+        // behavior rather than a site message that would be wrong.
+        if (null !== $userID
+            && (int)$msImage >= 1
+            && !BootPin::imageInScope((int)$msImage, $userID)
+        ) {
             $this->_say(
                 'sessimageoutofscope',
                 ['echo That session\'s image is not in a site this account manages.']

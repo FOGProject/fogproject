@@ -257,8 +257,8 @@ $t->check(
 $t->check('and that the session is still open', false !== strpos($boot, 'BootPin::sessionOpen($session)'));
 $t->check('and that the requester can sign in at all (not API only)', false !== strpos($boot, '$requester->isAPIOnly()'));
 $t->check(
-    'the join passes the requester as the task owner',
-    1 === preg_match('/\$this->multijoin\(\s*\(int\)\$row\[\'targetID\'\],\s*\(string\)\$requester->get\(\'name\'\)\s*\)/', $boot)
+    'the join passes the requester as the task owner, and as the scope account',
+    1 === preg_match('/\$this->multijoin\(\s*\(int\)\$row\[\'targetID\'\],\s*\(string\)\$requester->get\(\'name\'\),\s*\(int\)\$requester->get\(\'id\'\)\s*\)/', $boot)
 );
 $t->check(
     'multijoin() takes the owner and falls back to the posted username',

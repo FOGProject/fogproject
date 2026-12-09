@@ -822,6 +822,11 @@ class StubHost extends StubModel
                 return new StubModel(
                     ['id' => 1, 'sysuuid' => $this->data['sysuuid'] ?? '']
                 );
+            case 'imageID':
+                // The host's own image column: a scenario's own value, else
+                // the id of its fixture image (#2641).
+                return $this->data['imageID']
+                    ?? ((array)($this->data['image'] ?? []))['id'] ?? '';
         }
         return parent::get($key);
     }
@@ -1787,35 +1792,6 @@ class Authorization
      */
     public static $zeroIdOutOfScope = false;
     /**
-     * Each scopedObjectIDs() call: [node, user id].
-     *
-     * @var array
-     */
-    public static $listCalls = [];
-    /**
-     * The list boundary: the image ids of the fixture rows minus the ones a
-     * scenario puts out of scope, or null (no narrowing) when it puts none.
-     *
-     * @param string   $node   the node
-     * @param int|null $userID the account id
-     *
-     * @return array|null
-     */
-    public static function scopedObjectIDs($node, $userID = null)
-    {
-        self::$listCalls[] = [$node, $userID];
-        if ('image' !== $node || [] === self::$outOfScopeImages) {
-            return null;
-        }
-        $ids = [];
-        foreach ((array)(Route::$rows['image'] ?? []) as $row) {
-            if (!in_array((int)$row->id, self::$outOfScopeImages, true)) {
-                $ids[] = (int)$row->id;
-            }
-        }
-        return $ids;
-    }
-    /**
      * Allowed unless the scenario denies the type.
      *
      * @param int $typeID the ttID
@@ -1969,7 +1945,7 @@ class BootPin
      */
     public static $imageCalls = [];
     /**
-     * The image rule (#2641), as BootPin.php:586 has it. With a user, it asks
+     * The image rule (#2641), as BootPin::imageInScope() has it. With a user, it asks
      * Authorization::objectInScope('image', ...). With no user (null), the
      * real method only checks that the image exists, so a plugin's scope is
      * not asked. Core SiteScope has no image node: the scenario's
