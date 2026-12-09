@@ -175,6 +175,10 @@ $t->check(
     && '' !== LeaseImport::sourceProblem('FOG1', $reserved)
     && '' !== LeaseImport::sourceProblem('FogMaster', $reserved)
     && '' === LeaseImport::sourceProblem('fog10', $reserved)
+    && '' !== LeaseImport::sourceProblem('fog1.lab', $reserved)
+    && '' !== LeaseImport::sourceProblem('FOG1.Other.Lab', $reserved)
+    && '' !== LeaseImport::sourceProblem('fogmaster', ['FogMaster.example.lab'])
+    && '' === LeaseImport::sourceProblem('fog1x.lab', $reserved)
 );
 $t->check(
     'the route reserves gethostname() and every nlServer that is not an import',
@@ -233,6 +237,8 @@ foreach ([
     'an expiry with no offset' => '2026-12-06T08:00:00',
     'an expiry that is not a string' => 12345,
     'an expiry that is not a date' => '2026-99-99T99:99:99Z',
+    'an expiry PHP would roll over (Feb 31)' => '2026-02-31T00:00:00Z',
+    'an expiry with hour 24' => '2026-12-06T24:00:00Z',
 ] as $label => $value) {
     $kept = LeaseImport::lease(['family' => 'v4', 'address' => '10.0.0.1', 'mac' => 'aabbccddeeff', 'expires' => $value]);
     $t->check(
@@ -529,8 +535,8 @@ $t->check(
     && 0 === $byAddr['10.20.0.51']['hostID'] && false === $byAddr['10.20.0.51']['hostHidden']
 );
 $t->check(
-    'total() counts every row, as the Leases grid shows them all',
-    5 === $mgr->total()
+    'total() ignores the imported rows (the Overview card), total(true) counts them (the Leases grid)',
+    2 === $mgr->total() && 5 === $mgr->total(true)
 );
 
 // The storage node names an import may not take.

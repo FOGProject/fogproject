@@ -85,14 +85,16 @@ class LeaseImport
     /**
      * Why a source name is refused.
      *
-     * The name must be 1 to 64 characters of letters, digits, '.', '_' and
-     * '-'. Compared case-insensitively, it must not be the name of one of
-     * FOG's own DHCP servers, or an import could pose as FOG's own rows.
+     * The name must be 1 to MAX_SOURCE characters of letters, digits, '.',
+     * '_' and '-'. It must not match a reserved name, or an import could
+     * pose as FOG's own rows. A name matches a reserved name when the two are
+     * equal, or when their first DNS labels are equal, in any case.
      *
      * @param mixed $source   the name the request gave
      * @param array $reserved the names it may not take: gethostname() of the
-     *                        server that handles the request, and the nlServer
-     *                        of every row that is not an import
+     *                        server that handles the request, the nlServer
+     *                        of every row that is not an import, and the name
+     *                        and hostname of every storage node
      *
      * @return string the reason, or '' when the name is fine
      */
@@ -109,9 +111,20 @@ class LeaseImport
                 self::MAX_SOURCE
             );
         }
+        // Whole name and first DNS label, so fog1 and fog1.lab clash either
+        // way round.
+        $label = function (string $name): string {
+            return strtolower(strstr($name, '.', true) ?: $name);
+        };
         foreach ($reserved as $name) {
-            if (0 === strcasecmp($source, (string)$name)) {
-                return _('source is the name of one of the DHCP servers of FOG');
+            $name = (string)$name;
+            if (0 === strcasecmp($source, $name)
+                || (
+                    '' !== $label($name)
+                    && $label($source) === $label($name)
+                )
+            ) {
+                return _('source is the name of this FOG server, one of its storage nodes, or its DHCP server');
             }
         }
         return '';
@@ -202,7 +215,22 @@ class LeaseImport
                 )
             ) {
                 try {
-                    $expires = (new \DateTimeImmutable($rawExpires))->getTimestamp();
+                    $when = new \DateTimeImmutable($rawExpires);
+                    $warn = \DateTimeImmutable::getLastErrors();
+                    // PHP rolls 02-31 over to 03-03: a date that does not
+                    // read back as written is unreadable.
+                    $written = substr($rawExpires, 0, 19);
+                    $local = new \DateTimeImmutable(
+                        $written,
+                        $when->getTimezone()
+                    );
+                    if (($warn && ($warn['warning_count'] || $warn['error_count']))
+                        || str_replace('T', ' ', $written) !== $local->format('Y-m-d H:i:s')
+                    ) {
+                        $expires = null;
+                    } else {
+                        $expires = $when->getTimestamp();
+                    }
                 } catch (\Exception $e) {
                     $expires = null;
                 }

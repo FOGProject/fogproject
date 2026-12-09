@@ -1492,7 +1492,8 @@ class NetworkManagement extends FOGPage
         // Written by the daemon on every successful pass, so it is set even
         // when a pass read no leases. Empty until the first pass.
         $seen = trim((string)self::getSetting('FOGNETSERVICESLASTREAD'));
-        $total = (new NetworkLeaseManager())->total();
+        // The grid below shows the imported leases, so the count does too.
+        $total = (new NetworkLeaseManager())->total(true);
         $capped = $total > NetworkLeaseManager::MAX_LISTED
             ? '<p>' . \Initiator::e(
                 sprintf(
