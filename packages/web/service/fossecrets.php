@@ -45,11 +45,7 @@ try {
             'mac' => filter_input(INPUT_POST, 'mac'),
             'reporttoken' => filter_input(INPUT_POST, 'fogreporttoken'),
             'boottoken' => filter_input(INPUT_POST, 'fogtoken'),
-            // filter_input(INPUT_SERVER) answers null under some SAPIs
-            // (php-cgi, some FastCGI setups), and a null caller is denied
-            // when a policy is set. $_SERVER holds the same SAPI value.
-            'remote' => filter_input(INPUT_SERVER, 'REMOTE_ADDR')
-                ?: ($_SERVER['REMOTE_ADDR'] ?? ''),
+            'remote' => filter_input(INPUT_SERVER, 'REMOTE_ADDR'),
         ]
     );
 } catch (\Throwable $e) {

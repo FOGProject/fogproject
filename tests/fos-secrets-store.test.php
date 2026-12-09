@@ -285,7 +285,9 @@ $t->check(
 foreach (
     [
         'export', 'getExportList', 'exportAll', 'import', 'importPost',
-        'delete', 'deletemulti',
+        'delete', 'deletemulti', 'adInfo', 'kernelfetch', 'initrdfetch',
+        'configure', 'authorize', 'requestClientInfo', 'clearAES',
+        'clearPMTasks', 'wakeEmUp', 'newPMDisplay', 'unisearch',
     ] as $method
 ) {
     $declared = (new \ReflectionMethod(FosSecretManagement::class, $method))
@@ -303,5 +305,27 @@ foreach (
         && [] === $run['queries']
     );
 }
+
+// Every other public FOGPage method is a sub a request can name. Each must be
+// declared by this page, except the plain rendering helpers listed here.
+$harmless = [
+    '__construct', 'index', 'set', 'get', '__toString', 'render', 'process',
+    'buildHeaderRow', 'buildRow', 'indexDivDisplay', 'getSpecialCrons',
+    'getKernels', 'getInitrds', 'adFieldsToDisplay', 'orderBy',
+];
+$inherited = [];
+foreach ((new \ReflectionClass(FosSecretManagement::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $m) {
+    $owner = $m->getDeclaringClass()->getName();
+    if ($m->isStatic() || in_array($m->getName(), $harmless, true)) {
+        continue;
+    }
+    if (0 === strpos($owner, 'FOG\\Base\\FOGPage') || 'FOG\\Base\\FOGBase' === $owner) {
+        $inherited[] = $m->getName();
+    }
+}
+$t->check(
+    'no public FOGPage sub is inherited unrefused: ' . implode(',', $inherited),
+    [] === $inherited
+);
 
 $t->finish();

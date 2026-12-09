@@ -135,7 +135,7 @@ if ('cli' !== PHP_SAPI) {
             return $hostRow;
         }
         if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
-            return [['taskID' => 7]];
+            return ($case['hasTask'] ?? true) ? [['taskID' => 7]] : [];
         }
         if (0 === strpos($sql, 'SELECT `tasks`.*')) {
             return $task;
@@ -152,6 +152,14 @@ if ('cli' !== PHP_SAPI) {
         dirname(__DIR__) . '/packages/web/service/fossecrets.php'
     );
     $src = str_replace("require '../commons/base.inc.php';", '', $src);
+    // php-cgi answers null to filter_input(INPUT_SERVER), which Apache and
+    // FPM do not, so the child reads the same SAPI value from $_SERVER. The
+    // source rule is tested without a SAPI in tests/fos-secrets-sources.test.php.
+    $src = str_replace(
+        "filter_input(INPUT_SERVER, 'REMOTE_ADDR')",
+        "\$_SERVER['REMOTE_ADDR']",
+        $src
+    );
     eval('?>' . $src);
     exit;
 }
@@ -328,13 +336,9 @@ $refused = [
         ['mac' => FSE_MAC, 'fogtoken' => FSE_BOOT],
         [],
     ],
-    'a valid token, the caller outside the sources' => [
-        ['remote' => '192.0.2.9'] + $base,
-        ['mac' => FSE_MAC, 'fogreporttoken' => FSE_REPORT],
-        [],
-    ],
-    'a valid token, no caller address' => [
-        ['remote' => ''] + $base,
+    // Inside, outside and no address: tests/fos-secrets-sources.test.php.
+    'a report token of a task that is no longer active' => [
+        ['hasTask' => false] + $base,
         ['mac' => FSE_MAC, 'fogreporttoken' => FSE_REPORT],
         [],
     ],

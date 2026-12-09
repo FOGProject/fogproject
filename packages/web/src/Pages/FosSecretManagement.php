@@ -379,6 +379,109 @@ class FosSecretManagement extends FOGPage
         self::_notFound();
     }
     /**
+     * Refuses the generic AD info read.
+     *
+     * @return void
+     */
+    public function adInfo()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic kernel fetch.
+     *
+     * @return void
+     */
+    public function kernelfetch()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic init fetch.
+     *
+     * @return void
+     */
+    public function initrdfetch()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic client configure.
+     *
+     * @return void
+     */
+    public function configure()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic client authorize, which rotates a host's tokens.
+     *
+     * @return void
+     */
+    public function authorize()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic client info request.
+     *
+     * @return void
+     */
+    public function requestClientInfo()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic clear of a host's client key. fossecret.edit must
+     * not reset a host.
+     *
+     * @return void
+     */
+    public function clearAES()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic clear of power management tasks.
+     *
+     * @return void
+     */
+    public function clearPMTasks()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic wake on LAN.
+     *
+     * @return void
+     */
+    public function wakeEmUp()
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic power management form.
+     *
+     * @param bool $ondemand unused
+     *
+     * @return void
+     */
+    public function newPMDisplay($ondemand = false)
+    {
+        self::_notFound();
+    }
+    /**
+     * Refuses the generic search across every class.
+     *
+     * @return string never returns
+     */
+    public function unisearch()
+    {
+        self::_notFound();
+        return '';
+    }
+    /**
      * Answers a generic sub this page does not offer.
      *
      * @return void
