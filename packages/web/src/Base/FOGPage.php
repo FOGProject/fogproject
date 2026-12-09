@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Items\BootFile;
+use FOG\Items\BootPin;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -2180,6 +2181,96 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         return ob_get_clean();
+    }
+    /**
+     * The request state of a Boot PIN modal: how long the PIN works (#2638).
+     *
+     * Shared by the image Boot PIN tab (prefix image-boot-pin) and the
+     * multicast PIN modal (prefix boot-pin). A number and a unit, or an exact
+     * "Expires at", and a preview line. fog.bootpin.lifetime.js converts the
+     * choice to the minutes the server takes; the server still enforces the
+     * maximum.
+     *
+     * Every text the JS shows is rendered here with _() into a data-
+     * attribute, so the JS carries no English. A unit whose shortest length
+     * is longer than BootPin::maxMinutes() is disabled, not hidden, so the
+     * administrator sees it exists and can raise the maximum.
+     *
+     * @param string $prefix The id prefix: boot-pin or image-boot-pin.
+     *
+     * @return string
+     */
+    public static function bootPinRequestFields($prefix)
+    {
+        $max = BootPin::maxMinutes();
+        $default = BootPin::humanMinutes(BootPin::pinMinutes());
+        // The unit, its label and its shortest length in minutes. A month is
+        // at least 28 days, a year at least 365. The values must match the
+        // FIXED and CALENDAR tables in fog.bootpin.lifetime.js, which does
+        // the conversion; this table only decides which units are disabled.
+        $units = [
+            'minutes' => [_('Minutes'), 1],
+            'hours' => [_('Hours'), 60],
+            'days' => [_('Days'), 1440],
+            'weeks' => [_('Weeks'), 10080],
+            'months' => [_('Months'), 40320],
+            'years' => [_('Years'), 525600]
+        ];
+        $options = '';
+        foreach ($units as $value => $unit) {
+            $options .= '<option value="' . $value . '"'
+                . ('minutes' === $value ? ' selected' : '')
+                . ($unit[1] > $max ? ' disabled' : '')
+                . '>' . \Initiator::e($unit[0]) . '</option>';
+        }
+        $data = [
+            'max-minutes' => (string)$max,
+            // %1$s is the minutes-text, %2$s the hours-text, %3$s the date.
+            'preview' => _('%1$s (%2$s) · expires %3$s (this computer\'s clock)'),
+            // Count-neutral abbreviations, each a whole phrase with its
+            // number, so a translator can move the number.
+            'minutes-text' => _('%1$s min'),
+            'hours-text' => _('%1$s h'),
+            'default-text' => sprintf(_('Default lifetime: %s'), $default),
+            'error-past' => _('Expires at must be later than now.'),
+            'error-min' => _('A PIN must work for at least 1 minute.'),
+            'error-max' => sprintf(
+                _('That is longer than the maximum of %s.'),
+                BootPin::humanMinutes($max)
+            )
+        ];
+        $attrs = '';
+        foreach ($data as $key => $value) {
+            $attrs .= ' data-' . $key . '="' . \Initiator::e($value) . '"';
+        }
+        return '<div id="' . $prefix . '-request"' . $attrs . '>'
+            . '<label for="' . $prefix . '-amount">'
+            . _('Lifetime')
+            . '</label>'
+            . '<div class="input-group">'
+            . '<input type="number" class="form-control" id="'
+            . $prefix . '-amount" min="0" step="any"/>'
+            . '<select class="form-select" id="' . $prefix . '-unit" '
+            . 'aria-label="' . \Initiator::e(_('Unit')) . '">'
+            . $options
+            . '</select>'
+            . '</div>'
+            . '<p class="form-text">'
+            . sprintf(_('Default: %s'), $default)
+            . '</p>'
+            . '<p class="form-text">'
+            . sprintf(_('Maximum: %s'), BootPin::humanMinutes($max))
+            . '</p>'
+            . '<label for="' . $prefix . '-expires-at">'
+            . _('Expires at')
+            . '</label>'
+            . '<input type="datetime-local" class="form-control" id="'
+            . $prefix . '-expires-at"/>'
+            . '<p class="form-text">'
+            . _('Optional. When set, it replaces the lifetime above.')
+            . '</p>'
+            . '<p id="' . $prefix . '-preview" aria-live="polite"></p>'
+            . '</div>';
     }
     /**
      * Process the information

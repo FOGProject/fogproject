@@ -414,6 +414,13 @@ class Page extends FOGBase
                 $files[] = 'js/Chart/chart.umd.min.js';
                 $files[] = 'js/fog/report/fog.report.panels.js';
             }
+            // The Boot PIN lifetime converter (#2638): the image Boot PIN
+            // tab and the multicast PIN modal both call
+            // FogBootPinLifetime.lifetime(). Before the node's own file,
+            // so the global exists when that file binds its handlers.
+            if ('image' === $node || 'task' === $node) {
+                $files[] = 'js/fog/fog.bootpin.lifetime.js';
+            }
         }
         if (isset($filepaths) && $filepaths && !file_exists($filepaths)) {
             $listpath = "js/fog/{$node}/fog.{$node}.list.js";

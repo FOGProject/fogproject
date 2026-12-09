@@ -319,6 +319,33 @@ class BootPin extends FOGController
     }
 
     /**
+     * A lifetime in the largest unit that divides it exactly, for the help
+     * lines on the PIN forms (#2638): 60 is "1 hour", 90 is "90 minutes",
+     * 2880 is "2 days", 20160 is "2 weeks". Months and years are not used:
+     * they have no fixed length in minutes.
+     *
+     * @param int $minutes The lifetime in minutes.
+     *
+     * @return string
+     */
+    public static function humanMinutes(int $minutes): string
+    {
+        if (0 !== $minutes && 0 === $minutes % 10080) {
+            $n = intdiv($minutes, 10080);
+            return sprintf(ngettext('%d week', '%d weeks', $n), $n);
+        }
+        if (0 !== $minutes && 0 === $minutes % 1440) {
+            $n = intdiv($minutes, 1440);
+            return sprintf(ngettext('%d day', '%d days', $n), $n);
+        }
+        if (0 !== $minutes && 0 === $minutes % 60) {
+            $n = intdiv($minutes, 60);
+            return sprintf(ngettext('%d hour', '%d hours', $n), $n);
+        }
+        return sprintf(ngettext('%d minute', '%d minutes', $minutes), $minutes);
+    }
+
+    /**
      * Checks a lifetime a caller chose for one PIN.
      *
      * Null means the caller chose none, so pinMinutes() applies. Anything

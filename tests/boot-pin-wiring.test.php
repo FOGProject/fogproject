@@ -1089,47 +1089,98 @@ foreach ([
 ] as $m) {
     $html = $renderModal($m[0], 90);
     $p = $m[1];
+    // The lifetime fields (#2638): a number, a unit, an optional exact
+    // expiry and a preview line. The old minutes-only box is gone.
     $t->check(
-        "{$m[1]} modal has the minutes input with min 1, max 1440, empty, placeholder = the default",
+        "{$m[1]} modal has the Lifetime number, empty, and no minutes-only box",
         1 === preg_match(
-            '/<input type="number"[^>]*id="' . $p . '-minutes" min="1" max="1440" placeholder="90"\/>/',
+            '/<label for="' . $p . '-amount">Lifetime<\/label><div class="input-group">'
+            . '<input type="number" class="form-control" id="' . $p . '-amount" min="0" step="any"\/>/',
             $html
         )
-        && false === strpos($html, 'id="' . $p . '-minutes" value')
+        && false === strpos($html, 'id="' . $p . '-minutes"')
     );
     $t->check(
-        "{$m[1]} modal says the default, in the plural",
-        false !== strpos($html, 'Default expiry is: 90 minutes')
+        "{$m[1]} modal has the unit select, minutes selected, all six units in order",
+        1 === preg_match(
+            '/<select class="form-select" id="' . $p . '-unit" aria-label="Unit">'
+            . '<option value="minutes" selected>Minutes<\/option>'
+            . '<option value="hours">Hours<\/option>'
+            . '<option value="days">Days<\/option>'
+            . '<option value="weeks" disabled>Weeks<\/option>'
+            . '<option value="months" disabled>Months<\/option>'
+            . '<option value="years" disabled>Years<\/option><\/select>/',
+            $html
+        )
     );
     $t->check(
-        "{$m[1]} modal says the default, in the singular",
-        false !== strpos($renderModal($m[0], 1), 'Default expiry is: 1 minute<')
+        "{$m[1]} modal has the Expires at datetime-local and the preview line",
+        1 === preg_match(
+            '/<label for="' . $p . '-expires-at">Expires at<\/label>'
+            . '<input type="datetime-local" class="form-control" id="' . $p . '-expires-at"\/>/',
+            $html
+        )
+        && false !== strpos($html, '<p id="' . $p . '-preview" aria-live="polite"></p>')
+        // The issued-expiry text keeps its own id.
+        && false !== strpos($html, '<span id="' . $p . '-expires"></span>')
     );
-    // The maximum is the administrator's setting: the input and the line
-    // both show it, and the default shown is clamped to it.
+    // Every text the JS shows comes from PHP, in data- attributes on the
+    // request div.
     $t->check(
-        "{$m[1]} modal with no maximum set shows max 1440 and 'Maximum: 1440 minutes'",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1440"/', $html)
-        && false !== strpos($html, 'Maximum: 1440 minutes<')
+        "{$m[1]} request div carries the maximum and every text the JS shows",
+        1 === preg_match('/<div id="' . $p . '-request"([^>]*)>/', $html, $attrs)
+        && false !== strpos($attrs[1], ' data-max-minutes="1440"')
+        && false !== strpos(
+            $attrs[1],
+            ' data-preview="%1$s (%2$s) · expires %3$s (this computer&#039;s clock)"'
+        )
+        && false !== strpos($attrs[1], ' data-minutes-text="%1$s min"')
+        && false !== strpos($attrs[1], ' data-hours-text="%1$s h"')
+        && false !== strpos($attrs[1], ' data-default-text="Default lifetime: 90 minutes"')
+        && false !== strpos($attrs[1], ' data-error-past="')
+        && false !== strpos($attrs[1], ' data-error-min="')
+        && false !== strpos($attrs[1], ' data-error-max="That is longer than the maximum of 1 day."')
     );
+    // The help lines read in human units, through BootPin::humanMinutes().
+    $sixty = $renderModal($m[0], 60);
+    $t->check(
+        "{$m[1]} modal on a default install reads 'Default: 1 hour' and 'Maximum: 1 day'",
+        false !== strpos($sixty, '>Default: 1 hour<')
+        && false !== strpos($sixty, '>Maximum: 1 day<')
+    );
+    $t->check(
+        "{$m[1]} modal with a default of 90 reads 'Default: 90 minutes'",
+        false !== strpos($html, '>Default: 90 minutes<')
+    );
+    // The maximum is the administrator's setting: the help line shows it,
+    // the units longer than it are disabled, and the default shown is
+    // clamped to it.
     $big = $renderModal($m[0], 90, 100000);
     $t->check(
-        "{$m[1]} modal with a maximum of 100000 shows max 100000 (no developer cap)",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="100000" placeholder="90"/', $big)
-        && false !== strpos($big, 'Maximum: 100000 minutes<')
+        "{$m[1]} modal with a maximum of 100000 enables weeks and months, not years (no developer cap)",
+        false !== strpos($big, '>Maximum: 100000 minutes<')
+        && false !== strpos($big, ' data-max-minutes="100000"')
+        && false !== strpos($big, '<option value="weeks">')
+        && false !== strpos($big, '<option value="months">')
+        && false !== strpos($big, '<option value="years" disabled>')
+    );
+    $t->check(
+        "{$m[1]} modal with a maximum of 525600 enables every unit",
+        false === strpos($renderModal($m[0], 90, 525600), ' disabled>')
     );
     $one = $renderModal($m[0], 60, 1);
     $t->check(
-        "{$m[1]} modal with a maximum of 1 reads 'Maximum: 1 minute' and clamps the default to 1",
-        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1" placeholder="1"/', $one)
-        && false !== strpos($one, 'Maximum: 1 minute<')
-        && false !== strpos($one, 'Default expiry is: 1 minute<')
+        "{$m[1]} modal with a maximum of 1 reads 'Maximum: 1 minute', clamps the default to 1, and enables only minutes",
+        false !== strpos($one, '>Maximum: 1 minute<')
+        && false !== strpos($one, '>Default: 1 minute<')
+        && false !== strpos($one, '<option value="minutes" selected>')
+        && false !== strpos($one, '<option value="hours" disabled>')
     );
     $fifteen = $renderModal($m[0], 60, 15);
     $t->check(
         "{$m[1]} modal with a maximum of 15 and a default of 60 shows a default of 15",
-        false !== strpos($fifteen, 'Default expiry is: 15 minutes<')
-        && false !== strpos($fifteen, 'Maximum: 15 minutes<')
+        false !== strpos($fifteen, '>Default: 15 minutes<')
+        && false !== strpos($fifteen, '>Maximum: 15 minutes<')
     );
     $t->check(
         "{$m[1]} Request PIN is primary on the right, Cancel outline on the left",
@@ -1145,20 +1196,71 @@ foreach ([
         && 1 === preg_match('/id="' . $p . '-close" class="[^"]*d-none"/', $html)
     );
 }
-// The JS: Request PIN no longer issues; the modal's own button posts minutes.
+// The JS: Request PIN no longer issues; the modal's own button posts the
+// minutes fog.bootpin.lifetime.js converted, the same ones the preview shows.
 foreach ([[$taskJs, 'boot-pin', 'pinSessionId'], [$imgJs, 'image-boot-pin', 'Common.id']] as $j) {
+    $submitAt = (int)strpos($j[0], "'click', '#" . $j[1] . "-submit'");
+    $submitBody = substr($j[0], $submitAt, 2000);
     $t->check(
-        "the {$j[1]} JS posts minutes only when the box is not empty, from the modal's own button",
-        false !== strpos($j[0], "'click', '#" . $j[1] . "-submit'")
-        && 1 === preg_match("/if \(minutes !== ''\) \{\s*opts\.minutes = minutes;/", $j[0])
+        "the {$j[1]} JS converts the lifetime with FogBootPinLifetime and draws the preview from it",
+        1 === preg_match(
+            '/function showPinLifetime\(\) \{.*?FogBootPinLifetime\.lifetime\(.*?'
+            . "FogBootPinLifetime\.describe\(result, form\.data\(\)\);.*?"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-preview'\)\.text\(shown\.text\).*?"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-submit'\)\.prop\('disabled', shown\.error \|\| pinBusy\);"
+            . '\s*return result;/s',
+            $j[0]
+        )
+    );
+    // A number the browser cannot parse reads as ''; it must become an
+    // error, not a silent default lifetime.
+    $t->check(
+        "the {$j[1]} JS turns an unparseable number into an error, not the default",
+        1 === preg_match(
+            '/amountField\[0\]\.validity\.badInput\s*\?\s*NaN\s*:/',
+            $j[0]
+        )
+    );
+    // An edit while a request is out must not turn Request PIN back on: a
+    // second click would issue a second PIN.
+    $t->check(
+        "the {$j[1]} JS keeps Request PIN off while a request is out",
+        1 === preg_match(
+            '/pinBusy = true;\s*btn\.prop\(\'disabled\', true\);\s*\$\.apiCall\(/',
+            $submitBody
+        )
+        && 1 === preg_match(
+            '/if \(mySeq !== pinSeq\) \{\s*return;\s*\}(\s*\/\/[^\n]*\n)*\s*pinBusy = false;\s*showPinLifetime\(\);/',
+            $submitBody
+        )
     );
     $t->check(
-        "the {$j[1]} JS resets to the request state with an empty box when the modal closes",
+        "the {$j[1]} JS posts nothing on an error, and minutes only when a lifetime was chosen",
+        $submitAt > 0
+        && 1 === preg_match(
+            '/lifetime = showPinLifetime\(\),.*?if \(lifetime\.error\) \{\s*return;\s*\}'
+            . '.*?if \(lifetime\.minutes !== null\) \{\s*opts\.minutes = lifetime\.minutes;/s',
+            $submitBody
+        )
+        // The post comes after the error return, never before it.
+        && strpos($submitBody, 'if (lifetime.error)') < strpos($submitBody, '$.apiCall(')
+    );
+    $t->check(
+        "the {$j[1]} JS resets the number, the unit, Expires at and the preview when the modal closes",
         1 === preg_match(
             "/hidden\.bs\.modal', function\(\) \{.*?showPinRequestState\(\);/s",
             $j[0]
         )
-        && false !== strpos($j[0], "\$('#" . $j[1] . "-minutes').val('');")
+        && 1 === preg_match(
+            '/function showPinRequestState\(\) \{\s*'
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-amount'\)\.val\(''\);\s*"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-unit'\)\.val\('minutes'\);\s*"
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-expires-at'\)\.val\(''\);"
+            . "[^}]*?pinBusy = false;"
+            . '\s*showPinLifetime\(\);\s*\}/s',
+            $j[0]
+        )
+        && false === strpos($j[0], "-minutes')")
     );
 }
 // The text between the row/tab button handler and the modal's submit handler
