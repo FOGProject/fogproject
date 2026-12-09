@@ -104,6 +104,7 @@ errorStat() { :; }
 version="1.6.0-test"
 ipxeVer="v2.0.0-fog.test"
 apacheuser="$(id -un)"
+NET_fog_server_ip="192.0.2.77"
 
 # A python reader, so the manifest is parsed by something other than the shell
 # that wrote it.
@@ -446,6 +447,15 @@ for s in autoexec.ipxe fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe;
     fi
 done
 ok "every copy of autoexec.ipxe carries the full DHCP/proxyDHCP/next-server/IPv6 walk"
+# The kit's one deliberate difference from fog-ipxe's script (forum 18348): a
+# stick booted on a NIC with no PXE ROM gets next-server = the DHCP server, so
+# when that route fails, or no next-server exists, the script tries THIS
+# server's own address before it prompts.
+for s in autoexec.ipxe fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe; do
+    [[ -f $X/$s ]] || continue
+    is "$(grep -c '^chain tftp://192.0.2.77/default.ipxe && exit' "$X/$s")" "2" \
+       "$s falls back to this server's own default.ipxe from :setserv and :netboot"
+done
 L="$X/fog-ipxe/autoexec.ipxe"
 for s in fog-ipxe/autoexec.ipxe secureboot-upstream/autoexec.ipxe; do
     [[ -f $X/$s ]] || continue
