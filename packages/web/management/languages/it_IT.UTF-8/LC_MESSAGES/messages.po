@@ -4537,6 +4537,10 @@ msgid "Edit Capone ID"
 msgstr "Export Snapins"
 
 #, fuzzy
+msgid "Edit MAC Address Description"
+msgstr "Descrizione Sito"
+
+#, fuzzy
 msgid "Edit groups"
 msgstr "Gruppo amministrativo"
 
@@ -8421,6 +8425,10 @@ msgid "MAC Address is invalid!"
 msgstr "MAC Format non è valido"
 
 #, fuzzy
+msgid "MAC Address not found on this host"
+msgstr "Non trovato su questo nodo"
+
+#, fuzzy
 msgid "MAC Addresses"
 msgstr "Indirizzo MAC"
 
@@ -10298,6 +10306,9 @@ msgid "Optional"
 msgstr "Luogo"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
+msgstr ""
+
+msgid "Optional, for example \"Dock NIC\""
 msgstr ""
 
 msgid "Optional. Chocolatey: a feed URL, folder or share. Flatpak: a remote name (empty means flathub). Snap: a channel (empty means the snap's default). WinGet: a source name (empty means winget; msstore is not supported)."

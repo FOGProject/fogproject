@@ -193,6 +193,45 @@ foreach ($m[1] as $arg) {
     }
 }
 
+// ------------------------------------------- a kept description column
+//
+// The host MAC Address tab keeps its per-MAC description as a real column
+// (`fogKeepColumn: true`). Three things make that hold: the tooltip rule
+// skips the column, a layout saved while the rule hid it is forced back to
+// visible, and the column escapes its free text.
+
+if ($desc !== '' && !preg_match(
+    '#if\s*\(col\.fogKeepColumn\s*===\s*true\)\s*\{\s*continue;#',
+    $desc
+)) {
+    $fails[] = 'fogDescriptionColumns() no longer skips a column marked '
+        . 'fogKeepColumn, so the MAC description is hidden again';
+}
+if (isset($load) && $load !== '' && !preg_match(
+    '#state\s*=\s*fogShowKeptDescriptionState\(keptDescriptionColumns,\s*state\);#',
+    $load
+)) {
+    $fails[] = 'stateLoadCallback no longer forces a kept description column '
+        . 'visible; a layout saved before it was kept still hides it';
+}
+if (!preg_match(
+    '#keptDescriptionColumns\s*=\s*fogKeptDescriptionColumns\(opts\.columns\);#',
+    $js
+)) {
+    $fails[] = 'registerTable() no longer fills keptDescriptionColumns';
+}
+
+$hostJs = file_get_contents($jsDir . '/host/fog.host.edit.js');
+if (!preg_match("#\{data:\s*'description',\s*fogKeepColumn:\s*true\}#", $hostJs)) {
+    $fails[] = 'the host MAC grid no longer keeps its Description column';
+}
+// The MAC grid's column-1 renderer. Anchored on the edit button it emits,
+// then required to escape the stored text on the way out.
+if (!preg_match('#macdesc-edit.*?\+\s*\$\.escapeHtml\(data#s', $hostJs)) {
+    $fails[] = 'the host MAC Description cell no longer escapes the stored '
+        . 'text; the description is free text and becomes an HTML sink';
+}
+
 // ----------------------------------------------------------------- report
 
 if ($fails) {
