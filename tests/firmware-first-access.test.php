@@ -249,6 +249,7 @@ function ffaTaskFixture($type)
                 'hostName' => 'lab-12', 'hostImage' => 7, 'hostPending' => 0])),
         ],
         'groups' => [ffaRow('Group', ['groupID' => 3, 'groupName' => 'g'])],
+        'groupMembers' => [['gmID' => 1, 'gmHostID' => 12, 'gmGroupID' => 3]],
         'hostMAC' => [$mac],
         'images' => [$image],
         'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7,
@@ -333,7 +334,8 @@ function ffaTaskChild($case)
     $flags = [];
     foreach ($bound as $params) {
         foreach ((array)$params as $key => $val) {
-            if (false !== stripos((string)$key, 'taskFirmwareFirst')) {
+            // A single insert names the column, a batch the field.
+            if (false !== stripos((string)$key, 'firmwareFirst')) {
                 $flags[] = (string)$val;
             }
         }
@@ -608,6 +610,10 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     $r = $taskRoute("host:$u:1", ['taskTypeID' => 1, 'firmwareFirst' => 0]);
     $t->check('REST host task: tasktype.1 only, firmwareFirst 0 creates the task unflagged ' . json_encode($r),
         'ALLOWED' === $r['status'] && 1 === $r['inserts'] && ['0'] === $r['flags']);
+    $r = $taskRoute("group:$f:1", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+    $t->check('REST group task: tasktype.30 holder, firmwareFirst 1 creates the tasks flagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && $r['inserts'] >= 1 && [] !== $r['flags']
+            && ['1'] === array_values(array_unique($r['flags'])));
     foreach (['host', 'group'] as $subject) {
         $r = $taskRoute("$subject:$u:1", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
         $t->check("REST $subject task: tasktype.1 only, firmwareFirst 1 is refused 403 and no task " . json_encode($r),
