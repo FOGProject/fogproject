@@ -14882,6 +14882,9 @@ msgstr "Komputer zgłosił ostatnio WŁĄCZONY Secure Boot. Nie ufa jeszcze jąd
 msgid "This host last reported UEFI firmware whose Secure Boot state could not be read, so FOS has nowhere to write the certificate."
 msgstr "Komputer zgłosił UEFI, którego stanu Secure Boot nie udało się odczytać, więc FOS nie ma gdzie zapisać certyfikatu."
 
+msgid "This host name breaks the hostname rule. Rename the host on the General tab first."
+msgstr ""
+
 #, php-format
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "Komputer zgłosił, że jego menedżer pakietów nie jest zainstalowany. Zainstaluj %s na komputerze, aby umożliwić zarządzanie oprogramowaniem."
