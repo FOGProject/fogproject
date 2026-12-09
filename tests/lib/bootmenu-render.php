@@ -381,11 +381,10 @@ $_GET = (array)($scenario['request'] ?? []);
 if (!empty($scenario['login'])) {
     FOGBase::$login = new \FOG\StubLogin();
 }
-// A wrong password, a task type the account may not start, and a refusal from
-// createImagePackage() (#2457, phase 5). All off unless a scenario names them.
+// A wrong password and a task type the account may not start (#2457,
+// phase 5). Both off unless a scenario names them.
 \FOG\StubLogin::$valid = empty($scenario['badLogin']);
 \FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
-\FOG\StubHost::$packageThrows = (string)($scenario['packageThrows'] ?? '');
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.

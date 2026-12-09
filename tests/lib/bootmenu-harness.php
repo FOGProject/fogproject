@@ -818,12 +818,6 @@ class StubHost extends StubModel
      */
     public static $packages = [];
     /**
-     * A message createImagePackage() throws, or '' for none.
-     *
-     * @var string
-     */
-    public static $packageThrows = '';
-    /**
      * Records a task the menu asks for. The real method writes the task row
      * and is covered by its own tests; here the call is the evidence.
      *
@@ -846,9 +840,6 @@ class StubHost extends StubModel
         $isGroup = false,
         $username = ''
     ) {
-        if ('' !== self::$packageThrows) {
-            throw new \Exception(self::$packageThrows);
-        }
         self::$packages[] = [(int)$TaskType->id, $taskName, $username];
         return '';
     }
