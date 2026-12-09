@@ -2822,7 +2822,9 @@ class IpxeBootMenu extends BootMenuBase
      * Set's the product key
      *
      * Writes only for an account that signed in on this request (#2645):
-     * verifyCreds() passes it in. Called with no account it refuses.
+     * verifyCreds() passes it in. Called with no account it refuses. It also
+     * refuses a pending host, an account without host.edit, and a host
+     * outside the account's site scope, in that order.
      *
      * @param object|null $tmpUser the account that signed in at the menu
      *
@@ -3181,7 +3183,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // The password of the item this request is for, if it has one (#2254).
         // The posted menupass values are the proof, so a direct post does not
-        // get round the stub. For advLog, keyreg, key and debugAccess it is asked
+        // get around the stub. For advLog, keyreg, key and debugAccess it is asked
         // here, before any credential is read. Deploy (qihost), join
         // (sessionJoin) and firmware (fwTask) are asked inside their own
         // branch, after the login and after _refuseUnregistered(): a host
