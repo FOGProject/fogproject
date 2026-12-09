@@ -1439,9 +1439,13 @@ abstract class FOGPage extends FOGBase
                 ];
                 break;
             case 'plugin':
+                // No 'import' entry (#2622). It opened the generic CSV row
+                // importer, which wrote plugins-table rows (installed,
+                // runfile) and installed nothing. A plugin arrives through
+                // the list page's archive upload (installArchive), which
+                // has its own gate; importPost() refuses this node.
                 $menu = [
-                    'list' => _('List Available Plugins'),
-                    'import' => _('Import a new Plugin')
+                    'list' => _('List Available Plugins')
                 ];
                 break;
             case 'task':
@@ -5643,6 +5647,23 @@ abstract class FOGPage extends FOGBase
     {
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
+        // Only a node whose menu offers Import imports (#2622). Every page
+        // with objects inherits this handler, so without the check a
+        // `<node>.create` holder could import tasks, roles or plugins that
+        // no menu offers, past the checks their own create paths run (a
+        // task's tasktype.N, for one). The built menu is the source: it
+        // carries the plugin hooks' Import entries and the user's rights.
+        if (!isset(self::_buildSubMenuItems($this->node)['import'])) {
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => _('This page has no import.'),
+                        'title' => _('Import Failed')
+                    ]
+                )
+            );
+        }
         self::$HookManager->processEvent(
             'IMPORT_POST'
         );
