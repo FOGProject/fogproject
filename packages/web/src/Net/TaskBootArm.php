@@ -219,9 +219,9 @@ class TaskBootArm extends FOGBase
      * on (a release then always goes to the boot IP) and when the IPs are the
      * same. The log line of a release with the match off names this IP.
      *
-     * @param int   $taskId the task
-     * @param string $ip    the requester
-     * @param array $io     seams: row, matchBootIp
+     * @param int    $taskId the task
+     * @param string $ip     the requester
+     * @param array  $io     seams: row, matchBootIp
      *
      * @return ?string the boot IP, cut for the log, or null
      */

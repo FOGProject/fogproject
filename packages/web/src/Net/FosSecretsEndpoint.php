@@ -34,7 +34,9 @@ use FOG\Managers\FosSecretManager;
  *  2. The POST body names a MAC and a valid task token (FosTaskToken::refusal()).
  *     A token in the query string is never read.
  *  3. The caller's IP is the IP that armed the task (TaskBootArm), and the
- *     secrets were not yet sent for that arm. The release is one atomic
+ *     secrets were not yet sent for that arm. With
+ *     FOG_FOS_SECRETS_REQUIRE_BOOT_IP set to 0, the IP part is skipped: any
+ *     IP gets the release, once, after a boot armed the task. The release is one atomic
  *     UPDATE before the reply is built. The first IP that boots a task owns
  *     it, so a computer that copies a MAC and boots first takes the release,
  *     and the real host is refused and the log shows two IPs.
@@ -87,7 +89,9 @@ class FosSecretsEndpoint extends FOGBase
      * @param array $io seams: resolve(string): array [Host|null, macs],
      *                  bootTask(array, string): int, secrets(): array
      *                  name => stored value, release(int, string): string
-     *                  ('' or the reason), log(string)
+     *                  ('' or the reason), differs(int, string): ?string
+     *                  (the boot IP when the match is off and it differs),
+     *                  log(string)
      *
      * @return array status, type, body and why (the reason of an empty
      *               answer, for the log and for a test; never sent)
