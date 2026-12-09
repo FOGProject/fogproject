@@ -157,6 +157,197 @@ function ffaRestChild($case)
 }
 
 /**
+ * Stands in for FOGURLRequests: the storage node is always reachable.
+ */
+class FfaAlwaysOnline
+{
+    public function isAvailable($ip, $timeout = 1, $port = -1)
+    {
+        return [true];
+    }
+
+    public function process($urls, $method = 'GET', $data = null, $sendAsJSON = false, $auth = false, $callback = false, $file = false, $timeout = false, $headers = false)
+    {
+        return [];
+    }
+}
+
+/**
+ * A fake PDO that answers a SELECT from a table fixture.
+ */
+class FfaFixturePdo extends FogFakePdo
+{
+    private $_fx;
+
+    public function __construct(array $fx)
+    {
+        $this->_fx = $fx;
+    }
+
+    public function prepare($sql)
+    {
+        $this->log[] = $sql;
+        preg_match('/FROM `(\w+)`/', $sql, $m);
+        $rows = $this->_fx[$m[1] ?? ''] ?? [];
+        if (preg_match('/`(\w+ID)` IN \(([^)]*)\)/', $sql, $in)) {
+            $ids = array_map(function ($v) {
+                return trim($v, "' ");
+            }, explode(',', $in[2]));
+            $rows = array_values(array_filter($rows, function ($r) use ($in, $ids) {
+                return in_array((string)($r[$in[1]] ?? ''), $ids, true);
+            }));
+        }
+        if (preg_match('/^\s*SELECT\s+COUNT/i', $sql)) {
+            $n = count($rows);
+            return new FogFakeStatement([[0 => $n, 'cnt' => $n, 'total' => $n]]);
+        }
+        return new FogFakeStatement($rows);
+    }
+}
+
+/**
+ * One database row for a model: every column it declares, '' unless named.
+ *
+ * @param string $class  the model class
+ * @param array  $values the columns to set
+ *
+ * @return array
+ */
+function ffaRow($class, array $values)
+{
+    $obj = \FOG\Base\FOGCore::getClass($class);
+    $p = new \ReflectionProperty($obj, 'databaseFields');
+    $p->setAccessible(true);
+    $row = [];
+    foreach ($p->getValue($obj) as $column) {
+        $row[$column] = '';
+    }
+    return array_merge($row, $values);
+}
+
+/**
+ * The tables Route::task() reads for host 12 and group 3: one enabled image
+ * on one storage node, and the one task type asked for.
+ *
+ * @param int $type the task type id
+ *
+ * @return array
+ */
+function ffaTaskFixture($type)
+{
+    $image = ffaRow('Image', ['imageID' => 7, 'imageName' => 'win',
+        'imagePath' => 'win', 'imageEnabled' => 1, 'imageTypeID' => 1,
+        'imagePartitionTypeID' => 1, 'imageOSID' => 9, 'imageFormat' => 0,
+        'imageProtect' => 0, 'imageTypeName' => 'Single Disk',
+        'imageTypeValue' => 'n', 'imagePartitionTypeName' => 'Everything',
+        'imagePartitionTypeValue' => 1]);
+    $mac = ffaRow('MACAddressAssociation', ['hmID' => 1, 'hmHostID' => 12,
+        'hmMAC' => '00:11:22:33:44:55', 'hmPrimary' => 1]);
+    return [
+        'hosts' => [
+            array_merge($image, $mac, ffaRow('Host', ['hostID' => 12,
+                'hostName' => 'lab-12', 'hostImage' => 7, 'hostPending' => 0])),
+        ],
+        'groups' => [ffaRow('Group', ['groupID' => 3, 'groupName' => 'g'])],
+        'groupMembers' => [['gmID' => 1, 'gmHostID' => 12, 'gmGroupID' => 3]],
+        'hostMAC' => [$mac],
+        'images' => [$image],
+        'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7,
+            'igaStorageGroupID' => 3, 'igaPrimary' => 1]],
+        'nfsGroups' => [ffaRow('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
+        'nfsGroupMembers' => [ffaRow('StorageNode', ['ngmID' => 5,
+            'ngmMemberName' => 'master', 'ngmGroupID' => 3,
+            'ngmIsMasterNode' => 1, 'ngmIsEnabled' => 1,
+            'ngmHostname' => '10.0.0.1', 'ngmInterface' => 'eth0',
+            'ngmRootPath' => '/images', 'ngmFTPPath' => '/images',
+            'ngmUser' => 'fog', 'ngmPass' => 'x', 'ngmMaxClients' => 10])],
+        'taskTypes' => [ffaRow('TaskType', ['ttID' => $type,
+            'ttName' => 'type ' . $type, 'ttIcon' => 'd.png', 'ttType' => 'down',
+            'ttIsAccess' => 'both'])],
+    ];
+}
+
+/**
+ * Child: the real Route::task() on a host or a group, `<subject>:<user>:<type>`.
+ *
+ * Prints the status and body of a refusal, the number of task rows written,
+ * and the taskFirmwareFirst values bound into them.
+ *
+ * @param string $case the case
+ *
+ * @return void
+ */
+function ffaTaskChild($case)
+{
+    list($subject, $userID, $type) = explode(':', $case);
+    $db = ffaBoot((int)$userID);
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new FfaAlwaysOnline());
+    $fixture = ffaTaskFixture((int)$type);
+    $db->pdo = new FfaFixturePdo($fixture);
+    $bound = [];
+    $db->responder = function ($sql, $params) use ($fixture, &$bound) {
+        if (preg_match('/^\s*INSERT INTO `(\w+)`/i', $sql, $m)) {
+            if ('tasks' === $m[1]) {
+                $bound[] = $params;
+            }
+            return [];
+        }
+        if (preg_match('/^\s*UPDATE `(\w+)`/i', $sql)
+            || false !== stripos($sql, 'information_schema')
+        ) {
+            return [];
+        }
+        if (!preg_match('/FROM `(\w+)`/i', $sql, $m)) {
+            return null;
+        }
+        $table = $m[1];
+        if (preg_match('/SELECT\s+COUNT/i', $sql)) {
+            $n = count($fixture[$table] ?? []);
+            return [['total' => $n, 'cnt' => $n, 0 => $n]];
+        }
+        if (in_array($table, ['globalSettings', 'tasks', 'snapinJobs', 'snapinTasks'], true)) {
+            return [];
+        }
+        $rows = $fixture[$table] ?? [];
+        if (preg_match('/WHERE `(\w+)`=:id\b/', $sql, $m)) {
+            $id = $params[':id'] ?? $params['id'] ?? null;
+            foreach ($rows as $row) {
+                if ((string)($row[$m[1]] ?? '') === (string)$id) {
+                    return $row;
+                }
+            }
+            return [];
+        }
+        return $rows;
+    };
+    $status = 'ALLOWED';
+    try {
+        Route::asValue(
+            function () use ($subject) {
+                Route::task($subject, 'host' === $subject ? 12 : 3);
+            }
+        );
+    } catch (\Throwable $e) {
+        $status = 'REFUSED ' . $e->getCode() . ' '
+            . str_replace("\n", ' ', $e->getMessage());
+    }
+    $flags = [];
+    foreach ($bound as $params) {
+        foreach ((array)$params as $key => $val) {
+            // A single insert names the column, a batch the field.
+            if (false !== stripos((string)$key, 'firmwareFirst')) {
+                $flags[] = (string)$val;
+            }
+        }
+    }
+    echo 'MARKER ' . json_encode([
+        'status' => $status,
+        'inserts' => count($bound),
+        'flags' => $flags,
+    ]) . "\n";
+}
+
+/**
  * Child: one page handler, `<handler>:<user>:<extra>`.
  *
  * Runs in the CLI. The handler ends with exit, so a shutdown function prints
@@ -255,6 +446,10 @@ function ffaPageChild($case)
 // A child runs under php-cgi, which fills php://input and the POST filter.
 if (isset($_GET['rest'])) {
     ffaRestChild((string)$_GET['rest']);
+    exit(0);
+}
+if (isset($_GET['task'])) {
+    ffaTaskChild((string)$_GET['task']);
     exit(0);
 }
 if (isset($_GET['page'])) {
@@ -394,9 +589,55 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     $t->check("REST /join: with tasktype.30 the same body is not refused by the gate ($line)",
         false === strpos($line, $noPermission));
 
+    $badSpellings = ['01', ' 1', '+1', '1.0', '2', 'yes', '', 2, [1]];
+    // POST /host/{id}/task and /group/{id}/task: the real Route::task(). The
+    // flag reaches the task row, a bad value is a 400, and a caller without
+    // tasktype.30 is refused; a refusal writes no task row.
+    $taskRoute = function ($case, array $body) {
+        $line = ffaCgi('task', $case, (string)json_encode($body), 'application/json', 'POST');
+        $r = 0 === strpos($line, 'MARKER ') ? (array)json_decode(substr($line, 7), true) : [];
+        return $r + ['status' => $line, 'inserts' => -1, 'flags' => []];
+    };
+    $r = $taskRoute("host:$f:1", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+    $t->check('REST host task: tasktype.30 holder, firmwareFirst 1 creates the task flagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && 1 === $r['inserts'] && ['1'] === $r['flags']);
+    $r = $taskRoute("host:$f:1", ['taskTypeID' => 1, 'firmwareFirst' => '1']);
+    $t->check('REST host task: firmwareFirst "1" creates the task flagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && 1 === $r['inserts'] && ['1'] === $r['flags']);
+    $r = $taskRoute("host:$f:1", ['taskTypeID' => 1]);
+    $t->check('REST host task: no firmwareFirst creates the task unflagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && 1 === $r['inserts'] && ['0'] === $r['flags']);
+    $r = $taskRoute("host:$u:1", ['taskTypeID' => 1, 'firmwareFirst' => 0]);
+    $t->check('REST host task: tasktype.1 only, firmwareFirst 0 creates the task unflagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && 1 === $r['inserts'] && ['0'] === $r['flags']);
+    $r = $taskRoute("group:$f:1", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+    $t->check('REST group task: tasktype.30 holder, firmwareFirst 1 creates the tasks flagged ' . json_encode($r),
+        'ALLOWED' === $r['status'] && $r['inserts'] >= 1 && [] !== $r['flags']
+            && ['1'] === array_values(array_unique($r['flags'])));
+    foreach (['host', 'group'] as $subject) {
+        $r = $taskRoute("$subject:$u:1", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+        $t->check("REST $subject task: tasktype.1 only, firmwareFirst 1 is refused 403 and no task " . json_encode($r),
+            false !== strpos($r['status'], 'REFUSED 403')
+                && false !== strpos($r['status'], $noPermission)
+                && 0 === $r['inserts']);
+        foreach ($badSpellings as $spelling) {
+            foreach ([$u, $f] as $user) {
+                $r = $taskRoute("$subject:$user:1", ['taskTypeID' => 1, 'firmwareFirst' => $spelling]);
+                $t->check("REST $subject task: user $user, firmwareFirst " . json_encode($spelling) . ' is refused 400 and no task ' . json_encode($r),
+                    false !== strpos($r['status'], 'REFUSED 400')
+                        && false !== strpos($r['status'], 'firmwareFirst must be 0 or 1')
+                        && 0 === $r['inserts']);
+            }
+        }
+        $r = $taskRoute("$subject:$f:2", ['taskTypeID' => 2, 'firmwareFirst' => 1]);
+        $t->check("REST $subject task: firmwareFirst 1 on a Capture is refused 400 and no task " . json_encode($r),
+            false !== strpos($r['status'], 'REFUSED 400')
+                && false !== strpos($r['status'], 'firmwareFirst applies only to a Deploy task')
+                && 0 === $r['inserts']);
+    }
+
     // Spellings that MySQL stores as 1 but a string compare does not read as
     // 1: refused with a 400 on every path, for every user, and no write.
-    $badSpellings = ['01', ' 1', '+1', '1.0', '2', 'yes', '', 2, [1]];
     $paths = [
         'create' => [$flagged, 'POST'],
         'edit' => [[], 'PUT'],

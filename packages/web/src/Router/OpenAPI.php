@@ -1766,7 +1766,8 @@ class OpenAPI extends FOGBase
                     _('Body accepts taskTypeID (required), taskName, shutdown, '
                         . 'debug, deploySnapins, snapinAbortOnFailure, '
                         . 'cancelSnapins (capture only), '
-                        . 'passreset, sessionjoin, wol, imageID (group only) '
+                        . 'passreset, sessionjoin, wol, firmwareFirst (Deploy '
+                        . 'only), imageID (group only) '
                         . 'and conflicts (group only: "replace" cancels the '
                         . 'queued tasks of members that already have one; '
                         . 'exclude or omitted skips them; any other value '
@@ -2631,6 +2632,16 @@ class OpenAPI extends FOGBase
                 'passreset' => ['type' => 'string'],
                 'sessionjoin' => self::_oneOfTypes(['string', 'boolean']),
                 'wol' => self::_oneOfTypes(['string', 'boolean']),
+                // Read at Route::task() (#2457): 0 or 1, a Deploy only. A 1
+                // needs tasktype.30, or the answer is 403. Any other value
+                // answers 400.
+                'firmwareFirst' => self::_oneOfTypes(['string', 'integer', 'boolean']) + [
+                    'description' => _('Deploy only. 1 installs the approved '
+                        . 'firmware before the image. Needs the Firmware '
+                        . 'Update permission, tasktype.30, or the answer is '
+                        . '403. Any value other than 0 or 1 answers 400, as '
+                        . 'does a task type other than Deploy.')
+                ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
                 // members. A host ignores it.

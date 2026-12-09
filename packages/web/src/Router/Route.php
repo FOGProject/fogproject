@@ -7342,18 +7342,41 @@ class Route extends FOGBase
         if ('task' === $classname
             && 1 === (int)$class->get('firmwareFirst')
         ) {
-            if (TaskType::DEPLOY !== (int)$class->get('typeID')) {
-                self::setErrorMessage(
-                    _('firmwareFirst applies only to a Deploy task'),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                );
-            }
-            Authorization::assertTaskType(
-                TaskType::FIRMWARE_UPDATE,
+            self::_assertFirmwareFirstFor(
+                $class->get('typeID'),
                 $classname,
                 (int)$class->get('id')
             );
         }
+    }
+    /**
+     * Refuse firmwareFirst on a type other than Deploy, or without tasktype.30.
+     *
+     * The one gate for every route that accepts the flag (#2457): the
+     * generic task routes and the host and group task routes.
+     *
+     * @param mixed  $typeID    the task type id
+     * @param string $classname the lowercased class name, for the audit row
+     * @param int    $id        the entity id, for the audit row
+     *
+     * @throws \Exception 400 for a type other than Deploy, 403 without
+     *                    the Firmware Update permission
+     *
+     * @return void
+     */
+    private static function _assertFirmwareFirstFor($typeID, $classname, $id)
+    {
+        if (TaskType::DEPLOY !== (int)$typeID) {
+            self::setErrorMessage(
+                _('firmwareFirst applies only to a Deploy task'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        Authorization::assertTaskType(
+            TaskType::FIRMWARE_UPDATE,
+            $classname,
+            $id
+        );
     }
     /**
      * Refuse an active scheduled group multicast whose hosts use two or more
@@ -7687,6 +7710,26 @@ class Route extends FOGBase
         }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
+        // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
+        // needs the Firmware Update permission, as the UI forms and the
+        // generic task routes do. Checked here, outside the try below, so
+        // no refusal can turn into a 500. Nothing is created on a refusal.
+        $firmwareFirst = false;
+        try {
+            // The helper only acts on the 'task' class name.
+            self::_normalizeFirmwareFirst('task', $task);
+            $firmwareFirst = 1 === ($task->firmwareFirst ?? 0);
+            if ($firmwareFirst) {
+                self::_assertFirmwareFirstFor(
+                    $task->taskTypeID,
+                    $classname,
+                    $id
+                );
+            }
+        } catch (\Exception $e) {
+            self::_sendCaught($e);
+            return;
+        }
         try {
             $deploySnapins = false;
             $snapinAbortOnFailure = false;
@@ -7744,6 +7787,13 @@ class Route extends FOGBase
                 // the old choice. A host ignores it.
                 (int)($task->imageID ?? 0),
             ];
+            if ($class instanceof Host) {
+                // Slots 18 and 19: taskImageID and diskSelect, which this
+                // route leaves at their defaults, then firmwareFirst.
+                $packageArgs[] = 0;
+                $packageArgs[] = false;
+                $packageArgs[] = $firmwareFirst;
+            }
             if ($class instanceof Group) {
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
                 // $taskImageID on a Host, so a Host never receives it.
@@ -7753,6 +7803,11 @@ class Route extends FOGBase
                 $leftOut = [];
                 $packageArgs[] = &$leftOut;
                 $packageArgs[] = $splitByStorageGroup;
+                // Slots 21 and 22: the two arguments after the split
+                // confirmation, left at their defaults, then firmwareFirst.
+                $packageArgs[] = 'keep';
+                $packageArgs[] = [];
+                $packageArgs[] = $firmwareFirst;
             }
             $class->createImagePackage(...$packageArgs);
         } catch (MulticastSplitRequired $e) {
