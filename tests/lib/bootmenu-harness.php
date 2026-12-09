@@ -686,12 +686,23 @@ class MulticastSession extends StubModel
                         'port' => $assoc->port ?? '',
                         'maxwait' => $assoc->maxwait ?? '',
                         'family' => $assoc->family ?? 0,
+                        'name' => $assoc->name ?? '',
+                        'imageRow' => (array)($assoc->imageRow ?? []),
                     ];
                     break;
                 }
             }
         }
         parent::__construct($data);
+    }
+    /**
+     * A session the scenario lists can be joined (#2641).
+     *
+     * @return bool
+     */
+    public function isJoinable()
+    {
+        return true;
     }
     /**
      * The minutes FOS waits for a sender.
@@ -820,6 +831,11 @@ class StubHost extends StubModel
                 return new StubModel(
                     ['id' => 1, 'sysuuid' => $this->data['sysuuid'] ?? '']
                 );
+            case 'imageID':
+                // The host's own image column: a scenario's own value, else
+                // the id of its fixture image (#2641).
+                return $this->data['imageID']
+                    ?? ((array)($this->data['image'] ?? []))['id'] ?? '';
         }
         return parent::get($key);
     }
@@ -1750,6 +1766,52 @@ class Authorization
      */
     public static $denied = [];
     /**
+     * The host ids outside the account's site scope (#2641). Empty by
+     * default: every host is in scope.
+     *
+     * @var array
+     */
+    public static $outOfScopeHosts = [];
+    /**
+     * The image ids outside the account's scope (#2641), as a plugin would
+     * report them: core SiteScope has no image node.
+     *
+     * @var array
+     */
+    public static $outOfScopeImages = [];
+    /**
+     * In scope unless the scenario lists the object. Like the real method, an
+     * id below 1 (a host with no record) is always in scope.
+     *
+     * @param string $node   the node
+     * @param int    $id     the object id
+     * @param int    $userID the account id
+     *
+     * @return bool
+     */
+    public static function objectInScope($node, $id, $userID = null)
+    {
+        $id = (int)$id;
+        if ($id < 1) {
+            // The real answer is true. A scenario can flip it
+            // (`zeroIdOutOfScope`) to prove the menu never asks for a host
+            // with no record.
+            return !self::$zeroIdOutOfScope;
+        }
+        if ('image' === $node) {
+            return !in_array($id, self::$outOfScopeImages, true);
+        }
+        return !('host' === $node
+            && in_array($id, self::$outOfScopeHosts, true));
+    }
+    /**
+     * When true, the stub answers false for an id below 1, which the real
+     * method never does. Off by default.
+     *
+     * @var bool
+     */
+    public static $zeroIdOutOfScope = false;
+    /**
      * Allowed unless the scenario denies the type.
      *
      * @param int $typeID the ttID
@@ -1896,6 +1958,40 @@ class BootPin
      * @var int how many times a PIN was looked up
      */
     public static $resolveCalls = 0;
+    /**
+     * Each imageInScope() call: [image id, user id as received].
+     *
+     * @var array
+     */
+    public static $imageCalls = [];
+    /**
+     * The image rule (#2641), as BootPin::imageInScope() has it. With a user, it asks
+     * Authorization::objectInScope('image', ...). With no user (null), the
+     * real method only checks that the image exists, so a plugin's scope is
+     * not asked. Core SiteScope has no image node: the scenario's
+     * `outOfScopeImages` plays the plugin.
+     *
+     * @param int      $imageID the image
+     * @param int|null $userID  the account
+     *
+     * @return bool
+     */
+    public static function imageInScope($imageID, $userID = null)
+    {
+        self::$imageCalls[] = [(int)$imageID, $userID];
+        if ((int)$imageID < 1) {
+            return false;
+        }
+        if (null === $userID) {
+            foreach ((array)(Route::$rows['image'] ?? []) as $row) {
+                if ((int)$row->id === (int)$imageID) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return Authorization::objectInScope('image', (int)$imageID, $userID);
+    }
     /**
      * A lookup that never matches.
      *

@@ -268,6 +268,32 @@ Route::$rows = [
 foreach ((array)($scenario['mcastAssoc'] ?? []) as $assoc) {
     Route::$rows['multicastsessionassociation'][] = (object)$assoc;
 }
+// 'joinSession' makes one joinable session for the sessionJoin lookup
+// (#2641): ['id' => msID, 'name' => name, 'image' => image id]. It is the
+// session row, and the association row that gives it its image.
+// 'moreSessions' adds more sessions of the same shape after it, for a name
+// that two storage groups both use.
+Route::$rows['multicastsession'] = [];
+$sessionFixtures = array_merge(
+    empty($scenario['joinSession']) ? [] : [$scenario['joinSession']],
+    (array)($scenario['moreSessions'] ?? [])
+);
+foreach ($sessionFixtures as $js) {
+    Route::$rows['multicastsession'][] = (object)[
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'stateID' => 1,
+    ];
+    Route::$rows['multicastsessionassociation'][] = (object)[
+        'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
+        'image' => $js['image'],
+        'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
+    ];
+}
+// 'taskTypes' adds task type rows by id, for the Deploy (1) and Join
+// Multicast (8) branches (#2641). Off unless a scenario names them.
+foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
+    Route::$rows['tasktype'][] = (object)['id' => (int)$ttID, 'name' => "Type $ttID"];
+}
 // Image rows `new Image($id)` finds, for a task whose image the session replaces.
 Route::$rows['imagesbyid'] = (array)($scenario['imagesById'] ?? []);
 
@@ -388,6 +414,10 @@ if (!empty($scenario['login'])) {
 // phase 5). Both off unless a scenario names them.
 \FOG\StubLogin::$valid = empty($scenario['badLogin']);
 \FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
+// 'outOfScopeHosts': host ids outside the account's site scope (#2641).
+\FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
+\FOG\Authorization::$zeroIdOutOfScope = !empty($scenario['zeroIdOutOfScope']);
+\FOG\Authorization::$outOfScopeImages = array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.
@@ -655,6 +685,15 @@ register_shutdown_function(
         // opt-in so no other scenario's bytes change.
         if (!empty($scenario['printTasks'])) {
             echo '#tasks ', json_encode(\FOG\StubHost::$packages), "\n";
+        }
+        // The scope questions the menu asked for images (#2641): the image id
+        // and account each imageInScope() call received. Opt-in.
+        if (!empty($scenario['printScopeCalls'])) {
+            echo '#scopecalls ', json_encode(
+                [
+                    'image' => \FOG\BootPin::$imageCalls,
+                ]
+            ), "\n";
         }
         // Every createImagePackage() argument (#2640), opt-in too.
         if (!empty($scenario['printPackageArgs'])) {
