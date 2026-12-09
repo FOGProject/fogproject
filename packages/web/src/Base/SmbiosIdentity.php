@@ -224,7 +224,8 @@ final class SmbiosIdentity
      * UUID's dashes and Dell's slashes removed first, so '00000000-0000-...'
      * and '/0000000/' both fall out) are all "the firmware did not say".
      * A known placeholder is one in PLACEHOLDERS or in the administrator's
-     * list (ignoreFrom()).
+     * list (ignoreFrom()). A UUID also matches a listed UUID in the other
+     * byte order (uuidByteSwap(), #2625).
      *
      * @param string $value the CANONICALIZED value
      *
@@ -236,9 +237,12 @@ final class SmbiosIdentity
         if ($value === '') {
             return false;
         }
+        $forms = array_unique([$value, self::uuidByteSwap($value)]);
         foreach (array_merge(self::PLACEHOLDERS, self::_ignored()) as $bad) {
-            if (strcasecmp($value, $bad) === 0) {
-                return false;
+            foreach ($forms as $form) {
+                if (strcasecmp($form, $bad) === 0) {
+                    return false;
+                }
             }
         }
         $bare = str_replace(['-', '/', ' '], '', $value);
@@ -246,6 +250,37 @@ final class SmbiosIdentity
             return false;
         }
         return true;
+    }
+    /**
+     * A UUID with its first three fields in the other byte order, or the
+     * value unchanged when it is not a UUID (#2625).
+     *
+     * SMBIOS 2.6 stores the first three UUID fields little-endian. A reader
+     * (dmidecode, iPXE) swaps them only when the firmware claims 2.6 or
+     * later. So one factory UUID prints two ways: AMI's unprogrammed
+     * 00020003-0004-0005-0006-000700080009 also arrives as
+     * 03000200-0400-0500-0006-000700080009. isUsable() checks both forms,
+     * so each UUID in PLACEHOLDERS or the administrator's list covers both.
+     *
+     * @param string $value the CANONICALIZED value
+     *
+     * @return string
+     */
+    public static function uuidByteSwap($value)
+    {
+        $value = (string)$value;
+        $m = [];
+        if (!preg_match(
+            '/^([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})(-[0-9a-f]{4}-[0-9a-f]{12})$/i',
+            $value,
+            $m
+        )) {
+            return $value;
+        }
+        $swap = function ($hex) {
+            return implode('', array_reverse(str_split($hex, 2)));
+        };
+        return $swap($m[1]) . '-' . $swap($m[2]) . '-' . $swap($m[3]) . $m[4];
     }
     /**
      * A reported value, converted to what the identity code compares.
