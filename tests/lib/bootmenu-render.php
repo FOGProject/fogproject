@@ -265,6 +265,22 @@ Route::$rows = [
 foreach ((array)($scenario['mcastAssoc'] ?? []) as $assoc) {
     Route::$rows['multicastsessionassociation'][] = (object)$assoc;
 }
+// 'joinSession' makes one joinable session for the sessionJoin lookup
+// (#2641): ['id' => msID, 'name' => name, 'image' => image id]. It is the
+// session row, and the association row that gives it its image.
+Route::$rows['multicastsession'] = [];
+if (!empty($scenario['joinSession'])) {
+    $js = $scenario['joinSession'];
+    Route::$rows['multicastsession'][] = (object)[
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'stateID' => 1,
+    ];
+    Route::$rows['multicastsessionassociation'][] = (object)[
+        'id' => 90, 'msID' => $js['id'], 'name' => $js['name'],
+        'image' => $js['image'],
+        'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
+    ];
+}
 // 'taskTypes' adds task type rows by id, for the Deploy (1) and Join
 // Multicast (8) branches (#2641). Off unless a scenario names them.
 foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
@@ -392,7 +408,8 @@ if (!empty($scenario['login'])) {
 \FOG\Authorization::$denied = array_map('intval', (array)($scenario['denyTypes'] ?? []));
 // 'outOfScopeHosts': host ids outside the account's site scope (#2641).
 \FOG\Authorization::$outOfScopeHosts = array_map('intval', (array)($scenario['outOfScopeHosts'] ?? []));
-\FOG\Authorization::$outOfScopeImages = array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
+\FOG\Authorization::$zeroIdOutOfScope = !empty($scenario['zeroIdOutOfScope']);
+\FOG\Authorization::$outOfScopeImages =array_map('intval', (array)($scenario['outOfScopeImages'] ?? []));
 // 'dropItems' removes every row of that name; 'extraItems' adds a second row
 // of an existing name as [name => regMenu], for the missing-row and
 // duplicate-name cases.
@@ -660,6 +677,16 @@ register_shutdown_function(
         // opt-in so no other scenario's bytes change.
         if (!empty($scenario['printTasks'])) {
             echo '#tasks ', json_encode(\FOG\StubHost::$packages), "\n";
+        }
+        // The scope questions the menu asked for images (#2641): the id each
+        // imageInScope() received, and each list boundary call. Opt-in.
+        if (!empty($scenario['printScopeCalls'])) {
+            echo '#scopecalls ', json_encode(
+                [
+                    'image' => \FOG\BootPin::$imageCalls,
+                    'list' => \FOG\Authorization::$listCalls,
+                ]
+            ), "\n";
         }
         if (\FOG\HostManager::$updates) {
             echo '#harness-writes ', json_encode(\FOG\HostManager::$updates), "\n";

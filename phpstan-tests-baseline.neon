@@ -639,7 +639,7 @@ parameters:
 		-
 			message: '#^Access to an undefined static property FOG\\Route\:\:\$rows\.$#'
 			identifier: staticProperty.notFound
-			count: 6
+			count: 8
 			path: tests/lib/bootmenu-harness.php
 
 		-

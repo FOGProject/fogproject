@@ -1572,9 +1572,13 @@ class IpxeBootMenu extends BootMenuBase
      * Checks that a session is valid and integrates the host to that
      * tasking.
      *
+     * @param int|null $userID The account that signed in at the menu, whose
+     *                         site scope the session's image has to be in
+     *                         (#2641)
+     *
      * @return void
      */
-    public function sesscheck()
+    public function sesscheck($userID = null)
     {
         // The operator has already been told the name does not exist and
         // answered the size and wait prompts, so this is a create, not a
@@ -1645,7 +1649,7 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        $this->multijoin($MulticastSession->get('id'));
+        $this->multijoin($MulticastSession->get('id'), null, $userID);
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -2653,17 +2657,15 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
-            // Only the images the account may deploy: the rule setTasking()
-            // asks, so a listed image is never one it then refuses.
-            if (null !== $userID) {
+            // Only the images the account may deploy: the list boundary,
+            // where null means no narrowing.
+            $allowed = Authorization::scopedObjectIDs('image', $userID);
+            if (null !== $allowed) {
                 $Images = array_values(
                     array_filter(
                         (array)$Images,
-                        function ($Image) use ($userID) {
-                            return BootPin::imageInScope(
-                                (int)$Image->id,
-                                $userID
-                            );
+                        function ($Image) use ($allowed) {
+                            return in_array((int)$Image->id, $allowed, true);
                         }
                     )
                 );
@@ -2756,16 +2758,29 @@ class IpxeBootMenu extends BootMenuBase
      *                         username the menu posted. A join by boot PIN
      *                         posts none, and passes the account that
      *                         requested the PIN.
+     * @param int|null $userID The account that signed in at the menu, whose
+     *                         site scope the session's image has to be in
+     *                         (#2641). A join by boot PIN passes none: the
+     *                         PIN's own checks cover it.
      *
      * @return void
      */
-    public function multijoin($msid, $username = null)
+    public function multijoin($msid, $username = null, $userID = null)
     {
         $MultiSess = new MulticastSession($msid);
         if (!$MultiSess->isValid()) {
             return;
         }
         $msImage = $MultiSess->getImage()->get('id');
+        // Before the host is changed and before any task, for a registered
+        // host and for falseTasking() alike.
+        if (null !== $userID && !BootPin::imageInScope((int)$msImage, $userID)) {
+            $this->_say(
+                'sessimageoutofscope',
+                ['echo That session\'s image is not in a site this account manages.']
+            );
+            return;
+        }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $h_Image = 0;
             $Image = self::$Host->getImage();
@@ -2991,10 +3006,11 @@ class IpxeBootMenu extends BootMenuBase
      * Is this host in a site the account manages (#2641)?
      *
      * The web UI and the REST API refuse a host outside the account's site
-     * scope, so a task made from the menu has to as well. A host with no
-     * record (id below 1) is in every scope: objectInScope() answers true,
-     * so an unregistered host is imaged as before. Says why not on the
-     * client screen when the host is out of scope.
+     * scope, so a task made from the menu has to as well. An invalid
+     * (unregistered) host and a pending host return false before the scope
+     * is asked: they are imaged through falseTasking(), make no host-bound
+     * task, and have no host to scope. Says why not on the client screen
+     * when a registered host is out of scope.
      *
      * @param object $tmpUser the account that signed in at the menu
      *
@@ -3212,7 +3228,7 @@ class IpxeBootMenu extends BootMenuBase
                 // The name can arrive with the credentials, in which case
                 // there is nothing left to prompt for.
                 if (self::hasRequestParam('sessname')) {
-                    $this->sesscheck();
+                    $this->sesscheck((int)$tmpUser->get('id'));
                 } else {
                     $this->sessjoin();
                 }

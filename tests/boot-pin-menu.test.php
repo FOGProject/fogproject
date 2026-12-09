@@ -287,7 +287,7 @@ class MenuPinMenu extends IpxeBootMenu
     /** @var array the arguments of each falseTasking() call */
     public $falseCalls = [];
 
-    public function multijoin($msid, $username = null)
+    public function multijoin($msid, $username = null, $userID = null)
     {
         $this->joins[] = [$msid, $username];
     }
