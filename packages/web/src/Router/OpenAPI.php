@@ -4187,7 +4187,8 @@ class OpenAPI extends FOGBase
                         . 'the Leases page next to the leases of the DHCP '
                         . 'server of FOG. A lease with a bad address or MAC '
                         . 'is skipped and counted. The source may not be the '
-                        . 'name of a DHCP server of FOG. Needs the '
+                        . 'name of this FOG server, one of its storage nodes, '
+                        . 'or its DHCP server. Needs the '
                         . 'network.leaseimport permission.'),
                     [
                         '200' => [

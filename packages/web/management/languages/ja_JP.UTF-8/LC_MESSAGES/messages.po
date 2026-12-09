@@ -971,7 +971,7 @@ msgstr "この名前のロールは既に存在します！"
 msgid "A script is saved in the script store on the FOG server, for the storage group you choose. FOS fetches it from the FOG server on every boot, and no share holds a copy. A storage group that uses the central copy in Storage Sync is not listed. It is not editable here."
 msgstr ""
 
-msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of a DHCP server of FOG. Needs the network.leaseimport permission."
+msgid "A script on an external DHCP server (Windows Server DHCP, for example) sends its leases. FOG never connects to that server. The request replaces the leases of the named source and no others, and an empty list empties the source. The leases show on the Leases page next to the leases of the DHCP server of FOG. A lease with a bad address or MAC is skipped and counted. The source may not be the name of this FOG server, one of its storage nodes, or its DHCP server. Needs the network.leaseimport permission."
 msgstr ""
 
 msgid "A selected role no longer exists"
@@ -17470,7 +17470,7 @@ msgstr "処理が停止しているように見えても、しばらくお待ち
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "クライアントを起動できない場合は、次を試してください"
 
-msgid "source is the name of one of the DHCP servers of FOG"
+msgid "source is the name of this FOG server, one of its storage nodes, or its DHCP server"
 msgstr ""
 
 #, php-format

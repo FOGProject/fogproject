@@ -439,12 +439,20 @@ class NetworkLeaseManager extends FOGManagerController
     /**
      * How many leases there are, whatever listing() caps.
      *
+     * @param bool $withImported true counts the leases an external DHCP
+     *                           server pushed too, as listing(true) does
+     *
      * @return int
      */
-    public function total()
+    public function total(bool $withImported = false)
     {
         $rows = (array)self::$DB
-            ->query('SELECT COUNT(*) AS `n` FROM `networkLeases`')
+            ->query(
+                'SELECT COUNT(*) AS `n` FROM `networkLeases`'
+                . ($withImported
+                    ? ''
+                    : " WHERE `nlEngine` <> '" . self::ENGINE_IMPORT . "'")
+            )
             ->fetch('', 'fetch_all')
             ->get();
         return (int)($rows[0]['n'] ?? 0);
