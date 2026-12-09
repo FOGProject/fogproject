@@ -17215,6 +17215,10 @@ msgid "Update a %s"
 msgstr "更新"
 
 #, fuzzy
+msgid "Update firmware first"
+msgstr "更新主要组"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "图像名是必需的！"
 
@@ -17228,6 +17232,9 @@ msgstr "打印机"
 
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
+msgstr ""
+
+msgid "Updating firmware first needs an instant task"
 msgstr ""
 
 msgid "Upgraded"
@@ -18430,6 +18437,12 @@ msgid "filesize"
 msgstr "文件大小"
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
+msgstr ""
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
 msgstr ""
 
 #, fuzzy
@@ -20424,10 +20437,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "主节点"
-
-#, fuzzy
-#~ msgid "Update Primary Group"
-#~ msgstr "更新主要组"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"

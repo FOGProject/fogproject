@@ -15700,6 +15700,10 @@ msgstr "エージェント更新状態"
 msgid "Update a %s"
 msgstr "%s を更新"
 
+#, fuzzy
+msgid "Update firmware first"
+msgstr "%s を更新"
+
 msgid "Update not required"
 msgstr "更新は不要です"
 
@@ -15713,6 +15717,9 @@ msgstr "選択した項目を更新"
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr "%2$d 台のホストで %1$d 個のフィールドを更新しました。"
+
+msgid "Updating firmware first needs an instant task"
+msgstr ""
 
 msgid "Upgraded"
 msgstr "アップグレード済み"
@@ -16818,6 +16825,12 @@ msgstr "ファイルサイズ"
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
 msgstr "フィンガープリント: 「FOG 構成 > 証明書」にある「ルート」行の SHA-256 値。"
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
+msgstr ""
 
 msgid "fog-admins"
 msgstr "fog-admins"

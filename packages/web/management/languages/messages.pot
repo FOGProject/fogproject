@@ -14934,6 +14934,9 @@ msgstr ""
 msgid "Update a %s"
 msgstr ""
 
+msgid "Update firmware first"
+msgstr ""
+
 msgid "Update not required"
 msgstr ""
 
@@ -14945,6 +14948,9 @@ msgstr ""
 
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
+msgstr ""
+
+msgid "Updating firmware first needs an instant task"
 msgstr ""
 
 msgid "Upgraded"
@@ -16011,6 +16017,12 @@ msgid "filesize"
 msgstr ""
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
+msgstr ""
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
 msgstr ""
 
 msgid "fog-admins"

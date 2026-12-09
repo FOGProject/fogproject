@@ -15684,6 +15684,10 @@ msgstr "État de mise à jour de l'agent"
 msgid "Update a %s"
 msgstr "Mettre à jour un %s"
 
+#, fuzzy
+msgid "Update firmware first"
+msgstr "Mise à jour de groupe principal"
+
 msgid "Update not required"
 msgstr "Mise à jour non requise"
 
@@ -15697,6 +15701,9 @@ msgstr "Mettre à jour la sélection"
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr "%1$d champ(s) mis à jour sur %2$d hôte(s)."
+
+msgid "Updating firmware first needs an instant task"
+msgstr ""
 
 msgid "Upgraded"
 msgstr "Mise à niveau"
@@ -16799,6 +16806,12 @@ msgstr "taille du fichier"
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
 msgstr "empreinte : SHA-256 de la ligne « Racine » dans Configuration FOG > Certificats."
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
+msgstr ""
 
 msgid "fog-admins"
 msgstr "fog-admins"
@@ -18758,10 +18771,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Node Master"
-
-#, fuzzy
-#~ msgid "Update Primary Group"
-#~ msgstr "Mise à jour de groupe principal"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"

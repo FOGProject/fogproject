@@ -17231,6 +17231,10 @@ msgid "Update a %s"
 msgstr "Update"
 
 #, fuzzy
+msgid "Update firmware first"
+msgstr "Primäre Gruppe aktualisieren"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "Ein Name ist erforderlich!"
 
@@ -17244,6 +17248,9 @@ msgstr "ausgewählte Images hinzufügen"
 
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
+msgstr ""
+
+msgid "Updating firmware first needs an instant task"
 msgstr ""
 
 msgid "Upgraded"
@@ -18448,6 +18455,12 @@ msgid "filesize"
 msgstr "Dateigröße"
 
 msgid "fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates."
+msgstr ""
+
+msgid "firmwareFirst applies only to a Deploy task"
+msgstr ""
+
+msgid "firmwareFirst must be 0 or 1"
 msgstr ""
 
 #, fuzzy
@@ -20523,10 +20536,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Master-Knoten"
-
-#, fuzzy
-#~ msgid "Update Primary Group"
-#~ msgstr "Primäre Gruppe aktualisieren"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"
