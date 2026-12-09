@@ -105,6 +105,9 @@ class FosSecretsEndpoint extends FOGBase
             'release' => function (int $taskId, string $ip): string {
                 return TaskBootArm::release($taskId, $ip);
             },
+            'differs' => function (int $taskId, string $ip): ?string {
+                return TaskBootArm::differsFrom($taskId, $ip);
+            },
             // The same log seam as TaskBootArm: one writer for both.
             'log' => TaskBootArm::defaultIo()['log'],
         ];
@@ -148,7 +151,19 @@ class FosSecretsEndpoint extends FOGBase
             self::_record($io, (int)$taskId, $who, $ip, 'refused: ' . $denied);
             return self::_empty('release: ' . $denied);
         }
-        self::_record($io, (int)$taskId, $who, $ip, 'released');
+        // The boot IP, only when the boot IP match is off and the release
+        // went to another IP.
+        $differs = $io['differs']((int)$taskId, $ip);
+        self::_record(
+            $io,
+            (int)$taskId,
+            $who,
+            $ip,
+            null === $differs
+                ? 'released'
+                : 'released: IP differs from boot IP ' . $differs
+                    . ' (boot IP match off)'
+        );
         $rows = (array)$io['secrets']();
         ksort($rows, SORT_STRING);
         $body = '';

@@ -41,6 +41,12 @@ use FOG\Base\FOGBase;
  * release() sends nothing unless BootIP is the caller's IP and SecretsServed
  * is 0, and it sets SecretsServed to 1 in the same statement.
  *
+ * The setting FOG_FOS_SECRETS_REQUIRE_BOOT_IP (default 1) can turn the IP
+ * match off for a network that gives FOS another IP than iPXE. Then release()
+ * drops only the `taskBootIP = :ip` condition: the task must still be armed
+ * and unserved, so the once-per-boot rule and the log stay. Only a stored 0
+ * turns the match off; a missing or unreadable setting keeps it on.
+ *
  * Every outcome goes to FOGBase::logFault(), which writes
  * /var/log/fog/faults/faults-web.log. 'faults' is in FOGLogPaths::FOG_SUBDIRS,
  * so the Log Viewer in the web UI lists the file. A line never holds a token
@@ -125,12 +131,18 @@ class TaskBootArm extends FOGBase
             return 'skipped';
         }
         if ($owner !== $ip) {
+            // With the boot IP match off, a second IP is the normal case
+            // (FOS leases a different address than iPXE), so the log must
+            // not read as a theft. The arm changes nothing either way.
             self::_say(
                 $io,
                 $taskId,
                 $who,
                 $ip,
-                'arm refused: task owned by ' . self::_clean($owner)
+                self::_matchRequired($io)
+                    ? 'arm refused: task owned by ' . self::_clean($owner)
+                    : 'arm: other IP ' . self::_clean($ip) . ', owner '
+                        . self::_clean($owner) . ' (boot IP match off)'
             );
             return 'refused';
         }
@@ -151,7 +163,7 @@ class TaskBootArm extends FOGBase
      *
      * @param int    $taskId the task the token matched
      * @param string $ip     the requester (REMOTE_ADDR)
-     * @param array  $io     seams: exec, row
+     * @param array  $io     seams: exec, row, matchBootIp
      *
      * @return string '' when the secrets may go out, else the reason
      */
@@ -164,13 +176,23 @@ class TaskBootArm extends FOGBase
         if ($taskId < 1 || '' === $ip) {
             return 'no boot';
         }
+        $match = self::_matchRequired($io);
         try {
-            $changed = $io['exec'](
-                'UPDATE `tasks` SET `taskSecretsServed` = 1 '
-                . 'WHERE `taskID` = :id AND `taskSecretsServed` = 0 '
-                . "AND `taskBootIP` = :ip AND `taskBootIP` <> ''",
-                [':id' => $taskId, ':ip' => $ip]
-            );
+            // With the match off, only the IP condition goes. The task must
+            // still be armed by a boot (taskBootIP <> '') and unserved.
+            $changed = $match
+                ? $io['exec'](
+                    'UPDATE `tasks` SET `taskSecretsServed` = 1 '
+                    . 'WHERE `taskID` = :id AND `taskSecretsServed` = 0 '
+                    . "AND `taskBootIP` = :ip AND `taskBootIP` <> ''",
+                    [':id' => $taskId, ':ip' => $ip]
+                )
+                : $io['exec'](
+                    'UPDATE `tasks` SET `taskSecretsServed` = 1 '
+                    . 'WHERE `taskID` = :id AND `taskSecretsServed` = 0 '
+                    . "AND `taskBootIP` <> ''",
+                    [':id' => $taskId]
+                );
             if (1 === $changed) {
                 return '';
             }
@@ -185,10 +207,57 @@ class TaskBootArm extends FOGBase
         if ('' === $owner) {
             return 'no boot';
         }
-        if ($owner !== $ip) {
+        if ($match && $owner !== $ip) {
             return 'not the boot IP (owner ' . self::_clean($owner) . ')';
         }
         return 'already released';
+    }
+    /**
+     * The boot IP, when a release just went to a different IP.
+     *
+     * Call it after release() returned ''. It is null with the boot IP match
+     * on (a release then always goes to the boot IP) and when the IPs are the
+     * same. The log line of a release with the match off names this IP.
+     *
+     * @param int   $taskId the task
+     * @param string $ip    the requester
+     * @param array $io     seams: row, matchBootIp
+     *
+     * @return ?string the boot IP, cut for the log, or null
+     */
+    public static function differsFrom(
+        int $taskId,
+        string $ip,
+        array $io = []
+    ): ?string {
+        $io += self::defaultIo();
+        if (self::_matchRequired($io)) {
+            return null;
+        }
+        try {
+            $owner = (string)($io['row']($taskId)['taskBootIP'] ?? '');
+        } catch (\Throwable $e) {
+            return null;
+        }
+        return '' !== $owner && $owner !== $ip ? self::_clean($owner) : null;
+    }
+    /**
+     * Whether the secrets go only to the IP that armed the task.
+     *
+     * Only a stored value of exactly 0 turns the match off. A missing row,
+     * an unreadable setting or any other value keeps it on (fail closed).
+     *
+     * @param array $io the seams
+     *
+     * @return bool
+     */
+    private static function _matchRequired(array $io): bool
+    {
+        try {
+            return (bool)$io['matchBootIp']();
+        } catch (\Throwable $e) {
+            return true;
+        }
     }
     /**
      * The default seams: the FOG database, the clock and the fault log.
@@ -216,6 +285,12 @@ class TaskBootArm extends FOGBase
             },
             'now' => function (): int {
                 return time();
+            },
+            // FOG_FOS_SECRETS_REQUIRE_BOOT_IP: false only for a stored 0.
+            'matchBootIp' => function (): bool {
+                return '0' !== trim((string)self::getSetting(
+                    'FOG_FOS_SECRETS_REQUIRE_BOOT_IP'
+                ));
             },
             'log' => function (string $line): void {
                 self::logFault($line);

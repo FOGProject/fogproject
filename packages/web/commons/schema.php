@@ -15315,3 +15315,21 @@ $this->schema[] = [
     . "ADD COLUMN `taskBootTime` int(11) NOT NULL DEFAULT 0, "
     . "ADD COLUMN `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0",
 ];
+
+// 545
+$this->schema[] = [
+    // The boot IP match for FOS secrets (#2607). 1 (the default) releases the
+    // secrets only to the IP that armed the task. 0 drops that one condition,
+    // for a network that gives FOS another IP than iPXE; the once-per-boot
+    // rule and the log stay. INSERT IGNORE keeps an administrator's value if
+    // the step runs again. The description holds no apostrophe: the SQL is a
+    // single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FOS_SECRETS_REQUIRE_BOOT_IP','Send FOS secrets only to the IP "
+    . "address that PXE-booted the task. Turn this off only when your network "
+    . "gives FOS a different IP address than the PXE boot. The secrets still "
+    . "go out once per boot, and every request is logged. (Default on)',"
+    . "'1','Security')",
+];
