@@ -1857,6 +1857,13 @@ msgstr "Zwraca pustą wartość, gdy klucz nigdy nie był ustawiony, zamiast 404
 msgid "Any"
 msgstr "Dowolny"
 
+#, php-format
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until %1$s. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
+msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until the PIN expires. A longer lifetime gives more time to guess the PIN."
+msgstr ""
+
 msgid "Any version"
 msgstr "Dowolna wersja"
 
@@ -6758,6 +6765,10 @@ msgstr "Intel 32-bitowy"
 
 msgid "Intel 64 Bit"
 msgstr "Intel 64-bitowy"
+
+#, fuzzy
+msgid "Interactive"
+msgstr "Interfejs"
 
 msgid "Interface"
 msgstr "Interfejs"
@@ -13536,6 +13547,10 @@ msgstr ""
 msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
 msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
 
+#, fuzzy, php-format
+msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store, or unattended is not true or false."
+msgstr "Treść żądania nie jest prawidłowym dokumentem JSON, wartość minutes nie jest liczbą całkowitą z zakresu od %d do FOG_BOOT_PIN_MAX_MINUTES (domyślnie %d) lub termin wygaśnięcia kodu PIN jest zbyt odległy, aby można go było zapisać."
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr "Treść żądania nie jest prawidłowym dokumentem JSON, wartość minutes nie jest liczbą całkowitą z zakresu od %d do FOG_BOOT_PIN_MAX_MINUTES (domyślnie %d) lub termin wygaśnięcia kodu PIN jest zbyt odległy, aby można go było zapisać."
@@ -13660,6 +13675,9 @@ msgstr ""
 #, fuzzy
 msgid "The delete was not confirmed"
 msgstr "Zapisano preferencję."
+
+msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
+msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "Pożądany stan: rewizja, możliwości i osobny blok dla każdej wymienionej możliwości. Brak, jeśli agent jest aktualny."
@@ -15203,7 +15221,7 @@ msgid "This reservation does not exist."
 msgstr "Obraz nie istnieje."
 
 #, fuzzy, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W menu iPXE technik wybiera „Deploy Image by PIN” (Wdróż obraz za pomocą PIN-u) i wpisuje tylko kod PIN. PIN wygasa po liczbie minut określonej przez opcjonalne pole `minutes` w treści żądania (od %d do FOG_BOOT_PIN_MAX_MINUTES, domyślnie %d) lub, jeśli pole nie zostało podane, po czasie określonym przez FOG_BOOT_PIN_MINUTES, nie dłuższym niż ten limit. Kod pozwala wdrożyć wyłącznie ten obraz na każdym komputerze, który użyje go przed wygaśnięciem. Obraz przypisany do komputera nie zmienia się. Właścicielem zadania utworzonego przez to wdrożenie jest użytkownik, który zażądał kodu PIN. Wymaga uprawnienia do typu zadania Deploy oraz uprawnienia task.task. Rejestrowane w dzienniku audytu jako bootpin.issued."
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -15487,6 +15505,9 @@ msgstr "Transport do głównego węzła magazynu nie powiódł się albo nie uda
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
 msgstr "Prawda tylko wtedy, gdy serwer ograniczył nieograniczone żądanie do MAX_ROWS. Nigdy, jeśli wywołujący podał start/length."
 
+msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
 msgid "Trust anchor bundle"
 msgstr "Zestaw kotwic zaufania"
 
@@ -15652,6 +15673,13 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 msgid "Unassigned"
 msgstr "Nieprzypisany"
+
+#, fuzzy
+msgid "Unattended"
+msgstr "Bez wskazania źródła"
+
+msgid "Unattended deploy: skip the image confirmation"
+msgstr ""
 
 msgid "Unattributed"
 msgstr "Bez wskazania źródła"
@@ -17731,6 +17759,9 @@ msgstr "transfer już się rozpoczął; nie można dołączyć do sesji"
 
 msgid "unable to be updated"
 msgstr "nie można zaktualizować"
+
+msgid "unattended must be true or false."
+msgstr ""
 
 msgid "unavailable"
 msgstr "niedostępne"
