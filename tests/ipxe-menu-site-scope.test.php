@@ -368,7 +368,8 @@ $check(
     $out
 );
 // Two sessions named "lab": the one the menu finds first (7, image 1) is in
-// scope, the other (8, image 2, another storage group) is not.
+// scope, the other (8, image 2) is not. The check reads every session with
+// the name, so the fixture needs no storage group.
 $out = scopeRender(
     scopePost(
         $joinPost,
