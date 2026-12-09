@@ -16,16 +16,17 @@
 #      payload, so anyone able to substitute one substitutes both. What lands
 #      is a kernel FOS boots, PHP the web tier runs, and a tarball that becomes
 #      the FOG server itself.
-#   B. This server calling ITSELF -- backupDB fetching backup_db.php, the
-#      schema probe, and the schema update. The last of those carries
+#   B. This server calling ITSELF -- the schema probe and the schema update
+#      (backupDB's dump fetch was one until GH-2529 removed it). The last carries
 #      X-Fog-Install-Token, a secret that grants a schema deploy on a server
 #      that has no users yet, and -k handed it to whoever answered on that
 #      address. These cannot simply drop the flag, because they can run before
 #      _installCATrustAnchor() has taught the system store about FOG's CA --
 #      hence _resolveSelfCacert(), which names the anchor file directly.
-#   C. The node<->master bootstrap -- registerStorageNode(),
-#      updateStorageNodeCredentials(), _requestNodeCert() and
-#      _fetchFogSshKey(). These are a
+#   C. The node<->master bootstrap -- _requestNodeCert() and
+#      _fetchFogSshKey(). (registerStorageNode() and
+#      updateStorageNodeCredentials() were here until GH-2529 made their calls
+#      command-line runs.) These are a
 #      genuine chicken-and-egg: on a fresh storage node they run BEFORE
 #      _installNodeWebCert() and _installCATrustAnchor(), so there is no anchor
 #      for anything yet and verification cannot succeed. They keep -k, with the
@@ -33,9 +34,8 @@
 #      _fetchFogSshKey() are separately protected by an HMAC keyed on
 #      ${DB_password}.
 #
-# So this file does not say "never -k". It says: exactly the five Group C calls
-# -- registerStorageNode() makes two of them -- plus updateStorageNodeAddress()
-# (forum 18327, see the count below), and no others. The count is pinned deliberately -- a NEW unverified
+# So this file does not say "never -k". It says: exactly the Group C calls
+# left after GH-2529 (see the count below), and no others. The count is pinned deliberately -- a NEW unverified
 # call cannot be added without also editing this number, which is a visible act
 # in the diff rather than a silent inheritance.
 #
@@ -52,10 +52,12 @@
 
 cd "$(dirname "$0")/.." || exit 1
 FUNCS="lib/common/functions.sh"
+# _requestNodeCert (the nodecert.php call) moved here in #2592.
+NODECERT="packages/pki/node-cert-request.sh"
 PLUG="bin/fetch-plugins.sh"
 UPD="utils/FOGUpdater/fogupdater.sh"
 
-for f in "$FUNCS" "$PLUG" "$UPD"; do
+for f in "$FUNCS" "$NODECERT" "$PLUG" "$UPD"; do
     [[ -r $f ]] || { echo "cannot read $f -- run this from the repository"; exit 1; }
 done
 
@@ -112,7 +114,9 @@ echo "1. only the documented node-bootstrap calls skip verification"
 # nodesshkey.php (GH-2058) is the same bootstrap as nodecert.php: a node with no
 # anchor yet fetches its master's SSH public key, and the HMAC over its own
 # nonce -- not TLS -- is what the node checks before it trusts the key.
-allowed_re='check_node_exists\.php|create_update_node\.php|nodecert\.php|nodesshkey\.php|probeUrl'
+# GH-2529: check_node_exists.php and create_update_node.php left this list
+# when the installer stopped calling them over HTTP; it runs them with php.
+allowed_re='nodecert\.php|nodesshkey\.php|probeUrl'
 
 found=0
 stray=0
@@ -124,7 +128,7 @@ while IFS= read -r line; do
         printf '        unverified: %s\n' \
             "$(printf '%s' "$line" | sed 's/^ *//;s/  */ /g' | cut -c1-96)"
     fi
-done < <(unverified "$FUNCS"; unverified "$PLUG"; unverified "$UPD")
+done < <(unverified "$FUNCS"; unverified "$NODECERT"; unverified "$PLUG"; unverified "$UPD")
 
 if [[ $stray -eq 0 ]]; then
     ok "no unverified call outside the node-bootstrap allowlist"
@@ -141,22 +145,34 @@ fi
 # so the certificate it would verify against was issued for the OLD address
 # and cannot vouch for the new one. Like nodePass, it carries the node's own
 # address and NIC, and the endpoint answers only a same-machine request.
-if [[ $found -eq 7 ]]; then
-    ok "exactly 7 unverified calls remain (Group C node bootstrap + the liveness retry + the address move)"
+#
+# 8, not 7: chooseStorageGroup() is the fourth create_update_node.php call
+# (listGroups). It runs on a fresh node just before registerStorageNode, so
+# there is no anchor yet for the same reason. It sends no secret, it reads
+# only group ids and names, and the master checks the group a node later
+# asks for, so a forged list can only pick an existing group.
+#
+# 3, not 8, since GH-2529: the five calls to check_node_exists.php and
+# create_update_node.php (registration, credentials, the address move, the
+# group list) are command-line runs as the web user now, so no unverified HTTP
+# call to them is left. What remains is nodecert.php, nodesshkey.php and the
+# liveness retry.
+if [[ $found -eq 3 ]]; then
+    ok "exactly 3 unverified calls remain (nodecert + nodesshkey + the liveness retry)"
 else
-    bad "expected exactly 7 unverified calls, found $found -- if this is deliberate, say why here"
+    bad "expected exactly 3 unverified calls, found $found -- if this is deliberate, say why here"
 fi
 
-# And each of the four must actually be the one it claims to be, not four
-# copies of one. A regression that duplicated the check_node_exists call and
-# deleted the others would satisfy both assertions above.
+# And each must actually be the one it claims to be, not copies of one. A
+# regression that duplicated the nodecert call and deleted the others would
+# satisfy both assertions above. The two maintenance/ scripts must have none.
 for ep in check_node_exists.php create_update_node.php nodecert.php nodesshkey.php; do
-    n=$( { unverified "$FUNCS"; } | grep -c -- "$ep")
+    n=$( { unverified "$FUNCS"; unverified "$NODECERT"; } | grep -c -- "$ep")
     case "$ep:$n" in
-        create_update_node.php:3|check_node_exists.php:1|nodecert.php:1|nodesshkey.php:1)
+        create_update_node.php:0|check_node_exists.php:0|nodecert.php:1|nodesshkey.php:1)
             ok "$ep: $n unverified call(s), as expected" ;;
         *)
-            bad "$ep: $n unverified call(s), expected 1 (3 for create_update_node.php)" ;;
+            bad "$ep: $n unverified call(s), expected 1 (0 for the maintenance/ scripts)" ;;
     esac
 done
 
@@ -248,7 +264,7 @@ check_site() {
     ok "$what is anchored"
 }
 
-check_site backupDB 'dbhttpcode=' "backupDB's fetch of backup_db.php"
+# GH-2529: backupDB no longer fetches over HTTPS; it runs mysqldump.
 check_site updateDB 'X-Fog-Install-Token' "the schema update (carries the install token)"
 
 # The schema probe is not inside a function with a name worth pinning, so it is

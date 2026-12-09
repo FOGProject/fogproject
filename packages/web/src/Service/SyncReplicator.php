@@ -12,6 +12,8 @@
  */
 namespace FOG\Service;
 
+use FOG\Items\SyncPath;
+
 /**
  * Sync path replicator service.
  *
@@ -73,6 +75,11 @@ class SyncReplicator extends FOGReplicator
             'model' => 'SyncPath',
             'nodesInEveryGroup' => true,
             'deleteField' => 'deleteOnTarget',
+            // The two built-in items are the script trees. The FOG server
+            // serves them from the script store, so nothing copies them.
+            'skipItem' => function ($id) {
+                return (new SyncPath((int)$id))->isBuiltIn();
+            },
             'enabledSetting' => 'SYNCREPLICATORSYNCPATHSENABLED',
             'msg' => [
                 'kindOff' => _('Sync item replication is turned off.'),

@@ -427,7 +427,7 @@ $guard = function ($re) use ($post) {
 };
 $pCsrf = $guard('/self::checkAuthAndCSRF\(\);/');
 $pPerm = $guard(
-    "/if \(!Authorization::can\('bootpin\.reveal'\)\) \{\s*"
+    "/if \(Authorization::refuses\('bootpin\.reveal'\)\) \{\s*"
     . '\$this->_jsonExit\(\s*HTTPResponseCodes::HTTP_FORBIDDEN/'
 );
 $pSee = $guard(
@@ -443,7 +443,7 @@ $t->check(
 $t->check(
     'a missing permission answers 403 before any lookup',
     1 === preg_match(
-        "/can\('bootpin\.reveal'\)\)\s*\{\s*\\\$this->_jsonExit\(\s*HTTPResponseCodes::HTTP_FORBIDDEN/s",
+        "/refuses\('bootpin\.reveal'\)\)\s*\{\s*\\\$this->_jsonExit\(\s*HTTPResponseCodes::HTTP_FORBIDDEN/s",
         $post
     )
 );

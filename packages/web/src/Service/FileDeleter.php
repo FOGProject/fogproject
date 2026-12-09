@@ -287,7 +287,10 @@ class FileDeleter extends FOGService
                             )
                         );
                         continue;
-                    } elseif (!self::$FOGSSH->exists($deleteFile)) {
+                    } elseif (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                        // lstat, not exists(): exists() follows a link, so a
+                        // dangling one read as absent and was never removed
+                        // (#2613).
                         self::outall(
                             sprintf(
                                 "%s: %s.\n\t - %s: %s.\n\t - %s.",

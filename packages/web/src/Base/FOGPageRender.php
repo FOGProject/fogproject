@@ -2626,6 +2626,15 @@ trait FOGPageRender
      *                 listTitle, searchLabel, emptyText (already
      *                 translated), i18n (noItems, more, loadFail; already
      *                 translated)
+     *                 Optional: idParam (the query parameter that carries the
+     *                 selected item, default 'id'; written to data-id-param
+     *                 only when given), defaultKind (the kind of a selected
+     *                 item when the URL has an id but no kind; written to
+     *                 data-default-kind only when given) and filters (a list of
+     *                 ['name' =>, 'label' =>, 'options' => [[id, name] or
+     *                 [id, name, ['group' => 5]], ...]]). Each filter is a
+     *                 select above the search box, with _('All') (0) first.
+     *                 The third option element becomes data-* attributes.
      *
      * @return string
      */
@@ -2633,12 +2642,21 @@ trait FOGPageRender
     {
         $slug = \Initiator::e((string)$o['slug']);
         $searchLabel = \Initiator::e((string)$o['searchLabel']);
+        $idParam = isset($o['idParam'])
+            ? ' data-id-param="' . \Initiator::e((string)$o['idParam']) . '"'
+            : '';
+        $defaultKind = isset($o['defaultKind'])
+            ? ' data-default-kind="'
+                . \Initiator::e((string)$o['defaultKind']) . '"'
+            : '';
         ob_start();
         echo '<div id="' . $slug . '-overview"'
             . ' data-node="' . \Initiator::e((string)$o['node']) . '"'
             . ' data-list-sub="' . \Initiator::e((string)$o['listSub']) . '"'
             . ' data-items-key="' . \Initiator::e((string)$o['itemsKey']) . '"'
             . ' data-badge-key="' . \Initiator::e((string)$o['badgeKey']) . '"'
+            . $idParam
+            . $defaultKind
             . ' data-selected="' . (int)$o['selected']
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($o['i18n'])) . '">';
@@ -2651,12 +2669,48 @@ trait FOGPageRender
             . \Initiator::e((string)$o['listTitle']) . '</h4>';
         echo '</div>';
         echo '<div class="card-body p-2">';
+        // Optional filter selects. fog.overview.js sends each one's value
+        // under its data-filter-name with every list and pane request.
+        foreach ((array)($o['filters'] ?? []) as $filter) {
+            $name = \Initiator::e((string)$filter['name']);
+            $label = \Initiator::e((string)$filter['label']);
+            // A visible label: every filter's first option reads "All", so
+            // without it two selects look the same.
+            echo '<label class="form-label small text-muted mb-0" for="'
+                . $slug . '-overview-filter-' . $name . '">' . $label
+                . '</label>';
+            echo '<select class="form-select form-select-sm mb-2" '
+                . 'id="' . $slug . '-overview-filter-' . $name . '" '
+                . 'data-filter-name="' . $name . '" aria-label="'
+                . $label . '">';
+            echo '<option value="0">' . \Initiator::e(_('All')) . '</option>';
+            foreach ((array)$filter['options'] as $opt) {
+                $extra = '';
+                foreach ((array)($opt[2] ?? []) as $key => $val) {
+                    // An attribute name is restricted to [a-z0-9-].
+                    $key = preg_replace('/[^a-z0-9-]/', '', strtolower((string)$key));
+                    if ('' === $key) {
+                        continue;
+                    }
+                    $extra .= ' data-' . $key . '="'
+                        . \Initiator::e((string)$val) . '"';
+                }
+                echo '<option value="' . (int)$opt[0] . '"' . $extra . '>'
+                    . \Initiator::e((string)$opt[1]) . '</option>';
+            }
+            echo '</select>';
+        }
         echo '<input type="search" class="form-control form-control-sm mb-2" '
             . 'id="' . $slug . '-overview-search" placeholder="'
             . $searchLabel . '" aria-label="'
             . $searchLabel . '">';
-        echo '<div class="list-group list-group-flush" id="'
-            . $slug . '-overview-list"></div>';
+        // The list scrolls inside the card. It can hold up to 200 items, and
+        // without a height cap the card ran far below the pane. The
+        // position-relative makes each item's offsetTop relative to the
+        // list, so fog.overview.js can scroll the selected item into view.
+        echo '<div class="list-group list-group-flush position-relative" id="'
+            . $slug . '-overview-list" style="max-height: 65vh; '
+            . 'overflow-y: auto;"></div>';
         echo '<p class="small text-muted mb-0 mt-2" id="'
             . $slug . '-overview-more"></p>';
         echo '</div>';

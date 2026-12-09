@@ -25,6 +25,7 @@ use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
+use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\FileDeleteQueueManager;
@@ -33,6 +34,7 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\PasswordPolicy;
 
 /**
  * Presents many defaults for the pages and is
@@ -598,6 +600,11 @@ abstract class FOGPage extends FOGBase
             'software' => [
                 _('Software'),
                 'fas fa-box-open'
+            ],
+            // Firmware release approval (#2457, phase 3).
+            'firmware' => [
+                _('Firmware'),
+                'fas fa-microchip'
             ],
             // Beside Hosts and Groups, which it names and registers.
             'regprofile' => [
@@ -1200,7 +1207,10 @@ abstract class FOGPage extends FOGBase
                         'list' => _('List All Storage Nodes'),
                         'add' => _('Create New Storage Node')];
             case 'syncpath':
-                return ['list' => _('List All Storage Sync Items'),
+                // Overview first, as for the other Overview pages.
+                // syncpath.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Storage Sync Items'),
                         'add' => _('Create New Storage Sync Item')];
             case 'user':
                 return ['list' => _('List All Users'),
@@ -1418,6 +1428,7 @@ abstract class FOGPage extends FOGBase
                     'netleases' => _('DHCP Leases'),
                     'netreservations' => _('Reservations'),
                     'netscopes' => _('DHCP Scopes'),
+                    'nettopology' => _('Network Topology'),
                     'netrelay' => _('Routing and Relay'),
                     'netpxe' => _('PXE Health'),
                     'netvlans' => _('VLANs'),
@@ -1836,7 +1847,19 @@ abstract class FOGPage extends FOGBase
         $dismissable = true,
         $isCallout = false
     ) {
-        echo '<div class="';
+        // Bootstrap's dismiss trigger closes data-bs-target, else
+        // button.closest('.alert'). A callout has no .alert, so name it (#2596).
+        // Random, not a per-request counter: pages load over AJAX, so two
+        // fragments that each start at 1 can share one page.
+        $calloutId = '';
+        if ($isCallout && $dismissable) {
+            $calloutId = 'fog-callout-' . bin2hex(random_bytes(6));
+        }
+        echo '<div';
+        if ($calloutId) {
+            echo ' id="' . $calloutId . '"';
+        }
+        echo ' class="';
         echo(
             $isCallout ?
             'callout callout-' :
@@ -1852,7 +1875,9 @@ abstract class FOGPage extends FOGBase
                 '',
                 '',
                 'btn-close',
-                'type="button" data-bs-dismiss="alert" aria-label="' . _('Close') . '"'
+                'type="button" data-bs-dismiss="alert"'
+                . ($calloutId ? ' data-bs-target="#' . $calloutId . '"' : '')
+                . ' aria-label="' . _('Close') . '"'
             );
         }
         echo '<h4>'
@@ -2568,6 +2593,46 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * Deletes the given hosts, for a group delete with "and hosts" checked.
+     *
+     * Shared by deletePost() and deletemulti(). An empty list deletes
+     * nothing, because an empty id filter would match every host.
+     *
+     * Both callers reach this before they delete anything, so the
+     * host.delete check here refuses the whole request (#2550).
+     *
+     * @param int[] $targets     the host ids to delete
+     * @param bool  $serverFault set true when a host is still there afterward
+     *
+     * @throws \Exception code 403 when the user lacks host.delete, or when
+     *                    a host is still there afterward
+     *
+     * @return void
+     */
+    private function _deleteHostsByID(array $targets, &$serverFault)
+    {
+        // group.delete alone must not delete hosts (#2550). Checked before
+        // the empty-list return, so "and hosts" without host.delete is
+        // refused even when no member is in reach. The refusal writes a
+        // DENIED audit row (#2559).
+        Authorization::assertPermission(
+            'host.delete',
+            _(
+                'You do not have permission to delete hosts.'
+                . ' Nothing was deleted.'
+            )
+        );
+        if (count($targets) < 1) {
+            return;
+        }
+        $del = ['id' => $targets];
+        Route::deletemass('host', $del);
+        if (Route::getCount('host', $del)) {
+            $serverFault = true;
+            throw new \Exception(_('Failed to remove hosts'));
+        }
+    }
+    /**
      * Actually performs the deletion of selected items.
      *
      * @return void
@@ -2649,6 +2714,21 @@ abstract class FOGPage extends FOGBase
                         $insert_values
                     );
             }
+            // "And hosts" on a group delete: collect the members before the
+            // groups go, since deleting a group drops its membership rows.
+            // Same scope rule as deletePost() (#2384): targetHostIDs().
+            if ($andhosts && 'group' === strtolower($this->childClass)) {
+                $targets = [];
+                foreach ((array)$remitems as $gid) {
+                    $group = new Group($gid);
+                    if (!$group->isValid()) {
+                        continue;
+                    }
+                    $targets = array_merge($targets, $group->targetHostIDs());
+                }
+                $ids = array_values(array_unique($targets));
+                $this->_deleteHostsByID($ids, $serverFault);
+            }
             Route::deletemass($this->childClass, $where);
             $msg = json_encode(
                 [
@@ -2664,10 +2744,14 @@ abstract class FOGPage extends FOGBase
                     'title' => _('Remove Fail')
                 ]
             );
+            // 403 for "and hosts" without host.delete (#2550).
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
+                HTTPResponseCodes::HTTP_FORBIDDEN : (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
         }
         $this->jsonSend($code, $msg);
@@ -2936,8 +3020,12 @@ abstract class FOGPage extends FOGBase
         // edit forms, so require a permission that can write those fields.
         // The page gate alone resolves to host.view, which the read-only
         // Legacy Restricted role holds (GHSA-q38j-qx5x-w25v).
+        // refuses() writes the DENIED row only for the second permission,
+        // and only once the first has failed. The path serves the create,
+        // edit and mass edit forms, with no host id to pick one, so the row
+        // names host.edit (#2559).
         if (!Authorization::can('host.create')
-            && !Authorization::can('host.edit')
+            && Authorization::refuses('host.edit')
         ) {
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
@@ -4267,22 +4355,10 @@ abstract class FOGPage extends FOGBase
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
                     // An empty id filter would match every host.
-                    $targets = $this->obj->targetHostIDs();
-                    if (count($targets) > 0) {
-                        $del = ['id' => $targets];
-                        Route::deletemass(
-                            'host',
-                            $del
-                        );
-                        $hcount = Route::getCount(
-                            'host',
-                            $del
-                        );
-                        if ($hcount) {
-                            $serverFault = true;
-                            throw new \Exception(_('Failed to remove hosts'));
-                        }
-                    }
+                    $this->_deleteHostsByID(
+                        $this->obj->targetHostIDs(),
+                        $serverFault
+                    );
                 }
             }
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
@@ -4315,10 +4391,14 @@ abstract class FOGPage extends FOGBase
             );
         } catch (\Exception $e) {
             $hook = "{$ucnode}_DELETE_FAIL";
+            // 403 for "and hosts" without host.delete (#2550).
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
+                HTTPResponseCodes::HTTP_FORBIDDEN : (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
             $msg = json_encode(
                 [
@@ -5618,6 +5698,47 @@ abstract class FOGPage extends FOGBase
         return $fh;
     }
     /**
+     * Gives an imported image or snapin with no storage group this server's
+     * default group, as its primary.
+     *
+     * A storage group belongs to one server, so a row from another server
+     * often names a group that does not exist here. The import then leaves
+     * the item with no association. Deploy still works, because
+     * getStorageGroup() falls back to the lowest group. Replication, the
+     * verification pass and the sync service read the association table,
+     * so they skip the item for good. The create page assigns the lowest
+     * group, and this does the same.
+     *
+     * @param object $Item the saved, imported item
+     *
+     * @return string the name of the group it was given, or '' when it
+     *                already had one, is another class, or there is no group
+     */
+    protected static function importDefaultStorageGroup($Item): string
+    {
+        if ($Item instanceof Image) {
+            $assoc = 'imageassociation';
+            $key = 'imageID';
+        } elseif ($Item instanceof Snapin) {
+            $assoc = 'snapingroupassociation';
+            $key = 'snapinID';
+        } else {
+            return '';
+        }
+        $id = $Item->get('id');
+        if (Route::getCount($assoc, [$key => $id]) > 0) {
+            return '';
+        }
+        $sgid = self::minId(Route::getIds('storagegroup', false) ?: []);
+        if ($sgid < 1) {
+            return '';
+        }
+        $Item->addGroup($sgid)->save();
+        $Item::setPrimaryGroup($sgid, $id);
+        $Item->load();
+        return (string)(new StorageGroup($sgid))->get('name');
+    }
+    /**
      * Imports a CSV or JSON text into this page's class.
      *
      * The one import both the Import page (importPost()) and the REST API
@@ -5915,6 +6036,15 @@ abstract class FOGPage extends FOGBase
                             // password is hashed. Blank is left for the
                             // backstop below. See User::isStoredHash().
                             $pw = (string)$rowVals[$lc];
+                            // A typed password meets the password rules
+                            // (#2514); a bad one fails this row only. A
+                            // hash is what the account already had.
+                            if ('' !== $pw && !User::isStoredHash($pw)) {
+                                $policyError = PasswordPolicy::error($pw);
+                                if (null !== $policyError) {
+                                    throw new \Exception($policyError);
+                                }
+                            }
                             if ('' !== $pw) {
                                 $Item->set(
                                     $field,
@@ -6004,27 +6134,12 @@ abstract class FOGPage extends FOGBase
                                 unset($assocWarning);
                             }
                         }
-                        // An imported image with no storage-group association
-                        // has no primary group. Manual creation always assigns
-                        // one (addGroup + setPrimaryGroup); the importer did not,
-                        // so guarantee it here by associating the lowest storage
-                        // group as primary. Without this the image cannot be
-                        // viewed afterward (getStorageGroup has no primary to
-                        // resolve).
-                        if ($Item instanceof Image
-                            && Route::getCount(
-                                'imageassociation',
-                                ['imageID' => $Item->get('id')]
-                            ) < 1
-                        ) {
-                            $sgid = self::minId(
-                                Route::getIds('storagegroup', false) ?: []
+                        $defaultGroup = self::importDefaultStorageGroup($Item);
+                        if ('' !== $defaultGroup) {
+                            $rowWarnings[] = sprintf(
+                                _('This row names no storage group that exists here; assigned %s'),
+                                $defaultGroup
                             );
-                            if ($sgid > 0) {
-                                $Item->addGroup($sgid)->save();
-                                Image::setPrimaryGroup($sgid, $Item->get('id'));
-                                $Item->load();
-                            }
                         }
                         // Surface this row's lenient warnings: foreign keys
                         // that did not resolve, and a user with no password.
@@ -8029,9 +8144,13 @@ abstract class FOGPage extends FOGBase
             // because the other server-owned fields already ship in their
             // classes' export columns (a host's lastping, lastcheckin and
             // sbstate among them), and leaving them out would change those
-            // exports.
-            if ('Image' === $this->childClass
-                && in_array($common, Route::serverOwnedFields('image'), true)
+            // exports. A storage node's tlsPin is left out too (ADR 0046):
+            // import refuses it, and the column is new, so no export changes.
+            // childClass is ucfirst($node), so the storage node page's is
+            // "Storagenode"; compare in lower case.
+            $owner = strtolower($this->childClass);
+            if (in_array($owner, ['image', 'storagenode'], true)
+                && in_array($common, Route::serverOwnedFields($owner), true)
             ) {
                 continue;
             }

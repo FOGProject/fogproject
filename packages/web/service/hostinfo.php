@@ -15,6 +15,9 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
+use FOG\Net\ContentToken;
+use FOG\Net\ReportToken;
+use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
@@ -464,6 +467,37 @@ try {
         $TaskType,
         (string)FOGCore::getSetting(DebugSshKeys::SETTING)
     );
+    // The content URL, the node's TLS pin and the task's read token
+    // (ADR 0046, fos ADR-0023). Last, as debugsshkeys is, and always sent,
+    // empty unless every condition holds: no listener and no kernel argument
+    // decides them. The token goes only in this reply, never on the kernel
+    // line. Minting it saves the hash of the task. FOS asks with content=1
+    // only where it keeps the four out of the environment, so an older FOS
+    // or a USB boot gets them empty.
+    foreach (ContentToken::forTask(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode ?? null,
+        '1' === (string)FOGCore::requestParam('content', '')
+    ) as $key => $val) {
+        $repFields[$key] = $val;
+    }
+    // The report token that the six report endpoints require (#2549). Last,
+    // as the content values are, and always sent, empty unless FOS asked with
+    // report=1: no listener and no kernel argument decides it. Minting it
+    // replaces the task's stored hash, so an earlier boot's token stops
+    // working.
+    $repFields[ReportToken::FIELD] = ReportToken::forTask(
+        $Task,
+        '1' === (string)FOGCore::requestParam('report', '')
+    );
+    // The firmware approval mode and the decision list (#2457, phase 3).
+    // Last, as debugsshkeys is, and always sent, empty unless the task is a
+    // Firmware Update task: no listener and no kernel argument decides them.
+    foreach (FirmwareApproval::hostinfoFields($Task) as $key => $val) {
+        $repFields[$key] = $val;
+    }
     foreach ((array)$repFields as $key => $val) {
         printf(
             "[[ -z $%s ]] && export %s=%s\n",

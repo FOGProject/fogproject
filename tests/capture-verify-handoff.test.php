@@ -104,10 +104,11 @@ eval(
  * @param bool $setting IMAGEVERIFYREPAIR on.
  * @param bool $capture True when the task is a capture.
  * @param bool $throw   True when markDue() throws.
+ * @param bool $https   True when the capture node has serveHttps on.
  *
  * @return array The events in order, and the exception message ('' for none).
  */
-function runHandoff($setting, $capture = true, $throw = false)
+function runHandoff($setting, $capture = true, $throw = false, $https = false)
 {
     \FOGTest\Q::$events = [];
     \FOGTest\Q::$due = [];
@@ -121,7 +122,8 @@ function runHandoff($setting, $capture = true, $throw = false)
     $q->Task = new \FOGTest\Task();
     $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => 'img7', 'format' => 0]);
     $q->StorageNode = new \FOGTest\Row(
-        ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3']
+        ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3',
+            'serveHttps' => $https ? 1 : 0]
     );
     $error = '';
     try {
@@ -152,6 +154,27 @@ list($events, $error) = runHandoff(false);
 $t->check(
     'setting off: markDue() is never called; the purge runs as before',
     '' === $error && [] === \FOGTest\Q::$due && in_array('purge', $events, true)
+);
+
+// An HTTPS deploy needs a verified manifest of the current generation
+// (ADR 0046), so a node that serves HTTPS is handed off with the setting off.
+list($events, $error) = runHandoff(false, true, false, true);
+$t->check(
+    'setting off, node serves HTTPS: markDue() is called once for (7, 3) after the purge',
+    '' === $error && [[7, 3]] === \FOGTest\Q::$due
+        && array_search('purge', $events, true) < array_search('due', $events, true)
+);
+
+list($events, $error) = runHandoff(false, true, false, false);
+$t->check(
+    'setting off, node does not serve HTTPS: markDue() is never called',
+    '' === $error && [] === \FOGTest\Q::$due
+);
+
+list($events, $error) = runHandoff(true, true, false, true);
+$t->check(
+    'setting on, node serves HTTPS: markDue() is called once, not twice',
+    '' === $error && [[7, 3]] === \FOGTest\Q::$due
 );
 
 list($events, $error) = runHandoff(true, true, true);

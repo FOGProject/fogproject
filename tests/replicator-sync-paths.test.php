@@ -48,6 +48,8 @@ class World
     public static $primary = [];
     /** @var array Item id => deleteOnTarget. */
     public static $deleteOnTarget = [];
+    /** @var int[] The sync item ids that are built-in items. */
+    public static $builtIn = [];
     /** @var array The replicateItems() calls. */
     public static $calls = [];
     /** @var array Setting key => scripted value; null is a missing row. */
@@ -58,6 +60,65 @@ class World
     ];
     /** @var string|null The model whose replicateItems() throws an Error. */
     public static $errorFor = null;
+    /** @var array The cycle time writes: [column, node ids]. */
+    public static $stamps = [];
+    /** @var array The order of the cycle time writes and the copy calls. */
+    public static $events = [];
+    /** @var bool Whether the snapin kind switch throws, outside any pass. */
+    public static $settingThrows = false;
+
+    /**
+     * The cycle time writes and the events, read through a call, so a static
+     * analysis does not read them as the empty arrays they were set to.
+     *
+     * @param bool $ended Whether serviceRun() returned.
+     *
+     * @return array [the writes, the events, $ended]
+     */
+    public static function snapshot($ended)
+    {
+        return [self::$stamps, self::$events, $ended];
+    }
+}
+
+/**
+ * Stands in for the database, which records the UPDATE of the cycle times.
+ */
+class StampDb
+{
+    private $_sql = '';
+
+    /**
+     * @return $this
+     */
+    public function link()
+    {
+        return $this;
+    }
+
+    /**
+     * @param string $sql The statement.
+     *
+     * @return $this
+     */
+    public function prepare($sql)
+    {
+        $this->_sql = $sql;
+        return $this;
+    }
+
+    /**
+     * @param array $ids The node ids.
+     *
+     * @return bool
+     */
+    public function execute($ids)
+    {
+        preg_match('/SET `(\w+)` = NOW\(\) WHERE `ngmID` IN \(([?,]+)\)$/', $this->_sql, $m);
+        World::$stamps[] = [$m[1] ?? $this->_sql, $ids];
+        World::$events[] = $m[1] ?? 'unknown';
+        return true;
+    }
 }
 
 /**
@@ -199,6 +260,15 @@ class Snapin extends Image
  */
 class SyncPath extends Image
 {
+    /**
+     * Is this one of the two built-in items? The ids are scripted.
+     *
+     * @return bool
+     */
+    public function isBuiltIn()
+    {
+        return in_array($this->id, World::$builtIn, true);
+    }
 }
 
 /**
@@ -211,6 +281,8 @@ abstract class FOGService
     public static $log = '';
     public static $dev = '';
     public static $zzz = 0;
+    // The real FOGBase declares this; the cycle times are written through it.
+    public static $DB;
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
     /**
@@ -230,6 +302,9 @@ abstract class FOGService
     {
         // A scripted setting wins. The kind switches default to a missing
         // row (null), which the daemon reads as on.
+        if (World::$settingThrows && 'SYNCREPLICATORSNAPINSENABLED' === $keys) {
+            throw new \Exception('settings gone');
+        }
         if (is_string($keys) && array_key_exists($keys, World::$settings)) {
             return World::$settings[$keys];
         }
@@ -302,6 +377,7 @@ abstract class FOGService
         $delete = true
     ) {
         $kind = substr(strrchr(get_class($item), '\\'), 1);
+        World::$events[] = 'call';
         if (World::$errorFor === $kind) {
             // An Error, not an Exception, as a TypeError in the real code.
             throw new \TypeError('stub error in the ' . $kind . ' pass');
@@ -318,6 +394,38 @@ abstract class FOGService
         ];
     }
     /**
+     * The master's own pin and the image pull pass (ADR 0046, step 2) do
+     * nothing here; tests/master-self-pin.test.php and
+     * tests/image-pull-https.test.php test them.
+     *
+     * @param array $nodes The master records.
+     *
+     * @return void
+     */
+    protected function pinOwnMasters(array $nodes)
+    {
+    }
+    /**
+     * See pinOwnMasters().
+     *
+     * @return void
+     */
+    protected function imagePullPass()
+    {
+    }
+    /**
+     * No node pulls over HTTPS here.
+     *
+     * @param int    $groupID The group.
+     * @param object $item    The item.
+     *
+     * @return array
+     */
+    protected function pullingNodeIDs($groupID, $item)
+    {
+        return [];
+    }
+    /**
      * Ends the pass.
      *
      * @return void
@@ -332,6 +440,7 @@ class_alias(Image::class, 'FOG\\Items\\Image');
 class_alias(Snapin::class, 'FOG\\Items\\Snapin');
 class_alias(SyncPath::class, 'FOG\\Items\\SyncPath');
 class_alias(FOGService::class, 'FOG\\Service\\FOGService');
+FOGService::$DB = new StampDb();
 
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svc . '/FOGReplicator.php';
@@ -400,6 +509,29 @@ function phase(array $calls, $groupToGroup, $kind = 'SyncPath')
     return $out;
 }
 
+/**
+ * Runs one cycle and returns the cycle time writes and the order of events.
+ *
+ * @param bool $throws Whether the snapin kind switch throws, outside any pass.
+ *
+ * @return array [the writes, the events, whether serviceRun() returned]
+ */
+function cycle($throws)
+{
+    World::$settingThrows = $throws;
+    World::$stamps = [];
+    World::$events = [];
+    $ended = false;
+    try {
+        pass('SyncReplicator', 1);
+        $ended = true;
+    } catch (\Throwable $e) {
+        $ended = false;
+    }
+    World::$settingThrows = false;
+    return World::snapshot($ended);
+}
+
 // Sync path 1 belongs to groups 1 (primary) and 2, and keeps target-only
 // files. Sync path 2 belongs to group 1 only, and deletes them. Group 3 has no
 // association with either.
@@ -454,6 +586,35 @@ check(
     'deleteOnTarget 0 keeps target-only files and 1 deletes them, group to group',
     [1 => false, 2 => true] === phase(pass('SyncReplicator', 1), true)
 );
+
+// The two built-in items are the script trees. The FOG server serves them
+// from the script store, so the replicator copies neither, in either phase,
+// and still copies the item that an administrator added. The built-in rows
+// stay: they hold the group association that decides which groups share a set.
+World::$enabled['syncpath'] = [1, 2, 3, 4];
+World::$assoc['syncpath'][3] = [1, 2];
+World::$assoc['syncpath'][4] = [1];
+World::$primary[3] = 1;
+World::$primary[4] = 1;
+World::$builtIn = [3, 4];
+$calls = pass('SyncReplicator', 1);
+check(
+    'the replicator skips both built-in sync items, group to group',
+    [1 => false, 2 => true] === phase($calls, true)
+);
+check(
+    'the replicator skips both built-in sync items, to nodes',
+    [1, 2] === array_keys(phase(pass('SyncReplicator', 3), false))
+);
+World::$enabled['syncpath'] = [3, 4];
+$calls = pass('SyncReplicator', 1);
+check(
+    'with only built-in items enabled the sync path pass copies nothing',
+    [] === phase($calls, true) && [] === phase($calls, false)
+);
+World::$builtIn = [];
+World::$enabled['syncpath'] = [1, 2];
+unset(World::$assoc['syncpath'][3], World::$assoc['syncpath'][4]);
 
 // A disabled item, or one set not to replicate, is not returned by the
 // router, and is skipped in both phases.
@@ -629,6 +790,29 @@ check(
 check(
     'no ssl/CA copy is made',
     ['SyncPath'] === array_values(array_unique(array_column(pass('SyncReplicator', 3), 'kind')))
+);
+
+// The Storage Sync overview shows when each master's last cycle started and
+// ended (schema 533): one UPDATE on the master nodes, the start before any
+// copy call and the end after the last one.
+World::$enabled['syncpath'] = [1, 2];
+list($stamps, $events, $ended) = cycle(false);
+check(
+    'a cycle writes the start, then the copy calls, then the end, on the master node',
+    $ended
+    && 'ngmSyncCycleStart' === ($events[0] ?? '')
+    && 'call' === ($events[1] ?? '')
+    && 'ngmSyncCycleEnd' === ($events[count($events) - 1] ?? '')
+    && [['ngmSyncCycleStart', [71]], ['ngmSyncCycleEnd', [71]]] === $stamps
+);
+// An exception that leaves the passes still writes the end.
+list($stamps, $events, $ended) = cycle(true);
+check(
+    'a pass that throws out of the cycle still writes the end, after the start',
+    $ended
+    && ['ngmSyncCycleStart', 'ngmSyncCycleEnd'] === array_column($stamps, 0)
+    && 'ngmSyncCycleEnd' === ($events[count($events) - 1] ?? '')
+    && in_array('call', $events, true)
 );
 
 if (count(Tally::$failures)) {

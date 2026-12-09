@@ -37,7 +37,9 @@ $events = $tmp . '/events';
 touch($tmp . '/servicemaster.log');
 
 // The stub boot: just enough of FOGCore for service_lib.php, plus DB
-// classes that record each call with the caller's pid.
+// classes that record each call with the caller's pid. record() also keeps
+// each process's last call in memory. A child inherits that memory, so it
+// reads the supervisor's state at the fork itself, with no timing involved.
 file_put_contents($tmp . '/commons/base.inc.php', '<?php
 namespace FOG\Base {
     class FOGCore {
@@ -53,6 +55,7 @@ namespace FOG\Base {
 }
 namespace FOG\Db {
     function record($what) {
+        $GLOBALS["fogTestLastCall"][getmypid()] = $what;
         file_put_contents(' . var_export($events, true) . ',
             $what . " " . getmypid() . "\n", FILE_APPEND);
     }
@@ -74,13 +77,21 @@ define("DS", "/");
 define("FOG_LOG_DIR", ' . var_export($tmp, true) . ');
 require ' . var_export($lib, true) . ';
 Service_persist("ForkTest");
-// Let the supervisor log the fork and settle into its wait: poll, for at
-// most 5 s, until its last database call is a disconnect. The unfixed
-// supervisor never gets there, so the bound is what turns that red.
 $sup = (string)posix_getppid();
+// The last database call the supervisor made before it forked this child,
+// from the inherited memory. The post-fork disconnect cannot stand in for it.
+\FOG\Db\record("atfork:" . ($GLOBALS["fogTestLastCall"][(int)$sup] ?? "none"));
+// Let the supervisor log the fork and settle into its wait: poll, for at
+// most 5 s, until it has logged this fork and its last database call is a
+// disconnect. The unfixed supervisor never gets there, so the bound is what
+// turns that red. Wait for the log line first (#2567): the disconnect just
+// before the fork is also a last call, until the "forked child" line
+// reconnects, and under load the child could record itself in that window.
+$forked = "forked child process (" . getmypid() . ")";
 for ($i = 0; $i < 50; $i++) {
+    $logged = false !== strpos((string)file_get_contents(' . var_export($tmp . '/servicemaster.log', true) . '), $forked);
     $calls = preg_grep("/^(connect|disconnect) $sup\$/", file(' . var_export($events, true) . ', FILE_IGNORE_NEW_LINES) ?: []);
-    if ("disconnect $sup" === end($calls)) {
+    if ($logged && "disconnect $sup" === end($calls)) {
         break;
     }
     usleep(100000);
@@ -117,11 +128,10 @@ foreach ($children as $n => $child) {
     $pid = $child[1];
     $at = array_search($child, $log, true);
     $before = array_slice($log, 0, $at);
-    // The supervisor's own disconnect must come before this child exists.
-    $parentClosed = array_filter($before, function ($e) use ($pid) {
-        return 'disconnect' === $e[0] && $e[1] !== $pid;
-    });
-    if (count($parentClosed) < $n + 1) {
+    // The supervisor's own disconnect must come before this child exists:
+    // its last call at the fork is a disconnect. Counting disconnects in the
+    // file let the post-fork one stand in for it (#2567).
+    if (!in_array(['atfork:disconnect', $pid], $log, true)) {
         $failures[] = 'child ' . ($n + 1) . " ($pid) was forked while the"
             . ' supervisor still held its database connection';
     }

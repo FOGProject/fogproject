@@ -294,7 +294,6 @@ class Snapins extends FOGBase
         while (ob_get_level()) {
             ob_end_clean();
         }
-        header("X-Sendfile: $filepath");
         header('Content-Description: File Transfer');
         header('Content-Type: application/octet-stream');
         header("Content-Disposition: attachment; filename=$file");

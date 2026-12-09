@@ -210,6 +210,11 @@ web_pass() {
     cat > "$(_pkiConfDir)/ca.cnf" <<EOF
 [v3_ca]
 subjectAltName = @alt_names
+[v3_web]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
 [alt_names]
 $sanentries
 $dnsSanEntries
@@ -510,20 +515,59 @@ has "$out" "listen 80;" "no IPv6: port 80 listener is unchanged"
 hasnt "$out" "[::]" "no IPv6: no IPv6 listener on port 80"
 
 for n in 1 2; do
-    block=$(grep -E 'NET_fog_server_ip[}]:443 ssl|listen \[::\]:443 ssl' "$FUNCS" | sed -n "$((2 * n - 1)),$((2 * n))p")
+    block=$(grep -E 'NET_fog_server_ip[}]:443 ssl|_nginxListen6 "' "$FUNCS" | sed -n "$((2 * n - 1)),$((2 * n))p")
     [[ -n $block ]] || { bad "443 listener block $n could not be extracted"; continue; }
     PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::5 fd00:f06:0:1::1"
     : > "$etcconf"
     eval "$block"
     out=$(cat "$etcconf")
     has "$out" "listen 10.0.0.5:443 ssl http2;" "443 block $n: the IPv4 listener is unchanged"
-    has "$out" "listen [::]:443 ssl http2;" "443 block $n: one IPv6 wildcard listener, same options"
-    hasnt "$out" "listen [2001" "443 block $n: no per-address listener (a renumbered address must not stop nginx)"
+    has "$out" "listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: the global IPv6 address is bound (#2569)"
+    has "$out" "listen [fd00:f06:0:1::1]:443 ssl http2;" "443 block $n: the ULA IPv6 address is bound (#2569)"
+    hasnt "$out" "[::]" "443 block $n: no IPv6 wildcard listener (#2569)"
+    is "$(grep -c ':443 ssl' <<< "$out")" "3" "443 block $n: one IPv4 and two bound IPv6 listeners"
+    # An address in the SAN list that this host does not hold would stop nginx.
+    PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::77"
+    : > "$etcconf"
+    eval "$block"
+    is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;" "443 block $n: an IPv6 address the host lacks is not bound"
+    # nginx cannot bind a link-local or zone-id address as written.
+    PKI_san_ip_addresses="10.0.0.5 fe80::1 fe80::2%eth0 2001:db8:0:1::5"
+    : > "$etcconf"
+    eval "$block"
+    is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;
+    listen [2001:db8:0:1::5]:443 ssl http2;" "443 block $n: fe80 and zone-id entries are skipped"
+    # The SAN spelling differs from the `ip` fixture. The held check compares canonical forms.
+    PKI_san_ip_addresses="10.0.0.5 2001:DB8:0:1:0:0:0:5"
+    : > "$etcconf"
+    eval "$block"
+    has "$(cat "$etcconf")" "listen [2001:DB8:0:1:0:0:0:5]:443 ssl http2;" "443 block $n: a differently spelled held address is bound"
     PKI_san_ip_addresses="10.0.0.5"
     : > "$etcconf"
     eval "$block"
     is "$(cat "$etcconf")" "    listen 10.0.0.5:443 ssl http2;" "443 block $n, no IPv6: exactly the one IPv4 line"
 done
+
+# Both vhost writers must call the sysctl helper (storage nodes use the same writer).
+is "$(grep -c '^ *_nginxIp6Sysctl$' "$FUNCS")" "2" "both nginx vhost arms call _nginxIp6Sysctl"
+
+# net.ipv6.ip_nonlocal_bind: written with IPv6 listeners, removed without (#2569).
+sysctlcalls="$WORK/sysctl.calls"
+sysctl() { echo "$*" >> "$sysctlcalls"; }
+nginxIp6SysctlFile="$WORK/90-fog-ipv6-nonlocal-bind.conf"
+other="$WORK/90-other.conf"; echo keep > "$other"
+: > "$sysctlcalls"
+PKI_san_ip_addresses="10.0.0.5 2001:db8:0:1::5"
+_nginxIp6Sysctl
+has "$(cat "$nginxIp6SysctlFile" 2>/dev/null)" "net.ipv6.ip_nonlocal_bind = 1" "IPv6 listener: the sysctl file holds ip_nonlocal_bind = 1"
+has "$(head -1 "$nginxIp6SysctlFile" 2>/dev/null)" "#2569" "IPv6 listener: the sysctl file starts with a comment that names why"
+is "$(cat "$sysctlcalls")" "-p $nginxIp6SysctlFile" "IPv6 listener: the sysctl is applied now with sysctl -p on that file"
+PKI_san_ip_addresses="10.0.0.5"
+_nginxIp6Sysctl
+[[ ! -e $nginxIp6SysctlFile ]] && ok "no IPv6 listener: the sysctl file is removed" || bad "no IPv6 listener: the sysctl file is still there"
+[[ -e $other ]] && ok "no IPv6 listener: another sysctl.d file is left alone" || bad "no IPv6 listener: another file was removed"
+unset -f sysctl
+unset nginxIp6SysctlFile
 
 # Apache needs no change. Its vhosts are *:80 and *:443, which cover both
 # families. The one Listen directive FOG writes names no address.

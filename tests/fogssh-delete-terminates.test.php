@@ -60,15 +60,21 @@ class FakeSshFs extends \FOG\Net\FOGSSH
 
     public function exists($path)
     {
-        // delete() calls this first on every pass, so it is the natural place
-        // to notice that we are going around in circles.
+        return isset($this->tree[$path]);
+    }
+
+    public function sftp_lstat($path)
+    {
+        // delete() calls this first on every pass (lstat, not exists(): #2613),
+        // so it is the natural place to notice that we are going around in
+        // circles.
         if (++$this->passes > $this->bound) {
             throw new \RuntimeException(
                 'runaway: delete() made more than ' . $this->bound . ' passes'
             );
         }
 
-        return isset($this->tree[$path]);
+        return isset($this->tree[$path]) ? ['mode' => 0] : false;
     }
 
     public function scanFilesystem($remote_file)

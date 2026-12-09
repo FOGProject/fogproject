@@ -14892,3 +14892,385 @@ $this->schema[] = [
     . "KEY `hnnHostID` (`hnnHostID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+
+// 530
+$this->schema[] = [
+    // The imaging bandwidth budget of a storage node, in Mbit/s
+    // (FOGProject/fogproject#2471). 0, the default, uses the link speed the
+    // node reports in status/bandwidth.php.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmImagingBudget` int(11) NOT NULL DEFAULT 0 "
+    . "AFTER `ngmFtpPort`",
+    // The multicast manager holds a new session until the node's budget has
+    // room. Off by default, so an upgrade changes nothing. INSERT IGNORE
+    // keeps an administrator's value if the step runs again. The
+    // description holds no apostrophe: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_MULTICAST_BUDGET_ADMISSION','When set to 1, a new multicast "
+    . "session starts only when the sessions that run on its storage node "
+    . "leave room for it in the node bandwidth budget. Otherwise it waits, "
+    . "and the multicast manager starts it on a later pass. The budget is "
+    . "the Imaging Bandwidth Budget of the node, or the link speed the node "
+    . "reports when that field is 0. A running session is never capped. "
+    . "(Default 0)','0','Multicast Settings')",
+];
+
+// 531
+$this->schema[] = [
+    // Secure Boot dbx Update (#2489, phase 2b of #2457). The task makes FOS
+    // add the revocations Microsoft publishes to the Secure Boot dbx of the
+    // host. FOS refuses it on a host with BitLocker, and when the update
+    // would revoke the shim FOG serves for Secure Boot PXE boot. FOS gets the
+    // fwupd metadata and the dbx CAB from service/firmware-cache.php and the
+    // shims from service/secureboot/, and posts the inventory after the
+    // update (service/firmware.php accepts ttID 29, 30 and 32).
+    //
+    // A copy of the ttID 30 row. ttIsAdvanced '1': the task changes the
+    // host. Its own type, so its own permission: a role grants it as
+    // tasktype.32, from this row, apart from Firmware Update. No apostrophe
+    // in the text: schema-executes parses each data statement.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(32,'Secure Boot dbx Update','Adds the revocations Microsoft "
+    . "publishes to the Secure Boot dbx of this host, so revoked boot "
+    . "programs can no longer start. Refused on a host with BitLocker, and "
+    . "when the update would revoke the boot program FOG serves for Secure "
+    . "Boot.','shield-halved','','mode=fwdbx','fog','1','both')",
+    // The FOS half makes Firmware Update apply BIOS/UEFI capsules, so the
+    // step 526 text is wrong now. Only a row that still holds that exact
+    // text changes: an administrator's own edit in the Task Type page stays.
+    "UPDATE `taskTypes` "
+    . "SET `ttDescription` = 'Install the firmware updates fwupd offers for "
+    . "the devices of this host, including BIOS/UEFI capsule updates. "
+    . "Capsules are skipped on a host with BitLocker or no EFI system "
+    . "partition. Secure Boot dbx updates are a separate task.' "
+    . "WHERE `ttID` = 30 "
+    . "AND `ttDescription` = 'Install the firmware updates fwupd offers for "
+    . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx "
+    . "updates are not included.'",
+];
+
+// 532
+$this->schema[] = [
+    // The chunk index (#2487, phase A1 of #2331). Off by default, so an
+    // upgrade changes nothing. INSERT IGNORE keeps an administrator's value
+    // if the step runs again. The description holds no apostrophe: the SQL
+    // is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGECHUNKINDEX','Build the chunk index. When set to 1, each "
+    . "storage node records how every image file it holds, once Verified, "
+    . "cuts into content-defined chunks. The index is in .chunks/index below "
+    . "the storage path and takes about 1.4 MB for each GB of image. It holds "
+    . "offsets, lengths and checksums, not image data. It changes nothing "
+    . "about capture, deploy or replication yet: it is the index that chunk "
+    . "replication will use. (Default 0)','0','Image Verification')",
+];
+
+// 533
+$this->schema[] = [
+    // Storage Sync overview: what the replicator decided for each sync item
+    // and snapin on each target node. One row per kind, item and node.
+    // ssKind is syncpath or snapin. ssItemID is a syncPaths or snapins id,
+    // by ssKind, so it has no foreign key (class poly in
+    // commons/schema-constraints.php), and a deleted item leaves rows that
+    // the overview query does not join. ssState is a varchar, not an enum
+    // (an enum stores an index, and an ALTER can invert it): insync, copying,
+    // running, offline, failed, refused or pending. ssLastCheck moves at every
+    // decision. ssLastChange moves only when ssState changes.
+    //
+    // ssNodeID matches nfsGroupMembers.ngmID (int(11) signed), so the foreign
+    // key declared in commons/schema-constraints.php (group 15, satellite,
+    // CASCADE) is accepted. The table is new, so there is nothing to sweep.
+    // ssNodeID has its own key, so the foreign key adds no index the manifest
+    // does not list.
+    "CREATE TABLE IF NOT EXISTS `syncStates` ( "
+    . "`ssID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`ssKind` varchar(16) NOT NULL, "
+    . "`ssItemID` int(11) NOT NULL, "
+    . "`ssNodeID` int(11) NOT NULL, "
+    . "`ssState` varchar(16) NOT NULL, "
+    . "`ssLastCheck` datetime DEFAULT NULL, "
+    . "`ssLastChange` datetime DEFAULT NULL, "
+    . "`ssMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`ssID`), "
+    . "UNIQUE KEY `ssKindItemNode` (`ssKind`,`ssItemID`,`ssNodeID`), "
+    . "KEY `ssNodeID` (`ssNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The start and the end of the last Storage Sync cycle of a master node.
+    // Each master runs its own cycle, so the time is per node. A closure for
+    // the reason of step 509: ADD COLUMN has no IF NOT EXISTS below MariaDB
+    // 10.0.2/MySQL 8.0.29. The columns are not in StorageNode::$databaseFields,
+    // so the storagenode REST body does not change.
+    function () {
+        $after = 'ngmImagingBudget';
+        foreach (['ngmSyncCycleStart', 'ngmSyncCycleEnd'] as $column) {
+            $have = self::$DB->query(
+                "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+                . "WHERE `TABLE_SCHEMA` = DATABASE() "
+                . "AND `TABLE_NAME` = 'nfsGroupMembers' "
+                . "AND `COLUMN_NAME` = '$column'"
+            )->fetch()->get('n');
+            if ((int)$have < 1) {
+                self::$DB->query(
+                    "ALTER TABLE `nfsGroupMembers` "
+                    . "ADD COLUMN `$column` datetime DEFAULT NULL "
+                    . "AFTER `$after`"
+                );
+            }
+            $after = $column;
+        }
+
+        return true;
+    },
+];
+
+// 534
+$this->schema[] = [
+    // A checked-in unicast deploy waits until the node's bandwidth budget has
+    // room (#2506), as a new multicast session does with
+    // FOG_MULTICAST_BUDGET_ADMISSION (step 530). Off by default, so an
+    // upgrade changes nothing. INSERT IGNORE keeps an administrator's value
+    // if the step runs again. The description holds no apostrophe: the SQL
+    // is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_UNICAST_BUDGET_ADMISSION','When set to 1, a unicast deploy "
+    . "that has a free slot starts only when the deploys and multicast "
+    . "sessions that run on its storage node, and the hosts in line before "
+    . "it, leave room for it in the node bandwidth budget. Otherwise it "
+    . "waits in line. A capture and a forced task do not wait. (Default 0)',"
+    . "'0','Multicast Settings')",
+];
+
+// 535
+$this->schema[] = [
+    // Content over HTTPS (ADR 0046, step 1). The sha256 of the per-task read
+    // token that service/content.php accepts. It is NOT taskTokenHash: a
+    // non-empty taskTokenHash marks a hostless task (Task::_hasHostOrToken()).
+    // Only the hash is stored, so a database read does not yield a usable
+    // token. '' means the task has no read token.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskReadTokenHash` char(64) NOT NULL DEFAULT ''",
+    // The base64 sha256 of the node's web certificate public key, the form
+    // curl --pinnedpubkey takes. '' means no pin is known, and the node is
+    // never offered HTTPS from this column.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmTlsPin` varchar(64) NOT NULL DEFAULT ''",
+    // The per-node switch for serving images over HTTPS. Off by default, so
+    // an upgrade keeps the old transport (ADR 0046).
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 0",
+];
+
+// 536
+$this->schema[] = [
+    // Network Discovery connection history (#2477 phase 2). hostNetworkNeighbor
+    // keeps only the last report of a host. This table keeps one row per
+    // continuous connection of a network adapter: the key is the lower-case
+    // MAC, the heard flag, the chassis ID and the port ID. A report with the
+    // same key moves hncLastSeen; a new key adds a row
+    // (HostNetworkNeighborManager::replaceForHost()). hncHeard is 1 when the
+    // row heard a neighbor (HostNetworkNeighbor::hasNeighbor()), so a sparse
+    // neighbor never shares a key with "No LLDP heard".
+    //
+    // hncHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14, like
+    // hostNetworkNeighbor). It is int(11) to match hosts.hostID.
+    "CREATE TABLE IF NOT EXISTS `hostNetworkConnection` ( "
+    . "`hncID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hncHostID` int(11) NOT NULL, "
+    . "`hncInterface` varchar(32) NOT NULL DEFAULT '', "
+    . "`hncMAC` varchar(17) NOT NULL DEFAULT '', "
+    . "`hncHeard` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`hncChassisID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncSysName` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPortID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPortDescr` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPVID` int(11) DEFAULT NULL, "
+    . "`hncVLANs` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncSpeed` int(11) DEFAULT NULL, "
+    . "`hncFirstSeen` datetime NOT NULL, "
+    . "`hncLastSeen` datetime NOT NULL, "
+    . "PRIMARY KEY (`hncID`), "
+    . "KEY `hncHostMAC` (`hncHostID`,`hncMAC`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The history ages out by the shared retention sweep
+    // (FOG\Audit\Retention::coreRegistry(), dated by hncLastSeen). 0 keeps
+    // every row, as every other registry entry does by default. INSERT
+    // IGNORE keeps an administrator's value if the step runs again. No
+    // apostrophe in the text: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS','How many days of network "
+    . "discovery connection history to keep. Each row is one switch and port "
+    . "that one network adapter of a host was connected to. A row is aged "
+    . "by the last time it was seen. 0 keeps everything forever, which is "
+    . "the default. Shortening this window is recorded in the audit trail "
+    . "before it takes effect.','0','Logging Settings')",
+    // Backfill from the current reports, so a host discovered before this
+    // step does not show an empty history. One row per distinct (host,
+    // lower-case MAC, heard, chassis ID, port ID). The lowest hnnID of each
+    // key supplies the copied columns, so the statement is valid under
+    // ONLY_FULL_GROUP_BY. A row with no date is skipped.
+    //
+    // The heard rule in SQL: a row is NOT heard when each text column of
+    // HostNetworkNeighbor::NEIGHBOR_FIELDS is '' or NULL and each integer
+    // column IS NULL. An integer 0 is heard, as in hasNeighbor(). An integer
+    // column is never compared with '': in MySQL 0 = '' is true.
+    //
+    // Last in the step, so a rerun after a failure here does not copy the
+    // rows twice: the step only completes when this statement succeeds.
+    "INSERT INTO `hostNetworkConnection` "
+    . "(`hncHostID`,`hncInterface`,`hncMAC`,`hncHeard`,`hncChassisID`,"
+    . "`hncSysName`,`hncPortID`,`hncPortDescr`,`hncPVID`,`hncVLANs`,"
+    . "`hncSpeed`,`hncFirstSeen`,`hncLastSeen`) "
+    . "SELECT `n`.`hnnHostID`,`n`.`hnnInterface`,LOWER(`n`.`hnnMAC`),"
+    . "IF(COALESCE(`n`.`hnnProtocol`,'') = '' "
+    . "AND COALESCE(`n`.`hnnChassisID`,'') = '' "
+    . "AND COALESCE(`n`.`hnnSysName`,'') = '' "
+    . "AND COALESCE(`n`.`hnnMgmtIP`,'') = '' "
+    . "AND COALESCE(`n`.`hnnPortID`,'') = '' "
+    . "AND COALESCE(`n`.`hnnPortDescr`,'') = '' "
+    . "AND COALESCE(`n`.`hnnVLANs`,'') = '' "
+    . "AND `n`.`hnnPVID` IS NULL AND `n`.`hnnAutoneg` IS NULL,0,1),"
+    . "`n`.`hnnChassisID`,`n`.`hnnSysName`,`n`.`hnnPortID`,"
+    . "`n`.`hnnPortDescr`,`n`.`hnnPVID`,`n`.`hnnVLANs`,`n`.`hnnSpeed`,"
+    . "`n`.`hnnDate`,`n`.`hnnDate` "
+    . "FROM `hostNetworkNeighbor` `n` "
+    . "JOIN (SELECT MIN(`k`.`hnnID`) AS `firstID` "
+    . "FROM `hostNetworkNeighbor` `k` "
+    . "WHERE `k`.`hnnDate` IS NOT NULL "
+    . "GROUP BY `k`.`hnnHostID`,LOWER(`k`.`hnnMAC`),"
+    . "IF(COALESCE(`k`.`hnnProtocol`,'') = '' "
+    . "AND COALESCE(`k`.`hnnChassisID`,'') = '' "
+    . "AND COALESCE(`k`.`hnnSysName`,'') = '' "
+    . "AND COALESCE(`k`.`hnnMgmtIP`,'') = '' "
+    . "AND COALESCE(`k`.`hnnPortID`,'') = '' "
+    . "AND COALESCE(`k`.`hnnPortDescr`,'') = '' "
+    . "AND COALESCE(`k`.`hnnVLANs`,'') = '' "
+    . "AND `k`.`hnnPVID` IS NULL AND `k`.`hnnAutoneg` IS NULL,0,1),"
+    . "`k`.`hnnChassisID`,`k`.`hnnPortID`) `f` "
+    . "ON `f`.`firstID` = `n`.`hnnID`",
+];
+
+// 537
+$this->schema[] = [
+    // Replication over HTTPS (ADR 0046, step 2). The per-node switch that
+    // makes this node pull its group's verified images from its master's
+    // service/content.php instead of taking the FTP push. Off by default, so
+    // an upgrade keeps the FTP push.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0",
+];
+
+// 538
+$this->schema[] = [
+    // Network Discovery rows of deleted hosts (#2546). A host delete never
+    // named hostNetworkNeighbor or hostNetworkConnection, so the rows of a
+    // host that is gone stayed behind. Route::_removeItemsFor() clears them
+    // now; this removes the ones that are orphans today. Safe to rerun.
+    "DELETE FROM `hostNetworkNeighbor` "
+    . "WHERE `hnnHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
+    "DELETE FROM `hostNetworkConnection` "
+    . "WHERE `hncHostID` NOT IN (SELECT `hostID` FROM `hosts`)",
+];
+
+// 539
+$this->schema[] = [
+    // The sha256 of the per-task report token (#2549). service/hostinfo.php
+    // mints the token, and the six FOS report endpoints write only for a post
+    // that carries it. Only the hash is stored, so a database read does not
+    // yield a usable token. '' means the task has no report token.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskReportTokenHash` char(64) NOT NULL DEFAULT ''",
+];
+
+// 540
+$this->schema[] = [
+    // Firmware release approval (#2457, phase 3). firmwareDecision holds an
+    // administrator's decision on one release of one device GUID. The unique
+    // key makes a new decision replace the old one. fdCab, fdSha256, fdName,
+    // fdVendor and fdPlugin are copied from the offer row the administrator
+    // acted on, so a decision stands on its own after that row is gone.
+    // firmwareOffer holds the releases FOS reports as offered for each host.
+    // foHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14), so it is
+    // int(11) to match hosts.hostID.
+    "CREATE TABLE IF NOT EXISTS `firmwareDecision` ( "
+    . "`fdID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`fdGuid` varchar(64) NOT NULL, "
+    . "`fdVersion` varchar(128) NOT NULL, "
+    . "`fdCab` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdSha256` varchar(64) NOT NULL DEFAULT '', "
+    . "`fdName` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdVendor` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdPlugin` varchar(64) NOT NULL DEFAULT '', "
+    . "`fdState` varchar(16) NOT NULL DEFAULT 'approved', "
+    . "`fdUser` varchar(255) NOT NULL DEFAULT '', "
+    . "`fdDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`fdID`), "
+    . "UNIQUE KEY `fdGuidVersion` (`fdGuid`, `fdVersion`), "
+    . "KEY `fdSha256` (`fdSha256`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    "CREATE TABLE IF NOT EXISTS `firmwareOffer` ( "
+    . "`foID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`foHostID` int(11) NOT NULL, "
+    . "`foDeviceID` varchar(64) NOT NULL, "
+    . "`foGuids` text DEFAULT NULL, "
+    . "`foName` varchar(255) NOT NULL DEFAULT '', "
+    . "`foVendor` varchar(255) NOT NULL DEFAULT '', "
+    . "`foPlugin` varchar(64) NOT NULL DEFAULT '', "
+    . "`foVersion` varchar(128) NOT NULL DEFAULT '', "
+    . "`foCab` varchar(255) NOT NULL DEFAULT '', "
+    . "`foSha256` varchar(64) NOT NULL DEFAULT '', "
+    . "`foDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`foID`), "
+    . "KEY `foHostID` (`foHostID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The approval setting. off offers every release, except that an
+    // excluded one is skipped. required flashes only approved releases. off
+    // is the default, so an upgrade changes no behavior, and INSERT IGNORE
+    // keeps an administrator's value if the step runs again. The description
+    // holds no apostrophe: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARE_APPROVAL','Which firmware releases the Firmware Update "
+    . "task flashes. off flashes the newest release that fwupd offers, and "
+    . "skips a release that an administrator excluded. required flashes only "
+    . "a release that an administrator approved on the Firmware page, and "
+    . "never an excluded one. With required, the first Firmware Update run on "
+    . "a host flashes nothing: it only reports the releases on offer. A "
+    . "stored value other than off is read as required. (Default off)',"
+    . "'off','Firmware')",
+];
+
+// 541
+$this->schema[] = [
+    // The firmware hold (#2457, phase 3). FirmwareHold::assertMayStart() reads
+    // both at check-in of a Firmware Update or dbx Update task. An empty
+    // window and a cap of 0 are the defaults, so an upgrade changes no
+    // behavior, and INSERT IGNORE keeps an administrator's value if the step
+    // runs again. The descriptions hold no apostrophe: the SQL is a
+    // single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARE_WINDOW','The hours in which a Firmware Update or dbx "
+    . "Update task may start, as HH:MM-HH:MM in the server time zone, for "
+    . "example 22:00-05:00. The window may cross midnight. A host that checks "
+    . "in outside it waits. A flash that has started is never stopped. Empty "
+    . "means any time. (Default empty)','','Firmware'),"
+    . "('FOG_FIRMWARE_MAX_CONCURRENT','The most Firmware Update and dbx Update "
+    . "tasks that may flash at once, from 0 to 10000. A host waits while the "
+    . "limit is reached. Check-ins at the same moment can exceed the limit by "
+    . "a few. 0 means no limit. (Default 0)','0','Firmware')",
+];

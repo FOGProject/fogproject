@@ -75,6 +75,9 @@ $notAReference = [
     // The port VLAN id a switch reported over LLDP. Untrusted display data,
     // not a row id (schema 529, #2480).
     'hostNetworkNeighbor.hnnPVID',
+    // The same port VLAN id, kept in the connection history. Untrusted
+    // display data, not a row id (schema 536, #2477).
+    'hostNetworkConnection.hncPVID',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -417,6 +420,9 @@ $expected = [
     'imageManifestFiles.imfImageID',
     'imageVerifications.ivImageID',
     'imageVerifications.ivNodeID',
+    // The Storage Sync state of an item on a node (schema 533). satellite,
+    // CASCADE: a row belongs to its node.
+    'syncStates.ssNodeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',
@@ -454,8 +460,14 @@ $expected = [
     'hostImagingRates.hirHostID',
     // The firmware inventory (schema 522, #2457). A satellite of the host, CASCADE.
     'hostFirmware.hfHostID',
+    // The offered firmware releases (schema 540, #2457). A satellite of the
+    // host, CASCADE.
+    'firmwareOffer.foHostID',
     // The network discovery rows (schema 529, #2480). A satellite of the host, CASCADE.
     'hostNetworkNeighbor.hnnHostID',
+    // The network discovery connection history (schema 536, #2477). A
+    // satellite of the host, CASCADE.
+    'hostNetworkConnection.hncHostID',
     'nodeAddresses.naStorageNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its

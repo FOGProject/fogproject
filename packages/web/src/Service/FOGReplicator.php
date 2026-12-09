@@ -89,6 +89,10 @@ abstract class FOGReplicator extends FOGService
      *   enabledSetting  the settings key of a kind switch for this pass.
      *               A row with a value below 1 skips the pass and logs
      *               msg.kindOff; a missing row is on
+     *   skipItem    a callable taking an item id and answering true for an
+     *               item the pass never copies. The row stays: a built-in
+     *               sync item holds the group association that
+     *               FosScriptStore::effectiveGroup() reads
      *   transferLog  a log file name. The pass names its transfer logs
      *               <transferLog minus .log>.<item>.transfer.<node>.log in
      *               the service's log folder, not after the service log
@@ -245,16 +249,60 @@ abstract class FOGReplicator extends FOGService
             if (self::$_repOn < 1) {
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
-            $StorageNodes = $this->checkIfNodeMaster();
+            // A machine that masters no node still runs the image pull pass
+            // below (ADR 0046, step 2); "not the master" is logged after it.
+            $notMaster = null;
+            $StorageNodes = [];
+            try {
+                $StorageNodes = $this->checkIfNodeMaster();
+            } catch (\Exception $e) {
+                $notMaster = $e;
+            }
+            if (null === $notMaster) {
+                $this->_pushCycle($StorageNodes);
+            }
+            // Last in the cycle, in the foreground, after every push of the
+            // cycle has started. The next cycle starts only after it ends.
+            $this->imagePullPass();
+            if (null !== $notMaster) {
+                throw $notMaster;
+            }
+        } catch (\Exception $e) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
+     * The push half of a cycle, over every group this node masters.
+     *
+     * @param array $StorageNodes The master records of this machine.
+     *
+     * @return void
+     */
+    private function _pushCycle(array $StorageNodes)
+    {
+        // A node checks this master's certificate against the master
+        // record's tlsPin when it pulls over HTTPS (ADR 0046, step 2).
+        $this->pinOwnMasters($StorageNodes);
+        // The Storage Sync overview shows when the last cycle of each
+        // master node started and ended (schema 533). The end is written
+        // in a finally, so a pass that throws still records it.
+        $this->_stampCycle($StorageNodes, 'ngmSyncCycleStart');
+        try {
             // One pass per descriptor, in order. The finally resets the
             // current descriptor so the next read is service-level again.
             // The first pass's exception is logged here so it does not
             // end the cycle for the pass after it.
             foreach ($this->descriptors() as $desc) {
-                // A kind switch turns one pass off and leaves the item flags
-                // alone. A missing row (null) is on, so an install that has
-                // no row yet keeps copying. getSetting() re-reads on the
-                // daemon's settings TTL, like the service switch above.
+                // A kind switch turns one pass off and leaves the item
+                // flags alone. A missing row (null) is on, so an install
+                // that has no row yet keeps copying. getSetting()
+                // re-reads on the daemon's settings TTL, like the service
+                // switch above.
                 if (!empty($desc['enabledSetting'])) {
                     $kindOn = self::getSetting($desc['enabledSetting']);
                     if (null !== $kindOn && (int) $kindOn < 1) {
@@ -289,11 +337,45 @@ abstract class FOGReplicator extends FOGService
                     $this->transferLogPath = '';
                 }
             }
-        } catch (\Exception $e) {
+        } finally {
+            $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
+        }
+    }
+    /**
+     * Writes the start or the end of a cycle on the nodes this daemon masters.
+     *
+     * One targeted UPDATE. The two columns are not in
+     * StorageNode::$databaseFields, so the storagenode REST body does not
+     * carry them. A write that fails is logged and never ends the cycle.
+     *
+     * @param array  $StorageNodes The master nodes of this server.
+     * @param string $column       ngmSyncCycleStart or ngmSyncCycleEnd.
+     *
+     * @return void
+     */
+    private function _stampCycle(array $StorageNodes, $column)
+    {
+        $ids = [];
+        foreach ($StorageNodes as $StorageNode) {
+            $ids[] = (int)$StorageNode->id;
+        }
+        if (!$ids) {
+            return;
+        }
+        try {
+            self::$DB->link()->prepare(
+                'UPDATE `nfsGroupMembers` SET `' . $column . '` = NOW()'
+                . ' WHERE `ngmID` IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . ')'
+            )->execute($ids);
+        } catch (\Throwable $e) {
             self::outall(
                 sprintf(
                     ' * %s',
-                    $e->getMessage()
+                    sprintf(
+                        _('Could not record the cycle time: %s'),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
                 )
             );
         }
@@ -433,7 +515,10 @@ abstract class FOGReplicator extends FOGService
                 $myStorageNodeID,
                 $Obj,
                 false,
-                $this->_deleteTargetOnlyFiles($Obj)
+                $this->_deleteTargetOnlyFiles($Obj),
+                // A node that pulls the image over HTTPS gets no FTP push
+                // (ADR 0046, step 2).
+                $this->pullingNodeIDs($myStorageGroupID, $Obj)
             );
         }
     }
@@ -446,12 +531,26 @@ abstract class FOGReplicator extends FOGService
      */
     private function _enabledItemIDs()
     {
-        return (array)Route::getIds(
+        $ids = (array)Route::getIds(
             $this->_d('route'),
             [
                 'isEnabled' => [1],
                 'toReplicate' => [1]
             ]
+        );
+        // An item the pass never copies (skipItem), such as a built-in sync
+        // item: its row stays for the group association it holds.
+        $skip = ($this->_current ?: $this->descriptor())['skipItem'] ?? null;
+        if (null === $skip) {
+            return $ids;
+        }
+        return array_values(
+            array_filter(
+                $ids,
+                function ($id) use ($skip) {
+                    return !$skip((int)$id);
+                }
+            )
         );
     }
     /**

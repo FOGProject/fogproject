@@ -88,6 +88,17 @@ abstract class FOGController extends FOGBase
      */
     protected $databaseFieldsNotInt = [];
     /**
+     * Keys that save() writes on a new row only (#2551).
+     *
+     * For a field another writer owns once the row exists, through its own
+     * narrow UPDATE. save() on an existing row leaves the column out, so an
+     * object loaded before that writer ran cannot write the old value back.
+     * The INSERT of a new row still writes it.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [];
+    /**
      * Additional elements unrelated to DB side directly for object.
      *
      * @var array
@@ -646,8 +657,10 @@ abstract class FOGController extends FOGBase
         if ('' !== (string)$error) {
             // The exception's own message. Not translated here either, and
             // frequently not translatable at all -- it is usually the
-            // database server's text.
-            $msg .= sprintf(' Error: %s', $error);
+            // database server's text. Without PDODB's debug tail, which
+            // prints the failed statement's bound values -- a password hash
+            // or a token -- into a row anyone with History can read.
+            $msg .= sprintf(' Error: %s', self::stripQueryDebug($error));
         }
 
         return $msg;
@@ -701,11 +714,21 @@ abstract class FOGController extends FOGBase
                 ? self::columnsRequiringValue($this->databaseTable)
                 : [];
 
+            // #2551: the model's insert-only keys, normalized as above. On
+            // an existing row the column is left out of the statement, so
+            // the stored value stays.
+            $insertOnly = [];
+            if (!$isNew) {
+                foreach ($this->databaseFieldsInsertOnly as $onlyKey) {
+                    $insertOnly[$this->key($onlyKey)] = true;
+                }
+            }
+
             foreach ($this->databaseFields as $rawKey => $column) {
                 $key = $this->key($rawKey);
                 $column = trim($column);
 
-                if ($column === '') {
+                if ($column === '' || isset($insertOnly[$key])) {
                     continue;
                 }
 
@@ -2102,7 +2125,19 @@ abstract class FOGController extends FOGBase
         // its computation guarded to avoid touching an undefined $secvars.
         $secondRID = '';
         if ($secondary) {
-            $secondRID = (isset($secvars[$itemassocID]) ? $secvars[$itemassocID] : $secvars['id']);
+            // A site-grant table names its owner `grant<owner>ID`
+            // (SiteRoleGrant's grantroleID, SiteUserGroupGrant's
+            // grantusergroupID), to match Site's grantroles and
+            // grantusergroups fields. Without this lookup the IF below fell
+            // back to the grant row's own primary key, compared it with the
+            // owner's id, and never marked a granted site (#2556).
+            if (isset($secvars[$itemassocID])) {
+                $secondRID = $secvars[$itemassocID];
+            } elseif (isset($secvars['grant' . $itemassocID])) {
+                $secondRID = $secvars['grant' . $itemassocID];
+            } else {
+                $secondRID = $secvars['id'];
+            }
         }
 
         $qStr = trim($qStr);

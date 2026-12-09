@@ -174,6 +174,9 @@ $cases = [
     ['/srv', 'tftp', $deny('/srv/tftp', '/srv/tftp')],
     ['/srv/tftp/', 'x', $deny('/srv/tftp/x', '/srv/tftp')],
     ['/tftpboot', 'x', $deny('/tftpboot/x', '/tftpboot')],
+    // Alpine's default TFTP root (lib/alpine/config.sh).
+    ['/var', 'tftpboot', $deny('/var/tftpboot', '/var/tftpboot')],
+    ['/var/tftpboot', 'x', $deny('/var/tftpboot/x', '/var/tftpboot')],
     ['/var/www/fog', 'service/ipxe', $deny('/var/www/fog/service/ipxe', '/var/www')],
     // A `..` in ftppath is refused, whatever it would resolve to.
     ['/images/../etc', 'x', $dotdot('/images/../etc')],
@@ -393,5 +396,48 @@ foreach ($baseRefused as $base => $reason) {
         $reason === SyncPathRules::snapinBaseRefusal((string)$base)
     );
 }
+
+// The script store (S2): no sync item may name the FOG program folder's
+// script store, so Storage Sync can never copy it to a node or a share.
+// Paths are relative to each node's ftppath; the program folder is /opt/fog.
+$storeRefused = [
+    // [path, ftppaths] => why
+    'the first folder is fos-scripts' => ['fos-scripts', ['/images']],
+    'the first folder is fos-scripts, nested' => ['fos-scripts/1/postinit', ['/images']],
+    'the first folder is FOS-Scripts in another case' => ['FOS-Scripts', ['/images']],
+    'a leading slash and dot segments' => ['/./fos-scripts/', ['/images']],
+    'a parent segment that resolves to fos-scripts' => ['x/../fos-scripts', ['/images']],
+    'a node ftppath that is the program folder' => ['fos-scripts', ['/opt/fog']],
+    'a path that resolves to the program folder on a node' => ['../opt/fog/fos-scripts', ['/images']],
+    'a path inside the program folder on a node' => ['fog/fos-scripts/1', ['/opt']],
+    'the program folder itself through an ftppath' => ['x', ['/opt/fog']],
+    'a second node whose ftppath is the program folder' => ['dev', ['/images', '/opt/fog']],
+];
+foreach ($storeRefused as $label => [$path, $ftps]) {
+    $t->check(
+        "scriptStoreRefusal refuses $label",
+        null !== SyncPathRules::scriptStoreRefusal($path, $ftps, '/opt/fog')
+    );
+}
+$storeAllowed = [
+    'the usual dev path' => ['dev', ['/images']],
+    'a nested path under the images folder' => ['postdownloadscripts/x', ['/images']],
+    'a path that only starts with the same letters' => ['fos-scripts-extra', ['/images']],
+    'fos-scripts as a later folder, not the first' => ['dev/fos-scripts', ['/images']],
+    'a node ftppath that only shares a prefix with the program folder' => ['dev', ['/opt/fogger']],
+    'a sibling of the program folder' => ['x', ['/opt/other']],
+    'no node' => ['dev', []],
+];
+foreach ($storeAllowed as $label => [$path, $ftps]) {
+    $t->check(
+        "scriptStoreRefusal allows $label",
+        null === SyncPathRules::scriptStoreRefusal($path, $ftps, '/opt/fog')
+    );
+}
+$t->check(
+    'scriptStoreRefusal follows a custom program folder',
+    null !== SyncPathRules::scriptStoreRefusal('x', ['/srv/fog'], '/srv/fog')
+    && null === SyncPathRules::scriptStoreRefusal('x', ['/opt/fog'], '/srv/fog')
+);
 
 $t->finish();

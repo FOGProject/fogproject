@@ -9,6 +9,8 @@ history	(nothing)
 hookevent	(nothing)	
 host	groupassociation	hostID
 host	hostautologout	hostID
+host	hostnetworkconnection	hostID
+host	hostnetworkneighbor	hostID
 host	inventory	hostID
 host	macaddressassociation	hostID
 host	moduleassociation	hostID

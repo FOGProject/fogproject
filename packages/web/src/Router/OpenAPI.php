@@ -1459,7 +1459,7 @@ class OpenAPI extends FOGBase
                 sprintf(_('Create a %s'), $class),
                 _('Also reachable as /create and /new.'),
                 self::_entityResponse($ref, _('The created object.'))
-                + self::_errorResponse('400', self::_createBadRequest())
+                + self::_errorResponse('400', self::_createBadRequest($class))
                 + self::_errorResponse('409', self::_nameTaken()),
                 [],
                 self::_entityBody($ref)
@@ -1488,7 +1488,7 @@ class OpenAPI extends FOGBase
                 _('Also reachable as /update and /edit. Send only the fields '
                     . 'being changed.'),
                 self::_entityResponse($ref)
-                + self::_errorResponse('400', self::_editBadRequest())
+                + self::_errorResponse('400', self::_editBadRequest($class))
                 + self::_errorResponse('409', self::_nameTaken()),
                 [],
                 self::_entityBody(self::updateRef($ref))
@@ -2880,21 +2880,53 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * @param string $class The class the operation writes.
+     *
      * @return string
      */
-    private static function _createBadRequest()
+    private static function _createBadRequest($class)
     {
         return _('The request body is not a JSON object, or a required field '
-            . 'is missing or empty. The message names the field.');
+            . 'is missing or empty. The message names the field.')
+            . self::_passwordRuleNote($class);
     }
 
     /**
+     * @param string $class The class the operation writes.
+     *
      * @return string
      */
-    private static function _editBadRequest()
+    private static function _editBadRequest($class)
     {
         return _('The request body is not a JSON object, or it sets name to '
-            . 'an empty value.');
+            . 'an empty value.')
+            . self::_passwordRuleNote($class);
+    }
+
+    /**
+     * The extra 400 cause for the two classes the password rules touch.
+     *
+     * Route::_assertUserPassword() refuses a user password that breaks the
+     * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
+     * that no password matches (#2514). Other classes have neither.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _passwordRuleNote($class)
+    {
+        switch ($class) {
+            case 'user':
+                return ' ' . _('A password that is shorter than '
+                    . 'FOG_USER_MINPASSLENGTH, or that does not match '
+                    . 'FOG_USER_VALIDPASSCHARS, is refused.');
+            case 'setting':
+                return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
+                    . 'password can match, or that does not compile, is '
+                    . 'refused.');
+        }
+        return '';
     }
 
     /**

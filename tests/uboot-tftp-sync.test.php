@@ -185,6 +185,9 @@ class FakeTftpFs extends \FOG\Net\FOGSSH
     /** @var string[] every path sftp_mkdir() was asked to create */
     public $mkdirCalls = [];
 
+    /** @var string[] every path exists() was asked about */
+    public $existsCalls = [];
+
     /** @var array path => mode, every sftp_chmod() call */
     public $chmodCalls = [];
 
@@ -252,6 +255,8 @@ class FakeTftpFs extends \FOG\Net\FOGSSH
 
     public function exists($path)
     {
+        $this->existsCalls[] = $path;
+
         return isset($this->tree[$path]);
     }
 
@@ -447,26 +452,36 @@ foreach (['materializeMany', 'removeMany'] as $method) {
 
 /*
  * _stageBootFiles(): the kernel and init a TFTP-mode document names have
- * to exist in the TFTP root, beside pxelinux.cfg/, or `pxe boot` gets
- * `File not found` for a file FOG never copied. Size is the change
+ * to exist in fog-uboot/ beside pxelinux.cfg/, or `pxe boot` gets
+ * `File not found` for a file FOG never copied. The TFTP root itself is
+ * root-owned, so nothing may be put at the root. Size is the change
  * detector and a per-connection cache keeps reconcile() to one stat per
  * file, so each of those has to be shown to do its job on its own.
  */
 $root = '/srv/tftp';
+$stageDir = $root . '/fog-uboot';
 $stageArgs = [$root, ['arm_Image', 'arm_init.cpio.gz']];
 $fakeFs->resetPuts();
 FogTestHarness::setStatic('FOG\Boot\UbootTftpSync', '_staged', []);
 FogTestHarness::callStatic('FOG\Boot\UbootTftpSync', '_stageBootFiles', $stageArgs);
 $t->check(
-    'a kernel and init missing from the TFTP root are uploaded beside pxelinux.cfg/',
-    [$root . '/arm_Image', $root . '/arm_init.cpio.gz'] === $fakeFs->putCalls
-    && str_repeat('K', 4096) === ($fakeFs->contents[$root . '/arm_Image'] ?? '')
-    && str_repeat('I', 2048) === ($fakeFs->contents[$root . '/arm_init.cpio.gz'] ?? '')
+    'a kernel and init missing from the TFTP root are uploaded into fog-uboot/, not the root',
+    [$stageDir . '/arm_Image', $stageDir . '/arm_init.cpio.gz'] === $fakeFs->putCalls
+    && str_repeat('K', 4096) === ($fakeFs->contents[$stageDir . '/arm_Image'] ?? '')
+    && str_repeat('I', 2048) === ($fakeFs->contents[$stageDir . '/arm_init.cpio.gz'] ?? '')
+);
+$t->check(
+    'a missing fog-uboot/ is created once, over SFTP',
+    1 === count(array_keys($fakeFs->mkdirCalls, $stageDir, true))
+);
+$t->check(
+    'fog-uboot/ is looked up once for the connection, not once per file',
+    1 === count(array_keys($fakeFs->existsCalls, $stageDir, true))
 );
 $t->check(
     'staged boot files are made world-readable for a tftpd running as another user',
-    0644 === ($fakeFs->chmodCalls[$root . '/arm_Image'] ?? null)
-    && 0644 === ($fakeFs->chmodCalls[$root . '/arm_init.cpio.gz'] ?? null)
+    0644 === ($fakeFs->chmodCalls[$stageDir . '/arm_Image'] ?? null)
+    && 0644 === ($fakeFs->chmodCalls[$stageDir . '/arm_init.cpio.gz'] ?? null)
 );
 
 $fakeFs->resetPuts();
@@ -483,8 +498,8 @@ FogTestHarness::setStatic('FOG\Boot\UbootTftpSync', '_staged', []);
 FogTestHarness::callStatic('FOG\Boot\UbootTftpSync', '_stageBootFiles', $stageArgs);
 $t->check(
     'a boot file whose size changed locally is uploaded again, and only that one',
-    [$root . '/arm_Image'] === $fakeFs->putCalls
-    && 5000 === strlen($fakeFs->contents[$root . '/arm_Image'])
+    [$stageDir . '/arm_Image'] === $fakeFs->putCalls
+    && 5000 === strlen($fakeFs->contents[$stageDir . '/arm_Image'])
 );
 
 file_put_contents($kernelDir . '/arm_Image', str_repeat('K', 6000));
@@ -531,6 +546,23 @@ $t->check(
         . '\$built = UbootBootMenu::buildForHost\(\$Host, true\);'
         . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
         $syncSource
+    )
+);
+
+// The names handed to _stageBootFiles() stay bare: the directory is the
+// stager's to add, and the menu adds it only to the rendered path.
+$menuSource = file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Boot/UbootBootMenu.php'
+);
+$t->check(
+    'UbootBootMenu keeps the staged file names bare and adds fog-uboot/ only to the rendered path',
+    (bool)preg_match(
+        '#\$this->_kernelFiles = \[basename\(\$bzImage\), basename\(\$imagefile\)\];#',
+        $menuSource
+    )
+    && (bool)preg_match(
+        '#\$this->_kernelUrl = self::TFTP_FILE_DIR \. ./. \. \$this->_kernelFiles\[0\];#',
+        $menuSource
     )
 );
 

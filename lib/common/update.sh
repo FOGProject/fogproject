@@ -42,9 +42,13 @@
 # because it costs one cheap call and is what a caller would reach for.
 gitUpdateToBranch() {
     local branch="$1" st
-    updatePrevCommit=$(git -C "${FOG_git_path}" rev-parse HEAD 2>>$error_log)
+    # The reads here go through repoGit (GH-2563): under su - root cannot read
+    # a clone it does not own. The writes (fetch, checkout, merge, reset) go
+    # through repoGit too (GH-2584). Nothing here passes safe.directory, so plain
+    # root git refuses the clone on every git from 2.35.2 up.
+    updatePrevCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>$error_log)
     dots "Fetching FOG (${branch})"
-    git -C "${FOG_git_path}" fetch --all >>$error_log 2>&1
+    repoGit "${FOG_git_path}" fetch --all >>$error_log 2>&1
     st=$?
     errorStat $st
     [[ $st -ne 0 ]] && return 1
@@ -63,10 +67,21 @@ gitUpdateToBranch() {
     #
     # So: clean tree, no reset. Dirty tree, say what is dirty, then reset.
     local dirty modecount total
-    dirty=$(git -C "${FOG_git_path}" status --porcelain 2>>$error_log)
+    dirty=$(repoGit "${FOG_git_path}" status --porcelain 2>>$error_log)
+    st=$?
+    # Fail closed (GH-2563). A failed status read leaves $dirty empty, which
+    # reads as a clean tree, and the reset below would then discard local
+    # changes without naming them. runuser can refuse a locked or expired
+    # owner account, and the owner may not be able to read every file.
+    if [[ $st -ne 0 ]]; then
+        echo " * Could not read the state of ${FOG_git_path} (git status failed), so"
+        echo " | local changes cannot be listed before a reset. The working tree was"
+        echo " | not touched. See $error_log."
+        return 1
+    fi
 
     dots "Checking out ${branch}"
-    git -C "${FOG_git_path}" checkout "$branch" >>$error_log 2>&1
+    repoGit "${FOG_git_path}" checkout "$branch" >>$error_log 2>&1
     st=$?
     errorStat $st
     if [[ $st -ne 0 && -z $dirty ]]; then
@@ -82,7 +97,7 @@ gitUpdateToBranch() {
         # Nothing to discard. The reset would be a no-op against a tree that
         # already matches, so skip it and say nothing.
         dots "Fast-forwarding to origin/${branch}"
-        git -C "${FOG_git_path}" merge --ff-only "origin/${branch}" >>$error_log 2>&1
+        repoGit "${FOG_git_path}" merge --ff-only "origin/${branch}" >>$error_log 2>&1
         st=$?
         errorStat $st
         [[ $st -eq 0 ]] && return 0
@@ -99,7 +114,7 @@ gitUpdateToBranch() {
         # content change at all, and `core.fileMode false` addresses that
         # surgically -- worth saying, because the reset below will "fix" it
         # once and it will come back the next time someone runs chmod.
-        modecount=$(git -C "${FOG_git_path}" diff --summary 2>/dev/null | grep -c 'mode change')
+        modecount=$(repoGit "${FOG_git_path}" diff --summary 2>/dev/null | grep -c 'mode change')
         echo " * The checkout has ${total} local change(s), which are about to be discarded:"
         printf '%s
 ' "$dirty" | sed 's/^/ |   /' | head -n 20
@@ -118,7 +133,7 @@ gitUpdateToBranch() {
     fi
 
     dots "Resetting to origin/${branch}"
-    git -C "${FOG_git_path}" reset --hard "origin/${branch}" >>$error_log 2>&1
+    repoGit "${FOG_git_path}" reset --hard "origin/${branch}" >>$error_log 2>&1
     st=$?
     errorStat $st
     return $st

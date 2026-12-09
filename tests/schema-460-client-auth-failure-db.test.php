@@ -53,7 +53,8 @@ $pdo = new \PDO(
 );
 $scratch = null;
 if (!preg_match('/dbname=/i', $dsn)) {
-    $scratch = 'fog_schema460_test';
+    // Per-run name (#2532).
+    $scratch = 'fog_schema460_test_' . getmypid();
     $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
     $pdo->exec("CREATE DATABASE `$scratch`");
     $pdo->exec("USE `$scratch`");

@@ -14,7 +14,7 @@
  *   - SoftwareSet::levelOf() reads a stored value one way for everyone.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
- * The database is always fog_swlevel_test.
+ * The database is fog_swlevel_test_<pid>.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/software-exclusive-level-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -30,7 +30,8 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 FogTestHarness::boot('software-exclusive-level-db');
 $fake = FogTestHarness::fakeDb();
 
-$db = 'fog_swlevel_test';
+// Per-run name (#2532).
+$db = 'fog_swlevel_test_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $admin = new \PDO(

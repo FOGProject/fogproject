@@ -262,8 +262,8 @@ echo "iPXE gets default.ipxe, firmware keeps its binary (#2174)"
 tftpdirsrc="$WORK/staged"
 is "$(isc_file_for iPXE)" "default.ipxe" "ISC iPXE class -> default.ipxe"
 is "$(kea_file_for ipxe)" "default.ipxe" "Kea ipxe class -> default.ipxe"
-# Each arch class must carry the exclusion. 8 = Legacy, UEFI-32-1/2, UEFI-64-1/2/3, ARM64, SURFACE-PRO-4.
-is "$(isc_classes | grep -c '^ *match if substring.* and (not exists user-class or option user-class != "iPXE");')" "8" "ISC: every arch class excludes user class iPXE"
+# Each UEFI arch class must carry the exclusion. 7 = UEFI-32-1/2, UEFI-64-1/2/3, ARM64, SURFACE-PRO-4.
+is "$(isc_classes | grep -c '^ *match if substring.* and (not exists user-class or option user-class != "iPXE");')" "7" "ISC: every UEFI arch class excludes user class iPXE"
 # The commented examples ship too. Uncommenting one must not hand iPXE a binary again.
 is "$(isc_classes | grep '^#.*match if substring' | grep -vc 'and (not exists user-class or option user-class != "iPXE");')" "0" "ISC: every commented example class excludes user class iPXE"
 [[ $(isc_classes | grep -c '^#.*match if substring') -ge 1 ]] && ok "ISC: the commented examples are found" || bad "ISC: the commented examples are found"
@@ -274,7 +274,20 @@ is "$(_keaBaseClasses | grep -c '"test": "not member(.ipxe.) and substring(optio
 is "$(_keaBaseClasses | grep -m1 '"name"')" '            "name": "ipxe",' "Kea: the ipxe class comes first"
 # DHCPv4 option 77 is the raw string iPXE, with no length prefix (v6 option 15 has one).
 has_line() { grep -qF -- "$2" <<<"$1" && ok "$3" || bad "$3"; }
-has_line "$(_keaBaseClasses)" "\"test\": \"substring(option[77].hex,0,4) == 'iPXE'\"" "Kea: the ipxe class tests option 77 as a raw string"
+has_line "$(_keaBaseClasses)" "\"test\": \"substring(option[77].hex,0,4) == 'iPXE' and " "Kea: the ipxe class tests option 77 as a raw string"
+
+echo
+echo "Legacy BIOS iPXE gets the BIOS binary, not default.ipxe (#2565)"
+# A stock BIOS iPXE ROM (QEMU, Fedora) has no params command, so default.ipxe
+# fails there. FOG's BIOS binaries chain default.ipxe by name, so the BIOS
+# binary cannot loop. The iPXE class leaves out arch 00000, and the Legacy class
+# takes BIOS iPXE as well as BIOS firmware.
+has_line "$(_keaBaseClasses)" "\"test\": \"substring(option[77].hex,0,4) == 'iPXE' and not (substring(option[60].hex,0,20) == 'PXEClient:Arch:00000')\"," "Kea: the ipxe class leaves out legacy BIOS"
+has_line "$(_keaBaseClasses)" "\"test\": \"not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00000'\"," "Kea: FOG-Legacy-BIOS takes BIOS iPXE, which is not in the ipxe class"
+is "$(kea_file_for FOG-Legacy-BIOS)" "$(_biosBootFile)" "Kea: FOG-Legacy-BIOS -> the BIOS boot file"
+has_line "$(isc_classes)" '    match if exists user-class and option user-class = "iPXE" and (not exists vendor-class-identifier or substring(option vendor-class-identifier, 0, 20) != "PXEClient:Arch:00000");' "ISC: the iPXE class leaves out legacy BIOS"
+has_line "$(isc_classes)" '    match if substring(option vendor-class-identifier, 0, 20) = "PXEClient:Arch:00000";' "ISC: the Legacy class does not exclude user class iPXE"
+is "$(isc_file_for Legacy)" "$(_biosBootFile)" "ISC: Legacy -> the BIOS boot file"
 # The classes must parse in dhcpd when it is installed.
 if command -v dhcpd >/dev/null 2>&1; then
     { echo 'subnet 192.0.2.0 netmask 255.255.255.0 { range dynamic-bootp 192.0.2.10 192.0.2.20; }'; isc_classes; } > "$WORK/dhcpd-t.conf"

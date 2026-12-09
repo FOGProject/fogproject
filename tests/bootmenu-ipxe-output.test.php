@@ -737,7 +737,7 @@ $checks = [
             $scenarios['unregistered-bios-x86'],
             ['storageNodeIp' => 'fd00::2']
         ),
-        'expectLine' => ['storage=[fd00::2]:/images/ storageip=fd00::2'],
+        'expectLine' => ['storage=[fd00::2]:/images/ fosscripts=1 storageip=fd00::2'],
         'refuteLine' => ['storage=fd00::2'],
     ],
     'an IPv6 node address is bracketed in the false-tasking storage path' => [

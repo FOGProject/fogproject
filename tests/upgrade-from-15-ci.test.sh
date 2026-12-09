@@ -46,7 +46,7 @@
 #   UP15_HOST   e.g. 127.0.0.1;port=3306   (required; else SKIP)
 #   UP15_USER   default root
 #   UP15_PASS   default empty
-#   UP15_DB     default up15_ci (dropped and recreated)
+#   UP15_DB     default up15_ci_<pid> (dropped and recreated, dropped on exit)
 #   FROM_REF    default origin/stable
 #
 # Exit status 0 = pass or skip, 1 = fail.
@@ -63,7 +63,9 @@ if [[ -z $HOST ]]; then
 fi
 DBUSER="${UP15_USER:-root}"
 DBPASS="${UP15_PASS:-}"
-DB="${UP15_DB:-up15_ci}"
+# A per-run default: two runs at once on one server must not share a database
+# (#2532). CI sets UP15_DB itself, so it keeps its own name.
+DB="${UP15_DB:-up15_ci_$$}"
 FROM_REF="${FROM_REF:-origin/stable}"
 
 # The database is dropped first, so it must never be a real install's.
@@ -80,6 +82,12 @@ WORK="$(mktemp -d)"
 cleanup() {
     # Files the container wrote belong to its www-data; they are a+rwX here.
     rm -rf "$WORK" 2>/dev/null || true
+    # A per-run name would otherwise leave two databases per run (#2532). sql
+    # does not exist if the test failed before it was defined.
+    if declare -F sql >/dev/null; then
+        sql "DROP DATABASE IF EXISTS \`$DB\`" >/dev/null 2>&1 || true
+        sql "DROP DATABASE IF EXISTS \`${DB}_fresh\`" >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup EXIT
 
@@ -88,7 +96,9 @@ if ! git -C "$REPO" rev-parse --verify -q "$FROM_REF^{commit}" >/dev/null; then
 fi
 echo "upgrade from 1.5: $FROM_REF ($(git -C "$REPO" rev-parse --short "$FROM_REF")) -> this tree"
 
-mkdir -p "$WORK/src15" "$WORK/var/log"
+# var/log/web is what the installer creates: the 1.6 updater writes
+# fog_schema_update_error.log there, outside the web tree.
+mkdir -p "$WORK/src15" "$WORK/var/log/web"
 git -C "$REPO" archive "$FROM_REF" packages/web lib/common/functions.sh | tar -x -C "$WORK/src15" \
     || fail "could not extract $FROM_REF"
 cp -r "$REPO/packages/web" "$WORK/web16" || fail "could not copy this tree"
@@ -157,8 +167,8 @@ printf 'FROM docker.io/library/php:7.4-apache\nRUN docker-php-ext-install pdo_my
     > "$WORK/image/Containerfile"
 "$CT" build -q -t "$IMAGE" -f "$WORK/image/Containerfile" "$WORK/image" >/dev/null \
     || fail "could not build the web server image"
-# Apache runs as www-data, and the 1.6 updater writes its error log into the
-# tree and its own log under FOG_BASE_DIR.
+# Apache runs as www-data, and the 1.5 updater writes its error log into the
+# tree, while the 1.6 one writes its logs under FOG_BASE_DIR.
 chmod -R a+rwX "$WORK"
 
 # Serve $1 at /fog/ and POST the schema deploy, the way the installer does.
@@ -221,9 +231,10 @@ code=$(deploy "$web16" "$WORK/deploy16.log")
 got=$(version)
 # The updater writes this log as the web server's user with mode 0200, so it
 # is read back through the container.
+schemaerr="$WORK/var/log/web/fog_schema_update_error.log"
 errlog() {
-    "$CT" run --rm -v "$web16:/fog:Z" "$IMAGE" \
-        sh -c 'cat /fog/fog_schema_update_error.log 2>/dev/null' | sed 's/^/        /' | tail -40
+    "$CT" run --rm -v "$WORK/var:$WORK/var:Z" "$IMAGE" \
+        sh -c 'cat "$1" 2>/dev/null' sh "$schemaerr" | sed 's/^/        /' | tail -40
 }
 if [[ $code != 2* ]]; then
     sed 's/^/        /' "$WORK/deploy16.log.body" 2>/dev/null | tail -20
@@ -231,7 +242,7 @@ if [[ $code != 2* ]]; then
     errlog
     fail "the upgrade answered HTTP $code and left schema ${got:-none}"
 fi
-if [[ -e $web16/fog_schema_update_error.log ]]; then
+if [[ -e $schemaerr ]]; then
     errlog
     fail "the upgrade answered HTTP $code but wrote fog_schema_update_error.log"
 fi

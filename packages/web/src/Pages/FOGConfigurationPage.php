@@ -40,6 +40,7 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
+use FOG\Util\PasswordPolicy;
 
 /**
  * The FOG Configuration Page display.
@@ -2683,7 +2684,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfilekeepPost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2749,7 +2750,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledefaultPost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -2824,7 +2825,7 @@ class FOGConfigurationPage extends FOGPage
     public function bootfiledeletePost()
     {
         self::checkAuthAndCSRF();
-        if (!Authorization::can('settings.edit')) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4184,7 +4185,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.delete')) {
+        if (Authorization::refuses('apitoken.delete')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4228,7 +4229,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.edit')) {
+        if (Authorization::refuses('apitoken.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4275,7 +4276,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.create')) {
+        if (Authorization::refuses('apitoken.create')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4560,7 +4561,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.view')) {
+        if (Authorization::refuses('ipxe.view')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4617,7 +4618,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.create')) {
+        if (Authorization::refuses('ipxe.create')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4671,7 +4672,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('ipxe.delete')) {
+        if (Authorization::refuses('ipxe.delete')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4858,7 +4859,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('task.task')) {
+        if (Authorization::refuses('task.task')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -4945,7 +4946,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('task.task')) {
+        if (Authorization::refuses('task.task')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5000,7 +5001,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('bootpin.reveal')) {
+        if (Authorization::refuses('bootpin.reveal')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -5271,6 +5272,10 @@ class FOGConfigurationPage extends FOGPage
             'FOG_ENFORCE_HOST_CHANGES' => true,
             'FOG_LOGIN_INFO_DISPLAY' => true,
             'MULTICASTGLOBALENABLED' => true,
+            // Bandwidth admission (schema 530): a 1/0 flag, so a checkbox.
+            'FOG_MULTICAST_BUDGET_ADMISSION' => true,
+            // Unicast bandwidth admission (schema 534): a 1/0 flag too.
+            'FOG_UNICAST_BUDGET_ADMISSION' => true,
             'SCHEDULERGLOBALENABLED' => true,
             'FILEDELETEQUEUEGLOBALENABLED' => true,
             'PINGHOSTGLOBALENABLED' => true,
@@ -5281,6 +5286,8 @@ class FOGConfigurationPage extends FOGPage
             'IMAGEVERIFYGLOBALENABLED' => true,
             // Image repair (schema 525): a 1/0 flag, so a checkbox.
             'IMAGEVERIFYREPAIR' => true,
+            // The chunk index (schema 532): a 1/0 flag, so a checkbox.
+            'IMAGECHUNKINDEX' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             // The sync replicator's kind switches (schema 511, 512 and 515).
             'SYNCREPLICATORSYNCPATHSENABLED' => true,
@@ -5713,6 +5720,34 @@ class FOGConfigurationPage extends FOGPage
                     $row['settingKey'],
                     $row['settingValue'],
                     $vals
+                );
+                break;
+            case 'FOG_FIRMWARE_APPROVAL':
+                // FirmwareApproval::mode() reads any other saved value as
+                // required (#2457).
+                $vals = [
+                    _('Off') => 'off',
+                    _('Required') => 'required'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
+            case 'FOG_FIRMWARE_WINDOW':
+            case 'FOG_FIRMWARE_MAX_CONCURRENT':
+                // The firmware hold (#2457). The placeholder shows the shape
+                // that save() accepts; empty and 0 mean no hold.
+                $window = 'FOG_FIRMWARE_WINDOW' === $row['settingKey'];
+                $input = self::makeInput(
+                    'form-control',
+                    $row['settingID'],
+                    $window ? '22:00-05:00' : '0',
+                    $window ? 'text' : 'number',
+                    $row['settingKey'],
+                    $row['settingValue']
                 );
                 break;
             case 'FOG_MULTICAST_DUPLEX':
@@ -6213,6 +6248,14 @@ class FOGConfigurationPage extends FOGPage
                             );
                         }
                         break;
+                    case 'FOG_USER_VALIDPASSCHARS':
+                        // Refused rather than stored: a pattern no password
+                        // matches blocks every local password change (#2513).
+                        $error = PasswordPolicy::patternError((string)($set ?? ''));
+                        if (null !== $error) {
+                            throw new \Exception($error);
+                        }
+                        break;
                     case 'FOG_MEMORY_LIMIT':
                         if ($set < 128) {
                             throw new \Exception(
@@ -6231,6 +6274,33 @@ class FOGConfigurationPage extends FOGPage
                                 $name . ' ' . _('must be off, pinned or latest')
                             );
                         }
+                        break;
+                    case 'FOG_FIRMWARE_APPROVAL':
+                        // $set is unset when the key came as a file upload.
+                        if (!\FOG\Util\FirmwareApproval::isValidMode($set ?? '')) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be off or required')
+                            );
+                        }
+                        break;
+                    case 'FOG_FIRMWARE_WINDOW':
+                        // FirmwareHold reads a bad window as no window, so
+                        // refuse it here rather than store a hold that does
+                        // nothing (#2457).
+                        if (!\FOG\Util\FirmwareHold::isValidWindow(trim((string)($set ?? '')))) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be empty or HH:MM-HH:MM with different start and end, for example 22:00-05:00')
+                            );
+                        }
+                        $set = trim((string)($set ?? ''));
+                        break;
+                    case 'FOG_FIRMWARE_MAX_CONCURRENT':
+                        if (!\FOG\Util\FirmwareHold::isValidMax(trim((string)($set ?? '')))) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be a whole number from 0 to 10000')
+                            );
+                        }
+                        $set = (string)(int)trim((string)($set ?? ''));
                         break;
                     case 'FOG_CLIENT_PRINTERMANAGER_DEFAULT_LEVEL':
                         // Refused rather than stored: a bad value would
@@ -6359,7 +6429,7 @@ class FOGConfigurationPage extends FOGPage
                 // retention window also needs `audit.manage`, which is why
                 // the field is not rendered without it either.
                 if (Retention::isRetentionSetting($name)) {
-                    if (!Authorization::can('audit.manage')) {
+                    if (Authorization::refuses('audit.manage')) {
                         throw new \Exception(
                             _('Changing a retention window requires the '
                             . 'audit manage permission')
@@ -6891,7 +6961,7 @@ class FOGConfigurationPage extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
         $title = _('Test Email Failed');
-        if (!Authorization::can('settings.edit')) {
+        if (Authorization::refuses('settings.edit')) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
@@ -7150,7 +7220,7 @@ class FOGConfigurationPage extends FOGPage
                 // endpoint serves both export and import, and only the
                 // export half is a credential census; `about` aliases to
                 // `settings`, so the map would put both on settings.edit.
-                if (!Authorization::can('system.export')) {
+                if (Authorization::refuses('system.export')) {
                     $this->_jsonExit(
                         HTTPResponseCodes::HTTP_FORBIDDEN,
                         [

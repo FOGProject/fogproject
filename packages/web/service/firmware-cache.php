@@ -1,6 +1,6 @@
 <?php
 /**
- * FOS downloads the files of a Firmware Update task.
+ * FOS downloads the files of a Firmware Update or a dbx Update task.
  *
  * PHP version 7.4+
  *
@@ -15,7 +15,8 @@ use FOG\Base\FOGBase;
 use FOG\Net\FirmwareCache;
 
 /**
- * FOS downloads the files of a Firmware Update task (#2465).
+ * FOS downloads the files of a Firmware Update task (#2465) or a Secure
+ * Boot dbx Update task (#2489).
  *
  * GET ?mac=<mac>&file=<name>&sha256=<hex>. The file is the fwupd metadata
  * (firmware.xml.zst), its signature (firmware.xml.zst.jcat), or a firmware

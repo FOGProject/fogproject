@@ -381,8 +381,12 @@ return [
     ['child' => 'hostDiskHealth', 'column' => 'hdhTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     // Firmware inventory (schema 522, #2457). The rows go with the host.
     ['child' => 'hostFirmware', 'column' => 'hfHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
+    // Firmware offers (schema 540, #2457). The rows go with the host.
+    ['child' => 'firmwareOffer', 'column' => 'foHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     // Network discovery (schema 529, #2480). The rows go with the host.
     ['child' => 'hostNetworkNeighbor', 'column' => 'hnnHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
+    // Network discovery connection history (schema 536, #2477). The rows go with the host.
+    ['child' => 'hostNetworkConnection', 'column' => 'hncHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     ['child' => 'hostDirectory', 'column' => 'hdHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     ['child' => 'hostPrinter', 'column' => 'hpHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     ['child' => 'hostSpooler', 'column' => 'hspHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
@@ -514,4 +518,12 @@ return [
     ['child' => 'hostImagingRates', 'column' => 'hirTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'hostImagingRates', 'column' => 'hirTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'hostImagingRates', 'column' => 'hirMulticastSessionID', 'parent' => 'multicastSessions', 'pcolumn' => 'msID', 'class' => 'audit', 'action' => 'none'],
+    // The Storage Sync state of an item on a target node (schema 533). A row
+    // means nothing once its node is gone: `satellite` and CASCADE. The table
+    // is new, so there is nothing to sweep. ssItemID is a syncPaths id or a
+    // snapins id, by ssKind, so no constraint is expressible (`poly`); the
+    // overview query joins the item table, so a deleted item's rows stay
+    // invisible.
+    ['child' => 'syncStates', 'column' => 'ssNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'syncStates', 'column' => 'ssItemID', 'parent' => '(ssKind)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 ];

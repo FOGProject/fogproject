@@ -5409,6 +5409,14 @@ function fogColumnsAligned(dt) {
   if (Math.abs(body.getBoundingClientRect().width - scrollBody.clientWidth) > 1) {
     return false;
   }
+  // The header table must match the body table too. A grid first laid out in
+  // a hidden tab keeps a 0px header strip, and an empty grid has no cells to
+  // catch that below: it reported aligned, the adjust was skipped, and the
+  // header stayed squeezed to one character (the user edit API tab's token
+  // grid, empty until a token is issued).
+  if (Math.abs(head.getBoundingClientRect().width - body.getBoundingClientRect().width) > 1) {
+    return false;
+  }
   // No rows, or the "no matching records" placeholder (one cell spanning the
   // lot): no column boundaries to be out of line.
   if (body.querySelector('tbody td.dt-empty')) {
@@ -6814,10 +6822,21 @@ $.fn.validateForm = function(input) {
         regexID = $(e).attr('id'),
         helpMsg = $(e).attr('requirements'),
         localstr = $(e).val(),
-        regex = new RegExp(beRegexTo);
+        regex;
       if (!regexID) break regexCheck;
       if (!$('#'+regexID).length) {
         $.debugLog('Missing target ' + regexID + ' for ' + e);
+        break regexCheck;
+      }
+      // The pattern can come from a setting (FOG_USER_VALIDPASSCHARS). One
+      // that PHP accepts can still be invalid here (a++ is possessive in
+      // PCRE). A throw would abort the whole validator with no message, so
+      // name the cause on the field instead (#2513).
+      try {
+        regex = new RegExp(beRegexTo);
+      } catch (err) {
+        isValid = false;
+        invalidReason = 'The pattern for this field is not valid. Check the setting in FOG Settings.';
         break regexCheck;
       }
       if (!regex.test(localstr)) {

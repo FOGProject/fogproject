@@ -15,6 +15,7 @@ namespace FOG\Service;
 
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Items\HostImagingRate;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Router\Route;
@@ -268,6 +269,129 @@ class MulticastManager extends FOGService
      */
     private $_policyNoted = [];
     /**
+     * Session IDs already reported as waiting for bandwidth (#2471).
+     *
+     * @var array
+     */
+    private $_budgetNoted = [];
+    /**
+     * Whether a new session may start on a node now (#2471).
+     *
+     * The budget decides only when a session starts. It never caps a
+     * running session: per-session caps made every session slower in the
+     * lab.
+     *
+     * @param int   $budget         The node's budget in Mbit/s; 0 or less is
+     *                              unknown.
+     * @param float $demand         The new session's predicted rate in
+     *                              Mbit/s; 0 or less is no history.
+     * @param array $runningDemands The predicted rate of each other session
+     *                              that sends from the node now.
+     * @param bool  $lowerHeld      True when a session with a lower id on the
+     *                              same node waits on this pass.
+     *
+     * @return bool False when $lowerHeld. Else true when the budget is
+     *              unknown, the demand is unknown, nothing runs (one session
+     *              always starts), or the sum fits the budget.
+     */
+    public static function admit(
+        int $budget,
+        float $demand,
+        array $runningDemands,
+        bool $lowerHeld
+    ): bool {
+        if ($lowerHeld) {
+            return false;
+        }
+        return $budget <= 0
+            || $demand <= 0
+            || [] === $runningDemands
+            || array_sum($runningDemands) + $demand <= $budget;
+    }
+    /**
+     * The order the service loop checks a node's sessions in (#2471).
+     *
+     * Ascending session id, so an older session is admitted first and a
+     * newer one cannot take the room it waits for.
+     *
+     * @param array $tasks MulticastTask objects.
+     *
+     * @return array The same tasks, by ascending getID().
+     */
+    public static function admissionOrder(array $tasks): array
+    {
+        usort(
+            $tasks,
+            function ($a, $b) {
+                return (int)$a->getID() <=> (int)$b->getID();
+            }
+        );
+        return $tasks;
+    }
+    /**
+     * The predicted rate of a session, from its tasks that still image.
+     *
+     * @param array $taskIDs The session's task ids.
+     * @param array $states  The task states that count: queued, checked in
+     *                       and in progress. Completed and canceled tasks
+     *                       are left out.
+     *
+     * @return float Mbit/s; 0.0 when no host has history.
+     */
+    private static function _sessionDemand(array $taskIDs, array $states)
+    {
+        if ([] === $taskIDs) {
+            return 0.0;
+        }
+        $hostIDs = (array)Route::getIds(
+            'task',
+            [
+                'id' => array_values($taskIDs),
+                'stateID' => $states
+            ],
+            'hostID'
+        );
+        return HostImagingRate::predictedRateMbps($hostIDs);
+    }
+    /**
+     * The predicted rate of each other session that sends from a node now.
+     *
+     * Reads the database, not the known-task list, so a session that another
+     * master sends from the same node counts. sendernode is written only
+     * when a sender starts and cleared when it exits, so a session that
+     * waits never counts. Public for TaskQueue::checkIn(), which counts the
+     * sessions against a unicast deploy's budget (#2506).
+     *
+     * @param int   $nodeID    The node id.
+     * @param int   $sessionID The new session, left out; 0 leaves none out.
+     * @param array $states    The task states that count.
+     *
+     * @return array<float> One rate per running session, in Mbit/s.
+     */
+    public static function runningDemands($nodeID, $sessionID, array $states)
+    {
+        $sessionIDs = (array)Route::getIds(
+            'multicastsession',
+            [
+                'stateID' => self::getProgressState(),
+                'sendernode' => (int)$nodeID
+            ]
+        );
+        $demands = [];
+        foreach ($sessionIDs as $id) {
+            if ((int)$id === (int)$sessionID) {
+                continue;
+            }
+            $taskIDs = (array)Route::getIds(
+                'multicastsessionassociation',
+                ['msID' => (int)$id],
+                'taskID'
+            );
+            $demands[] = self::_sessionDemand($taskIDs, $states);
+        }
+        return $demands;
+    }
+    /**
      * Why the image deploy policy refuses to start a session's sender.
      *
      * The sender reads the image from this node, so this node's copy is the
@@ -457,6 +581,14 @@ class MulticastManager extends FOGService
 
             // Check if status changed.
             self::$_mcOn = (int) self::getSetting('MULTICASTGLOBALENABLED');
+            // Bandwidth admission (#2471). Off by default, so an upgrade
+            // changes nothing.
+            $budgetOn = (int)self::getSetting(
+                'FOG_MULTICAST_BUDGET_ADMISSION'
+            ) > 0;
+            // The nodes where a new session waits on this pass: node id =>
+            // true. A higher new session on such a node waits too.
+            $heldNodes = [];
 
             try {
                 // Any sender still recorded against a node we master
@@ -539,7 +671,9 @@ class MulticastManager extends FOGService
                         );
                         continue;
                     }
-                    foreach ($allTasks as $curTask) {
+                    // Lowest session id first: bandwidth admission (#2471)
+                    // admits the older session first.
+                    foreach (self::admissionOrder($allTasks) as $curTask) {
                         $new = self::_isMCTaskNew(
                             $KnownTasks,
                             $curTask->getID()
@@ -618,6 +752,81 @@ class MulticastManager extends FOGService
                                 $this->_policyNoted,
                                 $curTask->getID()
                             );
+                            // Bandwidth admission (#2471). A session that
+                            // waits is NOT added to $KnownTasks: a known
+                            // task with no sender goes down the running
+                            // branch, which ends it. It stays new, so the
+                            // next pass checks it again.
+                            if ($budgetOn) {
+                                $nodeID = (int)$StorageNode->id;
+                                // $StorageNode is a Route::getItem() row,
+                                // not a model.
+                                $budget = (new StorageNode($nodeID))
+                                    ->imagingBudgetMbps(
+                                        (string)$curTask->getInterface()
+                                    );
+                                $demand = self::_sessionDemand(
+                                    (array)$curTask->getTaskIDs(),
+                                    $queuedStates
+                                );
+                                $running = self::runningDemands(
+                                    $nodeID,
+                                    $curTask->getID(),
+                                    $queuedStates
+                                );
+                                if (!self::admit(
+                                    $budget,
+                                    $demand,
+                                    $running,
+                                    isset($heldNodes[$nodeID])
+                                )) {
+                                    $heldNodes[$nodeID] = true;
+                                    self::_noteOnce(
+                                        $this->_budgetNoted,
+                                        $curTask->getID(),
+                                        sprintf(
+                                            $startStr,
+                                            $curTask->getID(),
+                                            $curTask->getName(),
+                                            // One msgid: the repo never
+                                            // builds a sentence from
+                                            // translated fragments.
+                                            sprintf(
+                                                _(
+                                                    'Waiting for bandwidth on '
+                                                    . 'this node: budget %1$d '
+                                                    . 'Mbit/s, demand %2$d '
+                                                    . 'Mbit/s, used %3$d Mbit/s'
+                                                ),
+                                                $budget,
+                                                (int)round($demand),
+                                                (int)round(array_sum($running))
+                                            )
+                                        )
+                                    );
+                                    continue;
+                                }
+                                self::_forgetNote(
+                                    $this->_budgetNoted,
+                                    $curTask->getID()
+                                );
+                                // Logged once: the session starts now and
+                                // is known from here on.
+                                if ($budget <= 0) {
+                                    self::outall(
+                                        sprintf(
+                                            $startStr,
+                                            $curTask->getID(),
+                                            $curTask->getName(),
+                                            _(
+                                                'No bandwidth budget for '
+                                                . 'this node; starting the '
+                                                . 'session'
+                                            )
+                                        )
+                                    );
+                                }
+                            }
                             $KnownTasks[] = $curTask;
                             self::outall(
                                 sprintf(

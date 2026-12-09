@@ -162,6 +162,15 @@ class Retention extends FOGBase
                 'date' => 'doDeletedAt',
                 'id' => 'doID',
             ],
+            // The network discovery connection history (schema 536, #2477).
+            // One row per switch and port a network adapter was connected
+            // to. Aged by when the connection was last seen, so a host that
+            // has stayed on one port keeps its row.
+            'hostNetworkConnection' => [
+                'setting' => 'FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS',
+                'date' => 'hncLastSeen',
+                'id' => 'hncID',
+            ],
         ];
     }
     /**

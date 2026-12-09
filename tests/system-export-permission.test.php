@@ -3,9 +3,9 @@
  * The whole-database dump takes its own permission, and leaves no
  * predictable file behind while it runs.
  *
- * Three routes hand over every row of all 70 tables -- GET /system/export,
- * the Export button on FOG Configuration, and maintenance/backup_db.php,
- * which the installer calls before an upgrade. That means users.uPass and
+ * Two routes hand over every row of all 70 tables -- GET /system/export and
+ * the Export button on FOG Configuration. (maintenance/backup_db.php, which
+ * the installer used to call before an upgrade, is gone: GH-2529.) That means users.uPass and
  * uAPIToken, apiTokens.atHash, userAuths' hashes, every host's hostSecToken
  * and hostADPass, nfsGroupMembers' credentials, and every globalSettings
  * value including FOG_NODE_API_KEY and the LDAP bind password.
@@ -145,7 +145,7 @@ $results[] = exportCheck(
     'the UI export branch checks system.export before dumping',
     1 === preg_match(
         "#isset\\(\\\$_POST\\['toExport'\\]\\).*?"
-        . "Authorization::can\\('system\\.export'\\).*?"
+        . "Authorization::refuses\\('system\\.export'\\).*?"
         . "Mysqldump#s",
         $src
     ),

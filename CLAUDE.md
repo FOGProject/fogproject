@@ -216,6 +216,36 @@ Full reasoning: `docs/development/version-sync-automation.md` in `FOGProject/fog
 — note it predates GH-1510/GH-1513 and still describes the version as a synced,
 tracked value.
 
+### Tests run in parallel — every test must stand alone
+
+`tests/run-all.sh` runs `$(nproc)` tests at the same time, in no fixed order.
+CI does this on every pull request and in the merge queue. A test that passes
+alone and fails beside another test is a flaky required check, and a flaky
+check ejects pull requests from the queue.
+
+Every new or changed test follows these rules:
+
+| Rule | Why |
+|---|---|
+| Needs no other test to run first, and reads nothing another test writes. | The order changes on every run. |
+| Makes its temporary files with `mktemp` or `tempnam()`. Never a fixed path such as `/tmp/out.txt`. | Two tests on one path overwrite each other. |
+| Binds port 0 if it starts a server. Never a fixed port. | Two servers on one port: the second fails. |
+| Names `FOG_TEST_DSN` or `REHEARSAL_CI_DB` in its source if it touches a database. | The runner finds database tests by that name and runs them one at a time, in one chain. A database test without the name runs beside the others and collides. |
+| Names a database it creates per run: `'fog_..._' . getmypid()`. A child process gets the parent's name through the environment, never from its own `getmypid()`. | Two runs at once on one MySQL server drop each other's database (#2532). |
+| Does not read stdin. | |
+| Does not capture stderr from a pipe that stops reading early (`grep -q`, `head -1`, an `awk` that calls `exit`). | GitHub runners ignore SIGPIPE, so the writer prints `write error: Broken pipe` into the captured text. Read to the end instead: `grep ... >/dev/null`, `awk 'NR == 1'`. |
+
+To check a test, run the suite under load the way CI does:
+
+```
+(trap '' PIPE; FOG_TEST_JOBS=16 sh tests/run-all.sh)
+```
+
+Run it more than once. A test that passes only with `FOG_TEST_JOBS=1` has a
+bug in the test. Fix the test; do not re-run the check until it goes green.
+(#2527: `fogupdater-update-source.test.sh` failed 35 of 160 loaded runs on the
+early-exit pipe rule.)
+
 ### The `phpstan` check is two passes — run both, unscoped
 
 One check-run named `phpstan`, one job, **two steps**. Run both before pushing:

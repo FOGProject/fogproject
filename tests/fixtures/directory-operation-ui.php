@@ -18,10 +18,11 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 $fake = FogTestHarness::fakeDb();
 // The scratch database tests/host-ad-ui-save.test.php built; FOG_TEST_DSN is
-// inherited from it.
+// inherited from it, as is FOG_DIRECTORY_TEST_DB (the per-run name, #2532).
+require_once dirname(__DIR__) . '/lib/directory-db-connect.php';
 $dsn = preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'));
 $pdo = new \PDO(
-    rtrim($dsn, ';') . ';dbname=fog_directory_test',
+    rtrim($dsn, ';') . ';dbname=' . directoryTestDatabase(),
     false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
     false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS'),
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]

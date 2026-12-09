@@ -621,6 +621,46 @@ class StorageGroup extends StubModel
  */
 class VerifyDb extends \VerifiedSetDb
 {
+    /**
+     * The firmwareDecision rows a scenario sets (#2457, phase 3): fdGuid,
+     * fdVersion and fdState. FirmwareApproval::decisionRows() reads them.
+     *
+     * @var array
+     */
+    public static $firmwareRows = [];
+    /**
+     * The rows of the last firmwareDecision query, or null.
+     *
+     * @var array|null
+     */
+    private $_firmware = null;
+    /**
+     * Answers a firmwareDecision query itself; any other goes to the policy.
+     *
+     * @param string $sql   The statement.
+     * @param array  $flags Unused.
+     * @param array  $binds The bound values.
+     *
+     * @return static
+     */
+    public function query($sql, $flags = [], $binds = [])
+    {
+        if (false !== strpos((string)$sql, '`firmwareDecision`')) {
+            $this->_firmware = self::$firmwareRows;
+            return $this;
+        }
+        $this->_firmware = null;
+        return parent::query($sql, $flags, $binds);
+    }
+    /**
+     * The rows of the last query.
+     *
+     * @return array
+     */
+    public function get()
+    {
+        return null !== $this->_firmware ? $this->_firmware : parent::get();
+    }
 }
 /**
  * Multicast session stub.

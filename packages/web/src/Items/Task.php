@@ -74,6 +74,14 @@ class Task extends TaskType
         // sha256 of the single-use boot token. Server-owned: only
         // BootToken sets it, and it never leaves the server.
         'tokenHash' => 'taskTokenHash',
+        // sha256 of the per-task read token for service/content.php (ADR
+        // 0046). Server-owned: only service/hostinfo.php sets it. It is not
+        // tokenHash, because a non-empty tokenHash marks a hostless task.
+        'readTokenHash' => 'taskReadTokenHash',
+        // sha256 of the per-task report token that the six FOS report
+        // endpoints require (#2549). Server-owned: only service/hostinfo.php
+        // sets it, through ReportToken::forTask().
+        'reportTokenHash' => 'taskReportTokenHash',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is
@@ -83,6 +91,20 @@ class Task extends TaskType
         // The link speed in Mb/s that FOS reported (#2391), the optional
         // eighth field of service/progress.php. NULL when FOS sent none.
         'linkMbps' => 'taskLinkMbps'
+    ];
+    /**
+     * Fields save() writes on a new task only (#2551).
+     *
+     * ContentToken::forTask() replaces readTokenHash with its own UPDATE,
+     * and ReportToken::forTask() replaces reportTokenHash the same way
+     * (#2549). A task loaded before that, such as the one
+     * service/progress.php saves, must not write the old hash back.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [
+        'readTokenHash',
+        'reportTokenHash'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
@@ -331,7 +353,30 @@ class Task extends TaskType
      */
     public function getInFrontOfHostCount()
     {
-        $count = 0;
+        // One loop for the count and the list, so the two cannot drift.
+        return count($this->getInFrontOfHostTasks());
+    }
+    /**
+     * The tasks in line in front of this one on its node (#2506).
+     *
+     * The checked-in tasks of every type in FOG_USED_TASKS, captures
+     * included, on this task's group and node, whose scheduled start is
+     * before this one's (task id breaks a tie). A task whose check-in has
+     * expired is requeued to the back and left out.
+     *
+     * @return array<int, array{hostID: int, deploy: bool}> One entry per
+     *               task: hostID (0 when the task has no host) and deploy
+     *               (true for a unicast deploy type; a capture and
+     *               MULTICAST are false).
+     */
+    public function getInFrontOfHostTasks(): array
+    {
+        $inFront = [];
+        // The unicast deploy types, as StorageNode::runningDeployHostIDs().
+        $deployTypes = array_diff(
+            (array)$this->isDeploy(true),
+            [TaskType::MULTICAST]
+        );
         $myTaskID = (int) $this->get('id');
         $myStStart = self::niceDate($this->get('scheduledStartTime'));
         // My scheduled start validity, if not valid, set to now
@@ -371,11 +416,18 @@ class Task extends TaskType
             if ($stStart < $myStStart // Their scheduled start is before mine, they are ahead of me
                 || ($stStart == $myStStart && $tid < $myTaskID) // Break ties with taskID if scheduled start times are the same
             ) {
-                ++$count;
+                $inFront[] = [
+                    'hostID' => (int)($Task->hostID ?? 0),
+                    'deploy' => in_array(
+                        (int)($Task->typeID ?? 0),
+                        $deployTypes,
+                        true
+                    )
+                ];
             }
         }
 
-        return $count;
+        return $inFront;
     }
     /**
      * Removes this task from its multicast session(s).

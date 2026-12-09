@@ -21,6 +21,7 @@ use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\PasswordPolicy;
 
 /**
  * User management page.
@@ -163,12 +164,12 @@ class UserManagement extends FOGPage
                 '',
                 true,
                 false,
-                (int)self::getSetting('FOG_USER_MINPASSLENGTH'),
+                (int)self::getSetting(PasswordPolicy::MIN_LENGTH),
                 -1,
                 'beRegexTo="'
-                . self::getSetting('FOG_USER_VALIDPASSCHARS')
+                . self::getSetting(PasswordPolicy::PATTERN)
                 . '" requirements="'
-                . _(self::getSetting('FOG_USER_VALIDPASSHELPMSG'))
+                . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
             )
             . '</div>',
@@ -346,7 +347,11 @@ class UserManagement extends FOGPage
          * later decides the service account should be interactive after all.
          * 256 bits of CSPRNG output cannot be typed back in.
          */
-        if ($apionly && '' === $password) {
+        // A generated password is not held to the rules (#2514): nobody
+        // chose it, and a pattern that requires an uppercase letter would
+        // refuse hex.
+        $generated = $apionly && '' === $password;
+        if ($generated) {
             $password = bin2hex(random_bytes(32));
         }
 
@@ -354,6 +359,10 @@ class UserManagement extends FOGPage
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
+            }
+            $policyError = $generated ? null : PasswordPolicy::error($password);
+            if (null !== $policyError) {
+                throw new \Exception($policyError);
             }
             $exists = (new UserManager())
                 ->exists($user);
@@ -710,12 +719,12 @@ class UserManagement extends FOGPage
                 '',
                 true,
                 false,
-                (int)self::getSetting('FOG_USER_MINPASSLENGTH'),
+                (int)self::getSetting(PasswordPolicy::MIN_LENGTH),
                 -1,
                 'beRegexTo="'
-                . self::getSetting('FOG_USER_VALIDPASSCHARS')
+                . self::getSetting(PasswordPolicy::PATTERN)
                 . '" requirements="'
-                . _(self::getSetting('FOG_USER_VALIDPASSHELPMSG'))
+                . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
             )
             . '</div>',
@@ -814,6 +823,11 @@ class UserManagement extends FOGPage
         $password = trim(
             (string)filter_input(INPUT_POST, 'password')
         );
+        // The browser checks the rules too, but a direct post skips it.
+        $policyError = PasswordPolicy::error($password);
+        if (null !== $policyError) {
+            throw new \Exception($policyError);
+        }
         $this->obj
             ->set('password', $password);
     }
@@ -1166,7 +1180,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.view')) {
+        if (Authorization::refuses('apitoken.view')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1236,7 +1250,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.delete')) {
+        if (Authorization::refuses('apitoken.delete')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1285,7 +1299,7 @@ class UserManagement extends FOGPage
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
 
-        if (!Authorization::can('apitoken.edit')) {
+        if (Authorization::refuses('apitoken.edit')) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -1389,7 +1403,7 @@ class UserManagement extends FOGPage
         // as any other POST here. Ordinary role checks still apply: reaching
         // this page at all requires user.edit.
         self::checkAuthAndCSRF();
-        if (!Authorization::can('apitoken.create')) {
+        if (Authorization::refuses('apitoken.create')) {
             header('Content-type: application/json');
             self::jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,

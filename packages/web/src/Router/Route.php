@@ -62,6 +62,7 @@ use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\PasswordPolicy;
 
 class Route extends FOGBase
 {
@@ -547,6 +548,10 @@ class Route extends FOGBase
         // reader, server-side, so no API reader needs it.
         'task' => [
             'tokenHash',
+            // The per-task read token's hash for service/content.php.
+            'readTokenHash',
+            // The per-task report token's hash for the report endpoints.
+            'reportTokenHash',
         ],
         'storagenode' => [
             'pass',
@@ -629,6 +634,13 @@ class Route extends FOGBase
         'image' => [
             'generation',
         ],
+        // The pin FOS checks a node's web certificate against (ADR 0046).
+        // Only service/nodecert.php sets it, from the key it certified, so a
+        // caller choosing it, over the API or by CSV import, could name a key
+        // that FOS then trusts as the node's.
+        'storagenode' => [
+            'tlsPin',
+        ],
         'task' => [
             'pct',
             'bpm',
@@ -644,6 +656,12 @@ class Route extends FOGBase
             // tokenHash could mint a hostless task that FOS then finds;
             // mac names the machine that task belongs to.
             'tokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that service/content.php accepts.
+            'readTokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that the report endpoints accept.
+            'reportTokenHash',
             'mac',
         ],
         'host' => [
@@ -2408,12 +2426,15 @@ class Route extends FOGBase
      * internal rewrite. That plumbing is why Bearer needs no new webserver
      * config: it rides the header basic auth already had to recover by hand.
      *
+     * Public because service/content.php (ADR 0046) reads its own token with
+     * the same parse: the scheme is case-insensitive (RFC 7235).
+     *
      * @return string|null The decoded token, or null when no Bearer
      *                     credential was presented at all. An empty string
      *                     means one was presented and was malformed, which
      *                     is a failed attempt rather than an absent one.
      */
-    private static function _bearerCredential()
+    public static function bearerCredential()
     {
         $keys = [
             'HTTP_AUTHORIZATION',
@@ -2473,7 +2494,7 @@ class Route extends FOGBase
      */
     private static function _testBearer()
     {
-        $token = self::_bearerCredential();
+        $token = self::bearerCredential();
         if (null === $token) {
             return false;
         }
@@ -2987,7 +3008,9 @@ class Route extends FOGBase
                 )
                 ->fetch('', 'fetch_all')
                 ->get();
-            foreach ((array)$rows as $row) {
+            // get() is false on a failed query; (array)false is [false], a
+            // phantom id-0 row. `?: []` reads it as no rows.
+            foreach (($rows ?: []) as $row) {
                 $out[$key][] = [
                     'id' => (int)$row[$idCol],
                     'name' => (string)$row[$nameCol]
@@ -6962,6 +6985,9 @@ class Route extends FOGBase
     {
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
+        // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
+        // checked too (#2514).
+        self::_assertUserPassword($classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -7564,17 +7590,17 @@ class Route extends FOGBase
                 return;
             }
             // Replacing cancels tasks: the permission Task Management's
-            // cancel needs.
-            if ('replace' === $task->conflicts
-                && !Authorization::can('task.task')
-            ) {
-                self::_sendCaught(
-                    new \Exception(
-                        _('You may not cancel tasks'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    )
-                );
-                return;
+            // cancel needs. The refusal writes a DENIED audit row (#2559).
+            if ('replace' === $task->conflicts) {
+                try {
+                    Authorization::assertPermission(
+                        'task.task',
+                        _('You may not cancel tasks')
+                    );
+                } catch (\Exception $e) {
+                    self::_sendCaught($e);
+                    return;
+                }
             }
         }
         // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
@@ -7718,6 +7744,30 @@ class Route extends FOGBase
                 _('Already created'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
+        }
+    }
+    /**
+     * Refuses a user password that breaks the password rules (#2514).
+     *
+     * FOG_USER_MINPASSLENGTH and FOG_USER_VALIDPASSCHARS were checked only by
+     * the browser, so the API set any password. Runs before any field is
+     * set: from create(), and from _applyEditFields(), which both edit() and
+     * the bulk edit use. A body that does not name a password changes none,
+     * so it is not checked.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertUserPassword($classname, $vars)
+    {
+        if ('user' !== $classname || !isset($vars->password)) {
+            return;
+        }
+        $error = PasswordPolicy::error((string)$vars->password);
+        if (null !== $error) {
+            self::setErrorMessage($error, HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
     }
     /**
@@ -7922,6 +7972,7 @@ class Route extends FOGBase
             $vars = self::_requestObject();
 
             self::_assertCreateName($classname, $vars);
+            self::_assertUserPassword($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
@@ -10006,7 +10057,10 @@ class Route extends FOGBase
                 )
             );
 
-            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // get() answers false when the query fails (a fresh database
+            // during the schema step has no tables yet). `?: []` reads that
+            // as an empty list; (array)false would be [false].
+            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             foreach ($vals as &$val) {
                 if (is_array($getField)) {
                     $row = [];
@@ -10367,7 +10421,9 @@ class Route extends FOGBase
             return [];
         }
 
-        return (array) $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // A failed fetch makes get() answer false; (array)false is [false],
+        // a phantom row. `?: []` reads it as no rows.
+        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
     }
     /**
      * Builds a grid column whose formatter resolves a related object.
@@ -11055,7 +11111,11 @@ class Route extends FOGBase
                     'moduleassociation' => $findWhere,
                     'inventory' => $findWhere,
                     'macaddressassociation' => $findWhere,
-                    'powermanagement' => $findWhere
+                    'powermanagement' => $findWhere,
+                    // Network Discovery rows (#2546). Neither table has a
+                    // foreign key in effect, so they outlived the host.
+                    'hostnetworkneighbor' => $findWhere,
+                    'hostnetworkconnection' => $findWhere
                 ];
                 break;
             case 'group':
@@ -11417,8 +11477,10 @@ class Route extends FOGBase
                 $error,
                 ConstraintViolation::label($classVars['databaseTable'])
             );
+            // The raw fallback goes into the response body, so without
+            // PDODB's debug tail and the bound values it prints.
             throw new \Exception(
-                $explained ?? $error,
+                $explained ?? self::stripQueryDebug($error),
                 ConstraintViolation::isRefusal($error)
                     ? HTTPResponseCodes::HTTP_CONFLICT
                     : 0
@@ -12164,7 +12226,8 @@ class Route extends FOGBase
                     '`' . $classVars['databaseFields']['id'] . '`'
                 )
             );
-            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // false from get() (a failed query) reads as an empty list. See ids().
+            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             // Same value oracle listem() answers per row, and worse here:
             // this route returns only id and name, so there is no value for
             // maskSensitiveSetting() to strip and the row's mere presence IS
@@ -12431,13 +12494,12 @@ class Route extends FOGBase
             if ($exists) {
                 // An existing group is not net new: the hosts added below
                 // edit it, so it needs group.edit, not only the route's
-                // group.create (GH-1950).
-                if (!Authorization::can($classname . '.edit')) {
-                    throw new \Exception(
-                        _('You do not have permission to edit an existing group'),
-                        HTTPResponseCodes::HTTP_FORBIDDEN
-                    );
-                }
+                // group.create (GH-1950). The refusal writes a DENIED audit
+                // row (#2559).
+                Authorization::assertPermission(
+                    $classname . '.edit',
+                    _('You do not have permission to edit an existing group')
+                );
                 foreach ($id as &$i) {
                     $ids[] = $i;
                     unset($i);

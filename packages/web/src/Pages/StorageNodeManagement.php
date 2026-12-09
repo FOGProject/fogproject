@@ -86,6 +86,7 @@ class StorageNodeManagement extends FOGPage
         $ftpPort = filter_input(INPUT_POST, 'ftpport');
         $isMaster = isset($_POST['isMaster']) ? ' checked' : '';
         $bandwidth = filter_input(INPUT_POST, 'bandwidth');
+        $imagingBudget = filter_input(INPUT_POST, 'imagingBudget') ?: '0';
         $storagegroupID = (int)filter_input(INPUT_POST, 'storagegroupID');
         if (!$storagegroupID) {
             $storagegroupID = self::minId(Route::getIds('storagegroup', false));
@@ -336,6 +337,31 @@ class StorageNodeManagement extends FOGPage
                 'bandwidth',
                 $bandwidth
             ),
+            // The multicast manager holds a new session until this budget
+            // has room (#2471). 0 uses the link speed the node reports.
+            self::makeLabel(
+                $labelClass,
+                'imagingBudget',
+                _('Imaging Bandwidth Budget (Mbit/s)')
+                . '<br/>('
+                . _(
+                    '0 uses the link speed the node reports. Set a lower '
+                    . 'value to leave room for other traffic.'
+                )
+                . ')'
+            ) => self::makeInput(
+                'form-control storagenodeimagingbudget-input',
+                'imagingBudget',
+                '0',
+                'number',
+                'imagingBudget',
+                $imagingBudget,
+                false,
+                false,
+                -1,
+                -1,
+                'min="0"'
+            ),
             self::makeLabel(
                 $labelClass,
                 'bitrate',
@@ -508,6 +534,32 @@ class StorageNodeManagement extends FOGPage
         return $port;
     }
     /**
+     * The posted Imaging Bandwidth Budget, in Mbit/s (#2471).
+     *
+     * @throws \Exception When it is not a whole number of 0 or more.
+     *
+     * @return int Blank is 0: use the link speed the node reports.
+     */
+    private static function _postImagingBudget()
+    {
+        $budget = trim((string)filter_input(INPUT_POST, 'imagingBudget'));
+        if ('' === $budget) {
+            return 0;
+        }
+        // The column is a signed int(11).
+        $budget = filter_var(
+            $budget,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 2147483647]]
+        );
+        if (false === $budget) {
+            throw new \Exception(
+                _('Imaging bandwidth budget must be 0 or more')
+            );
+        }
+        return $budget;
+    }
+    /**
      * Actually save the new node.
      *
      * @return void
@@ -580,6 +632,7 @@ class StorageNodeManagement extends FOGPage
         try {
             $sshPort = self::_postPort('sshport', _('SSH Port'));
             $ftpPort = self::_postPort('ftpport', _('FTP Port'));
+            $imagingBudget = self::_postImagingBudget();
             // The posted ssh port (0 = global setting) for both checks.
             $testavail = self::$FOGURLRequests->isAvailable($ip, 30, $sshPort);
             $warning = !array_shift($testavail);
@@ -625,6 +678,7 @@ class StorageNodeManagement extends FOGPage
                 ->set('user', $user)
                 ->set('pass', $pass)
                 ->set('bandwidth', $bandwidth)
+                ->set('imagingBudget', $imagingBudget)
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
@@ -748,6 +802,10 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'bandwidth') ?:
             $this->obj->get('bandwidth')
         );
+        $imagingBudget = (
+            filter_input(INPUT_POST, 'imagingBudget') ?:
+            $this->obj->get('imagingBudget')
+        );
         $storagegroupID = (
             (int)filter_input(INPUT_POST, 'storagegroupID') ?:
             $this->obj->get('storagegroupID')
@@ -798,6 +856,22 @@ class StorageNodeManagement extends FOGPage
             $this->obj->get('isEnabled');
         $isMaster = isset($_POST['isMaster']) ?:
             $this->obj->get('isMaster');
+        // POST only, like the checkboxes above: a link must not pre-check it.
+        $serveHttps = null !== filter_input(INPUT_POST, 'serveHttps') ?:
+            $this->obj->get('serveHttps');
+        if ($serveHttps) {
+            $serveHttps = ' checked';
+        } else {
+            $serveHttps = '';
+        }
+        // POST only, like serveHttps.
+        $pullHttps = null !== filter_input(INPUT_POST, 'pullHttps') ?:
+            $this->obj->get('pullHttps');
+        if ($pullHttps) {
+            $pullHttps = ' checked';
+        } else {
+            $pullHttps = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -996,6 +1070,64 @@ class StorageNodeManagement extends FOGPage
             ),
             self::makeLabel(
                 $labelClass,
+                'serveHttps',
+                _('Serve images over HTTPS')
+            ) => self::makeInput(
+                'storagenodeservehttps-input',
+                'serveHttps',
+                '',
+                'checkbox',
+                'serveHttps',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $serveHttps
+            ),
+            self::makeLabel(
+                $labelClass,
+                'pullHttps',
+                _('Pull images over HTTPS')
+            ) => self::makeInput(
+                'storagenodepullhttps-input',
+                'pullHttps',
+                '',
+                'checkbox',
+                'pullHttps',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $pullHttps
+            ),
+            // Shown so an admin can see whether the node can be offered
+            // HTTPS at all. Disabled, so the browser never posts it: only
+            // service/nodecert.php writes the pin.
+            self::makeLabel(
+                $labelClass,
+                'tlsPin',
+                _('TLS Pin')
+            ) => self::makeInput(
+                'form-control font-monospace storagenodetlspin-input',
+                'tlsPin',
+                // makeInput() does not escape the placeholder, and a
+                // translation may hold a quote.
+                \Initiator::e(_('None yet. The node gets one when it requests its web certificate.')),
+                'text',
+                'tlsPin',
+                (string)$this->obj->get('tlsPin'),
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                false,
+                true
+            ),
+            self::makeLabel(
+                $labelClass,
                 'graphcolor',
                 _('Graph Color')
                 . '<br/>('
@@ -1050,6 +1182,31 @@ class StorageNodeManagement extends FOGPage
                 'number',
                 'bandwidth',
                 $bandwidth
+            ),
+            // The multicast manager holds a new session until this budget
+            // has room (#2471). 0 uses the link speed the node reports.
+            self::makeLabel(
+                $labelClass,
+                'imagingBudget',
+                _('Imaging Bandwidth Budget (Mbit/s)')
+                . '<br/>('
+                . _(
+                    '0 uses the link speed the node reports. Set a lower '
+                    . 'value to leave room for other traffic.'
+                )
+                . ')'
+            ) => self::makeInput(
+                'form-control storagenodeimagingbudget-input',
+                'imagingBudget',
+                '0',
+                'number',
+                'imagingBudget',
+                $imagingBudget,
+                false,
+                false,
+                -1,
+                -1,
+                'min="0"'
             ),
             self::makeLabel(
                 $labelClass,
@@ -1257,6 +1414,8 @@ class StorageNodeManagement extends FOGPage
         // Read before any connection check: they use the posted ssh port.
         $sshPort = self::_postPort('sshport', _('SSH Port'));
         $ftpPort = self::_postPort('ftpport', _('FTP Port'));
+        // Before the connection checks: a refusal needs no network.
+        $imagingBudget = self::_postImagingBudget();
         // Three unrelated things can fail here -- the node can be off the
         // network, its SSH service can refuse the handshake, or the account
         // can be rejected -- and this used to report all three as
@@ -1349,6 +1508,8 @@ class StorageNodeManagement extends FOGPage
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
+        $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
+        $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1413,11 +1574,14 @@ class StorageNodeManagement extends FOGPage
             ->set('helloInterval', $helloInterval)
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
+            ->set('serveHttps', $serveHttps)
+            ->set('pullHttps', $pullHttps)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)
             ->set('key', trim((string)filter_input(INPUT_POST, 'apikey')))
             ->set('bandwidth', $bandwidth)
+            ->set('imagingBudget', $imagingBudget)
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);

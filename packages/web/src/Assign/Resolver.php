@@ -924,7 +924,10 @@ class Resolver extends FOGBase
             throw new \RuntimeException(
                 sprintf(
                     'Assignment resolution failed: %s',
-                    (string)$res->error
+                    // Without PDODB's debug tail: this message is the
+                    // reply body an agent route or the legacy client gets
+                    // (Route's agent catches, FOGClient's catch).
+                    self::stripQueryDebug((string)$res->error)
                 )
             );
         }

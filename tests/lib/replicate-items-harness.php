@@ -86,6 +86,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_auditForget')
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
+            . FogTestHarness::liftMethod($service, 'runAsRefusal')
             . FogTestHarness::liftMethod($base, 'fastmerge')
             . FogTestHarness::liftMethod($base, 'getFilesize')
             . FogTestHarness::liftMethod($base, 'getHash')
@@ -159,6 +160,20 @@ final class ReplicateItemsHarness
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
             // test. Their SQL and task queries run elsewhere.
+            // The Storage Sync states (schema 533): each record() call, and the
+            // row it leaves, 'kind|itemID|nodeID' => [state, message]. The SQL
+            // runs in tests/sync-state-manager.test.php. A test sets $fail to
+            // make the write throw.
+            . "class SyncStateManager {\n"
+            . "    public static \$calls = [];\n"
+            . "    public static \$rows = [];\n"
+            . "    public static \$fail = false;\n"
+            . "    public function record(string \$kind, int \$itemID, int \$nodeID, string \$state, string \$message = '') {\n"
+            . "        if (self::\$fail) { throw new \\RuntimeException('state table is gone'); }\n"
+            . "        self::\$calls[] = [\$kind, \$itemID, \$nodeID, \$state, \$message];\n"
+            . "        self::\$rows[\$kind . '|' . \$itemID . '|' . \$nodeID] = [\$state, \$message];\n"
+            . "    }\n"
+            . "}\n"
             . "class DeployPolicy {\n"
             . "    public static \$verified = [];\n"
             . "    public static function nodeStates(\$imageID, array \$ids) {\n"

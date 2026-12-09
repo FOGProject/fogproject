@@ -159,6 +159,11 @@ class FOGPageManager extends FOGBase
             'client',
             'schema'
         ];
+        // Any POST supersedes a saved body that no GET replayed, even one
+        // that exits below without reaching its handler (#2522).
+        if (self::$post && session_status() === PHP_SESSION_ACTIVE) {
+            unset($_SESSION['post_request_vals']);
+        }
         if (!self::$FOGUser->isValid()
             && !in_array($node, $nodes)
         ) {
@@ -288,7 +293,6 @@ class FOGPageManager extends FOGBase
             return;
         }
         $class->{$method}();
-        self::resetRequest();
     }
     /**
      * Registers the class for display

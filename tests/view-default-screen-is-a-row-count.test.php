@@ -112,7 +112,8 @@ $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $user = ($user === false) ? 'root' : $user;
 $pass = ($pass === false) ? '' : $pass;
-$db = 'fog_view_default_screen_test';
+// Per-run name (#2532).
+$db = 'fog_view_default_screen_test_' . getmypid();
 
 require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps($schemaFile, $db, PHP_INT_MAX);

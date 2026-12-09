@@ -478,7 +478,12 @@ class PDODB extends DatabaseManager
                     self::_debugDumpParams()
                 );
 
-                throw new \PDOException($msg);
+                // The exception goes out without the debug tail: with
+                // throwOnQueryError the catch below rethrows it, and
+                // transaction()'s callers hand its message to a reply or a
+                // toast, bound values and all. The catch's error() line
+                // rebuilds the same tail, so the log keeps every detail.
+                throw new \PDOException(self::stripQueryDebug($msg));
             }
 
             // Capture affected rows while statement is alive

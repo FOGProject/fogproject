@@ -100,11 +100,12 @@ function check($label, $cond)
 /**
  * Starts a shell command and returns [service, pid].
  *
- * @param string $cmd The command to run.
+ * @param string $cmd   The command to run.
+ * @param string $first The argv[0] the final process has, see settle().
  *
  * @return array
  */
-function spawn($cmd)
+function spawn($cmd, $first = '')
 {
     $svc = (new \ReflectionClass('FOG\KillProbe'))
         ->newInstanceWithoutConstructor();
@@ -116,7 +117,7 @@ function spawn($cmd)
     $svc->procPipes = [0 => $pipes];
     $status = proc_get_status($svc->procRef[0]);
     $pid = (int)$status['pid'];
-    settle($pid);
+    settle($pid, $first);
     return [$svc, $pid];
 }
 
@@ -140,18 +141,30 @@ function spawn($cmd)
  * persisted by a previous daemon run, and clearSenderRef() one that has been
  * sending an image for minutes.
  *
- * @param int $pid The pid to wait for.
+ * There is a second window (#2570). proc_open() runs "sh -c 'sleep 30'", and
+ * the shell then exec()s sleep itself. The "sh -c sleep 30" argv is non-empty
+ * and not ours, so the wait above ends on it. The shell's own exec() to sleep
+ * then empties cmdline again, and a check that reads at that moment sees a
+ * dead pid. Measured: 119 of 400 spawns read empty after settling on the sh
+ * stage, under CPU load. A caller that expects the exec() to land passes the
+ * argv[0] it expects, and the wait ends only on a cmdline that starts with it.
+ *
+ * @param int    $pid   The pid to wait for.
+ * @param string $first The argv[0] the final process starts with, or ''.
  *
  * @return void
  */
-function settle($pid)
+function settle($pid, $first = '')
 {
     $mine = (string)@file_get_contents('/proc/self/cmdline');
     for ($i = 0; $i < 250; $i++) {
         $theirs = (string)@file_get_contents(
             sprintf('/proc/%d/cmdline', $pid)
         );
-        if ('' !== $theirs && $theirs !== $mine) {
+        if ('' !== $theirs
+            && $theirs !== $mine
+            && ('' === $first || 0 === strpos($theirs, $first . "\0"))
+        ) {
             return;
         }
         usleep(20000);
@@ -182,7 +195,7 @@ function pidPresent($pid)
 $svc = (new \ReflectionClass('FOG\KillProbe'))->newInstanceWithoutConstructor();
 check('a long-running pid reads as alive', $svc->isPidAlive(getmypid()));
 
-list($svc, $pid) = spawn('sleep 30');
+list($svc, $pid) = spawn('sleep 30', 'sleep');
 check('a settled child reads as alive', $svc->isPidAlive($pid));
 check('a live pid matches its own cmdline', $svc->isPidAlive($pid, 'sleep'));
 check(

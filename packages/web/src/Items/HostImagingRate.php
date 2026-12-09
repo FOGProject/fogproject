@@ -302,8 +302,62 @@ class HostImagingRate extends FOGBase
      */
     public static function predictSeconds(array $hostIDs, int $imageBytes): ?int
     {
-        $rates = array_column(self::_hostRates(self::_ids($hostIDs)), 'rate');
-        return [] === $rates ? null : self::_seconds(min($rates), $imageBytes);
+        // One rate model with predictedRateMbps(), so the two cannot drift.
+        $mbps = self::predictedRateMbps($hostIDs);
+        return $mbps > 0
+            ? self::_seconds($mbps * 1e6 / 8 * 60, $imageBytes)
+            : null;
+    }
+    /**
+     * The rate one multicast session of these hosts runs at, in Mbit/s
+     * (#2471).
+     *
+     * The rate predictSeconds() assumes: for each host with history, its
+     * median converted to Mbit/s, times MULTICAST_EFFICIENCY when the host
+     * is link-bound or DISK_BOUND_EFFICIENCY when it is disk-bound; then the
+     * lowest of those. A host with no history does not count. The multicast
+     * manager compares it with a node's bandwidth budget.
+     *
+     * Reads hostImagingRates in one query. Writes nothing. A read that fails
+     * (a missing table included) counts as no history.
+     *
+     * @param array $hostIDs The hosts of the session.
+     *
+     * @return float 0.0 when no host has history.
+     */
+    public static function predictedRateMbps(array $hostIDs): float
+    {
+        $rates = [];
+        foreach (self::_hostRates(self::_ids($hostIDs)) as $known) {
+            $rates[] = $known['median'] * 8 / 60 / 1e6 * ($known['diskBound']
+                ? self::DISK_BOUND_EFFICIENCY
+                : self::MULTICAST_EFFICIENCY);
+        }
+        return [] === $rates ? 0.0 : (float)min($rates);
+    }
+    /**
+     * The rate each host runs a unicast deploy at, in Mbit/s (#2506).
+     *
+     * The host's unicast median, converted to Mbit/s as predictedRateMbps()
+     * converts it, with no efficiency factor: the factors scale a host to a
+     * multicast session, and a unicast deploy runs at the host's own rate.
+     * TaskQueue::checkIn() compares the sum with a node's bandwidth budget.
+     *
+     * Reads hostImagingRates in one query. Writes nothing. A read that fails
+     * (a missing table included) counts as no history.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return array<int, float> host id => Mbit/s. A host with no history,
+     *                           and a host id of 0, is not in it.
+     */
+    public static function unicastRatesMbps(array $hostIDs): array
+    {
+        $out = [];
+        foreach (self::_hostRates(self::_ids($hostIDs)) as $hostID => $known) {
+            $out[(int)$hostID] = (float)($known['median'] * 8 / 60 / 1e6);
+        }
+        return $out;
     }
     /**
      * Which hosts of one multicast session to put in a session of their own

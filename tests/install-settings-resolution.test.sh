@@ -433,13 +433,13 @@ modelKeys="
     FOG_packages FOG_program_dir FOG_send_reports FOG_update_channel
     NET_fog_server_ip NET_hostname NET_interface NET_subnet_mask
     PKI_allowed_domain_names PKI_client_cert_dir PKI_client_encrypt_cert PKI_client_encrypt_key
-    PKI_custom_dir
+    PKI_custom_dir PKI_extra_ip_addresses
     PKI_internal_subnets PKI_root_ca_cert PKI_root_ca_key PKI_root_dir
     PKI_san_dns_names
     PKI_san_ip_addresses PKI_sb_ca_cert PKI_sb_codesign_cert PKI_sb_codesign_key
     PKI_sb_enabled PKI_web_ca_cert PKI_web_ca_key PKI_web_cert_publicly_trusted
     PKI_web_external_root_cert PKI_web_trust_chain PKI_web_vhost_cert PKI_web_vhost_key
-    STORAGE_image_share_path STORAGE_rebuild_nfs_exports SVC_firewall_control SVC_password
+    STORAGE_group_id STORAGE_image_share_path STORAGE_rebuild_nfs_exports SVC_firewall_control SVC_password
     SVC_user WEB_docroot WEB_https_redirect WEB_php_version
     WEB_root WEB_server_engine WEB_url_primary WEB_url_proto"
 missing=""

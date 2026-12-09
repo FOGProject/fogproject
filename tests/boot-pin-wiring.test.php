@@ -289,7 +289,10 @@ $t->check(
 );
 $t->check(
     'issueForSession() needs task.task',
-    false !== strpos(methodBody($pinSrc, 'issueForSession'), "Authorization::can('task.task')")
+    1 === preg_match(
+        "/Authorization::assertPermission\(\s*'task\.task'/",
+        methodBody($pinSrc, 'issueForSession')
+    )
 );
 $t->check(
     'and the Multi-Cast task type',
@@ -390,7 +393,7 @@ $t->check(
 foreach (['bootpinlistPost', 'bootpinrevokePost'] as $post) {
     $body = methodBody($confSrc, $post);
     $t->check("$post checks auth and CSRF", false !== strpos($body, 'self::checkAuthAndCSRF();'));
-    $t->check("$post checks task.task", false !== strpos($body, "Authorization::can('task.task')"));
+    $t->check("$post checks task.task", false !== strpos($body, "Authorization::refuses('task.task')"));
 }
 $t->check(
     'bootpinrevoke() is the base anchor and refuses a GET',
@@ -831,7 +834,10 @@ $t->check(
 
 // The store.
 $forImage = methodBody($pinSrc, 'issueForImage');
-$t->check('issueForImage() needs task.task', false !== strpos($forImage, "Authorization::can('task.task')"));
+$t->check(
+    'issueForImage() needs task.task',
+    1 === preg_match("/Authorization::assertPermission\(\s*'task\.task'/", $forImage)
+);
 $t->check(
     'and the Deploy task type',
     false !== strpos($forImage, 'Authorization::assertTaskType(')

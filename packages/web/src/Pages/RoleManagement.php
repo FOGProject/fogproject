@@ -958,7 +958,7 @@ class RoleManagement extends FOGPage
      */
     public function roleSitePost()
     {
-        if (!Authorization::can('site.edit')) {
+        if (Authorization::refuses('site.edit')) {
             throw new \Exception(
                 _('You do not have permission to change site grants.')
             );
@@ -969,6 +969,10 @@ class RoleManagement extends FOGPage
     }
     /**
      * Gets the list of sites this role grants.
+     *
+     * The association alias is named after the OWNER (getItemsList() emits
+     * `roleAssoc` here), not after the listed item. `siteAssoc` read a key
+     * no row carries and blanked every association (#2556).
      *
      * @return void
      */
@@ -983,7 +987,7 @@ class RoleManagement extends FOGPage
             '`siteRoleGrants`.`srgRoleID`',
             [
                 [
-                    'db' => 'siteAssoc',
+                    'db' => 'roleAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]

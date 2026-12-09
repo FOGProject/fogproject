@@ -32,6 +32,7 @@ use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\OwnedFile;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -430,6 +431,15 @@ abstract class FOGBase
      * @var bool
      */
     private static $_initialized = false;
+    /**
+     * Does redirect() save this request's POST body for the next GET?
+     *
+     * setRequest() sets it for a form POST that has passed the dispatcher's
+     * gates. See setRequest() for why only a redirect saves the body.
+     *
+     * @var bool
+     */
+    private static $_saveRequestOnRedirect = false;
     /**
      * Memoized result of hasFogUsers(). Null until first probed.
      *
@@ -1284,13 +1294,16 @@ abstract class FOGBase
             self::shortName(__CLASS__),
             $data
         );
-        if (self::$mySchema >= FOG_SCHEMA && self::getSetting($setting) > 0) {
-            $log_filename = BASEPATH . 'management/logs';
-            if (!is_dir($log_filename)) {
-                self::_createLogDir($log_filename);
-            }
-            $log_file_data = $log_filename
-                . '/' . $prefix . '_'
+        // webLogDir(), not the web tree: anything under the web tree is
+        // served, and these lines can carry bound values. The directory is
+        // the installer's, so a missing or unwritable one skips the file
+        // rather than creating one here.
+        if (self::$mySchema >= FOG_SCHEMA
+            && self::getSetting($setting) > 0
+            && '' !== ($log_dir = self::webLogDir())
+        ) {
+            $log_file_data = $log_dir
+                . DS . $prefix . '_'
                 . $date->format('d-m-Y')
                 . '.log';
             // Whoever creates the day's file owns it, and file_put_contents
@@ -1311,64 +1324,55 @@ abstract class FOGBase
         printf('<div class="debug %s">%s</div>', $cssClass, $string);
     }
     /**
-     * Creates the web tree's log directory so every FOG process can write it.
+     * The subdirectory of FOG's log directory for the web tree's own logs.
      *
-     * BASEPATH/management/logs is shared by two sets of writers that do not
-     * share a uid. The web UI runs as the web user; so do FOGPluginRunner and
-     * FOGRetentionRunner. The other ten daemons run as ROOT and boot this same
-     * web tree -- packages/service/etc/config.php points WEBROOT at it and
-     * service_lib.php requires commons/base.inc.php -- so a FOGBase::info()
-     * from any of them lands here too.
+     * The daily error/debug/info logs, the hook and event logs, and the
+     * schema updater's error log. Outside the web tree on purpose: the web
+     * server serves any file under BASEPATH, with no session, and these logs
+     * can carry bound values.
      *
-     * The directory is not shipped in the repo and installfog.sh's
-     * configureHttpd() rm -rf's the web tree, so it is recreated from scratch
-     * after every deploy by whichever process logs first. That is a race, and
-     * root usually wins it: ten of the twelve daemons start at boot.
+     * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are
+     * offered by the Log Viewer, and these logs are not for every account.
      *
-     * Two things make root winning fatal rather than merely untidy:
+     * Both tiers write here: the web user, and root for the daemons that boot
+     * this web tree. The installer creates it for the web user, mode 2750, so
+     * a file a root daemon creates carries the web group; the writers widen
+     * the file mode to 0664 to match.
      *
-     *   - mkdir()'s mode argument is masked by the process umask (0022 under
-     *     systemd), so mkdir(0777) actually lands 0755. chmod() is NOT masked,
-     *     which is why the mode is asserted separately here instead of being
-     *     passed to mkdir and assumed.
-     *   - the group would otherwise be root's, so widening the mode alone
-     *     would not help the web user either. BASEPATH's own group is the one
-     *     installfog.sh chowns the web tree to, which makes it the right
-     *     answer without this class having to know the distro's web user.
-     *
-     * Get it wrong and every non-root writer is denied for the life of the
-     * install, once per log line, with nothing to explain it but a PHP warning
-     * -- one box produced half a million of them in a day.
-     *
-     * setgid so that files created in here by a root daemon inherit the web
-     * group rather than root's; _writeLogLine() widens the file mode to match.
-     *
-     * Failures are deliberately swallowed. mkdir() warns "File exists" when it
-     * loses the race, and PHP's stat cache makes a long-lived daemon lose it
-     * repeatedly against a directory it created itself. The write that follows
-     * still warns if it genuinely cannot proceed, so no real failure is hidden.
-     *
-     * Only ever called for a directory that does not exist yet, because
-     * repairing one from here is not possible: a non-root process cannot
-     * chmod or chgrp a directory root owns, and root's own is_writable() is
-     * true whatever the mode says, so the process that could repair it never
-     * detects that it needs to. An install left in the old state is fixed by
-     * configureHttpd(), which is where the web tree's permissions belong.
-     *
-     * @param string $dir the directory to create
-     *
-     * @return void
+     * @var string
      */
-    private static function _createLogDir($dir)
+    const WEB_LOG_SUBDIR = 'web';
+    /**
+     * The web tree's log directory, when it can be written.
+     *
+     * @return string the directory, or '' when it is missing or not writable
+     */
+    protected static function webLogDir()
     {
-        if (!@mkdir($dir, 0777, true) && !is_dir($dir)) {
-            return;
+        return self::_writableLogSubdir(self::WEB_LOG_SUBDIR);
+    }
+    /**
+     * A subdirectory of FOG_LOG_DIR, when it exists and can be written.
+     *
+     * Never created here. The installer creates each one, for the web user
+     * and with the right SELinux label: httpd_t may read /opt/fog but not
+     * write it, so an unlabeled mkdir would swallow every write.
+     *
+     * @param string $sub the subdirectory name
+     *
+     * @return string the directory, or '' when it is not usable
+     */
+    private static function _writableLogSubdir($sub)
+    {
+        if (!defined('FOG_LOG_DIR')) {
+            return '';
         }
-        $gid = @filegroup(BASEPATH);
-        if ($gid !== false) {
-            @chgrp($dir, $gid);
+        $dir = rtrim(FOG_LOG_DIR, DS) . DS . $sub;
+        if (!is_dir($dir) || !is_writable($dir)) {
+            return '';
         }
-        @chmod($dir, 02775);
+
+        return $dir;
     }
     /**
      * Prints error.
@@ -1540,13 +1544,7 @@ abstract class FOGBase
              * operator actually needs is the part before the tail: the
              * driver, the SQLSTATE and the message.
              */
-            $raw = (string) $message;
-            foreach (array("\nSQL: ", "\nParams: ", "\nErrorInfo: ", "\nDebug: ") as $marker) {
-                $tail = strpos($raw, $marker);
-                if (false !== $tail) {
-                    $raw = substr($raw, 0, $tail);
-                }
-            }
+            $raw = self::stripQueryDebug((string) $message);
             // One line per fault, so `tail -f` on this file is readable and
             // a multi-line message cannot be mistaken for several faults.
             $flat = preg_replace('#\s+#', ' ', $raw);
@@ -1582,6 +1580,36 @@ abstract class FOGBase
         }
     }
     /**
+     * A PDODB error message without its debug tail.
+     *
+     * PDODB::query() appends "\nSQL: ...\nParams: ...\nErrorInfo: ...
+     * \nDebug: ..." to every error it records, and the Params and Debug
+     * sections print each BOUND VALUE of the failed statement: a user's
+     * password hash, a host's security token, a storage node's password.
+     * Everything from the first of those markers on is dropped; the driver,
+     * the SQLSTATE and the server's message before it are kept.
+     *
+     * One helper for every place that text can land -- the fault log, a
+     * History row, a response body -- so the list of markers cannot drift
+     * between them. A message with no marker comes back unchanged.
+     *
+     * @param string $message the error text, possibly PDODB's
+     *
+     * @return string
+     */
+    public static function stripQueryDebug($message)
+    {
+        $raw = (string) $message;
+        foreach (array("\nSQL: ", "\nParams: ", "\nErrorInfo: ", "\nDebug: ") as $marker) {
+            $tail = strpos($raw, $marker);
+            if (false !== $tail) {
+                $raw = substr($raw, 0, $tail);
+            }
+        }
+
+        return $raw;
+    }
+    /**
      * The fault log's path, or '' if there is nowhere to write.
      *
      * Split by SAPI, into faults-web.log and faults-service.log. This is the
@@ -1603,11 +1631,8 @@ abstract class FOGBase
      */
     private static function _faultLogPath()
     {
-        if (!defined('FOG_LOG_DIR')) {
-            return '';
-        }
-        $dir = rtrim(FOG_LOG_DIR, DS) . DS . self::FAULT_LOG_SUBDIR;
-        if (!is_dir($dir) || !is_writable($dir)) {
+        $dir = self::_writableLogSubdir(self::FAULT_LOG_SUBDIR);
+        if ('' === $dir) {
             return '';
         }
 
@@ -1721,6 +1746,20 @@ abstract class FOGBase
             && false === strpos($url, 'contentOnly=')
         ) {
             $url .= (false === strpos($url, '?') ? '?' : '&') . 'contentOnly=1';
+        }
+        // A form POST that redirects leaves its body for the page it names,
+        // so that page can refill the form (setRequest(), #2522). The body is
+        // tied to that page: a GET of any other page never sees it.
+        if (self::$_saveRequestOnRedirect
+            && session_status() === PHP_SESSION_ACTIVE
+            && false === strpos($url, '://')
+        ) {
+            $query = [];
+            parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+            $_SESSION['post_request_vals'] = [
+                'target' => self::_replayTarget($query),
+                'vals' => $_POST,
+            ];
         }
         header("Location: $url", true, $status);
         exit;
@@ -1981,7 +2020,26 @@ abstract class FOGBase
         return isset($this->dirty[$key]);
     }
     /**
-     * Reset request variables.
+     * Normalize a query for matching a saved POST body to its page.
+     *
+     * contentOnly is dropped: redirect() may add it, and it does not change
+     * which page loads.
+     *
+     * @param array $query the parsed query string
+     *
+     * @return string
+     */
+    private static function _replayTarget(array $query)
+    {
+        unset($query['contentOnly']);
+        ksort($query);
+        return http_build_query($query);
+    }
+    /**
+     * Refill $_POST from a saved body, on the GET of the page it is tied to.
+     *
+     * A GET of any other page leaves the body in place for that page; the
+     * next POST clears it (setRequest(), #2522).
      *
      * @return void
      */
@@ -1990,20 +2048,32 @@ abstract class FOGBase
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
-        if (!isset($_SESSION['post_request_vals'])) {
-            $_SESSION['post_request_vals'] = [];
+        $saved = $_SESSION['post_request_vals'] ?? null;
+        if (!is_array($saved)
+            || !isset($saved['target'], $saved['vals'])
+            || !is_array($saved['vals'])
+        ) {
+            // An empty or old-shape entry: drop it, replay nothing.
+            unset($_SESSION['post_request_vals']);
+            return;
         }
-        $sesVars = $_SESSION['post_request_vals'];
-        if (isset($sesVars) && count($sesVars) > 0) {
-            foreach ($sesVars as $key => $val) {
-                $_POST[$key] = $val;
-                unset($key, $val);
-            }
+        if (self::_replayTarget((array)$_GET) !== $saved['target']) {
+            return;
         }
-        unset($_SESSION['post_request_vals'], $sesVars);
+        foreach ($saved['vals'] as $key => $val) {
+            $_POST[$key] = $val;
+        }
+        unset($_SESSION['post_request_vals']);
     }
     /**
-     * Set request vars particularly for post failures really.
+     * Arm redirect() to save this POST's body.
+     *
+     * The body is saved only when a form POST redirects, by redirect(), so
+     * the page the redirect names can refill the form. It used to be saved
+     * here for every POST and cleared only at the end of dispatch. Nearly
+     * every handler exits first (jsonSend(), a download), so the body stayed
+     * and the next unrelated GET read it through requestParam() (#2522). An
+     * AJAX POST answers in its own response, so it never saves a body.
      *
      * @return void
      */
@@ -2012,12 +2082,8 @@ abstract class FOGBase
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
-        if (!isset($_SESSION['post_request_vals'])) {
-            $_SESSION['post_request_vals'] = [];
-        }
-        if (!$_SESSION['post_request_vals'] && self::$post) {
-            $_SESSION['post_request_vals'] = $_POST;
-        }
+        // render() has already cleared any saved body for this POST.
+        self::$_saveRequestOnRedirect = self::$post && !self::$ajax;
     }
     /**
      * Return nicely formatted byte sizes.
@@ -3930,16 +3996,25 @@ abstract class FOGBase
 
         clearstatcache(true, $file);
         $payload = null;
-        if (is_file($file)) {
-            $raw = @file_get_contents($file);
-            if ($raw !== false) {
-                $payload = json_decode($raw, true);
-            }
+        // FOG_CACHE_DIR is world-writable, so another local user can plant
+        // this file. Only a file owned by this process's user is trusted; any
+        // other is a miss and the settings come from the database. It is not
+        // deleted or overwritten here (the sticky bit refuses that anyway), so
+        // the rebuild's rename may fail and the request keeps its in-memory
+        // settings.
+        // OwnedFile::read() also refuses a symlink, and checks the owner on
+        // the open handle it reads from.
+        $raw = OwnedFile::read($file);
+        if ($raw !== null) {
+            $payload = json_decode($raw, true);
         }
 
+        // A ts in the future is refused like a stale one: it would otherwise
+        // keep a payload fresh for longer than the TTL.
         if (is_array($payload)
             && isset($payload['ts'], $payload['data'])
             && is_array($payload['data'])
+            && (int) $payload['ts'] <= $now
             && ($now - (int) $payload['ts']) < self::$settingsCacheTTL
             && $flushMtime <= (int) $payload['ts']
         ) {

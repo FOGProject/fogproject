@@ -190,6 +190,50 @@ class Snapin extends Image
  */
 class SyncPath extends Image
 {
+    /**
+     * No built-in item in this transcript: every sync path replicates.
+     *
+     * @return bool
+     */
+    public function isBuiltIn()
+    {
+        return false;
+    }
+}
+
+/**
+ * Stands in for the database the cycle times are written to (schema 533).
+ * It takes the UPDATE and says nothing, so the transcript is unchanged.
+ */
+class CycleTimeDb
+{
+    /**
+     * @return $this
+     */
+    public function link()
+    {
+        return $this;
+    }
+
+    /**
+     * @param string $sql The statement.
+     *
+     * @return $this
+     */
+    public function prepare($sql)
+    {
+        return $this;
+    }
+
+    /**
+     * @param array $ids The node ids.
+     *
+     * @return bool
+     */
+    public function execute($ids)
+    {
+        return true;
+    }
 }
 
 /**
@@ -197,6 +241,8 @@ class SyncPath extends Image
  */
 abstract class FOGService
 {
+    // The real FOGBase declares this; the cycle times are written through it.
+    public static $DB;
     public static $sleeptime = '';
     public static $logpath = '/var/log/fogcustom/';
     public static $log = '';
@@ -207,10 +253,14 @@ abstract class FOGService
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
     /**
-     * Builds the stub.
+     * Builds the stub, with the database stand-in the cycle times are
+     * written to. Set here, not from outside the class: other test files
+     * declare their own FOG\FOGService stub without $DB, and phpstan
+     * resolves an outside reference against one of those.
      */
     public function __construct()
     {
+        self::$DB = new CycleTimeDb();
     }
     /**
      * Returns fixture settings.
@@ -325,6 +375,40 @@ abstract class FOGService
                 ? ''
                 : ' transferLog=' . basename($this->transferLogPath)
         );
+    }
+    /**
+     * The master's own pin (ADR 0046, step 2), tested in
+     * tests/master-self-pin.test.php. Writes nothing here, so the
+     * transcript is the one from before the change.
+     *
+     * @param array $nodes The master records.
+     *
+     * @return void
+     */
+    protected function pinOwnMasters(array $nodes)
+    {
+    }
+    /**
+     * The image pull pass (ADR 0046, step 2), tested in
+     * tests/image-pull-https.test.php. No node pulls here.
+     *
+     * @return void
+     */
+    protected function imagePullPass()
+    {
+    }
+    /**
+     * The nodes that pull an image over HTTPS: none here, so every pass is
+     * the FTP push it was (tests/pulls-image-over-https.test.php).
+     *
+     * @param int    $groupID The group.
+     * @param object $item    The item.
+     *
+     * @return array
+     */
+    protected function pullingNodeIDs($groupID, $item)
+    {
+        return [];
     }
     /**
      * Ends the pass.

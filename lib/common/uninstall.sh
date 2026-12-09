@@ -333,6 +333,10 @@ uninstallFOG() {
     esac
     _ifPresent "/var/log/fog"
     _ifPresent "/etc/cron.d/fog_reporting"
+    _ifPresent "/etc/systemd/system/fog-cert-renew.service"
+    _ifPresent "/etc/systemd/system/fog-cert-renew.timer"
+    _ifPresent "/etc/periodic/daily/fog-cert-renew"
+    _ifPresent "/etc/cron.daily/fog-cert-renew"
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
@@ -341,7 +345,10 @@ uninstallFOG() {
     # config. Deleting that would leave nginx with no server block at all, so
     # anything not named for FOG gets restored instead of removed.
     case $(basename "$etcconf" 2>/dev/null) in
-        fog.conf|001-fog.conf) _ifPresent "$etcconf" ;;
+        fog.conf|001-fog.conf)
+            _ifPresent "$etcconf"
+            _ifPresent "$(_fogVhostLink "$etcconf")"
+            ;;
     esac
     [[ -n $tftpdirdst && -d $tftpdirdst ]] && echo "     contents of $tftpdirdst (PXE binaries and boot menus)"
     echo
@@ -432,7 +439,7 @@ uninstallFOG() {
     # cannot be reconstructed from the FOG sources.
     dots "Backing up database"
     if [[ -d ${DB_backup_path} ]]; then
-        mysqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
+        $sqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" "${DB_name}" \
             > "${DB_backup_path%/}/fog_uninstall_${DB_name}_${timestamp}.sql" 2>>$error_log
         errorStat $?
@@ -451,6 +458,8 @@ uninstallFOG() {
         fi
         rm -f "$initdpath/$serviceItem" >>$error_log 2>&1 || st=1
     done
+    # The daily web certificate renewal job (#2590).
+    _removeCertRenewalJob || st=1
     # Same trap as below: a false `[[ $systemctl == yes ]] &&` would leave $? = 1
     # and errorStat would abort the uninstall on every non-systemd host.
     if [[ $systemctl == yes ]]; then
@@ -501,6 +510,9 @@ uninstallFOG() {
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
             [[ ${FOG_os_id} -eq 2 ]] && a2dissite 001-fog >>$error_log 2>&1
+            # nginx has no a2dissite: drop the sites-enabled link the
+            # installer made (a2dissite already removed Apache's).
+            _dropFogVhostLink "$etcconf" || st=1
             ;;
     esac
     if [[ -n $tftpdirdst && -d $tftpdirdst ]]; then
@@ -520,7 +532,7 @@ uninstallFOG() {
 
     if [[ $purgedb == 1 ]]; then
         dots "Dropping database '${DB_name}'"
-        mysql ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
+        $sqlclient ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" --execute="DROP DATABASE IF EXISTS \`${DB_name}\`;" \
             >>$error_log 2>&1
         errorStat $?

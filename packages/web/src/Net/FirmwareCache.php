@@ -17,9 +17,11 @@ use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Util\FirmwareApproval;
 
 /**
- * The files of a Firmware Update task, fetched from the LVFS (#2465).
+ * The files of a Firmware Update or a Secure Boot dbx Update task, fetched
+ * from the LVFS (#2465, #2489).
  *
  * FOS downloads the fwupd metadata and the firmware CABs from
  * service/firmware-cache.php, so the client needs no internet access. The
@@ -27,8 +29,9 @@ use FOG\Items\TaskType;
  * drives the real code with a stub fetcher and a temp directory.
  *
  * WHO MAY ASK. The endpoint has no credential: FOS cannot present one.
- * resolve() answers only for a MAC whose host has a Firmware Update task in
- * progress. Any other caller gets null, and nothing is fetched.
+ * resolve() answers only for a MAC whose host has a Firmware Update task or
+ * a Secure Boot dbx Update task in progress (#2489). Any other caller gets
+ * null, and nothing is fetched.
  *
  * WHAT IS TRUSTED. FOS checks the LVFS PKCS#7 signature on the metadata,
  * then the SHA-256 of each CAB from that metadata. This server checks
@@ -198,7 +201,18 @@ final class FirmwareCache
         ) {
             return null;
         }
-        if (!self::_isUpdating($mac)) {
+        $type = self::_updatingType($mac);
+        if (0 === $type) {
+            return null;
+        }
+        // Firmware approval (#2457, phase 3): a Firmware Update task gets a
+        // CAB only when the decision rows allow it. The check reads the
+        // host's active task, so it holds however the task was created. A
+        // dbx task and a metadata request are not checked.
+        if (!$metadata
+            && TaskType::FIRMWARE_UPDATE === $type
+            && FirmwareApproval::cabRefused($file, $sha256)
+        ) {
             return null;
         }
         return $metadata
@@ -266,31 +280,42 @@ final class FirmwareCache
     }
 
     /**
-     * Has the host of this MAC a Firmware Update task in progress?
+     * Has the host of this MAC a Firmware Update or a Secure Boot dbx Update
+     * task in progress?
+     *
+     * The dbx update is an fwupd update too, so FOS fetches its metadata and
+     * CAB here (#2489). Every other task type is refused.
      *
      * @param string $mac the MAC FOS sent
      *
-     * @return bool
+     * @return int the task type id, or 0 when the host has no such task
      */
-    private static function _isUpdating(string $mac)
+    private static function _updatingType(string $mac): int
     {
         // getHostItem() reads the MAC from the request when its argument is
         // falsy, and in PHP that is '0' as well as ''. The same test here
         // stops both, so only the MAC given is ever looked up.
         $mac = trim($mac);
         if (!$mac) {
-            return false;
+            return 0;
         }
         FOGBase::getHostItem(false, false, true, false, false, $mac);
         $Host = FOGBase::$Host;
         if (!$Host->isValid()) {
-            return false;
+            return 0;
         }
         $Task = $Host->get('task');
+        $type = $Task ? (int)$Task->get('typeID') : 0;
         return $Task
             && $Task->isValid()
-            && TaskType::FIRMWARE_UPDATE == $Task->get('typeID')
-            && TaskState::getProgressState() == $Task->get('stateID');
+            && in_array(
+                $type,
+                [TaskType::FIRMWARE_UPDATE, TaskType::DBX_UPDATE],
+                true
+            )
+            && TaskState::getProgressState() == $Task->get('stateID')
+            ? $type
+            : 0;
     }
 
     /**

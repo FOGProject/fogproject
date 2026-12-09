@@ -31,6 +31,12 @@
  *     MAX_BODY + 1 bytes is refused after it.
  *   - invalid base64, invalid JSON, and JSON with no Interfaces list: no
  *     write, so the old rows stay.
+ *   - the report token (#2549): every accepted post carries the token whose
+ *     hash the task holds. No token, an empty, wrong or non-hex token,
+ *     another host's token, an earlier boot's token, and a task with no
+ *     token issued: no write. Another host's token is the valid token of
+ *     host 13's task in progress (otherHostReportRows(), which the fake
+ *     database answers), posted with host 12's MAC.
  *   - every path answers exactly `##`, status 200, with nothing in a log
  *     except an exception.
  *
@@ -49,6 +55,8 @@ require __DIR__ . '/lib/hostless-fixture.php';
 
 const NDE_MAC = 'aa:bb:cc:dd:ee:ff';
 const NDE_MARK = "\n@@NDE ";
+// The report token of the host's task (#2549). The task row holds its hash.
+const NDE_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 // ---------------------------------------------------------------- child mode
 
@@ -76,6 +84,7 @@ if ('cli' !== PHP_SAPI) {
         'taskHostID' => 12,
         'taskStateID' => $case['state'],
         'taskTypeID' => $case['type'],
+        'taskReportTokenHash' => $case['reportHash'] ?? hash('sha256', NDE_TOKEN),
     ]);
     // Every write to hostNetworkNeighbor, in order: 'DELETE' or the row.
     $writes = [];
@@ -106,6 +115,11 @@ if ('cli' !== PHP_SAPI) {
         &$writes
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        // The second host and its task (#2549), before host 12's rows.
+        $other = otherHostReportRows($sql, (array)$params, $case['type']);
+        if (null !== $other) {
+            return $other;
+        }
         if (!empty($case['boom'])
             && false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')
         ) {
@@ -273,14 +287,19 @@ function ndeRun(array $case, $body)
 /**
  * A POST body as FOS sends it: the base64 of the report, form encoded.
  *
- * @param string $report the report JSON, or any text
- * @param string $mac    the posted MAC
+ * @param string      $report the report JSON, or any text
+ * @param string      $mac    the posted MAC
+ * @param string|null $token  the posted report token; null sends none
  *
  * @return string
  */
-function ndeBody($report, $mac = NDE_MAC)
+function ndeBody($report, $mac = NDE_MAC, $token = NDE_TOKEN)
 {
-    return http_build_query(['mac' => $mac, 'netdiscovery' => base64_encode($report)]);
+    $post = ['mac' => $mac, 'netdiscovery' => base64_encode($report)];
+    if (null !== $token) {
+        $post['fogreporttoken'] = $token;
+    }
+    return http_build_query($post);
 }
 
 FogTestHarness::boot('netdiscovery-endpoint-cgi-parent');
@@ -404,6 +423,7 @@ $t->check(
 $run = ndeRun([], http_build_query([
     'mac' => NDE_MAC,
     'netdiscovery' => base64_encode(ndeJson(['SW-C0936'])),
+    'fogreporttoken' => NDE_TOKEN,
     'hostID' => '999',
     'hnnHostID' => '999',
     'date' => '2000-01-01 00:00:00',
@@ -479,6 +499,7 @@ $refused = [
             // after the decode, and so would pass with the first check gone.
             'netdiscovery' => base64_encode(ndeJson(['SW-C0936']))
                 . str_repeat("\n", HostNetworkNeighbor::MAX_RAW),
+            'fogreporttoken' => NDE_TOKEN,
         ]),
     ],
     'a body of MAX_BODY + 1 bytes, refused after the decode' => [
@@ -487,13 +508,37 @@ $refused = [
     ],
     'invalid base64' => [
         [],
-        http_build_query(['mac' => NDE_MAC, 'netdiscovery' => '!!not base64!!']),
+        http_build_query([
+            'mac' => NDE_MAC,
+            'netdiscovery' => '!!not base64!!',
+            'fogreporttoken' => NDE_TOKEN,
+        ]),
     ],
-    'no netdiscovery field' => [[], http_build_query(['mac' => NDE_MAC])],
+    'no netdiscovery field' => [
+        [],
+        http_build_query(['mac' => NDE_MAC, 'fogreporttoken' => NDE_TOKEN]),
+    ],
     'invalid JSON' => [[], ndeBody('{nope')],
     'JSON with no Interfaces' => [[], ndeBody('{"Other":[]}')],
     'JSON where Interfaces is not a list' => [[], ndeBody('{"Interfaces":"x"}')],
     'an exception while looking the host up' => [['boom' => true], $good],
+    // The report token (#2549).
+    'no report token' => [[], ndeBody(ndeJson(['SW-C0936']), NDE_MAC, null)],
+    'an empty report token' => [[], ndeBody(ndeJson(['SW-C0936']), NDE_MAC, '')],
+    'a wrong report token' => [[], ndeBody(ndeJson(['SW-C0936']), NDE_MAC, str_repeat('0', 64))],
+    'a report token that is not hex' => [[], ndeBody(ndeJson(['SW-C0936']), NDE_MAC, str_repeat('z', 64))],
+    // Host 13's valid token, for its own task in progress, posted with host
+    // 12's MAC.
+    'another host\'s report token' => [
+        [],
+        ndeBody(ndeJson(['SW-C0936']), NDE_MAC, OTHER_HOST_REPORT_TOKEN),
+    ],
+    // A later hostinfo.php call replaced the hash: the earlier boot's token.
+    'the report token of an earlier boot' => [
+        ['reportHash' => hash('sha256', str_repeat('c', 64))],
+        $good,
+    ],
+    'a task with no report token issued' => [['reportHash' => ''], $good],
 ];
 foreach ($refused as $what => $spec) {
     $run = ndeRun($spec[0], $spec[1]);

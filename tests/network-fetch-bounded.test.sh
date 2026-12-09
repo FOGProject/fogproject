@@ -87,8 +87,8 @@ fi
 echo
 echo "2. every remote fetch is bounded"
 
-# Remote curls only. The maintenance/* calls to ${NET_fog_server_ip} are this same host
-# over loopback or the LAN, which cannot exhibit the 300s stall being guarded.
+# Remote curls only. A call to ${NET_fog_server_ip} is this same host over
+# loopback or the LAN, which cannot exhibit the 300s stall being guarded.
 # joined <file> -- the file with backslash continuations folded onto one line
 # and comment lines dropped. Both matter: every bounded call here is written
 # across two lines, so a per-line grep sees the flags on one and the URL on the
@@ -104,13 +104,14 @@ joined() {
 # call cannot accidentally inherit one:
 #
 #   NET_fog_server_ip
-#                 the maintenance/* posts -- this same host over loopback
+#                 calls to this same host over loopback
 #   selfName      the schema post and the liveness probe. Same host, same
 #                 loopback: these address it by the name its own certificate
 #                 carries instead of by ${NET_fog_server_ip}, because no public CA will
 #                 issue for an address and the old form could not verify on an
 #                 ACME install. A rename, not a new remote fetch.
-#   dbhttpcode=   backupDB's fetch of backup_db.php, likewise this same host
+#   (backupDB's fetch of backup_db.php was a fourth, "dbhttpcode=", until
+#   GH-2529 replaced it with mysqldump, so its exclusion is gone.)
 #   nodecert.php  a storage node asking its master for a certificate: LAN, not
 #                 the internet. Still unbounded, and still able to stall a node
 #                 install if the master is down -- out of scope here, but a
@@ -124,7 +125,6 @@ remotecurls() {
         | grep -vE '^[[:space:]]*echo ' \
         | grep -v 'NET_fog_server_ip' \
         | grep -v 'selfName' \
-        | grep -v 'dbhttpcode=' \
         | grep -v 'nodecert.php'
 }
 
@@ -207,13 +207,16 @@ fi
 
 # wget's defaults are worse than curl's: no connect timeout at all, and
 # --tries=20, so an unreachable host costs twenty full SYN retry cycles.
+# Any line with "wget " counts, so every call shape (timeout wget, `wget`,
+# VAR=x wget) is caught. The one exclusion is named, as with curl above: the
+# FOG_packages lines map the wget package name and make no request.
 unboundedwget=0
 while IFS= read -r line; do
     [[ -n $line ]] || continue
     printf '%s\n' "$line" | grep -q -- '--connect-timeout' && continue
     unboundedwget=$((unboundedwget + 1))
     printf '        unbounded: %s\n' "$(printf '%s' "$line" | sed 's/^ *//;s/  */ /g' | cut -c1-100)"
-done < <(joined "$FUNCS" | grep 'wget ')
+done < <(joined "$FUNCS" | grep 'wget ' | grep -v 'FOG_packages')
 
 if [[ $unboundedwget -eq 0 ]]; then
     ok "no wget in $FUNCS lacks --connect-timeout"

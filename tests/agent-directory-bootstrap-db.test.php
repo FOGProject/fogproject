@@ -4,7 +4,7 @@
  * a failed DirectoryRejoin::change() transaction.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
- * It works only in the database fog_directory_test that tests/lib/directory-db.php
+ * It works only in the database fog_directory_test_<pid> that tests/lib/directory-db.php
  * creates.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/agent-directory-bootstrap-db.test.php

@@ -19,7 +19,8 @@
  *     Diagnostics, deploy), a task that has not checked in, an oversize
  *     body, a body with no device list, and the accepted case with the host
  *     id the server resolved, for a Firmware Inventory and a Firmware Update
- *     task (#2465).
+ *     task (#2465). ttID 32, Secure Boot dbx Update, is accepted too once it
+ *     has checked in (#2489).
  *   - the schema step seeds task type 29 (mode=firmware) and the table, the
  *     manifest agrees, and the service answers `##` from one shutdown
  *     function.
@@ -39,6 +40,9 @@ FogTestHarness::boot('firmware-endpoint');
 $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
+
+// The report token of the host's task (#2549). The stub task holds its hash.
+const FWT_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 $id = str_repeat('a1', 20);
 $json = function (array $devices) {
@@ -157,7 +161,15 @@ $progress = TaskState::getProgressState();
 // Any state other than In-Progress: the task has not checked in.
 $queued = (int)$progress + 1000;
 $taskOf = function ($type, $state) use ($stub) {
-    return $stub(true, ['id' => 77, 'typeID' => $type, 'stateID' => $state]);
+    return $stub(
+        true,
+        [
+            'id' => 77,
+            'typeID' => $type,
+            'stateID' => $state,
+            'reportTokenHash' => hash('sha256', FWT_TOKEN)
+        ]
+    );
 };
 $hostWith = function ($task) use ($stub) {
     return $stub(true, ['id' => 12, 'task' => $task]);
@@ -169,7 +181,8 @@ $t->check(
     '' === HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_INVENTORY, $progress)),
         $body,
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && 1 === count($rows)
         && 12 === $rows[0]['hostID']
@@ -180,17 +193,40 @@ $t->check(
     '' === HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $progress)),
         $body,
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && 1 === count($rows)
         && 12 === $rows[0]['hostID']
+);
+$t->check(
+    'refusal accepts a checked-in Secure Boot dbx Update task (#2489)',
+    '' === HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::DBX_UPDATE, $progress)),
+        $body,
+        $rows,
+        FWT_TOKEN
+    )
+        && 1 === count($rows)
+        && 12 === $rows[0]['hostID']
+);
+$t->check(
+    'refusal refuses a Secure Boot dbx Update task that has not checked in (#2489)',
+    '' !== HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::DBX_UPDATE, $queued)),
+        $body,
+        $rows,
+        FWT_TOKEN
+    )
+        && [] === $rows
 );
 $t->check(
     'refusal refuses a Firmware Update task that has not checked in',
     '' !== HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $queued)),
         $body,
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && [] === $rows
 );
@@ -199,27 +235,30 @@ $t->check(
     '' === HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_INVENTORY, $progress)),
         '{"Devices":[]}',
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && [] === $rows
 );
 $t->check(
     'refusal refuses a null host and an invalid host',
-    'Unknown host' === HostFirmware::refusal(null, $body, $rows)
+    'Unknown host' === HostFirmware::refusal(null, $body, $rows, FWT_TOKEN)
         && 'Unknown host' === HostFirmware::refusal(
             $stub(false, ['id' => 12, 'task' => $taskOf(29, $progress)]),
             $body,
-            $rows
+            $rows,
+            FWT_TOKEN
         )
         && [] === $rows
 );
 $t->check(
     'refusal refuses a host with no task and a host whose task is invalid',
-    '' !== HostFirmware::refusal($hostWith(null), $body, $rows)
+    '' !== HostFirmware::refusal($hostWith(null), $body, $rows, FWT_TOKEN)
         && '' !== HostFirmware::refusal(
             $hostWith($stub(false, ['id' => 77, 'typeID' => 29, 'stateID' => $progress])),
             $body,
-            $rows
+            $rows,
+            FWT_TOKEN
         )
         && [] === $rows
 );
@@ -228,12 +267,14 @@ $t->check(
     '' !== HostFirmware::refusal(
         $hostWith($taskOf(TaskType::DISK_DIAGNOSTICS, $progress)),
         $body,
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && '' !== HostFirmware::refusal(
             $hostWith($taskOf(TaskType::DEPLOY, $progress)),
             $body,
-            $rows
+            $rows,
+            FWT_TOKEN
         )
         && [] === $rows
 );
@@ -242,7 +283,8 @@ $t->check(
     '' !== HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_INVENTORY, $queued)),
         $body,
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && [] === $rows
 );
@@ -253,7 +295,8 @@ $t->check(
         && '' !== HostFirmware::refusal(
             $hostWith($taskOf(TaskType::FIRMWARE_INVENTORY, $progress)),
             $big,
-            $rows
+            $rows,
+            FWT_TOKEN
         )
         && [] === $rows
 );
@@ -262,10 +305,154 @@ $t->check(
     '' !== HostFirmware::refusal(
         $hostWith($taskOf(TaskType::FIRMWARE_INVENTORY, $progress)),
         'not json',
-        $rows
+        $rows,
+        FWT_TOKEN
     )
         && [] === $rows
 );
+
+// ---------------------------------------------------------------------------
+// 2b. The report token (#2549) inside refusal(), and the Releases key
+// (#2457, phase 3).
+// ---------------------------------------------------------------------------
+$goodHost = $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $progress));
+$credential = [];
+foreach ([
+    'no token' => '',
+    'a wrong token' => str_repeat('0', 64),
+    'a token that is not hex' => str_repeat('z', 64),
+    'an upper-case token' => strtoupper(FWT_TOKEN),
+] as $what => $posted) {
+    $reason = HostFirmware::refusal($goodHost, $body, $rows, $posted);
+    $credential[$what] = HostFirmware::isCredentialRefusal($reason)
+        && [] === $rows;
+}
+$t->check(
+    'refusal gives a credential reason for no token, a wrong one, a non-hex one and an upper-case one',
+    !in_array(false, $credential, true)
+);
+$t->check(
+    'refusal accepts the token the task holds',
+    '' === HostFirmware::refusal($goodHost, $body, $rows, FWT_TOKEN)
+);
+$t->check(
+    'a host whose task holds no token hash refuses even an empty token',
+    HostFirmware::isCredentialRefusal(
+        HostFirmware::refusal(
+            $hostWith($stub(true, [
+                'id' => 77,
+                'typeID' => TaskType::FIRMWARE_UPDATE,
+                'stateID' => $progress,
+                'reportTokenHash' => ''
+            ])),
+            $body,
+            $rows,
+            ''
+        )
+    )
+);
+$t->check(
+    'a valid token but a task of another type is a plain refusal, not a credential one',
+    '' !== ($other = HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::DEPLOY, $progress)),
+        $body,
+        $rows,
+        FWT_TOKEN
+    ))
+        && !HostFirmware::isCredentialRefusal($other)
+);
+$t->check(
+    'a valid token but a task not in progress is a plain refusal, not a credential one',
+    '' !== ($other = HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $queued)),
+        $body,
+        $rows,
+        FWT_TOKEN
+    ))
+        && !HostFirmware::isCredentialRefusal($other)
+);
+$t->check(
+    'an unknown host and a host with no task are plain refusals, so the answer does not reveal them',
+    !HostFirmware::isCredentialRefusal(HostFirmware::refusal(null, $body, $rows, ''))
+        && !HostFirmware::isCredentialRefusal(
+            HostFirmware::refusal($hostWith(null), $body, $rows, '')
+        )
+);
+
+$cab = 'abcdef12-1.2.3.cab';
+$sha = str_repeat('ab', 32);
+$release = ['Version' => '1.2.3', 'FogCab' => $cab, 'FogSha256' => $sha];
+$withReleases = $json([array_merge($device, ['Releases' => [$release]])]);
+$offers = null;
+$rows = HostFirmware::parse($withReleases, $offers);
+$t->check(
+    'parse builds one offer row from a Releases entry, with the device text',
+    is_array($offers) && 1 === count($offers)
+        && 1 === count($rows)
+        && '1.2.3' === $offers[0]['version']
+        && $cab === $offers[0]['cab']
+        && $sha === $offers[0]['sha256']
+        && $id === $offers[0]['deviceID']
+        && "a-guid\nb-guid" === $offers[0]['guids']
+        && 'UEFI dbx' === $offers[0]['name']
+        && 'uefi_dbx' === $offers[0]['plugin']
+);
+$offers = ['stale'];
+HostFirmware::parse($json([$device]), $offers);
+$t->check('parse sets the offers to null for a post with no Releases key', null === $offers);
+HostFirmware::parse($json([array_merge($device, ['Releases' => []])]), $offers);
+$t->check(
+    'parse sets the offers to an empty list for an empty Releases key, so the offers clear',
+    [] === $offers
+);
+$bad = [
+    'a CAB with a slash' => ['Version' => '1', 'FogCab' => 'a/b.cab', 'FogSha256' => $sha],
+    'a CAB with no .cab' => ['Version' => '1', 'FogCab' => 'abc', 'FogSha256' => $sha],
+    'a CAB that starts with a dot' => ['Version' => '1', 'FogCab' => '.a.cab', 'FogSha256' => $sha],
+    'a short SHA-256' => ['Version' => '1', 'FogCab' => $cab, 'FogSha256' => 'abcd'],
+    'an upper-case SHA-256' => ['Version' => '1', 'FogCab' => $cab, 'FogSha256' => strtoupper($sha)],
+    'no SHA-256' => ['Version' => '1', 'FogCab' => $cab],
+    'no CAB' => ['Version' => '1', 'FogSha256' => $sha],
+    'no version' => ['FogCab' => $cab, 'FogSha256' => $sha],
+    'a release that is not a map' => 'x',
+];
+$dropped = [];
+foreach ($bad as $what => $entry) {
+    $offers = null;
+    HostFirmware::parse(
+        $json([array_merge($device, ['Releases' => [$entry]])]),
+        $offers
+    );
+    $dropped[$what] = [] === $offers;
+}
+$t->check(
+    'parse drops an entry whose CAB or SHA-256 fails the FirmwareCache patterns, or that has no version',
+    !in_array(false, $dropped, true)
+);
+$offers = null;
+HostFirmware::parse(
+    $json([array_merge($device, ['Releases' => [$release, $bad['a short SHA-256']]])]),
+    $offers
+);
+$t->check('parse keeps the valid entry beside a dropped one', 1 === count((array)$offers));
+$many = [];
+for ($i = 0; $i < 100; $i++) {
+    $many[] = ['Version' => "1.$i", 'FogCab' => "c$i.cab", 'FogSha256' => $sha];
+}
+HostFirmware::parse($json([array_merge($device, ['Releases' => $many])]), $offers);
+$t->check(
+    'parse caps the offers of one device at MAX_RELEASES',
+    HostFirmware::MAX_RELEASES === count((array)$offers)
+);
+$ok = HostFirmware::refusal($goodHost, $withReleases, $rows, FWT_TOKEN, $offers);
+$t->check(
+    'refusal returns the offer rows with the host the server resolved',
+    '' === $ok && 1 === count((array)$offers) && 12 === $offers[0]['hostID']
+);
+HostFirmware::refusal($goodHost, $body, $rows, FWT_TOKEN, $offers);
+$t->check('refusal returns null offers for a post with no Releases key', null === $offers);
+HostFirmware::refusal($goodHost, $withReleases, $rows, '', $offers);
+$t->check('a refused post returns no offers', null === $offers && [] === $rows);
 
 // ---------------------------------------------------------------------------
 // 3. The schema step, the manifest and the service.

@@ -16,6 +16,9 @@
   }
 
   var sessionId = parseInt(root.getAttribute('data-session-id'), 10) || 0,
+    // The server draws the five switch and port headers, and sends their
+    // fields, only for a user who may see them (#2477, phase 3).
+    topology = root.getAttribute('data-topology') === '1',
     POLL_MS = 5000,
     $table = $('#multicast-session-clients-table'),
     table = null,
@@ -69,14 +72,7 @@
   // server sends them all. Every server string goes through
   // $.escapeHtml, because DataTables writes a cell as HTML.
   function buildTable() {
-    return $table.registerTable(null, {
-      order: [
-        [0, 'asc']
-      ],
-      select: false,
-      scroller: false,
-      data: [],
-      columns: [
+    var columns = [
         {data: 'hostname'},
         {data: 'state'},
         {data: 'percent'},
@@ -84,7 +80,7 @@
         {data: 'dataCopied'},
         {data: 'previousBpm'}
       ],
-      columnDefs: [
+      columnDefs = [
         {
           render: function(data, type, row) {
             if (type !== 'display' || !row.hostid) {
@@ -155,7 +151,34 @@
           },
           targets: 5
         }
-      ]
+      ];
+    if (topology) {
+      // The switch sends this text, so every cell is escaped.
+      $.each(['switch', 'port', 'linkSpeed', 'vlan', 'discovered'], function(i, key) {
+        columns.push({data: key});
+        // The column just pushed is the last one.
+        var target = columns.length - 1;
+        columnDefs.push({
+          render: function(data, type, row) {
+            // Link speed sorts on the number: "100 Mbps" before "1000 Mbps".
+            if (key === 'linkSpeed' && type !== 'display') {
+              return row.linkSpeedMbps || 0;
+            }
+            return type === 'display' ? $.escapeHtml(data) : data;
+          },
+          targets: target
+        });
+      });
+    }
+    return $table.registerTable(null, {
+      order: [
+        [0, 'asc']
+      ],
+      select: false,
+      scroller: false,
+      data: [],
+      columns: columns,
+      columnDefs: columnDefs
     });
   }
 
@@ -263,6 +286,11 @@
     // before that throws (there is no tbody yet), so the rows go in through
     // ready(), which waits for the build.
     table.ready(function() {
+      // The note for a pre-boundary discovery date (#2557). registerTable()'s
+      // rowCallback marks a flagged cell from the note on the settings. A
+      // server-side grid gets it from its xhr; this table has no ajax, so
+      // the poll puts it there before the draw.
+      table.settings()[0].fogUnadjustedNote = data._unadjustednote || '';
       table.clear().rows.add(data.clients || []).draw(false);
     });
   }

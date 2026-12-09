@@ -104,7 +104,7 @@ $post = methodBody($pageSrc, 'netdnsrecordsPost');
 $t->check('the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the write checks network.dns itself, before it reads anything',
-    $before($post, "Authorization::can('network.dns')", 'filter_input(')
+    $before($post, "Authorization::refuses('network.dns')", 'filter_input(')
     && false !== strpos($post, 'HTTP_FORBIDDEN')
 );
 $t->check(

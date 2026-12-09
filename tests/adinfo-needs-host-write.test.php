@@ -65,7 +65,7 @@ $check('adInfo() exists in FOGPage.php', null !== $body);
 $body = (string)$body;
 
 $create = strpos($body, "Authorization::can('host.create')");
-$edit = strpos($body, "Authorization::can('host.edit')");
+$edit = strpos($body, "Authorization::refuses('host.edit')");
 $denied = strpos($body, 'HTTP_FORBIDDEN');
 $read = strpos($body, 'self::getSetting($names)');
 

@@ -61,7 +61,6 @@ if (isset($filename)) {
     /**
      * Prep file download information headers.
      */
-    header("X-Sendfile: $filename");
     header('Content-Description: File Transfer');
     header('Content-Type: application/octet-stream');
     header("Content-Disposition: attachment; filename=$file");

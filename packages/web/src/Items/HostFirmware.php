@@ -14,16 +14,18 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Net\FirmwareCache;
+use FOG\Net\ReportToken;
 
 /**
  * One firmware device reported for a host (#2457).
  *
  * The Firmware Inventory task makes FOS run `fwupdtool get-devices --json`
  * and post the output. Each accepted report replaces the rows of the host,
- * so the table holds the current snapshot and no history. The endpoint has
- * no credential, so this class holds the rules that decide what it accepts.
- * They are static and take plain values, so a test can drive the real code
- * without a database.
+ * so the table holds the current snapshot and no history. The endpoint takes
+ * the per-task report token (#2549), and this class holds the rules that
+ * decide what it accepts. They are static and take plain values, so a test
+ * can drive the real code without a database.
  *
  * @category Firmware
  * @package  FOGProject
@@ -61,6 +63,17 @@ class HostFirmware extends FOGController
     const MAX_VERSION = 128;
     const MAX_PLUGIN = 64;
     const MAX_GUID = 64;
+    /**
+     * The most offered releases stored for one device, and for one report.
+     */
+    const MAX_RELEASES = 64;
+    const MAX_OFFERS = 2048;
+    /**
+     * The start of the reason refusal() gives for a missing or wrong report
+     * token. The service answers those with HTTP 403 and every other refusal
+     * with 200. Use isCredentialRefusal() to test for it.
+     */
+    const CREDENTIAL_REASON = 'Credential refused: ';
     /**
      * The hostFirmware table.
      *
@@ -113,12 +126,23 @@ class HostFirmware extends FOGController
      * Text is cleaned and cut to its column width. At most MAX_DEVICES
      * rows are returned.
      *
-     * @param string $json the fwupdtool output
+     * A device may carry a `Releases` list (phase 3 of #2457): the
+     * is-upgrade releases FOS was offered. Each entry has Version, FogCab and
+     * FogSha256. When at least one kept device has a `Releases` key, $offers
+     * is set to the offer rows, keyed by common name, which may be an empty
+     * list: the caller then replaces the host's offer rows. Otherwise $offers
+     * is null and the caller leaves them alone. An entry whose FogCab fails
+     * FirmwareCache::CAB_NAME or whose FogSha256 fails FirmwareCache::SHA256
+     * is dropped.
+     *
+     * @param string     $json   the fwupdtool output
+     * @param array|null $offers the offer rows, or null with no Releases key
      *
      * @return array|null
      */
-    public static function parse(string $json): ?array
+    public static function parse(string $json, ?array &$offers = null): ?array
     {
+        $offers = null;
         $data = json_decode($json, true);
         if (!is_array($data)
             || !isset($data['Devices'])
@@ -160,7 +184,7 @@ class HostFirmware extends FOGController
                 }
             }
             $flags = $device['Flags'] ?? [];
-            $rows[] = [
+            $row = [
                 'deviceID' => strtolower($deviceID),
                 'name' => $name,
                 'vendor' => HostDiskHealth::cleanText(
@@ -179,30 +203,117 @@ class HostFirmware extends FOGController
                 'updatable' => is_array($flags)
                     && in_array('updatable', $flags, true) ? 1 : 0
             ];
+            $rows[] = $row;
+            // A Releases key, even an empty one, means this post carries
+            // the host's offers.
+            if (!array_key_exists('Releases', $device)) {
+                continue;
+            }
+            $offers = $offers ?? [];
+            if (!is_array($device['Releases'])) {
+                continue;
+            }
+            $kept = 0;
+            foreach ($device['Releases'] as $release) {
+                if ($kept >= self::MAX_RELEASES
+                    || count($offers) >= self::MAX_OFFERS
+                ) {
+                    break;
+                }
+                $offer = self::_offerRow($row, $release);
+                if (null !== $offer) {
+                    $offers[] = $offer;
+                    $kept++;
+                }
+            }
         }
         return $rows;
     }
     /**
+     * One offer row from a device row and one `Releases` entry.
+     *
+     * @param array $device  the device row parse() built
+     * @param mixed $release the Releases entry
+     *
+     * @return array|null null when the entry is not valid
+     */
+    private static function _offerRow(array $device, $release): ?array
+    {
+        if (!is_array($release)) {
+            return null;
+        }
+        $cab = $release['FogCab'] ?? null;
+        $sha = $release['FogSha256'] ?? null;
+        if (!is_string($cab)
+            || 1 !== preg_match(FirmwareCache::CAB_NAME, $cab)
+            || !is_string($sha)
+            || 1 !== preg_match(FirmwareCache::SHA256, $sha)
+        ) {
+            return null;
+        }
+        $version = HostDiskHealth::cleanText(
+            $release['Version'] ?? null,
+            self::MAX_VERSION
+        );
+        if ('' === $version) {
+            return null;
+        }
+        return [
+            'deviceID' => $device['deviceID'],
+            'guids' => $device['guids'],
+            'name' => $device['name'],
+            'vendor' => $device['vendor'],
+            'plugin' => $device['plugin'],
+            'version' => $version,
+            'cab' => $cab,
+            'sha256' => $sha
+        ];
+    }
+    /**
+     * Whether a refusal() reason is a missing or wrong report token.
+     *
+     * @param string $reason the reason refusal() returned
+     *
+     * @return bool
+     */
+    public static function isCredentialRefusal(string $reason): bool
+    {
+        return 0 === strpos($reason, self::CREDENTIAL_REASON);
+    }
+    /**
      * Decide whether a report is accepted, and build the rows to store.
      *
-     * The endpoint has no credential. The host must have a Firmware
-     * Inventory or a Firmware Update task that has checked in, which is the
-     * In-Progress state. The Update task posts after it flashes, so the
-     * Firmware tab shows the new versions (#2465).
+     * The post must carry the report token of the host's active task
+     * (#2549): ReportToken::refusal() checks it, and a refusal gives a
+     * reason that isCredentialRefusal() recognizes, which the service
+     * answers with HTTP 403. The token stays valid for the whole task, so
+     * both posts of one Firmware Update task pass. The host must also have a
+     * Firmware Inventory, a Firmware Update or a Secure Boot dbx Update task
+     * that has checked in, which is the In-Progress state. The two update
+     * tasks post after they flash, so the Firmware tab shows the new
+     * versions (#2465, #2489).
      * The host id comes from what the server resolved for the posted MAC,
      * never from a posted field. The caller does not tell the client why it
      * was refused, and writes no log line for it. The reason is for a test
      * and a debugger.
      *
-     * @param object|null $Host the host found for the posted MAC
-     * @param string      $body the decoded report body
-     * @param array       $rows the rows to store, keyed by common name
+     * @param object|null $Host   the host found for the posted MAC
+     * @param string      $body   the decoded report body
+     * @param array       $rows   the rows to store, keyed by common name
+     * @param string      $token  the posted report token, as sent
+     * @param array|null  $offers the offer rows, or null with no Releases key
      *
      * @return string the reason for a refusal, or '' when accepted
      */
-    public static function refusal($Host, string $body, array &$rows = [])
-    {
+    public static function refusal(
+        $Host,
+        string $body,
+        array &$rows = [],
+        string $token = '',
+        ?array &$offers = null
+    ) {
         $rows = [];
+        $offers = null;
         if (!$Host || !$Host->isValid()) {
             return 'Unknown host';
         }
@@ -210,9 +321,19 @@ class HostFirmware extends FOGController
         if (!$Task || !$Task->isValid()) {
             return 'No active task for this host';
         }
+        // The credential, before the task type and state checks. The token
+        // belongs to the host's active task, and an empty $token is refused.
+        $credential = ReportToken::refusal($Host, $token);
+        if ('' !== $credential) {
+            return self::CREDENTIAL_REASON . $credential;
+        }
         if (!in_array(
             (int)$Task->get('typeID'),
-            [TaskType::FIRMWARE_INVENTORY, TaskType::FIRMWARE_UPDATE],
+            [
+                TaskType::FIRMWARE_INVENTORY,
+                TaskType::FIRMWARE_UPDATE,
+                TaskType::DBX_UPDATE,
+            ],
             true
         )) {
             return 'The task type does not report firmware';
@@ -223,7 +344,7 @@ class HostFirmware extends FOGController
         if (strlen($body) > self::MAX_BODY) {
             return 'The report is too large';
         }
-        $parsed = self::parse($body);
+        $parsed = self::parse($body, $parsedOffers);
         if (null === $parsed) {
             return 'The report has no device list';
         }
@@ -232,7 +353,14 @@ class HostFirmware extends FOGController
             $row['hostID'] = $hostID;
         }
         unset($row);
+        if (null !== $parsedOffers) {
+            foreach ($parsedOffers as &$offer) {
+                $offer['hostID'] = $hostID;
+            }
+            unset($offer);
+        }
         $rows = $parsed;
+        $offers = $parsedOffers;
         return '';
     }
     /**

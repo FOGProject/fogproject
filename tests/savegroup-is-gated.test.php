@@ -241,7 +241,7 @@ check(
     'saveGroup() demands group.create only when groups_new[] is non-empty',
     1 === preg_match(
         '/if\s*\(\s*count\(\$groups_new\)\s*&&\s*'
-        . '!\s*Authorization::can\(\s*\'group\.create\'\s*\)\s*\)/',
+        . 'Authorization::refuses\(\s*\'group\.create\'\s*\)\s*\)/',
         $body
     ),
     $failures,
@@ -284,7 +284,7 @@ check(
     $checks
 );
 
-$createGateAt = strpos($body, "Authorization::can('group.create')");
+$createGateAt = strpos($body, "Authorization::refuses('group.create')");
 check(
     'saveGroup() resolves names BEFORE demanding group.create'
     . ' (a name that already exists creates nothing)',

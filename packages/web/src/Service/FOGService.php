@@ -20,6 +20,7 @@ use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
@@ -776,6 +777,9 @@ abstract class FOGService extends FOGBase
      * @param bool   $master           master->master or master->nodes
      * @param bool   $deleteTargetOnlyFiles delete a file that exists only on
      *                                      the target; false keeps it (#2322).
+     * @param array  $pullNodeIDs      the target nodes that pull this image
+     *                                 over HTTPS, so get no FTP push (ADR
+     *                                 0046, step 2).
      *
      * @return void
      */
@@ -784,7 +788,8 @@ abstract class FOGService extends FOGBase
         $myStorageNodeID,
         $Obj,
         $master = false,
-        $deleteTargetOnlyFiles = true
+        $deleteTargetOnlyFiles = true,
+        array $pullNodeIDs = []
     ) {
         $unique = function ($item) {
             return array_keys(array_flip(array_filter($item)));
@@ -849,6 +854,48 @@ abstract class FOGService extends FOGBase
         // sync path and a snapin in turn (#2336), and the two can share a
         // name, so the kind is part of the key.
         $procKey = $objType . ':' . $name;
+        // The Storage Sync overview shows what this pass decided for each
+        // sync item and snapin on each target node (schema 533). An image
+        // keeps imageVerifications and writes no row here. A write that fails
+        // is logged and never ends the pass.
+        $stateKind = $isSyncItem ? 'syncpath' : ($isSnapin ? 'snapin' : null);
+        $stateItemID = (int)$Obj->get('id');
+        $recordState = function ($nodeID, $state, $message = '') use ($stateKind, $stateItemID) {
+            if (null === $stateKind) {
+                return;
+            }
+            try {
+                (new SyncStateManager())->record(
+                    $stateKind,
+                    $stateItemID,
+                    (int)$nodeID,
+                    $state,
+                    (string)$message
+                );
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Could not record the sync state of node %1$d: %2$s'),
+                        (int)$nodeID,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // The same state for every target node of the item: the nodes of
+        // the pass but this one, and, for a group to group pass, but the
+        // nodes of this group.
+        $recordTargets = function ($state, $message) use ($recordState, $StorageNodes, $master, $myStorageNodeID, $myStorageGroupID) {
+            foreach ($StorageNodes as $target) {
+                if ($target->id == $myStorageNodeID) {
+                    continue;
+                }
+                if ($master && $target->storagegroupID == $myStorageGroupID) {
+                    continue;
+                }
+                $recordState($target->id, $state, $message);
+            }
+        };
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -868,16 +915,10 @@ abstract class FOGService extends FOGBase
         // cycle and never send its replacement. Never fall back to root.
         $runAs = self::_runAsAccount();
         $setpriv = self::_setprivPath();
-        $runAsFormat = '';
-        if (!$runAs) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server.');
-        } elseif (0 === $runAs['uid'] || 0 === $runAs['gid']) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
-        } elseif (!$setpriv) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
-        }
-        if ('' !== $runAsFormat) {
-            self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
+        $refusal = self::runAsRefusal($runAs, $setpriv, $objType, $shownName);
+        if ('' !== $refusal) {
+            self::outall(' * ' . $refusal);
+            $recordTargets('refused', $refusal);
             return;
         }
         // The key of the once-only "no trusted source" row (#2429, ADR 0021):
@@ -1008,11 +1049,19 @@ abstract class FOGService extends FOGBase
         // database directly, so every pass checks it again. A log line, not
         // UI: the reason is a whole sentence that names the path, as data.
         // A snapin uses the same closure, with its own whole-sentence line.
-        $refuseSync = function ($reason, $node = null) use ($Obj, $shownName, $isSnapin) {
+        // $nodeID is the target the refusal is about. A refusal with no node
+        // and no $nodeID refuses the item for every target node; with a
+        // $nodeID it is recorded for that node only (the late symlink check).
+        $refuseSync = function ($reason, $node = null, $nodeID = null) use ($Obj, $shownName, $isSnapin, $recordState, $recordTargets) {
             // A reason can quote a path or a node field. Escape it too, so
             // no value can forge a log line. The escape skips `\`, so an
             // already escaped value stays as it is.
             $reason = addcslashes((string)$reason, "\0..\37\177");
+            if (null !== $nodeID) {
+                $recordState($nodeID, 'refused', $reason);
+            } else {
+                $recordTargets('refused', $reason);
+            }
             if (null === $node) {
                 $format = $isSnapin
                     ? _('Not syncing snapin %1$s (id %2$d): %3$s')
@@ -1119,6 +1168,19 @@ abstract class FOGService extends FOGBase
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
             }
+            // The node pulls this image over HTTPS (ADR 0046, step 2). No
+            // FTP push, and no fallback to one: a failed pull shows on the
+            // node's own verification row.
+            if (in_array((int)$StorageNode->id, $pullNodeIDs, true)) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Image %1$s: %2$s pulls over HTTPS, no FTP push'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177")
+                    )
+                );
+                continue;
+            }
             // Take the FTP credential off the LIST row, before the re-fetch
             // below replaces the object. It is the row this loop actually
             // selected on, and reading it here means the credential does not
@@ -1150,6 +1212,11 @@ abstract class FOGService extends FOGBase
                     ' | ' . $StorageNode->name . ' '
                     . _('server does not appear to be online')
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'offline',
+                    _('server does not appear to be online')
+                );
                 continue;
             }
             // Skip an item whose transfer is still going. Without this the
@@ -1161,6 +1228,7 @@ abstract class FOGService extends FOGBase
                     ' | ' . _('Replication already running with PID')
                     . ': ' . $this->getPID($running)
                 );
+                $recordState($StorageNode->id, 'running');
                 continue;
             }
             // #2429, IMAGEVERIFYREPAIR: a target that a client images from
@@ -1245,6 +1313,11 @@ abstract class FOGService extends FOGBase
                 self::outall(
                     ' | ' . _('File or path cannot be reached')
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'failed',
+                    _('File or path cannot be reached')
+                );
                 continue;
             }
             // The file was a regular file for rule D. If it is not now, there
@@ -1255,7 +1328,8 @@ abstract class FOGService extends FOGBase
                         _('The snapin file %s is not a regular file.'),
                         $myFile
                     ),
-                    $StorageNode->name
+                    $StorageNode->name,
+                    $StorageNode->id
                 );
                 continue;
             }
@@ -1273,7 +1347,7 @@ abstract class FOGService extends FOGBase
                         (string)$myFile
                     );
                 if (null !== $reason) {
-                    $refuseSync($reason, $StorageNode->name);
+                    $refuseSync($reason, $StorageNode->name, $StorageNode->id);
                     continue;
                 }
             }
@@ -1305,15 +1379,30 @@ abstract class FOGService extends FOGBase
                 // say which of the two actually failed.
                 if (self::$FOGFTP->lastFailure() === 'login') {
                     self::outall(
-                        ' * ' . _('FTP login rejected by') . ' ' . $nodename
-                        . ' ' . _('for user') . ' ' . $username
+                        ' * ' . sprintf(
+                            _('FTP login rejected by %1$s for user %2$s'),
+                            $nodename,
+                            $username
+                        )
                     );
                     self::outall(
                         ' | ' . _('Check the password stored for this node')
                     );
+                    $recordState(
+                        $StorageNode->id,
+                        'failed',
+                        // The stored message omits the FTP user name: the
+                        // Overview shows it to anyone with syncpath.view.
+                        sprintf(_('FTP login rejected by %s'), $nodename)
+                    );
                 } else {
                     self::outall(
-                        ' * ' . _('Cannot connect to') . ' ' . $nodename
+                        ' * ' . sprintf(_('Cannot connect to %s'), $nodename)
+                    );
+                    $recordState(
+                        $StorageNode->id,
+                        'failed',
+                        sprintf(_('Cannot connect to %s'), $nodename)
                     );
                 }
                 continue;
@@ -1372,7 +1461,7 @@ abstract class FOGService extends FOGBase
                     }
                 }
                 if (null !== $reason) {
-                    $refuseSync($reason, $nodename);
+                    $refuseSync($reason, $nodename, $StorageNode->id);
                     continue;
                 }
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
@@ -1830,18 +1919,19 @@ abstract class FOGService extends FOGBase
                 FileHashCache::forget($StorageNode->id, $remoteKey);
                 unset($filename);
             }
+            $unconfirmedText = '';
             if ($unconfirmedCount > 0) {
+                $unconfirmedText = sprintf(
+                    ngettext(
+                        '%1$d file not yet confirmed by a full hash on %2$s',
+                        '%1$d files not yet confirmed by a full hash on %2$s',
+                        $unconfirmedCount
+                    ),
+                    $unconfirmedCount,
+                    $nodename
+                );
                 self::outall(
-                    ' | ' . $shownName . ': '
-                    . sprintf(
-                        ngettext(
-                            '%1$d file not yet confirmed by a full hash on %2$s',
-                            '%1$d files not yet confirmed by a full hash on %2$s',
-                            $unconfirmedCount
-                        ),
-                        $unconfirmedCount,
-                        $nodename
-                    )
+                    ' | ' . $shownName . ': ' . $unconfirmedText
                 );
             }
             if (!$transfer) {
@@ -1850,6 +1940,15 @@ abstract class FOGService extends FOGBase
                 if ($allsynced) {
                     self::outall(
                         ' * ' . _('All files synced for this item')
+                    );
+                    $recordState($StorageNode->id, 'insync');
+                } else {
+                    // Only an unconfirmed file gets here with no transfer:
+                    // the sizes match and the full hash is not known yet.
+                    $recordState(
+                        $StorageNode->id,
+                        'pending',
+                        $unconfirmedText
                     );
                 }
                 continue;
@@ -1954,6 +2053,7 @@ abstract class FOGService extends FOGBase
                         $e->getMessage()
                     )
                 );
+                $recordState($StorageNode->id, 'refused', $e->getMessage());
                 continue;
             }
             // Rule D again, just before lftp starts. The compare loop above
@@ -1970,7 +2070,9 @@ abstract class FOGService extends FOGBase
                     ? (realpath($myAdd) !== $realAdd || !is_file($realAdd))
                     : realpath($myAddItem) !== $myAddItem
                 ) {
-                    $refuseSync($symlinkReason);
+                    // No node in the log line, as before; the state is for
+                    // this node only, because the loop goes on with the next.
+                    $refuseSync($symlinkReason, null, $StorageNode->id);
                     continue;
                 }
             }
@@ -2032,6 +2134,11 @@ abstract class FOGService extends FOGBase
                         $nodename
                     )
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'failed',
+                    sprintf($why, $objType, $shownName, $nodename)
+                );
                 continue;
             }
             self::outall(
@@ -2044,8 +2151,143 @@ abstract class FOGService extends FOGBase
                 . ' - '
                 . print_r($this->procRef[$itemType][$procKey][$i], true)
             );
+            // lftp runs in the background and this pass does not wait for
+            // it: "copying" means the copy started, never that it finished.
+            // The next pass compares again and says insync, or starts the
+            // copy again.
+            $recordState($StorageNode->id, 'copying');
             unset($StorageNode);
         }
+    }
+    /**
+     * Writes the live pin of this machine's web key to each master record it
+     * serves (ADR 0046, step 2). See MasterPin. A failure is logged and never
+     * ends the cycle.
+     *
+     * @param array $StorageNodes The master records checkIfNodeMaster() found.
+     *
+     * @return void
+     */
+    protected function pinOwnMasters(array $StorageNodes)
+    {
+        try {
+            // MasterPin::defaultIo() logs through FOGService::outall().
+            MasterPin::refresh($StorageNodes);
+        } catch (\Throwable $e) {
+            static::outall(
+                ' * ' . sprintf(
+                    _('Could not record the pin of this master: %s'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+    }
+    /**
+     * The nodes of a group that pull an image over HTTPS (ADR 0046, step 2).
+     * The group-to-node pass pushes nothing to them over FTP.
+     *
+     * @param int    $groupID The storage group.
+     * @param object $Obj     The item of the pass.
+     *
+     * @return array node ids; empty for an item that is not an image
+     */
+    protected function pullingNodeIDs($groupID, $Obj)
+    {
+        if ('Image' !== self::shortName($Obj)) {
+            return [];
+        }
+        $ids = [];
+        foreach ((array)Route::getIds(
+            'storagenode',
+            [
+                'storagegroupID' => $groupID,
+                'isEnabled' => 1,
+                'pullHttps' => 1
+            ]
+        ) as $id) {
+            if ((new StorageNode($id))->pullsImageOverHttps($Obj)) {
+                $ids[] = (int)$id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * The image pull pass of this machine (ADR 0046, step 2): every record
+     * here that is not a master and has pullHttps = 1 pulls its group's
+     * eligible images over HTTPS. It obeys SYNCREPLICATORIMAGESENABLED like
+     * the image push; a missing row is on. The writer runs as the storage
+     * account through setpriv, as the lftp push does (#2366).
+     *
+     * @return void
+     */
+    protected function imagePullPass()
+    {
+        $kindOn = self::getSetting('SYNCREPLICATORIMAGESENABLED');
+        if (null !== $kindOn && (int)$kindOn < 1) {
+            return;
+        }
+        try {
+            $nodes = ImagePull::localPullNodes();
+            if (!$nodes) {
+                return;
+            }
+            $runAs = static::_runAsAccount();
+            // The installed imagepull.php, beside the daemon's own script.
+            $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+            $script = false === $self ? '' : dirname($self) . '/imagepull.php';
+            $script = '' !== $script && !is_link($script) && is_file($script)
+                ? $script
+                : null;
+            (new ImagePull(
+                $runAs,
+                static::_setprivPath(),
+                $runAs ? static::_runAsEnv($runAs) : [],
+                $script,
+                function ($line) {
+                    static::outall($line);
+                }
+            ))->run($nodes);
+        } catch (\Throwable $e) {
+            // A failed pull pass must not end the daemon child.
+            static::outall(
+                ' * ' . sprintf(
+                    _('The image pull pass stopped: %s'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+    }
+    /**
+     * The refusal line when a transfer cannot run as the storage account
+     * (#2366): no account, an account that is root, or no setpriv. The
+     * replicator's push and the image pull (ADR 0046, step 2) both use it.
+     *
+     * The account name goes into the line, so a report from the field shows
+     * which name the lookup failed on (forum 18350).
+     *
+     * @param array|null  $runAs     _runAsAccount()
+     * @param string|null $setpriv   _setprivPath()
+     * @param string      $objType   Image, Snapin or SyncPath
+     * @param string      $shownName The item name, escaped
+     *
+     * @return string the line; '' when the transfer may run
+     */
+    public static function runAsRefusal($runAs, $setpriv, $objType, $shownName)
+    {
+        if (!$runAs) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account "%3$s" does not exist on this server.');
+        } elseif (0 === (int)$runAs['uid'] || 0 === (int)$runAs['gid']) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
+        } elseif (!$setpriv) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
+        } else {
+            return '';
+        }
+        $name = addcslashes(
+            defined('STORAGE_FTP_USERNAME') ? (string)STORAGE_FTP_USERNAME : '',
+            "\0..\37\177"
+        );
+        return sprintf($format, $objType, $shownName, $name);
     }
     /**
      * Looks up the account the replication lftp runs as (#2366).
@@ -2106,6 +2348,27 @@ abstract class FOGService extends FOGBase
             return $path;
         }
         return null;
+    }
+    /**
+     * The clean environment of a command that runs as the storage account
+     * (#2366). The daemon's own environment is root's and must not reach the
+     * command. This replaces setpriv --reset-env, which EL8's util-linux 2.32
+     * lacks. The lftp of startTasking() and chunk-index.php (#2487) both run
+     * with it, so the two cannot drift apart.
+     *
+     * @param array $runAs ['uid', 'gid', 'name', 'dir'], from _runAsAccount().
+     *
+     * @return array
+     */
+    protected static function _runAsEnv(array $runAs)
+    {
+        return [
+            'HOME' => (string)$runAs['dir'],
+            'USER' => (string)$runAs['name'],
+            'LOGNAME' => (string)$runAs['name'],
+            'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+            'LANG' => 'C'
+        ];
     }
     /**
      * Names one item's transfer log: <log>.<item>.transfer.<node>.log.
@@ -2519,19 +2782,12 @@ abstract class FOGService extends FOGBase
             0 => ['pipe', 'r'],
             2 => ['file', $log, 'a']
         ];
-        // A command that runs as the account gets a clean environment. The
-        // daemon's own environment is root's and must not reach lftp. This
-        // replaces setpriv --reset-env, which EL8's util-linux 2.32 lacks.
-        // null keeps the old behavior: the child inherits the daemon's.
+        // A command that runs as the account gets a clean environment
+        // (_runAsEnv()). null keeps the old behavior: the child inherits
+        // the daemon's.
         $env = null;
         if (is_array($runAs)) {
-            $env = [
-                'HOME' => (string)$runAs['dir'],
-                'USER' => (string)$runAs['name'],
-                'LOGNAME' => (string)$runAs['name'],
-                'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-                'LANG' => 'C'
-            ];
+            $env = self::_runAsEnv($runAs);
         }
         $proc = proc_open($cmd, $descriptor, $pipes, null, $env);
         if (null !== $stdin && !is_resource($proc)) {

@@ -1,0 +1,249 @@
+#!/bin/bash
+#
+# Guards the installer half of the send path (#2504, ADR 0046 step 1).
+#
+#   tests/content-send-installer.test.sh
+#
+# FOG\Net\ContentSender hands a file under the image store to the web server.
+# It works only when the installer wrote both halves, and a missing half shows
+# no error at install time: PHP just sees no FOG_SEND_HEADER and refuses.
+#
+#   nginx   every PHP location passes FOG_SEND_HEADER and FOG_SEND_ROOT, and
+#           every server block has the `internal` /fog-internal-images/
+#           location. An X-Accel-Redirect stays in the server block that ran
+#           PHP, so a block without the location answers 404.
+#   Apache  every <VirtualHost> has the <IfModule xsendfile_module> block,
+#           and Debian/Ubuntu runs `a2enmod xsendfile`.
+#   packages  an Apache install lists the module package, on a fresh install
+#           and on an upgrade that reuses a saved FOG_packages. An nginx
+#           install does not.
+#
+# The vhosts are RENDERED: the real `case ${WEB_server_engine}` block of
+# createSSLCA is extracted from functions.sh and run against stubs for the web
+# server binaries, so the assertions read the config an install writes, not
+# the source text. The package lists come from the real listPackages().
+#
+# No install, no network, no root.
+#
+# Exit status 0 = pass, 1 = fail.
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+FUNCS="$REPO/lib/common/functions.sh"
+
+[[ -f $FUNCS ]] || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PASS=0; FAIL=0
+ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
+bad()   { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
+is()    { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
+has()   { [[ " $1 " == *" $2 "* ]] && ok "$3" || bad "$3 (not in '$1')"; }
+hasnt() { [[ " $1 " != *" $2 "* ]] && ok "$3" || bad "$3 (unexpectedly in '$1')"; }
+
+# shellcheck source=/dev/null
+. "$FUNCS" >/dev/null 2>&1
+
+# The vhost writer, as createSSLCA runs it.
+engine_block=$(sed -n '/^    case \${WEB_server_engine} in$/,/^    esac$/p' "$FUNCS")
+[[ -n $engine_block ]] || { echo "ERROR: could not extract the vhost writer from createSSLCA" >&2; exit 1; }
+
+# Stubs for everything outside the config text.
+dots() { :; }
+errorStat() { :; }
+diffconfig() { :; }
+linkIfAbsent() { :; }
+ip() { :; }
+nginx() {
+    case $1 in
+        -v) echo "nginx version: nginx/1.26.2" >&2 ;;
+        -V) echo "configure arguments: --with-http_v2_module" >&2 ;;
+    esac
+    return 0
+}
+a2enmod() { echo "$*" >> "$WORK/a2enmod.calls"; }
+a2ensite() { :; }
+a2dissite() { :; }
+apache2ctl() { return 0; }
+_pkiZoneDir() { echo "$WORK/pki/$1"; }
+mkdir -p "$WORK/pki/web" "$WORK/logs/error_logs"
+: > "$WORK/pki/web/dhparam.pem"
+
+# render <engine> <redirect yes|no> <os id> <store path>
+# Writes the vhost to $WORK/out/<engine>-<redirect>.conf and, for nginx, the
+# shared PHP location to $WORK/out/php.loc.
+render() {
+    local WEB_server_engine="$1" WEB_https_redirect="$2" FOG_os_id="$3" STORAGE_image_share_path="$4"
+    local out="$WORK/out"
+    rm -rf "$out"; mkdir -p "$out"
+    local etcconf="$out/fog.conf" phploc="$out/php.loc"
+    local novhost="" timestamp="1700000000" OSVersion=24
+    local fogprogramdir="/opt/fog" WEB_root="/fog/" webrootre="/fog/" webrootbare="fog"
+    local WEB_docroot="/var/www/html/" webdirdest="/var/www/html/fog/"
+    local BOOT_url_proto="http" NET_fog_server_ip="10.0.0.5" PKI_san_ip_addresses="10.0.0.5"
+    local vhostname="fog.example.org" vhostaliases=" 10.0.0.5"
+    local PKI_web_vhost_cert="/etc/fog/web.pem" PKI_web_vhost_key="/etc/fog/web.key"
+    local PKI_web_chain_file="" sslfullchain="" PKI_agent_ca_bundle=""
+    local workingdir="$WORK/logs" version="test" error_log="$WORK/logs/error.log"
+    : > "$WORK/a2enmod.calls"
+    _render_eval > "$out/render.log" 2>&1
+    RENDERED="$(cat "$etcconf")"
+    PHPLOC="$(cat "$phploc" 2>/dev/null)"
+}
+# A function, so the block's `local` lines are legal.
+_render_eval() { eval "$engine_block"; }
+
+# count <text> <fixed string>
+count() { grep -cF -- "$2" <<< "$1"; }
+
+# Splits a rendered nginx config into its top-level server blocks, one file
+# each, and echoes the count.
+nginx_blocks() {
+    rm -f "$WORK"/blk.*
+    awk -v dir="$WORK" '
+        /^server \{/ { n++; f = dir "/blk." n }
+        n { print > f }
+        END { print n + 0 }
+    ' <<< "$1"
+}
+
+for redirect in no yes; do
+    echo "== nginx, redirect=$redirect =="
+    render nginx "$redirect" 1 /images
+    php="$RENDERED"$'\n'"$PHPLOC"
+    nb=$(nginx_blocks "$RENDERED")
+    is "$nb" "2" "nginx/$redirect: two server blocks are written (:80 and :443)"
+    for i in $(seq 1 "$nb"); do
+        blk=$(cat "$WORK/blk.$i")
+        listen=$(grep -m1 -oE 'listen [^;]*' <<< "$blk")
+        is "$(count "$blk" 'location ^~ /fog-internal-images/ {')" "1" \
+            "nginx/$redirect: '$listen' has the internal image location once"
+        internal=$(sed -n '/location ^~ \/fog-internal-images\/ {/,/}/p' <<< "$blk")
+        is "$(count "$internal" '        internal;')" "1" "nginx/$redirect: '$listen' location is internal"
+        is "$(count "$internal" '        alias /images/;')" "1" "nginx/$redirect: '$listen' location aliases the store"
+    done
+    # Every PHP location the installer writes goes through emitNginxPhpBody,
+    # so every fastcgi_pass must carry both values.
+    passes=$(count "$php" 'fastcgi_pass 127.0.0.1:9000;')
+    [[ $passes -ge 1 ]] && ok "nginx/$redirect: there are PHP locations ($passes)" \
+        || bad "nginx/$redirect: no PHP location rendered"
+    is "$(count "$php" 'fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;')" "$passes" \
+        "nginx/$redirect: every PHP location passes FOG_SEND_HEADER"
+    is "$(count "$php" 'fastcgi_param FOG_SEND_ROOT /images;')" "$passes" \
+        "nginx/$redirect: every PHP location passes FOG_SEND_ROOT"
+    is "$(count "$PHPLOC" 'fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;')" "1" \
+        "nginx/$redirect: the shared php.loc passes FOG_SEND_HEADER"
+    # nginx cuts a FastCGI reply at 60 s, and the schema POST runs longer.
+    is "$(count "$php" 'fastcgi_read_timeout 600;')" "$passes" \
+        "nginx/$redirect: every PHP location waits up to 600 s for PHP"
+    # No distro ships /var/lib/nginx/html/50x.html, so error_page turned a
+    # 504 into a 404 and hid the real status.
+    is "$(count "$RENDERED" 'error_page')" "0" "nginx/$redirect: no error_page (it hid a 504 as a 404)"
+    is "$(count "$RENDERED" '50x')" "0" "nginx/$redirect: no 50x.html reference"
+done
+
+echo "== nginx, the store path is normalized =="
+render nginx no 1 /images/
+has "$(grep -F 'fastcgi_param FOG_SEND_ROOT' <<< "$PHPLOC")" "/images;" "a trailing slash is dropped from FOG_SEND_ROOT"
+is "$(count "$RENDERED" 'alias /images/;')" "2" "a trailing slash is not doubled in the alias"
+render nginx no 1 ""
+is "$(count "$RENDERED$PHPLOC" 'FOG_SEND')" "0" "no store path: no send values (nginx would reject an empty fastcgi_param)"
+is "$(count "$RENDERED" 'fog-internal-images')" "0" "no store path: no internal location"
+render nginx no 1 /
+is "$(count "$RENDERED$PHPLOC" 'FOG_SEND')" "0" "a store of /: no send values"
+is "$(count "$RENDERED" 'fog-internal-images')" "0" "a store of /: the filesystem is not aliased"
+
+for redirect in no yes; do
+    for osid in 1 2; do
+        echo "== Apache, redirect=$redirect, os id $osid =="
+        render apache2 "$redirect" "$osid" /images
+        vh=$(count "$RENDERED" '<VirtualHost')
+        is "$vh" "2" "apache/$redirect/$osid: two vhosts are written (:80 and :443)"
+        # Each vhost, from its opening tag to its closing one.
+        for i in $(seq 1 "$vh"); do
+            blk=$(awk -v want="$i" '/^<VirtualHost/ { n++ } n == want { print } /^<\/VirtualHost>/ && n == want { exit }' <<< "$RENDERED")
+            tag=$(head -1 <<< "$blk")
+            sendblk=$(sed -n '/<IfModule xsendfile_module>/,/<\/IfModule>/p' <<< "$blk")
+            is "$(count "$blk" '<IfModule xsendfile_module>')" "1" "apache/$redirect/$osid: $tag has the xsendfile block once"
+            is "$(count "$sendblk" '        XSendFile On')" "1" "apache/$redirect/$osid: $tag turns XSendFile on"
+            is "$(count "$sendblk" '        XSendFilePath /images')" "1" "apache/$redirect/$osid: $tag allows the store"
+            is "$(count "$sendblk" '        SetEnv FOG_SEND_HEADER X-Sendfile')" "1" "apache/$redirect/$osid: $tag sets FOG_SEND_HEADER"
+            is "$(count "$sendblk" '        SetEnv FOG_SEND_ROOT /images')" "1" "apache/$redirect/$osid: $tag sets FOG_SEND_ROOT"
+            is "$(count "$sendblk" '    </IfModule>')" "1" "apache/$redirect/$osid: $tag closes the guard"
+        done
+        a2=$(cat "$WORK/a2enmod.calls")
+        if [[ $osid == 2 ]]; then
+            grep -qx xsendfile <<< "$a2" && ok "apache/$redirect/$osid: Debian/Ubuntu enables the module" \
+                || bad "apache/$redirect/$osid: Debian/Ubuntu never runs 'a2enmod xsendfile'"
+        else
+            is "$a2" "" "apache/$redirect/$osid: no a2enmod off Debian/Ubuntu"
+        fi
+    done
+done
+render apache2 no 2 ""
+is "$(count "$RENDERED" 'xsendfile')" "0" "apache: no store path, no xsendfile block"
+
+echo "== packages: the real listPackages() =="
+# list <fogsettings or ''> <release name> <engine for a fresh install>
+# A saved .fogsettings is the upgrade: listPackages reuses its FOG_packages.
+# No .fogsettings is a fresh install: the distro config.sh list is used.
+list() {
+    (
+        cd "$REPO/bin" || exit 1
+        # lib/redhat/config.sh exits when it finds no dnf or yum, and the CI
+        # runner is Ubuntu. A no-op dnf on PATH lets the Red Hat cases run
+        # anywhere; listPackages only reads the lists, it never calls it.
+        PATH="$WORK/fakebin:$PATH"
+        listPackages=1
+        error_log="$WORK/list.err"
+        fogprogramdir="$WORK/opt"
+        fogpriorconfig="${1:-$WORK/no-such-fogsettings}"
+        linuxReleaseName_lower="$2"
+        OSVersion=24
+        [[ -n $3 ]] && WEB_server_engine="$3"
+        listPackages 2>/dev/null
+    )
+}
+mkdir -p "$WORK/fakebin"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/fakebin/dnf"
+chmod +x "$WORK/fakebin/dnf"
+saved() {  # saved <os id> <engine> <packages>
+    printf "FOG_os_id='%s'\nWEB_server_engine='%s'\nFOG_packages='%s'\n" "$1" "$2" "$3" > "$WORK/fogsettings"
+    echo "$WORK/fogsettings"
+}
+
+has   "$(list '' ubuntu '')" "libapache2-mod-xsendfile" "fresh Ubuntu (Apache by default): libapache2-mod-xsendfile"
+hasnt "$(list '' ubuntu nginx)" "libapache2-mod-xsendfile" "fresh Ubuntu on nginx: no module package"
+has   "$(list '' fedora '')" "mod_xsendfile" "fresh Fedora (httpd by default): mod_xsendfile"
+has   "$(list '' rocky '')" "mod_xsendfile" "fresh Rocky (httpd, EPEL): mod_xsendfile"
+hasnt "$(list '' fedora nginx)" "mod_xsendfile" "fresh Fedora on nginx: no module package"
+has   "$(list '' mageia '')" "apache-mod_xsendfile" "fresh Mageia: apache-mod_xsendfile"
+
+up=$(list "$(saved 2 apache2 'apache2 php-fpm curl')" ubuntu '')
+has   "$up" "libapache2-mod-xsendfile" "Ubuntu upgrade, saved list without it: added"
+up=$(list "$(saved 1 httpd 'httpd php-fpm curl')" rocky '')
+has   "$up" "mod_xsendfile" "Rocky upgrade, saved list without it: added"
+up=$(list "$(saved 1 nginx 'nginx php-fpm curl')" fedora '')
+hasnt "$up" "mod_xsendfile" "Fedora nginx upgrade: not added"
+up=$(list "$(saved 1 nginx 'nginx php-fpm mod_xsendfile curl')" fedora '')
+hasnt "$up" "mod_xsendfile" "Fedora nginx upgrade: a copy an earlier Apache install saved is dropped"
+up=$(list "$(saved 2 apache2 'apache2 libapache2-mod-xsendfile curl')" ubuntu '')
+is "$(tr ' ' '\n' <<< "$up" | grep -cx libapache2-mod-xsendfile)" "1" "Ubuntu upgrade, already saved: listed once"
+up=$(list "$(saved 4 nginx 'nginx php-fpm curl')" arch '')
+hasnt "$up" "xsendfile" "Arch: no module package"
+
+echo "== packages: installPackages adds it on every run =="
+# listPackages above proves the helper's rule end to end. installPackages is
+# the function an install runs, and it is too entangled with the package
+# manager to drive here, so pin that it calls the same helper.
+calls=$(grep -nE '^[[:space:]]+_addSendFilePackage[[:space:]]*$' "$FUNCS" | cut -d: -f1)
+owners=""
+for line in $calls; do
+    owners+="$(head -n "$line" "$FUNCS" | grep -E '^[A-Za-z_][A-Za-z0-9_]*\(\) *\{' | tail -1 | cut -d'(' -f1) "
+done
+is "$owners" "listPackages installPackages " "the helper is called by listPackages and installPackages"
+
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+[[ $FAIL -eq 0 ]] || exit 1
+exit 0

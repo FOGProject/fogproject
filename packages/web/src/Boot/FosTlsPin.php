@@ -60,6 +60,27 @@ class FosTlsPin
      */
     public static function arg($web)
     {
+        $local = self::localPin($web);
+        if ('' === $local) {
+            return '';
+        }
+        return ' fogpin=' . $local;
+    }
+
+    /**
+     * The bare pin of the key this machine serves at a URL, or ''.
+     *
+     * The same read as arg(), without the ' fogpin=' prefix, so a caller
+     * that is not a kernel line can use it. It answers '' for the same
+     * cases: plain http, a host that does not resolve to an address on THIS
+     * machine, and a server that presents no key.
+     *
+     * @param string $web an https URL
+     *
+     * @return string the base64 SHA-256, or ''
+     */
+    public static function localPin($web)
+    {
         $parts = parse_url((string)$web);
         if (!is_array($parts)
             || 'https' !== strtolower($parts['scheme'] ?? '')
@@ -73,11 +94,63 @@ class FosTlsPin
         if (!self::isLocalAddress($ip)) {
             return '';
         }
-        $local = self::_servedKeyPin($ip, $port, $host);
-        if ('' === $local) {
+        return self::_servedKeyPin($ip, $port, $host);
+    }
+
+    /**
+     * The pin of the public key in a certificate request, or ''.
+     *
+     * service/nodecert.php saves this to the node's tlsPin when it issues the
+     * node's web certificate. The certificate carries the CSR's key, so this
+     * is the pin of the certificate the node will serve.
+     *
+     * @param string $csr a PEM certificate request
+     *
+     * @return string the base64 SHA-256 of the SubjectPublicKeyInfo, or ''
+     */
+    public static function pinOfCsr($csr)
+    {
+        $pub = openssl_csr_get_public_key((string)$csr);
+        $details = $pub ? openssl_pkey_get_details($pub) : false;
+        if (!is_array($details) || empty($details['key'])) {
             return '';
         }
-        return ' fogpin=' . $local;
+        return self::_pinOfPem($details['key']);
+    }
+
+    /**
+     * The shape of a pin: the base64 of a SHA-256, as curl --pinnedpubkey
+     * takes it.
+     *
+     * @var string
+     */
+    const PIN_PATTERN = '#^[A-Za-z0-9+/]{43}=$#';
+
+    /**
+     * Whether a value has the shape of a pin.
+     *
+     * @param mixed $pin the value to test
+     *
+     * @return bool
+     */
+    public static function isPin($pin)
+    {
+        return is_string($pin) && 1 === preg_match(self::PIN_PATTERN, $pin);
+    }
+
+    /**
+     * Whether a host name or address belongs to this machine.
+     *
+     * @param string $host an address, or a name that resolves to one
+     *
+     * @return bool
+     */
+    public static function isLocalHost($host)
+    {
+        $ip = filter_var($host, FILTER_VALIDATE_IP)
+            ? $host
+            : gethostbyname((string)$host);
+        return self::isLocalAddress($ip);
     }
 
     /**
@@ -152,9 +225,47 @@ class FosTlsPin
         if (!is_array($details) || empty($details['key'])) {
             return '';
         }
+        return self::_pinOfPem($details['key']);
+    }
+
+    /**
+     * Save the pin of a certificate request to storage node records.
+     *
+     * Several records can share one machine, and the machine serves one web
+     * certificate, so every record at the requester's address gets the pin.
+     * A request whose key gives no pin of the right shape saves nothing.
+     *
+     * @param array  $nodes storage node records: set(), save()
+     * @param string $csr   the PEM certificate request
+     *
+     * @return int how many records were saved
+     */
+    public static function saveForNodes(array $nodes, $csr)
+    {
+        $pin = self::pinOfCsr($csr);
+        if (!self::isPin($pin)) {
+            return 0;
+        }
+        $saved = 0;
+        foreach ($nodes as $node) {
+            $node->set('tlsPin', $pin)->save();
+            $saved++;
+        }
+        return $saved;
+    }
+
+    /**
+     * The pin of a PEM public key.
+     *
+     * @param string $pem the PEM of a SubjectPublicKeyInfo
+     *
+     * @return string the base64 SHA-256 of its DER
+     */
+    private static function _pinOfPem($pem)
+    {
         // The PEM body IS the DER SubjectPublicKeyInfo, base64-encoded.
         $der = base64_decode(
-            preg_replace('/-----[^-]+-----|\s+/', '', $details['key'])
+            preg_replace('/-----[^-]+-----|\s+/', '', (string)$pem)
         );
         return base64_encode(hash('sha256', $der, true));
     }

@@ -891,7 +891,9 @@ class SchemaReconciler extends FOGBase
             if (in_array(self::$DB->errorCode, self::$_skiperrs)) {
                 continue;
             }
-            $errors[] = sprintf('%s: %s', self::$DB->error, $sql);
+            // The schema updater writes these to its error log; PDODB's
+            // debug tail would add the statement's dump.
+            $errors[] = sprintf('%s: %s', self::stripQueryDebug(self::$DB->error), $sql);
         }
         if (count($applied ?: [])) {
             // Worth logging: this is structure the normal indexed migrations
@@ -899,12 +901,11 @@ class SchemaReconciler extends FOGBase
             // repaired and what changed.
             //
             // Goes to the PHP error log rather than to
-            // BASEPATH/fog_schema_update_error.log, for two reasons. That
-            // file lives in the WEB ROOT, so anything readable written there
-            // is servable -- the updater keeps it safe only by chmod'ing it
-            // to 0200 afterward, which also means an administrator cannot
-            // read back the record of what their upgrade restructured
-            // without root. And plain error_log() is what the rest of the
+            // fog_schema_update_error.log, for two reasons. The updater
+            // chmods that file to 0200 afterward, which means an
+            // administrator cannot read back the record of what their
+            // upgrade restructured without root. And plain error_log() is
+            // what the rest of the
             // codebase uses; the schema updater's write-only file is the
             // outlier, not the pattern.
             //
@@ -1768,7 +1769,10 @@ class SchemaReconciler extends FOGBase
         foreach (self::planSweep($map, $have, $nullable, $group) as $sql) {
             $res = self::$DB->query($sql);
             if (false !== $res->error) {
-                return self::$DB->error;
+                // Run as a schema step, this string goes to the updater's
+                // error log; PDODB's debug tail would carry
+                // the statement's bound values with it.
+                return self::stripQueryDebug(self::$DB->error);
             }
             $rows = (int)self::$DB->affectedRows();
             $total += $rows;

@@ -100,8 +100,15 @@ fi
 # leaves nothing behind, which is why the read below still tries both files.
 # See .githooks/lib/write-version-file.sh for why the version is generated
 # rather than tracked (GH-1513).
+#
+# The generator and the branch read below go through asRepoOwner and repoGit
+# (GH-2563, lib/common/repoowner.sh). functions.sh is the one file that loads
+# repoowner.sh, so it is sourced here, ahead of them. Its top level defines
+# functions and a few defaults, and reads neither $version nor $error_log.
+. ../lib/common/functions.sh
+fogRepoDir="$(cd .. && pwd)"
 if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
-    sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
+    asRepoOwner "$fogRepoDir" sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
 fi
 
 # The generated file first, then the tracked fallback. Both carry the version
@@ -114,6 +121,18 @@ if [[ -z $version ]]; then
         [[ -n $version ]] && break
     done
 fi
+# GH-2563: a git checkout on a working branch that got no generated version.php
+# still reads the release constant above, so downloadfiles() took it for a
+# release and fetched the FOS release of that tag instead of Latest. A shallow
+# clone (git clone --depth 1) is the usual case: its commit graph is truncated,
+# so the generator writes nothing for it. master (the release pin), a detached
+# release tag and a tarball with no .git stay on the FOS release that matches
+# their version. An explicit --fos-channel release still wins (downloadfiles()).
+unreleasedCheckout=0
+if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
+fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
 timestamp=$(date +%s)
@@ -121,7 +140,6 @@ backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
 # caller's environment must not silence _warnSshPasswordAuth.
 fogSshKeyAuthorized=""
-. ../lib/common/functions.sh
 . ../lib/common/uninstall.sh
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.
@@ -281,6 +299,9 @@ usage() {
     echo -e "\t                 \t\tasking. Without it, -y keeps them and warns"
     echo -e "\t      --extra-server-name\tAdd an extra vhost/cert name (repeatable)"
     echo -e "\t                       \t\talongside the primary hostname and detected IPs"
+    echo -e "\t      --extra-server-ip\t\tAdd an extra IPv4 address to the web certificate,"
+    echo -e "\t                       \t\tafter the primary (repeatable). The set you give"
+    echo -e "\t                       \t\treplaces the remembered one. The Web CA must permit it"
     echo -e "\t      --internal-domain\t\tPermit this domain in the Web and Secure Boot"
     echo -e "\t                 \t\t\tCAs' name constraints (repeatable). The server's"
     echo -e "\t                 \t\t\town domain is always permitted"
@@ -367,9 +388,11 @@ usage() {
 # -- the half of the PKI_ rename that reached the reader of this array but not
 # the --extra-server-name handler that fills it.
 sextraServerNames=()
+# Same for --extra-server-ip; it replaces PKI_extra_ip_addresses.
+sextraServerIps=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -461,6 +484,19 @@ while :; do
                 sextraServerNames+=("${2}")
             else
                 echo "Error: --extra-server-name requires a valid hostname"
+                exit 9
+            fi
+            shift 2
+            ;;
+        --extra-server-ip)
+            # GH-2598. IPv4 only: an IPv6 address in the SAN list would turn on
+            # the vsftpd and nginx IPv6 listeners on a box that has no IPv6.
+            # Replaces PKI_extra_ip_addresses; _applyExtraServerIps merges it
+            # into PKI_san_ip_addresses after the server address is settled.
+            if [[ -n "${2}" ]] && [[ $(validip "${2}") -eq 0 ]]; then
+                sextraServerIps+=("${2}")
+            else
+                echo "Error: --extra-server-ip requires a valid IPv4 address"
                 exit 9
             fi
             shift 2
@@ -1027,7 +1063,10 @@ fogprogramdir="${fogprogramdir%/}"
 #
 # A trap rather than a call inside errorStat, because errorStat is not the only
 # way this script leaves -- and the offer is worth making however it failed.
-trap 'offerRevert $?' EXIT
+#
+# _reopenTftpGate first (see its header for why); $? is saved before it, so
+# offerRevert still sees the exit status.
+trap '_exitrc=$?; _reopenTftpGate; offerRevert $_exitrc' EXIT
 # Captured after config.sh so the /opt/fog default is included, and re-asserted
 # once .fogsettings has been sourced below. A stale fogprogramdir line in that
 # file must not silently relocate the install half-way through a run, after
@@ -1052,7 +1091,6 @@ resolvedfoggitpath="${FOG_git_path}"
 [[ -z ${DHCP_router} ]] && DHCP_router=""
 [[ -z ${STORAGE_rebuild_nfs_exports} ]] && STORAGE_rebuild_nfs_exports="yes"
 [[ -z ${FOG_install_lang} ]] && FOG_install_lang="no"
-[[ -z $bluseralreadyexists ]] && bluseralreadyexists=0
 [[ -z $guessdefaults ]] && guessdefaults=1
 [[ -z $doupdate ]] && doupdate=1
 [[ -z $ignorehtmldoc ]] && ignorehtmldoc=0
@@ -1233,6 +1271,9 @@ _applyInstallMode
 # was silently discarded -- including on the ACME/public-cert installs that
 # exist to carry an extra name.
 [[ ${#sextraServerNames[@]} -gt 0 ]] && PKI_san_dns_names="${sextraServerNames[*]}"
+# GH-2598: the same for --extra-server-ip. Given now -> exactly that set;
+# not given -> the value .fogsettings holds stays.
+[[ ${#sextraServerIps[@]} -gt 0 ]] && PKI_extra_ip_addresses="${sextraServerIps[*]}"
 [[ -n ${sDHCP_range_start} ]] && DHCP_range_start=${sDHCP_range_start}
 [[ -n ${sDHCP_range_end} ]] && DHCP_range_end=${sDHCP_range_end}
 # After .fogsettings, so the flag beats a recorded pool. Never implies anything
@@ -1619,6 +1660,8 @@ normalizeIpAddress
 # will use. On an upgrade this is the only check that the recorded address is
 # still on the box.
 checkServerAddress
+# GH-2598: after checkServerAddress, which can rebuild the list from a new NIC.
+_applyExtraServerIps
 # And --update-dhcp-subnet on the run after one that kept the old DHCP.
 _dhcpFollowSubnet
 echo
@@ -1752,6 +1795,8 @@ while [[ -z $blGo ]]; do
                     ;;
             esac
             installPackages
+            # #2526: the DB client only exists now on a fresh install.
+            _resolveSqlClients
             echo
             echo " * Confirming package installation"
             echo
@@ -1841,6 +1886,11 @@ while [[ -z $blGo ]]; do
                     # the port set matches what was actually installed, and
                     # before writeUpdateFile so the chosen action persists.
                     configureFirewall
+                    # A node the master does not have yet asks which storage
+                    # group it joins; chooseStorageGroup asks the master first.
+                    # Before writeUpdateFile, which saves the answer as
+                    # STORAGE_group_id.
+                    chooseStorageGroup
                     # Immediately before writeUpdateFile, which is what persists it.
                     # Everything destructive is behind this point, so a failure
                     # earlier leaves the previous commit recorded -- which is the
@@ -1849,62 +1899,47 @@ while [[ -z $blGo ]]; do
                     writeUpdateFile
                     linkOptFogDir
                     installUtilities
-                    if [[ $bluseralreadyexists == 1 ]]; then
-                        # Forum 18327: before the certificate, which the
-                        # master issues to the node record at this address.
-                        updateStorageNodeAddress
-                        # Already registered, so the master will answer.
-                        _installNodeWebCert
-                        # After it, not before: on a node the anchor is pulled
-                        # out of the chain that call is what fetches.
-                        _installCATrustAnchor
-                        # After registration, like the certificate: the master
-                        # only answers a node it already knows.
-                        _fetchFogSshKey
-                        # GH-1945: after the key step, so it sees the final
-                        # state. Warn only, never fails.
-                        _warnSshPasswordAuth
-                        echo
-                        echo "\n * Upgrade complete\n"
-                        echo
-                    else
-                        # Forum 18327: before registering. A record left at
-                        # the old address is moved, so the existence check
-                        # finds it instead of registering a duplicate.
-                        updateStorageNodeAddress
-                        registerStorageNode
-                        updateStorageNodeCredentials
-                        # AFTER registration: the master only issues to a node
-                        # it already knows, and this is the first point in a
-                        # fresh node install where that is true.
-                        _installNodeWebCert
-                        # After it, not before: on a node the anchor is pulled
-                        # out of the chain that call is what fetches.
-                        _installCATrustAnchor
-                        # After registration, like the certificate: the master
-                        # only answers a node it already knows.
-                        _fetchFogSshKey
-                        # GH-1945: after the key step; see above.
-                        _warnSshPasswordAuth
-                        [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
-                        echo
-                        echo " * Setup complete"
-                        echo
-                        echo
-                        echo " * You still need to setup this node in the fog management "
-                        echo " | portal. You will need the username and password listed"
-                        echo " | below."
-                        echo
-                        echo " * Management Server URL:"
-                        echo "   ${WEB_url_proto}://${fogserver}${WEB_root}"
-                        echo
-                        echo "   You will need this, write this down!"
-                        echo "   IP Address:          ${NET_fog_server_ip}"
-                        echo "   Interface:           ${NET_interface}"
-                        echo "   Management Username: ${SVC_user}"
-                        echo "   Management Password: ${SVC_password}"
-                        echo
-                    fi
+                    # Every run, upgrades included (#2537). registerStorageNode
+                    # posts nothing for a node the master already has, and a
+                    # re-run is how a failed registration is retried.
+                    #
+                    # Forum 18327: before registering. A record left at the
+                    # old address is moved, so the existence check finds it
+                    # instead of registering a duplicate.
+                    updateStorageNodeAddress
+                    registerStorageNode
+                    updateStorageNodeCredentials
+                    # AFTER registration: the master only issues to a node it
+                    # already knows, and this is the first point on a node's
+                    # first run where that is true.
+                    _installNodeWebCert
+                    # After it, not before: on a node the anchor is pulled out
+                    # of the chain that call is what fetches.
+                    _installCATrustAnchor
+                    # After registration, like the certificate: the master
+                    # only answers a node it already knows.
+                    _fetchFogSshKey
+                    # GH-1945: after the key step, so it sees the final state.
+                    # Warn only, never fails.
+                    _warnSshPasswordAuth
+                    [[ -n ${DB_host} ]] && fogserver=${DB_host} || fogserver="fog-server"
+                    echo
+                    echo " * Setup complete"
+                    echo
+                    echo
+                    echo " * You still need to setup this node in the fog management "
+                    echo " | portal. You will need the username and password listed"
+                    echo " | below."
+                    echo
+                    echo " * Management Server URL:"
+                    echo "   ${WEB_url_proto}://${fogserver}${WEB_root}"
+                    echo
+                    echo "   You will need this, write this down!"
+                    echo "   IP Address:          ${NET_fog_server_ip}"
+                    echo "   Interface:           ${NET_interface}"
+                    echo "   Management Username: ${SVC_user}"
+                    echo "   Management Password: ${SVC_password}"
+                    echo
                     ;;
                 [Nn])
                     configureMySql
@@ -2096,6 +2131,14 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: the scripts FOS runs as root live on the
+                    # FOG server, never on a share. The folder is made after
+                    # configureHttpd (the web user and the web root exist)
+                    # and the import runs after the schema update and after
+                    # the node credentials, which it reads over SFTP. A failed
+                    # import does not stop the install; see _importFosScripts.
+                    _ensureFosScriptsStore
+                    _importFosScripts
                     recordGitUpdateSettings
                     applyNewInstallDefaults
                     # Beside recordGitUpdateSettings because it is the same kind
@@ -2125,7 +2168,11 @@ while [[ -z $blGo ]]; do
                     echo
                     ;;
             esac
-            [[ -d $webdirdest/maintenance ]] && rm -rf $webdirdest/maintenance
+            # GH-2529: maintenance/ is no longer removed here. It holds only
+            # command-line scripts now, which the installer runs with php, and
+            # the web server denies the whole directory. Removing it left a
+            # finished install unable to register a node by hand, and a re-run
+            # that stopped before it laid the web root down again with no files.
             ;;
         [Nn]|[Nn][Oo])
             echo " * FOG installer exited by user request"

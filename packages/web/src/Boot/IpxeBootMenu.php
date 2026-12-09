@@ -1067,10 +1067,13 @@ class IpxeBootMenu extends BootMenuBase
                 )
             ];
             $this->_storage = sprintf(
-                'storage=%s:/%s/ storageip=%s',
+                'storage=%s:/%s/ fosscripts=%d storageip=%s',
                 // Bracketed in the NFS target only; storageip stays bare.
                 self::urlHost($StorageNode->get('ip')),
                 trim($StorageNode->get('path'), '/'),
+                // The group of this node: FOS fetches its scripts from the
+                // FOG server for it (service/fosscripts.php).
+                (int)$StorageNode->get('storagegroupID'),
                 trim($StorageNode->get('ip'))
             );
         }
@@ -1099,10 +1102,10 @@ class IpxeBootMenu extends BootMenuBase
             $this->_web,
             FosTlsPin::arg($this->_web),
             $kernelDebug ? ' debug' : ' ',
-            $kernelArgs ? sprintf(' %s', $kernelArgs) : '',
+            $kernelArgs ? sprintf(' %s', self::stripContentArgs($kernelArgs)) : '',
             (
                 self::$Host->isValid() && self::$Host->get('kernelArgs') ?
-                sprintf(' %s', self::$Host->get('kernelArgs')) :
+                sprintf(' %s', self::stripContentArgs(self::$Host->get('kernelArgs'))) :
                 ''
             ),
             $this->_storage,
@@ -2546,6 +2549,7 @@ class IpxeBootMenu extends BootMenuBase
             "mac=$mac",
             "ftp=$ftp",
             "storage=$storage",
+            "fosscripts=" . (int)$StorageNode->get('storagegroupID'),
             "storageip=$storageip",
             "osid=$osid",
             "osfamily=$osfamily",

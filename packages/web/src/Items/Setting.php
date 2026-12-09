@@ -16,6 +16,8 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\FirmwareApproval;
+use FOG\Util\PasswordPolicy;
 
 /**
  * The global settings class.
@@ -74,6 +76,38 @@ class Setting extends FOGController
         // new name and value. A rename changes which row is the key setting,
         // so the name before matters as well as the value.
         $stored = $id > 0 ? new self($id) : null;
+        // The password pattern (#2513): FOG Settings checks it, and so does
+        // this, the writer for the REST create and edit routes. Only a new
+        // value is checked, so a value stored before the check does not
+        // block a rename or a description edit.
+        if (PasswordPolicy::PATTERN === trim((string)$this->get('name'))) {
+            // Trimmed, as FOGController::save() writes it: the value that
+            // is checked is the value that is stored.
+            $value = trim((string)$this->get('value'));
+            if (null === $stored || $value !== (string)$stored->get('value')) {
+                $error = PasswordPolicy::patternError($value);
+                if (null !== $error) {
+                    // 400, like DebugSshKeys: the caller sent a bad value.
+                    throw new \InvalidArgumentException($error, 400);
+                }
+            }
+        }
+        // The firmware approval mode (#2457, phase 3): FOG Settings checks
+        // it, and so does this, the writer for the REST create and edit
+        // routes. A value other than off or required is refused, so the API
+        // cannot store one. FirmwareApproval reads any other stored value as
+        // required.
+        if (FirmwareApproval::SETTING === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if (null === $stored || $value !== (string)$stored->get('value')) {
+                if (!FirmwareApproval::isValidMode($value)) {
+                    throw new \InvalidArgumentException(
+                        FirmwareApproval::SETTING . ' ' . _('must be off or required'),
+                        400
+                    );
+                }
+            }
+        }
         // The new name is trimmed because parent::save() trims every string
         // before it writes: " FOG_DEBUG_SSH_KEYS" is stored as the key name.
         // A stored name was trimmed by that same writer, so it compares as is.

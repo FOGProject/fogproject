@@ -99,14 +99,16 @@ $t->check(
 $t->check(
     'addPost() generates a password only when the account is API-only',
     (bool)preg_match(
-        "/if \(\\\$apionly && '' === \\\$password\) \{/",
+        // #2514 names the condition $generated, so the policy check can
+        // skip the generated password.
+        "/\\\$generated = \\\$apionly && '' === \\\$password;\s*if \(\\\$generated\) \{/",
         $page
     )
 );
 $t->check(
     'and generates it from the CSPRNG, not from a constant',
     (bool)preg_match(
-        "/if \(\\\$apionly && '' === \\\$password\) \{\s*"
+        "/\\\$generated = \\\$apionly && '' === \\\$password;\s*if \(\\\$generated\) \{\s*"
         . "\\\$password = bin2hex\(random_bytes\(\d+\)\);/s",
         $page
     )

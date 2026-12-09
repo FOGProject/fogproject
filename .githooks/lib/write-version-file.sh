@@ -45,6 +45,16 @@ project_dir=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 out="$project_dir/packages/web/commons/version.php"
 [ -d "$(dirname "$out")" ] || exit 0
 
+# A shallow clone (git clone --depth 1) has a truncated commit graph, so any
+# count taken from it is wrong: a dev-branch build 1.6.1.1002 counted 1.6.1.1
+# (GH-2563). Write nothing, and leave the old file out too, so System.php's
+# release fallback applies. Checked before fog-version.sh runs, so nothing is
+# fetched into the clone.
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+    rm -f "$out"
+    exit 0
+fi
+
 # WHICH BRANCH NAME THE FORMULA GETS, AND WHY IT IS NOT ALWAYS THE CHECKED-OUT
 # ONE.
 #

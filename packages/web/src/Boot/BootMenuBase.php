@@ -20,6 +20,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
+use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
@@ -56,7 +57,7 @@ abstract class BootMenuBase extends FOGBase
      * @var array
      */
     const TASK_KEYS = [
-        'mac', 'ftp', 'storage', 'storageip', 'osid', 'osfamily', 'mcastrdv',
+        'mac', 'ftp', 'storage', 'fosscripts', 'storageip', 'osid', 'osfamily', 'mcastrdv',
         'hostname', 'chkdsk', 'img', 'imgType', 'imgPartitionType', 'imgid',
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
@@ -611,6 +612,14 @@ abstract class BootMenuBase extends FOGBase
                     );
                 $storageip = $ip;
             }
+            // The group of the node in `storage=`: FOS fetches the scripts
+            // it runs as root from the FOG server for this group
+            // (service/fosscripts.php). 0 means no valid node, so no
+            // script runs.
+            $fosscripts = ($StorageNode instanceof StorageNode
+                && $StorageNode->isValid())
+                ? (int)$StorageNode->get('storagegroupID')
+                : 0;
         }
         if (self::$Host->isValid()) {
             $mac = self::$Host->get('mac');
@@ -650,6 +659,7 @@ abstract class BootMenuBase extends FOGBase
             "mac=$mac",
             "ftp=" . (isset($ftp) ? $ftp : ''),
             "storage=" . (isset($storage) ? $storage : ''),
+            "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
             "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),
@@ -816,6 +826,66 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * Remove the content variables from a kernel argument string.
+     *
+     * fogcontenturl, fogcontentpin, fogcontenttoken and fogcontentmanifest
+     * reach FOS only in the service/hostinfo.php reply (ADR 0046, fos
+     * ADR-0023). Every kernel token in FOG_KERNEL_ARGS, the host's kernel
+     * arguments or the task type's arguments that holds "fogcontent", once
+     * every character but a letter or digit is removed, is dropped whole.
+     * That also drops a token that only mentions the prefix, such as
+     * url=http://h/fogcontent/x; no real kernel argument does.
+     *
+     * @param mixed $args a kernel argument string
+     *
+     * @return string the string without those tokens
+     */
+    public static function stripContentArgs($args)
+    {
+        $args = (string)$args;
+        $out = '';
+        $len = strlen($args);
+        $i = 0;
+        while ($i < $len) {
+            // Keep the whitespace between tokens as it was.
+            if (ctype_space($args[$i])) {
+                $out .= $args[$i++];
+                continue;
+            }
+            // Split one token the way the kernel's next_arg() does: a double
+            // quote toggles quoting anywhere in the token, and only unquoted
+            // whitespace ends it, so "a"fogcontenturl=x is one token.
+            $start = $i;
+            $quoted = false;
+            while ($i < $len && ($quoted || !ctype_space($args[$i]))) {
+                if ($args[$i] === '"') {
+                    $quoted = !$quoted;
+                }
+                $i++;
+            }
+            $token = substr($args, $start, $i - $start);
+            // FOS also reads its variables with a shell loop that evals each
+            // word of /proc/cmdline. eval removes quotes and backslashes,
+            // expands ${x} and $(), honors +=, and runs ; and && as
+            // separators, so "fogcontenturl"=x, fogcontent''url+=x and
+            // a;fogcontenturl=x all set the variable. A token is dropped
+            // when it holds the content prefix once every character but a
+            // letter or digit is gone. That catches plain, quoted and
+            // separator forms. It is not a boundary: a name built by shell
+            // syntax (fog${a:-content}url, $'\146ogcontenturl',
+            // {fogcon,x}tenturl) gets past any text filter, and whoever
+            // writes kernel arguments already runs commands in FOS through
+            // that eval. So FOS must take these variables only from the
+            // hostinfo.php reply, and clear any kernel-line value.
+            $letters = preg_replace('/[^a-z0-9]/i', '', $token);
+            if (false === stripos((string)$letters, ContentToken::PREFIX)) {
+                $out .= $token;
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Flatten an argument set from taskKernelArgs() into one kernel command
      * line. Public because service/hostinfo.php flattens the same set, so its
      * reply follows the same de-duplication and debug rewrite.
@@ -856,7 +926,7 @@ abstract class BootMenuBase extends FOGBase
             $kernelArgs[] = preg_replace(
                 '#mode=debug|mode=onlydebug#i',
                 'isdebug=yes',
-                $arg
+                self::stripContentArgs($arg)
             );
         }
 

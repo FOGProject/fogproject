@@ -116,6 +116,37 @@ check(
     'GET /task/{id} never returns tokenHash',
     !array_key_exists('tokenHash', $hostless)
 );
+// The per-task read token's hash for service/content.php (ADR 0046) is a
+// credential column too.
+check('task readTokenHash is declared sensitive', in_array('readTokenHash', $taskDecl, true));
+$withRead = emit(
+    ['task' => []],
+    'task',
+    [
+        'id' => 9,
+        '_lang' => 'task',
+        'readTokenHash' => str_repeat('b', 64),
+    ]
+);
+check(
+    'GET /task/{id} never returns readTokenHash',
+    !array_key_exists('readTokenHash', $withRead)
+);
+// The per-task report token's hash for the six report endpoints (#2549).
+check('task reportTokenHash is declared sensitive', in_array('reportTokenHash', $taskDecl, true));
+$withReport = emit(
+    ['task' => []],
+    'task',
+    [
+        'id' => 9,
+        '_lang' => 'task',
+        'reportTokenHash' => str_repeat('c', 64),
+    ]
+);
+check(
+    'GET /task/{id} never returns reportTokenHash',
+    !array_key_exists('reportTokenHash', $withReport)
+);
 check(
     'GET /task/{id} still returns the MAC',
     'aa:bb:cc:dd:ee:ff' === ($hostless['mac'] ?? null)

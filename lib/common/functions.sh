@@ -16,6 +16,18 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+# repoGit/asRepoOwner: the installer's git reads on the FOG checkout run as the
+# checkout's owner (GH-2563). This is the one place that loads repoowner.sh.
+# The -r guard keeps a copy of this file outside lib/common loadable.
+_fogRepoOwnerLib="$(dirname "${BASH_SOURCE[0]}")/repoowner.sh"
+[[ -r $_fogRepoOwnerLib ]] && . "$_fogRepoOwnerLib"
+unset _fogRepoOwnerLib
+# _requestNodeCert: the one implementation of a storage node's certificate
+# request, shared with renewal-helper (#2592). It lives in packages/pki so the
+# installer copies it beside renewal-helper. Defines a function only.
+_fogNodeCertLib="$(dirname "${BASH_SOURCE[0]}")/../../packages/pki/node-cert-request.sh"
+[[ -r $_fogNodeCertLib ]] && . "$_fogNodeCertLib"
+unset _fogNodeCertLib
 dots() {
     local pad=$(printf "%0.1s" "."{1..60})
     printf " * %s%*.*s" "$1" 0 $((60-${#1})) "$pad"
@@ -200,7 +212,7 @@ newestBranch() {
     # network either, so a transfer under 1000 B/s for 15 s is abandoned.
     # `local -x` exports these to git only for the life of this function.
     if [[ -z $remote ]]; then
-        remote=$(git -C "${FOG_git_path}" remote get-url origin 2>/dev/null)
+        remote=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
         [[ -n $remote ]] || remote="${FOG_git_remote:-https://github.com/FOGProject/fogproject.git}"
     else
         local -x GIT_ALLOW_PROTOCOL=https GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=15
@@ -264,7 +276,9 @@ branchToChannel() {
 # offerRevert stays quiet, which is correct for a tree that cannot be reset.
 markInstallCommit() {
     local head
-    head=$(git -C "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    # As the checkout's owner: under su - root cannot read a clone it does not
+    # own, and FOG_last_good_commit was never recorded (GH-2563).
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -n $head ]] && FOG_last_good_commit="$head"
     return 0
 }
@@ -304,7 +318,7 @@ offerRevert() {
         "${fogprogramdir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
     [[ -n $recorded ]] || return 0
 
-    head=$(git -C "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -z $head || $head == $recorded ]] && return 0
     echo
     # --detach, not `reset --hard`. The case this exists for is an update that
@@ -365,7 +379,7 @@ offerRevert() {
             echo " |"
             echo " |     cd ${FOG_git_path}/bin && ./revertupdate.sh --checkout --restore-db ${fogPreUpgradeDump}"
             echo " |"
-            echo " | or by hand:  mysql -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
+            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
         else
             echo " |"
             echo " | No pre-migration dump was written for this run, so there is"
@@ -532,7 +546,7 @@ backupPreservedCustomizations() {
     # runs after configureHttpd() -- so this errors into $error_log and leaves
     # $bgfile empty, which is treated exactly like "nothing customized". No
     # special-casing needed for a fresh install.
-    bgfile=$(mysql $sqloptionsuser --password="${DB_password}" -N -B \
+    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
         --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
         ${DB_name} 2>>$error_log)
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
@@ -849,6 +863,26 @@ restorePreservedCustomizations() {
         echo "   Restoring puts them back over the downloaded ones."
     fi
 }
+# #2526: pick the database client programs once. MariaDB renamed them to
+# mariadb, mariadb-dump and mariadb-admin and keeps the old names only as
+# deprecated aliases: Alpine 3.22 prints "Deprecated program name ... use
+# '/usr/bin/mariadb' instead" on every call to `mysql`, and a release that drops
+# the aliases would break a host that ships only the new names. Prefer the new
+# name when it is on the PATH, else fall back to the old one (MySQL, and
+# MariaDB before 10.5). Every call site uses $sqlclient, $sqldump or $sqladmin.
+# The answer depends on which packages are installed, so this runs when this
+# file is sourced and again right after installPackages in installfog.sh. It is
+# cheap and idempotent, so call it again wherever the answer could have changed.
+_resolveSqlClients() {
+    sqlclient=mysql
+    sqldump=mysqldump
+    sqladmin=mysqladmin
+    command -v mariadb >/dev/null 2>&1 && sqlclient=mariadb
+    command -v mariadb-dump >/dev/null 2>&1 && sqldump=mariadb-dump
+    command -v mariadb-admin >/dev/null 2>&1 && sqladmin=mariadb-admin
+    return 0
+}
+_resolveSqlClients
 # GH-685: the MariaDB client library turns TLS on by default from 10.10.1
 # onward and then refuses to connect at all when the server offers none --
 # "ERROR 2026 (HY000): TLS/SSL error: SSL is required, but the server does not
@@ -874,7 +908,7 @@ detectMysqlSslOption() {
     local opt
     [[ -n $mysqlsslopt ]] && return 0
     for opt in "--ssl-mode=DISABLED" "--skip-ssl"; do
-        if mysql "$@" $opt --execute="SELECT 1" >/dev/null 2>&1; then
+        if $sqlclient "$@" $opt --execute="SELECT 1" >/dev/null 2>&1; then
             mysqlsslopt="$opt"
             return 0
         fi
@@ -885,7 +919,7 @@ checkDatabaseConnection() {
     dots "Checking connection to master database"
     [[ -n ${DB_host} ]] && host="--host=${DB_host}"
     sqloptionsuser="${host} -s --user=${DB_user}"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     local connected=$?
     # Only the whole option string is reusable, so widen $host too -- the
     # fogstorage checks later on build their own command line from it.
@@ -1077,59 +1111,66 @@ applySystemHostname() {
     fi
     _ensureHostsEntry "$fqdn" "$short"
 }
-# Reports one node<->master maintenance POST that did not land, and says how.
+# Runs one of the maintenance/ scripts as the web user and prints its stdout.
 #
-# GH-575: the two calls below post to this node's own web tier, and what
-# actually reaches that web tier is not always what the installer aimed at.
-# Three things intercept it, and none of them is a connection failure -- curl
-# exits 0 every time:
+# GH-2529: these were web endpoints the installer reached with curl. They are
+# command-line scripts now, so nothing in maintenance/ is reachable over HTTP,
+# and nothing depends on the web server being up or on an install finishing.
 #
-#   * an inline filtering proxy answering for the address (the reporter's was
-#     an iboss appliance returning ERR_CONNECT_FAIL as an HTML block page),
-#   * this node's own web tier bouncing every request to ?node=schema when it
-#     cannot read the master's database -- a 308, which is what a storage node
-#     under SELinux did before fog.te grew its mysqld_port_t rule,
-#   * anything else in front of the server that answers 200 with markup.
+# As the web user, never as root. A root run can leave root-owned files in
+# FOG's cache that the web server then cannot rewrite. su rather than
+# runuser: runuser is util-linux only and Alpine's busybox lacks it, while su
+# -s is in both. The command goes through printf %q and is run by this shell
+# ($BASH), so a password with a quote or a space in it survives intact. cd /
+# first, because the installer's own directory may be unreadable to that user.
+# display_errors=stderr keeps a PHP error out of the stdout the caller parses;
+# it lands in the error log instead.
 #
-# So both a status check and a body check are needed, and they catch different
-# halves: a 3xx has no markup in it, and an interception answering 200 has no
-# bad status. create_update_node.php outputs nothing at all on success -- both
-# of its branches fall off the end after save() -- so a '<' in the body is the
-# response of something that is not it.
+# The PHP binary is named the way checkPhpExtensions' caller names it: php
+# plus $php_apk when that exists (Alpine ships php83 and the like), else php.
+#
+# A secret never goes in the argument list, which any local user can read in
+# ps. Pass --pass=- and set _maintenanceStdin to the secret: it is written to
+# the script's stdin, which su hands on to php. The caller sets it as a prefix
+# assignment, which bash exports to every child for the length of the call, so
+# it is copied to a local and unset first: otherwise the secret would sit in
+# the environment of su, bash and php.
+#
+# $1 the script name, the rest its arguments. The exit status is the script's.
+_runMaintenanceScript() {
+    local script="${webdirdest%/}/maintenance/$1" cmd phpbin="php" stdin="${_maintenanceStdin-}"
+    unset _maintenanceStdin
+    shift
+    [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
+    printf -v cmd '%q ' "$phpbin" -d display_errors=stderr "$script" "$@"
+    (cd / && su -s "$BASH" "$apacheuser" -c "$cmd" 2>>$error_log <<<"$stdin")
+}
+# Reports one node<->master maintenance call that did not land, and says how.
+#
+# GH-575 wrote this for the HTTP calls, which a filtering proxy or a 308 to the
+# schema page could answer in the script's place. GH-2529 made them command
+# line runs, so that whole class is gone; what is left is the script's exit
+# status and the one reason line it prints.
 #
 # Not fatal, in either caller. By this point the node's shares, services and
 # FTP are configured, and both operations have a normal by-hand recovery in
 # Storage Management. Same choice _installNodeWebCert() makes when the master
 # declines to issue: say plainly what failed, then carry on.
 #
-# $1 status, $2 response body, $3 what the caller was trying to do, $4 the
-# recovery to name, when "re-run this installer" would not retry the call.
-_reportNodePostFailure() {
-    local status="${1:-000}" body="$2" what="$3" recovery="$4"
+# $1 exit status, $2 the script's stdout, $3 what the caller was trying to do,
+# $4 the recovery to name, when "re-run this installer" would not retry the
+# call.
+_reportNodeStepFailure() {
+    local status="${1:-1}" body="$2" what="$3" recovery="$4"
     echo "Failed"
-    echo " * ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php"
-    case $status in
-        000)
-            # curl's own placeholder when no HTTP response arrived at all --
-            # refused, timed out, TLS handshake failed. Not an interception.
-            echo "   could not be reached, so ${what}."
-            ;;
-        *)
-            echo "   answered HTTP ${status}, so ${what}."
-            ;;
-    esac
-    case $status in
-        3*)
-            echo " * A redirect here usually means this node's own web tier cannot"
-            echo "   reach the master's database and is bouncing every request to"
-            echo "   the schema page -- check for SELinux denials with:"
-            echo "     ausearch -m avc -ts recent"
-            ;;
-    esac
-    if [[ $body == *'<'* ]]; then
-        echo " * The reply was markup, not this server's answer, so something on"
-        echo "   the network answered in its place. A filtering proxy in front of"
-        echo "   ${NET_fog_server_ip} is the usual cause; exempt this server from it."
+    echo " * ${webdirdest%/}/maintenance/create_update_node.php"
+    echo "   exited ${status}, so ${what}."
+    if [[ -n $body ]]; then
+        # The script's own reason line, for example "refused: no storage
+        # group exists to put this node in". First line only, length-capped.
+        echo " * The script said: ${body%%$'\n'*}" | cut -c1-200
+    else
+        echo " * It printed no reason; see ${error_log}."
     fi
     if [[ -n $recovery ]]; then
         echo " * ${recovery}"
@@ -1138,35 +1179,113 @@ _reportNodePostFailure() {
     echo " * Fix the cause and re-run this installer, or set it by hand under"
     echo "   Storage Management in the web UI."
 }
+# Prints the storage groups in a listGroups reply from create_update_node.php,
+# one per line as "<id><TAB><name>", lowest id first.
+#
+# The reply is one group per line as "<id> <base64 name>". Prints nothing for
+# a reply that is not that list, and a create_update_node.php older than
+# listGroups prints nothing. Control characters are dropped from each name,
+# because the name is printed in the question.
+_parseStorageGroupList() {
+    local body="$1" id b64 name
+    [[ $body == *'<'* ]] && return 0
+    while read -r id b64 _; do
+        [[ $id =~ ^[0-9]+$ ]] || continue
+        id=$((10#$id))
+        [[ $id -ge 1 ]] || continue
+        name=$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -d '[:cntrl:]')
+        printf '%s\t%s\n' "$id" "$name"
+    done <<< "$body" | sort -n -u -t $'\t' -k1,1
+}
+# What check_node_exists.php answers for ${NET_fog_server_ip}: the literal
+# "exists" when the master has a node at this address, anything else when it
+# does not or could not say. One call shared by registerStorageNode and
+# chooseStorageGroup (#2537). GH-2529: a command-line run as the web user
+# (_runMaintenanceScript), not an HTTP call, so nothing crosses a network.
+_nodeExistsReply() {
+    _runMaintenanceScript check_node_exists.php --ip="${NET_fog_server_ip}"
+}
+# Decides which storage group registerStorageNode asks the master for, in
+# ${nodeGroupID}. Empty means "ask for none", and the master then uses its
+# lowest group: the only behavior before this question existed.
+#
+# Runs before writeUpdateFile, so an answer is saved as ${STORAGE_group_id}
+# and answers the question on a later run and under -y.
+#
+#   * no list (the script failed or printed no groups): no question;
+#   * ${STORAGE_group_id} set: used when the master has that group, else a
+#     warning and the lowest group;
+#   * one group, or -y with no saved answer: no question, the lowest group;
+#   * otherwise: the question, with the lowest group as the default.
+#
+# A node the master already has keeps its group: registerStorageNode finds it
+# and registers nothing, so an answer here changes nothing for it. So the master
+# is asked first, and a node it already has is not asked the question
+# (#2537). Any reply but "exists" -- no answer, a failed run -- asks it:
+# the answer only takes effect at registration, so asking is the safe side.
+#
+# GH-2529: reads the list through create_update_node.php listGroups, run as the
+# web user (_runMaintenanceScript), not over HTTP.
+chooseStorageGroup() {
+    local body status groups lowest id name answer
+    nodeGroupID=""
+    if [[ $(_nodeExistsReply) == exists ]]; then
+        echo "chooseStorageGroup: the master already has this node; no question" >>$error_log
+        return 0
+    fi
+    body=$(_runMaintenanceScript create_update_node.php listGroups)
+    status=$?
+    [[ $status -eq 0 ]] || body=""
+    groups=$(_parseStorageGroupList "$body")
+    if [[ -z $groups ]]; then
+        echo "chooseStorageGroup: no storage group list (exit ${status}); the master uses its lowest group" >>$error_log
+        return 0
+    fi
+    lowest=$(awk -F'\t' 'NR == 1 {print $1}' <<< "$groups")
+    if [[ -n ${STORAGE_group_id} ]]; then
+        if [[ ${STORAGE_group_id} =~ ^[0-9]+$ ]] \
+            && grep "^$((10#${STORAGE_group_id}))"$'\t' <<< "$groups" >/dev/null; then
+            nodeGroupID=$((10#${STORAGE_group_id}))
+        else
+            echo " * Warning: storage group ${STORAGE_group_id} (STORAGE_group_id in .fogsettings) is not on the master; this node joins the lowest group, ${lowest}."
+        fi
+        return 0
+    fi
+    [[ $(wc -l <<< "$groups") -gt 1 ]] || return 0
+    [[ -n $autoaccept ]] && return 0
+    echo
+    echo " * The master has more than one storage group:"
+    while IFS=$'\t' read -r id name; do
+        echo "     ${id}) ${name}"
+    done <<< "$groups"
+    while :; do
+        echo -n " * Which storage group should this node join? [${lowest}] "
+        # An empty read, or none at all (end of input), takes the default.
+        read answer
+        [[ -z $answer ]] && answer=$lowest
+        if [[ $answer =~ ^[0-9]+$ ]] \
+            && grep "^$((10#$answer))"$'\t' <<< "$groups" >/dev/null; then
+            break
+        fi
+        echo "   Enter one of the ids listed above."
+    done
+    STORAGE_group_id=$((10#$answer))
+    nodeGroupID=${STORAGE_group_id}
+}
 registerStorageNode() {
     # GH-529: this defaulted to "/" while installfog.sh defaults to "/fog/", so
     # the two disagreed about where the app lives whenever webroot arrived
     # unset. Every fallback in this file now matches the installer's.
     [[ -z ${WEB_root} ]] && WEB_root="/fog/"
     dots "Checking if this node is registered"
-    # -s: without it curl draws its progress meter straight into the installer's
-    # own output, so this step used to print two lines of transfer statistics in
-    # the middle of the dotted "Checking if this node is registered....." line.
-    #
-    # -k stays here, and in the calls below, ON PURPOSE. Every other -k in
-    # this installer has been removed; these four -- two in this function, one
-    # in updateStorageNodeCredentials, one in _requestNodeCert -- are the
-    # genuine chicken-and-egg. On a fresh storage node installfog.sh runs
-    # registerStorageNode -> updateStorageNodeCredentials -> _installNodeWebCert
-    # -> _installCATrustAnchor in that order, so at this moment the node is
-    # serving a certificate nothing has issued yet and holds no anchor for
-    # anything: verification cannot succeed, because the very thing that makes
-    # it possible is what registering is a precondition of. Using
-    # _resolveSelfCacert here would resolve to nothing and then hard-fail.
-    #
-    # What that costs is bounded and worth stating: an attacker on the path
-    # between this node and its own web tier sees the node's storage
-    # credentials. It does NOT see the database password -- that never travels
-    # this way -- and _requestNodeCert below is separately protected by an HMAC
-    # over ${DB_password}, which is the real control on the node<->master trust
-    # bootstrap. Closing this properly needs the master to hand a node its
-    # anchor out of band, which is a design change, not a flag change.
-    storageNodeExists=$(curl -s --noproxy '*' -X POST -d "ip=${NET_fog_server_ip}" -d "fogverified" -kL ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/check_node_exists.php -o -)
+    # GH-2529: the node's own maintenance/ scripts run as the web user
+    # (_runMaintenanceScript), not over HTTP. That also ends the chicken-and-egg
+    # this step used to carry: the HTTP calls ran with curl -k, because a fresh
+    # node serves a certificate nothing has issued yet, and the node's storage
+    # credentials crossed that unverified connection. Nothing crosses a network
+    # now. (_requestNodeCert is separate, and still protected by its HMAC over
+    # ${DB_password}.)
+    storageNodeExists=$(_nodeExistsReply)
     echo "Done"
     if [[ $storageNodeExists != exists ]]; then
         [[ -z $maxClients ]] && maxClients=10
@@ -1176,77 +1295,52 @@ registerStorageNode() {
         # as the Name if this one is unusable or already taken.
         nodeRegName=$(_nodeRegistrationName)
         dots "Node being registered as ${nodeRegName}"
-        # A status check and a body check, neither of which this call used to
-        # have. It DID have -L, and -L is why the check it already carried
-        # could not do its job: curl reports %{http_code} for the LAST transfer
-        # it made, so following a 308 to the schema page turned the very
-        # failure the check was written for into a green 200. Verified against
-        # a local 308 -> 200 server: with -L curl reports 200, without it 308.
-        #
-        # There is no legitimate redirect to lose by dropping it. The URL is
-        # built from ${WEB_url_proto} and ${WEB_root}, both of which this
-        # installer set itself, so a 3xx here is always the pathology and never
-        # the route. See _reportNodePostFailure for the three of them.
-        #
-        # The POST field names here are create_update_node.php's own -- they map
+        # The field names here are create_update_node.php's own -- they map
         # to storageNode DB columns and are NOT .fogsettings keys. So `sslpath=`,
         # `interface=` and `webroot=` keep their historic spellings even though
         # the VALUES now come from ${PKI_client_cert_dir}, ${NET_interface} and
         # ${WEB_root}. Renaming the field names to match the settings would make
-        # the master silently drop them.
-        regbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "newNode" -d "name=$(echo -n $nodeRegName|base64)" -d "path=$(echo -n ${STORAGE_image_share_path}|base64)" -d "ftppath=$(echo -n ${STORAGE_image_share_path}|base64)" -d "snapinpath=$(echo -n $snapindir|base64)" -d "sslpath=$(echo -n ${PKI_client_cert_dir}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "maxClients=$(echo -n $maxClients|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "bandwidth=1" -d "webroot=$(echo -n ${WEB_root}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-        regstatus=${regbody##*$'\n'}
-        regbody=${regbody%$'\n'*}
-        case $regstatus in
-            2*)
-                if [[ $regbody == *'<'* ]]; then
-                    _reportNodePostFailure "$regstatus" "$regbody" \
-                        "this node did not register itself with the master and will not appear in Storage Management"
-                else
-                    echo "Done"
-                fi
-                ;;
-            *)
-                _reportNodePostFailure "$regstatus" "$regbody" \
-                    "this node did not register itself with the master and will not appear in Storage Management"
-                ;;
-        esac
+        # the script refuse them.
+        #
+        # GH-2529: plain values, no base64. The base64 only ever protected the
+        # values inside an HTTP form body.
+        #
+        # storagegroupID only when chooseStorageGroup set one. Without it the
+        # master uses its lowest group, and so does a master that does not
+        # know the field.
+        local groupArg=()
+        [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
+        # The password goes on stdin (--pass=-), not in the argument list.
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}")
+        regstatus=$?
+        # A failed registration sets _nodeRegisterFailed, so the credential
+        # update that follows skips itself: with no node record there is
+        # nothing to update, and its "Done" would be false.
+        if [[ $regstatus -eq 0 ]]; then
+            echo "Done"
+        else
+            _reportNodeStepFailure "$regstatus" "$regbody" \
+                "this node did not register itself with the master and will not appear in Storage Management"
+            _nodeRegisterFailed=1
+        fi
     else
         echo " * Node is registered"
     fi
 }
 updateStorageNodeCredentials() {
-    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
+    # registerStorageNode already reported the failure; no record to update.
+    [[ ${_nodeRegisterFailed:-0} -eq 1 ]] && return 0
     dots "Ensuring node username and passwords match"
-    # -k on purpose -- see registerStorageNode. This is called from the node
-    # path before any anchor exists, and from the master path after one does;
-    # the shared function has to work in the earlier of the two.
-    # GH-575, and the half of that report the fix for registerStorageNode above
-    # never reached even though the two share an endpoint. This call had no -o,
-    # so whatever answered was written STRAIGHT to the installer's stdout, in
-    # the middle of the dotted line -- which is why the reporter's console read
-    #
-    #   Node being registered.....................<!doctype html>
-    #
-    # followed by a proxy's block page. Then it echoed "Done" regardless,
-    # because nothing looked at the status or at what came back.
-    credbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "nodePass" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-    credstatus=${credbody##*$'\n'}
-    credbody=${credbody%$'\n'*}
-    case $credstatus in
-        2*)
-            if [[ $credbody == *'<'* ]]; then
-                _reportNodePostFailure "$credstatus" "$credbody" \
-                    "this node's storage credentials were not written to the master"
-            else
-                echo "Done"
-            fi
-            ;;
-        *)
-            _reportNodePostFailure "$credstatus" "$credbody" \
-                "this node's storage credentials were not written to the master"
-            ;;
-    esac
+    # GH-2529: run as the web user, not posted over HTTP -- see
+    # _runMaintenanceScript. A non-zero exit is reported, never "Done".
+    credbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php nodePass --ip="${NET_fog_server_ip}" --user="${SVC_user}" --pass=-)
+    credstatus=$?
+    if [[ $credstatus -eq 0 ]]; then
+        echo "Done"
+    else
+        _reportNodeStepFailure "$credstatus" "$credbody" \
+            "this node's storage credentials were not written to the master"
+    fi
 }
 # The interface that carries IPv4 address $1, or nothing. `ip -o` prints one
 # line per address; a VLAN can print as name@parent, so the suffix is cut.
@@ -1294,6 +1388,47 @@ _serverIp6List() {
     for a in ${PKI_san_ip_addresses}; do
         [[ $a == *:* ]] && echo "$a"
     done
+}
+# The nginx port 443 listen lines for IPv6, one per server address (#2569).
+# $1 is the option suffix after "ssl", for example " http2". Each line binds
+# one address from _serverIp6List, like the IPv4 listener. FOG then answers
+# with its own certificate only on its own addresses, and a shared nginx keeps
+# the certificates of other sites (#2569). The sysctl that _nginxIp6Sysctl
+# writes is what keeps a tentative address (at boot, during DAD) or a later
+# dropped address from stopping nginx, IPv4 included. A link-local (fe80::)
+# or zone-id (%eth0) entry is skipped, because nginx cannot bind it as written.
+# An address is bound only when this host holds it now (stable, any interface).
+# The SAN list can name an address the host lacks, such as a NAT or public
+# address added by hand. This filter keeps such an entry from getting a
+# listener. A server with no such address prints nothing: no IPv6 listener.
+_nginxListen6() {
+    local a held want h
+    held=$(ip -6 -o addr show scope global 2>/dev/null | awk '
+        $3 == "inet6" && !/ (tentative|deprecated|temporary) / { split($4, a, "/"); print a[1] }
+    ')
+    for a in $(_serverIp6List); do
+        [[ $a == fe80:* || $a == *%* ]] && continue
+        # Compare in canonical form: two spellings of one address are equal.
+        want=$(_ipv6Canonical "$a")
+        for h in $held; do
+            [[ $(_ipv6Canonical "$h") == "$want" ]] && { echo "    listen [$a]:443 ssl$1;"; break; }
+        done
+    done
+}
+# Bound IPv6 listeners need net.ipv6.ip_nonlocal_bind=1. At boot an address is
+# tentative during DAD and a bind to it fails, which stops all of nginx (#2569).
+# With a listener, write the sysctl drop-in and apply it now. Without one,
+# remove that one file. A failed apply is logged and printed, not fatal.
+_nginxIp6Sysctl() {
+    local f="${nginxIp6SysctlFile:-/etc/sysctl.d/90-fog-ipv6-nonlocal-bind.conf}"
+    if [[ -n $(_nginxListen6) ]]; then
+        printf '%s\n%s\n' "# FOG's nginx binds its IPv6 addresses (#2569). Keeps a tentative or dropped address from stopping nginx." "net.ipv6.ip_nonlocal_bind = 1" > "$f" 2>>$error_log
+        if ! sysctl -p "$f" >>$error_log 2>&1; then
+            echo " * Could not apply net.ipv6.ip_nonlocal_bind=1 from $f. See $error_log."
+        fi
+    else
+        rm -f "$f"
+    fi
 }
 # The IPv6 address this server offers to clients as its boot server. With
 # --dhcp6-range it is the server address in the /64 of the range start, the one
@@ -1344,8 +1479,8 @@ _urlHost() {
 # ${NET_interface} are what .fogsettings recorded. When the server got a new
 # address since then, or its NIC was renamed (eth0 became ens18 after a
 # migration), every later step wrote the dead address into DHCP, the vhost,
-# the certificate SANs and default.ipxe. The node POSTs went to an address
-# nothing answered on, and Storage Management kept the old one.
+# the certificate SANs and default.ipxe. The node record kept pointing at an
+# address nothing answered on, and Storage Management kept the old one.
 #
 # The rules, in order:
 #   * --server-ip given: it must be on this box. It wins with no prompt,
@@ -1421,6 +1556,8 @@ checkServerAddress() {
         # new NIC: the new primary first, then its other IPv4 addresses, then
         # its IPv6 addresses. normalizeIpAddress and every certificate and
         # vhost step read this order.
+        # The --extra-server-ip addresses live in PKI_extra_ip_addresses, and
+        # _applyExtraServerIps adds them again after this rebuild.
         PKI_san_ip_addresses=$(echo ${newip} $(_globalAddresses "$newif" | grep -vxF "$newip") $(_globalAddresses6 "$newif"))
         NET_subnet_mask=$(cidr2mask $(getCidr "$newif" "$newip"))
     fi
@@ -1432,51 +1569,32 @@ checkServerAddress() {
 # Forum 18327: moves this server's storage node record from ${serverIpWas} to
 # ${NET_fog_server_ip}, after checkServerAddress found the server moved.
 # create_update_node.php's nodeIp branch changes only the row at the old
-# address, and refuses an address another node holds (HTTP 409).
+# address, and refuses an address another node holds.
 #
 # Before updateStorageNodeCredentials and the node certificate: both find this
 # node by its address, so they need the record to carry the new one first.
 #
-# -k on purpose -- see registerStorageNode. Not fatal, like the other node
-# POSTs: say what failed and how to recover by hand, then carry on.
+# GH-2529: run as the web user, not posted over HTTP -- see
+# _runMaintenanceScript. Not fatal, like the other node calls: say what failed
+# and how to recover by hand, then carry on.
 updateStorageNodeAddress() {
     [[ -n $serverIpWas ]] || return 0
-    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
-    movebody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "nodeIp" -d "oldip=$(echo -n ${serverIpWas}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
-    movestatus=${movebody##*$'\n'}
-    movebody=${movebody%$'\n'*}
+    movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
+    movestatus=$?
     # This run saves the new address, so the next run sees no move and never
-    # posts again: "re-run this installer" would retry nothing. The by-hand
+    # runs this again: "re-run this installer" would retry nothing. The by-hand
     # edit is the recovery.
     local stale="Storage Management still lists this node at ${serverIpWas}"
     local byhand="Re-running the installer does not retry this. Set the node's IP Address to ${NET_fog_server_ip} under Storage Management in the web UI."
-    case $movestatus in
-        2*)
-            if [[ $movebody == *'<'* ]]; then
-                _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-            else
-                echo "Done"
-            fi
-            ;;
-        403|409)
-            # The endpoint's plain-text reason: another node holds the address
-            # (409), or it is not the address the request arrived on (403).
-            # Markup, or no reason at all (the same-machine gate's bare 403),
-            # means it was not that refusal, so report it like any failure.
-            if [[ -z $movebody || $movebody == *'<'* ]]; then
-                _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-                return 0
-            fi
-            echo "Failed"
-            echo " * ${movebody}"
-            echo " * ${stale}."
-            echo " * ${byhand}"
-            ;;
-        *)
-            _reportNodePostFailure "$movestatus" "$movebody" "$stale" "$byhand"
-            ;;
-    esac
+    if [[ $movestatus -eq 0 ]]; then
+        echo "Done"
+    else
+        # The same report as the other node steps: the exit status, the
+        # script's one reason line (another node holds the address, or this
+        # machine does not hold the new one), and the recovery.
+        _reportNodeStepFailure "$movestatus" "$movebody" "$stale" "$byhand"
+    fi
 }
 # Forum 18327: FOG_TFTP_HOST and FOG_WEB_HOST follow the server to its new
 # address, but only when they still hold the old one. A name or another
@@ -1495,7 +1613,7 @@ moveAddressSettings() {
     [[ -n $serverIpWas && $serverIpWas != "${NET_fog_server_ip}" ]] || return 0
     [[ $(validip "$serverIpWas") -eq 0 && $(validip "${NET_fog_server_ip}") -eq 0 ]] || return 0
     dots "Moving FOG_TFTP_HOST/FOG_WEB_HOST from ${serverIpWas} to ${NET_fog_server_ip}"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='${NET_fog_server_ip}' WHERE settingKey IN ('FOG_TFTP_HOST','FOG_WEB_HOST') AND settingValue='${serverIpWas}'" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='${NET_fog_server_ip}' WHERE settingKey IN ('FOG_TFTP_HOST','FOG_WEB_HOST') AND settingValue='${serverIpWas}'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 # The DHCP router and DNS questions. Moved out of lib/common/input.sh, which
@@ -1704,26 +1822,26 @@ _dhcpFollowSubnet() {
 applyNewInstallDefaults() {
     [[ $priorInstall -eq 1 ]] && return 0
     local trackedRows
-    trackedRows=$(mysql $sqloptionsuser --password="${DB_password}" \
+    trackedRows=$($sqlclient $sqloptionsuser --password="${DB_password}" \
         --skip-column-names --batch \
         --execute="SELECT COUNT(*) FROM userTracking" ${DB_name} 2>>$error_log)
     [[ -z $trackedRows ]] && return 0
     [[ $trackedRows -ne 0 ]] && return 0
     dots "Setting the new-install retention window for host login records"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 recordGitUpdateSettings() {
     dots "Recording fog_git_path/update channel/extra server names"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
     # settingDesc is refreshed too, unlike its two neighbors. The channel
     # vocabulary changed (GH-1279), and ON DUPLICATE KEY UPDATE touching only
     # settingValue would leave every server installed before that change showing
     # "stable, staging, or dev" in the FOG Settings UI forever -- which is the
     # documentation contradiction the rename exists to end, preserved in the one
     # place an admin is most likely to read it.
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, or beta.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_EXTRA_SERVER_NAMES', 'Extra vhost/certificate name(s) this server answers to, beyond the primary hostname and detected IPs. Set via --extra-server-name -- editing it here has no effect on the next update.', \"${PKI_san_dns_names}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${PKI_san_dns_names}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, or beta.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_EXTRA_SERVER_NAMES', 'Extra vhost/certificate name(s) this server answers to, beyond the primary hostname and detected IPs. Set via --extra-server-name -- editing it here has no effect on the next update.', \"${PKI_san_dns_names}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${PKI_san_dns_names}\"" ${DB_name} >>$error_log 2>&1
     # SERVICE_LOG_PATH used to be an independent control, and nothing kept it
     # in step with where the install actually put its logs. Relocating
     # $fogprogramdir (GH-850) moved $servicelogs, FOG_LOG_DIR and the
@@ -1731,7 +1849,7 @@ recordGitUpdateSettings() {
     # daemons wrote to one directory while the log viewer read another, with no
     # error anywhere. Recording it makes the two agree by construction. The
     # daemons take FOG_LOG_DIR now, so this really is a record.
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('SERVICE_LOG_PATH', 'Where the linux side fog services write their logs. Recorded automatically by installfog.sh from the install path -- editing it here has no effect. To move the logs, re-run the installer with a different base path.', \"${servicelogs%/}/\", 'FOG Linux Service Logs') ON DUPLICATE KEY UPDATE settingValue=\"${servicelogs%/}/\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('SERVICE_LOG_PATH', 'Where the linux side fog services write their logs. Recorded automatically by installfog.sh from the install path -- editing it here has no effect. To move the logs, re-run the installer with a different base path.', \"${servicelogs%/}/\", 'FOG Linux Service Logs') ON DUPLICATE KEY UPDATE settingValue=\"${servicelogs%/}/\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
 # Keeps FOG_WEB_HOST to something the netboot certificate can prove.
@@ -1797,7 +1915,7 @@ recordNetbootWebHost() {
         return 0
     fi
     dots "Pointing FOG_WEB_HOST at the netboot certificate name"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_WEB_HOST', 'This setting defines the hostname or ip address of the web server used with fog. Under HTTPS netboot it must be a name or address the served certificate carries, because every boot URL iPXE fetches after boot.php is built from it. An edit the certificate vouches for is kept; one it does not is replaced by the certificate name on the next install.', \"$netboothost\", 'Web Server') ON DUPLICATE KEY UPDATE settingValue=\"$netboothost\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_WEB_HOST', 'This setting defines the hostname or ip address of the web server used with fog. Under HTTPS netboot it must be a name or address the served certificate carries, because every boot URL iPXE fetches after boot.php is built from it. An edit the certificate vouches for is kept; one it does not is replaced by the certificate name on the next install.', \"$netboothost\", 'Web Server') ON DUPLICATE KEY UPDATE settingValue=\"$netboothost\", settingDesc=VALUES(settingDesc)" ${DB_name} >>$error_log 2>&1
     errorStat $?
     echo "   FOG_WEB_HOST is now $netboothost. Every boot URL after boot.php is"
     echo "   built from it, and HTTPS netboot needs them to match the certificate."
@@ -1832,10 +1950,11 @@ backupDB() {
     # GH-314: the status checked below used to be whichever command ran last,
     # which made this claim success in two ways it should not have. With no
     # prior install there is no BACKUP directory, so the `if` was skipped and
-    # the status read was the failed directory test. And when the curl DID run
-    # and failed, the status read was jq's -- jq exits 0 on empty input, having
-    # written a zero-byte file. That is the worse half: an upgrade would print
-    # "Backing up database....Done" over an empty pre-upgrade dump.
+    # the status read was the failed directory test. And when the dump DID run
+    # and failed, the status read was that of a later command in the pipeline,
+    # which exits 0 on empty input, having written a zero-byte file. That is
+    # the worse half: an upgrade would print "Backing up database....Done"
+    # over an empty pre-upgrade dump.
     #
     # dbbackupstat is only set where a backup was actually attempted, so a fresh
     # install skips the step instead of reporting a failure it did not have.
@@ -1859,107 +1978,57 @@ backupDB() {
     # it did not have. configureMySql has run by here, so $sqloptionsuser and
     # ${DB_password} are settled; a fresh install has no tables and still skips.
     local dbhastables=""
-    dbhastables=$(mysql $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
+    dbhastables=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
     if [[ -n $dbhastables ]]; then
         [[ ! -d ${DB_backup_path}/fogDBbackups ]] && mkdir -p ${DB_backup_path}/fogDBbackups >>$error_log 2>&1
         # Root-only: each dump is the whole database, users and hashes
         # included. Set every run, so a directory an older install left open
         # is closed too. revertfog.sh and revertupdate.sh read it as root.
         chmod 0700 "${DB_backup_path}/fogDBbackups" >>$error_log 2>&1
-        local selfName=$(_servedCertName)
-        url="${WEB_url_proto}://${selfName}${WEB_root}maintenance/backup_db.php"
         # %H, not %I: %I is the 12-hour clock with no AM/PM marker, so an
         # update run at 05:57 and one at 17:57 on the same day produced the
         # same filename and the second silently overwrote the first.
         dbbackupfile="${DB_backup_path}/fogDBbackups/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
-        # --max-redirs 0 rather than -L, and the status captured rather than
-        # left to -f. -f fails only on 4xx and 5xx, so a REDIRECT used to
-        # reach the guards below as a clean exit 0 with an empty body, and
-        # nothing anywhere named it: a 3xx is not an error to the web server
-        # either, so it lands in access_log and there is nothing to grep for.
-        # That is how GH-1147 presented -- backup_db.php answering
-        # "308 -> ?node=schema" because the schema was stale, and this step
-        # able to say only "Failed". Following the redirect instead would
-        # trade an empty body for an HTML one that jq chokes on just as
-        # silently; an unfollowed redirect is never a valid dump, so it is
-        # named as its own failure.
-        # Body to a temporary file rather than straight down a pipe to jq, so
-        # that curl's status, the HTTP status and jq's status are three
-        # separate answerable questions. Down a pipe only the first and last
-        # are available, and PIPESTATUS cannot distinguish the case that
-        # actually happened below.
-        local dbraw="${dbbackupfile}.raw"
-        local dbcurlerr="${dbbackupfile}.curlerr"
-        local dbhttpcode=""
-        local dbcurlstat=0
-        local dbjqstat=0
-        # Verified, not -k: this is an HTTPS call to this server, and
-        # _resolveSelfCacert names the anchor for the chain it is serving.
-        _resolveSelfCacert
-        # --noproxy '*' because this is a call to THIS server. With http_proxy
-        # or https_proxy set in the installer's environment -- ordinary on a
-        # server behind corporate egress filtering -- curl sends even a
-        # self-addressed request to the proxy, which either cannot route back to
-        # the FOG server or refuses to CONNECT to it. Observed as
-        # `curl: (56) CONNECT tunnel failed, response 502`, i.e. the backup step
-        # failing for a reason that has nothing to do with the database. The two
-        # other self-calls in this file (the serves-FOG probe and the schema
-        # POST) already pass it; this one was missed.
+        # GH-2529: mysqldump directly, with the credentials this installer
+        # already holds, the same way the SHOW TABLES probe above reaches the
+        # database. This used to fetch maintenance/backup_db.php over HTTPS --
+        # an unauthenticated same-machine dump of every credential in the
+        # deployment -- which is gone, along with the curl, redirect (GH-1147)
+        # and jq handling that only existed to read its JSON reply.
         #
-        # -sS, not -s. Plain -s suppresses curl's error message as well as the
-        # progress meter, so $dbcurlerr came back EMPTY and the "curl exited N"
-        # branch below reported a bare exit code with no reason -- defeating the
-        # diagnostics the rest of this block exists to produce.
-        dbhttpcode=$(curl -sS --noproxy '*' "${selfCacertOpts[@]}" --max-redirs 0 -w '%{http_code}' -o "$dbraw" "$url" 2>"$dbcurlerr")
-        dbcurlstat=$?
-        # Only when curl actually produced a body. Running jq unconditionally
-        # meant that on any curl failure the redirection `< "$dbraw"` failed
-        # too, and bash printed "No such file or directory" to the installer's
-        # stderr -- landing in the middle of the progress line, before the
-        # guards below had a chance to say what really happened.
-        if [[ -f $dbraw ]]; then
-            jq -r '. | ._content' < "$dbraw" > "$dbbackupfile" 2>>"$dbcurlerr"
-            dbjqstat=$?
-        else
-            dbjqstat=1
+        # The error text goes to a file beside the dump and is read only on a
+        # failure, so a successful backup stays as quiet as it has always been.
+        # --single-transaction so a live server is not locked for the duration;
+        # --quick so a large tasks/imaging history is streamed, not buffered.
+        #
+        # ${sqloptionsuser// -s / } because $sqloptionsuser carries the mysql
+        # client's -s (silent), which mysqldump rejects as an unknown option.
+        # The rest of it (--host, --user, the TLS option) is shared.
+        local dbdumperr="${dbbackupfile}.err"
+        local dbdumpstat=0
+        $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+        dbdumpstat=$?
+        # MySQL 8.0.21 and later refuse to dump tablespace metadata without the
+        # global PROCESS privilege, which the FOG database user does not have.
+        # MariaDB has no such rule and no such option, so this retry only runs
+        # on the error that names it.
+        if [[ $dbdumpstat -ne 0 ]] && grep -q 'PROCESS' "$dbdumperr" 2>/dev/null; then
+            $sqldump ${sqloptionsuser// -s / } --password="${DB_password}" --single-transaction --quick --no-tablespaces ${DB_name} > "$dbbackupfile" 2>"$dbdumperr"
+            dbdumpstat=$?
         fi
-        # Ordered most specific first, so the message names the earliest
-        # thing that went wrong rather than its downstream effect. A redirect
-        # is called out on its own: -f fails only on 4xx and 5xx, so a 3xx
-        # used to arrive here as a clean exit 0 with an empty body, and
-        # nothing anywhere named it -- a 3xx is not an error to the web
-        # server either, so it lands in access_log with nothing to grep for.
-        # That is exactly how GH-1147 presented: backup_db.php answering
-        # "308 -> ?node=schema" because the schema was stale, and this step
-        # able to say only "Failed".
-        #
-        # --max-redirs 0 rather than -L on purpose. Following the bounce
-        # would trade an empty body for an HTML one that jq chokes on just as
-        # silently; an unfollowed redirect is never a valid dump, so it is
-        # named as its own failure.
-        #
-        # A dump that is empty or the literal "null" is jq faithfully
-        # reporting that the response had no _content, which is a different
-        # fault from jq failing to parse at all -- so they read differently.
-        dbwhy=""
-        if [[ $dbcurlstat -ne 0 ]]; then
-            dbwhy="curl exited $dbcurlstat requesting $url: $(head -c 200 "$dbcurlerr" 2>/dev/null)"
-        elif [[ $dbhttpcode -ge 300 ]]; then
-            dbwhy="HTTP $dbhttpcode from $url -- a redirect or an error, not a dump"
-        elif [[ $dbjqstat -ne 0 ]]; then
-            dbwhy="HTTP $dbhttpcode but the response is not the expected JSON: $(head -c 200 "$dbraw" 2>/dev/null)"
+        # A failed dump can still leave a zero-byte or partial file behind, so
+        # the exit status is checked first and the file second. The earliest
+        # thing that went wrong is the one named.
+        if [[ $dbdumpstat -ne 0 ]]; then
+            dbwhy="${sqldump} exited $dbdumpstat:$(head -c 200 "$dbdumperr" 2>/dev/null)"
         elif [[ ! -s $dbbackupfile ]]; then
-            dbwhy="HTTP $dbhttpcode but the dump is empty -- no ._content in the response"
-        elif [[ $(head -c 4 "$dbbackupfile" 2>/dev/null) == null ]]; then
-            dbwhy="HTTP $dbhttpcode but ._content was null"
+            dbwhy="${sqldump} exited 0 but the dump is empty"
         fi
         if [[ -n $dbwhy ]]; then
             dbbackupstat=1
-            # Written only on the failure path; a successful backup stays as
-            # quiet as it has always been.
             echo "Database backup failed: $dbwhy" >>$error_log 2>&1
         fi
-        rm -f "$dbraw" "$dbcurlerr" >/dev/null 2>&1
+        rm -f "$dbdumperr" >/dev/null 2>&1
     fi
     if [[ -z $dbbackupfile ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
@@ -2017,9 +2086,17 @@ checkWebTier() {
     # We care whether bytes came back at all, not just about the status code,
     # because a pre-output fatal loses exactly that. %{http_code} is captured
     # alongside so a 500 can be named as a 500 rather than as "curl exit 22".
-    _resolveSelfCacert
+    # -q first, here and on the retry, so no ~/.curlrc changes these calls.
+    # FOG's anchor whenever the probe can end on https: the URL is https, or
+    # the redirect is on and -L follows :80 to 443. Without it an http-only
+    # install with the redirect on failed verification and fell to the -k
+    # retry's TLS warning.
+    local probeAnchor="${WEB_url_proto}"
+    [[ ${WEB_https_redirect} == yes ]] && probeAnchor="https"
+    _resolveSelfCacert "$probeAnchor"
+    _resolveSelfAddress "$selfName"
     local probeCode=""
-    probeCode=$(curl -sS "${selfCacertOpts[@]}" --noproxy '*' -m 30 -fL -w '%{http_code}' -o "$probeBody" "$probeUrl" 2>>$error_log)
+    probeCode=$(curl -q -sS "${selfCacertOpts[@]}" "${selfResolveOpts[@]}" --noproxy '*' -m 30 -fL -w '%{http_code}' -o "$probeBody" "$probeUrl" 2>>$error_log)
     local probeStat=$?
     local probeSize=$(stat -c %s "$probeBody" 2>/dev/null)
     [[ -z $probeSize ]] && probeSize=0
@@ -2067,7 +2144,7 @@ checkWebTier() {
     # schema deploy in updateDB still refuses to degrade this way.
     if [[ $advice == tls ]]; then
         local retryBody=$(mktemp)
-        curl -sS -k --noproxy '*' -m 30 -fL -o "$retryBody" "$probeUrl" >>$error_log 2>&1
+        curl -q -sS -k "${selfResolveOpts[@]}" --noproxy '*' -m 30 -fL -o "$retryBody" "$probeUrl" >>$error_log 2>&1
         local retryStat=$?
         local retrySize=$(stat -c %s "$retryBody" 2>/dev/null)
         [[ -z $retrySize ]] && retrySize=0
@@ -2112,12 +2189,13 @@ checkWebTier() {
         echo "   PHP in use: $(php -v 2>/dev/null | head -1)"
     elif [[ $advice == tls ]]; then
         echo "   The certificate was rejected AND the page did not render with"
-        echo "   verification skipped, so the web tier is not answering usefully"
-        echo "   on this address either. Check the web server is running and that"
-        echo "   ${selfName} resolves to this server from this server."
+        echo "   verification skipped, so nothing usable is served on"
+        echo "   ${NET_fog_server_ip}:443, where this check connects. Check the web"
+        echo "   server is running and serves FOG on that address."
     else
-        echo "   Check the web server is running and reachable at ${selfName}"
-        echo "   from this host. Full error in $error_log"
+        echo "   Check the web server is running and serves FOG on"
+        echo "   ${NET_fog_server_ip}. This check connects there and asks for"
+        echo "   ${selfName}. Full error in $error_log"
     fi
     echo
     [[ -z $exitFail ]] && exit 1
@@ -2130,7 +2208,7 @@ checkWebTier() {
 schemaVersionInDB() {
     [[ ${DB_external} == yes ]] && return 0
     [[ -z $sqloptionsuser ]] && return 0
-    mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT vValue FROM \`${DB_name}\`.\`schemaVersion\` WHERE vID=1" 2>/dev/null | tail -1
+    $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT vValue FROM \`${DB_name}\`.\`schemaVersion\` WHERE vID=1" 2>/dev/null | tail -1
 }
 # How many FOG users exist, i.e. is this an established install or a fresh one.
 # Echoes the count, or NOTHING when the probe cannot run. Empty means unknown
@@ -2140,11 +2218,11 @@ schemaVersionInDB() {
 fogUserCount() {
     if [[ ${DB_external} == yes ]]; then
         [[ -z ${DB_host} || -z ${DB_user} ]] && return 0
-        mysql --host="${DB_host}" --user="${DB_user}" --password="${DB_password}" $mysqlsslopt -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
+        $sqlclient --host="${DB_host}" --user="${DB_user}" --password="${DB_password}" $mysqlsslopt -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
         return 0
     fi
     [[ -z $sqloptionsuser ]] && return 0
-    mysql $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
+    $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT COUNT(*) FROM \`${DB_name}\`.\`users\`" 2>/dev/null | tail -1
 }
 # The number of indexed migration steps this release carries, or empty when
 # that cannot be read.
@@ -2342,19 +2420,35 @@ updateDB() {
             # Verified. This request carries X-Fog-Install-Token, which
             # grants a schema deploy on a server that has no users yet; -k
             # handed that to whoever answered on ${NET_fog_server_ip}.
-            _resolveSelfCacert
+            # https, whatever ${WEB_url_proto} says: on an http-only install
+            # with the redirect on, :80 answers 308 and the POST never ran.
+            # configureHttpd writes the 443 vhost and its certificate in every
+            # mode -- except --no-vhost, which writes no vhost at all. There
+            # 443 may not answer, so an http-only --no-vhost install keeps
+            # http. FOG's anchor is forced only for an https URL.
+            local schemaProto="https"
+            [[ $novhost =~ ^[Yy]([Ee][Ss])?$ && ${WEB_url_proto} == http ]] && schemaProto="http"
+            _resolveSelfCacert "$schemaProto"
+            _resolveSelfAddress "$selfName"
             # The schema page writes each failed step to this file and answers
             # only "Unable to update schema". Note its size first, so only the
-            # lines THIS run adds are copied into $error_log below.
-            local schemaErrLog="${webdirdest%/}/fog_schema_update_error.log"
+            # lines THIS run adds are copied into $error_log below. It is in
+            # the web log directory, not the web tree, which is served.
+            local schemaErrLog="${servicelogs%/}/web/fog_schema_update_error.log"
             local schemaErrSize
             schemaErrSize=$(stat -c %s "$schemaErrLog" 2>/dev/null || echo 0)
             # -sS and -w, not -fsL. -f discarded the server's error reply and
             # -s hid curl's own error line, so a failed deploy exited 22 with
             # nothing in $error_log, and errorStat showed unrelated lines.
+            #
+            # No -L. curl sends a -H header to every host a redirect names, so
+            # a redirect handed the install token to that host. -q comes
+            # first, so no ~/.curlrc can turn redirects back on. The call goes
+            # straight to ${NET_fog_server_ip} (see _resolveSelfAddress). A 3xx
+            # is a failure below, not a deploy.
             local schemacode schemabody
             schemabody=$(mktemp)
-            schemacode=$(curl -X POST -H "X-Fog-Install-Token: ${installToken}" -d "schemaupdate=1" --noproxy '*' "${selfCacertOpts[@]}" -sSL -w '%{http_code}' -o "$schemabody" ${WEB_url_proto}://${selfName}${WEB_root}management/index.php?node=schema 2>>$error_log)
+            schemacode=$(curl -q -X POST -H "X-Fog-Install-Token: ${installToken}" -d "schemaupdate=1" --noproxy '*' "${selfCacertOpts[@]}" "${selfResolveOpts[@]}" -sS -w '%{http_code}' -o "$schemabody" ${schemaProto}://${selfName}${WEB_root}management/index.php?node=schema 2>>$error_log)
             local schemarc=$?
             { cat "$schemabody"; echo; } >>$error_log 2>&1
             # A database step whose code differs from this release's step of
@@ -2365,7 +2459,9 @@ updateDB() {
             local stepcheck
             stepcheck=$(grep -o 'FOG_SCHEMA_STEPS [^"\\]*' "$schemabody" 2>/dev/null | head -n 1)
             rm -f "$schemabody"
-            if [[ $schemarc -eq 0 && ${schemacode:-0} -ge 400 ]]; then
+            # 300, not 400: with no -L a redirect is the final answer, and the
+            # schema page never ran.
+            if [[ $schemarc -eq 0 && ${schemacode:-0} -ge 300 ]]; then
                 {
                     echo "Schema deploy failed: HTTP ${schemacode}."
                     if [[ -f $schemaErrLog ]]; then
@@ -2386,7 +2482,7 @@ updateDB() {
                     echo "Failed!"
                     echo
                     echo " * TLS verification failed talking to this server's own web tier at"
-                    echo "   ${WEB_url_proto}://${selfName}${WEB_root} -- so the schema was NOT deployed."
+                    echo "   ${schemaProto}://${selfName}${WEB_root} -- so the schema was NOT deployed."
                     echo " * This step used to skip verification, which handed the schema"
                     echo "   install token to whatever answered on that address. It no longer"
                     echo "   does, so a certificate this host cannot verify now stops here."
@@ -2399,8 +2495,9 @@ updateDB() {
                     echo "       replaced without telling the installer -- re-run with"
                     echo "       --external-ca, or point ${PKI_web_vhost_cert:-the vhost cert path}"
                     echo "       at the certificate you are actually serving"
-                    echo "     - ${selfName} does not resolve to this server FROM this server"
-                    echo "       (check /etc/hosts and this host's resolver, not just DNS)"
+                    echo "     - the certificate served on ${NET_fog_server_ip}:443 does not"
+                    echo "       cover ${selfName} (this call connects to that address and"
+                    echo "       checks the certificate against the name)"
                     echo " * Full error in $error_log"
                     echo
                     tail -n 5 $error_log
@@ -2473,7 +2570,7 @@ updateDB() {
     fi
     # ---------------------------------------------------------
     dots "Update fogstorage database password"
-    mysql $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_STORAGENODE_MYSQLPASS', 'This setting defines the password the storage nodes should use to connect to the fog server.', \"$snmysqlstoragepass\", 'FOG Storage Nodes') ON DUPLICATE KEY UPDATE settingValue=\"$snmysqlstoragepass\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_STORAGENODE_MYSQLPASS', 'This setting defines the password the storage nodes should use to connect to the fog server.', \"$snmysqlstoragepass\", 'FOG Storage Nodes') ON DUPLICATE KEY UPDATE settingValue=\"$snmysqlstoragepass\"" ${DB_name} >>$error_log 2>&1
     errorStat $?
     dots "Granting access to fogstorage database user"
     # The probe writes a throwaway row to find out whether fogstorage still
@@ -2502,17 +2599,45 @@ updateDB() {
     # id is AUTO_INCREMENT so it is omitted. taskID 0 points at no task, which
     # is what a throwaway row should. The marker lives in createdBy (varchar
     # 30) and the DELETE below keys on it.
-    mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="INSERT INTO ${DB_name}.taskLog (taskID, taskStateID, ip, createTime, createdBy) VALUES (0, 3, '127.0.0.1', NOW(), 'fog-install-probe');" >/dev/null 2>&1
+    $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="INSERT INTO ${DB_name}.taskLog (taskID, taskStateID, ip, createTime, createdBy) VALUES (0, 3, '127.0.0.1', NOW(), 'fog-install-probe');" >/dev/null 2>&1
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
-        mysql $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
-        echo "Skipped"
-        return
+        $sqlclient $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
+        # The taskLog probe passes on a server granted before these three
+        # tables joined the grant list, so it alone would skip the grant
+        # below forever. Image Verify (imageVerifications, fileHashes) and
+        # Storage Sync (syncStates, schema 533) write them on a storage node.
+        # Read the grants themselves: their rows need real ids (foreign
+        # keys), so a throwaway INSERT cannot probe them.
+        local nodeTables="imageVerifications fileHashes syncStates"
+        local nodeGrants="" missingTables="" t=""
+        nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
+        # -i: with lower_case_table_names=1 the server prints syncstates.
+        for t in $nodeTables; do
+            grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
+        done
+        if [[ -z $missingTables ]]; then
+            echo "Skipped"
+            return
+        fi
+        # Only these grants are missing. Grant them if the root probe
+        # succeeds. Otherwise say so and go on: a missing grant must not
+        # turn an unattended update into a root password prompt.
+        if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
+            echo "Incomplete"
+            echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
+            echo "   * Storage nodes cannot record Image Verify or Storage Sync"
+            echo "     results until the database root user runs:"
+            for t in $missingTables; do
+                echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
+            done
+            return
+        fi
     fi
 
     # we still need to grant access for the fogstorage DB user
     # and therefore need root DB access
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1
     if [[ $? -ne 0 ]]; then
         echo
         echo "   To improve the overall security the installer will restrict"
@@ -2523,12 +2648,12 @@ updateDB() {
         read -rs snmysqlrootpass
         echo
         echo
-        mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+        $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
         if [[ $? -ne 0 ]]; then
             echo "   Unable to connect to the database using the given password!"
             echo -n "   Try again: "
             read -rs snmysqlrootpass
-            mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
             if [[ $? -ne 0 ]]; then
                 echo
                 echo "   Failed! Terminating installer now."
@@ -2559,10 +2684,13 @@ GRANT INSERT,UPDATE ON ${DB_name}.taskStates TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.taskLog TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.snapinTasks TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.snapinJobs TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
     errorStat $?
 }
 validip() {
@@ -2874,6 +3002,90 @@ getAllNetworkInterfaces() {
     fi
     echo -n $interfaces
 }
+# mod_xsendfile, the Apache half of the send path (ADR 0046, #2504). Called
+# by installPackages and listPackages on every run, not only from the lists in
+# lib/*/config.sh: an upgrade reuses the FOG_packages its .fogsettings
+# recorded, so an existing server never sees the distro list. Only for Apache,
+# because on Red Hat the package pulls in httpd; an nginx install drops any
+# copy an earlier Apache install recorded. Arch and Alpine get none: their
+# repositories have no package, and those installs keep the old transport.
+# A name the repositories lack is skipped by installPackages as "(Does not
+# exist)", and a failed install is listed there. Neither stops the install.
+_addSendFilePackage() {
+    local pkg=""
+    case ${FOG_os_id} in
+        1)
+            # Mageia names it apache-mod_xsendfile; Fedora, and RHEL by EPEL,
+            # which installPackages sets up, name it mod_xsendfile.
+            case $linuxReleaseName_lower in
+                *mageia*) pkg="apache-mod_xsendfile" ;;
+                *) pkg="mod_xsendfile" ;;
+            esac
+            ;;
+        2)
+            pkg="libapache2-mod-xsendfile"
+            ;;
+    esac
+    [[ -n $pkg ]] || return 0
+    local x kept=""
+    for x in ${FOG_packages}; do
+        [[ $x == "$pkg" ]] || kept="${kept} ${x}"
+    done
+    [[ ${WEB_server_engine} != nginx ]] && kept="${kept} ${pkg}"
+    FOG_packages=$(echo ${kept})
+}
+# An nginx install requests no package that is Apache or pulls it in, and an
+# Apache install always gets its own (#2564).
+#
+#   Debian/Ubuntu  php is a metapackage for php8.x, which depends on
+#                  "libapache2-mod-php8.x | php8.x-fpm | php8.x-cgi". apt
+#                  resolves php before php-fpm in the one batch and takes the
+#                  first alternative, so apache2 was installed beside nginx.
+#                  php-cli and php-fpm, both listed, give FOG what it needs.
+#   Fedora/RHEL    php is mod_php and requires httpd. mod_ssl requires httpd.
+#   Arch           apache is the httpd package.
+#
+# Runs on every list, fresh or saved: an upgrade reuses the FOG_packages its
+# .fogsettings recorded. So a list saved by an Apache install carries these
+# names onto nginx, and a list saved by an nginx install lacks them on Apache:
+# without mod_ssl, Apache cannot load the 443 vhost. On Apache the names a fresh
+# Apache list has are put back. The engine package itself comes back through
+# ${WEB_server_engine}, and Arch's config.sh adds apache on every run.
+# The mirror image holds too: a list saved by an nginx install carries nginx,
+# which an Apache rerun drops. php-fpm stays, because FOG's Apache vhost runs
+# PHP through php-fpm over proxy_fcgi.
+# Alpine's php8x packages pull in no Apache, so it has nothing to drop.
+# Mageia is Apache only, under its own package names, so it is left alone.
+_apachePackagesForEngine() {
+    local drop="" need=""
+    case ${FOG_os_id} in
+        1)
+            [[ $linuxReleaseName_lower == *mageia* ]] && return 0
+            drop="php mod_ssl httpd"; need="php mod_ssl"
+            ;;
+        2)
+            drop="php apache2 libapache2-mod-php libapache2-mod-fastcgi libapache2-mod-evasive"
+            need="php libapache2-mod-php"
+            ;;
+        4) drop="apache" ;;
+    esac
+    local x kept=""
+    if [[ ${WEB_server_engine} == nginx ]]; then
+        [[ -n $drop ]] || return 0
+        for x in ${FOG_packages}; do
+            [[ " ${drop} " == *" ${x} "* ]] || kept="${kept} ${x}"
+        done
+        FOG_packages=$(echo ${kept})
+        return 0
+    fi
+    for x in ${FOG_packages}; do
+        [[ $x == nginx ]] || kept="${kept} ${x}"
+    done
+    FOG_packages=$(echo ${kept})
+    for x in ${need}; do
+        [[ " ${FOG_packages} " == *" ${x} "* ]] || FOG_packages="${FOG_packages} ${x}"
+    done
+}
 listPackages() {
     if [[ $listPackages != 1 ]]; then
         return
@@ -3030,6 +3242,15 @@ listPackages() {
             fi
             ;;
     esac
+    _addSendFilePackage
+    _apachePackagesForEngine
+    # Same wget mapping installPackages applies.
+    if [[ " ${FOG_packages} " == *" wget "* ]]; then
+        local wgetpkg
+        wgetpkg=$(_wgetPackage)
+        FOG_packages=" ${FOG_packages} "
+        FOG_packages="${FOG_packages// wget / ${wgetpkg} }"
+    fi
     FOG_packages=$(echo ${FOG_packages[@]} | tr ' ' '\n' | sort -u | tr '\n' ' ')
     echo ${FOG_packages};
     exit 0;
@@ -3319,6 +3540,24 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label is as load-bearing here as it is for fos above (GH-964).
     setSELinuxContext "$servicelogs/faults" httpd_sys_rw_content_t
+    # FOGBase::webLogDir(): the web tree's own logs -- the daily error, debug
+    # and info logs, the hook and event logs, and the schema updater's
+    # fog_schema_update_error.log. They were written inside the web tree,
+    # which the web server serves with no session, and they can carry bound
+    # values. Not in FOGLogPaths::FOG_SUBDIRS, so the Log Viewer never lists
+    # it.
+    #
+    # Both tiers write here, like faults/. 2750: setgid, so a file a root
+    # daemon creates first carries the web group, and the writers widen it
+    # to 0664; no access for other accounts.
+    dots "Creating FOG web log directory"
+    mkdir -p $servicelogs/web >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $servicelogs/web >>$error_log 2>&1
+    chmod 2750 $servicelogs/web >>$error_log 2>&1
+    errorStat $?
+    # Outside the dots/errorStat pair, like every other caller, and the _rw_
+    # label matters here as it does for faults/ above.
+    setSELinuxContext "$servicelogs/web" httpd_sys_rw_content_t
     # servicemaster.log is where service_lib.php writes every daemon's start,
     # stop and fatal lines, and where PHP's own error_log is pointed. The
     # runner has to be able to append to it or its supervisor lines silently
@@ -3430,10 +3669,11 @@ installFOGServices() {
     # The LVFS firmware cache (#2465), FirmwareCache::storeDir() in PHP.
     # service/firmware-cache.php fetches the fwupd metadata and the firmware
     # CABs from cdn.fwupd.org into it, and sends them to FOS during a
-    # Firmware Update task. PHP is the only reader and writer, so 0750 and
-    # owned by the pool user, as sessions/ above. No vhost serves it: a CAB
-    # leaves only through the endpoint, which checks its SHA-256 first. The
-    # directory only, never -R, so a re-run keeps the cached files.
+    # Firmware Update or a Secure Boot dbx Update task (#2489). PHP is the
+    # only reader and writer, so 0750 and owned by the pool user, as
+    # sessions/ above. No vhost serves it: a CAB leaves only through the
+    # endpoint, which checks its SHA-256 first. The directory only, never
+    # -R, so a re-run keeps the cached files.
     dots "Creating FOG firmware cache directory"
     mkdir -p $fogprogramdir/firmware >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $fogprogramdir/firmware >>$error_log 2>&1
@@ -4705,6 +4945,111 @@ downloadipxesecureboot() {
     fi
     errorStat 0
 }
+# Makes root the owner of the whole TFTP tree, and removes any symlink root did
+# not make. The installer runs as root and writes, deletes and copies all over
+# $tftpdirdst, so anything else that can write there can aim a root write at
+# any file on the box: a planted symlink (default.ipxe -> /etc/shadow) is
+# followed. The storage account is that "anything else" -- its FTP credential
+# is on every FOS client.
+#
+# Order matters. The gate is closed FIRST: the top directory becomes root-owned
+# and mode 700. Its parent is root-controlled, so this cannot be raced, and from
+# then no NEW session of the storage account can traverse into the tree. Every
+# walk below, and every walk later in configureTFTPandPXE, is by path, and a
+# by-path walk can be raced (a directory swapped for a link between two steps)
+# by anyone who can still write in the tree. A session whose working directory
+# was already inside can. Then:
+#   * every directory below the top is made root-owned and not group/other
+#     writable, one at a time, top-down. That shuts out the session already
+#     inside before the sweeps, so it cannot plant a link after a sweep for
+#     the chown -R to make root's.
+#   * each symlink root did not make is removed. find -P (the default) does not
+#     follow a symlinked directory; such a link is removed too. FOG makes no
+#     symlinks in this tree (it uses hard links), and an admin's own link is
+#     root-owned, so it is kept.
+#   * each hard link to a file outside the tree is removed. A pre-planted hard
+#     link shares its inode with its target, so a root chown or an in-place
+#     write through it changes the target. FOG's own hard-link set
+#     (autoexec.ipxe and its copies) has every name inside the tree, so it is
+#     kept: a file is removed only when fewer of its names are inside the tree
+#     than its link count. An admin's outside link is kept too, where the
+#     kernel proves it was root's (see the keep rule below).
+#   * the whole tree is made root-owned and not group/other writable. chown -R
+#     and chmod -R do not follow symlinks.
+# The top directory is NOT reopened here. The caller does that, as its last
+# operation on the tree.
+#
+# Called in configureTFTPandPXE after the download and the optional iPXE build,
+# before its first write into $tftpdirdst. _stageLocalSbChain needs no call of
+# its own: bin/installfog.sh runs it only after configureTFTPandPXE in the same
+# install.
+_lockTftpTree() {
+    local dir="$1" link id nlinks uid mode path removed=0 protected=0
+    local -A inside=() links=() owner=() modes=() names=()
+    [[ -d $dir ]] || return 0
+    chown root:root "$dir/." >>$error_log 2>&1
+    chmod 700 "$dir/." >>$error_log 2>&1
+    # Close every directory too, before the sweeps. The top gate stops a new
+    # session, not one whose working directory is already inside the tree;
+    # while that session owns a directory, it can plant a link after a sweep,
+    # and the chown -R below would make the link root's. find visits a
+    # directory before reading its entries, and \; runs each exec before the
+    # next visit, so every directory find tests sits in a parent root already
+    # closed: nobody else can swap it for a link between the test and the exec.
+    find "$dir" -mindepth 1 -type d -exec chown -h root:root {} \; \
+        -exec chmod go-w {} \; >>$error_log 2>&1
+    while IFS= read -r -d '' link; do
+        echo "WARNING: removed the symlink ${link} from the TFTP tree; root did not create it." >>$error_log
+        removed=$((removed + 1))
+    done < <(find "$dir" -type l ! -uid 0 -print0 -delete 2>>$error_log)
+    # Where fs.protected_hardlinks is 1 (systemd sets it), an account can
+    # hard-link only a file it owns or can read and write. So a root-owned
+    # file with no group or other write bit, linked from outside, was linked
+    # by an admin, and it is kept. Without that setting (Alpine without
+    # systemd), any account can link any file, so every outside link goes.
+    [[ $(cat /proc/sys/fs/protected_hardlinks 2>/dev/null) == 1 ]] && protected=1
+    # One line per name: "<device:inode> <link count> <owner uid> <mode>
+    # <path>". FOG paths have no newline; a space in the path is kept, because
+    # read puts the rest of the line in $path.
+    while IFS=' ' read -r id nlinks uid mode path; do
+        inside[$id]=$(( ${inside[$id]:-0} + 1 ))
+        links[$id]=$nlinks
+        owner[$id]=$uid
+        modes[$id]=$mode
+        names[$id]+="${path}"$'\n'
+    done < <(find "$dir" -type f -links +1 -printf '%D:%i %n %U %m %p\n' 2>>$error_log)
+    for id in "${!links[@]}"; do
+        [[ ${inside[$id]} -lt ${links[$id]} ]] || continue
+        [[ $protected -eq 1 && ${owner[$id]} == 0 ]] \
+            && (( (8#${modes[$id]} & 8#022) == 0 )) && continue
+        while IFS= read -r path; do
+            [[ -n $path ]] || continue
+            echo "WARNING: removed ${path} from the TFTP tree; it is a hard link to a file outside the tree." >>$error_log
+            rm -f "$path" >>$error_log 2>&1
+            removed=$((removed + 1))
+        done <<<"${names[$id]}"
+    done
+    # On screen too: an admin's own link going missing should not be found
+    # only in the error log.
+    [[ $removed -gt 0 ]] && echo " * Removed $removed link(s) from $dir that could have been planted by another account; the paths are in $error_log"
+    chown -R root:root "$dir" >>$error_log 2>&1
+    chmod -R go-w "$dir" >>$error_log 2>&1
+    # Only now, with the tree clean and root's, may an early exit reopen it:
+    # bin/installfog.sh's EXIT trap calls _reopenTftpGate, which acts only
+    # when this is set.
+    _tftpGateClosed="$dir"
+}
+# Reopens the TFTP tree _lockTftpTree closed (mode 755 on the top directory),
+# so the TFTP daemon and the storage account can reach it again. A no-op
+# unless a lock has completed. Called at the end of configureTFTPandPXE, and
+# from installfog.sh's EXIT trap: a callee inside the gate can exit the
+# installer (_resolveNetbootHost, errorStat), and a tree left at 700 fails
+# every PXE client until the next install.
+_reopenTftpGate() {
+    [[ -n $_tftpGateClosed ]] || return 0
+    chmod 755 "${_tftpGateClosed%/}/." >>$error_log 2>&1
+    _tftpGateClosed=""
+}
 configureTFTPandPXE() {
     # Fills $tftpdirsrc, which is now a staging directory rather than tracked
     # build output, so this has to happen before anything reads from it.
@@ -4717,11 +5062,6 @@ configureTFTPandPXE() {
     # relative order does not matter and nothing reads the tree until the copy
     # loop below.
     downloadipxe || return 1
-    [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ ! -d ${tftpdirdst} ]] && mkdir -p $tftpdirdst >>$error_log 2>&1
-    [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
-    [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     PKI_client_cert_dir=${PKI_client_cert_dir//\/$}
     if _needsLocalIpxeBuild; then
         # The one case a release asset cannot serve: CERT=/TRUST= bake this
@@ -4787,6 +5127,17 @@ configureTFTPandPXE() {
         [[ $buildstat -eq 0 ]] && ipxeBuildStampPending="$(_ipxeBuildStampValue)"
         cd $workingdir
     fi
+    # The tree is locked here, after the download and the optional build, so a
+    # failure in either returns with the live tree untouched and still served.
+    # Nothing above writes into $tftpdirdst. From here to the reopen at the end
+    # of this function the storage account cannot reach the tree. See
+    # _lockTftpTree for why it must not own it.
+    [[ ! -d ${tftpdirdst} ]] && mkdir -p $tftpdirdst >>$error_log 2>&1
+    _lockTftpTree "$tftpdirdst"
+    [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
+    [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
+    [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
+    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     _copyIpxeTree
     if [[ -n $ipxeBuildStampPending ]]; then
         printf '%s' "$ipxeBuildStampPending" > "${tftpdirdst%/}/.fog-ipxe-build" 2>>$error_log
@@ -4867,24 +5218,36 @@ configureTFTPandPXE() {
         secureboot/autoexec.ipxe \
         secureboot/arm64-efi/autoexec.ipxe
     _retireStaleEfiPaths
-    chown -R ${SVC_user} $tftpdirdst >>$error_log 2>&1
+    # Root owns the TFTP tree (see _lockTftpTree). The storage account owns only
+    # pxelinux.cfg/ and fog-uboot/, because UbootTftpSync writes them over SFTP
+    # as FOG_TFTP_FTP_USERNAME (= SVC_user). They sit in the root-owned TFTP
+    # root. The chown below makes the whole tree root's; the U-Boot step after
+    # the chmod walks hands those two back. Root writes nothing inside them
+    # anywhere in the installer (_signLocalIpxe prunes them). The chown -R
+    # there also hands back the files an earlier run left in them: a
+    # root-owned file would refuse the next SFTP overwrite.
+    chown -R root:root $tftpdirdst >>$error_log 2>&1
     chown -R ${SVC_user} $webdirdest/service/ipxe >>$error_log 2>&1
-    find $tftpdirdst -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    # management/logs is pruned: this runs AFTER configureHttpd() on a full
-    # install, and a flat 755 here would strip the setgid bit that makes a
-    # root daemon's log file carry the web group. Losing it denies the web
-    # user today's log for the life of the install.
-    #
-    # ${webdirdest%/} rather than $webdirdest: the variable always carries a
-    # trailing slash, find renders children under the start point verbatim,
-    # and "<dir>//management/logs" matches nothing -- so the prune would
-    # silently do nothing and the setgid bit would be stripped anyway.
-    find $webdirdest -type d -path "${webdirdest%/}/management/logs" -prune -o \
-        -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    # ! -type l: the storage account owns this tree (chown above), and chmod
-    # follows a link to its target. A link planted here would hand root's
-    # chmod any file on the box.
+    # -mindepth 1: the top directory stays mode 700 until the reopen at the end
+    # of this function. Every walk below is by path and is safe only while the
+    # storage account cannot reach the tree.
+    find $tftpdirdst -mindepth 1 -type d -exec chmod 755 {} \; >>$error_log 2>&1
+    find $webdirdest -type d -exec chmod 755 {} \; >>$error_log 2>&1
+    # ! -type l: chmod follows a link to its target. The lock removed every
+    # link the storage account planted; this keeps a root-owned one out too.
     find $tftpdirdst ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
+    # The two U-Boot directories go to the storage account only AFTER the two
+    # by-path walks above. The gate stops a new SFTP or FTP session, but not
+    # one whose working directory was already inside the tree; once it owns a
+    # directory, such a session could swap a file for a link between find's
+    # test and chmod. chown -R and chmod on the directory entry are not by
+    # path inside it, so they are safe here.
+    local uboot_dir
+    for uboot_dir in pxelinux.cfg fog-uboot; do
+        mkdir -p "${tftpdirdst%/}/$uboot_dir" >>$error_log 2>&1
+        chown -R ${SVC_user}:${SVC_user} "${tftpdirdst%/}/$uboot_dir/." >>$error_log 2>&1
+        chmod 755 "${tftpdirdst%/}/$uboot_dir/." >>$error_log 2>&1
+    done
     configureDefaultiPXEfile
     # GH-963: must come AFTER every file is in place, configureDefaultiPXEfile
     # included. restorecon only fixes what already exists, so anything written
@@ -4894,6 +5257,10 @@ configureTFTPandPXE() {
     # two are what the distro packages use; var_t covers Arch's /srv/tftp and
     # Alpine's /var/tftpboot, which resolve there and work as-is.
     setSELinuxContext "$tftpdirdst" tftpdir_t tftpdir_rw_t var_t
+    # Reopen the gate _lockTftpTree closed: the LAST operation on the tree, so
+    # the TFTP daemon and the storage account (SFTP into pxelinux.cfg/ and
+    # fog-uboot/) can reach it again. See _reopenTftpGate for the exit path.
+    _reopenTftpGate
     dots 'Setting up and starting TFTP Server'
     case $systemctl in
         yes)
@@ -4983,7 +5350,10 @@ configureMinHttpd() {
     echo "require '../commons/base.inc.php';" >> "$webdirdest/management/index.php"
     echo "require '../commons/text.php';" >> "$webdirdest/management/index.php"
     echo "ob_start();" >> "$webdirdest/management/index.php"
-    echo "FOGCore::getClass('FOGPageManager')->render();" >> "$webdirdest/management/index.php"
+    # Fully qualified: 1.6 no longer aliases core classes into the global
+    # namespace (ADR 0013), so a bare FOGCore here is a fatal error and every
+    # node-relayed request -- Wake-on-LAN above all -- answers 500 (#2594).
+    echo '(new \FOG\Base\FOGPageManager())->render();' >> "$webdirdest/management/index.php"
     echo "ob_end_clean();" >> "$webdirdest/management/index.php"
     echo "die(_('This is a storage node, please do not access the web ui here!'));" >> "$webdirdest/management/index.php"
 }
@@ -5036,8 +5406,14 @@ resolveDHCPEngine() {
     DHCP_engine="${DHCP_engine,,}"
     if [[ -z ${DHCP_engine} ]]; then
         if pkgIsInstalled "$iscpkg"; then
-            # A prior ISC install is left on ISC unless the admin opts in.
-            DHCP_engine="isc"
+            if [[ -n $keapackage && $iscpkg == "$keapackage" ]]; then
+                # Alpine has no ISC package: $iscpkg is the Kea package, so
+                # an installed one is Kea, and "isc" would exit 3 below (#2575).
+                DHCP_engine="kea"
+            else
+                # A prior ISC install is left on ISC unless the admin opts in.
+                DHCP_engine="isc"
+            fi
         elif [[ -n $keapackage ]] && pkgIsAvailable "$keapackage"; then
             DHCP_engine="kea"
         else
@@ -5078,6 +5454,11 @@ resolveDHCPEngine() {
         [[ -n $keapackage ]] && FOG_packages="${FOG_packages//$keapackage/$iscpkg}"
         [[ -n $dnsmasqpackage ]] && FOG_packages="${FOG_packages//$dnsmasqpackage/$iscpkg}"
     fi
+    # The Kea and dnsmasq arms set their own service name. ISC must too: the
+    # saved DHCP_service_name from a Kea or dnsmasq run otherwise stays, and
+    # configureDHCP enables and starts that engine instead of ISC (#2575).
+    # This also covers the Kea-unavailable fallback to ISC above.
+    [[ ${DHCP_engine} == isc && -n $iscservice ]] && DHCP_service_name="$iscservice"
 }
 # With --dhcp6-range and FOG running DHCP on the dnsmasq engine,
 # fog-dnsmasq serves DHCPv6 too. Kea DHCPv6 then stays off.
@@ -5281,6 +5662,13 @@ pkgFirstAvailable() {
         pkgIsAvailable "$p" && { echo "$p"; return 0; }
     done
     return 1
+}
+# The package that provides the wget command. Fedora 44 dropped "wget" and
+# ships wget2-wget; everywhere else "wget" wins. Falls back to "wget" so a
+# repository with neither still reports the usual "Does not exist".
+# Used by installPackages and listPackages.
+_wgetPackage() {
+    pkgFirstAvailable "wget" "wget2-wget" || echo "wget"
 }
 pkgFirstInstalled() {
     local p
@@ -5615,6 +6003,16 @@ installPackages() {
             # pdo_sqlite and zip for the WinGet installer cache; see the
             # redhat arm above for why this is not only in the distro list.
             FOG_packages="${FOG_packages} php${php_apk}-pdo_sqlite php${php_apk}-zip"
+            # tokenizer for Schema::sectionHashes(). Here and not only in
+            # lib/alpine/config.sh, for the same reason: an upgrade reuses the
+            # saved FOG_packages, so an existing server never sees that list.
+            # Both are added only when missing: a fresh list already has them.
+            [[ " ${FOG_packages} " == *" php${php_apk}-tokenizer "* ]] \
+                || FOG_packages="${FOG_packages} php${php_apk}-tokenizer"
+            # coreutils for `readlink -m`, which BusyBox lacks. Here too, so
+            # an upgrade from a saved list without it gets it.
+            [[ " ${FOG_packages} " == *" coreutils "* ]] \
+                || FOG_packages="${FOG_packages} coreutils"
             sed -i '/\/v3\.15\/community$/s/^#[[:space:]]*//' /etc/apk/repositories
             ;;
         4)
@@ -5625,6 +6023,8 @@ installPackages() {
             ;;
     esac
     errorStat $?
+    _addSendFilePackage
+    _apachePackagesForEngine
     dots "Preparing Package Manager"
     $packmanUpdate >>$error_log 2>&1
     if [[ ${FOG_os_id} -eq 2 ]]; then
@@ -5692,6 +6092,9 @@ installPackages() {
                 available_sqlserver=$(pkgFirstAvailable $sqlserverlist)
                 [[ -n $installed_sqlserver ]] && x=$installed_sqlserver || x=$available_sqlserver
                 [[ $x == mariadb-server ]] && queueMariadbCompat mariadb-server-compat
+                ;;
+            wget)
+                x=$(_wgetPackage)
                 ;;
             php-json)
                 altpkg=$(pkgFirstAvailable php-json php-common)
@@ -5921,10 +6324,15 @@ checkPhpRequirements() {
     # Arch ships these extensions disabled and configureHttpd enables them
     # later in this run, so a check here would report a false gap there.
     [[ ${FOG_os_id} -eq 4 ]] && return 0
+    # tokenizer: Schema::sectionHashes() calls token_get_all(); Alpine splits
+    # the extension out, and the schema deploy died with HTTP 500 without it.
+    local exts="curl ftp gettext json mbstring openssl pdo_mysql tokenizer"
     # The services also fork and signal, which FPM never does.
-    local exts="curl ftp gettext json mbstring openssl pdo_mysql"
     checkPhpExtensions "PHP CLI" "$phpbin" $exts pcntl posix
-    checkPhpExtensions "PHP-FPM" "$found" $exts
+    # posix in FPM too: the web tier trusts a cache file in FOG_CACHE_DIR only
+    # when posix can confirm this process owns it (#2595). Without it every
+    # cache misses, and each request rescans the code tree.
+    checkPhpExtensions "PHP-FPM" "$found" $exts posix
 }
 # A warning, not a stop: the package step already confirmed the packages, and
 # a missing extension breaks one feature rather than the whole UI.
@@ -6935,12 +7343,12 @@ configureMySql() {
         # syntax error. The check could only ever fail, which made every
         # DB_external=1 install exit 1 here, and the error below named an
         # empty database.
-        mysql -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" -e "USE ${DB_name};" >/dev/null 2>&1
+        $sqlclient -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" -e "USE ${DB_name};" >/dev/null 2>&1
         local externalok=$?
         # GH-685: an external master without TLS is refused outright by a modern
         # MariaDB client. See detectMysqlSslOption.
         if [[ $externalok -ne 0 ]] && detectMysqlSslOption -h "${DB_host}" -u "${DB_user}" -p"${DB_password}"; then
-            mysql -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" $mysqlsslopt -e "USE ${DB_name};" >/dev/null 2>&1
+            $sqlclient -h "${DB_host}" -u "${DB_user}" -p"${DB_password}" $mysqlsslopt -e "USE ${DB_name};" >/dev/null 2>&1
             externalok=$?
         fi
 
@@ -7049,7 +7457,7 @@ configureMySql() {
     # option strings. Only TCP connections negotiate TLS -- an empty
     # ${DB_host} means the local socket, where the question cannot arise.
     if [[ -n ${DB_host} ]] \
-        && ! mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1 \
+        && ! $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1 \
         && detectMysqlSslOption $sqloptionsuser --password="${DB_password}"; then
         host="${host} ${mysqlsslopt}"
         sqloptionsroot="${sqloptionsroot} ${mysqlsslopt}"
@@ -7058,11 +7466,11 @@ configureMySql() {
     # stderr goes to the error log, not /dev/null: this is the step that fails
     # when the server or the client binary is missing, and GH-2115 reported
     # it as a failure with nothing in the log to say why.
-    mysqladmin $host ping >/dev/null 2>>$error_log || mysqladmin $host ping >/dev/null 2>>$error_log || mysqladmin $host ping >/dev/null 2>>$error_log
+    $sqladmin $host ping >/dev/null 2>>$error_log || $sqladmin $host ping >/dev/null 2>>$error_log || $sqladmin $host ping >/dev/null 2>>$error_log
     errorStat $?
 
     dots "Setting up MySQL user and database"
-    mysql $sqloptionsroot --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsroot --execute="SELECT 1" >/dev/null 2>&1
     connect_as_root=$?
     if [[ $connect_as_root -eq 0 ]]; then
         # Try to detect if we can login to the database as root without a password
@@ -7075,8 +7483,8 @@ configureMySql() {
         # MariaDB 10.4 introduced a new table called mysql.global_priv to keep the
         # login information. While mysql.user still exists mysql.global_priv is now
         # in charge. So we need to check that first.
-        mysqlrootauth=$(mysql $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
-        [[ -z $mysqlrootauth ]] && mysqlrootauth=$(mysql $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
+        mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
+        [[ -z $mysqlrootauth ]] && mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
         if [[ -z $mysqlrootauth && -z $autoaccept ]]; then
             echo
             echo "   The installer detected a blank database *root* password. This"
@@ -7113,15 +7521,15 @@ configureMySql() {
             # automatically which was not the case in MariaDB 10.1 and is causing trouble.
             # So instead of SET PASSWORD we now use mysqladmin as it does not alter the
             # MariaDB auth plugin used.
-            mysqladmin $sqloptionsroot password "${snmysqlrootpass}" >>$error_log 2>&1
+            $sqladmin $sqloptionsroot password "${snmysqlrootpass}" >>$error_log 2>&1
         fi
-        snmysqlstoragepass=$(mysql -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+        snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     else
-        snmysqlstoragepass=$(mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+        snmysqlstoragepass=$($sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     fi
-    mysql $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogmaster=$?
-    mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SELECT 1" >/dev/null 2>&1
+    $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogstorage=$?
     if [[ $connect_as_fogmaster -eq 0 && $connect_as_fogstorage -eq 0 ]]; then
         echo "Skipped"
@@ -7140,12 +7548,12 @@ configureMySql() {
         read -rs snmysqlrootpass
         echo
         echo
-        mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+        $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
         if [[ $? -ne 0 ]]; then
             echo "   Unable to connect to the database using the given password!"
             echo -n "   Try again: "
             read -rs snmysqlrootpass
-            mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
+            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >/dev/null 2>&1
             if [[ $? -ne 0 ]]; then
                 echo
                 echo "   Failed! Terminating installer now."
@@ -7154,7 +7562,7 @@ configureMySql() {
         fi
     fi
 
-    snmysqlstoragepass=$(mysql -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+    snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     # generate a new fogstorage password if it doesn't exist yet or if it's old style fs0123456789
     if [[ -z $snmysqlstoragepass ]]; then
         snmysqlstoragepass=$(generatePassword 20)
@@ -7219,7 +7627,7 @@ DROP PROCEDURE IF EXISTS ${DB_name}.create_user_if_not_exists ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
-    mysql $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-and-user-setup.sql" >>$error_log 2>&1
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-and-user-setup.sql" >>$error_log 2>&1
     errorStat $?
 }
 configureFOGService() {
@@ -7846,86 +8254,9 @@ _installPkiAdminHelper() {
     # prints its own dots()/OK pair and would run into an unterminated line.
     setSELinuxContext "$stagedir" fog_share_t
 }
-# Ask the master for a certificate, as a storage node.
-#
-# Returns non-zero on any failure, and every caller treats that as "carry on
-# with what this node did before". That fallback is not politeness: a node
-# install must not break against a master that has not been updated yet, and
-# during a staged rollout that is the normal case rather than the exception.
-#
-# Authentication is an HMAC over the request keyed with the fogstorage
-# password, which this node already holds because it is how it reaches the
-# master's database. The secret never crosses the wire. TLS verification is off
-# for the same reason it has to be: this runs before the node has a certificate
-# anything would trust, which is what it is here to fix.
-_requestNodeCert() {
-    local type="$1" keyout="$2" pemout="$3" chainout="$4"
-    local csr b64 mac resp tmpdir st=0
-
-    [[ -z ${DB_host} || -z ${DB_password} ]] && return 1
-    [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
-    command -v curl >/dev/null 2>&1 || return 1
-    command -v jq >/dev/null 2>&1 || return 1
-
-    tmpdir=$(mktemp -d) || return 1
-    csr="${tmpdir}/node.csr"
-    # A fresh keypair each time. The node has no certificate to preserve
-    # compatibility with -- unlike the communication key, nothing has pinned
-    # this one.
-    openssl genrsa -out "${tmpdir}/node.key" 4096 >>$error_log 2>&1 || st=1
-    # The subject is a formality: the master ignores the names in this request
-    # entirely and issues for what its own record of this node says. Sending
-    # them anyway keeps the CSR well-formed and readable in a log.
-    openssl req -new -sha256 -key "${tmpdir}/node.key" -out "$csr" \
-        -subj "/CN=${NET_hostname:-${NET_fog_server_ip}}" >>$error_log 2>&1 || st=1
-    if [[ $st -ne 0 ]]; then
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    # openssl base64 -A rather than base64 -w0: busybox base64 has no -w.
-    b64=$(openssl base64 -A -in "$csr" 2>>$error_log)
-    # Exactly the bytes the endpoint hashes: type, LF, the base64 body, and
-    # nothing after it. printf, not echo, because echo appends a newline and
-    # the two sides would then disagree by one byte and every request would be
-    # rejected as a bad signature.
-    mac=$(printf '%s\n%s' "$type" "$b64" \
-        | openssl dgst -sha256 -hmac "${DB_password}" -hex 2>>$error_log \
-        | awk '{print $NF}')
-    # -k on purpose. This is the node<->master bootstrap: a node that has
-    # never been issued a certificate has no anchor for the master either. The
-    # control on this request is not TLS but the HMAC computed just above, keyed
-    # on ${DB_password} -- a secret only a genuine node of this master holds -- and
-    # what comes back is a certificate chain the caller validates on its own
-    # terms. See registerStorageNode for the full reasoning.
-    resp=$(curl -sS --noproxy '*' -k -X POST \
-        -d "type=${type}" \
-        -d "hmac=${mac}" \
-        --data-urlencode "csr=${b64}" \
-        "${WEB_url_proto:-http}://${DB_host}${WEB_root}service/nodecert.php" 2>>$error_log)
-
-    if [[ -z $resp ]] || ! echo "$resp" | jq -e '.leaf' >/dev/null 2>&1; then
-        # Surface the master's own explanation when it gave one -- "no storage
-        # node is registered at this address" is a different problem from "the
-        # master is too old", and they need different fixes.
-        local why
-        why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
-        [[ -n $why ]] && echo " * The master declined to issue a ${type} certificate: ${why}"
-        rm -rf "$tmpdir" >>$error_log 2>&1
-        return 1
-    fi
-    echo "$resp" | jq -r '.leaf'  > "$pemout" 2>>$error_log || st=1
-    echo "$resp" | jq -r '.chain' > "$chainout" 2>>$error_log || st=1
-    cp -f "${tmpdir}/node.key" "$keyout" >>$error_log 2>&1 || st=1
-    rm -rf "$tmpdir" >>$error_log 2>&1
-    [[ $st -ne 0 ]] && return 1
-    # A truncated or empty body passes the jq check above but produces a file
-    # openssl cannot read, so confirm the certificate before the vhost is
-    # pointed at it.
-    openssl x509 -in "$pemout" -noout >/dev/null 2>&1 || return 1
-    chmod 0600 "$keyout" >>$error_log 2>&1
-    chmod 0644 "$pemout" "$chainout" >>$error_log 2>&1
-    return 0
-}
+# _requestNodeCert, which asks the master for a node's certificate, lives in
+# packages/pki/node-cert-request.sh and is sourced at the top of this file. The
+# daily renewal job (renewal-helper) uses the same function (#2592).
 # Replace this node's self-signed web certificate with one the master issued.
 #
 # Runs LATE, after registerStorageNode, and that ordering is the whole reason
@@ -7951,10 +8282,24 @@ _installNodeWebCert() {
     # the old one, so ask the master again. The text, not the exit status:
     # OpenSSL 1.1 exits 0 on a mismatch, 3.x exits 1.
     # An empty address prints "IP  does match" on both, so it is not a match.
+    #
+    # "Good" also means more than 30 days left, the same window the main
+    # server's web certificate uses (_createWebLeaf). Without it a leaf with 10
+    # days left still verifies, so the node kept it and asked the master again
+    # only after it had expired (#2592).
+    #
+    # issued: the master issued the leaf. -no_check_time, so an expired leaf
+    # still counts as the master's; the expiry has its own check below.
+    # named: the leaf names this node's address.
+    local issued=0 named=0
     if [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1 && \
+        openssl verify -no_check_time -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
+        issued=1
         openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkip "${NET_fog_server_ip}" 2>>$error_log \
-            | grep -q ' does match'; then
+            | grep -q ' does match' && named=1
+    fi
+    if [[ $issued -eq 1 && $named -eq 1 ]] && \
+        openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         # Still point ${PKI_web_trust_chain} at it. writeUpdateFile runs BEFORE this
         # function on a node (installfog.sh), so the assignment in the success
         # branch below is never persisted -- which means on every LATER run
@@ -7973,16 +8318,31 @@ _installNodeWebCert() {
         # certificate from memory until something else restarts it.
         systemctl reload "${WEB_server_engine}" >>$error_log 2>&1 || \
             systemctl restart "${WEB_server_engine}" >>$error_log 2>&1
-    elif [[ -f $chain && -f ${PKI_web_vhost_cert} && -n ${NET_fog_server_ip} ]] && \
-        openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
-        # The master issued one before, it still verifies, and the guard above
-        # turned it down only because it does not name this address.
+    elif [[ $issued -eq 1 ]]; then
+        # The master issued the leaf this node keeps serving, so the trust
+        # anchor is still the master's chain, the same as the early return
+        # above. Without this, a refused renewal anchors the node's own
+        # self-signed CA from .fogsettings.
+        PKI_web_trust_chain="$chain"
+        # The guard above turned the leaf down because it does not name this
+        # address, or because it has 30 days or fewer left, or has expired.
+        # Name the reason that applies (#2592).
         echo "Skipped"
-        echo " * This node keeps the certificate the master issued earlier. It"
-        echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
-        echo "   that address rejects it."
-        echo " * Make sure Storage Management lists this node at"
-        echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        if [[ $named -eq 1 ]]; then
+            local verb=expires
+            openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend 0 >/dev/null 2>&1 || verb=expired
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
+            echo "   and the master did not issue a new one."
+            echo " * Check that the master is reachable, then re-run the installer here"
+            echo "   before that date."
+        else
+            echo " * This node keeps the certificate the master issued earlier. It"
+            echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
+            echo "   that address rejects it."
+            echo " * Make sure Storage Management lists this node at"
+            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+        fi
     else
         echo "Skipped"
         echo " * This node keeps its own self-signed certificate, which is what"
@@ -8670,7 +9030,7 @@ _servedCertServes() {
 # fail-safe answer: every caller falls through to the certificate name on it.
 _currentWebHostRow() {
     local value
-    value=$(mysql $sqloptionsuser --password="${DB_password}" -N -B \
+    value=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
         --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_HOST'" \
         ${DB_name} 2>>$error_log)
     value="${value#"${value%%[![:space:]]*}"}"
@@ -8809,9 +9169,14 @@ _resolveNetbootHost() {
 # These calls used to pass -k. That mattered more than it looks: the schema
 # update carries X-Fog-Install-Token, a secret that grants a schema deploy on a
 # server with no users yet, and it was being handed to whoever answered.
+#
+# $1 = https forces the anchor whatever ${WEB_url_proto} says. The schema POST
+# goes over HTTPS on an http-only install too (see updateDB), and checkWebTier
+# can follow the redirect to HTTPS. The store does not know FOG's CA yet at
+# that point.
 _resolveSelfCacert() {
     selfCacertOpts=()
-    [[ ${WEB_url_proto} == https ]] || return 0
+    [[ ${WEB_url_proto} == https || $1 == https ]] || return 0
     # A leaf issued outside FOG chains to a PUBLIC root the system store
     # already holds. --cacert REPLACES that store rather than adding to it, so
     # naming FOG's own root here does not add trust -- it removes the only
@@ -8821,6 +9186,27 @@ _resolveSelfCacert() {
     _resolveTrustAnchor >>$error_log 2>&1 || return 0
     [[ -s $trustAnchorPem ]] || return 0
     selfCacertOpts=(--cacert "$trustAnchorPem")
+}
+# The --resolve arguments for a call this server makes to ITSELF by name (#2562).
+#
+# Sets $selfResolveOpts, which callers splice in as "${selfResolveOpts[@]}".
+# The self-calls dial $(_servedCertName), because the certificate is issued for
+# the name. But /etc/hosts resolves that name first, and Debian maps a machine's
+# own FQDN to 127.0.1.1. nginx listens on ${NET_fog_server_ip}:443 only, on
+# purpose, so that it serves FOG's certificate for FOG's address and not for
+# every site on a shared nginx. So the probe got "connection refused" and the
+# install stopped. --resolve sends the connection to the address the web server
+# listens on, and keeps the name for SNI and for the certificate check. It
+# covers both ports, because -L can follow the :80 redirect to :443.
+#
+# Empty when there is no address, or when the name is the address already.
+_resolveSelfAddress() {
+    local name="$1" addr
+    selfResolveOpts=()
+    addr=$(echo ${NET_fog_server_ip} | awk '{print $1}')
+    [[ -z $name || -z $addr || $name == "$addr" ]] && return 0
+    [[ $addr == *:* ]] && addr="[${addr}]"
+    selfResolveOpts=(--resolve "${name}:80:${addr}" --resolve "${name}:443:${addr}")
 }
 # Anchor this server's own CA in this server's own system trust store.
 #
@@ -8933,6 +9319,71 @@ _installCATrustAnchor() {
 _pkiBoxLine() {
     printf "  #%-65s#\n" "$1"
 }
+# Installs the daily job that renews the web leaf (#2590): it runs
+# "renewal-helper --zone web --if-due", which does nothing until the leaf is
+# within 30 days of expiry. On a storage node the same job asks the master for
+# the new leaf. $1 is an optional root prefix, empty on a real
+# install; the tests give a scratch directory.
+#   systemd:  fog-cert-renew.service + fog-cert-renew.timer in /etc/systemd/system
+#   Alpine:   /etc/periodic/daily/fog-cert-renew
+#   others:   /etc/cron.daily/fog-cert-renew
+# The job names are extensionless on purpose: run-parts skips a name with a dot.
+_installCertRenewalJob() {
+    local root="${1:-}" helper st=0 unitdir
+    # A storage node gets the job too: there renewal-helper asks the master for
+    # a new leaf instead of signing one itself (#2592).
+    helper="$(_pkiRootDir)/renewal-helper"
+    if [[ $systemctl == yes ]]; then
+        unitdir="${root}/etc/systemd/system"
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        cat > "${unitdir}/fog-cert-renew.service" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Renew the FOG web certificate when it is due
+
+[Service]
+Type=oneshot
+ExecStart=${helper} --zone web --if-due
+EOF
+        cat > "${unitdir}/fog-cert-renew.timer" 2>>$error_log <<EOF || st=1
+[Unit]
+Description=Check daily whether the FOG web certificate is due for renewal
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+        chmod 644 "${unitdir}/fog-cert-renew.service" "${unitdir}/fog-cert-renew.timer" >>$error_log 2>&1 || st=1
+        systemctl daemon-reload >>$error_log 2>&1 || st=1
+        systemctl enable --now fog-cert-renew.timer >>$error_log 2>&1 || st=1
+    else
+        if [[ ${FOG_os_id} -eq 3 ]]; then
+            unitdir="${root}/etc/periodic/daily"
+        else
+            unitdir="${root}/etc/cron.daily"
+        fi
+        mkdir -p "$unitdir" >>$error_log 2>&1 || st=1
+        printf '#!/bin/sh\nexec %s --zone web --if-due\n' "$helper" > "${unitdir}/fog-cert-renew" 2>>$error_log || st=1
+        chmod 755 "${unitdir}/fog-cert-renew" >>$error_log 2>&1 || st=1
+    fi
+    return $st
+}
+# The uninstaller's half of _installCertRenewalJob. Safe to repeat. It does
+# not reload systemd: its one caller, uninstallFOG, reloads once after it.
+_removeCertRenewalJob() {
+    local root="${1:-}"
+    if [[ $systemctl == yes ]]; then
+        systemctl disable --now fog-cert-renew.timer >>$error_log 2>&1
+    fi
+    rm -f "${root}/etc/systemd/system/fog-cert-renew.service" \
+        "${root}/etc/systemd/system/fog-cert-renew.timer" \
+        "${root}/etc/periodic/daily/fog-cert-renew" \
+        "${root}/etc/cron.daily/fog-cert-renew" >>$error_log 2>&1 || return 1
+    return 0
+}
 _hardenPkiPermissions() {
     dots "Restricting private key access"
     local sbca="$(_pkiZoneDir secureboot)/ca/.fogSBCA.key"
@@ -9039,6 +9490,13 @@ _hardenPkiPermissions() {
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
     install -o root -g root -m 0755 ../packages/pki/renewal-helper \
         "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    # renewal-helper sources this beside itself on a storage node (#2592). It is
+    # a library, not a command, so 0644.
+    install -o root -g root -m 0644 ../packages/pki/node-cert-request.sh \
+        "$(_pkiRootDir)/node-cert-request.sh" >>$error_log 2>&1
+    # The daily --if-due job (#2590). A failure here must not fail the install.
+    _installCertRenewalJob \
+        || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
     # A storage node does not hold the fleet's root CA -- whatever CA it
     # minted (or was issued) is local to itself, so "restore it to issue a
     # certificate for a new storage node" is nonsense advice on the node
@@ -9256,11 +9714,17 @@ _warnSshPasswordAuth() {
     sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
     [[ -n $sshd ]] || return 0
     # One sshd -T call; all three settings come from it.
+    #
+    # Each awk reads to the end and keeps the first match, rather than
+    # calling exit. An early exit closes the pipe while echo is still
+    # writing, and where SIGPIPE is ignored (a GitHub runner, a systemd unit)
+    # bash then prints "echo: write error: Broken pipe" -- noise in an
+    # install that this function promises to keep silent.
     cfg=$("$sshd" -T -C "user=${user},host=localhost,addr=${addr}" 2>/dev/null)
-    pa=$(echo "$cfg" | awk 'tolower($1) == "passwordauthentication" {print tolower($2); exit}')
+    pa=$(echo "$cfg" | awk '!f && tolower($1) == "passwordauthentication" {print tolower($2); f = 1}')
     [[ $pa == no ]] || return 0
-    pk=$(echo "$cfg" | awk 'tolower($1) == "pubkeyauthentication" {print tolower($2); exit}')
-    akf=$(echo "$cfg" | awk 'tolower($1) == "authorizedkeysfile" {$1 = ""; sub(/^ /, ""); print; exit}')
+    pk=$(echo "$cfg" | awk '!f && tolower($1) == "pubkeyauthentication" {print tolower($2); f = 1}')
+    akf=$(echo "$cfg" | awk '!f && tolower($1) == "authorizedkeysfile" {$1 = ""; sub(/^ /, ""); print; f = 1}')
     # Since GH-2058 FOGSSH tries FOG's key first, so a user with the key
     # needs no password login. The flag is set by _authorizeFogSshKey, which
     # both the master and a node go through. The key helps only if sshd reads
@@ -9449,35 +9913,18 @@ configureStorage() {
             _asSvc mkdir -m 775 "$dir" >>$error_log 2>&1 || st=1
         fi
     done
-    # The starter files, written as the storage account. $1 is the share,
+    # The mount check files, written as the storage account. $1 is the share,
     # $2 the capture directory. Each step runs only when its target is absent,
     # and each runs on its own. A failure is logged and is not fatal, as it
     # was before: only the share and capture directories decide the status.
+    #
+    # No script folder or starter script is created here. The scripts FOS runs
+    # as root live in the script store on the FOG server (_ensureFosScriptsStore),
+    # because a host that reaches the share could write a script there. An
+    # existing copy on the share is never deleted or renamed.
     _asSvc /bin/sh -s -- "$share" "$capture" >>$error_log 2>&1 <<'EOF'
 [ -e "$1/.mntcheck" ] || { touch "$1/.mntcheck"; chmod 775 "$1/.mntcheck"; }
-[ -d "$1/postdownloadscripts" ] || mkdir -m 775 "$1/postdownloadscripts"
-f="$1/postdownloadscripts/fog.postdownload"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom postimaging scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post download scripts are' \
-        '#. ${postdownpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-fi
 [ -e "$2/.mntcheck" ] || { touch "$2/.mntcheck"; chmod 775 "$2/.mntcheck"; }
-[ -d "$2/postinitscripts" ] || mkdir -m 775 "$2/postinitscripts"
-f="$2/postinitscripts/fog.postinit"
-if [ ! -e "$f" ]; then
-    printf '%s\n' '#!/bin/bash' \
-        '## This file serves as a starting point to call your custom pre-imaging/post init loading scripts.' \
-        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
-        '## Syntax of post init scripts are' \
-        '#. ${postinitpath}<SCRIPTNAME>' >"$f"
-    chmod 775 "$f"
-elif ! head -1 "$f" | grep -q '^#!/bin/bash'; then
-    sed -i '1i#!/bin/bash' "$f"
-fi
 EOF
     errorStat $st
     # GH-964: on the lab this directory was unlabeled_t, which is worse than
@@ -9503,6 +9950,107 @@ EOF
     # fcontext registered for ${STORAGE_image_share_path} would not cover it.
     setSELinuxContext "${STORAGE_image_share_path}" fog_share_t
     setSELinuxContext "$storageLocationCapture" fog_share_t
+}
+# Runs a command as the web user, with no shell expansion of its arguments.
+# The script store is written by the web tier, so a folder the installer makes
+# for a storage group is made by the web user: root never writes inside a
+# folder that the web group can write, where a planted link would redirect it.
+_asWebUser() {
+    local cmd
+    printf -v cmd '%q ' "$@"
+    (cd / && su -s "$BASH" "$apacheuser" -c "$cmd" 2>>$error_log)
+}
+# The script store: ${fogprogramdir}/fos-scripts, FOG server install only.
+#
+# It holds the scripts FOS runs as root (the post-init and post-download
+# trees), one set per storage group, and FOS fetches them from the FOG server
+# over HTTPS (service/fosscripts.php). Nothing in it is reachable over NFS,
+# FTP or SFTP, so no host that reaches a share can write a script that FOS
+# runs as root.
+#
+# root:${apacheuser} 2770. PHP runs as the web user, so the web tier writes the
+# leaf folders. This adds no trust: the web tier already controls FOS through
+# the hostinfo.php reply. The storage account gets no access at all. Created
+# only when root alone controls ${fogprogramdir}, because root chowns and chmods
+# the folder: a parent another account can change could redirect that.
+# The folder is outside the web root, every ftppath, every NFS export and the
+# TFTP root.
+_ensureFosScriptsStore() {
+    local store="${fogprogramdir%/}/fos-scripts" st=0
+    dots "Creating the FOS script store"
+    if ! _rootControlledDir "${fogprogramdir%/}"; then
+        echo "Skipped (${fogprogramdir%/} is not controlled by root alone)"
+        return 0
+    fi
+    if [[ -L $store ]]; then
+        echo "Failed ($store is a symlink)"
+        return 1
+    fi
+    mkdir -p "$store" >>$error_log 2>&1 || st=1
+    chown "root:${apacheuser}" "$store" >>$error_log 2>&1 || st=1
+    chmod 2770 "$store" >>$error_log 2>&1 || st=1
+    errorStat $st
+    # Same reasoning as the cache directory: unlabeled, PHP cannot write it
+    # on an enforcing host.
+    setSELinuxContext "$store" httpd_sys_rw_content_t
+}
+# Creates an empty pair of script folders for every storage group that has
+# none, except a group listed in .import-pending: a group whose import failed
+# stays without folders (fail closed) until its import succeeds. Reads no
+# share. The folders are made by the web user (_asWebUser).
+_ensureFosScriptGroupDirs() {
+    local store="${fogprogramdir%/}/fos-scripts" body id name pending="" made=0
+    [[ -d $store && ! -L $store ]] || return 0
+    body=$(_runMaintenanceScript create_update_node.php listGroups) || {
+        echo " * The storage groups could not be listed, so no script folders were made."
+        return 0
+    }
+    if [[ -f $store/.import-pending ]]; then
+        pending=" $(tr -cs '0-9' ' ' <"$store/.import-pending") "
+    fi
+    while IFS=$'\t' read -r id name; do
+        [[ $id =~ ^[0-9]+$ ]] || continue
+        [[ $pending == *" $id "* ]] && continue
+        [[ -e $store/$id || -L $store/$id ]] && continue
+        # chmod after mkdir: the uutils mkdir that Ubuntu 26.04 ships drops
+        # the setgid bit of -m 2770, and chmod keeps it (as FosScriptStore).
+        if _asWebUser mkdir -m 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1 \
+            && _asWebUser chmod 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
+            made=$((made + 1))
+        else
+            echo " * The script folders of storage group ${id} could not be made; see ${error_log}."
+        fi
+    done < <(_parseStorageGroupList "$body")
+    [[ $made -gt 0 ]] && echo " * Made empty script folders for ${made} storage group(s)."
+    return 0
+}
+# The one-time import of the FOS scripts from the shares into the script store,
+# then the empty folders of the groups that have none. FOG server install only.
+#
+# import_fos_scripts.php is the only code that reads a share. It runs when the
+# store has no .import-done marker, as the web user, after the schema update.
+# It prints each imported set with its source folder and each file with its
+# sha256, and writes the same lines to IMPORT-REPORT-<timestamp>.txt in the
+# store. A group that fails is listed in .import-pending and stays not
+# imported. The install does not stop for it: the share copy is never changed,
+# so nothing is lost, and the report says how to retry.
+_importFosScripts() {
+    local store="${fogprogramdir%/}/fos-scripts" out st
+    [[ -d $store && ! -L $store ]] || return 0
+    if [[ ! -e $store/.import-done ]]; then
+        echo " * Importing the FOS scripts into the script store"
+        out=$(_runMaintenanceScript import_fos_scripts.php)
+        st=$?
+        [[ -n $out ]] && printf '   %s\n' "${out//$'\n'/$'\n'   }"
+        if [[ $st -ne 0 ]]; then
+            echo " * The import did not run (exit ${st}); see ${error_log}."
+            echo "   Use \"Import from the master node\" on the Post-download Scripts page, per group."
+        fi
+    fi
+    # Only after the import has run. An empty folder for a group the import
+    # never reached would read as imported, and its scripts would be lost.
+    [[ -e $store/.import-done ]] || return 0
+    _ensureFosScriptGroupDirs
 }
 clearScreen() {
     clear
@@ -11028,6 +11576,12 @@ writeUpdateFile() {
 
         # --- STORAGE_: image storage and its NFS export
         STORAGE_image_share_path STORAGE_rebuild_nfs_exports
+        # The storage group a new storage node asks to join: the answer to
+        # chooseStorageGroup's question. A genuine preference with no flag: it
+        # answers that question under -y and on a later run. Empty means the
+        # master's lowest group. The master keeps a registered node's group,
+        # so changing it later moves nothing.
+        STORAGE_group_id
 
         # --- SVC_: FOG's system account and host services
         #
@@ -11083,6 +11637,9 @@ writeUpdateFile() {
         # extra vhost/cert name(s) must carry forward on every upgrade, not just
         # the run they were set on.
         PKI_san_ip_addresses PKI_san_dns_names
+        # --extra-server-ip (GH-2598). Its own key, so a --server-ip move
+        # rebuilding PKI_san_ip_addresses from the NIC cannot lose it.
+        PKI_extra_ip_addresses
         # Where FOG's own four-zone PKI tree lives: /etc/fog/pki, reachable at
         # its historic $fogprogramdir/pki name through a symlink. An empty value
         # in a file written before the move means the same thing as the default,
@@ -11752,12 +12309,6 @@ normalizeWebroot() {
     webrootbare="${webrootbare%/}"
     webrootre=$(printf '%s' "${WEB_root}" | sed 's/[.[\*^$()+?{|]/\\&/g')
 }
-# Emits the fastcgi body shared by the generic `location ~ \.php$` include and
-# the maintenance/ location, which needs the same PHP handling but with an
-# allow/deny in front of it. Kept in one place so the two cannot drift -- if
-# they did, the maintenance location would stop passing PHP to fpm and nginx
-# would fall back to serving the source of those files as a static download.
-# $1 = target file to append to.
 # Reduces ${NET_fog_server_ip} to a single address, keeping the full set in ${PKI_san_ip_addresses}.
 #
 # GH-954: ${NET_fog_server_ip} is built by `ip -4 addr show ${NET_interface}`, which prints one
@@ -11793,6 +12344,32 @@ normalizeIpAddress() {
         [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
     done
 }
+# GH-2598: merges ${PKI_extra_ip_addresses} (the --extra-server-ip addresses,
+# IPv4 only) into ${PKI_san_ip_addresses}, after the primary and never first,
+# so ${NET_fog_server_ip} does not change. An address already in the list is
+# not added twice. .fogsettings persists PKI_extra_ip_addresses, so a plain
+# re-run keeps the addresses. Run after checkServerAddress, which rebuilds
+# PKI_san_ip_addresses from the NIC on a --server-ip move: the extras come
+# back from their own key, whether or not a NIC holds them.
+#
+# An address the existing Web CA does not permit stops the install before any
+# change, with the same message and --reissue-web-ca hint as a --server-ip
+# move. The check runs on every run that applies the list. A fresh install has
+# no Web CA, so the check passes.
+#
+# The web leaf is re-signed with no extra step: _createWebLeaf stamps a hash of
+# ca.cnf, and _writePkiNameConfs writes one IP.N line per list entry.
+_applyExtraServerIps() {
+    local a
+    [[ -n ${PKI_extra_ip_addresses} ]] || return 0
+    for a in ${PKI_extra_ip_addresses}; do
+        _requireWebCAcoversNewIp "$a"
+    done
+    for a in ${PKI_extra_ip_addresses}; do
+        [[ " ${PKI_san_ip_addresses} " == *" $a "* ]] || PKI_san_ip_addresses="${PKI_san_ip_addresses} ${a}"
+    done
+    PKI_san_ip_addresses=$(echo ${PKI_san_ip_addresses})
+}
 emitNginxPhpBody() {
     echo "    set \$phproot ${WEB_docroot};" >> "$1"
     echo "    root ${WEB_docroot};" >> "$1"
@@ -11811,8 +12388,50 @@ emitNginxPhpBody() {
     # else, and Agent\Principal treats empty as "no certificate".
     echo "    fastcgi_param SSL_CLIENT_VERIFY \$ssl_client_verify;" >> "$1"
     echo "    fastcgi_param SSL_CLIENT_CERT \$ssl_client_escaped_cert;" >> "$1"
+    # The send path (ADR 0046, #2504): FOG\Net\ContentSender reads these and
+    # answers with X-Accel-Redirect into the internal location that
+    # emitNginxSendLocation writes, so nginx sends the file, not PHP.
+    if [[ -n $(_sendRoot) ]]; then
+        echo "    fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;" >> "$1"
+        echo "    fastcgi_param FOG_SEND_ROOT $(_sendRoot);" >> "$1"
+    fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
+    # nginx cuts a FastCGI reply at 60 s by default, and the schema POST runs
+    # longer. Matches Apache's Timeout/ProxyTimeout 600.
+    echo "    fastcgi_read_timeout 600;" >> "$1"
+}
+# The image store the web server may send from, with no trailing slash. Empty
+# when no store is set, or when it is "/": then no send path is written and
+# ContentSender::send() refuses, rather than the whole filesystem becoming
+# sendable.
+_sendRoot() {
+    echo "${STORAGE_image_share_path%/}"
+}
+# The nginx target of an X-Accel-Redirect from ContentSender. `internal` means
+# no client can request this URL; only a redirect from PHP reaches it. `^~`
+# stops the regex locations, so the php handler never applies here. Every
+# server block gets it, because an internal redirect stays in the server
+# block that ran PHP.
+emitNginxSendLocation() {
+    [[ -n $(_sendRoot) ]] || return 0
+    echo "    location ^~ /fog-internal-images/ {" >> "$1"
+    echo "        internal;" >> "$1"
+    echo "        alias $(_sendRoot)/;" >> "$1"
+    echo "    }" >> "$1"
+}
+# The Apache half of the send path. mod_proxy_fcgi passes SetEnv values to
+# PHP in $_SERVER. The guard keeps Apache starting when mod_xsendfile is
+# missing: PHP then sees no FOG_SEND_HEADER, and ContentSender::send()
+# refuses. XSendFilePath is the only tree mod_xsendfile will send from.
+emitApacheSendFile() {
+    [[ -n $(_sendRoot) ]] || return 0
+    echo "    <IfModule xsendfile_module>" >> "$1"
+    echo "        XSendFile On" >> "$1"
+    echo "        XSendFilePath $(_sendRoot)" >> "$1"
+    echo "        SetEnv FOG_SEND_HEADER X-Sendfile" >> "$1"
+    echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
+    echo "    </IfModule>" >> "$1"
 }
 # --- Additive PKI: two intermediates under the existing FOG Server CA -------
 #
@@ -14765,7 +15384,11 @@ _createWebLeaf() {
     want=$( { cat "$(_pkiConfDir)/ca.cnf" 2>/dev/null
               openssl x509 -in "${PKI_web_ca_cert}" -noout -fingerprint -sha256 2>/dev/null
             } | openssl md5 2>/dev/null)
-    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    # A leaf that expires within 30 days is re-signed even when the stamp
+    # matches. The leaf lives 825 days (see below), so an install or update
+    # run inside that window is the renewal.
+    if [[ -e ${PKI_web_vhost_cert} && -e $stamp && "$(cat "$stamp" 2>/dev/null)" == "$want" ]] \
+        && openssl x509 -in "${PKI_web_vhost_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         return 0
     fi
     dots "Creating SSL Certificate"
@@ -14779,11 +15402,13 @@ _createWebLeaf() {
     openssl req -new -sha512 -key "${PKI_web_vhost_key}" -out "${leafdir}/.webLeaf.csr" \
         -config "$(_pkiConfDir)/req.cnf" \
         -subj "/CN=$(_certLeafName)/O=FOG Project/OU=FOG Web UI" >>$error_log 2>&1 || st=1
-    # 5 years: short enough that a compromised leaf key ages out on its own,
-    # long enough not to need automatic renewal. renewal-helper (packages/pki)
-    # exists for an admin who wants to rotate it sooner.
+    # 825 days: Apple's limit for a TLS server certificate, a private CA's
+    # included. It was 1825, and macOS and iOS rejected that leaf as "not
+    # standards compliant". The expiry check above renews it on any installer
+    # run in its last 30 days. renewal-helper (packages/pki) exists for an
+    # admin who wants to rotate it sooner.
     openssl x509 -req -in "${leafdir}/.webLeaf.csr" -CA "${PKI_web_ca_cert}" -CAkey "${PKI_web_ca_key}" \
-        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 1825 -extensions v3_ca \
+        -CAcreateserial -out "${PKI_web_vhost_cert}" -days 825 -extensions v3_web \
         -extfile "$(_pkiConfDir)/ca.cnf" >>$error_log 2>&1 || st=1
     [[ $st -eq 0 ]] && echo "$want" > "$stamp"
     chmod 0600 "${PKI_web_vhost_key}" >>$error_log 2>&1
@@ -15034,18 +15659,60 @@ dropShadowingVhosts() {
 # not load, so the admin's content is kept. The ".shadowed" infix keeps it
 # apart from the "<file>.<timestamp>" backups that beginManagedVhost() reads.
 # a2ensite then creates the link.
-_unshadowApacheSite() {
-    local avail="$1" stamp="$2"
-    [[ $avail == */sites-available/* ]] || return 0
-    local enabled="${avail%/sites-available/*}/sites-enabled/${avail##*/}"
+#
+# The nginx branch uses it too, with "nginx" as the third argument.
+_unshadowVhostSite() {
+    local avail="$1" stamp="$2" engine="${3:-Apache}"
+    local enabled
+    enabled=$(_enabledVhostPath "$avail") || return 0
     [[ -f $enabled && ! -L $enabled ]] || return 0
     local kept="${avail}.shadowed.${stamp}"
     if ! mv -f "$enabled" "$kept"; then
-        echo "  Could not move ${enabled}. Apache will not load the FOG vhost until it is removed."
+        echo "  Could not move ${enabled}. ${engine} will not load the FOG vhost until it is removed."
         return 1
     fi
     echo "  Moved ${enabled} to ${kept}."
-    echo "  It was a regular file, not a link. Apache did not load the FOG vhost."
+    echo "  It was a regular file, not a link. ${engine} did not load the FOG vhost."
+}
+# The sites-enabled/ path for a vhost in sites-available/. Fails when the vhost
+# is not in a Debian-style sites-available/ directory. Used by the install and
+# uninstall paths, for Apache and for nginx.
+_enabledVhostPath() {
+    [[ $1 == */sites-available/* ]] || return 1
+    echo "${1%/sites-available/*}/sites-enabled/${1##*/}"
+}
+# Prints the sites-enabled/ link for the vhost $1 when it is a link to that
+# vhost. Prints nothing for a regular file, a link to something else, or no
+# link: those are not FOG's to remove.
+_fogVhostLink() {
+    local enabled
+    enabled=$(_enabledVhostPath "$1") || return 0
+    [[ -L $enabled && $(readlink -f "$enabled") == "$(readlink -f "$1")" ]] && echo "$enabled"
+    return 0
+}
+# Removes the sites-enabled/ link for the vhost $1 (see _fogVhostLink).
+_dropFogVhostLink() {
+    local link
+    link=$(_fogVhostLink "$1")
+    [[ -z $link ]] || rm -f "$link" >>"${error_log:-/dev/null}" 2>&1
+}
+# Enables the nginx vhost $1 on Debian/Ubuntu, which load only sites-enabled/.
+# The nginx twin of a2ensite 001-fog and a2dissite 000-default. $2 is the
+# timestamp for a moved-aside regular file. Does nothing outside sites-available/.
+_enableNginxSite() {
+    local avail="$1" stamp="$2" enabled defaultsite
+    enabled=$(_enabledVhostPath "$avail") || return 0
+    _unshadowVhostSite "$avail" "$stamp" nginx || return 1
+    ln -sf "$avail" "$enabled" >>"${error_log:-/dev/null}" 2>&1 || return 1
+    # The stock default site has no PHP handler and is default_server, so it
+    # served PHP source. Only the distro's own link is removed.
+    defaultsite="$(dirname "$enabled")/default"
+    [[ -L $defaultsite ]] || return 0
+    if [[ $(readlink -f "$defaultsite") == "$(readlink -f "$(dirname "$avail")")/default" ]]; then
+        rm -f "$defaultsite" >>"${error_log:-/dev/null}" 2>&1
+    else
+        echo "  Kept ${defaultsite}: it is not a link to the distro default site."
+    fi
 }
 # Redirects the vhost generation that follows into a scratch file, so the ~260
 # existing `>> "$etcconf"` lines below need no edit at all: they keep writing
@@ -15412,8 +16079,20 @@ _writePkiNameConfs() {
         [[ -n $dnsSanEntries ]] && dnsSanEntries="${dnsSanEntries}"$'\n'
         dnsSanEntries="${dnsSanEntries}DNS.${dnscount} = ${extraname}"
     done < <(_defaultServerNames)
+    # Two sections over one name list. [v3_ca] is the client communication
+    # leaf's, unchanged. [v3_web] is the web leaf's, and it carries what Apple
+    # requires of every TLS server certificate, a private CA's included: an
+    # extendedKeyUsage of serverAuth. Without it macOS and iOS reject the
+    # certificate as "not standards compliant", and an "Always Trust" on the
+    # root does not change that. The validity limit is the -days on the
+    # signing command in _createWebLeaf.
     cat > $(_pkiConfDir)/ca.cnf << EOF
 [v3_ca]
+subjectAltName = @alt_names
+[v3_web]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 [alt_names]
 $sanentries
@@ -15762,7 +16441,11 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        # No error_page /50x.html and no location for it, here or in
+                        # the other server blocks: no distro ships
+                        # /var/lib/nginx/html/50x.html, so error_page turned a 504
+                        # into a 404 and hid the real status from the installer.
+                        emitNginxSendLocation "$etcconf"
                         # The WinGet installer cache; see the redirect arm below for
                         # why it is served this way. Emitted here too so the alias
                         # exists whichever way :80 is configured. `^~` stops nginx
@@ -15772,31 +16455,21 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
-                        # maintenance/ holds installer-only endpoints (a full DB dump,
-                        # storage-node create/update). They gate themselves on the
-                        # request being same-machine, but the directory is only removed
-                        # when an install RUNS TO COMPLETION -- one that dies partway
-                        # leaves them on disk indefinitely. Deny them here too.
+                        # maintenance/ holds installer-only command-line scripts.
+                        # GH-2529: the installer runs them with php, as the web user,
+                        # so nothing in the directory is a web page any more and this
+                        # answers 404 for everyone, the machine itself included.
                         #
                         # This has to precede the generic php include: nginx tries regex
                         # locations in order and the first match wins, so placed after,
-                        # `location ~ \.php$` would take these URLs and the allow/deny
-                        # would never run. It also has to repeat the fastcgi body (a
-                        # location cannot be nested inside another) or nginx, finding no
-                        # handler, would serve the PHP source as a static file.
+                        # `location ~ \.php$` would take these URLs and the 404 would
+                        # never run. No fastcgi body is needed here: the location
+                        # hands nothing to PHP, so the source cannot be served as a
+                        # static file either.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -15825,10 +16498,12 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # One IPv6 wildcard listener, same options as the IPv4 one. It
-                        # keeps working when an address is renumbered, and it does not
-                        # clash with the IPv4 listener (ipv6only is on by default).
-                        [[ -n $(_serverIp6List) ]] && echo "    listen [::]:443 ssl${nginxhttp2listen};" >> "$etcconf"
+                        # One bound listener per server IPv6 address, like the IPv4 one.
+                        # FOG answers with its own certificate only on its own addresses
+                        # (#2569). The ip_nonlocal_bind sysctl keeps a tentative or later
+                        # dropped address from stopping nginx.
+                        _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
+                        _nginxIp6Sysctl
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
@@ -15887,21 +16562,12 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
-                        # See the first server block -- installer-only, same-machine only.
+                        emitNginxSendLocation "$etcconf"
+                        # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -15992,6 +16658,8 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
+                        # PHP still runs here for the netboot paths above.
+                        emitNginxSendLocation "$etcconf"
                         # The redirect is a `location`, NOT a server-level
                         # `return`. nginx runs a server-level return in the
                         # server rewrite phase, which is BEFORE location
@@ -16034,10 +16702,12 @@ createSSLCA() {
                         fi
                         echo "server {" >> "$etcconf"
                         echo "    listen ${NET_fog_server_ip}:443 ssl${nginxhttp2listen};" >> "$etcconf"
-                        # One IPv6 wildcard listener, same options as the IPv4 one. It
-                        # keeps working when an address is renumbered, and it does not
-                        # clash with the IPv4 listener (ipv6only is on by default).
-                        [[ -n $(_serverIp6List) ]] && echo "    listen [::]:443 ssl${nginxhttp2listen};" >> "$etcconf"
+                        # One bound listener per server IPv6 address, like the IPv4 one.
+                        # FOG answers with its own certificate only on its own addresses
+                        # (#2569). The ip_nonlocal_bind sysctl keeps a tentative or later
+                        # dropped address from stopping nginx.
+                        _nginxListen6 "${nginxhttp2listen}" >> "$etcconf"
+                        _nginxIp6Sysctl
                         echo "    server_name ${vhostname}${vhostaliases};" >> "$etcconf"
                         echo "    root ${WEB_docroot};" >> "$etcconf"
                         echo "    index index.html index.htm index.php;" >> "$etcconf"
@@ -16096,21 +16766,12 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
-                        # See the first server block -- installer-only, same-machine only.
+                        emitNginxSendLocation "$etcconf"
+                        # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
-                        echo "        allow 127.0.0.1;" >> "$etcconf"
-                        echo "        allow ::1;" >> "$etcconf"
-                        for ip in ${PKI_san_ip_addresses}; do
-                            echo "        allow ${ip};" >> "$etcconf"
-                        done
-                        echo "        deny all;" >> "$etcconf"
-                        emitNginxPhpBody "$etcconf"
+                        echo "        return 404;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -16141,6 +16802,21 @@ createSSLCA() {
                     # Splice BEFORE nginx -t: that tests the real file on disk,
                     # so it has to be the spliced result, not the scratch copy.
                     endManagedVhost
+                    # Debian/Ubuntu only read sites-enabled/, so the vhost in
+                    # sites-available/ does nothing until it is linked. Drop
+                    # the stock default site too (see _enableNginxSite). This is
+                    # the nginx twin of a2ensite 001-fog and a2dissite
+                    # 000-default in the Apache branch.
+                    _enableNginxSite "$etcconf" "$timestamp"
+                    # A switch from Apache: disable FOG's own Apache site, so
+                    # no FOG Apache site stays enabled (the twin of the
+                    # _dropFogVhostLink call in the Apache branch). Nothing
+                    # else of Apache's is touched, and neither service is
+                    # stopped or disabled here. _fogTestApacheSite is a
+                    # test-only override of the path; nothing else sets it.
+                    if [[ ${FOG_os_id} -eq 2 && -e ${_fogTestApacheSite:-/etc/apache2/sites-enabled/001-fog.conf} ]] && command -v a2dissite >/dev/null 2>&1; then
+                        a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    fi
                     echo "Done"
                     dots "Testing nginx configuration"
                     # Capture nginx's own status: errorStat used to read $?
@@ -16169,9 +16845,13 @@ createSSLCA() {
                 *)
                     if [[ ${FOG_os_id} -eq 2 ]]; then
                         # Before a2dissite: neither a2* tool touches a real file.
-                        _unshadowApacheSite "$etcconf" "$timestamp"
+                        _unshadowVhostSite "$etcconf" "$timestamp"
                         a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2ensite 000-default >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        # A switch from nginx: drop FOG's own nginx site link,
+                        # so no FOG nginx site stays enabled. The nginx service
+                        # is not touched here.
+                        _dropFogVhostLink /etc/nginx/sites-available/001-fog.conf
                     fi
                     # GH-650: ${NET_fog_server_ip} is one address per line (see the
                     # `ip -4 addr show` in lib/common/input.sh), so a NIC
@@ -16204,25 +16884,22 @@ createSSLCA() {
                     # directive stops Apache from starting at all; SetEnvIf
                     # works on every 2.4 and is a no-op under mod_php.
                     echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                    emitApacheSendFile "$etcconf"
                     echo "    KeepAlive Off" >> "$etcconf"
                     echo "    ServerName $vhostname" >> "$etcconf"
                     [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                    # maintenance/ holds installer-only endpoints (a full DB dump,
-                    # storage-node create/update). Each one gates itself on the
-                    # request being same-machine, but the directory is only removed
-                    # when an install RUNS TO COMPLETION -- an install that dies
-                    # partway leaves them on disk indefinitely. Deny them at the
-                    # web server too, so a file added there later without its own
-                    # check is not exposed by that omission alone.
+                    # maintenance/ holds installer-only command-line scripts.
+                    # GH-2529: the installer runs them with php, as the web user, so
+                    # nothing in the directory is a web page any more. Deny it to
+                    # everyone, the machine itself included, so a file added there
+                    # later is not exposed by that omission alone.
                     #
                     # LocationMatch, not Directory: the tree is also published at
                     # ${WEB_docroot}/${webrootbare} via a symlink, and Directory does
                     # not follow symlinks, so a Directory rule would miss that
-                    # path entirely. Require local matches loopback and the case
-                    # where client and server address are the same -- which is how
-                    # the installer calls in.
+                    # path entirely.
                     echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                    echo "        Require local" >> "$etcconf"
+                    echo "        Require all denied" >> "$etcconf"
                     echo "    </LocationMatch>" >> "$etcconf"
                     echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                     # The WinGet installer cache, served read-only over plain HTTP
@@ -16304,11 +16981,12 @@ createSSLCA() {
                         echo "    </FilesMatch>" >> "$etcconf"
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                        emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                        # See the :80 vhost -- installer-only, same-machine only.
+                        # See the :80 vhost -- maintenance/ is denied to all (GH-2529).
                         echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                        echo "        Require local" >> "$etcconf"
+                        echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"
@@ -16456,11 +17134,12 @@ createSSLCA() {
                         echo "    </FilesMatch>" >> "$etcconf"
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                        emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
-                        # See the :80 vhost -- installer-only, same-machine only.
+                        # See the :80 vhost -- maintenance/ is denied to all (GH-2529).
                         echo "    <LocationMatch \"^${webrootre}maintenance/\">" >> "$etcconf"
-                        echo "        Require local" >> "$etcconf"
+                        echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"
@@ -16554,6 +17233,10 @@ createSSLCA() {
                         a2enmod rewrite >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2enmod expires deflate filter >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2enmod ssl >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        # The send path (#2504). Fails, into the log, when
+                        # libapache2-mod-xsendfile did not install; the
+                        # vhost's IfModule guard keeps Apache starting.
+                        a2enmod xsendfile >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2ensite "001-fog" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2dissite "000-default" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     fi
@@ -17439,6 +18122,10 @@ class Config
         define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');
         define('MULTICASTINTERFACE', '${NET_interface}');
         define('UDPSENDER_MAXWAIT', null);
+        // The services run replication and image verification as this
+        // account (#2366), so it is defined for every caller, not only
+        // the schema node (forum 18350).
+        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
     }
     /**
      * Initial values if fresh install are set here
@@ -17465,7 +18152,6 @@ class Config
         define('MEMTEST_KERNEL', 'mt86plus_x86_64');
         define('PXE_IMAGE', 'init.xz');
         define('STORAGE_HOST', \"${confighostip}\");
-        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
         define('STORAGE_FTP_PASSWORD', '${SVC_password}');
         define('STORAGE_DATADIR', '${STORAGE_image_share_path}/');
         define('STORAGE_DATADIR_CAPTURE', '${storageLocationCapture}');
@@ -17596,7 +18282,8 @@ die();
     fi
     errorStat $?
     createSSLCA
-    dots "Changing permissions on apache log files"
+    # Engine-neutral label: this step runs on nginx installs too (#2564).
+    dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
     chmod +rx $apacheerrlog
     chmod +rx $apacheacclog
@@ -17611,21 +18298,17 @@ die();
     errorStat $?
     [[ -d /var/www/html/ && ! -e /var/www/html/fog/ ]] && ln -s "$webdirdest" /var/www/html/
     [[ -d /var/www/ && ! -e /var/www/fog ]] && ln -s "$webdirdest" /var/www/
-    # FOGBase::_writeLogLine()'s destination. Not shipped in the repo, and the
-    # rm -rf above takes it out on every install, so without this it is created
-    # by whichever FOG process logs first after a deploy -- and ten of the
-    # twelve daemons run as root while the web UI, FOGPluginRunner and
-    # FOGRetentionRunner do not. Root normally wins that race at boot, leaving
-    # a root-owned 0755 directory that denies every non-root writer for the
-    # life of the install.
-    #
-    # Created here so the answer is settled before anything races for it. 2775
-    # rather than 0755 because root daemons legitimately write here too, and
-    # setgid is what makes the files they create carry the web group instead of
-    # root's; _writeLogLine() widens the file mode to match. The chown below
-    # covers this directory, which is why it is created ahead of it.
-    mkdir -p "${webdirdest%/}/management/logs" >>$error_log 2>&1
-    chmod 2775 "${webdirdest%/}/management/logs" >>$error_log 2>&1
+    # FOG's own logs used to be written inside the web tree, which the web
+    # server serves with no session: FOGBase's daily logs in management/logs,
+    # the schema updater's fog_schema_update_error.log at the top, and the
+    # hook and event logs in lib/hooks and lib/events. They now go to
+    # $servicelogs/web. --oldcopy restores the old tree from the backup,
+    # old copies included, so they are deleted here. Each can carry bound
+    # values, credentials among them.
+    rm -rf "${webdirdest%/}/management/logs" >>$error_log 2>&1
+    rm -f "${webdirdest%/}/fog_schema_update_error.log" \
+        "${webdirdest%/}"/lib/hooks/*.log \
+        "${webdirdest%/}"/lib/events/*.log >>$error_log 2>&1
     chown -R ${apacheuser}:${apacheuser} "$webdirdest"
     chown -R ${SVC_user}:${apacheuser} "$webdirdest/service/ipxe"
     _openWebDownloads
@@ -17886,8 +18569,15 @@ downloadfiles() {
     # BOOT_fos_channel=latest (--fos-channel, GH-2369) sends a release down the
     # Latest path too. It goes through this same test, so the metadata still
     # comes from the release whose files are downloaded.
+    #
+    # unreleasedCheckout (GH-2563, set in installfog.sh) marks a working-branch
+    # checkout that reads the release version only because no version.php was
+    # generated, such as a shallow clone. It is not a release, so it gets Latest
+    # by default. An explicit BOOT_fos_channel=release (--fos-channel release)
+    # still gets the release of that tag.
     local isRelease=0 fosRelease="releases/latest"
-    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest ]]; then
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest ]] \
+        && [[ ${unreleasedCheckout:-0} -ne 1 || ${BOOT_fos_channel} == release ]]; then
         isRelease=1
         fosRelease="releases/tags/${version}"
     fi
@@ -18619,24 +19309,34 @@ _publishSecureBootKit() {
 # PREVIOUS install's mmx64.efi; on a fresh install there was nothing to copy,
 # so the menu item failed with "Permission denied" (forum 18277).
 #
+# The same step also publishes the shims FOG serves for Secure Boot PXE boot
+# (ipxe-shim*.efi and snponly-shim*.efi, both architectures). The Secure Boot
+# dbx Update task fetches them from here, so FOS can refuse a dbx update that
+# would revoke them (#2489). They are public, Microsoft-signed binaries: the
+# same bytes the TFTP server already serves to anyone.
+#
 # Only into a kit that _publishSecureBootKit actually published: no MOK.der
 # means enrollment was declined and the kit directory was removed on purpose.
 # Copied rather than linked: the TFTP tree may be on a different filesystem,
-# and it is two small binaries.
+# and they are small binaries.
 _publishMokManager() {
     local kitdir="${webdirdest}/service/secureboot"
     local mmsrc="${tftpdirdst%/}/secureboot"
+    local file
     [[ -f ${kitdir}/MOK.der ]] || return 0
-    # Guarded: an install whose Secure Boot download failed stages none.
-    if [[ -f ${mmsrc}/mmx64.efi ]]; then
-        cp -f "${mmsrc}/mmx64.efi" "${kitdir}/" >>$error_log 2>&1
-        chmod 0644 "${kitdir}/mmx64.efi" >>$error_log 2>&1
-    fi
-    if [[ -f ${mmsrc}/arm64-efi/mmaa64.efi ]]; then
+    # Guarded per file: an install whose Secure Boot download failed stages
+    # none, and a file it did not stage is not copied.
+    for file in mmx64.efi ipxe-shimx64.efi snponly-shimx64.efi; do
+        [[ -f ${mmsrc}/${file} ]] || continue
+        cp -f "${mmsrc}/${file}" "${kitdir}/" >>$error_log 2>&1
+        chmod 0644 "${kitdir}/${file}" >>$error_log 2>&1
+    done
+    for file in mmaa64.efi ipxe-shimaa64.efi snponly-shimaa64.efi; do
+        [[ -f ${mmsrc}/arm64-efi/${file} ]] || continue
         mkdir -p "${kitdir}/arm64-efi" >>$error_log 2>&1
-        cp -f "${mmsrc}/arm64-efi/mmaa64.efi" "${kitdir}/arm64-efi/" >>$error_log 2>&1
-        chmod 0644 "${kitdir}/arm64-efi/mmaa64.efi" >>$error_log 2>&1
-    fi
+        cp -f "${mmsrc}/arm64-efi/${file}" "${kitdir}/arm64-efi/" >>$error_log 2>&1
+        chmod 0644 "${kitdir}/arm64-efi/${file}" >>$error_log 2>&1
+    done
     chown -R "${apacheuser}":"${apacheuser}" "$kitdir" >>$error_log 2>&1
 }
 # efitools has no package on RHEL/Rocky/Alma/CentOS Stream 9: confirmed
@@ -18699,6 +19399,43 @@ _patchEfitoolsSource() {
         }
     ' "$src" > "${src}.fog" && mv -f "${src}.fog" "$src"
 }
+# Enable CRB for the efitools build dependencies (GH-2582). gnu-efi-devel and
+# help2man live in CRB on RHEL, Rocky, Alma and CentOS Stream 9 and later, and
+# the installer enables only EPEL. Called by _ensureEfitools() only, and only
+# when efitools must be built. Like EPEL, CRB stays enabled afterward: both
+# dnf config-manager and subscription-manager write a lasting repo setting.
+# Never fatal: on failure it says why and
+# returns 0, and the build then skips as it did before. Distros that need no
+# CRB (Fedora, Debian family) and releases before 9 are left alone.
+# $osReleaseFile exists so the test can point at a stand-in os-release file.
+_enableCrbForEfitools() {
+    local osrel="${osReleaseFile:-/etc/os-release}" id ver arch
+    [[ -r $osrel ]] || return 0
+    id=$(sed -n 's/^ID=\(.*\)/\1/p' "$osrel" | tr -d '"')
+    ver=$(sed -n 's/^VERSION_ID=\([^.]*\).*/\1/p' "$osrel" | tr -d '"')
+    [[ $ver =~ ^[0-9]+$ ]] && ((ver >= 9)) || return 0
+    case $id in
+        rocky|almalinux|centos)
+            # `dnf config-manager` is a dnf-plugins-core command; minimal
+            # images do not ship it.
+            if ! $packageinstaller dnf-plugins-core >>$error_log 2>&1 ||
+               ! $repoenable crb >>$error_log 2>&1; then
+                echo " * Could not enable the CRB repository, so the efitools build"
+                echo "   dependencies (gnu-efi-devel, help2man) may not install."
+                echo "   See ${error_log}."
+            fi
+            ;;
+        rhel)
+            arch=$(uname -m)
+            if ! subscription-manager repos --enable "codeready-builder-for-rhel-${ver}-${arch}-rpms" >>$error_log 2>&1; then
+                echo " * Could not enable codeready-builder-for-rhel-${ver}-${arch}-rpms,"
+                echo "   so the efitools build dependencies (gnu-efi-devel, help2man)"
+                echo "   may not install. See ${error_log}."
+            fi
+            ;;
+    esac
+    return 0
+}
 _ensureEfitools() {
     command -v cert-to-efi-sig-list >/dev/null 2>&1 && \
         command -v sign-efi-sig-list >/dev/null 2>&1 && return 0
@@ -18709,6 +19446,7 @@ _ensureEfitools() {
     local work
     work=$(mktemp -d) || return 1
 
+    _enableCrbForEfitools
     dots "Building efitools (no package for this distro)"
     # The build-time packages this needs beyond the C toolchain and
     # sbsigntools this install already has -- named the same across every
@@ -19332,6 +20070,11 @@ _signLocalIpxe() {
     # append FOG's signature to them. Its loaders are copies of root files this
     # sweep has already signed, so they need nothing either.
     #
+    # pxelinux.cfg/ and fog-uboot/ are pruned because the storage account owns
+    # them (UbootTftpSync writes them over SFTP). This runs after the gate on
+    # the TFTP root is reopened, so the account can reach them and could swap a
+    # file there for a link. Root must never sign, chown or chmod inside them.
+    #
     # *.efi only. The BIOS artifacts beside them -- .kpxe, .lkrn, .usb, .iso --
     # are not PE images and Secure Boot does not apply to them.
     #
@@ -19380,7 +20123,8 @@ _signLocalIpxe() {
             rm -f "${fpath}.signing" >>$error_log 2>&1
             failed=1
         fi
-    done < <(find "$tftproot" \( -path "${tftproot}/secureboot" -o -path "${tftproot}/secureboot-local" \) -prune -o \
+    done < <(find "$tftproot" \( -path "${tftproot}/secureboot" -o -path "${tftproot}/secureboot-local" \
+                -o -path "${tftproot}/pxelinux.cfg" -o -path "${tftproot}/fog-uboot" \) -prune -o \
                 -type f -name '*.efi' -print 2>>$error_log)
     [[ ${#restamp[@]} -gt 0 ]] && _restampIpxeManifest "$tftproot" "${restamp[@]}"
     [[ $signed -eq 0 ]] && return 0
@@ -19548,7 +20292,8 @@ _stageLocalSbChain() {
     fi
     # Same ownership, modes and label the copy loop's tail gives the rest of the
     # TFTP tree (configureTFTPandPXE), because this directory is made after it.
-    chown -R ${SVC_user} "$live" >>$error_log 2>&1
+    # Root owns it: the storage account owns only pxelinux.cfg/ and fog-uboot/.
+    chown -R root:root "$live" >>$error_log 2>&1
     find "$live" -type d -exec chmod 755 {} \; >>$error_log 2>&1
     # ! -type l: as in configureTFTPandPXE, chmod would follow a link the
     # storage account planted here to its target.
@@ -20879,6 +21624,13 @@ _keaBaseClasses() {
     # and the "ipxe" class comes first. Option 77 is the raw string "iPXE" in
     # DHCPv4. It has no length prefix, unlike option 15 in DHCPv6.
     # Mirrors _writeKea6Config() and the "iPXE" class in configureDHCP().
+    #
+    # Legacy BIOS iPXE (arch 00000) is not in the "ipxe" class (#2565). A stock
+    # BIOS iPXE ROM (QEMU, Fedora) has no "params" command, so default.ipxe
+    # fails there. It gets the BIOS boot file instead, which chains FOG's iPXE.
+    # Every FOG BIOS binary embeds a script that chains default.ipxe by name and
+    # ignores the DHCP file name, so FOG's own BIOS iPXE cannot loop. The #2174
+    # loop is UEFI only: legacy BIOS has no PXEv6 boot.
     cat <<'EOFCLS' | sed \
         -e "s|\"boot-file-name\": \"undionly.kkpxe\"|\"boot-file-name\": \"$(_biosBootFile)\"|" \
         -e "s|\"boot-file-name\": \"i386-efi/snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile i386)\"|" \
@@ -20886,7 +21638,7 @@ _keaBaseClasses() {
         -e "s|\"boot-file-name\": \"snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile x64)\"|"
         {
             "name": "ipxe",
-            "test": "substring(option[77].hex,0,4) == 'iPXE'",
+            "test": "substring(option[77].hex,0,4) == 'iPXE' and not (substring(option[60].hex,0,20) == 'PXEClient:Arch:00000')",
             "boot-file-name": "default.ipxe"
         },
         {
@@ -21558,8 +22310,15 @@ configureDnsmasqDHCP() {
         # A FOG script
         # ignores ${filename}, so other boots do not change.
         # (FOGProject/fogproject#2174)
+        #
+        # Legacy BIOS iPXE gets the BIOS binary, not default.ipxe (#2565). A
+        # stock BIOS iPXE ROM has no "params" command, so default.ipxe fails
+        # there. FOG's BIOS binaries chain default.ipxe by name, so they do not
+        # loop, and legacy BIOS has no PXEv6 boot. So the iPXE line excludes
+        # fog-bios, and the BIOS line does not exclude fog-ipxe.
         local notipxe="tag:!fog-ipxe,"
-        echo "# iPXE sends user class iPXE. It gets the iPXE script, and the firmware lines exclude it."
+        echo "# iPXE sends user class iPXE. UEFI iPXE gets the iPXE script, and the UEFI lines exclude it."
+        echo "# Legacy BIOS iPXE gets the BIOS binary: a stock BIOS ROM has no params command."
         echo "dhcp-userclass=set:fog-ipxe,iPXE"
         if [[ ${DHCP_proxy} == yes ]]; then
             # The network's DHCP server owns addresses, routers and DNS.
@@ -21616,8 +22375,8 @@ configureDnsmasqDHCP() {
                 [[ $dns -ne 1 && -n $sdnsl ]] && echo "dhcp-option=tag:fog-scope-${sid},option:dns-server,${sdnsl}"
             done
         fi
-        echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
-        echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
+        echo "dhcp-boot=tag:fog-ipxe,tag:!fog-bios,default.ipxe,,${ip}"
+        echo "dhcp-boot=tag:fog-bios,${bios},,${ip}"
         echo "dhcp-boot=tag:fog-uefi32,${notipxe}${uefi32},,${ip}"
         echo "dhcp-boot=tag:fog-x64,${notipxe}${x64},,${ip}"
         echo "dhcp-boot=tag:fog-arm64,${notipxe}${arm64},,${ip}"
@@ -21764,8 +22523,8 @@ configureDnsmasqDHCP() {
     diffconfig "$target"
     return 0
 }
-# Stop and disable a DHCP service that FOG owns, on systemd or on OpenRC.
-# Nothing happens on a host with neither.
+# Stop and disable a DHCP service that FOG owns, on systemd, OpenRC or SysV.
+# Nothing happens on a host with none of them.
 # Each service that was running is added to DHCP_stopped_services, so a failed
 # engine switch can start it again (configureDHCP).
 _stopDhcpService() {
@@ -21782,6 +22541,14 @@ _stopDhcpService() {
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-service "$svc" stop >>$error_log 2>&1
         rc-update del "$svc" default >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        # SysV, mirroring the start arms in configureDHCP. An init script
+        # that is not running stops with an error, which only lands in the log.
+        service "$svc" stop >>$error_log 2>&1
+        chkconfig -- "$svc" off >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        /etc/init.d/"$svc" stop >>$error_log 2>&1
+        sysv-rc-conf "$svc" off >>$error_log 2>&1
     fi
     return 0
 }
@@ -21802,12 +22569,16 @@ _foreignDhcpListeners() {
         [[ $skip -eq 0 ]] && echo "$line"
     done < <(ss -Hlnup 'sport = :67' 2>/dev/null; ss -Hlnup 'sport = :547' 2>/dev/null)
 }
-# Is DHCP service $1 running? A host with neither systemd nor OpenRC says no.
+# Is DHCP service $1 running? A host with no systemd, OpenRC or SysV says no.
 _dhcpServiceRunning() {
     if [[ $systemctl == yes ]]; then
         systemctl is-active --quiet "$1" 2>/dev/null
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-service "$1" status >/dev/null 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        service "$1" status >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        /etc/init.d/"$1" status >>$error_log 2>&1
     else
         return 1
     fi
@@ -21820,6 +22591,12 @@ _startDhcpService() {
     elif [[ ${FOG_os_id} == 3 ]]; then
         rc-update add "$1" default >>$error_log 2>&1
         rc-service "$1" start >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 1 ]]; then
+        chkconfig -- "$1" on >>$error_log 2>&1
+        service "$1" start >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 2 ]]; then
+        sysv-rc-conf "$1" on >>$error_log 2>&1
+        /etc/init.d/"$1" start >>$error_log 2>&1
     fi
 }
 configureDHCP() {
@@ -21985,12 +22762,18 @@ configureDHCP() {
             # or ... !=" because dhcpd treats a missing option inside "not ()"
             # as no match, and firmware sends no user class. Mirrors the "ipxe"
             # class in _keaBaseClasses().
+            #
+            # Legacy BIOS iPXE is not in the iPXE class (#2565): it gets the
+            # BIOS binary. A stock BIOS iPXE ROM has no "params" command, so
+            # default.ipxe fails there. FOG's BIOS binaries chain default.ipxe
+            # by name, so they do not loop, and legacy BIOS has no PXEv6 boot.
+            # So the Legacy class does not exclude user class iPXE.
             echo "class \"iPXE\" {" >> "$dhcptouse"
-            echo "    match if exists user-class and option user-class = \"iPXE\";" >> "$dhcptouse"
+            echo "    match if exists user-class and option user-class = \"iPXE\" and (not exists vendor-class-identifier or substring(option vendor-class-identifier, 0, 20) != \"PXEClient:Arch:00000\");" >> "$dhcptouse"
             echo "    filename \"default.ipxe\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"Legacy\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\";" >> "$dhcptouse"
             echo "    filename \"$(_biosBootFile)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-32-2\" {" >> "$dhcptouse"

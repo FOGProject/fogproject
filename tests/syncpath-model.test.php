@@ -462,6 +462,9 @@ $newRefusals = [
     // A stored image path with `..` is resolved before the compare.
     ['legacy', 'the image path x/../legacy'],
     ['Legacy/sub', 'the image path x/../legacy'],
+    // The script store of the FOG server: no item may copy it (S2).
+    ['fos-scripts', 'the script store folder of the FOG server'],
+    ['FOS-Scripts/1/postdownload', 'the script store folder of the FOG server'],
 ];
 foreach ($newRefusals as list($path, $fragment)) {
     $why = $create('New item', $path);

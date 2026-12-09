@@ -103,7 +103,9 @@ $t->check(
         && 'Unable to load this thing.' === ($i18n['loadFail'] ?? null)
 );
 
-// 3. No visible change: the Images markup before the move, plus the data-*.
+// 3. The Images markup before the move, plus the data-*. The one later
+//    change: the list scrolls inside the card (max-height, overflow-y), and
+//    is position-relative so the selected item can be scrolled into view.
 $img = ImageManagement::renderOverviewShell(
     [
         'slug' => 'images', 'node' => 'image',
@@ -121,13 +123,15 @@ $old = '<div id="images-overview" data-selected="3" data-i18n="'
     . '<div class="card-body p-2"><input type="search" '
     . 'class="form-control form-control-sm mb-2" id="images-overview-search" '
     . 'placeholder="Search images" aria-label="Search images">'
-    . '<div class="list-group list-group-flush" id="images-overview-list">'
+    . '<div class="list-group list-group-flush position-relative" '
+    . 'id="images-overview-list" style="max-height: 65vh; overflow-y: auto;">'
     . '</div><p class="small text-muted mb-0 mt-2" id="images-overview-more">'
     . '</p></div></div></div><div class="col-lg-9" id="images-overview-pane">'
     . '<p class="text-muted" id="images-overview-empty">'
     . 'Select an image to see its summary.</p></div></div></div>';
 $t->check(
-    'the markup is the old Images markup apart from the root data-* attributes',
+    'the markup is the old Images markup apart from the root data-* '
+    . 'attributes and the scrolling list',
     $old === preg_replace(
         '/ data-(?:node|list-sub|items-key|badge-key)="[^"]*"/',
         '',
@@ -192,10 +196,10 @@ $t->check(
         && false !== strpos($shared, '$.fogOverview.setTile = function(')
 );
 $t->check(
-    'the shared chart takes the chart, legend, kinds, class map and i18n',
+    'the shared chart takes the chart, legend, kinds, color map and i18n',
     1 === preg_match(
         '/renderStackedChart = function\(\s*chartSel,\s*legendSel,\s*kinds,'
-        . '\s*kindClass,\s*i18n\s*\)/',
+        . '\s*kindColor,\s*i18n\s*\)/',
         $shared
     )
 );
@@ -225,26 +229,135 @@ foreach (['image', 'snapin', 'storagegroup', 'storagenode'] as $node) {
     );
 }
 
-// 7. The imaging runs chart's kind colors are one shared map. The Images and
-// Storage Group Overviews use it and keep no copy.
+// 7. The imaging runs chart's kind colors are one shared map (#2503): the
+// Dashboard's hex values. The Dashboard and the Images, Storage Group and
+// Storage Node Overviews read it and keep no copy.
 $t->check(
-    'fog.overview.js defines $.fogOverview.IMAGING_KIND_CLASS for the four kinds',
+    'fog.overview.js defines $.fogOverview.IMAGING_KIND_COLORS with the Dashboard hex values',
     1 === preg_match(
-        '/IMAGING_KIND_CLASS = \{\s*deploy: [^,]+,\s*capture: [^,]+,'
-        . '\s*multicast: [^,]+,\s*other: [^\n]+\s*\};/',
+        "/\\\$\\.fogOverview\\.IMAGING_KIND_COLORS = \\{\\s*deploy: '#3c8dbc',"
+        . "\\s*capture: '#00a65a',\\s*multicast: '#f39c12',"
+        . "\\s*other: '#999999'\\s*\\};/",
         $shared
     )
+);
+$dash = (string)file_get_contents(
+    $web . '/management/js/fog/dashboard/fog.dashboard.js'
+);
+// Only the map is refused. Other Dashboard charts use #3c8dbc on their own.
+$t->check(
+    'fog.dashboard.js reads the shared kind colors and keeps no copy',
+    false !== strpos($dash, '$.fogOverview.IMAGING_KIND_COLORS')
+        && false === strpos($dash, 'KIND_COLORS = {')
+        && false === strpos($dash, "deploy: '#3c8dbc'")
 );
 foreach (['image', 'storagegroup', 'storagenode'] as $node) {
     $js = (string)file_get_contents(
         $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
     );
+    // A quoted hex color, so an issue number such as #2429 in a comment
+    // does not match.
     $t->check(
         "fog.$node.overview.js draws with the shared kind colors, not its own map",
-        false !== strpos($js, '$.fogOverview.IMAGING_KIND_CLASS')
-            && false === strpos($js, 'KIND_CLASS = {')
+        false !== strpos($js, '$.fogOverview.IMAGING_KIND_COLORS')
             && false === strpos($js, "'bg-primary'")
+            && 0 === preg_match("/'#[0-9a-fA-F]{6}'/", $js)
     );
+}
+// The chart paints with the colors inline, falls back to the secondary
+// color, and keeps exactly one date row after its div.
+$t->check(
+    'renderStackedChart paints inline colors and redraws one date row',
+    1 === preg_match(
+        '/renderStackedChart = function\(.*?\n    \};/s',
+        $shared,
+        $chartFn
+    )
+        && false !== strpos($chartFn[0], 'background-color')
+        && false !== strpos($chartFn[0], 'var(--bs-secondary)')
+        && false !== strpos($chartFn[0], ".fog-chart-dates').remove()")
+        && false !== strpos($chartFn[0], '$.fogOverview.dateRowHtml(')
+);
+
+// 8. Optional filters and idParam. A call with neither renders the markup
+// checked above ($img), so only the new options are pinned here.
+$args = [
+    'slug' => 'images', 'node' => 'image',
+    'listSub' => 'getOverviewImages', 'itemsKey' => 'images',
+    'badgeKey' => 'hosts', 'selected' => 3, 'listTitle' => 'Images',
+    'searchLabel' => 'Search images',
+    'emptyText' => 'Select an image to see its summary.',
+    'i18n' => ['noItems' => 'N']
+];
+$t->check(
+    'no filters and no idParam: no select and no data-id-param',
+    false === strpos($img, '<select') && false === strpos($img, 'data-id-param')
+);
+$t->check(
+    'empty filters render the same markup as none',
+    $img === ImageManagement::renderOverviewShell($args + ['filters' => []])
+);
+$f = ImageManagement::renderOverviewShell(
+    $args + [
+        'idParam' => 'item',
+        'filters' => [
+            [
+                'name' => 'group',
+                'label' => 'Group <script>"x"',
+                'options' => [[4, 'Main <script>alert("x")</script>']]
+            ],
+            [
+                'name' => 'node',
+                'label' => 'Node',
+                'options' => [
+                    [9, "O'Brien & Co", ['group' => '4"><b>']],
+                    [10, 'Plain']
+                ]
+            ]
+        ]
+    ]
+);
+$t->check('idParam emits data-id-param', false !== strpos($f, ' data-id-param="item"'));
+$t->check(
+    'no defaultKind: no data-default-kind, and the markup is unchanged',
+    false === strpos($img, 'data-default-kind') && false === strpos($f, 'data-default-kind')
+);
+$dk = ImageManagement::renderOverviewShell($args + ['defaultKind' => 'sync"path']);
+$t->check(
+    'defaultKind emits an escaped data-default-kind',
+    false !== strpos($dk, ' data-default-kind="sync&quot;path"')
+        && false === strpos($dk, 'sync"path')
+);
+$t->check(
+    'each filter renders a select above the search box with All first',
+    false !== strpos($f, 'id="images-overview-filter-group"')
+        && false !== strpos($f, 'data-filter-name="node"')
+        && strpos($f, 'id="images-overview-filter-node"') < strpos($f, 'type="search"')
+        && false !== strpos($f, '<option value="0">All</option><option value="4">')
+);
+$t->check(
+    'filter labels, option names and extra data-* values are escaped',
+    false === strpos($f, '<script>')
+        && false === strpos($f, '<b>')
+        && false !== strpos($f, 'Main &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;')
+        && false !== strpos($f, 'aria-label="Group &lt;script&gt;&quot;x&quot;"')
+        && false !== strpos($f, 'for="images-overview-filter-group">Group &lt;script&gt;&quot;x&quot;</label>')
+        && false !== strpos($f, 'O&#039;Brien &amp; Co')
+        && false !== strpos($f, 'data-group="4&quot;&gt;&lt;b&gt;"')
+);
+
+// 9. fog.overview.js: the optional kind, badgeClass allowlist, idParam,
+// filters and the extended return object.
+foreach ([
+    'data-id-param' => "root.attr('data-id-param') || 'id'",
+    'text-bg-danger' => "'text-bg-danger', 'text-bg-warning', 'text-bg-secondary'",
+    'badge hidden at 0 with a badgeClass' => '(hasClass && !value)',
+    'data-kind' => "' data-kind=\"'",
+    'filters() return' => 'filters: filterValues',
+    'selectedKind() return' => 'selectedKind: function()',
+    'kind in the pane request' => 'extraQuery(selectedKind)'
+] as $what => $needle) {
+    $t->check("fog.overview.js has $what", false !== strpos($shared, $needle));
 }
 
 $t->finish();

@@ -64,6 +64,19 @@ class IpxeScriptCheck
      */
     const ITEM_SCRIPT_LABELS = ['fog.memtest.efi', 'sbenrollfail'];
     /**
+     * The variable every FOG menu sets to its own scheme, host and webroot.
+     *
+     * @var string
+     */
+    const BOOT_URL = '${boot-url}';
+    /**
+     * The line FOG itself writes to return to the main menu
+     * (IpxeBootMenu). It keeps the scheme the menu came over (#2445).
+     *
+     * @var string
+     */
+    const RETURN_COMMAND = 'chain -ar ${boot-url}/service/ipxe/boot.php';
+    /**
      * Every label the builder writes on some screen. A menu item may not be
      * named so that its label is one of these: its block would be emitted
      * first and take over every goto to that label.
@@ -218,6 +231,8 @@ class IpxeScriptCheck
             $tokens = preg_split('/\s+/', $line);
             $count = count($tokens);
             $found = false;
+            $command = '';
+            $address = '';
             // A command starts the line or follows && or ||. Its operands
             // run to the next && or ||. iPXE command names are lowercase.
             for ($i = 0; $i < $count && !$found; $i++) {
@@ -237,23 +252,60 @@ class IpxeScriptCheck
                     }
                     // The scheme is case-insensitive; a quote may wrap the URL.
                     if (preg_match(
-                        '#^["\']?(?i:http)://\S*?/service/ipxe/#',
-                        $tokens[$j]
+                        '#^(["\']?)(?i:http)://\S*?/service/ipxe/(\S*)$#',
+                        $tokens[$j],
+                        $match
                     )) {
                         $found = true;
+                        $command = $tokens[$i];
+                        // The same address over ${boot-url}: its path, query
+                        // and quotes stay as they were.
+                        $address = $match[1] . self::BOOT_URL . '/service/ipxe/' . $match[2];
                         break;
                     }
                 }
             }
             if ($found) {
                 $number = $index + 1;
+                // Two fixes, each copyable in the editor (#2445). A chain to
+                // boot.php is a return to the menu: the whole line FOG itself
+                // writes replaces it. Any line can keep its own arguments, ||
+                // handler and query, and change only the address.
+                $fixes = [];
+                if ($command === 'chain'
+                    && preg_match('#^["\']?' . preg_quote(self::BOOT_URL, '#') . '/service/ipxe/boot\.php([?"\']|$)#', $address)
+                ) {
+                    $fixes[] = ['kind' => 'line', 'text' => self::RETURN_COMMAND];
+                    $brief = sprintf(
+                        _('Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused.'),
+                        $number
+                    );
+                    $message = sprintf(
+                        _('Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. To return to the FOG menu, replace the line with: %s. To keep this line\'s own arguments and handlers, change only the address to: %s'),
+                        $number,
+                        self::RETURN_COMMAND,
+                        $address
+                    );
+                } else {
+                    $brief = sprintf(
+                        _('Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused.'),
+                        $number
+                    );
+                    $message = sprintf(
+                        _('Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Change only the address to: %s'),
+                        $number,
+                        $address
+                    );
+                }
+                $fixes[] = ['kind' => 'address', 'text' => $address];
                 $warnings[] = [
                     'line' => $number,
                     'kind' => 'http',
-                    'message' => sprintf(
-                        _('Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol.'),
-                        $number
-                    ),
+                    'message' => $message,
+                    // The editor shows this, with the fixes under it; the
+                    // save shows the message, which names them in words.
+                    'brief' => $brief,
+                    'fixes' => $fixes,
                 ];
             }
         }

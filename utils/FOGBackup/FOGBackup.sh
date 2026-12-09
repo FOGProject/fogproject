@@ -101,18 +101,16 @@ backupDB() {
     # GH-314: this used to fetch management/export.php, which does not exist in
     # 1.6, so the script died here before touching reports, snapins or images.
     #
-    # It cannot use maintenance/backup_db.php either -- that is the endpoint the
-    # installer dumps through, but installfog.sh deletes the whole maintenance
-    # directory at the end of every run. It is an unauthenticated same-machine
-    # DB dump, so it is install scaffolding on purpose, not a runtime service,
-    # and keeping it installed to suit this script would be a poor trade.
+    # GH-2529: maintenance/backup_db.php, the endpoint the installer used to
+    # dump through, is gone. It was an unauthenticated same-machine DB dump,
+    # and the installer now runs mysqldump itself, as this script does.
     #
     # FOGBackup runs on the server and .fogsettings already carries the database
     # credentials, so dump directly. No web tier in the path also means a backup
     # still works when the web tier is broken -- which is when you most want one.
-    if ! command -v mysqldump >/dev/null 2>&1; then
+    if ! command -v $sqldump >/dev/null 2>&1; then
         echo "Failed"
-        handleError "mysqldump is not installed, cannot back up the database" 19
+        handleError "${sqldump} is not installed, cannot back up the database" 19
     fi
     # Credentials go in a 0600 defaults file rather than on the command line,
     # where any local user could read them out of ps while the dump runs.
@@ -127,7 +125,7 @@ backupDB() {
         "${DB_host:-localhost}" "${DB_user}" "$escpass" > "$defaults"
     # --single-transaction so a live server is not locked for the duration;
     # --quick so a large tasks/imaging history is streamed rather than buffered.
-    mysqldump --defaults-extra-file="$defaults" --single-transaction --quick \
+    $sqldump --defaults-extra-file="$defaults" --single-transaction --quick \
         "${DB_name:-fog}" > "$backupDir/mysql/fog.sql" \
         2>>$backupDir/logs/error.log
     stat=$?

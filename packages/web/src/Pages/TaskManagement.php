@@ -18,6 +18,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\BootPin;
 use FOG\Items\HostImagingRate;
+use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\MulticastSession;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
@@ -25,6 +26,7 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\HostNetworkNeighborManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\ScheduledTaskManager;
@@ -556,8 +558,11 @@ class TaskManagement extends FOGPage
         // The root element: the JS does nothing when it is absent, which is
         // how its refresh stops after an AJAX navigation away.
         $i18n = self::_sessionI18n();
+        // data-topology tells the JS whether to draw the five switch and
+        // port columns (#2477, phase 3).
         echo '<div id="multicast-session-root" data-session-id="'
-            . (int)$id . '" data-i18n="'
+            . (int)$id . '" data-topology="'
+            . ($info['topology'] ? '1' : '0') . '" data-i18n="'
             . \Initiator::e(json_encode($i18n)) . '">';
         echo '<p><a href="' . \Initiator::e($listUrl) . '"><i class="fas '
             . 'fa-arrow-left"></i> ' . \Initiator::e(_('Active Multicast Tasks'))
@@ -767,6 +772,19 @@ class TaskManagement extends FOGPage
             _('Previous rate')
         ];
         $this->attributes = [[], [], [], [], [], []];
+        // The host's switch and port, for a user the payload gave them to.
+        if ($info['topology']) {
+            foreach ([
+                _('Switch'),
+                _('Port'),
+                _('Link speed'),
+                _('VLAN'),
+                _('Last network discovery')
+            ] as $header) {
+                $this->headerData[] = $header;
+                $this->attributes[] = [];
+            }
+        }
         echo '<div class="card">';
         echo '<div class="card-header"><h4 class="card-title">'
             . \Initiator::e(_('Hosts')) . '</h4></div>';
@@ -2167,7 +2185,10 @@ class TaskManagement extends FOGPage
         ) {
             // The boot token's hash is a credential-equivalent: it must
             // never reach a task grid's JSON (forum 18086).
-            if ('tokenHash' === $common) {
+            if ('tokenHash' === $common
+                || 'readTokenHash' === $common
+                || 'reportTokenHash' === $common
+            ) {
                 unset($real);
                 continue;
             }
@@ -2536,7 +2557,8 @@ class TaskManagement extends FOGPage
      * One builder for the first paint of multicastSession() and the JSON the
      * page then polls, so they cannot disagree. The query count does not
      * depend on the number of clients: one each for the association rows,
-     * the tasks, the hosts, the states and the image.
+     * the tasks, the hosts, the states and the image, and one for the
+     * hosts' network links when the user may see them.
      *
      * @param int    $id      The session id.
      * @param object $session The session row from Route::getList().
@@ -2620,6 +2642,16 @@ class TaskManagement extends FOGPage
             $hostByTask[(int)$task->id] = (int)$task->hostID;
         }
         $previousRates = HostImagingRate::previousRates($hostByTask);
+        // Each host's switch and port (#2477, phase 3). Only a user who can
+        // already see that data, on the host tab (host.view) or on Network
+        // Topology (settings.view), gets it here. task.view is already
+        // required by the page and the poll. One query, for the ids of the
+        // host rows read, so a task whose host row is gone binds no id.
+        $topology = Authorization::can('host.view')
+            || Authorization::can('settings.view');
+        $links = $topology
+            ? HostNetworkNeighborManager::sessionLinks(array_keys($hostNames))
+            : [];
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
@@ -2633,7 +2665,7 @@ class TaskManagement extends FOGPage
                 'bpm' => (string)$task->bpm
             ];
             $hostID = (int)$task->hostID;
-            $clients[] = [
+            $client = [
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
@@ -2660,6 +2692,46 @@ class TaskManagement extends FOGPage
                     $previousRates[(int)$task->id]['multicast']
                 )
             ];
+            if ($topology) {
+                // Every client carries all six keys, so the grid never
+                // renders undefined: a client with no row (no host row, a
+                // hostless task, no discovery yet, a failed read) gets the
+                // "no row" values. The labels take the raw values.
+                // linkSpeedMbps sorts the Link speed column, as bpmBytes
+                // sorts Speed.
+                $link = $links[$hostID] ?? null;
+                if (null === $link) {
+                    $client['switch'] = _('Not discovered');
+                    $client['port'] = '';
+                    $client['linkSpeed'] = '';
+                    $client['linkSpeedMbps'] = 0;
+                    $client['vlan'] = '';
+                    $client['discovered'] = '';
+                } else {
+                    $client['switch'] = HostNetworkNeighbor::switchLabel($link);
+                    $client['port'] = (string)($link['portID'] ?? '');
+                    $client['linkSpeed'] = HostNetworkNeighbor::speedLabel(
+                        $link['speed'] ?? null
+                    );
+                    $client['linkSpeedMbps'] = (int)($link['speed'] ?? 0);
+                    $client['vlan'] = HostNetworkNeighbor::vlanLabel(
+                        $link['pvid'] ?? null,
+                        $link['vlans'] ?? ''
+                    );
+                    $client['discovered'] = (string)($link['date'] ?? '');
+                }
+            }
+            $clients[] = $client;
+        }
+        // The discovery date in the viewer's zone (#2557), through the
+        // helper the host Network Discovery tab uses: the same conversion,
+        // and the same `discovered__unadjusted` flag on a pre-boundary value.
+        if ($topology) {
+            $clients = FOGManagerController::displayDates(
+                $clients,
+                'hostNetworkNeighbor',
+                [['db' => 'hnnDate', 'dt' => 'discovered']]
+            );
         }
         usort(
             $clients,
@@ -2704,7 +2776,9 @@ class TaskManagement extends FOGPage
                 'maxwait' => (int)($session->maxwait ?? 0),
                 'port' => (int)($session->port ?? 0),
                 'interface' => (string)($session->interface ?? ''),
-                'shutdown' => (int)($session->shutdown ?? 0)
+                'shutdown' => (int)($session->shutdown ?? 0),
+                // True when the clients carry the switch and port fields.
+                'topology' => $topology
             ],
             'counts' => self::multicastClientCounts($taskStateIDs),
             'progress' => self::multicastSessionProgress($progressRows),
@@ -2713,7 +2787,10 @@ class TaskManagement extends FOGPage
             // enables the button from the count and fills the modal from the
             // rows, so both are as current as the table.
             'retryable' => count($candidates),
-            'candidates' => $candidates
+            'candidates' => $candidates,
+            // The tooltip for a flagged discovery date, as complex() sends
+            // it to a grid. Empty before the boundary.
+            '_unadjustednote' => FOGManagerController::unadjustedNote()
         ];
     }
     /**

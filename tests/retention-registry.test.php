@@ -93,9 +93,22 @@ if (!class_exists(\FOG\Audit\Retention::class, true)) {
 
 $core = Retention::coreRegistry();
 check(
-    'coreRegistry() lists the eight tables ADR 0021, 0022, 0023, design '
-    . '0008, #2322, #2354 and #2445 name',
-    count($core) === 8,
+    'coreRegistry() lists the nine tables ADR 0021, 0022, 0023, design '
+    . '0008, #2322, #2354, #2445 and #2477 name',
+    count($core) === 9,
+    $failures,
+    $checks
+);
+// The network discovery connection history grows a row per connection
+// change per adapter (schema 536, #2477). It is aged by hncLastSeen: a
+// connection that is still current must not age out by its first date.
+check(
+    'hostNetworkConnection is registered with its setting and date column',
+    isset($core['hostNetworkConnection'])
+        && 'FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS'
+            === $core['hostNetworkConnection']['setting']
+        && 'hncLastSeen' === $core['hostNetworkConnection']['date']
+        && 'hncID' === $core['hostNetworkConnection']['id'],
     $failures,
     $checks
 );

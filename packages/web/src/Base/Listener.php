@@ -150,14 +150,15 @@ trait Listener
         if ($obj instanceof Hook) {
             $typePath = 'hooks';
         }
-        if ($logfile) {
+        // FOGBase::webLogDir(), not BASEPATH/lib: anything under the web tree
+        // is served, and a hook's payload can carry credentials. The
+        // directory is the installer's, so a missing one skips the file.
+        if ($logfile && '' !== ($logdir = self::webLogDir())) {
             $log = sprintf(
-                '%s%slib%s%s%s%s.log',
-                BASEPATH,
-                DS,
+                '%s%s%s-%s.log',
+                $logdir,
                 DS,
                 $typePath,
-                DS,
                 // Short name: this becomes a log filename.
                 self::shortName($obj)
             );
@@ -166,11 +167,17 @@ trait Listener
                 self::niceDate()->format('d-m-Y H:i:s'),
                 $txt
             );
+            // Widened at creation, as FOGBase::_writeLogLine() does, so a
+            // file a root daemon creates stays writable by the web user.
+            $isNew = !file_exists($log);
             file_put_contents(
                 $log,
                 $logtxt,
                 FILE_APPEND | LOCK_EX
             );
+            if ($isNew) {
+                @chmod($log, 0664);
+            }
         }
     }
 }

@@ -11,9 +11,10 @@
 # against a stubbed `ip` that serves a fixture address table, and asserts on
 # the variables the rest of the installer reads.
 #
-# Section 2 runs updateStorageNodeAddress() against a throwaway HTTP server,
-# like tests/node-registration-reports-truthfully.test.sh does for the other
-# node POSTs. Section 3 runs moveAddressSettings() against a stubbed mysql.
+# Section 2 runs updateStorageNodeAddress() against a stubbed
+# _runMaintenanceScript (GH-2529: the move is a command-line run, not an HTTP
+# post), like tests/node-registration-reports-truthfully.test.sh does for the
+# other node calls. Section 3 runs moveAddressSettings() against a stubbed mysql.
 #
 # No root, no network beyond loopback, no FOG install.
 #
@@ -48,7 +49,7 @@ trap 'kill %1 2>/dev/null; rm -rf "$tmp"' EXIT
     body askDhcpDns
     body _offerDhcpRefresh
     body _dhcpFollowSubnet
-    body _reportNodePostFailure
+    body _reportNodeStepFailure
     body _interfaceHolding
     body _globalAddresses
     body checkServerAddress
@@ -259,120 +260,97 @@ fi
 echo
 echo "2. updateStorageNodeAddress"
 
-if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
-    echo "  SKIP  needs python3 and curl to stand up a local endpoint"
-else
-    cat > "$tmp/srv.py" <<'PY'
-import sys, urllib.parse
-from http.server import BaseHTTPRequestHandler, HTTPServer
-class H(BaseHTTPRequestHandler):
-    def do_POST(self):
-        n = int(self.headers.get('Content-Length', 0))
-        with open(sys.argv[3], 'ab') as f:
-            f.write(self.rfile.read(n) + b'\n')
-        mode = open(sys.argv[2]).read().strip()
-        if mode == 'conflict':
-            b = b'refused: another storage node is already registered at 10.0.0.9'
-            self.send_response(409)
-        elif mode == 'forbidden':
-            b = b'refused: 10.0.0.9 is not the address this request arrived on'
-            self.send_response(403)
-        elif mode == 'gate':
-            b = b''
-            self.send_response(403)
-        elif mode == 'error':
-            b = b''
-            self.send_response(500)
-        elif mode == 'proxy':
-            b = b'<!doctype html><html></html>'
-            self.send_response(200)
-        else:
-            b = b''
-            self.send_response(200)
-        self.send_header('Content-Length', str(len(b))); self.end_headers()
-        self.wfile.write(b)
-    def log_message(self, *a): pass
-HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
-PY
-    port=$(( 20000 + RANDOM % 20000 ))
-    echo ok > "$tmp/mode"
+# GH-2529: the call is `php create_update_node.php nodeIp ...` run as the web
+# user (_runMaintenanceScript), not an HTTP post. This stub stands in for it:
+# it records its arguments, and answers by the mode file the way the script
+# does -- a reason on stdout and exit 1 for a refusal, exit 1 with nothing for
+# a bare failure.
+{
+    cat <<'STUB'
+_runMaintenanceScript() {
+    printf '%s\n' "$*" >> "$POSTS"
+    case $(cat "$MODE") in
+        conflict)
+            echo "refused: another storage node is already registered at 10.0.0.9"
+            return 1
+            ;;
+        forbidden)
+            echo "refused: 10.0.0.9 is not an address this machine holds"
+            return 1
+            ;;
+        error)
+            return 1
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+}
+STUB
+} > "$tmp/maint-stub.sh"
+run_move() {
+    echo "$1" > "$tmp/mode"
     : > "$tmp/posts"
-    python3 "$tmp/srv.py" "$port" "$tmp/mode" "$tmp/posts" &
-    for _ in $(seq 1 40); do
-        curl -s -o /dev/null -m 1 -X POST "http://127.0.0.1:$port/" && break
-        sleep 0.1
-    done
+    MODE="$tmp/mode" POSTS="$tmp/posts" bash -c "
+        NET_fog_server_ip=10.0.0.9
+        NET_interface=ens18
+        webdirdest=/var/www/fog/
+        error_log=/dev/null
+        serverIpWas='$2'
+        . '$tmp/maint-stub.sh'
+        . '$tmp/under-test.sh'
+        updateStorageNodeAddress
+    " 2>&1
+}
 
-    run_move() {
-        echo "$1" > "$tmp/mode"
-        : > "$tmp/posts"
-        bash -c "
-            WEB_url_proto=http
-            NET_fog_server_ip=127.0.0.1:$port
-            NET_interface=ens18
-            WEB_root=/
-            serverIpWas='$2'
-            . '$tmp/under-test.sh'
-            updateStorageNodeAddress
-        " 2>&1
-    }
+out=$(run_move ok "")
+if [[ -z $out && ! -s $tmp/posts ]]; then
+    ok "no move recorded means no request"
+else
+    bad "updateStorageNodeAddress posted without a move -- got: $out"
+fi
 
-    out=$(run_move ok "")
-    if [[ -z $out && ! -s $tmp/posts ]]; then
-        ok "no move recorded means no request"
-    else
-        bad "updateStorageNodeAddress posted without a move -- got: $out"
-    fi
+out=$(run_move ok 10.0.0.5)
+if [[ $out == *Done* && $out != *Failed* ]] \
+        && grep -q "nodeIp" "$tmp/posts" \
+        && grep -qF -- "--oldip=10.0.0.5 --ip=10.0.0.9 --interface=ens18" "$tmp/posts"; then
+    ok "exit 0 reports Done, and the call names the old address, the new one and the NIC"
+else
+    bad "the good path did not report Done or did not name the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
 
-    out=$(run_move ok 10.0.0.5)
-    oldip=$(printf '%s' 10.0.0.5 | base64)
-    if [[ $out == *Done* && $out != *Failed* ]] && grep -q "nodeIp" "$tmp/posts" \
-            && grep -qF "oldip=$oldip" "$tmp/posts"; then
-        ok "a clean 200 reports Done, and the POST names the old address"
-    else
-        bad "the good path did not report Done or did not post the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
-    fi
+out=$(run_move conflict 10.0.0.5)
+if [[ $out == *Failed* && $out == *'already registered at 10.0.0.9'* ]]; then
+    ok "a refusal reports Failed and shows the script's reason"
+else
+    bad "a refusal was not reported with its reason -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
 
-    out=$(run_move conflict 10.0.0.5)
-    if [[ $out == *Failed* && $out == *'already registered at 10.0.0.9'* ]]; then
-        ok "a 409 reports Failed and shows the endpoint's reason"
-    else
-        bad "a 409 was not reported with its reason -- got: $(printf '%s' "$out" | tr '\n' '|')"
-    fi
+out=$(run_move forbidden 10.0.0.5)
+if [[ $out == *Failed* && $out == *'not an address this machine holds'* ]]; then
+    ok "a refusal for an address the machine does not hold shows its reason"
+else
+    bad "the not-held refusal was not reported with its reason -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
 
-    out=$(run_move forbidden 10.0.0.5)
-    if [[ $out == *Failed* && $out == *'not the address this request arrived on'* ]]; then
-        ok "a 403 with a reason reports Failed and shows the reason"
-    else
-        bad "a 403 was not reported with its reason -- got: $(printf '%s' "$out" | tr '\n' '|')"
-    fi
+out=$(run_move error 10.0.0.5)
+if [[ $out == *Failed* && $out == *'exited 1'* ]]; then
+    ok "a failure with no reason is reported as a failed run, with its exit status"
+else
+    bad "a failure with no reason was not reported -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
 
-    out=$(run_move gate 10.0.0.5)
-    if [[ $out == *Failed* && $out == *'answered HTTP 403'* ]]; then
-        ok "a bare 403 (the same-machine gate) is reported as a failed request"
-    else
-        bad "a bare 403 was not reported -- got: $(printf '%s' "$out" | tr '\n' '|')"
-    fi
-
-    # The next run sees no move and never posts again, so advice to re-run
-    # would retry nothing.
-    advice=""
-    for mode in conflict forbidden gate proxy error; do
-        out=$(run_move "$mode" 10.0.0.5)
-        [[ $out == *'re-run this installer'* || $out != *'does not retry'* ]] && advice="$advice $mode"
-    done
-    if [[ -z $advice ]]; then
-        ok "every failure names the by-hand fix, never a re-run"
-    else
-        bad "these failures advise a re-run that cannot retry the move:$advice"
-    fi
-
-    out=$(run_move proxy 10.0.0.5)
-    if [[ $out == *Failed* && $out != *'<!doctype'* ]]; then
-        ok "a 200 carrying markup reports Failed, and the markup stays out"
-    else
-        bad "a 200 carrying markup was not reported as a failure -- got: $(printf '%s' "$out" | tr '\n' '|')"
-    fi
+# The next run sees no move and never runs this again, so advice to
+# re-run would retry nothing.
+advice=""
+for mode in conflict forbidden error; do
+    out=$(run_move "$mode" 10.0.0.5)
+    [[ $out == *'re-run this installer'* || $out != *'does not retry'* ]] && advice="$advice $mode"
+done
+if [[ -z $advice ]]; then
+    ok "every failure names the by-hand fix, never a re-run"
+else
+    bad "these failures advise a re-run that cannot retry the move:$advice"
 fi
 
 echo
@@ -381,6 +359,7 @@ echo "3. moveAddressSettings"
 run_settings() {
     : > "$tmp/sql"
     bash -c "
+        sqlclient=mysql
         mysql() { printf '%s\n' \"\$*\" >> '$tmp/sql'; }
         errorStat() { :; }
         error_log=/dev/null
@@ -421,12 +400,12 @@ echo "3b. a storage node re-requests a certificate that names its old address"
 pki="$tmp/pki/web"
 mkdir -p "$pki/ca" "$pki/leaf"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$pki/ca/.nodeChain.pem" \
-    -subj "/CN=test web CA" -days 1 >/dev/null 2>&1
+    -subj "/CN=test web CA" -days 200 >/dev/null 2>&1
 openssl req -newkey rsa:2048 -nodes -keyout "$pki/leaf/node.key" -out "$tmp/node.csr" \
     -subj "/CN=node" >/dev/null 2>&1
 printf 'subjectAltName=IP:10.0.0.5\n' > "$tmp/san.ext"
 openssl x509 -req -in "$tmp/node.csr" -CA "$pki/ca/.nodeChain.pem" -CAkey "$tmp/ca.key" \
-    -CAcreateserial -out "$pki/leaf/node.pem" -days 1 -extfile "$tmp/san.ext" >/dev/null 2>&1
+    -CAcreateserial -out "$pki/leaf/node.pem" -days 100 -extfile "$tmp/san.ext" >/dev/null 2>&1
 { body _installNodeWebCert; } > "$tmp/nodecert.sh"
 
 # run_nodecert <node address> -- prints "requested" if it asked the master.
@@ -493,7 +472,6 @@ calls=$(grep -vE '^[[:space:]]*#' bin/installfog.sh \
     | awk '{print $1}' | tr '\n' ' ')
 for want in \
     "normalizeIpAddress checkServerAddress _dhcpFollowSubnet" \
-    "updateStorageNodeAddress _installNodeWebCert" \
     "updateStorageNodeAddress registerStorageNode updateStorageNodeCredentials _installNodeWebCert" \
     "updateStorageNodeAddress updateStorageNodeCredentials" \
     "updateDB moveAddressSettings configureTFTPandPXE"; do

@@ -82,6 +82,10 @@ exit 0
 EOF
     chmod +x "$STUB/$c"
 done
+# #2526: the installer prefers the mariadb names when they are on the PATH, so
+# the stubs answer to those too, and still log the old name.
+ln -s mysql "$STUB/mariadb"
+ln -s mysqldump "$STUB/mariadb-dump"
 
 # A minimal .fogsettings in 1.6 spellings, which is what a server that has just
 # upgraded actually carries.
@@ -124,9 +128,9 @@ mkdir -p "$PROG/customizations/kernel-backups/gen-1"
 echo "not a real kernel" > "$PROG/customizations/kernel-backups/gen-1/bzImage"
 
 # ---------------------------------------------------------------------------
-# Dump fixtures, in mysqldump-php's actual output shape -- that is what
-# maintenance/backup_db.php runs on 1.5 and 1.6 alike, so the header, the
-# SHOW CREATE TABLE bodies and the closing SQL_NOTES line are all real.
+# Dump fixtures, in mysqldump-php's actual output shape (the installer wrote
+# it that way until GH-2529): the header, the SHOW CREATE TABLE bodies and the
+# closing SQL_NOTES line are all real.
 # ---------------------------------------------------------------------------
 mk15() {
     cat > "$1" <<'EOF'

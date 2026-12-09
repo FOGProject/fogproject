@@ -223,6 +223,45 @@ $check(
     && 'mac' === $taskModel->key($macKey)
 );
 
+// The per-task read token of service/content.php (ADR 0046). Only
+// service/hostinfo.php sets its hash: a REST create that could write it would
+// name a token that content.php accepts.
+$readKey = 'readTokenHash';
+$check(
+    'task.readTokenHash is a real Task key, and it is server-owned',
+    'readTokenHash' === $taskModel->key($readKey)
+    && in_array('readTokenHash', $task, true)
+);
+
+// The per-task report token of the six report endpoints (#2549). Only
+// service/hostinfo.php sets its hash: a REST create or edit that could write
+// it would name a token that the report endpoints accept.
+$reportKey = 'reportTokenHash';
+$check(
+    'task.reportTokenHash is a real Task key, and it is server-owned',
+    'reportTokenHash' === $taskModel->key($reportKey)
+    && in_array('reportTokenHash', $task, true)
+);
+
+// The pin FOS checks a node's certificate against (ADR 0046) is written only
+// by service/nodecert.php. serveHttps, the admin's switch, stays writable.
+$nodeOwned = Route::serverOwnedFields('storagenode');
+$nodeFields = new \ReflectionProperty(\FOG\Items\StorageNode::class, 'databaseFields');
+$nodeFields->setAccessible(true);
+$nodeKeys = array_keys(
+    $nodeFields->getValue(
+        (new \ReflectionClass(\FOG\Items\StorageNode::class))->newInstanceWithoutConstructor()
+    )
+);
+$check(
+    'storagenode.tlsPin is a real StorageNode key, and it is server-owned',
+    in_array('tlsPin', $nodeKeys, true) && in_array('tlsPin', $nodeOwned, true)
+);
+$check(
+    'storagenode.serveHttps stays writable',
+    !in_array('serveHttps', $nodeOwned, true)
+);
+
 $check(
     'the host client-protocol token set is not server-owned; choosing a '
     . "host's sec_tok is impersonating that host",

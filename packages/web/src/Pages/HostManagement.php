@@ -6296,6 +6296,27 @@ class HostManagement extends FOGPage
             _('Host Network Discovery'),
             'host-netdiscovery-table'
         );
+        // Where each network adapter was connected before (#2477): one row
+        // per continuous connection, newest first. Filled by
+        // getNetworkConnectionHistory().
+        $this->renderHistoryTab(
+            [
+                _('Interface'),
+                _('MAC'),
+                _('Switch'),
+                _('Port'),
+                _('Port description'),
+                _('VLAN'),
+                _('Link speed'),
+                _('First seen'),
+                _('Last seen')
+            ],
+            [
+                [], [], [], [], [], [], [], [], []
+            ],
+            _('Connection history'),
+            'host-netconnection-table'
+        );
     }
     /**
      * Edits an existing item.
@@ -8164,7 +8185,7 @@ class HostManagement extends FOGPage
         // for group.create would be asking for the wider right to do the
         // narrower thing -- which is the mistake this split was written to
         // undo.
-        if (count($groups_new) && !Authorization::can('group.create')) {
+        if (count($groups_new) && Authorization::refuses('group.create')) {
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(
@@ -10268,9 +10289,82 @@ class HostManagement extends FOGPage
             'interface'
         );
         foreach ($data['data'] as &$row) {
-            if (!HostNetworkNeighbor::hasNeighbor($row)) {
-                $row['sysName'] = _('No LLDP heard');
-            }
+            // The Switch column: "No LLDP heard", the name, the chassis
+            // ID, or "Unknown switch".
+            $row['sysName'] = HostNetworkNeighbor::switchLabel($row);
+            $row['speed'] = HostNetworkNeighbor::speedLabel($row['speed']);
+            $row['vlan'] = HostNetworkNeighbor::vlanLabel(
+                $row['pvid'],
+                $row['vlans']
+            );
+        }
+        unset($row);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($data, JSON_UNESCAPED_UNICODE)
+        );
+    }
+    /**
+     * Serves the host's connection history grid (#2477).
+     *
+     * Only this host's rows: the host id comes from the loaded host, never
+     * from the request. Switch is HostNetworkNeighbor::switchLabel() of the
+     * row. The switch sent the text, so the grid script escapes every column.
+     *
+     * @return void
+     */
+    public function getNetworkConnectionHistory()
+    {
+        header('Content-type: application/json');
+        parse_str(
+            file_get_contents('php://input'),
+            $request
+        );
+        $hostID = (int)$this->obj->get('id');
+        // speed sorts by Mbps and vlan by the PVID. sysName, chassisID,
+        // heard, pvid and vlans are not grid columns: they decide the
+        // Switch and VLAN text.
+        $columns = [
+            ['db' => 'hncID', 'dt' => 'id'],
+            ['db' => 'hncInterface', 'dt' => 'interface'],
+            ['db' => 'hncMAC', 'dt' => 'mac'],
+            ['db' => 'hncSysName', 'dt' => 'switch'],
+            ['db' => 'hncPortID', 'dt' => 'portID'],
+            ['db' => 'hncPortDescr', 'dt' => 'portDescr'],
+            ['db' => 'hncPVID', 'dt' => 'vlan'],
+            ['db' => 'hncSpeed', 'dt' => 'speed'],
+            ['db' => 'hncFirstSeen', 'dt' => 'firstSeen'],
+            ['db' => 'hncLastSeen', 'dt' => 'lastSeen'],
+            ['db' => 'hncSysName', 'dt' => 'sysName'],
+            ['db' => 'hncChassisID', 'dt' => 'chassisID'],
+            ['db' => 'hncHeard', 'dt' => 'heard'],
+            ['db' => 'hncPVID', 'dt' => 'pvid'],
+            ['db' => 'hncVLANs', 'dt' => 'vlans']
+        ];
+        $sqlstr = "SELECT `%s`
+            FROM `%s`
+            %s
+            %s
+            %s";
+        $fltrstr = "SELECT COUNT(`%s`)
+            FROM `%s`
+            %s";
+        $ttlstr = "SELECT COUNT(`%s`)
+            FROM `%s`";
+        $data = FOGManagerController::complex(
+            $request,
+            'hostNetworkConnection',
+            'hncID',
+            $columns,
+            $sqlstr,
+            $fltrstr,
+            $ttlstr,
+            null,
+            sprintf('`hostNetworkConnection`.`hncHostID` = %d', $hostID),
+            'lastSeen'
+        );
+        foreach ($data['data'] as &$row) {
+            $row['switch'] = HostNetworkNeighbor::switchLabel($row);
             $row['speed'] = HostNetworkNeighbor::speedLabel($row['speed']);
             $row['vlan'] = HostNetworkNeighbor::vlanLabel(
                 $row['pvid'],
