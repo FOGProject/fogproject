@@ -119,6 +119,75 @@ $keys->set('description', 'edited');
 $t->check('premise: the keys-setting save succeeded', false !== $keys->save());
 $t->check('the keys-setting save raised the flush signal too', is_file($flushFile));
 
+// ---- Web tier: the shared settings.cache.json --------------------------------
+// The CLI never uses the shared file, so the checks above cannot reach
+// _deleteSettingsCacheFile(). Turn the file cache on and reset this process's
+// state so a getSetting() builds the file, as a web request does.
+$cacheFile = FOG_CACHE_DIR . DS . 'settings.cache.json';
+$resetCache = static function () {
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', false);
+};
+FogTestHarness::setStatic('FOGBase', 'settingsFileCache', true);
+$resetCache();
+@unlink($flushFile);
+@unlink($cacheFile);
+$t->check('web: getSetting() reads the saved value', 'new' === FOGBase::getSetting($key));
+$t->check('web premise: getSetting() wrote the shared cache file', is_file($cacheFile));
+
+$web = new Setting($id);
+$web->set('value', 'newer');
+$t->check('web premise: the save succeeded', false !== $web->save());
+$t->check('web: the save removed the shared cache file', !is_file($cacheFile));
+$t->check('web: the same process reads the newest value', 'newer' === FOGBase::getSetting($key));
+
+// Cross-process: another process flushed after this file was built.
+$payload = json_decode((string)file_get_contents($cacheFile), true);
+$builtAt = (int)$payload['ts'];
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = 'other' WHERE `settingID` = $id");
+$resetCache();
+touch($flushFile, $builtAt + 5);
+$t->check(
+    'web: a flush newer than the file makes a request re-read',
+    'other' === FOGBase::getSetting($key)
+);
+
+// The flush signal is whole seconds. A file built in the flush's own second
+// may have raced the write, so an equal second is stale.
+$payload = json_decode((string)file_get_contents($cacheFile), true);
+$builtAt = (int)$payload['ts'];
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = 'sameSecond' WHERE `settingID` = $id");
+$resetCache();
+touch($flushFile, $builtAt);
+$t->check(
+    'web: a flush in the same second as the file makes a request re-read',
+    'sameSecond' === FOGBase::getSetting($key)
+);
+
+// Daemon path: no shared file, a long-lived in-memory entry, per-entry check.
+FogTestHarness::setStatic('FOGBase', 'settingsFileCache', false);
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = 'daemon' WHERE `settingID` = $id");
+$at = time() - 2;
+$seed = static function () use ($key, $at) {
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', [$key => ['value' => 'held', 'ts' => $at]]);
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', false);
+};
+$seed();
+touch($flushFile, $at - 1);
+$t->check('daemon: an entry newer than the flush is kept', 'held' === FOGBase::getSetting($key));
+$seed();
+touch($flushFile, $at);
+$t->check(
+    'daemon: an entry read in the flush\'s own second is re-read',
+    'daemon' === FOGBase::getSetting($key)
+);
+$seed();
+touch($flushFile, $at + 1);
+$t->check('daemon: an entry older than the flush is re-read', 'daemon' === FOGBase::getSetting($key));
+$resetCache();
+@unlink($flushFile);
+@unlink($cacheFile);
+
 // A failed save raises nothing. The server refuses the UPDATE.
 @unlink($flushFile);
 $pdo->exec(
