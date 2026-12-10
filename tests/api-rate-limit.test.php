@@ -218,11 +218,10 @@ $t->check('a session request from the blocked IP is not affected', 200 === $r['s
 $r = $get('/fog/system/status', [], false);
 $t->check('a route that needs no sign-in is not a credential test, so the blocked IP can read it', 200 === $r['status']);
 
-// A CORRECT credential is refused when the SAME identity used up its failures:
-// a stale server fog-api-token with a valid fog-user-token fails as the
-// identity user-token:<token>, and the same user token with the right server
-// token is then that identity too. (A Bearer token cannot do this: a wrong one
-// and a right one are different identities.)
+// A stale server fog-api-token behind one address blocks only that script. The
+// stale value fails in _testToken as the identity api-token:stale and nothing
+// else (the user token is never tested), so a caller of the same address that
+// sends the correct server token is another identity and is not refused.
 $reset();
 $set(['FOG_API_AUTH_FAIL_LIMIT' => 2, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
 $align(3600, 60);
@@ -230,14 +229,23 @@ $stale = ['HTTP_FOG_API_TOKEN' => base64_encode('stale'), 'HTTP_FOG_USER_TOKEN' 
 $good = ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken')];
 $t->check('a good credential is accepted before any failure', 200 === $get('/fog/os/1', $good, false)['status']);
 $t->check('two stale-server-token requests answer 401', [401, 401] === [$get('/fog/os/1', $stale, false)['status'], $get('/fog/os/1', $stale, false)['status']]);
-$r = $get('/fog/os/1', $good, false);
-$t->check('a CORRECT credential of the same address and identity answers 429, not 200', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
-$r = $get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken2')], false);
-$t->check('a CORRECT credential of another identity (another user token) from that address answers 200', 200 === $r['status']);
-$r = wsafeRequest(__FILE__, $db, 'GET', '/fog/os/1', '', $good + $ip('192.0.2.97'), false);
-$t->check('the same correct credential from another address answers 200', 200 === $r['status']);
-$t->check('the stored key holds a hash, never the user token', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%usertoken%'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` REGEXP '^f:192\\\\.0\\\\.2\\\\.10:[0-9a-f]{32}$'"));
+$r = $get('/fog/os/1', $stale, false);
+$t->check('the third stale-server-token request answers 429', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
+$t->check('a caller with the CORRECT server token behind the same address is not refused', 200 === $get('/fog/os/1', $good, false)['status']);
+$t->check('the stored key holds a hash, never a token', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%usertoken%' OR `rlKey` LIKE '%stale%'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` REGEXP '^f:192\\\\.0\\\\.2\\\\.10:[0-9a-f]{32}$'"));
 
+// A password is capped per address and account name. A CORRECT user token that
+// carries a basic name whose bucket is full is refused (the gate reads every
+// presented identity), and the same correct credential without that name is not.
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 2, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$align(3600, 60);
+$withName = $good + ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('snapshot:wrong')];
+$badName = ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('snapshot:wrong')];
+$t->check('two wrong passwords for one account answer 401', [401, 401] === [$get('/fog/os/1', $badName, false)['status'], $get('/fog/os/1', $badName, false)['status']]);
+$r = $get('/fog/os/1', $withName, false);
+$t->check('a correct user token that names that account is refused (the account bucket is full)', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
+$t->check('the same correct user token without the name is not refused', 200 === $get('/fog/os/1', $good, false)['status']);
 // Each identity source has its own bucket, and none stores the raw value.
 $reset();
 $set(['FOG_API_AUTH_FAIL_LIMIT' => 50, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
@@ -260,29 +268,66 @@ $t->check(
     'case variants of a basic-auth name land in one bucket (three failures in it, still four rows)',
     4 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 3')
 );
-// A basic-auth name is keyed by the ACCOUNT it resolves to: the uName lookup
-// folds case, accents and trailing spaces, so every spelling of `snapshot` is
-// one account and must be one bucket. An unknown name has no account and keeps
-// its own bucket.
+// A basic-auth name is normalized from the header alone (no database lookup):
+// trailing spaces dropped, case folded, and accents folded when intl is loaded.
+// The uName lookup folds all three, so these spellings are ONE account and must
+// be one bucket. A known and an unknown name behave the same (no oracle).
 $reset();
 $set(['FOG_API_AUTH_FAIL_LIMIT' => 50, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
 $basicAs = static function ($name) use ($get) {
     return $get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode($name . ':wrong')], false)['status'];
 };
-$spellings = ['snapshot', 'SNAPSHOT', "snapsh\xc3\xb3t", 'snapshot '];
+$spellings = ['snapshot', 'SNAPSHOT', 'snapshot ', 'SnapShot  '];
+// The accent folds only where the intl extension exists (FOG does not require
+// it). The test PHP and the php-cgi child are the same build; say so when skipped.
+$accent = class_exists('Normalizer');
+if ($accent) {
+    $spellings[] = "snapsh\xc3\xb3t";
+    $fold = (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uName` = 'snapsh\xc3\xb3t'")->fetchColumn();
+    $t->check('the fixture database folds the accent variant onto the account', 1 === $fold);
+} else {
+    echo "NOTE accent variant skipped: the intl extension (Normalizer) is not loaded in this PHP\n";
+}
 $answers = [];
 foreach ($spellings as $name) {
     $answers[] = $basicAs($name);
 }
-$fold = (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uName` = 'snapsh\xc3\xb3t'")->fetchColumn();
-$t->check('the fixture database folds the accent variant onto the account (else this test proves nothing)', 1 === $fold);
-$t->check('four spellings of one account answer 401', [401, 401, 401, 401] === $answers);
-$t->check('four spellings of one account are ONE bucket with four failures', 1 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 4'));
+$t->check('the spellings of one account all answer 401', array_fill(0, count($spellings), 401) === $answers);
+$t->check('the spellings of one account are ONE bucket with every failure', 1 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = ' . count($spellings)));
 $basicAs('nosuchuser');
 $basicAs('NoSuchUser');
 $basicAs('nosuchother');
-$t->check('an unknown name has no account: its case variants share a bucket, another name has its own', 3 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 2'));
+$t->check('an unknown name: its case variants share a bucket, another name has its own', 3 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 2'));
 $t->check('another account (second) is a bucket of its own', 401 === $basicAs('second') && 4 === $count('SELECT COUNT(*) FROM `apiRateLimits`'));
+
+// No account-existence oracle: a known and an unknown name both answer 401 until
+// their own limit, then both 429. The answer depends on counts, never on a lookup.
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 3, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$align(3600, 60);
+$known = [];
+$unknown = [];
+for ($i = 0; $i < 4; $i++) {
+    $known[] = $basicAs('snapshot');
+    $unknown[] = $basicAs('nosuchuser');
+}
+$t->check('a known and an unknown name answer alike: 401, 401, 401, then 429', [401, 401, 401, 429] === $known && $known === $unknown);
+
+// The exploit: a valid server token, a FRESH random user token on every request
+// and the same account's wrong password. Each user token is a new bucket, but the
+// password lands in the account's bucket, so the guesses stop at the limit.
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 4, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$align(3600, 60);
+$res = [];
+for ($i = 0; $i < 6; $i++) {
+    $res[] = $get('/fog/os/1', [
+        'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
+        'HTTP_FOG_USER_TOKEN' => base64_encode('fresh-' . $i . '-' . bin2hex(random_bytes(8))),
+        'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('snapshot:guess' . $i),
+    ], false)['status'];
+}
+$t->check('password guesses that carry a fresh user token each are refused at the limit: 401 x4, then 429 x2', [401, 401, 401, 401, 429, 429] === $res);
 // A request that presents nothing is not an attempt: the gate checks nothing
 // and nothing is counted, even at a limit of 1 (no identity, no bucket).
 $reset();

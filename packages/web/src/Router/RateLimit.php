@@ -26,7 +26,7 @@ use FOG\Base\FOGBase;
  * | auth-failures | f:<ip>:<h>| each refused presented credential   | 20 / 300 s    |
  *
  * <h> is the first 32 hex characters of the sha256 of the presented identity
- * (Route::_presentedIdentity()), so a failure counts against an address AND
+ * (Route::_presentedIdentities()), so a failure counts against an address AND
  * the credential or user name that failed.
  *
  * The principal id is the first 32 hex characters of the stored hash of a
@@ -70,21 +70,32 @@ use FOG\Base\FOGBase;
  * that runs faster raises FOG_API_RATE_LIMIT_PER_MINUTE or sets it to 0.
  *
  * FAILED SIGN-INS. A 401 from _testToken(), _testBearer() or _testAuth() counts
- * one failure for the caller's IP and presented identity, but only when a
- * credential was PRESENTED: the cases that write a rejection row to the audit
- * trail, plus a bad basic-auth user or password. A request that sent no
- * credential at all also ends in a 401, and counts nothing: it is not an
- * attempt, and counting it would let one misconfigured client lock itself out.
+ * one failure for the caller's IP and the identity of each credential that
+ * failed, but only when a credential was PRESENTED: the cases that write a
+ * rejection row to the audit trail, plus a bad basic-auth user or password.
+ * A request that sent no credential at all also ends in a 401, and counts
+ * nothing: it is not an attempt, and counting it would let one misconfigured
+ * client lock itself out. A request presents up to three identities
+ * (fog-api-token, fog-user-token, basic auth), or one (a Bearer token).
  * Before any credential is tested, refuseBlockedSource() reads the failures of
- * that IP and identity, and at the limit it answers 429
- * `rate_limit.auth_failures` and tests nothing. So a correct credential from
- * an address is refused until the window ends only if the SAME identity used
- * up its failures from that address. A different identity behind the same
- * address (a reverse proxy, a shared NAT) is unaffected, so one script with a
- * stale token locks out only itself. Guessing the password of one user is
- * still capped at the limit per address, and a caller that sprays many user
- * names gets the limit per name. The identity is read from the request
- * headers alone, with no database lookup, and only a hash of it is stored.
+ * that IP and each presented identity, and when ANY is at the limit it
+ * answers 429 `rate_limit.auth_failures` and tests nothing. So a correct
+ * credential from an address is refused until the window ends only if one of
+ * its identities used up its failures from that address. A different
+ * identity behind the same address (a reverse proxy, a shared NAT) is
+ * unaffected, so one script with a stale token locks out only itself.
+ *
+ * What the limit caps. PASSWORDS are capped per address and account name: the
+ * basic identity is the same whatever tokens the request carries, so a guess
+ * cannot escape its bucket, and a caller that sprays many names gets the
+ * limit per name. TOKENS are not capped per guess, because every guess is its
+ * own bucket. That is accepted: a Bearer token and a user token are 512-bit
+ * random values, so guessing one is impractical, and fog-api-token is one
+ * server-wide value that authenticates nobody alone (it must pair with a user
+ * token or a basic-auth password, which are unguessable or capped). The
+ * identities are read from the request headers alone, with no database
+ * lookup, once per request, and only a hash of each is stored. The answer
+ * never depends on whether an account exists.
  * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
  * at least 1 second.
  *
@@ -418,22 +429,24 @@ class RateLimit extends FOGBase
         return 'f:' . $ip . ':' . substr(hash('sha256', $identity), 0, 32);
     }
     /**
-     * Answers 429 when this IP and identity already used their failed
-     * sign-ins, before any credential is tested.
+     * Answers 429 when this IP and ANY presented identity already used their
+     * failed sign-ins, before any credential is tested.
      *
-     * Reads the count and changes nothing. A request under the limit
-     * returns and the credential tests run as they always did.
+     * Reads the counts and changes nothing. A request under the limit
+     * returns and the credential tests run as they always did. It reads one
+     * bucket per identity (at most three), and the answer depends only on
+     * the counts, never on whether an account exists.
      *
-     * @param string $ip       REMOTE_ADDR. '' (no address) is not checked.
-     * @param string $identity The presented identity from
-     *                         Route::_presentedIdentity(). '' (nothing
-     *                         presented) is not checked.
+     * @param string $ip         REMOTE_ADDR. '' (no address) is not checked.
+     * @param array  $identities The identities the request presents, from
+     *                           Route::_presentedIdentities(). An empty list
+     *                           (nothing presented) is not checked.
      *
      * @return void
      */
-    public static function refuseBlockedSource($ip, $identity)
+    public static function refuseBlockedSource($ip, array $identities)
     {
-        if ('' === $ip || '' === $identity) {
+        if ('' === $ip || [] === $identities) {
             return;
         }
         $over = null;
@@ -444,15 +457,21 @@ class RateLimit extends FOGBase
             }
             $window = $settings['failWindow'];
             $now = time();
-            $count = self::_read(self::_failKey($ip, $identity), $now - ($now % $window));
-            if ($count >= $settings['failLimit']) {
-                $over = self::_headers(
-                    'auth-failures',
-                    $settings['failLimit'],
-                    $window,
-                    $count,
-                    $now
+            foreach ($identities as $identity) {
+                $count = self::_read(
+                    self::_failKey($ip, (string)$identity),
+                    $now - ($now % $window)
                 );
+                if ($count >= $settings['failLimit']) {
+                    $over = self::_headers(
+                        'auth-failures',
+                        $settings['failLimit'],
+                        $window,
+                        $count,
+                        $now
+                    );
+                    break;
+                }
             }
         } catch (\Throwable $e) {
             self::_failOpen($e);
@@ -475,7 +494,7 @@ class RateLimit extends FOGBase
      * count is only logged.
      *
      * @param string $identity The presented identity from
-     *                         Route::_presentedIdentity(), the same value
+     *                         Route::_failIdentity(), the same value
      *                         refuseBlockedSource() read. '' counts nothing.
      *
      * @return void

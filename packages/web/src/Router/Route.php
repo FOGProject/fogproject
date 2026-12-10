@@ -179,6 +179,14 @@ class Route extends FOGBase
      */
     private static $_bearerPrincipal = '';
     /**
+     * The identities this request presents, for the failed sign-in limit.
+     * Set once in the constructor by _presentedIdentities(), read by the
+     * gate and by every failure count.
+     *
+     * @var array
+     */
+    private static $_identities = [];
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -1403,18 +1411,23 @@ class Route extends FOGBase
          * machine traffic at fleet scale) and not for a session cookie (a
          * person in the web interface). A route that needs no sign-in counts
          * against the IP. A route that does first checks the failed sign-ins
-         * of this IP AND the identity the request presents (one script with
-         * a stale token behind a proxy must not lock out every other caller
-         * of that address), BEFORE any credential is tested. Both can only
-         * answer 429: they never skip a credential test below.
+         * of this IP AND each identity the request presents, and refuses if
+         * ANY of them is at the limit (one script with a stale token behind
+         * a proxy must not lock out every other caller of that address, and
+         * a password guess must not escape its account's bucket by
+         * carrying a fresh token), BEFORE any credential is tested. The
+         * identities are computed once here and read by every failure
+         * count below. Both can only answer 429: they never skip a
+         * credential test below.
          */
+        self::$_identities = self::_presentedIdentities();
         if (!$sessionAuthed && !$isAgentRoute) {
             if ($isunauth) {
                 RateLimit::countAnonymous(User::requestAddress());
             } else {
                 RateLimit::refuseBlockedSource(
                     User::requestAddress(),
-                    self::_presentedIdentity()
+                    array_values(self::$_identities)
                 );
             }
         }
@@ -2520,8 +2533,8 @@ class Route extends FOGBase
             // attempt, so it must not fill the bucket and lock out the
             // sign-in of a caller that sent nothing wrong. Counting changes
             // nothing about the answer below. The bucket is the address and
-            // the presented identity (_presentedIdentity), as at the gate.
-            RateLimit::authFailed(self::_presentedIdentity());
+            // the api-token identity the gate already read.
+            RateLimit::authFailed(self::_failIdentity('api-token'));
         }
         // 401, not 403. Nothing here has authenticated anybody: this method
         // runs before _testAuth() and its failure means the credential was
@@ -2744,24 +2757,52 @@ class Route extends FOGBase
         return null;
     }
     /**
-     * The identity a request presents, for the failed sign-in limit.
+     * The identities a request presents, for the failed sign-in limit.
      *
-     * Read from the request headers alone, with no database lookup, in the
-     * order the credential tests run, and the first one present wins. The
-     * gate (refuseBlockedSource) and every authFailed() call read this one
-     * method, so they cannot disagree about which bucket a request is in.
-     * A Bearer token decides the request alone (_testBearer), so it is the
-     * whole identity when present. A basic-auth name is keyed by the account
-     * it resolves to (see the comment in the method). RateLimit stores only
-     * a hash of the value.
+     * Read from the request headers alone, with no database lookup, and
+     * computed ONCE per request (the constructor stores the result in
+     * $_identities), so the gate and every failure count read the same
+     * values and cannot disagree. A Bearer token decides the request alone
+     * (_testBearer does not test the legacy schemes), so it is the only
+     * identity when present. Otherwise each legacy credential that is
+     * present is an identity of its own, keyed `api-token`, `user-token`
+     * and `basic`: a request can carry all three, and each one that fails is
+     * counted in its own bucket (see _failIdentity).
      *
-     * @return string The identity, or '' when no credential was presented.
+     * Passwords are capped per address and account name: the `basic` bucket
+     * is the same for every request that names that account, whatever other
+     * headers it carries. Tokens are NOT capped per guess, since each guess
+     * is its own bucket. That is accepted: a Bearer token and a user token
+     * are 512-bit random values (createSecToken), so guessing one is
+     * impractical, and fog-api-token is one server-wide value that
+     * authenticates nobody alone (it must pair with a user token or a
+     * basic-auth password, and those are capped or unguessable).
+     *
+     * The basic name is normalized to match what the `uName` lookup in
+     * passwordValidate() treats as one account on a utf8mb3_general_ci
+     * column: trailing spaces are dropped and case is folded. Accents are
+     * folded too when the intl extension is loaded (Normalizer); FOG does
+     * not require intl, so without it `admín` and `admin` keep two buckets.
+     * RateLimit stores only a hash of each value.
+     *
+     * @return array The identity of each presented credential, keyed
+     *               `bearer`, or `api-token`, `user-token` and `basic`.
+     *               Empty when nothing was presented.
      */
-    private static function _presentedIdentity()
+    private static function _presentedIdentities()
     {
         $bearer = self::bearerCredential();
         if (null !== $bearer && '' !== $bearer) {
-            return 'bearer:' . $bearer;
+            return ['bearer' => 'bearer:' . $bearer];
+        }
+        $out = [];
+        $apitoken = trim(
+            base64_decode(
+                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
+            )
+        );
+        if ('' !== $apitoken) {
+            $out['api-token'] = 'api-token:' . $apitoken;
         }
         $usertoken = trim(
             base64_decode(
@@ -2769,43 +2810,37 @@ class Route extends FOGBase
             )
         );
         if ('' !== $usertoken) {
-            return 'user-token:' . $usertoken;
+            $out['user-token'] = 'user-token:' . $usertoken;
         }
-        list($authUser) = self::_basicAuthCredentials();
-        if ('' !== $authUser) {
-            // Key by the ACCOUNT, not the spelling. The same `uName` lookup
-            // passwordValidate() makes folds case, accents and trailing
-            // spaces (utf8mb3_general_ci), so `admin`, `Admin`, `admín` and
-            // `admin ` are one account. Keyed by spelling, a guesser would
-            // get a new bucket per spelling and multiply its guess budget.
-            // One indexed read: load() tests no password and writes nothing.
-            // A name that resolves to no account has nothing to guess, so
-            // its spellings may keep separate buckets. A token is random and
-            // has no such variants, so the token identities stay as they are.
-            try {
-                $account = (new User())
-                    ->set('name', $authUser)
-                    ->load('name');
-                if ($account->isValid()) {
-                    return 'basic-id:' . (int)$account->get('id');
+        list($authUser, $authPass) = self::_basicAuthCredentials();
+        // A password with no user name is still an attempt (_testAuth counts
+        // it), so it is the identity `basic:` with an empty name.
+        if ('' !== $authUser || '' !== $authPass) {
+            $name = mb_strtolower(rtrim($authUser, ' '), 'UTF-8');
+            if (class_exists('Normalizer')) {
+                $folded = \Normalizer::normalize($name, \Normalizer::FORM_D);
+                if (is_string($folded)) {
+                    $stripped = preg_replace('/\p{Mn}+/u', '', $folded);
+                    $name = is_string($stripped) ? $stripped : $name;
                 }
-            } catch (\Throwable $e) {
-                // An unreadable lookup falls back to the spelling: the limit
-                // must never take the API down (RateLimit fails open too).
             }
-
-            return 'basic:' . strtolower(trim($authUser));
-        }
-        $apitoken = trim(
-            base64_decode(
-                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
-            )
-        );
-        if ('' !== $apitoken) {
-            return 'api-token:' . $apitoken;
+            $out['basic'] = 'basic:' . $name;
         }
 
-        return '';
+        return $out;
+    }
+    /**
+     * The identity to count a failure against, from the one computed for
+     * this request. '' (nothing is counted) when that credential was not
+     * presented.
+     *
+     * @param string $kind bearer, api-token, user-token or basic.
+     *
+     * @return string
+     */
+    private static function _failIdentity($kind)
+    {
+        return self::$_identities[$kind] ?? '';
     }
     /**
      * Test Bearer authentication.
@@ -2877,7 +2912,7 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
-            RateLimit::authFailed(self::_presentedIdentity());
+            RateLimit::authFailed(self::_failIdentity('bearer'));
         }
         self::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
@@ -2939,9 +2974,17 @@ class Route extends FOGBase
         if (!$auth) {
             // Counts only when a credential was presented: a user token (the
             // audit row above) or a basic-auth user or password. A request
-            // that sent none of them is a 401 but not an attempt.
-            if ('' !== $usertoken || '' !== $authUser || '' !== $authPass) {
-                RateLimit::authFailed(self::_presentedIdentity());
+            // that sent none of them is a 401 but not an attempt. Each
+            // credential that failed counts in its own bucket: the user
+            // token was rejected (or the request would have returned above),
+            // and the basic credential failed here. So a password guess
+            // always reaches its account's bucket, whatever token it carries.
+            // A password with no user name counts as the bucket `basic:`.
+            if ('' !== $usertoken) {
+                RateLimit::authFailed(self::_failIdentity('user-token'));
+            }
+            if ('' !== $authUser || '' !== $authPass) {
+                RateLimit::authFailed(self::_failIdentity('basic'));
             }
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
@@ -2979,7 +3022,7 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
-            RateLimit::authFailed(self::_presentedIdentity());
+            RateLimit::authFailed(self::_failIdentity('basic'));
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(
