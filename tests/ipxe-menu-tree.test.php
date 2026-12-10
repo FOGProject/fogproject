@@ -171,6 +171,26 @@ $db->responder = function ($sql, $p) use ($world, $db) {
         }
         return $rows;
     }
+    // save() of a loaded item is UPDATE ... SET <changed columns> WHERE
+    // <id>. Seen as the same write as an INSERT of those columns: the :x_set
+    // params become :x_insert and the id joins them.
+    if (0 === strpos($sql, 'UPDATE `pxeMenu` SET')
+        && false !== strpos($sql, ':fog_pk_id')
+    ) {
+        // The columns it did not write keep their stored value, so the whole
+        // row is what the assertions below read, as before.
+        $asInsert = [':pxeID_insert' => $p[':fog_pk_id']];
+        foreach ((array)($world->table[(int)$p[':fog_pk_id']] ?? []) as $col => $value) {
+            $asInsert[':' . $col . '_insert'] = $value;
+        }
+        foreach ($p as $key => $value) {
+            if (1 === preg_match('/^:(\w+)_set$/', $key, $m)) {
+                $asInsert[':' . $m[1] . '_insert'] = $value;
+            }
+        }
+        $p = $asInsert;
+        $sql = 'INSERT INTO `pxeMenu`';
+    }
     if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
         $world->written[] = $p;
         // A write is seen by the reads after it, as inside the real

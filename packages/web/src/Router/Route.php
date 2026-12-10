@@ -7090,9 +7090,8 @@ class Route extends FOGBase
             // transform, and User::set() hashes any non-override
             // write to 'password'. So every PUT to a user re-hashed
             // the stored hash and locked that account out for good.
-            // save() writes from $this->data for every databaseField
-            // regardless of what was set(), so skipping is otherwise
-            // byte-identical.
+            // save() writes only the dirty columns whose value differs from
+            // the loaded row, so a skipped key is simply not written.
             if (!isset($vars->$key)) {
                 unset($key);
                 continue;

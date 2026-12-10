@@ -367,8 +367,16 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
 function writesMatching(array $writes, $match)
 {
     $n = 0;
+    // A row of an `INTO `t`` match is written either by INSERT (a new row) or
+    // by save()'s UPDATE of the changed columns (a loaded one).
+    $alt = null;
+    if (preg_match('#INTO (`\w+`)$#', $match, $m)) {
+        $alt = 'UPDATE ' . $m[1] . ' SET';
+    }
     foreach ($writes as $w) {
-        if (false !== strpos($w, $match)) {
+        if (false !== strpos($w, $match)
+            || (null !== $alt && false !== strpos($w, $alt))
+        ) {
             ++$n;
         }
     }

@@ -162,6 +162,20 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         }
         return [];
     }
+    // save() of a stored profile: UPDATE ... SET <changed columns> WHERE <id>.
+    if (0 === strpos($sql, 'UPDATE `regProfiles` SET')
+        && false !== strpos($sql, ':fog_pk_id')
+    ) {
+        $id = (int) $params[':fog_pk_id'];
+        foreach ($params as $key => $value) {
+            if (1 === preg_match('/^:(\w+)_set$/', $key, $m)
+                && array_key_exists($m[1], $world->profiles[$id])
+            ) {
+                $world->profiles[$id][$m[1]] = $value;
+            }
+        }
+        return [];
+    }
     if (false !== strpos($sql, 'UPDATE `regProfiles` SET `rpMenuID`=:menu')) {
         $world->profiles[(int) $params[':id']]['rpMenuID'] = $params[':menu'];
         return [];

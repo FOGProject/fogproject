@@ -147,6 +147,20 @@ function inserts(array $seen, $table)
 {
     $out = [];
     foreach ($seen as $one) {
+        // save() of a loaded row is UPDATE ... SET <changed columns> WHERE
+        // <id>: the written columns, plus the id, as one map. The
+        // :fog_pk_id placeholder tells it from a manager's mass UPDATE.
+        if (0 === strpos($one[0], 'UPDATE `' . $table . '` SET')
+            && false !== strpos($one[0], ':fog_pk_id')
+            && preg_match_all('#`([^`]+)`=(:\w+)#', $one[0], $mm)
+        ) {
+            $written = [];
+            foreach ($mm[1] as $i => $col) {
+                $written[$col] = ((array)$one[1])[$mm[2][$i]] ?? null;
+            }
+            $out[] = $written;
+            continue;
+        }
         if (0 !== strpos($one[0], 'INSERT INTO `' . $table . '`')
             || !preg_match('#\(([^)]*)\)\s*VALUES#is', $one[0], $m)
         ) {
@@ -450,7 +464,9 @@ $tq->checkIn();
 $out = ob_get_clean();
 
 $t->check("checkIn answers '##@GO' (got: $out)", '##@GO' === $out);
-$row = (inserts($seen, 'tasks') ?: [[]])[count(inserts($seen, 'tasks')) - 1];
+// Each save writes only the columns it changed, so the task as the request
+// left it is every save's columns laid over one another, in order.
+$row = array_merge([], ...inserts($seen, 'tasks'));
 $t->check(
     'checkIn moves the task to In-Progress',
     TaskState::getProgressState() === (int)($row['taskStateID'] ?? -1)

@@ -99,8 +99,11 @@ if ('drive' === ($argv[1] ?? '')) {
         if (0 === strpos($sql, 'SELECT `tasks`.*')) {
             return $case['exists'] ? $row : [];
         }
-        // save() is an upsert: INSERT ... ON DUPLICATE KEY UPDATE.
-        if (0 === strpos($sql, 'INSERT INTO `tasks`')) {
+        // save() of a loaded task is UPDATE ... SET <changed columns>; of a
+        // new one, INSERT ... ON DUPLICATE KEY UPDATE.
+        if (0 === strpos($sql, 'INSERT INTO `tasks`')
+            || 0 === strpos($sql, 'UPDATE `tasks` SET')
+        ) {
             ++$updates;
             $events[] = 'save';
             foreach ($params as $name => $value) {

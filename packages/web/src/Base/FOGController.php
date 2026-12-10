@@ -99,6 +99,19 @@ abstract class FOGController extends FOGBase
      */
     protected $databaseFieldsInsertOnly = [];
     /**
+     * Keys save() writes on EVERY UPDATE of an existing row.
+     *
+     * For a column the server rewrites by itself when any other column
+     * changes: `ON UPDATE CURRENT_TIMESTAMP`. Left out of the UPDATE it would
+     * move to now. Written back as itself, it keeps its value. Only for a
+     * statement that writes something else: a save with nothing to write is
+     * still no statement. Today that is userAuths.uaExpireDate alone; no
+     * plugin table has such a column.
+     *
+     * @var array
+     */
+    protected $databaseFieldsAlwaysWritten = [];
+    /**
      * Additional elements unrelated to DB side directly for object.
      *
      * @var array
@@ -208,6 +221,12 @@ abstract class FOGController extends FOGBase
      * @var string
      */
     protected $insertQueryTemplate = 'INSERT INTO `%s` (%s) VALUES (%s) %s %s';
+    /**
+     * The update query template save() uses for an existing row.
+     *
+     * @var string
+     */
+    protected $updateQueryTemplate = 'UPDATE `%s` SET %s WHERE `%s`=%s';
     /**
      * The delete query template to use.
      *
@@ -547,16 +566,26 @@ abstract class FOGController extends FOGBase
      * a caller that decides for itself is exactly how a credential ends up in
      * a log -- twice in one week, in two subsystems (ADR 0021 Context 4).
      *
+     * @param array|null $changed the columns save() decided changed, as keys,
+     *                            when an UPDATE wrote them. That decision is
+     *                            the diff, so the audit row and the write
+     *                            cannot disagree. Null (a new row) diffs the
+     *                            dirty keys, null and '' being the same
+     *                            non-change.
+     *
      * @return void
      */
-    private function _auditChanges()
+    private function _auditChanges($changed = null)
     {
         $audit = Audit::current();
         if (!$audit || $this->_isLogTable()) {
             return;
         }
         $diff = [];
-        foreach (array_keys((array)$this->dirty) as $key) {
+        $keys = null === $changed
+            ? array_keys((array)$this->dirty)
+            : array_keys($changed);
+        foreach ($keys as $key) {
             // Columns only. additionalFields and the objects built by
             // databaseFieldClassRelationships are not storage, and an object
             // has no meaningful before/after to write down.
@@ -573,7 +602,7 @@ abstract class FOGController extends FOGBase
             // Cast both, so null and '' are the same non-change: set() is
             // called with either spelling all over the tree and neither is a
             // fact worth a row.
-            if ((string)$old === (string)$new) {
+            if (null === $changed && (string)$old === (string)$new) {
                 continue;
             }
             $diff[$key] = [$old, $new];
@@ -666,7 +695,224 @@ abstract class FOGController extends FOGBase
         return $msg;
     }
     /**
+     * What save() would bind for one column, from one value.
+     *
+     * The id, optional-id, empty-value, createdBy/createdTime and trim rules
+     * that used to sit inline in save(), unchanged.
+     *
+     * @param string $key      the friendly key
+     * @param string $column   the column
+     * @param mixed  $val      the value
+     * @param array  $required normalized required keys
+     * @param array  $notInt   normalized keys that end in id but are strings
+     *
+     * @return array|null [value, write a real NULL], or null to omit the id
+     */
+    private function _bindValue($key, $column, $val, $required, $notInt)
+    {
+        // GH-1245: set when an empty value has to reach the database
+        // as a real SQL NULL rather than being omitted from the
+        // statement. See the null guard in save().
+        $writeNull = false;
+
+        // Primary key 'id': allow null/empty/0 so DB auto-increments.
+        // If it's not a valid positive int, we exclude it from INSERT/UPDATE.
+        if (strtolower($key) === 'id') {
+            $validId = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($validId === false) {
+                return null; // omit id column entirely
+            }
+            $val = (int)$validId;
+        }
+
+        // Keys ending with "id" (case-insensitive), unless the model
+        // has said this one is a string. Without that exclusion a
+        // required string id throws "Required database field is
+        // empty" while holding a perfectly good value, and an
+        // optional one is silently rewritten to 0.
+        elseif (strtolower(substr($key, -2)) === 'id'
+            && !isset($notInt[$key])
+        ) {
+            $isRequired = isset($required[$key]);
+            $isEmpty = ($val === null) || (is_string($val) && trim($val) === '');
+
+            if ($isRequired) {
+                // Required *id must be integer >= 1
+                $validated = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($validated === false) {
+                    throw new \Exception(_('Required database field is empty') . ": " . $key);
+                }
+                $val = (int)$validated;
+            } else {
+                // Optional *id: allow empty -> NULL; if present, require integer >= 1
+                if ($isEmpty) {
+                    /*
+                     * GH-1245: a null value is omitted from the
+                     * statement further down, which is right for a
+                     * nullable column -- the server stores NULL. For a
+                     * NOT NULL one it is error 1364, "field doesn't
+                     * have a default value", on any strict server;
+                     * without one the server quietly supplied 0, which
+                     * is what `hosts.hostImage` has been getting for
+                     * every host created without an image.
+                     *
+                     * So write that 0 rather than leaving the column
+                     * out and depending on the server to guess.
+                     */
+                    if (self::columnIsNullable($this->databaseTable, $column)) {
+                        $val = null;
+                    } else {
+                        $val = 0;
+                    }
+                } else {
+                    $validated = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if ($validated === false) {
+                        /*
+                         * A present value that is not a row id --
+                         * 0, '0', a negative, a non-number. The
+                         * meaning is the same "no reference" the
+                         * empty branch above handles, so the answer
+                         * has to be the same: NULL where the column
+                         * can hold one, 0 only where it cannot.
+                         *
+                         * ADR 0031 is what makes this a fault
+                         * rather than a wart. Once a nullable *id
+                         * carries a foreign key, 0 is not a value
+                         * it can hold at all -- there is no parent
+                         * row with that id -- so writing one is
+                         * error 1452 and the save is refused. The
+                         * migration nulled every 0 already in these
+                         * columns; this stops the ORM putting a
+                         * fresh one back.
+                         */
+                        $validated = self::columnIsNullable(
+                            $this->databaseTable,
+                            $column
+                        ) ? null : 0;
+                    }
+                    $val = (null === $validated)
+                        ? null
+                        : (int)$validated;
+                }
+            }
+        } else {
+            $isRequired = isset($required[$key]);
+            $isEmpty = ($val === null) || (is_string($val) && trim($val) === '');
+            if ($isEmpty) {
+                if ($isRequired) {
+                    throw new \Exception(_('Required database field is empty') . ": " . $key);
+                }
+                // GH-1245: '' is a value only a string column can
+                // hold. Everywhere else the server was coercing it;
+                // emptyValueFor() writes down what to.
+                $val = self::emptyValueFor(
+                    $this->databaseTable,
+                    $column
+                );
+                /*
+                 * A NULL for a column that cannot hold one means
+                 * "leave it out and let the server's DEFAULT apply".
+                 * Binding it is error 1048 -- `snapinTasks
+                 * .stCheckinDate` and `userAuths.uaExpireDate` are
+                 * NOT NULL DEFAULT current_timestamp(), which is why
+                 * step 344 left them alone, and MySQL 8 ships
+                 * explicit_defaults_for_timestamp=ON so an explicit
+                 * NULL is refused rather than turned into "now".
+                 */
+                $writeNull = (null === $val)
+                    && self::columnIsNullable(
+                        $this->databaseTable,
+                        $column
+                    );
+            }
+        }
+
+        switch ($key) {
+            case 'createdBy':
+                // Only treat null/empty-string as missing (don't treat "0" as empty)
+                if ($val === null || (is_string($val) && trim($val) === '')) {
+                    if (self::$FOGUser->isValid()) {
+                        $val = trim(self::$FOGUser->get('name'));
+                    } else {
+                        $val = Audit::MACHINE_ACTOR;
+                    }
+                }
+                break;
+
+            case 'createdTime':
+                if (!($val && self::validDate($val))) {
+                    $val = self::storageNow();
+                }
+                break;
+        }
+
+        // Normalize strings (but preserve NULL)
+        if ($val !== null && is_string($val)) {
+            $val = trim($val);
+        }
+
+        return [$val, $writeNull];
+    }
+    /**
+     * Does the value about to be bound differ from the one the row held?
+     *
+     * Both as a string or NULL, compared with ===: '5' and 5 are the same, a
+     * boolean is the '0'/'1' PDODB binds, a string is compared trimmed (save()
+     * trims what it binds), and NULL and '' are NOT the same. The loaded value
+     * is NOT run through save()'s empty-value rules: a stored NULL stays NULL
+     * and a stored 0 stays 0, so emptying a column that holds either is seen
+     * as the change it is. An array or an object cannot be bound, so it
+     * always differs. Wrong in the direction of one extra write, never of a
+     * skipped one.
+     *
+     * @param mixed $new the value about to be bound
+     * @param mixed $old the value the row held, as loaded
+     *
+     * @return bool
+     */
+    private static function _boundDiffers($new, $old)
+    {
+        $text = function ($val) {
+            if (null === $val) {
+                return null;
+            }
+            if (is_bool($val)) {
+                return $val ? '1' : '0';
+            }
+            if (is_scalar($val)) {
+                return trim((string)$val);
+            }
+
+            return false;
+        };
+        $new = $text($new);
+        $old = $text($old);
+
+        return false === $new || false === $old || $new !== $old;
+    }
+    /**
+     * A save has stored everything it was going to: nothing is pending.
+     *
+     * Clears the dirty mark of the columns only. additionalFields stay
+     * marked: Host::save(), Image::save() and every assocSetter() read them
+     * AFTER parent::save() returns, and clearing them here would turn every
+     * association write off.
+     *
+     * @return void
+     */
+    private function _savedClean()
+    {
+        foreach (array_keys($this->databaseFields) as $rawKey) {
+            unset($this->dirty[$this->key($rawKey)]);
+        }
+    }
+    /**
      * Stores data into the database.
+     *
+     * An existing row is UPDATEd with the columns a caller set whose bound
+     * value differs from the row as loaded, so two writers of different
+     * columns do not undo each other. A new row writes every column, as it
+     * always did. See $databaseFieldsAlwaysWritten.
      *
      * @return bool|object
      */
@@ -714,6 +960,24 @@ abstract class FOGController extends FOGBase
                 ? self::columnsRequiringValue($this->databaseTable)
                 : [];
 
+            // An EXISTING row is one this object read: load() found it. Not
+            // "the id is a positive int" -- an object handed an id whose row
+            // does not exist has to INSERT it, as it always did, and an
+            // UPDATE would write nothing and report success. An object built
+            // from an array or by loadMany() has no snapshot, so it keeps
+            // the whole-row statement too.
+            $isExisting = !$isNew
+                && $this->found
+                && isset($this->databaseFields['id']);
+            // Columns written, dirty and different, on an existing row.
+            $changed = [];
+            $setParts = [];
+            $setValues = [];
+            $always = [];
+            foreach ($this->databaseFieldsAlwaysWritten as $alwaysKey) {
+                $always[$this->key($alwaysKey)] = true;
+            }
+
             // #2551: the model's insert-only keys, normalized as above. On
             // an existing row the column is left out of the statement, so
             // the stored value stays.
@@ -747,148 +1011,40 @@ abstract class FOGController extends FOGBase
 
                 $eColumn = sprintf('`%s`', $column);
                 $paramInsert = sprintf(':%s_insert', $column);
+                $paramSet = sprintf(':%s_set', $column);
 
-                $val = $this->get($key);
-
-                // GH-1245: set when an empty value has to reach the database
-                // as a real SQL NULL rather than being omitted from the
-                // statement. See the null guard below the switch.
-                $writeNull = false;
-
-                // Primary key 'id': allow null/empty/0 so DB auto-increments.
-                // If it's not a valid positive int, we exclude it from INSERT/UPDATE.
-                if (strtolower($key) === 'id') {
-                    $validId = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-                    if ($validId === false) {
-                        continue; // omit id column entirely
-                    }
-                    $val = (int)$validId;
-                }
-
-                // Keys ending with "id" (case-insensitive), unless the model
-                // has said this one is a string. Without that exclusion a
-                // required string id throws "Required database field is
-                // empty" while holding a perfectly good value, and an
-                // optional one is silently rewritten to 0.
-                elseif (strtolower(substr($key, -2)) === 'id'
-                    && !isset($notInt[$key])
+                // An existing row writes only what a caller touched. An
+                // untouched column is not read, not validated and not sent:
+                // it holds what some other writer may have stored since this
+                // object was loaded, and a write of the loaded value would
+                // undo it. The id is the WHERE, never the SET.
+                if ($isExisting
+                    && (strtolower($key) === 'id' || !isset($this->dirty[$key]))
                 ) {
-                    $isRequired = isset($required[$key]);
-                    $isEmpty = ($val === null) || (is_string($val) && trim($val) === '');
-
-                    if ($isRequired) {
-                        // Required *id must be integer >= 1
-                        $validated = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-                        if ($validated === false) {
-                            throw new \Exception(_('Required database field is empty') . ": " . $key);
-                        }
-                        $val = (int)$validated;
-                    } else {
-                        // Optional *id: allow empty -> NULL; if present, require integer >= 1
-                        if ($isEmpty) {
-                            /*
-                             * GH-1245: a null value is omitted from the
-                             * statement further down, which is right for a
-                             * nullable column -- the server stores NULL. For a
-                             * NOT NULL one it is error 1364, "field doesn't
-                             * have a default value", on any strict server;
-                             * without one the server quietly supplied 0, which
-                             * is what `hosts.hostImage` has been getting for
-                             * every host created without an image.
-                             *
-                             * So write that 0 rather than leaving the column
-                             * out and depending on the server to guess.
-                             */
-                            if (self::columnIsNullable($this->databaseTable, $column)) {
-                                $val = null;
-                            } else {
-                                $val = 0;
-                            }
-                        } else {
-                            $validated = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-                            if ($validated === false) {
-                                /*
-                                 * A present value that is not a row id --
-                                 * 0, '0', a negative, a non-number. The
-                                 * meaning is the same "no reference" the
-                                 * empty branch above handles, so the answer
-                                 * has to be the same: NULL where the column
-                                 * can hold one, 0 only where it cannot.
-                                 *
-                                 * ADR 0031 is what makes this a fault
-                                 * rather than a wart. Once a nullable *id
-                                 * carries a foreign key, 0 is not a value
-                                 * it can hold at all -- there is no parent
-                                 * row with that id -- so writing one is
-                                 * error 1452 and the save is refused. The
-                                 * migration nulled every 0 already in these
-                                 * columns; this stops the ORM putting a
-                                 * fresh one back.
-                                 */
-                                $validated = self::columnIsNullable(
-                                    $this->databaseTable,
-                                    $column
-                                ) ? null : 0;
-                            }
-                            $val = (null === $validated)
-                                ? null
-                                : (int)$validated;
-                        }
-                    }
-                } else {
-                    $isRequired = isset($required[$key]);
-                    $isEmpty = ($val === null) || (is_string($val) && trim($val) === '');
-                    if ($isEmpty) {
-                        if ($isRequired) {
-                            throw new \Exception(_('Required database field is empty') . ": " . $key);
-                        }
-                        // GH-1245: '' is a value only a string column can
-                        // hold. Everywhere else the server was coercing it;
-                        // emptyValueFor() writes down what to.
-                        $val = self::emptyValueFor(
-                            $this->databaseTable,
-                            $column
-                        );
-                        /*
-                         * A NULL for a column that cannot hold one means
-                         * "leave it out and let the server's DEFAULT apply".
-                         * Binding it is error 1048 -- `snapinTasks
-                         * .stCheckinDate` and `userAuths.uaExpireDate` are
-                         * NOT NULL DEFAULT current_timestamp(), which is why
-                         * step 344 left them alone, and MySQL 8 ships
-                         * explicit_defaults_for_timestamp=ON so an explicit
-                         * NULL is refused rather than turned into "now".
-                         */
-                        $writeNull = (null === $val)
-                            && self::columnIsNullable(
-                                $this->databaseTable,
-                                $column
-                            );
-                    }
+                    continue;
                 }
 
-                switch ($key) {
-                    case 'createdBy':
-                        // Only treat null/empty-string as missing (don't treat "0" as empty)
-                        if ($val === null || (is_string($val) && trim($val) === '')) {
-                            if (self::$FOGUser->isValid()) {
-                                $val = trim(self::$FOGUser->get('name'));
-                            } else {
-                                $val = Audit::MACHINE_ACTOR;
-                            }
-                        }
-                        break;
-
-                    case 'createdTime':
-                        if (!($val && self::validDate($val))) {
-                            $val = self::storageNow();
-                        }
-                        break;
+                $bound = $this->_bindValue(
+                    $key,
+                    $column,
+                    $this->get($key),
+                    $required,
+                    $notInt
+                );
+                if (null === $bound) {
+                    continue; // omit id column entirely
                 }
-
-                // Normalize strings (but preserve NULL)
-                if ($val !== null && is_string($val)) {
-                    $val = trim($val);
+                list($val, $writeNull) = $bound;
+                // An existing row can be CLEARED: a nullable *id column the
+                // caller emptied binds NULL, where a new row leaves it out
+                // and lets the server's NULL default apply. Omitted here, the
+                // UPDATE would report success and keep the old id.
+                if ($isExisting
+                    && null === $val
+                    && !$writeNull
+                    && self::columnIsNullable($this->databaseTable, $column)
+                ) {
+                    $writeNull = true;
                 }
 
                 // Don't make an entry if the value isn't set (null = truly unset).
@@ -903,6 +1059,22 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                if ($isExisting) {
+                    // Dirty is "a caller said so"; changed is "and it is not
+                    // what the row already held". The value is compared the
+                    // way it will be bound, so '5' and 5, or ' x ' and 'x',
+                    // are no change, and null and '' are not one.
+                    if (array_key_exists($key, $this->original)
+                        && !self::_boundDiffers($val, $this->original[$key])
+                    ) {
+                        continue;
+                    }
+                    $changed[$key] = true;
+                    $setParts[] = sprintf('%s=%s', $eColumn, $paramSet);
+                    $setValues[$paramSet] = $val;
+                    continue;
+                }
+
                 $insertKeys[] = $eColumn;
                 $insertValKeys[] = $paramInsert;
                 $insertValues[] = $val;
@@ -910,16 +1082,50 @@ abstract class FOGController extends FOGBase
                 $updateData[] = sprintf('%s=VALUES(%s)', $eColumn, $eColumn);
             }
 
-            $query = sprintf(
-                $this->insertQueryTemplate,
-                $this->databaseTable,
-                implode(',', (array)$insertKeys),
-                implode(',', (array)$insertValKeys),
-                'ON DUPLICATE KEY UPDATE',
-                implode(',', (array)$updateData)
-            );
+            if ($isExisting) {
+                if (count($setParts) < 1) {
+                    // Nothing a caller touched differs from the row. No
+                    // statement, no history line and no audit row: nothing
+                    // happened. Still a success, so `if (!parent::save())`
+                    // in every override carries on to its associations.
+                    $this->_savedClean();
+                    return $this;
+                }
+                // A column the server rewrites on its own whenever any other
+                // column changes (userAuths.uaExpireDate) is written back as
+                // itself, which is the one thing that stops the server doing
+                // it. Only reached when a real column is being written.
+                foreach ($this->databaseFields as $rawKey => $column) {
+                    $column = trim($column);
+                    if ($column === ''
+                        || !isset($always[$this->key($rawKey)])
+                        || isset($changed[$this->key($rawKey)])
+                    ) {
+                        continue;
+                    }
+                    $setParts[] = sprintf('`%s`=`%s`', $column, $column);
+                }
+                $query = sprintf(
+                    $this->updateQueryTemplate,
+                    $this->databaseTable,
+                    implode(',', $setParts),
+                    trim($this->databaseFields['id']),
+                    ':fog_pk_id'
+                );
+                $queryArray = $setValues;
+                $queryArray[':fog_pk_id'] = (int)$this->data['id'];
+            } else {
+                $query = sprintf(
+                    $this->insertQueryTemplate,
+                    $this->databaseTable,
+                    implode(',', (array)$insertKeys),
+                    implode(',', (array)$insertValKeys),
+                    'ON DUPLICATE KEY UPDATE',
+                    implode(',', (array)$updateData)
+                );
 
-            $queryArray = array_combine($insertValKeys, $insertValues);
+                $queryArray = array_combine($insertValKeys, $insertValues);
+            }
 
             $msg = sprintf(
                 '%s %s %s',
@@ -993,7 +1199,21 @@ abstract class FOGController extends FOGBase
             }
             // After the row is known to have stored, and after its id
             // exists: a change row pointing at subject 0 is worse than none.
-            $this->_auditChanges();
+            // An existing row audits the columns it just wrote, so the
+            // write and its audit row cannot disagree about "changed".
+            $this->_auditChanges($isExisting ? $changed : null);
+            // The row now holds what was written, so that is the baseline
+            // for the next save of this object. After the audit, which
+            // diffs against the old one.
+            // A new row has no snapshot to refresh: a partial one would stop
+            // a later load() from taking the real one.
+            if ($isExisting) {
+                foreach (array_keys($changed) as $writtenKey) {
+                    $this->original[$writtenKey]
+                        = $this->data[$writtenKey] ?? null;
+                }
+            }
+            $this->_savedClean();
         } catch (\Exception $e) {
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
@@ -1182,7 +1402,19 @@ abstract class FOGController extends FOGBase
             // load() again for a lazily-fetched key, and refreshing the
             // snapshot then would fold changes already made into the
             // baseline and report them as no change at all.
-            if (count($this->original) < 1) {
+            // The one exception: an object with no column set since its last
+            // save is exactly the row it just read, so that read is the new
+            // baseline. save() compares against this, and a stale one would
+            // skip a real change that happens to equal the first read.
+            $pending = false;
+            foreach (array_keys($this->databaseFields) as $rawKey) {
+                $dirtyKey = $this->key($rawKey);
+                if ('id' !== $dirtyKey && isset($this->dirty[$dirtyKey])) {
+                    $pending = true;
+                    break;
+                }
+            }
+            if (count($this->original) < 1 || (!$pending && $this->found)) {
                 $this->original = $this->data;
             }
         } catch (\Exception $e) {

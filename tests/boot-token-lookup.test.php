@@ -156,14 +156,16 @@ if ('cli' !== PHP_SAPI) {
             . 'use FOG\TaskHandling\BootToken; ' . $body
         );
         foreach ($seen as $one) {
-            // save() is an upsert: INSERT ... ON DUPLICATE KEY UPDATE.
-            if (0 === strpos($one[0], 'INSERT INTO `tasks`')
-                && preg_match('#\(([^)]*)\)\s*VALUES#is', $one[0], $m)
+            // save() of a loaded task is UPDATE ... SET <changed columns>
+            // WHERE <id>. Print the written columns as one row, id included.
+            if (0 === strpos($one[0], 'UPDATE `tasks` SET')
+                && preg_match_all('#`([^`]+)`=(:\w+)#', $one[0], $m)
             ) {
-                preg_match_all('#`([^`]+)`#', $m[1], $names);
-                echo 'UPDATE ' . json_encode(
-                    array_combine($names[1], array_values($one[1]))
-                ) . "\n";
+                $written = [];
+                foreach ($m[1] as $i => $col) {
+                    $written[$col] = $one[1][$m[2][$i]] ?? null;
+                }
+                echo 'UPDATE ' . json_encode($written) . "\n";
             }
         }
         echo 'HASHQ ' . $hashQueries() . "\n";
@@ -417,8 +419,8 @@ foreach (['abc', '0', '-1', '400001', '1234567', '10.5', '', '10 '] as $bad) {
 }
 $row = $linkSaved($base . '@0', 940);
 $t->check(
-    'an invalid field 8 leaves the stored link speed as it was',
-    is_array($row) && 940 === (int)$row['taskLinkMbps']
+    'an invalid field 8 leaves the stored link speed as it was (not written)',
+    is_array($row) && !array_key_exists('taskLinkMbps', $row)
 );
 $row = $linkSaved($base . '@2500', 940);
 $t->check(

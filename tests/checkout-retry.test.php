@@ -403,6 +403,18 @@ function inserts(array $seen, $table)
 {
     $out = [];
     foreach ($seen as $one) {
+        // save() of a loaded row is UPDATE ... SET <changed columns> WHERE
+        // <id>: the written columns, plus the id, as one map.
+        if (0 === strpos($one[0], 'UPDATE `' . $table . '` SET')
+            && preg_match_all('#`([^`]+)`=(:\w+)#', $one[0], $mm)
+        ) {
+            $written = [];
+            foreach ($mm[1] as $i => $col) {
+                $written[$col] = ((array)$one[1])[$mm[2][$i]] ?? null;
+            }
+            $out[] = $written;
+            continue;
+        }
         if (0 !== strpos($one[0], 'INSERT INTO `' . $table . '`')
             || !preg_match('#\(([^)]*)\)\s*VALUES#is', $one[0], $m)
         ) {
@@ -415,6 +427,25 @@ function inserts(array $seen, $table)
         }
     }
     return $out;
+}
+
+/**
+ * Is this statement FOGController::save() writing a row of the table?
+ *
+ * A new row is an INSERT ... ON DUPLICATE KEY UPDATE; a loaded one is an
+ * UPDATE of its changed columns, keyed by the :fog_pk_id placeholder (a
+ * manager's mass UPDATE has none).
+ *
+ * @param string $sql   the statement
+ * @param string $table the table name
+ *
+ * @return bool
+ */
+function modelSave($sql, $table)
+{
+    return 0 === strpos($sql, 'INSERT INTO `' . $table . '`')
+        || (0 === strpos($sql, 'UPDATE `' . $table . '` SET')
+            && false !== strpos($sql, ':fog_pk_id'));
 }
 
 /**
@@ -543,7 +574,7 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
     }
     $db->error = false;
     // Task writes are refused from the Nth on, to fail a restore save only.
-    if (0 === strpos($sql, 'INSERT INTO `tasks`')
+    if (modelSave($sql, 'tasks')
         && null !== $refuse['tasksAfter']
         && $taskSaves >= $refuse['tasksAfter']
     ) {
@@ -556,7 +587,7 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         // an UPDATE.
         $isWrite = 'hosts' === $table
             ? 0 === strpos($sql, 'UPDATE `hosts`')
-            : 0 === strpos($sql, 'INSERT INTO `' . $table . '`');
+            : modelSave($sql, $table);
         if ($isWrite && $refuse[$table]) {
             $db->error = 'refused';
             $seen[] = [$sql, $params];
@@ -564,7 +595,7 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         }
     }
     // A save of the session is an upsert; apply it to the model.
-    if (0 === strpos($sql, 'INSERT INTO `multicastSessions`')) {
+    if (modelSave($sql, 'multicastSessions')) {
         $seen[] = [$sql, $params];
         foreach (inserts([[$sql, $params]], 'multicastSessions') as $row) {
             $sessionWrites[] = (int)$row['msClients'];
@@ -573,7 +604,7 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         return [];
     }
     // A task save persists the new state, so a retry finds it.
-    if (0 === strpos($sql, 'INSERT INTO `tasks`')) {
+    if (modelSave($sql, 'tasks')) {
         ++$taskSaves;
         foreach (inserts([[$sql, $params]], 'tasks') as $row) {
             foreach (['taskStateID', 'taskPCT', 'taskPercentText'] as $col) {

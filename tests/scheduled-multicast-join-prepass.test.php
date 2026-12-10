@@ -194,7 +194,9 @@ $t->check('ids [B, A] is refused as well', false !== strpos($err, 'must use one 
 $t->check('and writes nothing', [] === $scheduleWrites());
 
 // 2. Inactive: both are saved.
-$err = $join(['ids' => [1, 2], 'isActive' => 0]);
+// The rows are inactive already, so isActive 0 alone changes nothing and
+// save() writes nothing. A name makes the save real.
+$err = $join(['ids' => [1, 2], 'isActive' => 0, 'name' => 'renamed']);
 $t->check("join with isActive 0 completes (got: '$err')", '' === $err);
 $t->check('and saves both schedules', 2 === count($scheduleWrites()));
 

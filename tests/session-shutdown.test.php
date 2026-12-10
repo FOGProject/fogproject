@@ -295,9 +295,13 @@ foreach (['complete', 'cancel'] as $closer) {
     $m = shutdownTables(1);
     $saved = [];
     $db->responder = function ($sql, $params) use ($m, &$saved) {
-        if (preg_match('/^\s*INSERT\b.*`multicastSessions`/s', $sql)) {
+        // A new row is an INSERT; the loaded session, an UPDATE of the
+        // columns that changed (:msShutdown_set).
+        if (preg_match('/^\s*(INSERT\b.*|UPDATE\s+)`multicastSessions`/s', $sql)) {
             foreach ((array)$params as $k => $v) {
-                if (false !== stripos((string)$k, 'msShutdown_insert')) {
+                if (false !== stripos((string)$k, 'msShutdown_insert')
+                    || false !== stripos((string)$k, 'msShutdown_set')
+                ) {
                     $saved[] = is_array($v) ? $v[0] : $v;
                 }
             }

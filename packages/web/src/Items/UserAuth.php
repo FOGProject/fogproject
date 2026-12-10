@@ -46,6 +46,16 @@ class UserAuth extends FOGController
         'password' => 'uaPasswordHash'
     ];
     /**
+     * Always written on an UPDATE: `uaExpireDate` is
+     * `ON UPDATE CURRENT_TIMESTAMP`, so a save that changed another column
+     * (isExpired) would otherwise extend the token's expiry to now.
+     *
+     * @var array
+     */
+    protected $databaseFieldsAlwaysWritten = [
+        'expire'
+    ];
+    /**
      * The additional fields
      *
      * @var array
