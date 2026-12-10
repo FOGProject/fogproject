@@ -2497,10 +2497,7 @@ class Route extends FOGBase
      */
     private static function _testToken()
     {
-        $passtoken = base64_decode(
-            (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
-        );
-        $passtoken = trim($passtoken);
+        $passtoken = self::_headerToken('HTTP_FOG_API_TOKEN');
         if (hash_equals((string)self::$_token, (string)$passtoken)) {
             return;
         }
@@ -2757,6 +2754,22 @@ class Route extends FOGBase
         return null;
     }
     /**
+     * A legacy token header, base64-decoded and trimmed.
+     *
+     * The one reader of fog-api-token and fog-user-token, so the credential
+     * tests and the failed sign-in identity decode the same bytes.
+     *
+     * @param string $server The $_SERVER key, e.g. HTTP_FOG_API_TOKEN.
+     *
+     * @return string '' when the header is absent.
+     */
+    private static function _headerToken($server)
+    {
+        return trim(
+            base64_decode((string)filter_input(INPUT_SERVER, $server))
+        );
+    }
+    /**
      * The identities a request presents, for the failed sign-in limit.
      *
      * Read from the request headers alone, with no database lookup, and
@@ -2796,19 +2809,11 @@ class Route extends FOGBase
             return ['bearer' => 'bearer:' . $bearer];
         }
         $out = [];
-        $apitoken = trim(
-            base64_decode(
-                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
-            )
-        );
+        $apitoken = self::_headerToken('HTTP_FOG_API_TOKEN');
         if ('' !== $apitoken) {
             $out['api-token'] = 'api-token:' . $apitoken;
         }
-        $usertoken = trim(
-            base64_decode(
-                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_USER_TOKEN')
-            )
-        );
+        $usertoken = self::_headerToken('HTTP_FOG_USER_TOKEN');
         if ('' !== $usertoken) {
             $out['user-token'] = 'user-token:' . $usertoken;
         }
@@ -2931,10 +2936,7 @@ class Route extends FOGBase
      */
     private static function _testAuth()
     {
-        $usertoken = base64_decode(
-            (string)filter_input(INPUT_SERVER, 'HTTP_FOG_USER_TOKEN')
-        );
-        $usertoken = trim($usertoken);
+        $usertoken = self::_headerToken('HTTP_FOG_USER_TOKEN');
         $pwtoken = (new User())
             ->set('token', $usertoken)
             ->load('token');

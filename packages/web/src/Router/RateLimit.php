@@ -85,17 +85,10 @@ use FOG\Base\FOGBase;
  * identity behind the same address (a reverse proxy, a shared NAT) is
  * unaffected, so one script with a stale token locks out only itself.
  *
- * What the limit caps. PASSWORDS are capped per address and account name: the
- * basic identity is the same whatever tokens the request carries, so a guess
- * cannot escape its bucket, and a caller that sprays many names gets the
- * limit per name. TOKENS are not capped per guess, because every guess is its
- * own bucket. That is accepted: a Bearer token and a user token are 512-bit
- * random values, so guessing one is impractical, and fog-api-token is one
- * server-wide value that authenticates nobody alone (it must pair with a user
- * token or a basic-auth password, which are unguessable or capped). The
- * identities are read from the request headers alone, with no database
- * lookup, once per request, and only a hash of each is stored. The answer
- * never depends on whether an account exists.
+ * What the limit caps: passwords per address and account name, and not
+ * tokens per guess. Route::_presentedIdentities() says why that is accepted
+ * and how the identities are read. Only a hash of each is stored, and the
+ * answer never depends on whether an account exists.
  * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
  * at least 1 second.
  *
