@@ -123,14 +123,24 @@ class FakeDB
     }
 }
 
+/**
+ * Open a private member to reflection. PHP 7.4 needs setAccessible(); 8.1
+ * made it a no-op and 8.5 deprecates it. The warning handler below records
+ * that deprecation as a warning, so call it only where it does something.
+ */
+function accessible($reflector)
+{
+    if (PHP_VERSION_ID < 80100) {
+        $reflector->setAccessible(true);
+    }
+    return $reflector;
+}
+
 $db = new FakeDB();
-$dbProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB');
-$dbProp->setAccessible(true);
-$hmProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
-$hmProp->setAccessible(true);
+$dbProp = accessible(new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB'));
+$hmProp = accessible(new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager'));
 $hmProp->setValue(null, new HookManager());
-$emProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'EventManager');
-$emProp->setAccessible(true);
+$emProp = accessible(new \ReflectionProperty(\FOG\Base\FOGBase::class, 'EventManager'));
 $emProp->setValue(null, new EventManager());
 // After the managers: constructing them puts a real PDODB back.
 $dbProp->setValue(null, $db);
@@ -147,8 +157,7 @@ set_error_handler(
 /** Call a private static method of Authorization. */
 function callPrivate($name, array $args = [])
 {
-    $m = new \ReflectionMethod(Authorization::class, $name);
-    $m->setAccessible(true);
+    $m = accessible(new \ReflectionMethod(Authorization::class, $name));
     return $m->invokeArgs(null, $args);
 }
 
@@ -210,8 +219,7 @@ $cases = [
     ],
     'taskTypeNames() answers no task types, not [0 => \'\']' => [
         function () {
-            $p = new \ReflectionProperty(Authorization::class, '_taskTypes');
-            $p->setAccessible(true);
+            $p = accessible(new \ReflectionProperty(Authorization::class, '_taskTypes'));
             $p->setValue(null, null);
             return Authorization::taskTypeNames();
         },
@@ -233,8 +241,7 @@ foreach ($cases as $label => $case) {
 // A failed query used to queue one notice with an empty administrator name.
 // Seed the setting cache so the notice switch reads on, and open a session
 // so setMessage() has somewhere to queue.
-$cacheProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, '_settingsCache');
-$cacheProp->setAccessible(true);
+$cacheProp = accessible(new \ReflectionProperty(\FOG\Base\FOGBase::class, '_settingsCache'));
 $cache = $cacheProp->getValue();
 $cache[Identity::NOTIFY_SETTING] = ['value' => '1', 'ts' => time()];
 $cacheProp->setValue(null, $cache);
