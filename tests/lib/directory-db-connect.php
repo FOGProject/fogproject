@@ -67,11 +67,15 @@ function directoryTestBindPdodb(\PDO $pdo)
         define('DATABASE_NAME', directoryTestDatabase());
     }
     $link = new \ReflectionProperty(FOG\Db\PDODB::class, '_link');
-    $link->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $link->setAccessible(true);
+    }
     $link->setValue(null, $pdo);
     // PDODB::query() refuses to run until it knows its database name.
     $name = new \ReflectionProperty(FOG\Db\PDODB::class, '_dbName');
-    $name->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $name->setAccessible(true);
+    }
     $name->setValue(null, directoryTestDatabase());
     $db = new FOG\Db\PDODB();
     FogTestHarness::setStatic('FOGBase', 'DB', $db);

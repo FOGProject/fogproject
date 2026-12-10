@@ -75,7 +75,9 @@ function row($class, array $values)
 {
     $obj = FOGCore::getClass($class);
     $p = new \ReflectionProperty($obj, 'databaseFields');
-    $p->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $p->setAccessible(true);
+    }
     $row = [];
     foreach ($p->getValue($obj) as $column) {
         $row[$column] = '';

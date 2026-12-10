@@ -347,7 +347,9 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
 // policy (#2429). The mode is the IMAGEVERIFYDEPLOYPOLICY setting above.
 // Reflection: the real FOGBase::$DB is protected, which is all PHPStan knows.
 $verifyDbProp = new \ReflectionProperty(FOGBase::class, 'DB');
-$verifyDbProp->setAccessible(true);
+if (PHP_VERSION_ID < 80100) {
+    $verifyDbProp->setAccessible(true);
+}
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
