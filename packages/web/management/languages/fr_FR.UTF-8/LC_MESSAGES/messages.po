@@ -6244,6 +6244,30 @@ msgid "Image"
 msgstr "Image"
 
 #, php-format
+msgid "Image %1$s: %2$s built from chunks: %3$d taken locally, %4$d downloaded, %5$d of %6$d bytes downloaded"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: a Range answer could not be used"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the chunk index of the master was refused"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the copy built from chunks did not match"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the master has no usable chunk index for it"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: this node has no usable local chunk index for it"
+msgstr ""
+
+#, php-format
 msgid "Image %1$s: %2$s pulls over HTTPS, no FTP push"
 msgstr ""
 
