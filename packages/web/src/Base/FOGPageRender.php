@@ -1893,8 +1893,8 @@ trait FOGPageRender
                     'group' => _('Storage group'),
                     'hosts' => _('Hosts'),
                     'question' => sprintf(
-                        /* translators: %d is a number of sessions */
                         ngettext(
+                            /* translators: %d is a number of sessions */
                             'Start %d multicast session?',
                             'Start %d multicast sessions?',
                             count($splits)
