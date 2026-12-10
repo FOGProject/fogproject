@@ -2615,8 +2615,7 @@ class TaskManagement extends FOGPage
         // Topology (settings.view), gets it here. task.view is already
         // required by the page and the poll. One query, for the ids of the
         // host rows read, so a task whose host row is gone binds no id.
-        $topology = Authorization::can('host.view')
-            || Authorization::can('settings.view');
+        $topology = HostNetworkNeighbor::canViewLinks();
         $links = $topology
             ? HostNetworkNeighborManager::sessionLinks(array_keys($hostNames))
             : [];
@@ -2668,24 +2667,12 @@ class TaskManagement extends FOGPage
                 // linkSpeedMbps sorts the Link speed column, as bpmBytes
                 // sorts Speed.
                 $link = $links[$hostID] ?? null;
+                $client += HostNetworkNeighbor::linkFields($link);
                 if (null === $link) {
-                    $client['switch'] = _('Not discovered');
-                    $client['port'] = '';
-                    $client['linkSpeed'] = '';
                     $client['linkSpeedMbps'] = 0;
-                    $client['vlan'] = '';
                     $client['discovered'] = '';
                 } else {
-                    $client['switch'] = HostNetworkNeighbor::switchLabel($link);
-                    $client['port'] = (string)($link['portID'] ?? '');
-                    $client['linkSpeed'] = HostNetworkNeighbor::speedLabel(
-                        $link['speed'] ?? null
-                    );
                     $client['linkSpeedMbps'] = (int)($link['speed'] ?? 0);
-                    $client['vlan'] = HostNetworkNeighbor::vlanLabel(
-                        $link['pvid'] ?? null,
-                        $link['vlans'] ?? ''
-                    );
                     $client['discovered'] = (string)($link['date'] ?? '');
                 }
             }

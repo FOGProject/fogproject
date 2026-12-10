@@ -30,10 +30,12 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Managers\HostNetworkNeighborManager;
 use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
@@ -1954,8 +1956,12 @@ trait FOGPageRender
      * MulticastSpeedSplitSuggested with it, so the browser reads one shape:
      * `speedSplit`, one entry per host, and `labels`. The rate is text the
      * server formats, the same way the host page's "Last imaging rate" does,
-     * so the browser formats nothing. `labels.predicted` is the list of
-     * predicted-time lines, one per storage group with a prediction (#2469).
+     * so the browser formats nothing. A user who holds host.view or
+     * settings.view also gets `switch`, `port`, `linkSpeed` and `vlan` on
+     * each host, the link FOS last heard over LLDP, and a label for each
+     * in `labels` (#2680). Without either, none of those keys is present.
+     * `labels.predicted` is the list of predicted-time lines, one per
+     * storage group with a prediction (#2469).
      *
      * @param MulticastSpeedSplitSuggested $e The refusal
      *                                        Group::createImagePackage()
@@ -1974,6 +1980,21 @@ trait FOGPageRender
         $minutes = function ($seconds) {
             return ceil($seconds / 60) . ' ' . _('min');
         };
+        // Each host's switch and port (#2680). Only a user who can already
+        // see that data, on the host tab (host.view) or on Network Topology
+        // (settings.view), gets it here, as on the session page. One query,
+        // for the hosts of every bucket.
+        $topology = HostNetworkNeighbor::canViewLinks();
+        $links = [];
+        if ($topology) {
+            $hostIDs = [];
+            foreach ($e->getBuckets() as $bucket) {
+                foreach ($bucket['hosts'] as $host) {
+                    $hostIDs[] = (int)$host['id'];
+                }
+            }
+            $links = HostNetworkNeighborManager::sessionLinks($hostIDs);
+        }
         foreach ($e->getBuckets() as $bucket) {
             $times = $bucket['predicted'] ?? null;
             if (null !== $times) {
@@ -1990,7 +2011,7 @@ trait FOGPageRender
                     : $line;
             }
             foreach ($bucket['hosts'] as $host) {
-                $hosts[] = [
+                $entry = [
                     'id' => (int)$host['id'],
                     'name' => (string)$host['name'],
                     'group' => (string)$bucket['group'],
@@ -2005,6 +2026,12 @@ trait FOGPageRender
                     'failing' => (bool)$host['failing'],
                     'slow' => (bool)$host['slow']
                 ];
+                if ($topology) {
+                    $entry += HostNetworkNeighbor::linkFields(
+                        $links[(int)$host['id']] ?? null
+                    );
+                }
+                $hosts[] = $entry;
             }
         }
         return json_encode(
@@ -2029,7 +2056,12 @@ trait FOGPageRender
                     'failing' => _('failing disk'),
                     'keep' => _('Keep one session'),
                     'split' => _('Split')
-                ]
+                ] + ($topology ? [
+                    'switch' => _('Switch'),
+                    'port' => _('Port'),
+                    'linkSpeed' => _('Link speed'),
+                    'vlan' => _('VLAN')
+                ] : [])
             ]
         );
     }
