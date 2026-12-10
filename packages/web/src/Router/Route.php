@@ -147,6 +147,14 @@ class Route extends FOGBase
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
     /**
+     * The logical request path, with the webroot and no query. Computed once
+     * in the constructor. Every auth test and setMatches() read this value,
+     * so the gate and the dispatch never disagree about what was requested.
+     *
+     * @var string
+     */
+    private static $_logicalRequestPath = '/';
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -1249,7 +1257,7 @@ class Route extends FOGBase
      */
     public static function refuseClassWrite()
     {
-        header('Allow: ' . self::refusedWriteAllow(self::_requestPath()));
+        header('Allow: ' . self::refusedWriteAllow((string)self::_requestPath()));
         self::sendResponse(
             HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
             json_encode(['error' => _('Method not allowed.')])
@@ -1290,7 +1298,14 @@ class Route extends FOGBase
         $webrootbase = '/' . ($webrootbase === '' ? '' : $webrootbase . '/');
         self::$_webrootbase = $webrootbase;
 
-        $requripath = strtok((string)self::$requesturi, '?');
+        /**
+         * The logical path is computed ONCE, here, and every path test below
+         * reads it: the API switch, the public routes, the agent certificate
+         * gate and the agent-route flag. setMatches() dispatches the same
+         * value, so a request is authenticated and dispatched as one path.
+         */
+        $requripath = (string)strtok((string)self::$requesturi, '?');
+        self::$_logicalRequestPath = $requripath;
         /**
          * If API is not enabled redirect to home page.
          *
@@ -2388,11 +2403,22 @@ class Route extends FOGBase
      * the distinction FastRoute's dispatch() makes is kept in $_unmatched,
      * so runMatches() can answer 404 or 405 instead of 501 for both.
      *
+     * It dispatches the logical path the constructor stored and tested, never
+     * a second reading of REQUEST_URI. A path outside the webroot is not
+     * found.
+     *
      * @return void
      */
     public static function setMatches()
     {
+        // Dispatch exactly the logical path the constructor computed and
+        // authenticated. A path outside the webroot is not found.
         $requestUri = self::_requestPath();
+        if (null === $requestUri) {
+            self::$matches = false;
+            self::$_unmatched = [\FastRoute\Dispatcher::NOT_FOUND];
+            return;
+        }
         $requestMethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         if ('' === $requestMethod) {
             $requestMethod = 'GET';
@@ -2418,24 +2444,26 @@ class Route extends FOGBase
     }
     /**
      * The path of this request, as the router sees it: the webroot and the
-     * query string are stripped.
+     * query string are stripped. Null when the path is outside the webroot.
      *
-     * @return string
+     * @return string|null
      */
     private static function _requestPath()
     {
-        $requestUri = (string)filter_input(INPUT_SERVER, 'REQUEST_URI');
+        // The logical path the constructor stored and tested (no query).
+        // Strip the webroot only when the path starts with it: the old blind
+        // length strip dispatched /abc/agent/v1/poll as /agent/v1/poll after
+        // the constructor's path tests had seen no agent route, which skipped
+        // the agent certificate gate (#2686). Null means outside the webroot.
+        $requestUri = self::$_logicalRequestPath;
         if ('' === $requestUri) {
             $requestUri = '/';
         }
-        // Blind length-based prefix strip, matching AltoRouter's own
-        // match(): substr($requestUrl, strlen($this->basePath)). Not a
-        // starts-with check -- deliberately identical to prior behavior.
-        $requestUri = substr($requestUri, strlen(rtrim(self::$_webrootbase, '/')));
-        if (false !== ($qpos = strpos($requestUri, '?'))) {
-            $requestUri = substr($requestUri, 0, $qpos);
+        $base = rtrim(self::$_webrootbase, '/');
+        if (0 !== strpos($requestUri, $base . '/')) {
+            return null;
         }
-        return $requestUri;
+        return (string)substr($requestUri, strlen($base));
     }
     /**
      * Gets the matches.
