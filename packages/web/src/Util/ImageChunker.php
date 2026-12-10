@@ -135,6 +135,20 @@ class ImageChunker
      */
     const LINE_MAX = 128;
     /**
+     * The most bytes of a master's chunk index a pull takes. A larger index
+     * means the file downloads whole. The daemon and the child both read it.
+     *
+     * @var int
+     */
+    const INDEX_MAX = 268435456;
+    /**
+     * The most bytes of one Range request of a pull, which merges adjacent
+     * missing chunks. The daemon and the child both read it.
+     *
+     * @var int
+     */
+    const RANGE_MAX = 16777216;
+    /**
      * The sha256 of the header until the read pass ends: an index that still
      * holds it was not finished, and is stale.
      *
@@ -542,6 +556,84 @@ class ImageChunker
         $header = $this->_readHeader($dir . '/' . $rel['name'] . '.idx');
         return null === $header
             || self::isStale($header, $stat['size'], $stat['mtime']);
+    }
+    /**
+     * The absolute path of the index file of an image file, by the rule
+     * indexFile() writes it with: <real root>/.chunks/index/<image path>/<file>.idx.
+     * The folders from .chunks down are checked, and none may be a link.
+     * Nothing is logged (see _silent()). The file itself need not exist.
+     *
+     * @param string $root      The storage root (ftppath, or ContentSender::root()).
+     * @param string $imagePath The image path, relative to the root.
+     * @param string $file      The file, relative to the image folder.
+     *
+     * @return string|null null when a refusal applies: a path that is not
+     *                     valid, a missing or linked folder, or a linked file
+     */
+    public static function indexPath(string $root, string $imagePath, string $file): ?string
+    {
+        $chunker = self::_silent($root);
+        $rel = self::_relPath($imagePath, $file);
+        if (null === $rel) {
+            return null;
+        }
+        $dir = $chunker->_indexDir($rel['dirs'], false);
+        if (null === $dir) {
+            return null;
+        }
+        $idx = $dir . '/' . $rel['name'] . '.idx';
+        clearstatcache();
+        if (is_link($idx) || !$chunker->_parentOk($idx)) {
+            return null;
+        }
+        return $idx;
+    }
+    /**
+     * The header of the index file of an image file, from its first line.
+     * The index is opened without blocking and must be a regular file, as
+     * the writer's own reads do.
+     *
+     * @param string $root      The storage root (ftppath, or ContentSender::root()).
+     * @param string $imagePath The image path, relative to the root.
+     * @param string $file      The file, relative to the image folder.
+     *
+     * @return array|null null when there is no index, or it cannot be read
+     *                    safely (a link, a FIFO, a linked folder)
+     */
+    public static function readIndexHeader(string $root, string $imagePath, string $file): ?array
+    {
+        $idx = self::indexPath($root, $imagePath, $file);
+        if (null === $idx) {
+            return null;
+        }
+        return self::readHeaderAt($root, $idx);
+    }
+    /**
+     * The header of an index file whose path indexPath() already resolved,
+     * so a caller that reads and then sends the file walks the link chain
+     * once. Opened as readIndexHeader() opens it.
+     *
+     * @param string $root The storage root.
+     * @param string $idx  The path indexPath() returned.
+     *
+     * @return array|null null when it cannot be read safely
+     */
+    public static function readHeaderAt(string $root, string $idx): ?array
+    {
+        return self::_silent($root)->_readHeader($idx);
+    }
+    /**
+     * A chunker that logs nothing: the web endpoint answers 404 and says
+     * nothing more.
+     *
+     * @param string $root The storage root.
+     *
+     * @return self
+     */
+    private static function _silent(string $root): self
+    {
+        return new self($root, function (string $line): void {
+        });
     }
     /**
      * The chunk lines of an index, streamed: one line in memory at a time.
