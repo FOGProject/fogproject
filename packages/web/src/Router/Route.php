@@ -1402,15 +1402,20 @@ class Route extends FOGBase
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
          * machine traffic at fleet scale) and not for a session cookie (a
          * person in the web interface). A route that needs no sign-in counts
-         * against the IP. A route that does first checks the IP's failed
-         * sign-ins, BEFORE any credential is tested. Both can only answer
-         * 429: they never skip a credential test below.
+         * against the IP. A route that does first checks the failed sign-ins
+         * of this IP AND the identity the request presents (one script with
+         * a stale token behind a proxy must not lock out every other caller
+         * of that address), BEFORE any credential is tested. Both can only
+         * answer 429: they never skip a credential test below.
          */
         if (!$sessionAuthed && !$isAgentRoute) {
             if ($isunauth) {
                 RateLimit::countAnonymous(User::requestAddress());
             } else {
-                RateLimit::refuseBlockedSource(User::requestAddress());
+                RateLimit::refuseBlockedSource(
+                    User::requestAddress(),
+                    self::_presentedIdentity()
+                );
             }
         }
         if (!$sessionAuthed
@@ -2514,8 +2519,9 @@ class Route extends FOGBase
             // presented. A request with no credential is a 401 but not an
             // attempt, so it must not fill the bucket and lock out the
             // sign-in of a caller that sent nothing wrong. Counting changes
-            // nothing about the answer below.
-            RateLimit::authFailed();
+            // nothing about the answer below. The bucket is the address and
+            // the presented identity (_presentedIdentity), as at the gate.
+            RateLimit::authFailed(self::_presentedIdentity());
         }
         // 401, not 403. Nothing here has authenticated anybody: this method
         // runs before _testAuth() and its failure means the credential was
@@ -2738,6 +2744,51 @@ class Route extends FOGBase
         return null;
     }
     /**
+     * The identity a request presents, for the failed sign-in limit.
+     *
+     * Read from the request headers alone, with no database lookup, in the
+     * order the credential tests run, and the first one present wins. The
+     * gate (refuseBlockedSource) and every authFailed() call read this one
+     * method, so they cannot disagree about which bucket a request is in.
+     * A Bearer token decides the request alone (_testBearer), so it is the
+     * whole identity when present. The basic-auth name is lowercased because
+     * passwordValidate() finds the account with a `uName` lookup on a
+     * utf8mb3_general_ci column, which ignores case: `Admin` and `admin` are
+     * one account and must be one bucket. RateLimit stores only a hash of
+     * the value.
+     *
+     * @return string The identity, or '' when no credential was presented.
+     */
+    private static function _presentedIdentity()
+    {
+        $bearer = self::bearerCredential();
+        if (null !== $bearer && '' !== $bearer) {
+            return 'bearer:' . $bearer;
+        }
+        $usertoken = trim(
+            base64_decode(
+                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_USER_TOKEN')
+            )
+        );
+        if ('' !== $usertoken) {
+            return 'user-token:' . $usertoken;
+        }
+        list($authUser) = self::_basicAuthCredentials();
+        if ('' !== $authUser) {
+            return 'basic:' . strtolower($authUser);
+        }
+        $apitoken = trim(
+            base64_decode(
+                (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
+            )
+        );
+        if ('' !== $apitoken) {
+            return 'api-token:' . $apitoken;
+        }
+
+        return '';
+    }
+    /**
      * Test Bearer authentication.
      *
      * The ONLY credential accepted here is an APIToken (ADR 0027): a 512-bit
@@ -2807,7 +2858,7 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
-            RateLimit::authFailed();
+            RateLimit::authFailed(self::_presentedIdentity());
         }
         self::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
@@ -2871,7 +2922,7 @@ class Route extends FOGBase
             // audit row above) or a basic-auth user or password. A request
             // that sent none of them is a 401 but not an attempt.
             if ('' !== $usertoken || '' !== $authUser || '' !== $authPass) {
-                RateLimit::authFailed();
+                RateLimit::authFailed(self::_presentedIdentity());
             }
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
@@ -2909,7 +2960,7 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
-            RateLimit::authFailed();
+            RateLimit::authFailed(self::_presentedIdentity());
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(

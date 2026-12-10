@@ -196,19 +196,77 @@ $t->check(
     'a good credential is not counted',
     200 === $get('/fog/os/1', $bearer, false)['status'] && 3 === $rows('f:%')
 );
-$t->check('a fourth failure answers 401 and reaches the limit', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status'] && 4 === $rows('f:%'));
+// The bucket is the address AND the identity, so the limit is reached by one
+// identity failing four times: the bad Bearer token (one failure so far).
+$res = [];
+for ($i = 0; $i < 3; $i++) {
+    $res[] = $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status'];
+}
+$t->check('three more failures of that Bearer token answer 401 and reach the limit', [401, 401, 401] === $res && 6 === $rows('f:%'));
 $auditBefore = $audit();
-$r = $get('/fog/os/1', $bearer, false);
-$t->check('a CORRECT credential from an IP at its limit answers 429, not 200', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
-$t->check('the auth_failures 429 carries Retry-After and the RateLimit headers', isset($r['headers']['retry-after']) && '"auth-failures";q=4;w=3600' === ($r['headers']['ratelimit-policy'] ?? ''));
 $r = $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false);
-$t->check('a WRONG credential from that IP also answers 429, not 401', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
-$t->check('the blocked requests did not test a credential: no audit row, no new failure', $auditBefore === $audit() && 4 === $rows('f:%'));
+$t->check('the identity at its limit answers 429, not 401', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
+$t->check('the auth_failures 429 carries Retry-After and the RateLimit headers', isset($r['headers']['retry-after']) && '"auth-failures";q=4;w=3600' === ($r['headers']['ratelimit-policy'] ?? ''));
+$t->check('the blocked request did not test a credential: no audit row, no new failure', $auditBefore === $audit() && 6 === $rows('f:%'));
+$r = $get('/fog/os/1', $bearer, false);
+$t->check('ANOTHER identity (a correct Bearer token) from the same address is not refused', 200 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', '/fog/os/1', '', ['HTTP_AUTHORIZATION' => 'Bearer nope'] + $ip('192.0.2.98'), false);
+$t->check('the same identity from ANOTHER address is not refused (it is tested and answers 401)', 401 === $r['status'] && 'auth.token_invalid' === ($body($r)['code'] ?? ''));
 $t->check('an IP that did not fail is not blocked', 200 === wsafeRequest(__FILE__, $db, 'GET', '/fog/os/1', '', $bearer + $ip('192.0.2.99'), false)['status']);
 $r = wsafeRequest(__FILE__, $db, 'GET', '/fog/os/1', '', ['SNAP_SESSION' => '1'] + $ip('192.0.2.10'), false);
 $t->check('a session request from the blocked IP is not affected', 200 === $r['status'] && !isset($r['headers']['ratelimit']));
 $r = $get('/fog/system/status', [], false);
 $t->check('a route that needs no sign-in is not a credential test, so the blocked IP can read it', 200 === $r['status']);
+
+// A CORRECT credential is refused when the SAME identity used up its failures:
+// a stale server fog-api-token with a valid fog-user-token fails as the
+// identity user-token:<token>, and the same user token with the right server
+// token is then that identity too. (A Bearer token cannot do this: a wrong one
+// and a right one are different identities.)
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 2, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$align(3600, 60);
+$stale = ['HTTP_FOG_API_TOKEN' => base64_encode('stale'), 'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken')];
+$good = ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken')];
+$t->check('a good credential is accepted before any failure', 200 === $get('/fog/os/1', $good, false)['status']);
+$t->check('two stale-server-token requests answer 401', [401, 401] === [$get('/fog/os/1', $stale, false)['status'], $get('/fog/os/1', $stale, false)['status']]);
+$r = $get('/fog/os/1', $good, false);
+$t->check('a CORRECT credential of the same address and identity answers 429, not 200', 429 === $r['status'] && 'rate_limit.auth_failures' === ($body($r)['code'] ?? ''));
+$r = $get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken2')], false);
+$t->check('a CORRECT credential of another identity (another user token) from that address answers 200', 200 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', '/fog/os/1', '', $good + $ip('192.0.2.97'), false);
+$t->check('the same correct credential from another address answers 200', 200 === $r['status']);
+$t->check('the stored key holds a hash, never the user token', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%usertoken%'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` REGEXP '^f:192\\\\.0\\\\.2\\\\.10:[0-9a-f]{32}$'"));
+
+// Each identity source has its own bucket, and none stores the raw value.
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 50, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer zbearerz'], false);
+$get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_FOG_USER_TOKEN' => base64_encode('zusertokenz')], false);
+$get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('ZbasicuserZ:wrong')], false);
+$get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('zapitokenz')], false);
+$t->check('bearer, user token, basic user and api token are four buckets of one failure each', 4 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 4 === $rows('f:%') && 4 === $count('SELECT COUNT(DISTINCT `rlKey`) FROM `apiRateLimits`'));
+$leak = 0;
+foreach (['zbearerz', 'zusertokenz', 'basicuser', 'zapitokenz', 'bearer:', 'basic:', 'api-token:', 'user-token:'] as $needle) {
+    $leak += $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE LOWER(`rlKey`) LIKE '%" . $needle . "%'");
+}
+$t->check('no key holds a credential, a user name or an identity prefix', 0 === $leak);
+$t->check('every key is f:<ip>:<32 hex> and fits 191 characters', 4 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` REGEXP '^f:192\\\\.0\\\\.2\\\\.10:[0-9a-f]{32}$' AND CHAR_LENGTH(`rlKey`) <= 191"));
+// The basic-auth name is matched without regard to case (users.uName is
+// utf8mb3_general_ci), so its case variants are one bucket.
+$get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('zBASICuserz:wrong')], false);
+$get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('zbasicuserz:wrong')], false);
+$t->check(
+    'case variants of a basic-auth name land in one bucket (three failures in it, still four rows)',
+    4 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 3')
+);
+// A request that presents nothing is not an attempt: the gate checks nothing
+// and nothing is counted, even at a limit of 1 (no identity, no bucket).
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 1, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$get('/fog/os/1', [], false);
+$get('/fog/os/1', [], false);
+$t->check('no identity: nothing is counted and the gate passes at a limit of 1', 401 === $get('/fog/os/1', [], false)['status'] && 0 === $count('SELECT COUNT(*) FROM `apiRateLimits`'));
 
 // A caller that presents no credential never fills the bucket, so it never
 // reaches the 429 however often it asks (the limit is 2 here).
@@ -230,7 +288,8 @@ $t->check('a correct credential from that IP still works, it was never blocked',
 // Presented bad credentials still reach the 429 at the same limit.
 $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false);
 $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false);
-$t->check('two presented bad credentials at a limit of 2 block the third request', 429 === $get('/fog/os/1', [], false)['status']);
+$t->check('two presented bad credentials at a limit of 2 block the third request of that identity', 429 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status']);
+$t->check('a request with no credential has no identity: the gate lets it through to its 401', 401 === $get('/fog/os/1', [], false)['status']);
 
 // The window length is a setting and 0 turns the bucket off.
 $reset();

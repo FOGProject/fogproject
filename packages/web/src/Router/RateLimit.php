@@ -23,7 +23,11 @@ use FOG\Base\FOGBase;
  * | principal     | p:<id>    | each request of a signed-in caller  | 1200 / 60 s   |
  * | anonymous     | i:<ip>    | each request to a route that needs  | 300 / 60 s    |
  * |               |           | no sign-in                          |               |
- * | auth-failures | f:<ip>    | each refused presented credential   | 20 / 300 s    |
+ * | auth-failures | f:<ip>:<h>| each refused presented credential   | 20 / 300 s    |
+ *
+ * <h> is the first 32 hex characters of the sha256 of the presented identity
+ * (Route::_presentedIdentity()), so a failure counts against an address AND
+ * the credential or user name that failed.
  *
  * The principal id is the first 32 hex characters of the stored hash of a
  * Bearer token (a token's own row id would cost a second lookup), and the
@@ -66,15 +70,21 @@ use FOG\Base\FOGBase;
  * that runs faster raises FOG_API_RATE_LIMIT_PER_MINUTE or sets it to 0.
  *
  * FAILED SIGN-INS. A 401 from _testToken(), _testBearer() or _testAuth() counts
- * one failure for the caller's IP, but only when a credential was PRESENTED:
- * the cases that write a rejection row to the audit trail, plus a bad
- * basic-auth user or password. A request that sent no credential at all also
- * ends in a 401, and counts nothing: it is not an attempt, and counting it
- * would let one misconfigured client lock its own address out. Before any
- * credential is tested, refuseBlockedSource() reads the failures of that IP,
- * and at the limit it answers 429 `rate_limit.auth_failures` and tests
- * nothing. So a correct credential from a blocked IP is refused until the
- * window ends.
+ * one failure for the caller's IP and presented identity, but only when a
+ * credential was PRESENTED: the cases that write a rejection row to the audit
+ * trail, plus a bad basic-auth user or password. A request that sent no
+ * credential at all also ends in a 401, and counts nothing: it is not an
+ * attempt, and counting it would let one misconfigured client lock itself out.
+ * Before any credential is tested, refuseBlockedSource() reads the failures of
+ * that IP and identity, and at the limit it answers 429
+ * `rate_limit.auth_failures` and tests nothing. So a correct credential from
+ * an address is refused until the window ends only if the SAME identity used
+ * up its failures from that address. A different identity behind the same
+ * address (a reverse proxy, a shared NAT) is unaffected, so one script with a
+ * stale token locks out only itself. Guessing the password of one user is
+ * still capped at the limit per address, and a caller that sprays many user
+ * names gets the limit per name. The identity is read from the request
+ * headers alone, with no database lookup, and only a hash of it is stored.
  * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
  * at least 1 second.
  *
@@ -392,19 +402,38 @@ class RateLimit extends FOGBase
         }
     }
     /**
-     * Answers 429 when this IP already used its failed sign-ins, before any
-     * credential is tested.
+     * The bucket key of the failed sign-ins of one address and identity.
+     *
+     * Only a hash prefix of the identity is stored: the table must never
+     * hold a credential or a user name. 2 + 45 (IPv6) + 1 + 32 is 80
+     * characters, inside the 191 of the key column.
+     *
+     * @param string $ip       REMOTE_ADDR.
+     * @param string $identity The presented identity, not ''.
+     *
+     * @return string
+     */
+    private static function _failKey($ip, $identity)
+    {
+        return 'f:' . $ip . ':' . substr(hash('sha256', $identity), 0, 32);
+    }
+    /**
+     * Answers 429 when this IP and identity already used their failed
+     * sign-ins, before any credential is tested.
      *
      * Reads the count and changes nothing. A request under the limit
      * returns and the credential tests run as they always did.
      *
-     * @param string $ip REMOTE_ADDR. '' (no address) is not checked.
+     * @param string $ip       REMOTE_ADDR. '' (no address) is not checked.
+     * @param string $identity The presented identity from
+     *                         Route::_presentedIdentity(). '' (nothing
+     *                         presented) is not checked.
      *
      * @return void
      */
-    public static function refuseBlockedSource($ip)
+    public static function refuseBlockedSource($ip, $identity)
     {
-        if ('' === $ip) {
+        if ('' === $ip || '' === $identity) {
             return;
         }
         $over = null;
@@ -415,7 +444,7 @@ class RateLimit extends FOGBase
             }
             $window = $settings['failWindow'];
             $now = time();
-            $count = self::_read(substr('f:' . $ip, 0, 191), $now - ($now % $window));
+            $count = self::_read(self::_failKey($ip, $identity), $now - ($now % $window));
             if ($count >= $settings['failLimit']) {
                 $over = self::_headers(
                     'auth-failures',
@@ -439,19 +468,23 @@ class RateLimit extends FOGBase
         }
     }
     /**
-     * Records one failed sign-in for the caller's IP.
+     * Records one failed sign-in for the caller's IP and identity.
      *
      * Called just before a 401 from a credential test is sent, and only when
      * the caller presented a credential. It never answers, and a failure to
      * count is only logged.
      *
+     * @param string $identity The presented identity from
+     *                         Route::_presentedIdentity(), the same value
+     *                         refuseBlockedSource() read. '' counts nothing.
+     *
      * @return void
      */
-    public static function authFailed()
+    public static function authFailed($identity)
     {
         try {
             $ip = \FOG\Items\User::requestAddress();
-            if ('' === $ip) {
+            if ('' === $ip || '' === $identity) {
                 return;
             }
             $settings = self::_settings();
@@ -459,7 +492,7 @@ class RateLimit extends FOGBase
                 return;
             }
             self::_add(
-                substr('f:' . $ip, 0, 191),
+                self::_failKey($ip, $identity),
                 $settings['failWindow'],
                 time()
             );

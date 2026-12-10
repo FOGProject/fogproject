@@ -15616,7 +15616,7 @@ $this->schema[] = [
     // under FOG Settings -> API System. The enable switch defaults on; the
     // three limits are requests per minute for a signed-in token or user,
     // requests per minute for one IP address on a route that needs no
-    // sign-in, and failed sign-ins per window for one IP address. 0 turns
+    // sign-in, and failed sign-ins per window for one IP address and credential. 0 turns
     // a limit off. The window is not a limit: it is at least 1 second, so
     // a 0 there reads as 1. INSERT IGNORE keeps an administrator's value if the
     // step runs again. The descriptions hold no apostrophe: each value is a
@@ -15635,8 +15635,8 @@ $this->schema[] = [
     . "address on a route that needs no sign-in. 0 turns this limit off. "
     . "(Default 300)','300','API System'),"
     . "('FOG_API_AUTH_FAIL_LIMIT','Failed API sign-ins from one IP address "
-    . "in each window before the API answers 429 without testing the "
-    . "credential. Only a presented credential that is refused counts. "
+    . "with the same credential or user name in each window before the API "
+    . "answers 429 without testing the credential. Only a presented credential that is refused counts. "
     . "FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the "
     . "window is at least 1 second. (Default 20)','20','API System'),"
     . "('FOG_API_AUTH_FAIL_WINDOW','Seconds in the failed API sign-in window. "

@@ -902,7 +902,8 @@ class OpenAPI extends FOGBase
                                 'description' => _('Too many requests: the '
                                     . 'caller is over a rate limit '
                                     . '(`rate_limit.exceeded`), or its IP '
-                                    . 'address had too many failed sign-ins '
+                                    . 'address and credential had too many '
+                                    . 'failed sign-ins '
                                     . '(`rate_limit.auth_failures`). Retry '
                                     . 'after the Retry-After header.')
                             ]
