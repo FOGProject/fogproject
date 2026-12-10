@@ -45,7 +45,7 @@
                     + '<td><a href="?node=host&sub=edit&id=' + parseInt(r.id, 10) + '">'
                     + $.escapeHtml(r.name) + '</a></td>'
                     + '<td>' + $.escapeHtml(r.ip) + '</td>'
-                    + '<td>' + $.escapeHtml(r.lastping || t.never || '') + '</td>'
+                    + '<td>' + $.escapeHtml(r.lastseen || t.never || '') + '</td>'
                     + '</tr>';
             }).join(''));
         }

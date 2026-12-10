@@ -426,6 +426,10 @@ const TABLE = [
     // the same reason as Update, which it serves; FOGAgentReleaseSync only
     // calls its sync().
     'Releases' => 'Agent',
+    // The host rename an agent's poll may ask for (FOG_AGENT_NAME_FROM_CLIENT).
+    // Extends FOGBase directly, like Enrollment, so ancestry cannot place it.
+    // Agent because only the agent poll calls it.
+    'ReportedName' => 'Agent',
     // The agent seats of a host, one per OS (fog-agent design 0019): which
     // key a client certificate binds to, and which seat owns the directory.
     // Extends FOGBase directly, like Enrollment, so ancestry cannot place it.

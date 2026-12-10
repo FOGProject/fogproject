@@ -73,6 +73,13 @@ if ('--fifo-case' === ($argv[1] ?? '')) {
     }
     exit(0);
 }
+// The same for the public header read: a FIFO in place of the .idx.
+if ('--idx-fifo-case' === ($argv[1] ?? '')) {
+    require $argv[2];
+    $header = \FOG\Util\ImageChunker::readIndexHeader($argv[3], 'img', 'f.img');
+    echo null === $header ? "null\n" : "read\n";
+    exit(0);
+}
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -652,6 +659,97 @@ proc_close($fifoProc);
 $t->check(
     'a FIFO in place of an image file: the chunker neither blocks on the open nor reads it',
     0 === $mkRc && $fifoEnded && "refused\n" === $fifoOut
+);
+
+// The public header read and path (ContentEndpoint op=index uses them).
+$pubRoot = $work . '/root-public';
+put($pubRoot . '/img/sub/f.img', seeded('fog-cdc-pub-', 70000));
+$pubMade = (new CountingChunker($pubRoot))->indexFile('img/', 'sub/f.img');
+$pubIdx = realpath($pubRoot) . '/.chunks/index/img/sub/f.img.idx';
+$pubHeader = ImageChunker::readIndexHeader($pubRoot, 'img', 'sub/f.img');
+$t->check(
+    'indexPath() and readIndexHeader() give the path and header indexFile() wrote',
+    null !== $pubMade && $pubIdx === ImageChunker::indexPath($pubRoot, 'img', 'sub/f.img')
+        && $pubHeader === $pubMade
+);
+$t->check(
+    'readIndexHeader() is null when there is no index, and indexPath() still names the path',
+    null === ImageChunker::readIndexHeader($pubRoot, 'img', 'sub/none.img')
+        && null === ImageChunker::readIndexHeader($pubRoot, 'nope', 'f.img')
+        && null === ImageChunker::indexPath($pubRoot, 'nope', 'f.img')
+);
+$t->check(
+    'indexPath() and readIndexHeader() refuse a path that is empty, holds .., or starts with .chunks',
+    null === ImageChunker::indexPath($pubRoot, '', 'f.img')
+        && null === ImageChunker::indexPath($pubRoot, 'img', '../img/sub/f.img')
+        && null === ImageChunker::readIndexHeader($pubRoot, 'img/../img', 'sub/f.img')
+        && null === ImageChunker::readIndexHeader($pubRoot, '.chunks/index', 'x')
+);
+// The same three symlink refusals as indexFile(): .chunks, index, a subfolder.
+foreach ($links as $what => $at) {
+    $lroot = $work . '/pub-link-' . md5($at);
+    $outside = $work . '/pub-outside-' . md5($at);
+    // A valid index sits behind the link, so only the link check can refuse.
+    put($outside . '/img/f.img', seeded('fog-cdc-publink-', 30000));
+    $made = (new CountingChunker($outside))->indexFile('img', 'f.img');
+    mkdir(dirname($lroot . '/' . $at), 0755, true);
+    // The link target holds a full index tree below it, as the real root would.
+    $target = '.chunks' === $at ? $outside . '/.chunks' : ('.chunks/index' === $at
+        ? $outside . '/.chunks/index' : $outside . '/.chunks/index/img');
+    symlink($target, $lroot . '/' . $at);
+    $ok = null !== $made && null === ImageChunker::readIndexHeader($lroot, 'img', 'f.img')
+        && null === ImageChunker::indexPath($lroot, 'img', 'f.img');
+    $t->check("readIndexHeader() and indexPath() refuse $what that is a symlink", $ok);
+}
+// A link that stays inside .chunks passes the parent check: only is_link() refuses it.
+$inLink = $work . '/pub-link-inside';
+put($inLink . '/img/f.img', seeded('fog-cdc-publink-', 30000));
+(new CountingChunker($inLink))->indexFile('img', 'f.img');
+$inReal = realpath($inLink) . '/.chunks/index';
+rename($inReal . '/img', $inReal . '/real');
+symlink($inReal . '/real', $inReal . '/img');
+$t->check(
+    'readIndexHeader() and indexPath() refuse an index subfolder that links to another folder inside .chunks',
+    null === ImageChunker::readIndexHeader($inLink, 'img', 'f.img')
+        && null === ImageChunker::indexPath($inLink, 'img', 'f.img')
+);
+$linkFile = $work . '/pub-link-file';
+put($linkFile . '/img/f.img', seeded('fog-cdc-publink-', 30000));
+(new CountingChunker($linkFile))->indexFile('img', 'f.img');
+$linkIdx = realpath($linkFile) . '/.chunks/index/img/f.img.idx';
+rename($linkIdx, $linkIdx . '.real');
+symlink($linkIdx . '.real', $linkIdx);
+$t->check(
+    'readIndexHeader() and indexPath() refuse an .idx that is a symlink',
+    null === ImageChunker::readIndexHeader($linkFile, 'img', 'f.img')
+        && null === ImageChunker::indexPath($linkFile, 'img', 'f.img')
+);
+// A FIFO in place of the .idx, in its own process: a blocking open would hang.
+$idxFifoRoot = $work . '/root-idx-fifo';
+mkdir($idxFifoRoot . '/.chunks/index/img', 0755, true);
+exec('mkfifo ' . escapeshellarg($idxFifoRoot . '/.chunks/index/img/f.img.idx'), $mkOut2, $mkRc2);
+$idxFifoProc = proc_open(
+    [PHP_BINARY, __FILE__, '--idx-fifo-case', $classFile, $idxFifoRoot],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $idxFifoPipes
+);
+$idxFifoEnded = false;
+for ($i = 0; $i < 200; $i++) {
+    if (!proc_get_status($idxFifoProc)['running']) {
+        $idxFifoEnded = true;
+        break;
+    }
+    usleep(50000);
+}
+if (!$idxFifoEnded) {
+    proc_terminate($idxFifoProc, 9);
+}
+$idxFifoOut = (string)stream_get_contents($idxFifoPipes[1]);
+fclose($idxFifoPipes[1]);
+proc_close($idxFifoProc);
+$t->check(
+    'readIndexHeader() with a FIFO in place of the .idx returns null and does not block',
+    0 === $mkRc2 && $idxFifoEnded && "null\n" === $idxFifoOut
 );
 
 // Source checks of the class.

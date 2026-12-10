@@ -5316,6 +5316,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
             // Ask for the target disk on a boot-menu deploy (schema 548).
             'FOG_DISKSELECT_CONSOLE' => true,
+            // The fog-agent reports the machine name (schema 549): a 1/0 flag.
+            'FOG_AGENT_NAME_FROM_CLIENT' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',

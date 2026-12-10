@@ -64,6 +64,13 @@ try {
     ];
 }
 
+// base.inc.php buffers the output through Initiator::sanitizeOutput(),
+// which collapses whitespace. A script must reach FOS byte for byte (FOS
+// checks its sha256 against the listing), so every buffer is closed before
+// the answer.
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
 http_response_code($answer['status']);
 header('Content-Type: ' . $answer['type']);
 echo $answer['body'];
