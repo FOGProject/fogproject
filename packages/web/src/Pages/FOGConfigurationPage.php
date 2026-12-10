@@ -5229,7 +5229,7 @@ class FOGConfigurationPage extends FOGPage
     }
     /**
      * Single source of truth for setting validation metadata, shared by
-     * settingsPost() (server-side validation) and getSettingsList() (input
+     * settingsPost() (server-side validation) and _renderSettings() (input
      * rendering). These maps were previously duplicated in both methods and
      * had to be kept in sync by hand.
      *
@@ -5540,21 +5540,47 @@ class FOGConfigurationPage extends FOGPage
     /**
      * Renders the value-side input control for a single setting row.
      *
-     * Shared by the server-side settings list (getSettingsList) and the
-     * server-rendered category panels (_renderSettingsPanels). $row uses the
-     * real DB column names (settingID, settingKey, settingValue, ...).
+     * Used by the server-rendered category panels (_renderSettings). $row
+     * uses the real DB column names (settingID, settingKey, settingValue, ...).
      *
      * @param array $row               the setting row (real column names)
      * @param array $needstobenumeric  numeric-constraint map from _settingsMeta
      * @param array $needstobecheckbox checkbox-key map from _settingsMeta
+     * @param bool  $mayEdit           whether the viewer holds settings.edit
      *
      * @return string
      */
     private static function _renderSettingInput(
         array $row,
         array $needstobenumeric,
-        array $needstobecheckbox
+        array $needstobecheckbox,
+        $mayEdit
     ) {
+        // A viewer who cannot edit settings never receives a sensitive
+        // value: render a disabled masked box in its place (#2672). The
+        // parameter has no default, so a new caller cannot forget it and
+        // fall back to showing the value.
+        if (!$mayEdit && Route::isSensitiveSetting($row['settingKey'])) {
+            return self::makeInput(
+                'form-control',
+                $row['settingID'],
+                '',
+                'password',
+                $row['settingKey'],
+                (
+                    '' !== (string)$row['settingValue'] ?
+                    '********************************' :
+                    ''
+                ),
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                false,
+                true
+            );
+        }
         switch ($row['settingKey']) {
             /**
              * The default kernels, inits and the memtest payload are all
@@ -6822,14 +6848,20 @@ class FOGConfigurationPage extends FOGPage
                 $input = self::_renderSettingInput(
                     $row,
                     $needstobenumeric,
-                    $needstobecheckbox
+                    $needstobecheckbox,
+                    $mayEdit
                 );
                 // Search haystack: key + description + value. Value is capped
                 // so a setting holding a long blob can't bloat the attribute.
                 // "refresh reload" lets the search box surface the flagged ones.
+                // A sensitive setting's value stays out: data-search is plain
+                // text in the page source, so a password would be readable
+                // there even while the input itself is masked (#2672).
                 $haystack = strtolower(
                     $row['settingKey'] . ' ' . $desc . ' '
-                    . substr((string) $row['settingValue'], 0, 200)
+                    . (Route::isSensitiveSetting($row['settingKey'])
+                        ? ''
+                        : substr((string) $row['settingValue'], 0, 200))
                     . ($wantsrefresh ? ' refresh reload hard refresh' : '')
                 );
                 // One tooltip per label: the description, with the reload note
@@ -7336,66 +7368,5 @@ class FOGConfigurationPage extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
-    }
-    /**
-     * Settings list tester.
-     *
-     * @return void
-     */
-    public function getSettingsList()
-    {
-        header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-
-        $meta = $this->_settingsMeta();
-        $needstobecheckbox = $meta['checkbox'];
-        $needstobenumeric = $meta['numeric'];
-        $settingMan = new SettingManager();
-        $table = $settingMan->getTable();
-        $dbcolumns = $settingMan->getColumns();
-        $sqlStr = $settingMan->getQueryStr();
-        $filterStr = $settingMan->getFilterStr();
-        $totalStr = $settingMan->getTotalStr();
-        $columns = [];
-        foreach ($dbcolumns as $common => &$real) {
-            $columns[] = [
-                'db' => $real,
-                'dt' => $common
-            ];
-            // Only the value field carries the rendered input column; binding
-            // it to settingValue lets the global search match values too.
-            if ($common !== 'value') {
-                continue;
-            }
-            $columns[] = [
-                'db' => $real,
-                'dt' => 'inputValue',
-                'formatter' => function ($d, $row) use (
-                    $needstobenumeric,
-                    $needstobecheckbox
-                ) {
-                    return self::_renderSettingInput(
-                        $row,
-                        $needstobenumeric,
-                        $needstobecheckbox
-                    );
-                }
-            ];
-            unset($real);
-        }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                $table,
-                'settingID',
-                $columns,
-                $sqlStr,
-                $filterStr,
-                $totalStr
-            )
-        ));
     }
 }
