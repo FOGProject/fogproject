@@ -105,8 +105,7 @@ abstract class FOGController extends FOGBase
      * changes: `ON UPDATE CURRENT_TIMESTAMP`. Left out of the UPDATE it would
      * move to now. Written back as itself, it keeps its value. Only for a
      * statement that writes something else: a save with nothing to write is
-     * still no statement. Today that is userAuths.uaExpireDate alone; no
-     * plugin table has such a column.
+     * still no statement.
      *
      * @var array
      */
@@ -913,9 +912,22 @@ abstract class FOGController extends FOGBase
      */
     private function _savedClean()
     {
-        foreach (array_keys($this->databaseFields) as $rawKey) {
-            unset($this->dirty[$this->key($rawKey)]);
+        foreach ($this->_columnKeys() as $columnKey) {
+            unset($this->dirty[$columnKey]);
         }
+    }
+    /**
+     * The database fields' keys, normalized the way dirty() marks them.
+     *
+     * @return string[]
+     */
+    private function _columnKeys()
+    {
+        $keys = [];
+        foreach (array_keys($this->databaseFields) as $rawKey) {
+            $keys[] = $this->key($rawKey);
+        }
+        return $keys;
     }
     /**
      * Stores data into the database.
@@ -1174,6 +1186,36 @@ abstract class FOGController extends FOGBase
             if (self::$DB->error) {
                 throw new \Exception((string) self::$DB->error);
             }
+            // An UPDATE that matched no row is a success only if the row is
+            // still there: MySQL also counts 0 when every value was already
+            // equal. A row another writer deleted since the load is neither
+            // updated nor reported as saved, and gets no history or audit row.
+            if ($isExisting && 0 === (int)self::$DB->affectedRows()) {
+                self::$DB->query(
+                    sprintf(
+                        'SELECT 1 FROM `%s` WHERE `%s`=:fog_pk_id',
+                        $this->databaseTable,
+                        trim($this->databaseFields['id'])
+                    ),
+                    [],
+                    [':fog_pk_id' => (int)$this->data['id']]
+                );
+                if (self::$DB->error) {
+                    throw new \Exception((string) self::$DB->error);
+                }
+                if (!self::$DB->fetch()->get()) {
+                    self::logFault(
+                        sprintf(
+                            '%s: %s, %s: %s',
+                            _('The row no longer exists'),
+                            self::shortName($this),
+                            _('ID'),
+                            $this->get('id')
+                        )
+                    );
+                    return false;
+                }
+            }
             $lastInsertID = self::$DB->insertId();
 
             // Force ID correctness: if we still don't have a valid ID, this wasn't created properly.
@@ -1418,8 +1460,7 @@ abstract class FOGController extends FOGBase
             // baseline. save() compares against this, and a stale one would
             // skip a real change that happens to equal the first read.
             $pending = false;
-            foreach (array_keys($this->databaseFields) as $rawKey) {
-                $dirtyKey = $this->key($rawKey);
+            foreach ($this->_columnKeys() as $dirtyKey) {
                 if ('id' !== $dirtyKey && isset($this->dirty[$dirtyKey])) {
                     $pending = true;
                     break;

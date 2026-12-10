@@ -18,7 +18,10 @@
  *   REST edit contract) removes the links that were there at the load and
  *   adds the new ones, but not a link added concurrently;
  * - the same for the hosts of an image;
- * - a new object, which read nothing, still gets all its links.
+ * - a new object, which read nothing, still gets all its links;
+ * - the same for the permissions of a role (a permission another writer
+ *   revoked is not put back, the grant guard still runs) and the power
+ *   management tasks of a host.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * It makes its own scratch database, fog_assocdelta_<pid>, and drops it.
@@ -31,6 +34,7 @@ use FOG\Db\PDODB;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\Role;
 use FOG\Items\User;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -263,5 +267,83 @@ $linked = array_map(
         ->fetchAll(\PDO::FETCH_COLUMN)
 );
 $t->check('a new group has all the hosts it was given', [1, 2, 3] === $linked);
+
+// ---------------------------------------------------------------------------
+// 8. Role permissions: the same delta. A permission another writer revoked
+//    after this object's lazy read is not put back, a permission it added is
+//    added, and the grant guard still runs on every add.
+// ---------------------------------------------------------------------------
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+// The last-administrator guard on a revoke needs an administrator to remain.
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (2, 'admin-role')");
+$pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (2, '*')");
+$pdo->exec("INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (2, 1)");
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (1, 'race-role')");
+$pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (1, 'host.view'), (1, 'image.view')");
+/**
+ * @param PDO $pdo the connection
+ *
+ * @return array the role's permission names, sorted
+ */
+function rolePerms(\PDO $pdo)
+{
+    $names = $pdo->query('SELECT `rpName` FROM `rolePermissions` WHERE `rpRoleID` = 1')
+        ->fetchAll(\PDO::FETCH_COLUMN);
+    sort($names);
+
+    return $names;
+}
+$ra = new Role(1);
+$rb = new Role(1);
+$ra->get('permissions');
+$rb->get('permissions');
+$ra->set('permissions', ['host.view']);
+$rb->set('permissions', ['host.view', 'image.view', 'snapin.view']);
+$t->check('role A saves its revoke', (bool)$ra->save());
+$t->check('role B saves its add', (bool)$rb->save());
+$t->check(
+    'A\'s revoke stays and B\'s add landed',
+    ['host.view', 'snapin.view'] === rolePerms($pdo)
+);
+// The grant guard still runs on an add: a name the registry does not know is
+// refused, and nothing is written for it.
+$rc = new Role(1);
+$rc->get('permissions');
+$rc->set('permissions', ['host.view', 'snapin.view', 'no.such.permission']);
+$refused = false;
+try {
+    @$rc->save();
+} catch (\Exception $e) {
+    $refused = true;
+}
+$t->check('an unknown permission is still refused on add', $refused);
+$t->check('and is not written', ['host.view', 'snapin.view'] === rolePerms($pdo));
+// An object with no read of the list (new) diffs the whole table, as it did.
+$rd = new Role(1);
+$rd->set('permissions', ['host.view']);
+$t->check('a role that never read its permissions still saves', (bool)$rd->save());
+$t->check('and its list is the whole list', ['host.view'] === rolePerms($pdo));
+
+// ---------------------------------------------------------------------------
+// 9. Host power management tasks: a task another writer added after this
+//    host's read is kept; a task this host dropped is removed.
+// ---------------------------------------------------------------------------
+$pdo->exec(
+    "INSERT INTO `powerManagement` (`pmID`, `pmHostID`, `pmMin`, `pmHour`, `pmDom`, `pmMonth`, `pmDow`, `pmAction`) "
+    . "VALUES (1, 1, '0', '1', '*', '*', '*', 'shutdown'), (2, 1, '0', '2', '*', '*', '*', 'shutdown')"
+);
+$ha = new Host(1);
+$ha->get('powermanagementtasks');
+$pdo->exec(
+    "INSERT INTO `powerManagement` (`pmID`, `pmHostID`, `pmMin`, `pmHour`, `pmDom`, `pmMonth`, `pmDow`, `pmAction`) "
+    . "VALUES (3, 1, '0', '3', '*', '*', '*', 'shutdown')"
+);
+$ha->set('powermanagementtasks', [1]);
+$t->check('host saves its power management list', (bool)$ha->save());
+$pm = array_map(
+    'intval',
+    $pdo->query('SELECT `pmID` FROM `powerManagement` WHERE `pmHostID` = 1 ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check('the dropped task is gone, the task added behind its back stays', [1, 3] === $pm);
 
 $t->finish();

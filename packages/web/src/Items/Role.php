@@ -428,7 +428,27 @@ class Role extends FOGController
             ['roleID' => $this->get('id')],
             'name'
         );
-        $rem = array_diff((array)$cur, $permissions);
+        // What THIS object changed, not what the table holds now. A
+        // permission another writer revoked after the lazy read is in the
+        // baseline and the list but not in $cur: diffing the whole list
+        // would add it back. Same delta as assocSetter(). No baseline (a
+        // new object, or one built from an array) keeps the whole-list diff.
+        $base = null;
+        if (array_key_exists('permissions', $this->assocBaseline)) {
+            $base = array_values(
+                array_unique(
+                    array_filter(
+                        array_map(
+                            'trim',
+                            (array)$this->assocBaseline['permissions']
+                        )
+                    )
+                )
+            );
+        }
+        $rem = null === $base
+            ? array_diff((array)$cur, $permissions)
+            : array_intersect(array_diff($base, $permissions), (array)$cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 'rolepermission',
@@ -438,7 +458,12 @@ class Role extends FOGController
                 ]
             );
         }
-        $add = array_diff($permissions, (array)$cur);
+        $add = array_diff(
+            null === $base ? $permissions : array_diff($permissions, $base),
+            (array)$cur
+        );
+        // The list is now what the table holds for this object's own edits.
+        $this->assocBaseline['permissions'] = $permissions;
         if (count($add ?: [])) {
             $insert_values = [];
             foreach ($add as $permission) {

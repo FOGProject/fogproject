@@ -30,6 +30,7 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Items\UserAuth;
+use FOG\Managers\ImageManager;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP save dirty fields DB: FOG_TEST_DSN not set\n";
@@ -181,6 +182,28 @@ $t->check('a trimmed-equal value is no change, and succeeds', $result === $g);
 $t->check('no UPDATE ran for a no-op', com($pdo, 'Com_update') === $updates);
 $t->check('no INSERT (history, audit) ran for a no-op', com($pdo, 'Com_insert') === $inserts);
 
+// A row another writer deleted after the load: the UPDATE matches nothing.
+// That is not a success: false, no history row, no audit row. A row whose
+// values were all equal also matches nothing in MySQL's row count, and is
+// still a success (the no-op above, and the equal-value write below).
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`, `groupDesc`) VALUES (30, 'doomed', 'd')");
+$gone = new Group(30);
+$t->check('premise: the doomed group loaded', $gone->wasFound());
+$pdo->exec('DELETE FROM `groups` WHERE `groupID` = 30');
+$inserts = com($pdo, 'Com_insert');
+$gone->set('description', 'edited after the delete');
+$t->check('a save of a deleted row reports failure', false === @$gone->save());
+$t->check('and wrote no history and no audit row', com($pdo, 'Com_insert') === $inserts);
+$t->check(
+    'and did not make the row again',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `groups` WHERE `groupID` = 30')->fetchColumn()
+);
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`, `groupDesc`) VALUES (31, 'same', 'd')");
+$same = new Group(31);
+$same->set('description', 'x');
+$pdo->exec("UPDATE `groups` SET `groupDesc` = 'x' WHERE `groupID` = 31");
+$t->check('a write of a value the row already holds (0 rows changed) is still a success', (bool)$same->save());
+
 // A dirty flag is cleared by a successful save, so a second save is a no-op.
 $g->set('name', 'second-name');
 $g->save();
@@ -304,6 +327,50 @@ $np->set('description', 'renamed anyway');
 $t->check('an untouched empty required column does not refuse the save', (bool)$np->save());
 $r = dirtyRow($pdo,'SELECT `imageDesc` FROM `images` WHERE `imageID` = 8');
 $t->check('and the edit landed', 'renamed anyway' === $r['imageDesc']);
+
+// ---------------------------------------------------------------------------
+// 3b. A host on a DISABLED image keeps it through an unrelated edit.
+//
+// The host General tab renders an image select and posts imageID on every
+// save. buildSelectBox() used to drop a disabled image, so the select showed
+// "Please select" (an empty value), the form posted '' and the write of an
+// emptied nullable *id (3a above) cleared hostImage on a description edit.
+// The select now keeps the selected item, marked as disabled.
+// ---------------------------------------------------------------------------
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+$pdo->exec(
+    "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, "
+    . "`imagePartitionTypeID`, `imageOSID`, `imageEnabled`) "
+    . "VALUES (9, 'off-img', '/images/off', 1, 1, 5, 0), (10, 'other-off', '/images/o2', 1, 1, 5, 0)"
+);
+$pdo->exec('UPDATE `hosts` SET `hostImage` = 9 WHERE `hostID` = 1');
+$pdo->exec('UPDATE `images` SET `imageEnabled` = 1 WHERE `imageID` = 7');
+$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+$html = (new ImageManager())->buildSelectBox(9, 'image');
+$posted = preg_match('/<option value="([^"]*)"[^>]* selected/', $html, $m) ? $m[1] : '';
+$t->check('the select keeps the selected disabled image, as selected', '9' === $posted);
+$t->check('and marks it as disabled', false !== strpos($html, 'off-img - (9) (disabled)'));
+$t->check('a disabled image that is not selected is still not offered', false === strpos($html, 'other-off'));
+$t->check(
+    'an enabled image is offered without the mark',
+    1 === preg_match('/<option value="7"[^>]*>[^<]*\(7\)<\/option>/', $html)
+);
+$h = new Host(1);
+$h->set('description', 'edited with a disabled image')->set('imageID', $posted);
+$t->check('the host saves', (bool)$h->save());
+$r = dirtyRow($pdo, 'SELECT `hostDesc`, `hostImage` FROM `hosts` WHERE `hostID` = 1');
+$t->check('the description changed', 'edited with a disabled image' === $r['hostDesc']);
+$t->check('the host stays on its disabled image', '9' === (string)$r['hostImage']);
+
+// A filter limits what is offered, not what is selected: the same failure
+// for any select built with a pick list.
+$html = (new ImageManager())->buildSelectBox(8, 'image', 'name', [7]);
+$t->check(
+    'a filtered select still holds the selected item',
+    1 === preg_match('/<option value="8"[^>]* selected/', $html)
+);
+$html = (new ImageManager())->buildSelectBox('', 'image', 'name', [7]);
+$t->check('and offers only the pick list when nothing is selected', false === strpos($html, 'value="8"'));
 
 // ---------------------------------------------------------------------------
 // 4. An id with no row still INSERTs.

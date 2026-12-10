@@ -289,8 +289,8 @@ $t->check(
 
 // --- The daemon's old session object keeps the changed flag ---------------
 // The multicast manager loads the session at start and later calls
-// complete() or cancel() on that object. save() writes every field, so it
-// must not put back the flag the session started with.
+// complete() or cancel() on that object. It must not put back the flag the
+// session started with.
 foreach (['complete', 'cancel'] as $closer) {
     $m = shutdownTables(1);
     $saved = [];
@@ -310,6 +310,7 @@ foreach (['complete', 'cancel'] as $closer) {
     };
     ob_start();
     $code = null;
+    $daemonCopy = null;
     try {
         $daemonCopy = @new MulticastSession(10);
         // An admin turns shutdown off while the session runs.
@@ -320,9 +321,16 @@ foreach (['complete', 'cancel'] as $closer) {
     }
     ob_end_clean();
     $db->responder = null;
+    // The re-read puts the stored flag into the data and the snapshot, so
+    // the save writes no msShutdown at all: the old 1 is not put back, and
+    // the stored 0 is not written back either.
     $t->check(
-        "$closer() on the daemon's old object saves the changed flag",
-        null === $code && [0] === array_map('intval', $saved)
+        "$closer() on the daemon's old object writes no flag",
+        null === $code && [] === $saved
+    );
+    $t->check(
+        "$closer() on the daemon's old object carries the stored flag",
+        null !== $daemonCopy && 0 === (int)$daemonCopy->get('shutdown')
     );
 }
 

@@ -419,10 +419,31 @@ class Host extends FOGController
                 'powermanagement',
                 $find
             );
-            $RemovePowerManagementIDs = array_diff(
-                (array)$DBPowerManagementIDs,
-                (array)$this->get('powermanagementtasks')
-            );
+            // Remove what THIS object dropped from the list it first read,
+            // not whatever the table holds beyond the list: a task another
+            // writer added after the read is not in the baseline and stays.
+            // No baseline (a new object, or one built from an array) keeps
+            // the whole-list diff. See assocSetter().
+            $pmList = array_map('intval', (array)$this->get('powermanagementtasks'));
+            $RemovePowerManagementIDs = array_key_exists(
+                'powermanagementtasks',
+                $this->assocBaseline
+            )
+                ? array_intersect(
+                    array_diff(
+                        array_map(
+                            'intval',
+                            (array)$this->assocBaseline['powermanagementtasks']
+                        ),
+                        $pmList
+                    ),
+                    array_map('intval', (array)$DBPowerManagementIDs)
+                )
+                : array_diff(
+                    (array)$DBPowerManagementIDs,
+                    (array)$this->get('powermanagementtasks')
+                );
+            $this->assocBaseline['powermanagementtasks'] = $pmList;
             if (count($RemovePowerManagementIDs)) {
                 Route::deletemass(
                     'powermanagement',

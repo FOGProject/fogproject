@@ -245,6 +245,7 @@ class FogFakeDb
     {
         self::assertBindable($sql, $params);
         $this->log[] = $sql;
+        $this->_lastWasPkUpdate = 1 === preg_match('/^\s*UPDATE\b.*:fog_pk_id/s', $sql);
         // A new statement clears what the last fetch() recorded, as PDODB
         // does. Only in fetch-error mode: other tests set ->error by hand.
         if (false !== $this->fetchError) {
@@ -404,10 +405,28 @@ class FogFakeDb
      */
     public $affected = 0;
 
+    /**
+     * Rows a FOGController::save() UPDATE of an existing row reports.
+     *
+     * save() treats an UPDATE that matched no row as a failure unless the
+     * row is still there, so a fake that answers 0 for every statement turns
+     * every save of a loaded row into a failure. 1 is the row it changed. A
+     * test of the deleted-row case sets this to 0.
+     *
+     * @var int
+     */
+    public $pkUpdateAffected = 1;
+
     public function affectedRows()
     {
+        if ($this->_lastWasPkUpdate) {
+            return (int)$this->pkUpdateAffected;
+        }
         return (int)$this->affected;
     }
+
+    /** @var bool whether the last statement was save()'s UPDATE by primary key */
+    private $_lastWasPkUpdate = false;
 
     public function sqlerror()
     {

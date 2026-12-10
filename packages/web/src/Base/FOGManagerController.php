@@ -2410,6 +2410,19 @@ abstract class FOGManagerController extends FOGBase
             ]
         );
         if ($filter) {
+            // The filter limits what is offered. It must not drop the item
+            // that is selected now: the form would post an empty value and a
+            // save would clear the stored id (same cause as a disabled item).
+            if (
+                'id' === $useKey
+                && is_numeric($matchID)
+                && (int)$matchID > 0
+            ) {
+                $filter = array_values(array_unique(array_merge(
+                    (array)$filter,
+                    [(int)$matchID]
+                )));
+            }
             $find = ['id' => $filter];
             $Items = Route::getList(
                 $this->childClass,
@@ -2419,7 +2432,16 @@ abstract class FOGManagerController extends FOGBase
             $Items = Route::getList($this->childClass);
         }
         foreach ($Items as &$Item) {
-            if (isset($Item->isEnabled) && !$Item->isEnabled) {
+            // A disabled item is not offered, except the one that is
+            // selected now. Dropping it would render "Please select" (an
+            // empty value), the form would post that, and a save would clear
+            // the stored id. It stays selectable and is marked as disabled.
+            $isDisabled = isset($Item->isEnabled) && !$Item->isEnabled;
+            if (
+                $isDisabled
+                && ('' === (string)$matchID
+                || $matchID != $Item->{$useKey})
+            ) {
                 continue;
             }
             echo '<option value="'
@@ -2440,8 +2462,14 @@ abstract class FOGManagerController extends FOGBase
                 // than offer it (the edit page's info card).
                 . ' data-label="' . \Initiator::e($Item->name) . '"'
                 . '>'
-                . \Initiator::e($Item->name)
-                . ' - (' . \Initiator::e($Item->id) . ')'
+                . \Initiator::e(
+                    $isDisabled ?
+                    sprintf(
+                        _('%s (disabled)'),
+                        $Item->name . ' - (' . $Item->id . ')'
+                    ) :
+                    $Item->name . ' - (' . $Item->id . ')'
+                )
                 . '</option>';
             unset($Item);
         }
