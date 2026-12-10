@@ -1703,7 +1703,26 @@ class Authorization extends FOGBase
             exit;
         }
         self::setMessage($message, _('Impersonating'), 'warning');
+        self::_redirectHomeAndEnd();
+    }
+    /**
+     * The full-page arm of every page refusal: send the browser home, and
+     * end the request whatever redirect() did.
+     *
+     * redirect() returns without exiting for a service request
+     * (FOGBase::$service), so a refusal that relied on it to stop the
+     * request handed control back to the dispatcher, which then ran the
+     * handler it had just refused (GHSA-vxpq-fhqw-cff2). The 403 is only
+     * ever sent on that path; a browser request has already left in
+     * redirect().
+     *
+     * @return never
+     */
+    private static function _redirectHomeAndEnd()
+    {
         self::redirect('?node=home');
+        http_response_code(HTTPResponseCodes::HTTP_FORBIDDEN);
+        exit;
     }
     public static function requirePagePermission($node, $sub)
     {
@@ -1744,7 +1763,7 @@ class Authorization extends FOGBase
             _('Permission denied'),
             'warning'
         );
-        self::redirect('?node=home');
+        self::_redirectHomeAndEnd();
     }
     /**
      * Resolve an API request to a required permission string.
@@ -2702,7 +2721,7 @@ class Authorization extends FOGBase
             _('Permission denied'),
             'warning'
         );
-        self::redirect('?node=home');
+        self::_redirectHomeAndEnd();
     }
     /**
      * Enforce object scope across a batch of ids (mass op). Airtight

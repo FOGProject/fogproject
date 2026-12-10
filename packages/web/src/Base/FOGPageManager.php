@@ -210,6 +210,9 @@ class FOGPageManager extends FOGBase
                 // the old 308-to-dashboard keeps the behavior users and any
                 // stale bookmarks already expect.
                 self::redirect('../management/index.php');
+                // redirect() returns for a service request; an unknown
+                // node must still dispatch nothing.
+                return;
             }
             $class = $this->getFOGPageClass();
             if ($this->classValue == 'schema'
