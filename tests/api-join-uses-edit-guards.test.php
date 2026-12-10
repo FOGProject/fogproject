@@ -126,8 +126,16 @@ $t->check(
     1 === count($writes)
 );
 $t->check(
-    'join wrote the stored password (it would re-hash it and lock the user out)',
+    'join did not write the stored password (it would re-hash it and lock the user out)',
     !isset($writes[0][$pass]) && !in_array($hash, (array)($writes[0] ?? []), true)
+);
+
+// 1b. A field the model does not have is not set, so nothing is written.
+$err = $join(['ids' => [1], 'description' => 'x']);
+$t->check("join with an unknown field completed (got: $err)", '' === $err);
+$t->check(
+    'join with an unknown field wrote nothing',
+    0 === count($writes)
 );
 
 // 2. A named field still lands, and the password is still untouched.

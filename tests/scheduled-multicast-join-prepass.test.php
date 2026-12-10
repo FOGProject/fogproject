@@ -197,8 +197,11 @@ $t->check('and writes nothing', [] === $scheduleWrites());
 // The rows are inactive already, so isActive 0 alone changes nothing and
 // save() writes nothing. A name makes the save real.
 $err = $join(['ids' => [1, 2], 'isActive' => 0, 'name' => 'renamed']);
-$t->check("join with isActive 0 completes (got: '$err')", '' === $err);
-$t->check('and saves both schedules', 2 === count($scheduleWrites()));
+$t->check("join with isActive 0 and a name completes (got: '$err')", '' === $err);
+$t->check(
+    'and saves both schedules, driven by the name change (isActive 0 is no change)',
+    2 === count($scheduleWrites())
+);
 
 // 3. A host schedule is never checked, even when its owner column holds the
 // id of a group that spans.
