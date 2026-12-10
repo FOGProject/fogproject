@@ -208,7 +208,9 @@ $t->check(
     'adminExistsGiven() honors interactiveOnly',
     (bool)preg_match(
         "/if \(!empty\(\\\$changes\['interactiveOnly'\]\)\) \{\s*"
-        . "\\\$users = array_diff\(\\\$users, self::_apiOnlyUsers\(\\\$changes\)\);/s",
+        . "\\\$apiOnly = self::_apiOnlyUsers\(\\\$changes\);\s*"
+        . "if \(null === \\\$apiOnly\) \{.*?return false;\s*\}\s*"
+        . "\\\$users = array_diff\(\\\$users, \\\$apiOnly\);/s",
         $authSrc
     )
 );
@@ -217,8 +219,14 @@ $t->check(
 $t->check(
     'the guard returns rather than refusing when there is nothing to protect',
     (bool)preg_match(
-        "/function assertInteractiveAdminRemains\(.*?\)\s*\{\s*"
-        . "if \(!self::interactiveAdminExists\(\)\) \{\s*return;/s",
+        // Anchored: the bail is the first statement. Inside it the only
+        // throw sits behind the unreadable-column flag (#2659), and the
+        // block ends in return. [^{}]* keeps the guard to one brace level.
+        '/function assertInteractiveAdminRemains\(\$changes = \[\]\)\s*\{\s*'
+        . 'if \(!self::interactiveAdminExists\(\)\) \{\s*'
+        . '(?:\/\/[^\n]*\s*)*'
+        . 'if \(self::\$_adminColumnUnreadable\) \{[^{}]*throw new[^{}]*\}\s*'
+        . 'return;\s*\}/',
         $authSrc
     )
 );

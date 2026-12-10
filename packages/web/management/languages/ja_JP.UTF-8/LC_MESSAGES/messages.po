@@ -13443,6 +13443,10 @@ msgstr "および、その上のファイルの保存場所"
 msgid "The API is disabled"
 msgstr "API は無効になっています"
 
+#, fuzzy
+msgid "The API-only flags could not be read, so this change is refused."
+msgstr "レコードを書き込めませんでした。"
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "CA 証明書のパスが長すぎます（最大 255 文字）"
 
@@ -13578,6 +13582,10 @@ msgstr "ファイルまたはパスが存在しません"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
+
+#, fuzzy
+msgid "The account sign-in sources could not be read, so this change is refused."
+msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
 msgid "The address is no longer kept for this client."

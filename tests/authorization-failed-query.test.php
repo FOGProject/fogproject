@@ -6,7 +6,8 @@
  * in Authorization.php cast that with `(array)`, and `(array)false` is
  * `[false]`: one phantom row with ID 0 and an empty string. A ninth loop,
  * in Identity::notifyViewed(), queued a false "account viewed" notice the
- * same way. Each loop now reads `$rows ?: []`.
+ * same way. Each loop now reads `$rows ?: []`, except two readers that
+ * now answer null on a failed read (#2659).
  *
  * Driven through the real functions with a FakeDB whose get() returns false.
  * The private readers (_userIDs, _externalUsers, _apiOnlyUsers) are reached
@@ -14,9 +15,10 @@
  * the phantom user 0 and the phantom '*' role 0 made it answer true on an
  * unreadable database.
  *
- * _externalUsers() and _apiOnlyUsers() answer [] with or without the
- * phantom row (an empty source or flag means local), so their checks guard
- * the result and the absence of a warning, not the phantom row itself.
+ * _externalUsers() and _apiOnlyUsers() answer null on a failed read, so
+ * adminExistsGiven() can refuse instead of counting every admin as local
+ * or interactive (#2659). Their checks guard the null and the absence of a
+ * warning.
  *
  * Usage: php tests/authorization-failed-query.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -187,17 +189,17 @@ $cases = [
         },
         [],
     ],
-    '_externalUsers() answers no users' => [
+    '_externalUsers() answers null (column unreadable)' => [
         function () {
             return callPrivate('_externalUsers');
         },
-        [],
+        null,
     ],
-    '_apiOnlyUsers() answers no users' => [
+    '_apiOnlyUsers() answers null (column unreadable)' => [
         function () {
             return callPrivate('_apiOnlyUsers');
         },
-        [],
+        null,
     ],
     // The three membership loops in Authorization.php (roleUserAssoc,
     // userGroupMembers, roleUserGroupAssoc) do not change the value

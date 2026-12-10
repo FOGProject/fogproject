@@ -215,16 +215,21 @@ $assertLocal = methodSource($authFile, 'assertLocalAdminRemains');
 if (null === $assertLocal) {
     $fails[] = 'Authorization::assertLocalAdminRemains() is missing';
 } else {
-    $bailAt = strpos($assertLocal, 'if(!self::localAdminExists()){return;}');
-    $throwAt = strpos($assertLocal, 'thrownew');
-    if (false === $bailAt) {
+    // Anchored on the whitespace-stripped body: the bail is the first
+    // statement. Inside it the only throw sits behind the unreadable-column
+    // flag (#2659), and the block ends in return.
+    if (!preg_match(
+        '/^\{if\(!self::localAdminExists\(\)\)\{'
+        . 'if\(self::\$_adminColumnUnreadable\)\{[^{}]*thrownew[^{}]*\}'
+        . 'return;\}/',
+        $assertLocal
+    )) {
         $fails[] = 'Authorization::assertLocalAdminRemains() no longer'
-            . ' returns early when no local administrator exists; an install'
-            . ' that has already gone all-directory would be unable to'
-            . ' delete or convert anything';
-    } elseif (false === $throwAt || $bailAt > $throwAt) {
-        $fails[] = 'Authorization::assertLocalAdminRemains() can throw before'
-            . ' establishing that there was anything to preserve';
+            . ' opens with the early return for "no local administrator";'
+            . ' its only throw ahead of the check must be the one behind'
+            . ' $_adminColumnUnreadable, and the block must end in return,'
+            . ' or an install that has already gone all-directory would be'
+            . ' unable to delete or convert anything';
     }
 }
 
