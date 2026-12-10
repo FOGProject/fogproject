@@ -80,6 +80,12 @@ use FOG\Base\FOGBase;
 class SiteScope extends FOGBase
 {
     /**
+     * MySQL error for a table that does not exist.
+     *
+     * @var int
+     */
+    const TABLE_MISSING = 1146;
+    /**
      * Scoped node => [membership table, site column, object column].
      *
      * A node absent from this map is not scoped and is always allowed.
@@ -180,17 +186,54 @@ class SiteScope extends FOGBase
      * plain row count answers yes on installs that have never seen a site
      * in their lives. See the class docblock.
      *
+     * A failed read answers true and is not cached, so the site boundary
+     * stays on during a database fault. A missing `sites` table still
+     * answers false (#2661).
+     *
      * @return bool
      */
     public static function sitesInUse()
     {
         if (null === self::$_sitesInUse) {
-            self::$_sitesInUse = self::_count(
-                'SELECT COUNT(*) AS `cnt` FROM `sites` '
-                . 'WHERE `siteCatchAll` IS NULL'
-            ) > 0;
+            $count = self::_sitesInUseCount();
+            if (null === $count) {
+                // A failed read is not "no sites": that answer turns the
+                // site boundary off for the request. Keep the boundary on,
+                // and do not cache it, so the next call reads again (#2661).
+                return true;
+            }
+            self::$_sitesInUse = $count > 0;
         }
         return self::$_sitesInUse;
+    }
+    /**
+     * Counts the sites other than the catch-all.
+     *
+     * A missing `sites` table (MySQL error 1146) is the pre-migration state
+     * in the class docblock, so it counts as none. Any other failed read
+     * answers null, the same split as PxeMenuPassword::protectedIds().
+     *
+     * @return int|null The count, or null when the read failed.
+     */
+    private static function _sitesInUseCount()
+    {
+        try {
+            $res = self::$DB->query(
+                'SELECT COUNT(*) AS `cnt` FROM `sites` '
+                . 'WHERE `siteCatchAll` IS NULL'
+            );
+            if (false !== $res->error) {
+                return self::TABLE_MISSING === (int)$res->errorCode ? 0 : null;
+            }
+            $res = $res->fetch(\PDO::FETCH_ASSOC);
+            if (false !== $res->error) {
+                return null;
+            }
+            $row = $res->get();
+        } catch (\Exception $e) {
+            return null;
+        }
+        return is_array($row) && isset($row['cnt']) ? (int)$row['cnt'] : null;
     }
     /**
      * The catch-all site's id, or 0 if this install has not got one.

@@ -90,6 +90,10 @@ $db->responder = function ($sql, $params) use ($fixture, &$queries) {
     if (false !== stripos($sql, 'information_schema')) {
         return [];
     }
+    // sitesInUse() needs a cnt row; no sites in use here (#2661).
+    if (false !== strpos($sql, 'FROM `sites` WHERE `siteCatchAll` IS NULL')) {
+        return ['cnt' => 0];
+    }
     if (!preg_match('/FROM `(\w+)`/i', $sql, $m)) {
         return null;
     }

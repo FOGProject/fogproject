@@ -260,6 +260,14 @@ class FogFakeDb
                 return $this;
             }
         }
+        // SiteScope::sitesInUse() reads a missing row as a failed read and
+        // keeps the site boundary on (#2661). A real COUNT(*) always answers
+        // a row, so the default is "no sites in use". A test that sets up
+        // sites answers this query from its responder.
+        if (false !== strpos($sql, 'FROM `sites` WHERE `siteCatchAll` IS NULL')) {
+            $this->_result = ['cnt' => 0];
+            return $this;
+        }
         // HookManager::processEvent() learns which events exist by calling
         // Route::getIds('hookevent'). Answering nothing sends it off to
         // save() a row for every event fired, which on a fake database is
