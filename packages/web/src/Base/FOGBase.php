@@ -537,7 +537,6 @@ abstract class FOGBase
         self::$FOGUser = &$currentUser;
         global $sub;
         $scriptPattern = 'service';
-        $queryPattern = 'sub=requestClientInfo';
         self::$requesturi = filter_input(INPUT_SERVER, 'REQUEST_URI');
         self::$querystring = filter_input(INPUT_SERVER, 'QUERY_STRING');
         self::$scriptname = filter_input(INPUT_SERVER, 'SCRIPT_NAME');
@@ -547,7 +546,15 @@ abstract class FOGBase
         self::$httpreferer = filter_input(INPUT_SERVER, 'HTTP_REFERER');
         if (false !== stripos(self::$scriptname, $scriptPattern)) {
             self::$service = true;
-        } elseif (false !== stripos(self::$querystring, $queryPattern)) {
+        } elseif ('requestClientInfo' === $sub) {
+            // The parsed sub, compared whole. This used to be a substring
+            // test on the raw QUERY_STRING, so any request could turn service
+            // mode on with an extra parameter such as x=sub=requestClientInfo
+            // while its real sub stayed what it was -- and service mode makes
+            // redirect() return instead of ending the request, which let a
+            // refused page handler run (GHSA-vxpq-fhqw-cff2). Exact case, the
+            // same test as $newService and $json below and as the
+            // FOGPage::__construct() passthrough that answers this sub.
             self::$service = true;
         }
         self::$ajax = false !== stripos(self::$httpreqwith, 'xmlhttprequest');

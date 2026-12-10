@@ -1048,6 +1048,11 @@ class User extends FOGController
                     'warning'
                 );
                 self::redirect('../management/index.php?node=logout');
+                // redirect() returns for a service request. Falling through
+                // used to accept the idle session and reset lastactivity, so
+                // one such request revived it for every request after
+                // (GHSA-vxpq-fhqw-cff2). An expired session is not logged in.
+                return false;
             }
         }
         $_SESSION['lastactivity'] = time();
