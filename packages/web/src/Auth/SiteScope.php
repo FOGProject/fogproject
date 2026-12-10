@@ -103,6 +103,13 @@ class SiteScope extends FOGBase
      */
     private static $_userSites = [];
     /**
+     * User ids whose last userSiteIDs() read failed (#2658). Not cached in
+     * $_userSites, so a transient failure is not remembered as "no sites".
+     *
+     * @var array
+     */
+    private static $_unreadableSites = [];
+    /**
      * Per-request cache of catch-all membership by user id.
      *
      * @var array
@@ -134,6 +141,7 @@ class SiteScope extends FOGBase
     public static function forgetCaches()
     {
         self::$_userSites = [];
+        self::$_unreadableSites = [];
         self::$_catchAll = [];
         self::$_sitesInUse = null;
         self::$_catchAllID = null;
@@ -387,6 +395,7 @@ class SiteScope extends FOGBase
             return self::$_userSites[$userID];
         }
         $ids = [];
+        $failed = false;
         try {
             $res = self::$DB->query(
                 self::_reachableSitesSql(),
@@ -394,18 +403,48 @@ class SiteScope extends FOGBase
                 self::_reachableSitesParams($userID)
             );
             if (false === $res->error) {
-                $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                foreach ((array)$rows as $row) {
+                $fetched = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+                $rows = $fetched->get();
+                // A failed fetch reads as no rows; ->error is set only after fetch() (#2658).
+                if (false === $rows || false !== $fetched->error) {
+                    $failed = true;
+                }
+                foreach ($rows ?: [] as $row) {
                     // Aliased to `siteID` by the first arm; a UNION takes
                     // its column names from the leading SELECT, so the
                     // three grant arms land under the same key.
                     $ids[] = (int)$row['siteID'];
                 }
+            } else {
+                $failed = true;
             }
         } catch (\Exception $e) {
-            $ids = [];
+            $failed = true;
         }
+        if ($failed) {
+            // Deny-all for every caller, but do not cache it: the next read
+            // may succeed, and sitesUnreadable() must still say it failed.
+            self::$_unreadableSites[$userID] = true;
+            return [];
+        }
+        unset(self::$_unreadableSites[$userID]);
         return self::$_userSites[$userID] = $ids;
+    }
+    /**
+     * Did the last userSiteIDs() read for this user fail?
+     *
+     * An empty list from a failed read is deny-all, but it is not "reaches
+     * no sites". Identity::siteRefusal() compares the target's sites with
+     * the impersonator's, and an empty list would pass that subset test, so
+     * it asks this first and refuses (#2658).
+     *
+     * @param int $userID the user id
+     *
+     * @return bool
+     */
+    public static function sitesUnreadable($userID)
+    {
+        return isset(self::$_unreadableSites[(int)$userID]);
     }
     /**
      * The host a task runs against, or 0 if there is not one.
@@ -563,7 +602,8 @@ class SiteScope extends FOGBase
             $res = self::$DB->query($sql);
             if (false === $res->error) {
                 $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                foreach ((array)$rows as $row) {
+                // A failed fetch answers false; read it as no rows (deny) (#2658).
+                foreach ($rows ?: [] as $row) {
                     $ids[] = (int)$row['oid'];
                 }
             }
@@ -689,7 +729,8 @@ class SiteScope extends FOGBase
             );
             if (false === $res->error) {
                 $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                foreach ((array)$rows as $row) {
+                // A failed fetch answers false; read it as no rows (deny) (#2658).
+                foreach ($rows ?: [] as $row) {
                     $inScope[] = (int)$row['oid'];
                 }
             }

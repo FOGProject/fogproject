@@ -443,6 +443,13 @@ class Identity extends FOGBase
             SiteScope::userSiteIDs($targetID),
             SiteScope::userSiteIDs($realID)
         );
+        // Fail closed (#2658): a failed read answers [], and [] nests inside
+        // anything, so without this the impersonation would be allowed.
+        if (SiteScope::sitesUnreadable($targetID)
+            || SiteScope::sitesUnreadable($realID)
+        ) {
+            return 'the sites of an account could not be read';
+        }
         if (count($extra)) {
             return 'target reaches sites the impersonator does not: '
                 . implode(',', $extra);
