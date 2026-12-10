@@ -4032,7 +4032,7 @@ abstract class FOGBase
             && ($now - (int) $payload['ts']) < self::$settingsCacheTTL
             // The flush mtime is whole seconds, so a file built in the flush's
             // own second may have raced the write: an equal second is stale.
-            // The cost is at most one extra reload in that second.
+            // The cost: each request in that second rebuilds the file once.
             && $flushMtime < (int) $payload['ts']
         ) {
             $ts = (int) $payload['ts'];
@@ -4102,8 +4102,8 @@ abstract class FOGBase
         foreach ($keys as $k) {
             $entry = self::$_settingsCache[$k] ?? null;
             // >=, not >: the flush mtime is whole seconds, so an entry read in
-            // the flush's own second may have raced the write. The cost is at
-            // most one extra reload in that second.
+            // the flush's own second may have raced the write. The cost: every
+            // read in that second goes to the database, until the clock moves.
             $stale = $entry !== null && !$warmed
                 && ($flushMtime >= $entry['ts']
                     || ($now - $entry['ts']) >= self::$settingsCacheTTL);
