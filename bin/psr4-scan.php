@@ -185,6 +185,8 @@ const TABLE = [
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
     'OpenAPI' => 'Router',
+    // The deprecation headers and log line of ADR 0050; one REST helper.
+    'Deprecation' => 'Router',
     'HTTPResponseCodes' => 'Router',
     'LongestFirstRouteParser' => 'Router',
     // ADR 0049: the REST error envelope and its code registry belong to the

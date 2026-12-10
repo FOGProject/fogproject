@@ -147,6 +147,29 @@ class Route extends FOGBase
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
     /**
+     * The path segment of the versioned REST API (ADR 0050), after the
+     * webroot. <webroot>api/v1/host/list is <webroot>host/list.
+     */
+    const API_V1_SEGMENT = 'api/v1';
+    /**
+     * When a column-spelled body key was deprecated: 2026-12-10T00:00:00Z.
+     */
+    const COLUMN_KEYS_DEPRECATED_SINCE = 1796860800;
+    /**
+     * The migration page for a column-spelled body key.
+     */
+    const COLUMN_KEYS_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning#column-names';
+    /**
+     * The logical request path, with the webroot and no query: the path
+     * after the /api/v1 prefix is removed, or the raw path when the request
+     * is not versioned. Computed once in the constructor. Every auth test
+     * and setMatches() read this value, so the gate and the dispatch never
+     * disagree about what was requested.
+     *
+     * @var string
+     */
+    private static $_logicalRequestPath = '/';
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -1092,6 +1115,36 @@ class Route extends FOGBase
         );
     }
     /**
+     * The version a request path carries and the path without the version.
+     *
+     * Only <webroot>api/v1 itself, or <webroot>api/v1/..., is versioned.
+     * /fog/api/v1x/... and /fog/api/v10/... are not: they are ordinary
+     * unversioned paths that no route owns.
+     *
+     * @param string $path        The request path, with the webroot, no query.
+     * @param string $webrootbase The webroot in '/x/' form.
+     *
+     * @return array [int version, string logical path]. The logical path is
+     *               the webroot plus the remainder after api/v1/, or $path
+     *               unchanged for an unversioned request.
+     */
+    private static function _logicalPath($path, $webrootbase)
+    {
+        $path = (string)$path;
+        $prefix = $webrootbase . self::API_V1_SEGMENT;
+        if ($path !== $prefix && 0 !== strpos($path, $prefix . '/')) {
+            return [0, $path];
+        }
+        // One slash only: /api/v1//x is /<webroot>/x, which no route owns,
+        // exactly as the unversioned //x does not match either.
+        $rest = (string)substr($path, strlen($prefix));
+        if (0 === strpos($rest, '/')) {
+            $rest = substr($rest, 1);
+        }
+
+        return [1, $webrootbase . $rest];
+    }
+    /**
      * Initialize element.
      *
      * @return void
@@ -1173,7 +1226,34 @@ class Route extends FOGBase
         $webrootbase = '/' . ($webrootbase === '' ? '' : $webrootbase . '/');
         self::$_webrootbase = $webrootbase;
 
-        $requripath = strtok((string)self::$requesturi, '?');
+        /**
+         * ADR 0050: <webroot>api/v1/<route> is the versioned spelling of
+         * <webroot><route>. The logical path is computed ONCE, here, and
+         * every path test below reads it: the API switch, the public routes,
+         * the agent certificate gate and the agent-route flag. A test that
+         * read the raw path would see /fog/api/v1/system/export as a path no
+         * list names, and a test that read the raw path for one check and
+         * the logical one for another could let a prefix skip a gate.
+         */
+        list($apiVersion, $requripath) = self::_logicalPath(
+            strtok((string)self::$requesturi, '?'),
+            $webrootbase
+        );
+        self::$_logicalRequestPath = $requripath;
+        if ($apiVersion) {
+            // Versioned requests get the ADR 0049 status rules and
+            // application/problem+json.
+            Problem::setStrict(true);
+            // The agent channel has its own version (/agent/v1/) and does
+            // not nest under the REST one. Answered before any agent or
+            // auth logic runs, so the prefix is never a way to reach it.
+            if (0 === strpos($requripath, $webrootbase . 'agent/')) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound('')
+                );
+            }
+        }
         /**
          * If API is not enabled redirect to home page.
          *
@@ -2228,21 +2308,33 @@ class Route extends FOGBase
      * the distinction FastRoute's dispatch() makes is kept in $_unmatched,
      * so runMatches() can answer 404 or 405 instead of 501 for both.
      *
+     * It dispatches the logical path the constructor stored and tested, never
+     * a second reading of REQUEST_URI. A path outside the webroot is not
+     * found.
+     *
      * @return void
      */
     public static function setMatches()
     {
-        $requestUri = (string)filter_input(INPUT_SERVER, 'REQUEST_URI');
+        // ADR 0050: dispatch exactly the logical path the constructor
+        // computed and authenticated. There is no second derivation here, so
+        // a path is authenticated and dispatched as one thing.
+        $requestUri = self::$_logicalRequestPath;
         if ('' === $requestUri) {
             $requestUri = '/';
         }
-        // Blind length-based prefix strip, matching AltoRouter's own
-        // match(): substr($requestUrl, strlen($this->basePath)). Not a
-        // starts-with check -- deliberately identical to prior behavior.
-        $requestUri = substr($requestUri, strlen(rtrim(self::$_webrootbase, '/')));
-        if (false !== ($qpos = strpos($requestUri, '?'))) {
-            $requestUri = substr($requestUri, 0, $qpos);
+        // Strip the webroot only when the path starts with it. The old blind
+        // length strip (AltoRouter's substr) dispatched a path outside the
+        // webroot, such as /abc/agent/v1/poll, as /agent/v1/poll after the
+        // constructor's path tests had seen no agent route. That skipped the
+        // agent certificate gate. A path outside the webroot is not found.
+        $base = rtrim(self::$_webrootbase, '/');
+        if (0 !== strpos($requestUri, $base . '/')) {
+            self::$matches = false;
+            self::$_unmatched = [\FastRoute\Dispatcher::NOT_FOUND];
+            return;
         }
+        $requestUri = (string)substr($requestUri, strlen($base));
         $requestMethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         if ('' === $requestMethod) {
             $requestMethod = 'GET';
@@ -7271,6 +7363,9 @@ class Route extends FOGBase
      */
     private static function _applyEditFields($class, $classname, $classVars, $vars)
     {
+        // The bulk edit (_joiningUpdate()) reaches here too, so one call
+        // covers every body-to-fields path of the generic routes.
+        self::_signalColumnKeys($classVars, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
@@ -8195,6 +8290,7 @@ class Route extends FOGBase
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
+        self::_signalColumnKeys($classVars, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
@@ -8238,6 +8334,45 @@ class Route extends FOGBase
         if ('user' === $classname && !property_exists($vars, 'api')) {
             $class->set('api', 0);
         }
+    }
+    /**
+     * Signals a body key that is spelled as a COLUMN of the class (ADR 0050
+     * section 6).
+     *
+     * The REST layer reads and writes property names only. A key that is a
+     * column name and not a property name (`hostName` for `name`) is ignored,
+     * as it always was, so a script that sends it believes it wrote a field
+     * and did not. Behavior stays the same on both prefixes; the response
+     * gains the Deprecation headers and the log gains one line, which finds
+     * those scripts.
+     *
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _signalColumnKeys($classVars, $vars)
+    {
+        $fields = (array)($classVars['databaseFields'] ?? []);
+        $found = [];
+        foreach (array_keys(get_object_vars($vars)) as $key) {
+            if (array_key_exists($key, $fields)) {
+                // A property name: accepted.
+                continue;
+            }
+            if (in_array($key, $fields, true)) {
+                $found[] = $key;
+            }
+        }
+        if ([] === $found) {
+            return;
+        }
+        Deprecation::signal(
+            'column-name body keys: ' . implode(',', $found),
+            self::COLUMN_KEYS_DEPRECATED_SINCE,
+            null,
+            self::COLUMN_KEYS_DOCS
+        );
     }
     /**
      * Applies the join-table changes a create body asks for.
@@ -9050,7 +9185,10 @@ class Route extends FOGBase
             }
         }
         if (count($parts) > 0) {
-            header('Link: ' . implode(', ', $parts));
+            // Appended, not replaced: Deprecation::signal() may already have
+            // sent a Link of its own (rel="deprecation"), and it appends too,
+            // so the two coexist whichever runs first.
+            header('Link: ' . implode(', ', $parts), false);
         }
     }
     /**

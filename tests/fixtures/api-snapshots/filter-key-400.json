@@ -1,0 +1,5 @@
+{
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#request.unknown_filter\",\"title\":\"Unknown filter field\",\"status\":400,\"detail\":\"Unknown filter field(s) for os: {\\\"bogus\\\":1}\",\"instance\":\"urn:fog:request:ID\",\"code\":\"request.unknown_filter\",\"error\":\"Unknown filter field(s) for os: {\\\"bogus\\\":1}\",\"valid\":[\"id\",\"name\",\"description\",\"family\"]}"
+}

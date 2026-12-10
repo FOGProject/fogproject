@@ -21,8 +21,8 @@
  * has no formatter and the label rides under `regMenuText`, which the grid
  * JS reads.
  *
- * setMatches() reads REQUEST_URI through filter_input(), which no CLI, CGI or
- * built-in-server SAPI lets a test set. So each case dispatches through the
+ * setMatches() dispatches the logical path that only Route's constructor
+ * stores, and the constructor needs a full request. So each case dispatches through the
  * real router itself, hands the result to Route the way setMatches() does
  * (a source check pins that line), and runs the real runMatches() in a
  * php-cgi child. DB-free: FogTestHarness::fakeDb().

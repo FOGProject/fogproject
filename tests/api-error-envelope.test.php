@@ -270,9 +270,13 @@ $expect = function ($t, $label, $r, $status, $code) {
         "$label instance is a request urn",
         is_array($j) && 1 === preg_match('/^urn:fog:request:[0-9a-f]{32}$/', (string)($j['instance'] ?? ''))
     );
+    // The anchor is the code, except an entity not-found code, whose docs
+    // anchor is the one shared `class.not_found` (ADR 0050 docs, phase 3).
+    $anchor = 1 === preg_match('/^[a-z0-9_]+\.not_found$/', $code)
+        && 'route.not_found' !== $code ? 'class.not_found' : $code;
     $t->check(
-        "$label type ends in the code",
-        is_array($j) && substr((string)($j['type'] ?? ''), -strlen($code) - 1) === '#' . $code
+        "$label type ends in the anchor of the code",
+        is_array($j) && substr((string)($j['type'] ?? ''), -strlen($anchor) - 1) === '#' . $anchor
     );
 };
 

@@ -1,0 +1,5 @@
+{
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#class.not_found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"No such os.\",\"instance\":\"urn:fog:request:ID\",\"code\":\"os.not_found\",\"error\":\"No such os.\"}"
+}

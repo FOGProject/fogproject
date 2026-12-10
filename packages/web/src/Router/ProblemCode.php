@@ -212,6 +212,33 @@ class ProblemCode extends FOGBase
         return $plugin[$code] ?? null;
     }
     /**
+     * The anchor on the problem codes page that explains a code.
+     *
+     * A core code has its own anchor. The generated `<class>.not_found`
+     * codes share `class.not_found`, and every plugin code shares
+     * `plugin-codes`: the page cannot list codes that depend on the classes
+     * and the plugins one server has.
+     *
+     * @param string $code The code.
+     *
+     * @return string
+     */
+    public static function typeAnchor($code)
+    {
+        $code = (string)$code;
+        if (isset(self::core()[$code])) {
+            return $code;
+        }
+        if (self::_isEntityNotFound($code)) {
+            return 'class.not_found';
+        }
+        if (preg_match(self::PLUGIN_PATTERN, $code)) {
+            return 'plugin-codes';
+        }
+
+        return $code;
+    }
+    /**
      * Whether a code is registered.
      *
      * @param mixed $code The code.

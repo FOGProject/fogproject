@@ -430,6 +430,7 @@ return array(
     'FOG\\Reports\\Software_Report' => $baseDir . '/src/Reports/Software_Report.php',
     'FOG\\Reports\\Storage_Report' => $baseDir . '/src/Reports/Storage_Report.php',
     'FOG\\Reports\\User_Sessions' => $baseDir . '/src/Reports/User_Sessions.php',
+    'FOG\\Router\\Deprecation' => $baseDir . '/src/Router/Deprecation.php',
     'FOG\\Router\\HTTPResponseCodes' => $baseDir . '/src/Router/HTTPResponseCodes.php',
     'FOG\\Router\\LongestFirstRouteParser' => $baseDir . '/src/Router/LongestFirstRouteParser.php',
     'FOG\\Router\\OpenAPI' => $baseDir . '/src/Router/OpenAPI.php',

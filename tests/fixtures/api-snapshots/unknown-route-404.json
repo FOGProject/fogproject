@@ -1,0 +1,5 @@
+{
+    "status": 404,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#route.not_found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"No such route.\",\"instance\":\"urn:fog:request:ID\",\"code\":\"route.not_found\",\"error\":\"No such route.\"}"
+}
