@@ -677,6 +677,14 @@ class Authorization extends FOGBase
      */
     private static $_inPluginScope = false;
     /**
+     * True when the last adminExistsGiven() call could not read the
+     * uAuthSource or uAPIOnly column. The assert guards read it to tell
+     * "no such admin exists" from "the column cannot be read" (#2659).
+     *
+     * @var bool
+     */
+    private static $_adminColumnUnreadable = false;
+    /**
      * Memoized permission registry.
      *
      * @var array|null
@@ -2873,6 +2881,7 @@ class Authorization extends FOGBase
      */
     public static function adminExistsGiven($changes = [])
     {
+        self::$_adminColumnUnreadable = false;
         $types = [];
         self::$HookManager->processEvent(
             'USER_TYPES_FILTER',
@@ -2905,7 +2914,15 @@ class Authorization extends FOGBase
         );
         $users = array_diff($allUsers, $special, $exclude);
         if (!empty($changes['localOnly'])) {
-            $users = array_diff($users, self::_externalUsers($changes));
+            $external = self::_externalUsers($changes);
+            if (null === $external) {
+                // A guard that cannot read the column cannot tell local
+                // admins from external ones, so it refuses: closed, not
+                // open (#2659).
+                self::$_adminColumnUnreadable = true;
+                return false;
+            }
+            $users = array_diff($users, $external);
         }
         /*
          * Independent of localOnly, and deliberately so. They answer
@@ -2916,7 +2933,15 @@ class Authorization extends FOGBase
          * that can sign in interactively is still an interactive one.
          */
         if (!empty($changes['interactiveOnly'])) {
-            $users = array_diff($users, self::_apiOnlyUsers($changes));
+            $apiOnly = self::_apiOnlyUsers($changes);
+            if (null === $apiOnly) {
+                // A guard that cannot read the column cannot tell
+                // interactive admins from API-only ones, so it refuses:
+                // closed, not open (#2659).
+                self::$_adminColumnUnreadable = true;
+                return false;
+            }
+            $users = array_diff($users, $apiOnly);
         }
         // Direct membership as roleID => [userIDs].
         $membership = [];
@@ -3075,7 +3100,7 @@ class Authorization extends FOGBase
      *
      * @param array $changes the proposed changes; 'authSources' is honored
      *
-     * @return array user ids
+     * @return array|null user ids, or null when the column could not be read
      */
     private static function _externalUsers($changes = [])
     {
@@ -3083,8 +3108,11 @@ class Authorization extends FOGBase
             ->query('SELECT `uID`, `uAuthSource` FROM `users`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if (false === $rows) {
+            return null;
+        }
         $stored = [];
-        // A failed query reads as no rows; see rolesHolding() (#2658).
+        // A failed read returns null above (#2659); an empty result is no rows.
         foreach ($rows ?: [] as $row) {
             $stored[(int)$row['uID']] = (string)$row['uAuthSource'];
         }
@@ -3132,7 +3160,7 @@ class Authorization extends FOGBase
      *
      * @param array $changes the proposed changes; 'apiOnly' is honored
      *
-     * @return array user ids
+     * @return array|null user ids, or null when the column could not be read
      */
     private static function _apiOnlyUsers($changes = [])
     {
@@ -3140,8 +3168,11 @@ class Authorization extends FOGBase
             ->query('SELECT `uID`, `uAPIOnly` FROM `users`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if (false === $rows) {
+            return null;
+        }
         $stored = [];
-        // A failed query reads as no rows; see rolesHolding() (#2658).
+        // A failed read returns null above (#2659); an empty result is no rows.
         foreach ($rows ?: [] as $row) {
             $stored[(int)$row['uID']] = (string)$row['uAPIOnly'];
         }
@@ -3209,14 +3240,33 @@ class Authorization extends FOGBase
      * administrator has nothing here to protect, and refusing its
      * operations would brick it to defend a property it already gave up.
      *
+     * When the uAPIOnly column cannot be read, it refuses: it cannot tell
+     * whether an interactive administrator exists (#2659).
+     *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
-     * @throws Exception when the last interactive administrator would be lost
+     * @throws Exception when the last interactive administrator would be
+     *                   lost, or when the uAPIOnly column cannot be read
      * @return void
      */
     public static function assertInteractiveAdminRemains($changes = [])
     {
         if (!self::interactiveAdminExists()) {
+            // "No interactive admin" lets the change through. An unreadable
+            // uAPIOnly column also answers false, so tell the two apart from
+            // this same read, and refuse on the second (#2659).
+            if (self::$_adminColumnUnreadable) {
+                self::_auditRefusal(
+                    'guard.lastinteractiveadmin',
+                    'the API-only flags could not be read'
+                );
+                throw new \Exception(
+                    _(
+                        'The API-only flags could not be read, so this '
+                        . 'change is refused.'
+                    )
+                );
+            }
             return;
         }
         if (self::interactiveAdminExists($changes)) {
@@ -3259,14 +3309,33 @@ class Authorization extends FOGBase
      * which is the same standing property assertAdminRemainsAfterDelete()
      * holds for administrators in general.
      *
+     * When the uAuthSource column cannot be read, it refuses: it cannot
+     * tell whether a local administrator exists (#2659).
+     *
      * @param array $changes the proposed changes (see adminExistsGiven())
      *
-     * @throws Exception when the last local administrator would be lost
+     * @throws Exception when the last local administrator would be lost, or
+     *                   when the uAuthSource column cannot be read
      * @return void
      */
     public static function assertLocalAdminRemains($changes = [])
     {
         if (!self::localAdminExists()) {
+            // "No local admin" lets the change through. An unreadable
+            // uAuthSource column also answers false, so tell the two apart
+            // from this same read, and refuse on the second (#2659).
+            if (self::$_adminColumnUnreadable) {
+                self::_auditRefusal(
+                    'guard.lastlocaladmin',
+                    'the account sign-in sources could not be read'
+                );
+                throw new \Exception(
+                    _(
+                        'The account sign-in sources could not be read, so '
+                        . 'this change is refused.'
+                    )
+                );
+            }
             return;
         }
         if (self::localAdminExists($changes)) {
