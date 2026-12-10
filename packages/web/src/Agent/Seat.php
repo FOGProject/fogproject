@@ -175,12 +175,17 @@ class Seat extends FOGBase
      * @param Host  $Host   the principal
      * @param array $fields Host field => value: agentNotAfter, agentVersion,
      *                      agentUpdateState, agentCheckin
+     * @param array $hostFields Host-only field => value (for example
+     *                      Host::checkinFields()). Not checked against the
+     *                      seat fields and not written to hostAgents. They
+     *                      ride the one host write, so a poll costs one
+     *                      host-row update, not two.
      *
      * @throws \RuntimeException when no seat authenticated this host
      *
      * @return void
      */
-    public static function record(Host $Host, array $fields)
+    public static function record(Host $Host, array $fields, array $hostFields = [])
     {
         $hostID = (int)$Host->get('id');
         if (null === self::$current || self::$current['hostID'] !== $hostID) {
@@ -206,9 +211,9 @@ class Seat extends FOGBase
         );
         self::_mirror(
             $hostID,
-            $fields + ['agentFingerprint' => self::$current['fingerprint']]
+            $fields + $hostFields + ['agentFingerprint' => self::$current['fingerprint']]
         );
-        foreach ($fields as $field => $value) {
+        foreach ($fields + $hostFields as $field => $value) {
             $Host->set($field, $value);
         }
     }

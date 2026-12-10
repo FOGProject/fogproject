@@ -140,7 +140,10 @@ class FleetStats extends WindowedStats
     private static function _totalsSql()
     {
         $never = self::noDateSql('`hosts`.`hostLastDeploy`');
-        $noCheckin = self::noDateSql('`hosts`.`hostLastCheckin`');
+        // Never checked in means neither client has: the legacy client
+        // writes hostLastCheckin, the fog-agent writes hostAgentCheckin.
+        $noCheckin = self::noDateSql('`hosts`.`hostLastCheckin`')
+            . ' AND ' . self::noDateSql('`hosts`.`hostAgentCheckin`');
 
         return "SELECT COUNT(*) AS `hosts`,
                        SUM($never) AS `never`,
@@ -170,12 +173,20 @@ class FleetStats extends WindowedStats
     private static function _hostsSql()
     {
         $age = self::_ageExpr();
+        // The newer of the two clients' check-ins. GREATEST() answers NULL
+        // when any argument is NULL, so a no-date column becomes '' first
+        // (sorts below every date) and an all-empty result goes back to NULL.
+        $checkin = "NULLIF(GREATEST("
+            . "IF(" . self::noDateSql('`hosts`.`hostLastCheckin`')
+            . ", '', `hosts`.`hostLastCheckin`), "
+            . "IF(" . self::noDateSql('`hosts`.`hostAgentCheckin`')
+            . ", '', `hosts`.`hostAgentCheckin`)), '')";
 
         return "SELECT `hosts`.`hostID` AS `hostID`,
                        `hosts`.`hostName` AS `hostName`,
                        COALESCE(`images`.`imageName`, '') AS `imageName`,
                        `hosts`.`hostLastDeploy` AS `lastDeploy`,
-                       `hosts`.`hostLastCheckin` AS `lastCheckin`,
+                       $checkin AS `lastCheckin`,
                        `hosts`.`hostCreateDate` AS `created`,
                        CASE WHEN " . self::noDateSql('`hosts`.`hostLastDeploy`')
                            . " THEN NULL ELSE $age END AS `ageDays`,
