@@ -1220,6 +1220,9 @@ msgstr "Jeton API émis pour %s."
 msgid "API token issued!"
 msgstr "Jeton API émis !"
 
+msgid "API v1"
+msgstr ""
+
 msgid "API?"
 msgstr "API ?"
 
@@ -9747,6 +9750,9 @@ msgstr "Paginé"
 msgid "Pages"
 msgstr "Paginé"
 
+msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
+msgstr ""
+
 #, fuzzy
 msgid "Parent"
 msgstr "Nom du module"
@@ -11826,6 +11832,12 @@ msgstr "Identifiant unique sensible ; renvoyé uniquement après que l’hôte 
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr "Envoyé sous forme d'en-tête Authorization: Bearer, seul &mdash; aucun en-tête fog-api-token n'est requis. Chaque jeton est associé aux rôles de cet utilisateur."
+
+msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
+msgstr ""
+
+msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
+msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "Indépendamment de la redirection HTTP mentionnée précédemment, qui ne s'applique jamais aux chemins d'accès récupérés par le chargeur de démarrage, le démarrage réseau est exclu de cette redirection, même lorsqu'il est activé. Sans cette option, FOG détermine le protocole de transport à chaque exécution à partir des deux paramètres ci-dessus. L'activation de cette option enregistre la valeur de BOOT_url_proto_forced et empêche son exécution : le protocole HTTPS est conservé même si ces paramètres sont modifiés ultérieurement. Si iPXE ne parvient pas à valider le certificat de ce serveur, chaque démarrage réseau s'arrête à l'étape boot.php sans aucune explication côté serveur ; les machines concernées sont celles qui ne peuvent pas se réparer. La désactivation de cette option rétablit la dérivation du protocole de transport."
@@ -13991,6 +14003,9 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr "L'identifiant est de type « row_<id> » pour DataTables."
 
+msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
+msgstr ""
+
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr "L'identifiant que connaît le gestionnaire de paquets, par exemple googlechrome."
 
@@ -15022,9 +15037,6 @@ msgstr "Ces plugins sont toujours installés sur le disque, les oublier ne servi
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
-
-msgid "This FOG server"
-msgstr "Ce serveur FOG"
 
 #, fuzzy
 msgid "This VLAN does not exist."
@@ -16069,6 +16081,9 @@ msgstr "Schéma d'URL non pris en charge"
 
 msgid "Unsupported URL Scheme"
 msgstr "Schéma d'URL non pris en charge"
+
+msgid "Unversioned (frozen) contract"
+msgstr ""
 
 msgid "Up"
 msgstr ""
@@ -19191,6 +19206,9 @@ msgstr "{node}"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Aucun snapin n'est associé à cet hôte."
+
+#~ msgid "This FOG server"
+#~ msgstr "Ce serveur FOG"
 
 #~ msgid "This setting"
 #~ msgstr "Ce réglage"

@@ -1196,6 +1196,9 @@ msgstr "%s に API トークンを発行しました。"
 msgid "API token issued!"
 msgstr "API トークンを発行しました！"
 
+msgid "API v1"
+msgstr ""
+
 msgid "API?"
 msgstr "API？"
 
@@ -9751,6 +9754,9 @@ msgstr "ページ分割あり"
 msgid "Pages"
 msgstr "ページ分割あり"
 
+msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
+msgstr ""
+
 msgid "Parent"
 msgstr "親"
 
@@ -11837,6 +11843,12 @@ msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr "Authorization: Bearer ヘッダーとして単独で送信します &mdash; fog-api-token ヘッダーを併用する必要はありません。各トークンは、このユーザーに割り当てられたロールの権限で動作します。"
+
+msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
+msgstr ""
+
+msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
+msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "上の HTTP リダイレクトとは別の設定です。上のリダイレクトは、ブートローダー自身が取得するパスには適用されません。有効であってもネットワークブートはリダイレクト対象外です。この設定が無効な場合、FOG は実行のたびに上の 2 つの設定から通信プロトコルを決定します。有効にすると BOOT_url_proto_forced が記録され、自動決定は行われなくなります。その後に上の設定を変更しても https が維持されます。iPXE がこのサーバーの証明書を検証できない場合、すべてのネットワークブートが boot.php で停止し、サーバー側には理由が表示されません。停止した端末は自力では修復できません。設定を無効に戻すと、自動決定に戻ります。"
@@ -14003,6 +14015,9 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
+msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
+msgstr ""
+
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr "パッケージマネージャーが認識するパッケージ ID です。例: googlechrome。"
 
@@ -15032,9 +15047,6 @@ msgstr "次のプラグインはまだディスク上にインストールされ
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "ファイルが存在しません"
-
-msgid "This FOG server"
-msgstr "この FOG サーバー"
 
 #, fuzzy
 msgid "This VLAN does not exist."
@@ -16084,6 +16096,9 @@ msgstr "サポートされていない URL スキーム"
 
 msgid "Unsupported URL Scheme"
 msgstr "サポートされていない URL スキーム"
+
+msgid "Unversioned (frozen) contract"
+msgstr ""
 
 msgid "Up"
 msgstr ""
@@ -20285,6 +20300,9 @@ msgstr "{node}"
 
 #~ msgid "There were errors during import!"
 #~ msgstr "インポート中にエラーが発生しました！"
+
+#~ msgid "This FOG server"
+#~ msgstr "この FOG サーバー"
 
 #~ msgid "This MAC Belongs to another host"
 #~ msgstr "この MAC アドレスは別のホストに属しています"

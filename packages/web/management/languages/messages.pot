@@ -1176,6 +1176,9 @@ msgstr ""
 msgid "API token issued!"
 msgstr ""
 
+msgid "API v1"
+msgstr ""
+
 msgid "API?"
 msgstr ""
 
@@ -9308,6 +9311,9 @@ msgstr ""
 msgid "Pages"
 msgstr ""
 
+msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
+msgstr ""
+
 msgid "Parent"
 msgstr ""
 
@@ -11258,6 +11264,12 @@ msgid "Sensitive one-shot credential; returned only after the mTLS host has clai
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
+msgstr ""
+
+msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
+msgstr ""
+
+msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
 msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
@@ -13314,6 +13326,9 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
+msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
+msgstr ""
+
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr ""
 
@@ -14277,9 +14292,6 @@ msgid "These plugins are still installed on disk, so forgetting them would achie
 msgstr ""
 
 msgid "This DNS record does not exist."
-msgstr ""
-
-msgid "This FOG server"
 msgstr ""
 
 msgid "This VLAN does not exist."
@@ -15254,6 +15266,9 @@ msgid "Unsupported"
 msgstr ""
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Unversioned (frozen) contract"
 msgstr ""
 
 msgid "Up"

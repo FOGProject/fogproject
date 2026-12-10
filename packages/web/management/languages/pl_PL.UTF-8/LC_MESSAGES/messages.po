@@ -1224,6 +1224,9 @@ msgstr "Wystawiono token API dla %s."
 msgid "API token issued!"
 msgstr "Wystawiono token API!"
 
+msgid "API v1"
+msgstr ""
+
 msgid "API?"
 msgstr "API?"
 
@@ -9690,6 +9693,9 @@ msgstr "Podzielone na strony"
 msgid "Pages"
 msgstr "Podzielone na strony"
 
+msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
+msgstr ""
+
 msgid "Parent"
 msgstr ""
 
@@ -11744,6 +11750,12 @@ msgstr "Wrażliwe dane uwierzytelniające jednorazowego użytku; zwracane dopier
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr "Wysyłany samodzielnie w nagłówku Authorization: Bearer &mdash; nie trzeba dołączać fog-api-token. Każdy token działa z uprawnieniami ról użytkownika."
+
+msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
+msgstr ""
+
+msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
+msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "To ustawienie jest niezależne od przekierowania HTTP powyżej, które nigdy nie dotyczy ścieżek pobieranych przez bootloader — netboot jest z niego wyłączony. Przy wyłączonej opcji FOG ustala protokół przy każdym uruchomieniu na podstawie dwóch powyższych ustawień. Włączenie zapisuje BOOT_url_proto_forced i wymusza HTTPS nawet po zmianach ustawień. Jeśli iPXE nie potrafi zweryfikować certyfikatu serwera, każdy netboot zatrzyma się na boot.php, bez wyjaśnienia w logach serwera — i dotknie to komputerów, które nie naprawią tego same. Ponowne wyłączenie przywraca automatyczny wybór."
@@ -13900,6 +13912,9 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr "Identyfikator jako „row_<id>” dla DataTables."
 
+msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
+msgstr ""
+
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr "Identyfikator rozpoznawany przez menedżera pakietów, np. googlechrome."
 
@@ -14922,9 +14937,6 @@ msgstr "Te wtyczki nadal znajdują się na dysku, więc ich zapomnienie niczego 
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Obraz nie istnieje."
-
-msgid "This FOG server"
-msgstr "Ten serwer FOG"
 
 #, fuzzy
 msgid "This VLAN does not exist."
@@ -15969,6 +15981,9 @@ msgstr "Nieobsługiwany schemat URL"
 
 msgid "Unsupported URL Scheme"
 msgstr "Nieobsługiwany schemat URL"
+
+msgid "Unversioned (frozen) contract"
+msgstr ""
 
 msgid "Up"
 msgstr ""
@@ -18391,6 +18406,9 @@ msgstr "{node}"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Do tego komputera nie przypisano żadnych pakietów"
+
+#~ msgid "This FOG server"
+#~ msgstr "Ten serwer FOG"
 
 #~ msgid "This setting"
 #~ msgstr "To ustawienie"
