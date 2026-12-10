@@ -69,6 +69,25 @@ class ReportedName extends FOGBase
     }
 
     /**
+     * Whether a reported name may become the host's name: a DNS label
+     * (letters, digits, inner hyphens) of at most 15 characters, the
+     * NetBIOS bound. Windows and Linux machines report names of this
+     * shape. Host::isHostnameSafe() also allows characters such as ! ' { }
+     * that an admin may type, but a name the machine itself sets never
+     * holds them, so an agent may not write them. Every name this accepts
+     * also passes isHostnameSafe().
+     *
+     * @param string $name the normalized name
+     *
+     * @return bool
+     */
+    public static function isMachineName($name)
+    {
+        return is_string($name)
+            && 1 === preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?\z/', $name);
+    }
+
+    /**
      * What a poll's reported name should do. No state is read or written.
      *
      * Returns ['do' => 'none'], ['do' => 'rename', 'name' => NAME],
@@ -181,7 +200,7 @@ class ReportedName extends FOGBase
                     return (bool)$Host->get('useAD');
                 },
                 static function ($name) {
-                    return (new Host())->isHostnameSafe($name);
+                    return self::isMachineName($name);
                 },
                 static function ($name) use ($hostID) {
                     return self::_isTaken($name, $hostID);

@@ -51,8 +51,9 @@ namespace {
     $no = function () {
         return false;
     };
+    // The real rule apply() uses, so the refusals below test it.
     $safe = function ($name) {
-        return (bool)preg_match("/^[\\w!@#$%^()\\-'{}\\.~]{1,15}$/", $name);
+        return ReportedName::isMachineName($name);
     };
     // The names another host holds.
     $taken = function ($name) {
@@ -110,6 +111,19 @@ namespace {
         ['do' => 'refuse', 'name' => 'ABCDEFGHIJKLMNOP', 'reason' => 'not a valid host name'],
         $decide(['reported' => 'ABCDEFGHIJKLMNOP'])
     );
+    // Characters Host::isHostnameSafe() allows but no machine name holds
+    // (the lab run renamed a host to 'bad_name!' before this rule).
+    foreach (['bad_name!', "o'brien", 'a{b}', 'pc~1', 'pc_1', '-lead', 'trail-'] as $bad) {
+        $check(
+            "machine-name rule refuses $bad",
+            ['do' => 'refuse', 'name' => $bad, 'reason' => 'not a valid host name'],
+            $decide(['reported' => $bad])
+        );
+    }
+    // \z, not $: PCRE's $ also matches before a final newline.
+    $check('machine-name rule refuses a trailing newline', false, ReportedName::isMachineName("abc\n"));
+    $check('a 15-character name renames', ['do' => 'rename', 'name' => 'ABCDEFGHIJKLM-1'], $decide(['reported' => 'ABCDEFGHIJKLM-1']));
+    $check('a 1-character name renames', ['do' => 'rename', 'name' => 'A'], $decide(['reported' => 'A']));
     $check(
         'a name another host has is refused',
         ['do' => 'refuse', 'name' => 'lab-taken', 'reason' => 'another host has that name'],
