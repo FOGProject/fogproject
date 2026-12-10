@@ -560,6 +560,15 @@ class Authorization extends FOGBase
         'settingsCacheRefresh' => 'settings.edit'
     ];
     /**
+     * The permission prefix of a plugin REST class that declared itself
+     * admin-only (API_CLASS_POLICY). No registry node has this name, so
+     * assertCanGrant() refuses it and no role holds it: only a holder of '*'
+     * passes. Do not register a node by this name.
+     *
+     * @var string
+     */
+    const ADMIN_ONLY_PREFIX = 'adminonly.';
+    /**
      * API model class => registry node. Sub-entities check their parent
      * entity's permission (a host's power management schedule is host
      * data, an imaging log is report data, ...). An action absent from
@@ -768,6 +777,9 @@ class Authorization extends FOGBase
             'PERMISSION_REGISTRY_DATA',
             ['registry' => &$registry]
         );
+        // No plugin may register the admin-only prefix as a node: that
+        // would make 'adminonly.<class>' grantable to a role.
+        unset($registry[rtrim(self::ADMIN_ONLY_PREFIX, '.')]);
         return self::$_registry = $registry;
     }
     /**
@@ -1918,6 +1930,21 @@ class Authorization extends FOGBase
             return 'unmapped.route.' . $routeName;
         }
         $class = strtolower(trim((string)$class));
+        // A plugin class that declared itself admin-only through
+        // API_CLASS_POLICY. Same ungrantable-permission rule as the
+        // unmapped branch below, with two differences: the prefix is its
+        // own, so the audit row reads as a decision and not a gap, and
+        // nothing is logged, because the plugin made the choice on purpose.
+        // Route::apiClassPolicy() ignores a core class, so this cannot turn
+        // a core route admin-only. The registry has no 'adminonly' node, so
+        // assertCanGrant() refuses to issue the permission and only a
+        // holder of '*' satisfies it.
+        if ('' !== $class
+            && !isset(self::API_CLASS_ENTITIES[$class])
+            && Route::apiClassPolicy($class)['adminOnly']
+        ) {
+            return self::ADMIN_ONLY_PREFIX . $class;
+        }
         $entity = self::API_CLASS_ENTITIES[$class] ?? self::_pluginEntity($class);
         if ('' === $entity) {
             // A class nothing claims. Previously this returned null, which

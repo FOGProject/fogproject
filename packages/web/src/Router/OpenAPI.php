@@ -1439,6 +1439,14 @@ class OpenAPI extends FOGBase
             array_map('strtolower', (array)Route::writableClasses()),
             true
         );
+        // A class that declared itself read-and-delete-only
+        // (API_CLASS_POLICY) keeps delete but not create, update or join.
+        // The router answers those 405, so they are left out here too.
+        $createEdit = in_array(
+            $class,
+            array_map('strtolower', (array)Route::createEditClasses()),
+            true
+        );
 
         $paths['/' . $class] = [
             'get' => self::_op(
@@ -1453,7 +1461,7 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        if ($writable) {
+        if ($writable && $createEdit) {
             $paths['/' . $class]['post'] = self::_op(
                 $class,
                 'create',
@@ -1482,18 +1490,20 @@ class OpenAPI extends FOGBase
             ),
         ];
         if ($writable) {
-            $paths['/' . $class . '/{id}']['put'] = self::_op(
-                $class,
-                'update',
-                sprintf(_('Update a %s'), $class),
-                _('Also reachable as /update and /edit. Send only the fields '
-                    . 'being changed.'),
-                self::_entityResponse($ref)
-                + self::_errorResponse('400', self::_editBadRequest($class))
-                + self::_errorResponse('409', self::_nameTaken()),
-                [],
-                self::_entityBody(self::updateRef($ref))
-            );
+            if ($createEdit) {
+                $paths['/' . $class . '/{id}']['put'] = self::_op(
+                    $class,
+                    'update',
+                    sprintf(_('Update a %s'), $class),
+                    _('Also reachable as /update and /edit. Send only the fields '
+                        . 'being changed.'),
+                    self::_entityResponse($ref)
+                    + self::_errorResponse('400', self::_editBadRequest($class))
+                    + self::_errorResponse('409', self::_nameTaken()),
+                    [],
+                    self::_entityBody(self::updateRef($ref))
+                );
+            }
             $paths['/' . $class . '/{id}']['delete'] = self::_op(
                 $class,
                 'delete',
@@ -1691,7 +1701,7 @@ class OpenAPI extends FOGBase
             ];
         }
 
-        if ($writable) {
+        if ($writable && $createEdit) {
             // Route::joining() does two unrelated things depending on the
             // method, and the document described neither of them correctly:
             // it called PUT an update-or-insert keyed on the name, which is

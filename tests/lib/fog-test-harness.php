@@ -176,6 +176,7 @@ class FogFakeDb
     const KNOWN_EVENTS = [
         'API_SENSITIVE_FIELDS',
         'API_SERVER_OWNED_FIELDS',
+        'API_CLASS_POLICY',
         'API_REMOVE_COLUMNS',
         'CUSTOMIZE_DT_COLUMNS',
         'API_MASSDATA_MAPPING',

@@ -1087,6 +1087,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | `PAGE_JS_FILES` | inject JS files for the current page |
 | `PERMISSION_REGISTRY_DATA` | register the node and its actions — **required**, see §4.5 |
 | `API_VALID_CLASSES` | expose the node over the REST API (name classes after your permission node — see §4.5) |
+| `API_CLASS_POLICY` | declare a REST class you added as admin-only (`adminOnly`) and/or without create, update, join or import routes (`readDeleteOnly`, those answer 405). Add `$arguments['policies'][$class] = ['adminOnly' => true, 'readDeleteOnly' => true]`. A class that declares nothing and matches no permission node stays admin-only and logs a warning on every request. A core class cannot be redeclared. An older core never fires the event and ignores the declaration |
 | `API_SENSITIVE_FIELDS` | keep credential columns out of API and boot-endpoint output — see §8 |
 | `OBJECT_SCOPE_CHECK` | deny **one** object the acting user would otherwise reach — see §8a |
 | `API_SCOPE_WHERE` / `API_SCOPE_IDS` | bound a **list** to the objects the acting user may see — see §8a |
