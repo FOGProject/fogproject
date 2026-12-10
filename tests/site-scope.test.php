@@ -113,6 +113,7 @@ if (!class_exists(\FOG\Auth\SiteScope::class, true)) {
 class FakeDB
 {
     public $error = false;
+    public $errorCode = 0;
     public $log = [];
     private $_responder;
     private $_result;
@@ -126,7 +127,18 @@ class FakeDB
     {
         $this->log[] = $sql;
         $this->_result = call_user_func($this->_responder, $sql, $params);
-        $this->error = ('__ERROR__' === $this->_result) ? 'failed' : false;
+        // PDODB::query() catches a failed statement and sets error and
+        // errorCode. It does not throw. '__MISSING__' is MySQL 1146 (no
+        // such table); '__ERROR__' is any other failure (2006, gone away).
+        $this->error = false;
+        $this->errorCode = 0;
+        if ('__MISSING__' === $this->_result) {
+            $this->error = 'failed';
+            $this->errorCode = 1146;
+        } elseif ('__ERROR__' === $this->_result) {
+            $this->error = 'failed';
+            $this->errorCode = 2006;
+        }
         return $this;
     }
 
@@ -173,8 +185,8 @@ $scenario = function (array $tables) use ($dbProp) {
                 return ['cnt' => (int)($tables['catchAllID'] ?? 0)];
             }
             if (false !== strpos($sql, 'FROM `sites`')) {
-                if (isset($tables['sitesThrows'])) {
-                    throw new \Exception('no such table');
+                if (isset($tables['sitesMissing'])) {
+                    return '__MISSING__';
                 }
                 if (isset($tables['sitesErrors'])) {
                     return '__ERROR__';
@@ -353,17 +365,20 @@ check(
  * 2. A `sites` table that cannot be read at all -- code deployed, schema
  *    step not yet run. Must behave like case 1, not fatal and not deny.
  */
-$db = $scenario(['sitesThrows' => true]);
+$db = $scenario(['sitesMissing' => true]);
 check(
     'absent sites table allows, does not fatal',
     SiteScope::inScope('host', 5, 3) === true,
     $failures,
     $checks
 );
+// #2661: a failed read of the sites count (not 1146) used to read as "no
+// sites in use" and allow everything. It now keeps the boundary on, so a
+// user in no site is denied.
 $db = $scenario(['sitesErrors' => true]);
 check(
-    'sites table error flag allows, does not fatal',
-    SiteScope::inScope('host', 5, 3) === true,
+    'sites count failed read (not 1146) denies, does not fatal (#2661)',
+    SiteScope::inScope('host', 5, 3) === false,
     $failures,
     $checks
 );

@@ -438,6 +438,11 @@ $db->responder = function ($sql, $params) use ($db, &$inserts, &$updates) {
     if (false !== stripos($sql, 'information_schema')) {
         return [];
     }
+    // SiteScope::sitesInUse() reads one row with a cnt key. A fixture with
+    // no sites in use answers 0 (#2661), not the list shape COUNT gets below.
+    if (false !== strpos($sql, 'FROM `sites` WHERE `siteCatchAll` IS NULL')) {
+        return ['cnt' => 0];
+    }
     if (!preg_match('/FROM `(\w+)`/i', $sql, $m)) {
         return null;
     }
