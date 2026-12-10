@@ -32,7 +32,9 @@ function intentFixtureBytes($guid)
 function intentFixtureSnapshot(\PDO $pdo, $host)
 {
     $method = new \ReflectionMethod(FOG\Agent\DirectoryPlacementIntent::class, '_snapshot');
-    $method->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
     return $method->invoke(null, $pdo, $host);
 }
 

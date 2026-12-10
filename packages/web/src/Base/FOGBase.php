@@ -539,9 +539,16 @@ abstract class FOGBase
         $scriptPattern = 'service';
         self::$requesturi = filter_input(INPUT_SERVER, 'REQUEST_URI');
         self::$querystring = filter_input(INPUT_SERVER, 'QUERY_STRING');
-        self::$scriptname = filter_input(INPUT_SERVER, 'SCRIPT_NAME');
-        self::$httpreqwith = filter_input(INPUT_SERVER, 'HTTP_X_REQUESTED_WITH');
-        self::$reqmethod = filter_input(INPUT_SERVER, 'REQUEST_METHOD');
+        // Store a string, never null. Every reader passes these three values
+        // to a string function, such as stripos() or basename(). On the CLI
+        // the variables are absent, so filter_input() answers null. PHP 8.1
+        // deprecates a null argument there, and PHP 9 makes it an error.
+        self::$scriptname = (string)filter_input(INPUT_SERVER, 'SCRIPT_NAME');
+        self::$httpreqwith = (string)filter_input(
+            INPUT_SERVER,
+            'HTTP_X_REQUESTED_WITH'
+        );
+        self::$reqmethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         self::$remoteaddr = filter_input(INPUT_SERVER, 'REMOTE_ADDR');
         self::$httpreferer = filter_input(INPUT_SERVER, 'HTTP_REFERER');
         if (false !== stripos(self::$scriptname, $scriptPattern)) {

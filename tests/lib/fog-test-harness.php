@@ -620,7 +620,12 @@ class FogTestHarness
     public static function setStatic($class, $property, $value)
     {
         $p = new \ReflectionProperty(self::_resolve($class), $property);
-        $p->setAccessible(true);
+        // PHP 7.4 needs setAccessible(). It does nothing since PHP 8.1 and
+        // is deprecated in PHP 8.5, so call it only below 8.1. Every
+        // setAccessible() guard in tests/lib/ follows this rule.
+        if (PHP_VERSION_ID < 80100) {
+            $p->setAccessible(true);
+        }
         $p->setValue(null, $value);
     }
 
@@ -635,7 +640,9 @@ class FogTestHarness
     public static function getStatic($class, $property)
     {
         $p = new \ReflectionProperty(self::_resolve($class), $property);
-        $p->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $p->setAccessible(true);
+        }
         return $p->getValue();
     }
 
@@ -651,7 +658,9 @@ class FogTestHarness
     public static function callStatic($class, $method, array $args = [])
     {
         $m = new \ReflectionMethod(self::_resolve($class), $method);
-        $m->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $m->setAccessible(true);
+        }
         return $m->invokeArgs(null, $args);
     }
 
