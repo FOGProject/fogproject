@@ -769,6 +769,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "Un identifiant client est requis."
 
+msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -1000,6 +1003,15 @@ msgstr "La tentative de déplacement de cet objet ordinateur vers %s a abouti à
 #, php-format
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr "Une requête visant à déplacer cet objet ordinateur vers %s a peut-être été exécutée, ou est peut-être encore en cours d'exécution."
+
+msgid "A request with an Idempotency-Key was sent and the idempotency store cannot be used (`server.unavailable`). The store fails closed: the request is not run, because a retry of an unprotected request could create a second object. Retry later, or send the request without the header."
+msgstr ""
+
+msgid "A request with this Idempotency-Key is still running"
+msgstr ""
+
+msgid "A request with this Idempotency-Key is still running."
+msgstr ""
 
 #, fuzzy
 msgid "A required field is empty"
@@ -1738,6 +1750,9 @@ msgstr "Vous utilisez déjà le compte d'un autre utilisateur ; terminez d'abord
 #, fuzzy
 msgid "Already reserved"
 msgstr "Déjà créé"
+
+msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -5157,8 +5172,8 @@ msgstr "Les champs et les types doivent avoir un nombre égal."
 msgid "Fields not defined for this class"
 msgstr "Champs non définis pour cette classe"
 
-msgid "Fields withheld from list responses are returned here."
-msgstr "Les champs non inclus dans les réponses de liste sont renvoyés ici."
+msgid "Fields withheld from list responses are returned here. The ETag header names this version of the object; send it back in If-Match on a PUT or a DELETE."
+msgstr ""
 
 msgid "File"
 msgstr "Fichier"
@@ -6262,6 +6277,9 @@ msgstr "Si le certificat fourni ne contient aucun nom utilisable par l'URL de d�
 
 msgid "If you are looking to configure settings for a specific host"
 msgstr "Si vous souhaitez configurer les paramètres d'un hôte spécifique"
+
+msgid "If-Match does not name the stored object: it changed since the ETag was read (`request.precondition_failed`). The ETag header carries the current tag. Nothing was changed."
+msgstr ""
 
 msgid "Ignore Client"
 msgstr "Ignorer le client"
@@ -9540,6 +9558,12 @@ msgstr "L'importation a échoué !"
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr "L'une d'elles est importée. Il s'agit de la ligne « Racine importée » dans le tableau ci-dessus."
 
+msgid "One or more entity tags from an earlier ETag header, or `*`. The change is made only if one of them names the stored object now; otherwise the answer is 412 `request.precondition_failed` and nothing changes. The server holds a lock on the object while it compares and saves, so two requests with the same tag cannot both succeed. A lock that stays busy answers 503 `server.busy` with Retry-After. Without the header the request is unconditional."
+msgstr ""
+
+msgid "One or more entity tags, or `*`. When one names the stored object now, the answer is 304 with no body."
+msgstr ""
+
 msgid "One or more files must be uploaded via the \"snapinfiles[]\" multipart field"
 msgstr "Un ou plusieurs fichiers doivent être téléversés via le champ multipart « snapinfiles[] »."
 
@@ -11710,6 +11734,9 @@ msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de d
 msgid "Seconds left to confirm"
 msgstr ""
 
+msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
+msgstr ""
+
 #, fuzzy
 msgid "Seconds."
 msgstr "secondes"
@@ -13658,6 +13685,26 @@ msgstr ""
 msgid "The IPv4 pool is %d%% full."
 msgstr ""
 
+msgid "The Idempotency-Key header is empty, longer than 255 characters or not printable ASCII (`idempotency.key_invalid`)."
+msgstr ""
+
+#, fuzzy
+msgid "The Idempotency-Key header is not valid"
+msgstr "L'utilisateur actuel n'est pas valide."
+
+#, php-format
+msgid "The Idempotency-Key must be 1 to %d printable ASCII characters."
+msgstr ""
+
+msgid "The Idempotency-Key was already used by this user for a request with another method, path or body (`idempotency.key_reused`)."
+msgstr ""
+
+msgid "The Idempotency-Key was used for a different request"
+msgstr ""
+
+msgid "The If-None-Match header names the stored object now. No body."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -14053,6 +14100,10 @@ msgstr ""
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr "L'identifiant que connaît le gestionnaire de paquets, par exemple googlechrome."
 
+#, fuzzy
+msgid "The idempotency store is not available."
+msgstr "La ressource n'est pas annulable."
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr "La déclaration de fonctionnalité d'identité ou de répertoire AD requise est invalide."
 
@@ -14231,6 +14282,9 @@ msgstr ""
 msgid "The legacy key. The same text as `detail`."
 msgstr ""
 
+msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<window seconds>` (draft-ietf-httpapi-ratelimit-headers). Sent on every limited response, a success included. A request on /agent/v1/ or with a session cookie is not limited and carries neither header."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -14377,8 +14431,22 @@ msgid "The node trying to be used is currently"
 msgstr "Le nœud qui tente d'être utilisé est actuellement"
 
 #, fuzzy
+msgid "The object changed since you read it"
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
+msgid "The object changed since you read it. Read it again and retry the change."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
+msgid "The object is being changed by another request. Try again."
+msgstr ""
+
+#, fuzzy
 msgid "The object is outside your scope"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+msgid "The object lock was not free in 5 seconds (`server.busy`). Retry after the Retry-After header."
+msgstr ""
 
 msgid "The object."
 msgstr "L'objet."
@@ -14763,6 +14831,10 @@ msgstr "Le serveur ne possède aucune empreinte de l’inventaire matériel de c
 msgid "The server holds no installed-software hash for this host and wants the list on the next poll."
 msgstr "Le serveur ne possède pas de hachage des logiciels installés pour cet hôte et souhaite obtenir la liste lors du prochain sondage."
 
+#, fuzzy
+msgid "The server is busy"
+msgstr "Adresse(s) IP de ce serveur"
+
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare aucune migration schema() et est déjà installé ; par conséquent, relancer son programme d'installation supprimerait et recréerait ses tables. Le message précise la cause du problème."
 
@@ -14972,6 +15044,9 @@ msgstr ""
 msgid "The version data lists no version"
 msgstr ""
 
+msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
+msgstr ""
+
 msgid "The web application can read the following private keys. It should not be able to read any of them, and anything able to run code in this web application can copy them."
 msgstr "L'application web peut lire les clés privées suivantes. Elle ne devrait pas pouvoir les lire, et tout programme capable d'exécuter du code dans cette application web peut les copier."
 
@@ -15084,6 +15159,9 @@ msgstr "Ces plugins sont toujours installés sur le disque, les oublier ne servi
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
+
+msgid "This Idempotency-Key was used for a different request."
+msgstr ""
 
 #, fuzzy
 msgid "This VLAN does not exist."
@@ -15732,7 +15810,23 @@ msgstr "ou commencer à fonctionner"
 msgid "Too many MACs"
 msgstr "Trop d’adresses MAC"
 
+msgid "Too many failed sign-in attempts"
+msgstr ""
+
+msgid "Too many failed sign-in attempts. Retry after the time in the Retry-After header."
+msgstr ""
+
 msgid "Too many leases in one request"
+msgstr ""
+
+#, fuzzy
+msgid "Too many requests"
+msgstr "Trop d’adresses MAC"
+
+msgid "Too many requests. Retry after the time in the Retry-After header."
+msgstr ""
+
+msgid "Too many requests: the caller is over a rate limit (`rate_limit.exceeded`), or its IP address had too many failed sign-ins (`rate_limit.auth_failures`). Retry after the Retry-After header."
 msgstr ""
 
 msgid "Topic Endpoint"
@@ -16638,6 +16732,9 @@ msgstr "Que signifie le mode de configuration (le firmware l'appelle généralem
 msgid "What gets enrolled"
 msgstr "Qu'est-ce qui est inscrit ?"
 
+msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
+msgstr ""
+
 msgid "What it does"
 msgstr "Ce que cela fait"
 
@@ -17042,6 +17139,9 @@ msgstr "Vos préférences enregistrées"
 
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "Uniquement les filtres qui vous appartiennent. La suppression d’un filtre global exige l’autorisation savedfilter.delete. Tous ses partages sont supprimés avec lui grâce aux clés étrangères."
+
+msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
+msgstr ""
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "un compte de service : il peut contenir des jetons d’API et ne peut jamais se connecter à cette interface"
@@ -18543,6 +18643,9 @@ msgstr "{node}"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Impossible de mettre à jour / créer une image journal"
+
+#~ msgid "Fields withheld from list responses are returned here."
+#~ msgstr "Les champs non inclus dans les réponses de liste sont renvoyés ici."
 
 #, fuzzy
 #~ msgid "Files do not match on server"
