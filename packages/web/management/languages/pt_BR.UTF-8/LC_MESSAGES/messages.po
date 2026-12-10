@@ -3478,6 +3478,10 @@ msgid "Could not link plugin assets"
 msgstr "Não foi possível encontrar temporário filename"
 
 #, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
 msgid "Could not notify"
 msgstr "Não foi possível ler o arquivo tmp."
 
@@ -3513,11 +3517,19 @@ msgid "Could not read the directory to confirm it supports nested group chaining
 msgstr ""
 
 #, fuzzy
+msgid "Could not read the global settings"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
 msgid "Could not read the group mappings"
 msgstr "Não foi possível ler o arquivo tmp."
 
 #, fuzzy
 msgid "Could not read the recorded grants"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
 msgstr "Não foi possível ler o arquivo tmp."
 
 msgid "Could not read tmp file."
@@ -3538,6 +3550,14 @@ msgstr "Não foi possível ler o arquivo tmp."
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "Falha ao criar Snapin Job"
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "Falha ao criar Snapin Job"
 
 #, fuzzy
 msgid "Could not register"
@@ -6916,6 +6936,30 @@ msgstr ""
 
 msgid "Image"
 msgstr "Imagem"
+
+#, php-format
+msgid "Image %1$s: %2$s built from chunks: %3$d taken locally, %4$d downloaded, %5$d of %6$d bytes downloaded"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: a Range answer could not be used"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the chunk index of the master was refused"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the copy built from chunks did not match"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: the master has no usable chunk index for it"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: %2$s downloaded whole: this node has no usable local chunk index for it"
+msgstr ""
 
 #, php-format
 msgid "Image %1$s: %2$s pulls over HTTPS, no FTP push"
@@ -15739,6 +15783,9 @@ msgstr ""
 #, fuzzy
 msgid "The name of the external DHCP server."
 msgstr "Por favor insira um nome de host válido"
+
+msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
+msgstr ""
 
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""

@@ -15451,6 +15451,29 @@ $this->schema[] = [
 ];
 // 549
 $this->schema[] = [
+    // Let the fog-agent report the machine name (FOG_AGENT_NAME_FROM_CLIENT).
+    // After a re-image, Intune or Entra names the machine and the FOG host
+    // keeps its old name. 1 makes FOG rename the host to the name the agent
+    // reports at each check-in. Default 0 keeps names flowing only from FOG
+    // to the machine. INSERT IGNORE keeps an administrator's value if the
+    // step runs again. The description holds no apostrophe: the SQL is a
+    // single-quoted literal. No DDL: it is one globalSettings row. A host
+    // with Hostname Changer or AD join on in FOG keeps its FOG name.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_AGENT_NAME_FROM_CLIENT','The fog-agent reports the name of the "
+    . "machine at each check-in, and FOG renames the host to match. Use this "
+    . "when something other than FOG names the machine, such as Intune. A host "
+    . "with the Hostname Changer module enabled keeps its FOG name and the "
+    . "agent renames the machine instead. A host with AD join on in FOG also "
+    . "keeps its FOG name. Needs a fog-agent release that "
+    . "reports its name; an older agent sends no name and the host keeps its "
+    . "name.',"
+    . "'0','FOG Agent')",
+];
+// 550
+$this->schema[] = [
     // Redact the secret settings that audit rows already hold (#2672).
     // Before the fix, a save of a secret setting (a password, a token,
     // FOG_NODE_API_KEY) wrote its old and new value in plain text into
@@ -15543,7 +15566,7 @@ $this->schema[] = [
         return true;
     },
 ];
-// 550
+// 551
 $this->schema[] = [
     // The Idempotency-Key store of the REST API (write safety, phase 4).
     // A POST /{class} create or a POST /{class}/{id}/task that carries an
@@ -15569,7 +15592,7 @@ $this->schema[] = [
     . "KEY `ikCreated` (`ikCreated`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
-// 551
+// 552
 $this->schema[] = [
     // The counters of the REST API rate limits (write safety, phase 4). One
     // row is one bucket: rlKey names it (p:<token or user>, i:<ip>,
@@ -15587,7 +15610,7 @@ $this->schema[] = [
     . "KEY `rlWindow` (`rlWindow`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
-// 552
+// 553
 $this->schema[] = [
     // The REST API rate limit settings (write safety, phase 4). They show
     // under FOG Settings -> API System. The enable switch defaults on; the

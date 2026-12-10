@@ -93,7 +93,7 @@ function wsafeSeed(\PDO $pdo)
             'FOG_API_ENABLED' => '1',
             'FOG_API_TOKEN' => 'servertoken',
             'FOG_WEB_ROOT' => '/fog/',
-            // The defaults the schema step 552 ships.
+            // The defaults the schema step 553 ships.
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
             'FOG_API_RATE_LIMIT_PER_MINUTE' => '1200',
             'FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => '300',

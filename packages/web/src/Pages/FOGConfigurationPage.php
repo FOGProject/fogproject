@@ -5316,7 +5316,9 @@ class FOGConfigurationPage extends FOGPage
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
             // Ask for the target disk on a boot-menu deploy (schema 548).
             'FOG_DISKSELECT_CONSOLE' => true,
-            // The REST API rate limit switch (schema 551): a 1/0 flag.
+            // The fog-agent reports the machine name (schema 549): a 1/0 flag.
+            'FOG_AGENT_NAME_FROM_CLIENT' => true,
+            // The REST API rate limit switch (schema 553): a 1/0 flag.
             'FOG_API_RATE_LIMIT_ENABLED' => true,
         ];
         self::$HookManager->processEvent(
@@ -5369,7 +5371,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_SOFTWARE_DRIFT_INTERVAL' => true,
             // FOG Agent: Agent\DirectoryJoin::RETRY_MIN..RETRY_MAX
             'FOG_AGENT_JOIN_COOLDOWN' => ['min' => 60, 'max' => 86400],
-            // REST API rate limits (schema 551). 0 turns a limit off; the
+            // REST API rate limits (schema 553). 0 turns a limit off; the
             // window is at least 1 second, as RateLimit reads it.
             'FOG_API_RATE_LIMIT_PER_MINUTE' => ['min' => 0, 'max' => 10000000],
             'FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => ['min' => 0, 'max' => 10000000],

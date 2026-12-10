@@ -59,6 +59,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Agent\\PrinterFacts' => __DIR__ . '/../..' . '/src/Agent/PrinterFacts.php',
         'FOG\\Agent\\PrinterSet' => __DIR__ . '/../..' . '/src/Agent/PrinterSet.php',
         'FOG\\Agent\\Releases' => __DIR__ . '/../..' . '/src/Agent/Releases.php',
+        'FOG\\Agent\\ReportedName' => __DIR__ . '/../..' . '/src/Agent/ReportedName.php',
         'FOG\\Agent\\Seat' => __DIR__ . '/../..' . '/src/Agent/Seat.php',
         'FOG\\Agent\\SecureBootFacts' => __DIR__ . '/../..' . '/src/Agent/SecureBootFacts.php',
         'FOG\\Agent\\Snapins' => __DIR__ . '/../..' . '/src/Agent/Snapins.php',
