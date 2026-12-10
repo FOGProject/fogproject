@@ -147,6 +147,14 @@ class Route extends FOGBase
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
     /**
+     * The logical request path, with the webroot and no query. Computed once
+     * in the constructor. Every auth test and setMatches() read this value,
+     * so the gate and the dispatch never disagree about what was requested.
+     *
+     * @var string
+     */
+    private static $_logicalRequestPath = '/';
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -1126,7 +1134,14 @@ class Route extends FOGBase
         $webrootbase = '/' . ($webrootbase === '' ? '' : $webrootbase . '/');
         self::$_webrootbase = $webrootbase;
 
-        $requripath = strtok((string)self::$requesturi, '?');
+        /**
+         * The logical path is computed ONCE, here, and every path test below
+         * reads it: the API switch, the public routes, the agent certificate
+         * gate and the agent-route flag. setMatches() dispatches the same
+         * value, so a request is authenticated and dispatched as one path.
+         */
+        $requripath = (string)strtok((string)self::$requesturi, '?');
+        self::$_logicalRequestPath = $requripath;
         /**
          * If API is not enabled redirect to home page.
          *
@@ -2176,21 +2191,33 @@ class Route extends FOGBase
      * the distinction FastRoute's dispatch() makes is kept in $_unmatched,
      * so runMatches() can answer 404 or 405 instead of 501 for both.
      *
+     * It dispatches the logical path the constructor stored and tested, never
+     * a second reading of REQUEST_URI. A path outside the webroot is not
+     * found.
+     *
      * @return void
      */
     public static function setMatches()
     {
-        $requestUri = (string)filter_input(INPUT_SERVER, 'REQUEST_URI');
+        // Dispatch exactly the logical path the constructor computed and
+        // authenticated. There is no second derivation here, so a path is
+        // authenticated and dispatched as one thing.
+        $requestUri = self::$_logicalRequestPath;
         if ('' === $requestUri) {
             $requestUri = '/';
         }
-        // Blind length-based prefix strip, matching AltoRouter's own
-        // match(): substr($requestUrl, strlen($this->basePath)). Not a
-        // starts-with check -- deliberately identical to prior behavior.
-        $requestUri = substr($requestUri, strlen(rtrim(self::$_webrootbase, '/')));
-        if (false !== ($qpos = strpos($requestUri, '?'))) {
-            $requestUri = substr($requestUri, 0, $qpos);
+        // Strip the webroot only when the path starts with it. The old blind
+        // length strip (AltoRouter's substr) dispatched a path outside the
+        // webroot, such as /abc/agent/v1/poll, as /agent/v1/poll after the
+        // constructor's path tests had seen no agent route. That skipped the
+        // agent certificate gate. A path outside the webroot is not found.
+        $base = rtrim(self::$_webrootbase, '/');
+        if (0 !== strpos($requestUri, $base . '/')) {
+            self::$matches = false;
+            self::$_unmatched = [\FastRoute\Dispatcher::NOT_FOUND];
+            return;
         }
+        $requestUri = (string)substr($requestUri, strlen($base));
         $requestMethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         if ('' === $requestMethod) {
             $requestMethod = 'GET';
