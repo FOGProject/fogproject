@@ -11919,6 +11919,11 @@ class Route extends FOGBase
             // so an audit row is written only for a change that landed.
             // $binned is empty below depth 0, so a cascade writes none.
             RecycleBin::recordDeleted($binned);
+            // A deleted setting must not linger in other processes' cache
+            // (#2684): the same flush Setting::save() does after a write.
+            if ('setting' === $classname) {
+                FOGBase::clearSettingsCache();
+            }
             if (null !== $debugKeys) {
                 DebugSshKeys::recordChange($debugKeys, '', 'settings.delete');
             }

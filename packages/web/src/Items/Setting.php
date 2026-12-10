@@ -115,7 +115,15 @@ class Setting extends FOGController
         $storedIsKeys = null !== $stored
             && DebugSshKeys::SETTING === (string)$stored->get('name');
         if (!$isKeys && !$storedIsKeys) {
-            return parent::save();
+            $saved = parent::save();
+            // Only a write that landed (#2684): the FOG Settings page
+            // (FOGConfigurationPage) clears the settings cache after its
+            // write too. Without this, other processes keep the old value
+            // until their cache entry expires.
+            if ($saved) {
+                self::clearSettingsCache();
+            }
+            return $saved;
         }
         if ($isKeys) {
             $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
@@ -135,6 +143,8 @@ class Setting extends FOGController
         if (!$saved) {
             return false;
         }
+        // Same as the plain return path above (#2684).
+        self::clearSettingsCache();
         DebugSshKeys::recordChange(
             $old,
             $new,
