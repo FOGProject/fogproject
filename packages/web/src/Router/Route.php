@@ -1100,6 +1100,53 @@ class Route extends FOGBase
     {
         parent::__construct();
         self::$apiRequest = true;
+        // ADR 0049 rule 6: every API response names its request, so a 5xx
+        // support case starts from an id the admin can grep in the log.
+        if (!headers_sent()) {
+            header('FOG-Request-Id: ' . Problem::requestId());
+        }
+        // ADR 0049 rule 5: an uncaught \Throwable on an API request answers
+        // a 500 problem document. Without this, a TypeError becomes a PHP
+        // fatal whose body depends on display_errors and can carry the
+        // file path and the line.
+        set_exception_handler(
+            function ($e) {
+                Problem::logInternal($e, 'uncaught');
+                if (headers_sent()) {
+                    return;
+                }
+                // A getX() wrapper on the stack would re-raise inside this
+                // handler. Nothing is left to catch it, so answer instead.
+                self::$_rethrowDepth = 0;
+                try {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                        Problem::internalBody('server.internal')
+                    );
+                } catch (\Throwable $second) {
+                    // The answer itself failed (the audit write, the hook,
+                    // the translation). A handler that throws ends in the
+                    // PHP fatal this exists to prevent, so send a fixed
+                    // minimal problem straight out, with no audit row.
+                    $generic = 'An internal error occurred. Quote the reference in instance to the administrator.';
+                    HTTPResponseCodes::breakHead(
+                        HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                        json_encode(
+                            [
+                                'type' => Problem::TYPE_BASE . 'server.internal',
+                                'title' => 'Internal error',
+                                'status' => HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                                'detail' => $generic,
+                                'instance' => 'urn:fog:request:' . Problem::requestId(),
+                                'code' => 'server.internal',
+                                'error' => $generic
+                            ]
+                        ),
+                        Problem::contentType()
+                    );
+                }
+            }
+        );
         list(
             self::$_enabled,
             self::$_token,
@@ -1143,6 +1190,9 @@ class Route extends FOGBase
             $requripath,
             $webrootbase . self::AGENT_ROUTE_SEGMENT
         );
+        // The emitter keeps the agent body shape for exactly this test, and
+        // not for a path that merely contains the segment (ADR 0049 s3).
+        Problem::setAgentRoute($isAgentRoute);
         if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
             header(
                 sprintf(
@@ -1299,7 +1349,8 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_FORBIDDEN,
                     json_encode(
                         [
-                            'error' => _('Your role does not allow API access from this network.')
+                            'error' => _('Your role does not allow API access from this network.'),
+                            'code' => 'auth.network_denied'
                         ]
                     )
                 );
@@ -1550,6 +1601,7 @@ class Route extends FOGBase
                         strtolower($class),
                         implode(', ', $unknown)
                     ),
+                    'code' => 'request.unknown_filter',
                     'valid' => $valid
                 ]
             )
@@ -2282,7 +2334,7 @@ class Route extends FOGBase
         if (\FastRoute\Dispatcher::NOT_FOUND === (self::$_unmatched[0] ?? null)) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                json_encode(['error' => _('No such route.')])
+                Problem::notFound('')
             );
         }
         self::sendResponse(
@@ -2347,8 +2399,23 @@ class Route extends FOGBase
         // native basic-auth prompt, and the management UI reaches these same
         // routes over XHR. That is a real regression traded against a header
         // no FOG client reads.
+        //
+        // ADR 0049: the body names the reason without saying which part of
+        // the credential failed, so it is no oracle. A presented token is
+        // `auth.token_invalid`; nothing presented is `auth.unauthenticated`.
         self::sendResponse(
-            HTTPResponseCodes::HTTP_UNAUTHORIZED
+            HTTPResponseCodes::HTTP_UNAUTHORIZED,
+            json_encode(
+                '' !== $passtoken
+                    ? [
+                        'error' => _('The API token is not valid.'),
+                        'code' => 'auth.token_invalid'
+                    ]
+                    : [
+                        'error' => _('Authentication is required.'),
+                        'code' => 'auth.unauthenticated'
+                    ]
+            )
         );
     }
     /**
@@ -2540,7 +2607,13 @@ class Route extends FOGBase
             ]
         );
         self::sendResponse(
-            HTTPResponseCodes::HTTP_UNAUTHORIZED
+            HTTPResponseCodes::HTTP_UNAUTHORIZED,
+            json_encode(
+                [
+                    'error' => _('The bearer token is not valid.'),
+                    'code' => 'auth.token_invalid'
+                ]
+            )
         );
     }
     /**
@@ -2592,7 +2665,13 @@ class Route extends FOGBase
         );
         if (!$auth) {
             self::sendResponse(
-                HTTPResponseCodes::HTTP_UNAUTHORIZED
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                json_encode(
+                    [
+                        'error' => _('Authentication is required.'),
+                        'code' => 'auth.unauthenticated'
+                    ]
+                )
             );
         }
         // passwordValidate() proves the credential; it says nothing about
@@ -2622,7 +2701,13 @@ class Route extends FOGBase
                 ]
             );
             self::sendResponse(
-                HTTPResponseCodes::HTTP_UNAUTHORIZED
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                json_encode(
+                    [
+                        'error' => _('Authentication is required.'),
+                        'code' => 'auth.unauthenticated'
+                    ]
+                )
             );
         }
         self::$FOGUser = $apiUser;
@@ -2702,9 +2787,25 @@ class Route extends FOGBase
             }
             Audit::markOutcome(Audit::FAILED, $why);
         }
+        // ADR 0049: every REST error body is a problem document that keeps
+        // the legacy keys. Built here, after the re-raise above and after the
+        // audit row, so both still see the body the call site built. The
+        // fog-agent channel keeps its own shape (ADR 0049 section 3).
+        $contentType = 'application/json';
+        if ((int)$code >= 400 && !Problem::isAgentRoute()) {
+            $problem = Problem::build((int)$code, $msg);
+            // Strict mode can change the status (406 to 422, 403 to 404).
+            $code = $problem['status'];
+            $msg = json_encode(
+                $problem,
+                JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
+            );
+            $contentType = Problem::contentType();
+        }
         HTTPResponseCodes::breakHead(
             $code,
-            $msg
+            $msg,
+            $contentType
         );
     }
     /**
@@ -2724,15 +2825,37 @@ class Route extends FOGBase
      * a SQLSTATE ('42S22'), which casts to a plausible-looking 42, and a
      * hand-thrown Exception defaults to 0.
      *
-     * @param \Exception $e The caught exception.
+     * ADR 0049 rule 5: a \PDOException and a PHP \Error are internal at any
+     * status. Their text goes to the server log and the body carries the
+     * generic sentence and a code. The callers still catch \Exception, so an
+     * \Error reaches here only from a caller that widens its catch.
+     *
+     * @param \Throwable $e The caught exception.
      *
      * @return void
      */
-    private static function _sendCaught(\Exception $e)
+    private static function _sendCaught(\Throwable $e)
     {
         $code = (int)$e->getCode();
         if ($code < 400 || $code > 599) {
             $code = HTTPResponseCodes::HTTP_NOT_ACCEPTABLE;
+        }
+        if ($e instanceof \PDOException || $e instanceof \Error) {
+            Problem::logInternal($e, '_sendCaught');
+            // The versioned prefix would turn a 406 into a 422. This is not a
+            // refusal, so it goes out as the 500 it is.
+            if (Problem::$strict) {
+                $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            }
+            self::sendResponse(
+                $code,
+                Problem::internalBody(
+                    $e instanceof \PDOException
+                        ? 'server.database'
+                        : 'server.internal'
+                )
+            );
+            return;
         }
         // JSON, not the bare message. breakHead() echoes whatever it is
         // given under a Content-Type of application/json, so a plain string
@@ -2790,6 +2913,53 @@ class Route extends FOGBase
                     ['error' => $body],
                     JSON_INVALID_UTF8_SUBSTITUTE
                 )
+        );
+    }
+    /**
+     * _sendCaught() for a route with no :class segment that names one object.
+     *
+     * A 404 from the object's own lookup answers the not-found body of that
+     * class, the one an out-of-scope object gets on the versioned prefix.
+     * Without the class the emitter could only call it a missing route.
+     *
+     * @param \Throwable $e     The caught exception.
+     * @param string     $class The class of the object the route names.
+     *
+     * @return void
+     */
+    private static function _sendCaughtFor(\Throwable $e, $class)
+    {
+        if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound($class)
+            );
+        }
+        self::_sendCaught($e);
+    }
+    /**
+     * Ends the response for a \RuntimeException from an agent admin route.
+     *
+     * The exception's own 4xx/5xx code is the status; anything else is a 500.
+     * A 5xx text goes to the log first, because the emitter redacts it
+     * (ADR 0049 rule 5) and the text can carry a helper's raw output.
+     *
+     * @param \RuntimeException $e The caught exception.
+     *
+     * @return void
+     */
+    private static function _sendRuntime(\RuntimeException $e)
+    {
+        $code = (int)$e->getCode();
+        if ($code < 400 || $code > 599) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        if ($code >= 500) {
+            Problem::logInternal($e, 'agent admin route');
+        }
+        self::sendResponse(
+            $code,
+            json_encode(['error' => $e->getMessage()])
         );
     }
     /**
@@ -3268,9 +3438,10 @@ class Route extends FOGBase
         } catch (\RuntimeException $e) {
             // A refusal the handler throws: 400, 403 or 409 as thrown.
             $thrown = (int)$e->getCode();
+            $status = in_array($thrown, [400, 403, 409], true) ? $thrown : HTTPResponseCodes::HTTP_BAD_REQUEST;
             HTTPResponseCodes::breakHead(
-                in_array($thrown, [400, 403, 409], true) ? $thrown : HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(['status' => 'error', 'reason' => $e->getMessage()])
+                $status,
+                json_encode(['status' => 'error', 'reason' => self::_agentMessage($e, $status)])
             );
             return;
         }
@@ -3303,7 +3474,7 @@ class Route extends FOGBase
             $answer = \FOG\Agent\DirectoryRejoin::start(self::$agentHost, self::_jsonBody());
             HTTPResponseCodes::breakHead(200, json_encode($answer));
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => $e->getMessage()]));
+            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
         }
     }
     /**
@@ -3317,7 +3488,7 @@ class Route extends FOGBase
             $answer = \FOG\Agent\MachineIdentity::check(self::$agentHost, self::_jsonBody());
             HTTPResponseCodes::breakHead('ok' === $answer['status'] ? 200 : 409, json_encode($answer));
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => $e->getMessage()]));
+            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
         }
     }
     /**
@@ -3403,7 +3574,7 @@ class Route extends FOGBase
         try {
             \FOG\Agent\DirectoryRejoin::beforePoll($Host, $body);
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => $e->getMessage()]));
+            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
             return;
         }
         // Canonical form on the way in: the agent stamps itself from the
@@ -3487,11 +3658,20 @@ class Route extends FOGBase
                 try {
                     $answer['directory_rejoin'] = \FOG\Agent\DirectoryRejoin::plan($Host, $body);
                 } catch (\RuntimeException $rejoinError) {
+                    // plan() reads the database, so a PDOException lands here
+                    // too. _agentMessage() keeps a deliberate refusal's reason
+                    // and swaps driver text for the generic sentence, both for
+                    // the agent's body and for the row the UI shows (ADR 0049
+                    // rule 5).
+                    $rejoinReason = self::_agentMessage(
+                        $rejoinError,
+                        HTTPResponseCodes::HTTP_OK
+                    );
                     // Only a host with directory membership on has a row to note it on.
                     if ($Host->get('useAD')) {
-                        \FOG\Agent\DirectoryRejoin::blocked($Host, $rejoinError->getMessage());
+                        \FOG\Agent\DirectoryRejoin::blocked($Host, $rejoinReason);
                     }
-                    $answer['directory_rejoin'] = ['phase' => 'blocked', 'reason' => $rejoinError->getMessage()];
+                    $answer['directory_rejoin'] = ['phase' => 'blocked', 'reason' => $rejoinReason];
                 }
                 if (\FOG\Agent\DirectoryOperation::requested($body)) {
                     $answer['directory_check'] = \FOG\Agent\DirectoryOperation::check($Host);
@@ -3507,7 +3687,7 @@ class Route extends FOGBase
         } catch (\RuntimeException $e) {
             HTTPResponseCodes::breakHead(
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => $e->getMessage()])
+                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
             );
             return;
         }
@@ -3526,7 +3706,7 @@ class Route extends FOGBase
         } catch (\RuntimeException $e) {
             HTTPResponseCodes::breakHead(
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => $e->getMessage()])
+                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
             );
             return;
         }
@@ -3560,7 +3740,7 @@ class Route extends FOGBase
         } catch (\RuntimeException $e) {
             HTTPResponseCodes::breakHead(
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => $e->getMessage()])
+                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
             );
         }
     }
@@ -3585,6 +3765,35 @@ class Route extends FOGBase
         return in_array($code, [404, 409, 500, 503], true) ? $code : HTTPResponseCodes::HTTP_BAD_REQUEST;
     }
     /**
+     * The message an agent route sends for a RuntimeException.
+     *
+     * The agent channel keeps its own body shape (ADR 0049 section 3), but
+     * rule 5 still applies: at 500 and above the text can carry a helper's
+     * raw output or a database message, and a \PDOException or an \Error is
+     * internal at ANY status, so each goes to the log and the agent gets the
+     * generic sentence.
+     *
+     * @param \Throwable $e    The exception.
+     * @param int|null   $code The status being sent. Default: the one
+     *                         _agentErrorCode() picks.
+     *
+     * @return string
+     */
+    private static function _agentMessage(\Throwable $e, $code = null)
+    {
+        if (null === $code) {
+            $code = $e instanceof \RuntimeException
+                ? self::_agentErrorCode($e)
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        if ($code < 500 && !$e instanceof \PDOException && !$e instanceof \Error) {
+            return $e->getMessage();
+        }
+        Problem::logInternal($e, 'agent');
+
+        return Problem::genericText();
+    }
+    /**
      * fog-agent's certificate renewal, over the certificate being renewed.
      *
      * The gate has already bound the caller to a host; the body carries a
@@ -3603,9 +3812,10 @@ class Route extends FOGBase
             $cert = \FOG\Agent\Enrollment::renew($Host, (string)($body['csr_pem'] ?? ''));
         } catch (\RuntimeException $e) {
             $code = (int)$e->getCode();
+            $code = $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             HTTPResponseCodes::breakHead(
-                $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode(['status' => 'error', 'error' => $e->getMessage()])
+                $code,
+                json_encode(['status' => 'error', 'error' => self::_agentMessage($e, $code)])
             );
             return;
         }
@@ -3705,15 +3915,14 @@ class Route extends FOGBase
                     $Row = \FOG\Agent\Enrollment::deny((int)$id, $by);
                     break;
                 default:
-                    self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, _('unknown action'));
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        json_encode(['error' => _('unknown action')])
+                    );
                     return;
             }
         } catch (\RuntimeException $e) {
-            $code = (int)$e->getCode();
-            self::sendResponse(
-                $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode(['error' => $e->getMessage()])
-            );
+            self::_sendRuntime($e);
             return;
         }
         self::$data = [
@@ -3747,7 +3956,7 @@ class Route extends FOGBase
         if (!count(self::getIds('host', ['id' => (int)$id], 'id'))) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                json_encode(['error' => _('no such host')])
+                Problem::notFound('host')
             );
             return;
         }
@@ -3760,11 +3969,7 @@ class Route extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            $code = (int)$e->getCode();
-            self::sendResponse(
-                $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode(['error' => $e->getMessage()])
-            );
+            self::_sendRuntime($e);
             return;
         }
         self::$data = ['hostID' => (int)$id, 'msg' => _('success')];
@@ -3795,11 +4000,7 @@ class Route extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            $code = (int)$e->getCode();
-            self::sendResponse(
-                $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode(['error' => $e->getMessage()])
-            );
+            self::_sendRuntime($e);
             return;
         }
         self::$data = [
@@ -3822,7 +4023,17 @@ class Route extends FOGBase
         try {
             \FOG\Agent\Token::revoke((int)$id, (string)self::$FOGUser->get('name'));
         } catch (\RuntimeException $e) {
-            self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode(['error' => $e->getMessage()]));
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => self::_agentMessage(
+                            $e,
+                            HTTPResponseCodes::HTTP_NOT_FOUND
+                        )
+                    ]
+                )
+            );
             return;
         }
         self::$data = ['id' => (int)$id, 'msg' => _('success')];
@@ -3925,7 +4136,7 @@ class Route extends FOGBase
                 self::_pinMinutes()
             );
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            self::_sendCaughtFor($e, 'multicastsession');
             return;
         }
         // The code goes through printer(), which ends the response. Setting
@@ -3965,7 +4176,7 @@ class Route extends FOGBase
                 $unattended
             );
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            self::_sendCaughtFor($e, 'image');
             return;
         }
         // Through printer(), as multicastSessionPin() does, for the same
@@ -3993,7 +4204,7 @@ class Route extends FOGBase
         if (!(new Image((int)$id))->isValid()) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                json_encode(['error' => _('No such image.')])
+                Problem::notFound('image')
             );
         }
         self::printer(
@@ -4017,7 +4228,7 @@ class Route extends FOGBase
         if (!$Image->isValid()) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                json_encode(['error' => _('No such image.')])
+                Problem::notFound('image')
             );
         }
         ImageIntegrity::request((int)$id);
@@ -4106,7 +4317,7 @@ class Route extends FOGBase
         if (!(new BootPinManager())->revokeMany([(int)$id])) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                json_encode(['error' => _('No such boot PIN.')])
+                Problem::notFound('bootpin')
             );
             return;
         }
@@ -4237,7 +4448,7 @@ class Route extends FOGBase
      */
     private static function _noSuchRoute()
     {
-        return ['error' => _('No such route.')];
+        return json_decode(Problem::notFound(''), true);
     }
     /**
      * Narrows export rows to the acting user's site scope, by the rule
@@ -4395,6 +4606,9 @@ class Route extends FOGBase
             // page: a generic message, because that text can name tables and
             // columns. What importText() answers, a per-row message
             // included, is what the Import page shows, and passes through.
+            // The cause is logged with the request id, so the generic
+            // message below can be traced (ADR 0049 rule 5).
+            Problem::logInternal($e, 'import');
             return [
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 [
@@ -7372,9 +7586,11 @@ class Route extends FOGBase
             ? null
             : Task::normalizeFirmwareFirst($vars->firmwareFirst);
         if (null === $flag) {
+            $message = _('firmwareFirst must be 0 or 1');
             self::setErrorMessage(
-                _('firmwareFirst must be 0 or 1'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
             );
         }
         $vars->firmwareFirst = $flag;
@@ -7436,9 +7652,11 @@ class Route extends FOGBase
     private static function _assertFirmwareFirstFor($typeID, $classname, $id)
     {
         if (TaskType::DEPLOY !== (int)$typeID) {
+            $message = _('firmwareFirst applies only to a Deploy task');
             self::setErrorMessage(
-                _('firmwareFirst applies only to a Deploy task'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
             );
         }
         Authorization::assertTaskType(
@@ -7894,6 +8112,9 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
+            // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
+            // is logged here with the exception's class, file and trace.
+            Problem::logInternal($e, 'task create');
             self::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
@@ -7954,7 +8175,11 @@ class Route extends FOGBase
         }
         $error = PasswordPolicy::error((string)$vars->password);
         if (null !== $error) {
-            self::setErrorMessage($error, HTTPResponseCodes::HTTP_BAD_REQUEST);
+            self::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('password', 'validation.invalid', $error)
+            );
         }
     }
     /**
@@ -8136,12 +8361,36 @@ class Route extends FOGBase
             // null-only test never fired and save() failed later as a 500.
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
+                $message = _('Required database field is empty') . ": " . $key;
                 self::setErrorMessage(
-                    _('Required database field is empty') . ": " . $key,
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem($key, 'validation.required', $message)
                 );
             }
         }
+    }
+    /**
+     * The problem members for a refusal that names one field (ADR 0049).
+     *
+     * @param string $field   The field the client sent, by its API name.
+     * @param string $code    The problem code, for the body and for the field.
+     * @param string $message The text for the field.
+     *
+     * @return array `code` and `errors`, ready for setErrorMessage().
+     */
+    private static function _fieldProblem($field, $code, $message)
+    {
+        return [
+            'code' => $code,
+            'errors' => [
+                [
+                    'field' => $field,
+                    'code' => $code,
+                    'message' => $message
+                ]
+            ]
+        ];
     }
     /**
      * Creates an item.
@@ -8234,15 +8483,20 @@ class Route extends FOGBase
             self::indiv('Snapin', $Snapin->get('id'));
             self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
         } catch (\InvalidArgumentException $e) {
+            // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
+            // deliberate refusal and stays in the body.
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                $e->getMessage()
+                json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
             // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
+            // The text names a storage node address and a remote path, so
+            // it goes to the log and the emitter redacts the body.
+            Problem::logInternal($e, 'snapin upload');
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                $e->getMessage()
+                json_encode(['error' => $e->getMessage()])
             );
         }
     }
@@ -8270,7 +8524,7 @@ class Route extends FOGBase
             if (!$StorageGroup->isValid()) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
-                    json_encode(['error' => _('Storage Group not found')])
+                    Problem::notFound('storagegroup')
                 );
                 return;
             }
@@ -8308,12 +8562,13 @@ class Route extends FOGBase
         } catch (\InvalidArgumentException $e) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                $e->getMessage()
+                json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            Problem::logInternal($e, 'snapin upload');
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                $e->getMessage()
+                json_encode(['error' => $e->getMessage()])
             );
         }
     }
@@ -8448,6 +8703,7 @@ class Route extends FOGBase
             $Plugin->set('installed', 1)->save();
             self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'plugin install');
             self::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
@@ -8481,8 +8737,11 @@ class Route extends FOGBase
         // required fields (ipxe, multicastsession, tasklog), so also ask
         // that load() found a row.
         if (!$class->isValid() || !$class->wasFound()) {
+            // ADR 0049: a body naming `<class>.not_found`. It is the same
+            // body an out-of-scope object gets on the versioned prefix.
             self::sendResponse(
-                HTTPResponseCodes::HTTP_NOT_FOUND
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound(Problem::entity())
             );
         }
     }
@@ -8736,7 +8995,8 @@ class Route extends FOGBase
             $count = self::getCount($classname, $whereItems);
             if (!$count) {
                 self::sendResponse(
-                    HTTPResponseCodes::HTTP_NOT_FOUND
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound($classname)
                 );
             }
             // Funnel REST single-delete through the shared cascade authority so it
@@ -8754,12 +9014,14 @@ class Route extends FOGBase
      *
      * @param string   $message The error message to pass.
      * @param bool|int $code    Send custom error code.
+     * @param array    $extra   More body members, such as the problem `code`
+     *                          and `errors` (ADR 0049). Merged after `error`.
      *
      * @return void
      */
-    public static function setErrorMessage($message, $code = false)
+    public static function setErrorMessage($message, $code = false, $extra = [])
     {
-        self::$data = ['error' => $message];
+        self::$data = ['error' => $message] + (array)$extra;
         self::printer(self::$data, $code);
         exit;
     }
@@ -9732,12 +9994,14 @@ class Route extends FOGBase
             // server was going to store anyway.
             return;
         }
+        $message = sprintf(
+            _('%s is maintained by the server and cannot be set'),
+            $key
+        );
         self::setErrorMessage(
-            sprintf(
-                _('%s is maintained by the server and cannot be set'),
-                $key
-            ),
-            HTTPResponseCodes::HTTP_BAD_REQUEST
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem((string)$key, 'validation.invalid', $message)
         );
     }
     /**
@@ -11665,13 +11929,18 @@ class Route extends FOGBase
                 $error,
                 ConstraintViolation::label($classVars['databaseTable'])
             );
+            // ADR 0049 rule 5: anything that is not a refusal is the
+            // database failing, not the client's request. Its driver text
+            // never reaches the body. _sendCaught() logs a PDOException with
+            // the request id and answers the generic sentence.
+            if (!ConstraintViolation::isRefusal($error)) {
+                throw new \PDOException(self::stripQueryDebug($error));
+            }
             // The raw fallback goes into the response body, so without
             // PDODB's debug tail and the bound values it prints.
             throw new \Exception(
                 $explained ?? self::stripQueryDebug($error),
-                ConstraintViolation::isRefusal($error)
-                    ? HTTPResponseCodes::HTTP_CONFLICT
-                    : 0
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
 
@@ -11750,7 +12019,8 @@ class Route extends FOGBase
         if (!is_object($vars)) {
             self::setErrorMessage(
                 _('Request body must be a JSON object'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['code' => 'request.body_not_object']
             );
         }
         return $vars;

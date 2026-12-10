@@ -470,6 +470,8 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\HTTPResponseCodes' => __DIR__ . '/../..' . '/src/Router/HTTPResponseCodes.php',
         'FOG\\Router\\LongestFirstRouteParser' => __DIR__ . '/../..' . '/src/Router/LongestFirstRouteParser.php',
         'FOG\\Router\\OpenAPI' => __DIR__ . '/../..' . '/src/Router/OpenAPI.php',
+        'FOG\\Router\\Problem' => __DIR__ . '/../..' . '/src/Router/Problem.php',
+        'FOG\\Router\\ProblemCode' => __DIR__ . '/../..' . '/src/Router/ProblemCode.php',
         'FOG\\Router\\Route' => __DIR__ . '/../..' . '/src/Router/Route.php',
         'FOG\\Service\\AgentReleaseSync' => __DIR__ . '/../..' . '/src/Service/AgentReleaseSync.php',
         'FOG\\Service\\FOGItemScanner' => __DIR__ . '/../..' . '/src/Service/FOGItemScanner.php',
