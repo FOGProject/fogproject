@@ -65,3 +65,7 @@ Status is summarized here and stated in full in each file.
 | 0045 | [A refused statement is always logged, and throws only inside a transaction](0045-a-refused-statement-is-always-logged-and-throws-only-in-a-transaction.md) | accepted |
 | 0046 | [Content is served over HTTPS by the node that holds it](0046-content-is-served-over-https-by-the-node-that-holds-it.md) | accepted |
 | 0047 | [The scripts FOS runs as root live on the FOG server](0047-the-scripts-fos-runs-as-root-live-on-the-fog-server.md) | accepted |
+| 0049 | [An API error is a problem document that keeps the legacy keys](0049-an-api-error-is-a-problem-document-that-keeps-the-legacy-keys.md) | proposed |
+| 0050 | [The REST API is versioned by path, and the unversioned routes are frozen](0050-the-rest-api-is-versioned-by-path-and-the-unversioned-routes-are-frozen.md) | proposed |
+| 0051 | [Events are a catalog, and webhooks are a 2.0 contract](0051-events-are-a-catalog-and-webhooks-are-a-2-0-contract.md) | proposed |
+| 0052 | [A token carries a subset of its owner's permissions](0052-a-token-carries-a-subset-of-its-owners-permissions.md) | proposed |
