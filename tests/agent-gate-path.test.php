@@ -182,7 +182,7 @@ namespace {
             'REQUEST_URI' => $uri,
             'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
         ];
-        foreach (['FOG_TEST_DSN', 'HOME', 'TMPDIR'] as $pass) {
+        foreach (['HOME', 'TMPDIR'] as $pass) {
             if (false !== getenv($pass)) {
                 $env[$pass] = (string)getenv($pass);
             }
@@ -221,7 +221,7 @@ namespace {
         list($code, $name, $body) = agentGatePathRun('POST', $uri, true);
         $t->check(
             "$uri with an API token reaches no handler (dispatched '$name')",
-            'agentpoll' !== $name && '-' === $name
+            '-' === $name
         );
         $t->check(
             "$uri with an API token is 404 (got $code $body)",
