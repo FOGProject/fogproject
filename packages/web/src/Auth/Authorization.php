@@ -778,8 +778,15 @@ class Authorization extends FOGBase
             ['registry' => &$registry]
         );
         // No plugin may register the admin-only prefix as a node: that
-        // would make 'adminonly.<class>' grantable to a role.
-        unset($registry[rtrim(self::ADMIN_ONLY_PREFIX, '.')]);
+        // would make 'adminonly.<class>' grantable to a role. The same holds
+        // for 'unmapped': resolvePagePermission() and resolveApiPermission()
+        // answer 'unmapped.<node>' and 'unmapped.route.<name>' on purpose
+        // because no role can hold them, and a plugin that registered the
+        // node would make each of them grantable.
+        unset(
+            $registry[rtrim(self::ADMIN_ONLY_PREFIX, '.')],
+            $registry['unmapped']
+        );
         return self::$_registry = $registry;
     }
     /**

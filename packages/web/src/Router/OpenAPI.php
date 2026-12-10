@@ -1461,7 +1461,7 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        if ($writable && $createEdit) {
+        if ($createEdit) {
             $paths['/' . $class]['post'] = self::_op(
                 $class,
                 'create',
@@ -1701,7 +1701,7 @@ class OpenAPI extends FOGBase
             ];
         }
 
-        if ($writable && $createEdit) {
+        if ($createEdit) {
             // Route::joining() does two unrelated things depending on the
             // method, and the document described neither of them correctly:
             // it called PUT an update-or-insert keyed on the name, which is
@@ -1766,7 +1766,14 @@ class OpenAPI extends FOGBase
             ];
         }
 
-        if (in_array($class, $tasking, true)) {
+        // The router answers a task POST on a read-and-delete-only class 405.
+        if (in_array($class, $tasking, true)
+            && !in_array(
+                $class,
+                array_map('strtolower', (array)Route::readDeleteOnlyClasses()),
+                true
+            )
+        ) {
             $paths['/' . $class . '/{id}/task'] = [
                 'parameters' => [self::_idParameter()],
                 'post' => self::_op(

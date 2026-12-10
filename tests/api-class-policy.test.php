@@ -101,6 +101,12 @@ FogTestHarness::setStatic(
     'validClasses',
     array_merge((array)Route::$validClasses, $plugin)
 );
+// Two plugin classes that can also be tasked: one refused, one not.
+FogTestHarness::setStatic(
+    'Route',
+    'validTaskingClasses',
+    array_merge((array)Route::$validTaskingClasses, ['plugledger', 'plugadmin'])
+);
 
 // ---------------------------------------------------- before any declaration
 
@@ -195,6 +201,40 @@ try {
 }
 $t->check('and assertCanGrant still refuses the permission', $refused);
 
+// The same for 'unmapped': a plugin that registers the node would make
+// 'unmapped.<class>' and 'unmapped.route.<name>' grantable to a role.
+$greedyUnmapped = new class extends Hook {
+    public $name = 'GreedyUnmappedHook';
+    public $description = 'test double';
+    public $active = true;
+
+    public function grab($arguments)
+    {
+        $arguments['registry']['unmapped'] = ['plugundeclared', 'route.x', '*'];
+    }
+};
+$hooks->register('PERMISSION_REGISTRY_DATA', [$greedyUnmapped, 'grab']);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+$t->check(
+    'a plugin cannot register the unmapped node',
+    !isset(Authorization::registry()['unmapped'])
+);
+foreach (['unmapped.plugundeclared', 'unmapped.route.x', 'unmapped.*'] as $perm) {
+    $refused = false;
+    try {
+        Authorization::assertCanGrant($perm);
+    } catch (\Exception $e) {
+        $refused = true;
+    }
+    $t->check("assertCanGrant refuses $perm", $refused);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['host.view']]);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', (new User())->set('id', 7)->set('name', 'policy-test'));
+$t->check(
+    'a role without the permission does not pass can() for unmapped.<class>',
+    false === Authorization::can('unmapped.plugundeclared', 7)
+);
+
 // ------------------------------------------------------------ the router
 
 $actor = (new User())->set('id', 7)->set('name', 'policy-test');
@@ -219,6 +259,7 @@ $router = Route::newDispatcher(
  * @return string "NOROUTE", "FOUND <route name>" (an admin GET or DELETE
  *                stops there: the handler needs a model), or "STATUS <n>"
  */
+FogTestHarness::setStatic('Route', 'router', $router);
 $request = function ($method, $uri, array $perms) use ($router) {
     $_SERVER['REQUEST_METHOD'] = $method;
     $result = $router->dispatch($method, $uri);
@@ -232,7 +273,7 @@ $request = function ($method, $uri, array $perms) use ($router) {
     $params = array_filter(
         $result[2],
         function ($k) {
-            return 0 !== strpos((string)$k, 'ignored');
+            return 0 !== strpos((string)$k, Route::IGNORED_PARAM_PREFIX);
         },
         ARRAY_FILTER_USE_KEY
     );
@@ -359,6 +400,48 @@ foreach ([
         'STATUS 403' === $request($w[0], $w[1], $plain)
     );
 }
+// The task route is a write too. Cancel is a DELETE and keeps working.
+$t->check(
+    'ledger: an admin POST /5/task is 405',
+    'STATUS 405' === $request('POST', '/plugledger/5/task', $admin)
+);
+$t->check(
+    'ledger: a non-admin POST /5/task is 403, not told the route exists',
+    'STATUS 403' === $request('POST', '/plugledger/5/task', $plain)
+);
+$t->check(
+    'ledger: an admin DELETE /5/cancel still reaches cancel',
+    'FOUND cancel cancel' === $request('DELETE', '/plugledger/5/cancel', $admin)
+);
+$t->check(
+    'admin-only class that is not read-delete-only: an admin POST /5/task reaches task',
+    'FOUND task task' === $request('POST', '/plugadmin/5/task', $admin)
+);
+$t->check(
+    'control: an admin POST /host/5/task reaches task',
+    'FOUND task task' === $request('POST', '/host/5/task', $admin)
+);
+
+// Allow lists what the path really routes, asked of the router. Only /{class}
+// and /{class}/{id} have a route besides the refusal. Join, import, create,
+// new, edit, update and task have none: GET reads them as nothing, so the
+// list is empty.
+foreach ([
+    ['/plugledger', 'GET, HEAD'],
+    ['/plugledger/5', 'GET, HEAD, DELETE'],
+    ['/plugledger/create', ''],
+    ['/plugledger/new', ''],
+    ['/plugledger/join', ''],
+    ['/plugledger/import', ''],
+    ['/plugledger/5/edit', ''],
+    ['/plugledger/5/update', ''],
+    ['/plugledger/5/task', '']
+] as $a) {
+    $t->check(
+        "ledger: a refused write on $a[0] answers Allow: [$a[1]]",
+        $a[1] === Route::refusedWriteAllow($a[0])
+    );
+}
 $t->check(
     'ledger: no warning was logged by any of those requests',
     '' === $logged()
@@ -406,7 +489,8 @@ $t->check(
 );
 $t->check(
     'control: a core class on the plugin list is untouched even when a plugin declares it',
-    'FOUND create create' === $request('POST', '/host', $admin)
+    'FOUND update edit' === $request('PUT', '/host/5/edit', $admin)
+        && 'FOUND join joining' === $request('POST', '/host/join', $admin)
 );
 
 // ---------------------------------------------------------------- OpenAPI
@@ -444,9 +528,16 @@ $t->check(
     'OpenAPI: the ledger class has no join',
     !isset($paths['/plugledger/join'])
 );
+// Import is not in the document for a plugin class: the document lists it for
+// core classes only today, so the router's 405 for it (above) is for one
+// consistent refusal, and there is nothing here to drop.
 $t->check(
-    'OpenAPI: the ledger class has no import',
-    !isset($paths['/plugledger/import'])
+    'OpenAPI: the ledger class has no task',
+    !isset($paths['/plugledger/{id}/task'])
+);
+$t->check(
+    'OpenAPI: the admin-only tasking class keeps its task',
+    isset($paths['/plugadmin/{id}/task'])
 );
 $t->check(
     'OpenAPI: the admin-only class with full CRUD keeps create, update and join',

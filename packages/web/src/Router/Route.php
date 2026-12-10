@@ -1117,9 +1117,13 @@ class Route extends FOGBase
      *                  Authorization::resolveApiPermission() without the
      *                  "not mapped to a permission node" log line, because
      *                  the choice is on purpose.
-     *   readDeleteOnly the class has no create, update, join or import
-     *                  route. Each answers 405. List, get, search, count,
-     *                  names, ids, export and delete still work.
+     *   readDeleteOnly the class has no create, update, join, import or
+     *                  task route: every route of the class that is not a
+     *                  GET or a DELETE. Each answers 405. List, get,
+     *                  search, count, names, ids, export, delete and
+     *                  cancel still work. Import covers core classes only
+     *                  today, so for a plugin class it is a 405 for
+     *                  consistency.
      *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
@@ -1139,7 +1143,8 @@ class Route extends FOGBase
             || $listeners !== self::$_classPoliciesListeners
         ) {
             self::$_classPoliciesListeners = $listeners;
-            $declared = self::_noPolicies();
+            /** @var array $declared */
+            $declared = [];
             // Pre-set before the event, then again after: see the long note
             // in sensitiveFieldMap().
             self::$_classPolicies = [];
@@ -1166,17 +1171,6 @@ class Route extends FOGBase
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
             ?? ['adminOnly' => false, 'readDeleteOnly' => false];
-    }
-    /**
-     * The empty map a listener of API_CLASS_POLICY adds to. A method, not a
-     * literal, so the analyzer does not read the by-reference argument as
-     * always empty.
-     *
-     * @return array
-     */
-    private static function _noPolicies()
-    {
-        return [];
     }
     /**
      * The classes whose create, update, join and import routes are refused.
@@ -1213,19 +1207,49 @@ class Route extends FOGBase
         );
     }
     /**
+     * The verbs a path still routes, found by asking the router.
+     *
+     * Split out of refuseClassWrite() because the CLI keeps no header to
+     * read back. A verb counts when the router answers it with a handler
+     * other than the refusal. So /{class} lists GET and HEAD, and
+     * /{class}/{id} lists GET, HEAD and DELETE. The other refused paths
+     * (/create, /new, /join, /import, /{id}/edit, /{id}/update, /{id}/task)
+     * have no other route: GET reads them as nothing, so the list is empty.
+     *
+     * @param string $path The request path, as the router sees it.
+     *
+     * @return string The value of the Allow header.
+     */
+    public static function refusedWriteAllow($path)
+    {
+        $allowed = [];
+        foreach (['GET', 'HEAD', 'POST', 'PUT', 'DELETE'] as $verb) {
+            $result = self::$router->dispatch($verb, (string)$path);
+            if (\FastRoute\Dispatcher::FOUND === $result[0]
+                && [__CLASS__, 'refuseClassWrite'] !== $result[1]['target']
+            ) {
+                $allowed[] = $verb;
+            }
+        }
+        return implode(', ', $allowed);
+    }
+    /**
      * Answers 405 for a write verb on a read-and-delete-only class.
      *
-     * Registered over the paths the create, update, join and import routes
-     * would take, so every spelling of them (/update, /edit, /new) answers
-     * 405 and not 404. The route name is the real route's name, so the
-     * permission gate runs first: a caller without the permission is told
+     * Registered over the paths the create, update, join, import and task
+     * routes would take, so every spelling of them (/update, /edit, /new)
+     * answers 405 and not 404. The route name is the real route's name, so
+     * the permission gate runs first: a caller without the permission is told
      * 403 and learns nothing about the route.
+     *
+     * The Allow header is what the path really routes: see
+     * refusedWriteAllow().
      *
      * @return void
      */
     public static function refuseClassWrite()
     {
-        header('Allow: GET, HEAD, DELETE');
+        header('Allow: ' . self::refusedWriteAllow(self::_requestPath()));
         self::sendResponse(
             HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
             json_encode(['error' => _('Method not allowed.')])
@@ -2031,6 +2055,18 @@ class Route extends FOGBase
             '/[%s:class]',
             implode('|', self::createEditClasses())
         );
+        // The task route is a write too, so it leaves out the same classes.
+        // Cancel is a DELETE and keeps $expandedt.
+        $expandedk = sprintf(
+            '/[%s:class]',
+            implode(
+                '|',
+                array_diff(
+                    (array)self::$validTaskingClasses,
+                    self::readDeleteOnlyClasses()
+                )
+            )
+        );
         $expandedi = sprintf(
             '/[%s:class]',
             implode(
@@ -2148,7 +2184,7 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/whoami', [__CLASS__, 'whoami'], 'whoami');
         self::_registerRoute($r, 'GET', '/logfiles/[i:id]', [__CLASS__, 'logfiles'], 'logfiles');
         self::_registerRoute($r, 'PUT', "{$expandedc}/[i:id]/[update|edit]?", [__CLASS__, 'edit'], 'update');
-        self::_registerRoute($r, 'POST', "{$expandedt}/[i:id]/[task]", [__CLASS__, 'task'], 'task');
+        self::_registerRoute($r, 'POST', "{$expandedk}/[i:id]/[task]", [__CLASS__, 'task'], 'task');
         self::_registerRoute($r, 'POST', '/snapin/createwithfile', [__CLASS__, 'createSnapinWithFile'], 'snapinCreateWithFile');
         self::_registerRoute($r, 'POST', '/storagegroup/[i:id]/uploadsnapinfiles', [__CLASS__, 'uploadSnapinFiles'], 'uploadSnapinFiles');
         self::_registerRoute($r, 'POST', '/plugin/[i:id]/install', [__CLASS__, 'pluginInstall'], 'pluginInstall');
@@ -2171,6 +2207,13 @@ class Route extends FOGBase
             self::_registerRoute($r, 'POST', "{$expandedr}/import", [__CLASS__, 'refuseClassWrite'], 'classimport');
             self::_registerRoute($r, 'PUT', "{$expandedr}/[i:id]/[update|edit]?", [__CLASS__, 'refuseClassWrite'], 'update');
             self::_registerRoute($r, 'POST', "{$expandedr}/[create|new]?", [__CLASS__, 'refuseClassWrite'], 'create');
+        }
+        $refusedTask = array_values(
+            array_intersect((array)self::$validTaskingClasses, $refused)
+        );
+        if (count($refusedTask) > 0) {
+            $expandedrt = sprintf('/[%s:class]', implode('|', $refusedTask));
+            self::_registerRoute($r, 'POST', "{$expandedrt}/[i:id]/[task]", [__CLASS__, 'refuseClassWrite'], 'task');
         }
         /**
          * Plugin routes go on LAST, so a core path always matches first --
@@ -2349,17 +2392,7 @@ class Route extends FOGBase
      */
     public static function setMatches()
     {
-        $requestUri = (string)filter_input(INPUT_SERVER, 'REQUEST_URI');
-        if ('' === $requestUri) {
-            $requestUri = '/';
-        }
-        // Blind length-based prefix strip, matching AltoRouter's own
-        // match(): substr($requestUrl, strlen($this->basePath)). Not a
-        // starts-with check -- deliberately identical to prior behavior.
-        $requestUri = substr($requestUri, strlen(rtrim(self::$_webrootbase, '/')));
-        if (false !== ($qpos = strpos($requestUri, '?'))) {
-            $requestUri = substr($requestUri, 0, $qpos);
-        }
+        $requestUri = self::_requestPath();
         $requestMethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         if ('' === $requestMethod) {
             $requestMethod = 'GET';
@@ -2382,6 +2415,27 @@ class Route extends FOGBase
             'params' => $params,
             'name' => $result[1]['name'],
         ];
+    }
+    /**
+     * The path of this request, as the router sees it: the webroot and the
+     * query string are stripped.
+     *
+     * @return string
+     */
+    private static function _requestPath()
+    {
+        $requestUri = (string)filter_input(INPUT_SERVER, 'REQUEST_URI');
+        if ('' === $requestUri) {
+            $requestUri = '/';
+        }
+        // Blind length-based prefix strip, matching AltoRouter's own
+        // match(): substr($requestUrl, strlen($this->basePath)). Not a
+        // starts-with check -- deliberately identical to prior behavior.
+        $requestUri = substr($requestUri, strlen(rtrim(self::$_webrootbase, '/')));
+        if (false !== ($qpos = strpos($requestUri, '?'))) {
+            $requestUri = substr($requestUri, 0, $qpos);
+        }
+        return $requestUri;
     }
     /**
      * Gets the matches.
