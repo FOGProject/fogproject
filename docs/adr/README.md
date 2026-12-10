@@ -65,3 +65,4 @@ Status is summarized here and stated in full in each file.
 | 0045 | [A refused statement is always logged, and throws only inside a transaction](0045-a-refused-statement-is-always-logged-and-throws-only-in-a-transaction.md) | accepted |
 | 0046 | [Content is served over HTTPS by the node that holds it](0046-content-is-served-over-https-by-the-node-that-holds-it.md) | accepted |
 | 0047 | [The scripts FOS runs as root live on the FOG server](0047-the-scripts-fos-runs-as-root-live-on-the-fog-server.md) | accepted |
+| 0053 | [FOG reports on its own job and does not manage other systems](0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md) | accepted |

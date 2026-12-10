@@ -1,0 +1,85 @@
+# FOG reports on its own job and does not manage other systems
+
+## Status
+
+accepted, 2026-12-10
+
+## Context
+
+FOG is a network imaging system. A host boots over PXE, FOS captures or
+deploys an image, and an administrator drives it from a web front end. The
+goal is fewer touches per machine. School deployments made a few post-deploy
+tasks part of that goal: AD join, printers, and snapins. Those stay small and
+under FOG's control.
+
+Feature requests now ask FOG to take over other systems. Examples from
+December 2026:
+
+- #2673: manage the server's interfaces, routes, DNS priority, firewall, NAT,
+  and uplink failover from the web UI and the installer.
+- #2674: a graphical installer that runs over X11, Wayland, or VNC.
+- Active scans of the network: SNMP polls of switches and discovery of
+  devices that FOG does not image.
+
+Each request looks small on its own. The cost is not small:
+
+- **The learning curve moves. It does not go away.** An administrator who
+  cannot configure NetworkManager also cannot debug FOG's wrapper around
+  NetworkManager. They now have two layers to learn, and the bug report comes
+  to FOG.
+- **FOG inherits the other system's life cycle.** That means its security
+  model, its version drift, and its differences per distribution. It also
+  means the tests, the documentation, and the bug reports for every
+  combination.
+- **A write path into another system needs privilege.** A web UI that
+  changes routes or firewall rules needs a root helper that the web server can
+  drive. That is a large attack surface. A bad apply can also cut the
+  administrator off from the server.
+- **FOG has a small team.** Every feature is maintained for as long as it
+  ships.
+- **Each yes becomes the precedent for the next ask.** Without a written line,
+  every request reopens the same argument.
+
+## Decision
+
+**FOG shows the state of its own job. It does not manage systems that it does
+not own.**
+
+| In scope | Out of scope |
+|---|---|
+| PXE boot, capture, deploy, and multicast | Management of the host network stack: interfaces, routes, DNS priority, firewall, NAT, failover |
+| The post-deploy touches that remove a visit to the machine: AD join, printers, snapins | Active discovery or inventory of network infrastructure: SNMP polls, switch queries, scans for devices FOG does not image |
+| The services that PXE boot needs, configured on the FOG server by the installer: DHCP, TFTP, NFS, the web server | A second front end for a tool that already has one, for example a graphical installer |
+| A read-only view of state that explains an imaging result: which node, which interface, which switch port the host's own link reports over LLDP (#2477), did the task succeed | A write path from FOG into another system |
+| A REST API, so that an outside tool can feed FOG or read from it | Absorbing that outside tool, its OS matrix, and its bug reports |
+
+The test for a new request has two questions:
+
+1. Does it help FOG boot, image, or finish a machine with fewer touches?
+2. Does FOG only read the other system, or does it write to it?
+
+A request that fails the first question is out of scope. A request that
+passes the first question and writes to a system FOG does not own is out of
+scope too. The outside tool integrates through the API.
+
+## Consequences
+
+- A request outside this line is closed as not planned, with a link to this
+  record. The reply names the existing tool that already does the job, where
+  one exists.
+- A feature that already shipped stays. A shipped visibility feature stays
+  read-only. It does not gain a write path into the system that it reads.
+- A bug in an in-scope area is always welcome. When the installer cannot reach
+  a download, for example, that gets a clear error message. FOG does not
+  repair the server's routes.
+- `CONTRIBUTING.md` carries the short form under "What FOG is not", and the
+  feature request template links to it.
+
+## Alternatives considered
+
+- **Decide each request on its own merits.** This is what happened before this
+  record. Every request needed a full argument, and each yes became the
+  precedent for the next one.
+- **Accept integrations as plugins.** A plugin still needs privilege for a
+  write path, and users still report its bugs to FOG. Plugins stay a good
+  home for features inside the line. They do not move the line.
