@@ -139,9 +139,12 @@ $t->check('the body is a problem document with code server.internal', is_array($
     && isset($j['type'], $j['title'], $j['instance']));
 $t->check('detail and error are the generic sentence', is_array($j)
     && $generic === ($j['detail'] ?? null) && $generic === ($j['error'] ?? null));
-foreach ([UNCAUGHT_PROBE, 'TypeError', 'must be of type int', '.php', 'Stack trace', '#0 '] as $marker) {
+foreach ([UNCAUGHT_PROBE, 'TypeError', '.php', 'Stack trace', '#0 '] as $marker) {
     $t->check("the body does not carry `$marker`", false === strpos($r['body'], $marker));
 }
+// PHP 7.4 says "must be of the type int", PHP 8 says "must be of type int".
+$typeText = '/must be of (the )?type int/';
+$t->check('the body does not carry the TypeError text', 0 === preg_match($typeText, $r['body']));
 $id = is_array($j) ? substr((string)($j['instance'] ?? ''), strlen('urn:fog:request:')) : '';
 $t->check('instance carries a request id', 1 === preg_match('/^[0-9a-f]{32}$/', $id));
 $t->check(
@@ -152,7 +155,7 @@ $t->check(
     'the log holds the cause under that id',
     false !== strpos($r['log'], "FOG API $id ")
     && false !== strpos($r['log'], 'TypeError')
-    && false !== strpos($r['log'], 'must be of type int')
+    && 1 === preg_match($typeText, $r['log'])
 );
 
 $t->finish();
