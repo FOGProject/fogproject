@@ -83,8 +83,7 @@ class ReportedName extends FOGBase
      */
     public static function isMachineName($name)
     {
-        return is_string($name)
-            && 1 === preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?\z/', $name);
+        return 1 === preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?\z/', $name);
     }
 
     /**
