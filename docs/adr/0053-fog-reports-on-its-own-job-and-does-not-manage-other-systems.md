@@ -50,7 +50,7 @@ not own.**
 | PXE boot, capture, deploy, and multicast | Management of the host network stack: interfaces, routes, DNS priority, firewall, NAT, failover |
 | The post-deploy touches that remove a visit to the machine: AD join, printers, snapins | Active discovery or inventory of network infrastructure: SNMP polls, switch queries, scans for devices FOG does not image |
 | The services that PXE boot needs, configured on the FOG server by the installer: DHCP, TFTP, NFS, the web server | A second front end for a tool that already has one, for example a graphical installer |
-| A read-only view of state that explains an imaging result: which node, which interface, which switch port the host's own link reports over LLDP (#2477), did the task succeed | A write path from FOG into another system |
+| A read-only view of state that explains an imaging result: which node, which interface, which switch port the host's own link reports over LLDP (#2477), did the task succeed | A write path from FOG into a system it does not own |
 | A REST API, so that an outside tool can feed FOG or read from it | Absorbing that outside tool, its OS matrix, and its bug reports |
 
 The test for a new request has two questions:
@@ -66,7 +66,10 @@ scope too. The outside tool integrates through the API.
 
 - A request outside this line is closed as not planned, with a link to this
   record. The reply names the existing tool that already does the job, where
-  one exists.
+  one exists, and says what would change the answer.
+- This record limits scope, not feature requests. A request inside the line is
+  welcome. `CONTRIBUTING.md` says how a request is decided, including one that
+  extends a feature that just shipped.
 - A feature that already shipped stays. A shipped visibility feature stays
   read-only. It does not gain a write path into the system that it reads.
 - A bug in an in-scope area is always welcome. When the installer cannot reach

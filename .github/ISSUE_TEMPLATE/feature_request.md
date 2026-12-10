@@ -8,21 +8,21 @@ assignees: ''
 ---
 
 <!--
-Before you open this, read "What FOG is not":
-https://github.com/FOGProject/fogproject/blob/dev-branch/CONTRIBUTING.md#what-fog-is-not
-FOG does not manage systems it does not own (network stack, switches,
-firewalls). A request like that is closed as not planned.
-One problem per issue, please.
+Feature requests are welcome. Start with the use case, not the solution.
+How a request is decided, and what is out of scope:
+https://github.com/FOGProject/fogproject/blob/dev-branch/CONTRIBUTING.md#suggesting-enhancements
 -->
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+**Who has the problem, and how often?**
+For example: "a school with 40 classrooms re-images every room each summer".
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**What do you do today to work around it, and what does that cost you?**
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**What would you like FOG to do?**
+If this needs a second or third step to be useful, describe the whole goal here.
+
+**Does this extend a feature that shipped recently?**
+If yes, what did you hit while you used it in real work?
 
 **Additional context**
-Add any other context or screenshots about the feature request here.
+Screenshots, logs, or links to how other tools solve the same problem.

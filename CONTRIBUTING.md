@@ -16,8 +16,8 @@ Below you'll find information on how the FOG Project is structured and how to co
 
 [How to contribute](#how-to-contribute)
   * [Reporting Bugs](#reporting-bugs)
-  * [What FOG is not](#what-fog-is-not)
   * [Suggesting Enhancements](#suggesting-enhancements)
+  * [What FOG is not](#what-fog-is-not)
   * [Your First Code Contribution](#your-first-code-contribution)
   * [Pull Requests](#pull-requests)
 
@@ -265,6 +265,53 @@ A good bug report includes:
 You can also report bugs in the
 [bug-reports forum category](https://forums.fogproject.org/category/17/bug-reports).
 
+### Suggesting Enhancements
+
+Feature requests are welcome. They are how FOG stays useful, free, and current.
+FOG is built by a very small volunteer team, so a request has to make the case
+for the time it takes to build and to maintain for years after.
+
+Enhancement suggestions are tracked as
+[GitHub issues](https://github.com/FOGProject/fogproject/issues). A good request
+starts with the **use case**, not the solution:
+
+ - **Search first** to see if it's already been suggested.
+ - Use a **clear, descriptive title**.
+ - **Who has the problem**, and how often. For example: "a school with 40
+   classrooms re-images every room each summer".
+ - **What you do today** to work around it, and what that costs you.
+ - **What you would like FOG to do**, and why it helps more than just your own
+   setup.
+ - **The whole goal, up front.** If the feature only makes sense with a second
+   or third step, say so in the first request, so that it is designed once.
+ - Where helpful, include mockups, example workflows, or links to how other tools
+   solve the same problem.
+
+#### Building on a feature that just shipped
+
+Use a new feature in real work before you ask to extend it. A good follow-up
+request says what you hit while you used it: "the task timed out on 300 hosts",
+"the report has no column for X". A request that only exists because the first
+feature exists ("now that FOG has X, it should also do Y, Z, and W") is the
+part that belonged in the first request. It is judged as a new feature, with
+its own use case.
+
+#### How a request is decided
+
+The maintainers decide, because they build it, support it, and fix its bugs
+for years, unpaid. Every decision gets a reason. A request closed as not
+planned also says what would change the answer.
+
+ - **Out of scope** (see [What FOG is not](#what-fog-is-not)): closed as not
+   planned. A good argument for it is still an argument for a different tool.
+ - **In scope, no time right now**: left open with the `help wanted` label. A
+   pull request is welcome.
+ - **In scope and planned**: labeled and worked on.
+
+A closed request is reopened for new evidence: a use case that was not
+described, or many more people affected. It is not reopened because the same
+case is argued again.
+
 ### What FOG is not
 
 FOG is a network imaging system. It boots hosts over PXE, captures and deploys
@@ -272,7 +319,7 @@ images, and does the few post-deploy tasks that save a visit to the machine:
 AD join, printers, and snapins. FOG shows the state of that job. It does not
 manage systems that it does not own.
 
-So these requests are out of scope, and they are closed as not planned:
+So these requests are out of scope:
 
  - Management of the server's network stack: interfaces, routes, DNS priority,
    firewall rules, NAT, or uplink failover.
@@ -280,7 +327,8 @@ So these requests are out of scope, and they are closed as not planned:
    scans for devices that FOG does not image.
  - A second front end for a tool that already has one, for example a graphical
    installer.
- - Any feature that writes from FOG into another system.
+ - Any other feature that lets FOG change a system it does not own. AD join and
+   printer setup on the hosts FOG images are part of FOG's job.
 
 Each of these moves the learning curve into FOG instead of removing it. FOG
 then carries that system's security model, its differences per distribution,
@@ -289,22 +337,6 @@ does the job. If it must talk to FOG, use the REST API.
 
 The full reasoning is in
 [ADR 0053](docs/adr/0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md).
-
-### Suggesting Enhancements
-
-Enhancement suggestions are also tracked as
-[GitHub issues](https://github.com/FOGProject/fogproject/issues). Read
-[What FOG is not](#what-fog-is-not) first. When proposing one:
-
- - **Search first** to see if it's already been suggested.
- - Use a **clear, descriptive title**.
- - Describe the **current behavior** and the **behavior you'd like**, and explain
-   **why** it would be useful — ideally to more than just your own setup.
- - Where helpful, include mockups, example workflows, or links to how other tools
-   solve the same problem.
- - **One problem per issue.** A large proposal with many phases is hard to
-   review and is usually closed. Describe the one problem you hit and what you
-   saw.
 
 ### Your First Code Contribution
 
