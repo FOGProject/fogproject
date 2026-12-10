@@ -2796,7 +2796,9 @@ class Authorization extends FOGBase
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         $roleIDs = [];
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows. (array)false is [false], which
+        // made a phantom row with ID 0 (#2658).
+        foreach ($rows ?: [] as $row) {
             $roleIDs[] = (int)$row['rpRoleID'];
         }
         return $roleIDs;
@@ -2922,7 +2924,8 @@ class Authorization extends FOGBase
             ->query('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $membership[(int)$row['ruaRoleID']][] = (int)$row['ruaUserID'];
         }
         // Group membership as groupID => [userIDs].
@@ -2931,7 +2934,8 @@ class Authorization extends FOGBase
             ->query('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $groupMembers[(int)$row['ugmGroupID']][] = (int)$row['ugmUserID'];
         }
         // Group role assignments as groupID => [roleIDs].
@@ -2940,7 +2944,8 @@ class Authorization extends FOGBase
             ->query('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`')
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $groupRoles[(int)$row['rugGroupID']][] = (int)$row['rugRoleID'];
         }
         $starRoles = self::rolesHolding('*');
@@ -3052,7 +3057,8 @@ class Authorization extends FOGBase
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         $ids = [];
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $ids[] = (int)$row['uID'];
         }
         return $ids;
@@ -3078,7 +3084,8 @@ class Authorization extends FOGBase
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         $stored = [];
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $stored[(int)$row['uID']] = (string)$row['uAuthSource'];
         }
         return self::externalUsersGiven(
@@ -3134,7 +3141,8 @@ class Authorization extends FOGBase
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         $stored = [];
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             $stored[(int)$row['uID']] = (string)$row['uAPIOnly'];
         }
         return self::apiOnlyUsersGiven(
@@ -3521,7 +3529,8 @@ class Authorization extends FOGBase
                 )
                 ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
                 ->get();
-            foreach ((array)$rows as $row) {
+            // A failed query reads as no rows; see rolesHolding() (#2658).
+            foreach ($rows ?: [] as $row) {
                 $names[(int)$row['ttID']] = (string)$row['ttName'];
             }
         } catch (\Throwable $e) {

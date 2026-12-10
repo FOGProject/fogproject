@@ -743,7 +743,8 @@ class Identity extends FOGBase
             // A notice nobody can read is not worth failing a login for.
             return;
         }
-        foreach ((array)$rows as $row) {
+        // A failed query reads as no rows; see Authorization::rolesHolding() (#2658).
+        foreach ($rows ?: [] as $row) {
             self::setMessage(
                 sprintf(
                     _('%s viewed your account on %s.'),
