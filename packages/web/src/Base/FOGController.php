@@ -549,6 +549,17 @@ abstract class FOGController extends FOGBase
      */
     protected $found = false;
     /**
+     * Each association as it was first read, key => list of ids.
+     *
+     * Filled by loadItem() for an object that was found, and only then. The
+     * list a caller edits with set()/add()/remove() is compared with this to
+     * tell what the CALLER added and removed from what another writer did
+     * to the links since the read. See assocSetter() and Image::save().
+     *
+     * @var array
+     */
+    protected $assocBaseline = [];
+    /**
      * Writes the auditChange rows for this save.
      *
      * Attaches to the header the authorization gate wrote for this request.
@@ -1802,6 +1813,17 @@ abstract class FOGController extends FOGBase
             // immediately -- isDirty() should only ever report true for a
             // key a caller actually meant to write.
             unset($this->dirty[$key]);
+            // What the object held when it first read this association. Only
+            // for a row that exists: a new object has no links yet, and what
+            // its loader answers for an id of 0 is not a membership. See
+            // assocSetter(), which writes the difference from this and not
+            // the whole list.
+            if ($this->found
+                && !isset($this->databaseFields[$key])
+                && !array_key_exists($key, $this->assocBaseline)
+            ) {
+                $this->assocBaseline[$key] = (array)($this->data[$key] ?? []);
+            }
         }
         unset($methodCall);
 
@@ -2210,8 +2232,23 @@ abstract class FOGController extends FOGBase
             $assocstr
         );
 
+        // What THIS object changed, not what the table looks like now. The
+        // list was read lazily and edited in memory, so any link another
+        // writer added after that read is in $cur and not in $items: diffing
+        // $cur against $items would delete it. With the list as first read
+        // ($base) the caller's own work is $items against $base: the links
+        // it dropped, and the links it added. A link it dropped that is
+        // already gone, or one it added that is already there, is left alone.
+        // An object with no read of this list (new, or built from an array)
+        // has no $base and diffs the whole table as it always did.
+        $base = array_key_exists($plural, $this->assocBaseline)
+            ? self::positiveIntIds($this->assocBaseline[$plural])
+            : null;
+
         // Determine items to remove (in $cur but not in $items).
-        $rem = array_diff((array)$cur, (array)$items);
+        $rem = null === $base
+            ? array_diff((array)$cur, (array)$items)
+            : array_intersect(array_diff($base, $items), (array)$cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 $classCall,
@@ -2223,7 +2260,12 @@ abstract class FOGController extends FOGBase
         }
 
         // Determine items to add (in $items but not in $cur).
-        $diff = array_diff((array)$items, (array)$cur);
+        $diff = array_diff(
+            null === $base ? (array)$items : array_diff($items, $base),
+            (array)$cur
+        );
+        // The list is now what the table holds for this object's own edits.
+        $this->assocBaseline[$plural] = $items;
         if (!count($diff ?: [])) {
             return $this->_associationUpdated($classCall, $alterItem, [], $rem);
         }
