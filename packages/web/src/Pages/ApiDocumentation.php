@@ -113,8 +113,8 @@ class ApiDocumentation extends FOGPage
         echo '<div class="card-body">';
         echo '<p>';
         printf(
-            // translators: %s is a URL.
             _(
+                // translators: %s is a URL.
                 'Generated from this server\'s own routing and model metadata, '
                 . 'so it describes the classes and routes this install '
                 . 'exposes. The raw document is at %s.'

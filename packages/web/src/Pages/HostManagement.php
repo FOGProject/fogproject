@@ -9519,8 +9519,8 @@ class HostManagement extends FOGPage
                 ->set(
                     'name',
                     sprintf(
-                        /* translators: %d is a number of hosts */
                         ngettext(
+                            /* translators: %d is a number of hosts */
                             '%d selected host',
                             '%d selected hosts',
                             count($hosts)
@@ -9593,8 +9593,8 @@ class HostManagement extends FOGPage
                         // used to answer "Tasking created for 1 hosts".
                         // The count is passed twice on purpose -- once to
                         // choose the form, once for sprintf to interpolate.
-                        /* translators: %d is a number of hosts */
                         ngettext(
+                            /* translators: %d is a number of hosts */
                             'Tasking created for %d host',
                             'Tasking created for %d hosts',
                             count($hosts)

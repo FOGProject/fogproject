@@ -1190,8 +1190,8 @@ class Group extends FOGController
         }
         throw new MulticastSpeedSplitSuggested(
             sprintf(
-                /* translators: %d is a number of hosts */
                 ngettext(
+                    /* translators: %d is a number of hosts */
                     '%d host images much more slowly than the others, or has '
                     . 'a failing disk. A multicast session moves at the speed '
                     . 'of its slowest host.',
@@ -1225,9 +1225,9 @@ class Group extends FOGController
                 'hostCount' => $count
             ];
             $parts[] = sprintf(
-                /* translators: %1$s is a storage group name,
-                   %2$d a number of hosts */
                 ngettext(
+                    /* translators: %1$s is a storage group name,
+                       %2$d a number of hosts */
                     '%1$s: %2$d host',
                     '%1$s: %2$d hosts',
                     $count
@@ -1283,9 +1283,9 @@ class Group extends FOGController
         $summary = self::_bucketSummary($buckets);
         throw new MulticastSplitRequired(
             sprintf(
-                /* translators: %1$d is a number of storage groups, %2$s the
-                   groups and their host counts */
                 _(
+                    /* translators: %1$d is a number of storage groups, %2$s the
+                       groups and their host counts */
                     'A scheduled multicast must use one storage group, and '
                     . 'these hosts use %1$d (%2$s). Start it now and split '
                     . 'it, or schedule the hosts of each storage group '
@@ -1641,9 +1641,9 @@ class Group extends FOGController
                     $summary = self::_bucketSummary($buckets);
                     throw new MulticastSplitRequired(
                         sprintf(
-                            /* translators: %1$d is a number of storage
-                               groups, %2$s the groups and their host counts */
                             _(
+                                /* translators: %1$d is a number of storage
+                                   groups, %2$s the groups and their host counts */
                                 'The hosts use %1$d storage groups (%2$s). '
                                 . 'A multicast session streams from one '
                                 . 'storage group, so each group needs its '
