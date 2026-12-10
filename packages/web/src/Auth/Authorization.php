@@ -569,6 +569,33 @@ class Authorization extends FOGBase
      */
     const ADMIN_ONLY_PREFIX = 'adminonly.';
     /**
+     * The permission prefix of the unmapped fallback ('unmapped.<node>',
+     * 'unmapped.route.<name>'). Like ADMIN_ONLY_PREFIX, no role may hold it.
+     *
+     * @var string
+     */
+    const UNMAPPED_PREFIX = 'unmapped.';
+    /**
+     * Whether a permission name is in a reserved namespace that no role may
+     * hold: 'adminonly' or 'unmapped', bare or as a prefix, any case.
+     *
+     * @param string $name the permission or registry node name
+     *
+     * @return bool
+     */
+    private static function _isReservedName($name)
+    {
+        $name = strtolower((string)$name);
+        foreach ([self::ADMIN_ONLY_PREFIX, self::UNMAPPED_PREFIX] as $prefix) {
+            if ($name === rtrim($prefix, '.')
+                || 0 === strpos($name, $prefix)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * API model class => registry node. Sub-entities check their parent
      * entity's permission (a host's power management schedule is host
      * data, an imaging log is report data, ...). An action absent from
@@ -783,10 +810,13 @@ class Authorization extends FOGBase
         // answer 'unmapped.<node>' and 'unmapped.route.<name>' on purpose
         // because no role can hold them, and a plugin that registered the
         // node would make each of them grantable.
-        unset(
-            $registry[rtrim(self::ADMIN_ONLY_PREFIX, '.')],
-            $registry['unmapped']
-        );
+        // Every spelling is dropped: 'unmapped.*' or 'adminonly.x' would be
+        // grantable as a node of that name, and 'UNMAPPED' as a case variant.
+        foreach (array_keys($registry) as $node) {
+            if (self::_isReservedName($node)) {
+                unset($registry[$node]);
+            }
+        }
         return self::$_registry = $registry;
     }
     /**
@@ -3571,6 +3601,22 @@ class Authorization extends FOGBase
                 );
             }
             return;
+        }
+        // Refused whatever the registry holds: no role may hold a name in
+        // the adminonly or unmapped namespace.
+        if (self::_isReservedName($permName)) {
+            self::_auditRefusal(
+                'guard.grant',
+                'reserved permission: ' . $permName,
+                'rolepermission'
+            );
+            throw new \Exception(
+                sprintf(
+                    '%s: %s',
+                    _('Unknown permission'),
+                    $permName
+                )
+            );
         }
         $valid = ['*'];
         foreach ((array)self::registry() as $node => $actions) {

@@ -235,6 +235,60 @@ $t->check(
     false === Authorization::can('unmapped.plugundeclared', 7)
 );
 
+// Sub-keys and case variants: assertCanGrant() treats every registry key as a
+// grantable name plus '<key>.*', so each of these would have been grantable.
+$greedySubKeys = new class extends Hook {
+    public $name = 'GreedySubKeysHook';
+    public $description = 'test double';
+    public $active = true;
+
+    public function grab($arguments)
+    {
+        $arguments['registry']['unmapped.*'] = [];
+        $arguments['registry']['unmapped.route'] = ['x'];
+        $arguments['registry']['adminonly.plugadmin'] = [];
+        $arguments['registry']['UNMAPPED'] = ['y'];
+        $arguments['registry']['AdminOnly.x'] = [];
+    }
+};
+$hooks->register('PERMISSION_REGISTRY_DATA', [$greedySubKeys, 'grab']);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+$reg = Authorization::registry();
+foreach (['unmapped.*', 'unmapped.route', 'adminonly.plugadmin', 'UNMAPPED', 'AdminOnly.x'] as $key) {
+    $t->check("the registry drops the plugin key $key", !array_key_exists($key, $reg));
+}
+foreach (['unmapped.*', 'unmapped.route.x', 'adminonly.plugadmin', 'UNMAPPED.y', 'AdminOnly.x'] as $perm) {
+    $refused = false;
+    try {
+        Authorization::assertCanGrant($perm);
+    } catch (\Exception $e) {
+        $refused = true;
+    }
+    $t->check("assertCanGrant refuses $perm with the keys registered", $refused);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['host.view']]);
+foreach (['unmapped.anything', 'unmapped.route.x', 'adminonly.plugadmin'] as $perm) {
+    $t->check(
+        "a role holding none of them fails can($perm)",
+        false === Authorization::can($perm, 7)
+    );
+}
+// The second guard alone: assertCanGrant refuses even a registry that
+// carries the key (a registry() regression must not make it grantable).
+$ref = new \ReflectionProperty('FOG\Auth\Authorization', '_registry');
+$ref->setAccessible(true);
+$ref->setValue(null, ['unmapped.*' => [], 'adminonly.q' => ['z']]);
+foreach (['unmapped.*', 'adminonly.q', 'adminonly.q.z'] as $perm) {
+    $refused = false;
+    try {
+        Authorization::assertCanGrant($perm);
+    } catch (\Exception $e) {
+        $refused = true;
+    }
+    $t->check("assertCanGrant refuses $perm even if the registry holds it", $refused);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+
 // ------------------------------------------------------------ the router
 
 $actor = (new User())->set('id', 7)->set('name', 'policy-test');
