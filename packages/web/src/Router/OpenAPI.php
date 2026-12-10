@@ -1129,8 +1129,8 @@ class OpenAPI extends FOGBase
             : [];
         if (count($additional) > 0) {
             $out['description'] = sprintf(
-                // translators: %s is a comma separated list of field names.
                 _(
+                    // translators: %s is a comma separated list of field names.
                     'Responses may carry computed fields that are not columns '
                     . 'and are not settable through the generic create/edit '
                     . 'path: %s.'

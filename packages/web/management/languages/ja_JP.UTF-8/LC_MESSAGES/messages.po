@@ -1,6 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: \n"
 "PO-Revision-Date: \n"
 "Last-Translator: mashiro-mikage <rin.natsume.love@gmail.com>\n"
@@ -96,7 +97,7 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s: %2$s"
 
 #, php-format
-msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgid "%1$s (%2$s) · expires %3$s (this computer's clock)"
 msgstr ""
 
 #, php-format
@@ -115,6 +116,7 @@ msgstr "%1$s（ID: %2$s）を削除しました"
 msgid "%1$s (ID %2$s) was saved"
 msgstr "%1$s（ID: %2$s）を保存しました"
 
+#. translators: 1: a Secure Boot state, 2: a date and time
 #, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s（%2$s 時点）"
@@ -179,6 +181,8 @@ msgstr "%2$s 上の %1$s: %3$s"
 msgid "%1$s/min, link speed unknown, %3$s"
 msgstr ""
 
+#. translators: %1$s is a storage group name,
+#. %2$d a number of hosts
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -221,6 +225,7 @@ msgid "%d day"
 msgid_plural "%d days"
 msgstr[0] "残り %d 日"
 
+#. translators: %d is a number of days
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -234,6 +239,7 @@ msgstr "判定済み %d 件、未判定 %d 件: %s"
 msgid "%d firmware updates are running; the limit is %d"
 msgstr ""
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
@@ -247,6 +253,7 @@ msgstr "%d 台のホストに、実行できないイメージが割り当てら
 msgid "%d hosts in this group already have a task"
 msgstr ""
 
+#. translators: %d is a host count
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
@@ -310,6 +317,7 @@ msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "項目が見つかりません"
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "%d selected host"
 msgid_plural "%d selected hosts"
@@ -373,6 +381,8 @@ msgstr "登録済み"
 msgid "%s Image Transfer Log"
 msgstr "イメージ転送ログ"
 
+#. translators: %s is the sentence that names the storage
+#. groups
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
@@ -421,6 +431,7 @@ msgstr "%s を削除できませんでした。"
 msgid "%s deleted."
 msgstr "%s を削除しました。"
 
+#. translators: %s is the plugin name.
 #, php-format
 msgid "%s does not declare schema() migrations, so re-installing it would drop and recreate its tables. Uninstall it first if that is what you want."
 msgstr "%s には schema() によるマイグレーション定義がないため、再インストールするとテーブルが削除され、再作成されます。それを意図している場合は、先にアンインストールしてください。"
@@ -533,6 +544,8 @@ msgstr "%s が %s にあなたのアカウントを閲覧しました。"
 msgid "%s will be kept."
 msgstr "%s を保持します。"
 
+#. translators: %s is an imaging rate, such as
+#. "6.00 GB"
 #, php-format
 msgid "%s/min"
 msgstr ""
@@ -678,6 +691,7 @@ msgstr "90日"
 msgid "91 to 365 days"
 msgstr "91～365日"
 
+#. translators: first %s is the token list, second the to-many ones.
 #, php-format
 msgid "?expand accepts: %1$s, or all. Each to-many token (%2$s) also adds <token>_total and <token>_truncated."
 msgstr ""
@@ -1000,6 +1014,8 @@ msgstr "このページからアップロードされたルート CA 証明書�
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr "証明書とともにルート証明書（%s）が提供されました。FOG は、証明書に同梱されているというだけではルート証明書を信頼しません。「外部ルート CA」タブで明示的にインポートしてから、採用処理を行ってください。"
 
+#. translators: %1$d is a number of storage groups, %2$s the
+#. groups and their host counts
 #, php-format
 msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
 msgstr ""
@@ -2451,6 +2467,10 @@ msgstr "データベースに接続できません"
 msgid "Cannot create"
 msgstr "作成できません"
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s one of the things still referring to it (e.g.
+#. "location"). The English reads correctly whether one or many
+#. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
@@ -4280,6 +4300,7 @@ msgstr "グループを編集"
 msgid "Edit selected hosts"
 msgstr "選択したホストを編集"
 
+#. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
@@ -4293,6 +4314,7 @@ msgstr "Capone の全体設定を編集"
 msgid "Editing Global LDAP Settings"
 msgstr "LDAP の全体設定を編集"
 
+#. translators: %1$d is a host count, %2$s a group name
 #, fuzzy, php-format
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
@@ -5037,6 +5059,7 @@ msgstr "登録情報の削除に失敗しました: "
 msgid "Failed to install "
 msgstr "インストールに失敗しました: "
 
+#. translators: %s is the plugin name.
 #, php-format
 msgid "Failed to install %s"
 msgstr "%s のインストールに失敗しました"
@@ -5455,6 +5478,7 @@ msgstr "新しい証明書署名要求を生成"
 msgid "Generate a signing request"
 msgstr "証明書署名要求を生成"
 
+#. translators: %s is a URL.
 #, php-format
 msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
 msgstr "このサーバーのルーティング情報とモデルのメタデータから生成されるため、このインストール環境で公開されているクラスとルートが反映されています。元のドキュメントは %s にあります。"
@@ -6770,6 +6794,7 @@ msgstr ""
 msgid "Inherit - use the system ldap.conf setting"
 msgstr "継承（システムの ldap.conf 設定を使用）"
 
+#. translators: %s is the inherited default depth
 #, php-format
 msgid "Inherit global (%s)"
 msgstr "全体設定を継承（%s）"
@@ -6949,6 +6974,7 @@ msgstr "無効な単位"
 msgid "Invalid Windows product key"
 msgstr "無効な Windows プロダクトキー"
 
+#. translators: %s is the rejected value
 #, php-format
 msgid "Invalid certificate verification level: %s"
 msgstr "証明書の検証レベルが無効です: %s"
@@ -8405,10 +8431,6 @@ msgid "Network"
 msgstr "ネットワークプリンター"
 
 #, fuzzy
-msgid "Network  Settings"
-msgstr "ネットワークインターフェイス"
-
-#, fuzzy
 msgid "Network Discovery"
 msgstr "ネットワークプリンター"
 
@@ -8454,6 +8476,10 @@ msgstr "ネットワークプリンター"
 
 msgid "Network interface name."
 msgstr "ネットワークインターフェイス名。"
+
+#, fuzzy
+msgid "Network → Settings"
+msgstr "ネットワークインターフェイス"
 
 #, fuzzy
 msgid "Networks"
@@ -9630,6 +9656,7 @@ msgstr "OpenLDAP"
 msgid "Operation field not set"
 msgstr "操作フィールドが設定されていません"
 
+#. translators: %1$s is a class name, %2$s a db table.
 #, php-format
 msgid "Operations on %1$s, stored in the %2$s table."
 msgstr "%1$s に対する操作（%2$s テーブルに保存）。"
@@ -10256,6 +10283,8 @@ msgstr "FOG が通常要求する値をあらかじめ入力しています。�
 msgid "Predicted"
 msgstr "保護済み"
 
+#. translators: %1$s, %2$s and %3$s are times, such as
+#. "11 min"
 #, php-format
 msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
 msgstr ""
@@ -10870,6 +10899,7 @@ msgstr ""
 msgid "Removed"
 msgstr "削除済み"
 
+#. translators: %1$d row count, %2$s per-table breakdown
 #, php-format
 msgid "Removed %1$d association and satellite row(s) whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %2$s"
 msgstr "親レコードが存在しなくなった関連付けおよび従属レコードを %1$d 件削除し、外部キー制約を設定できるようにしました。テーブル別: %2$s"
@@ -10878,6 +10908,8 @@ msgstr "親レコードが存在しなくなった関連付けおよび従属レ
 msgid "Removed %1$d host(s) from %2$d group(s)."
 msgstr "%2$d 個のグループから %1$d 台のホストを削除しました。"
 
+#. translators: %1$d row count, %2$s group name,
+#. %3$s per-table breakdown
 #, php-format
 msgid "Removed or cleared %1$d row(s) in the \"%2$s\" group whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %3$s"
 msgstr "親レコードが存在しなくなった「%2$s」グループのレコードを %1$d 件削除またはクリアし、外部キー制約を設定できるようにしました。テーブル別: %3$s"
@@ -10885,6 +10917,7 @@ msgstr "親レコードが存在しなくなった「%2$s」グループのレ�
 msgid "Removed task type"
 msgstr "タスクタイプを削除しました"
 
+#. translators: %1$d tasks, %2$d scheduled tasks
 #, php-format
 msgid "Removed the virus scan task types. %1$d task(s) and %2$d scheduled task(s) were deleted with them; their run history remains in the task log."
 msgstr "ウイルススキャン用のタスクタイプを削除しました。これに伴いタスク %1$d 件とスケジュール済みタスク %2$d 件も削除されましたが、実行履歴はタスクログに残っています。"
@@ -10916,6 +10949,7 @@ msgstr "フィルターの名前または共有先を変更"
 msgid "Rename or remove one of them."
 msgstr "いずれかの名前を変更するか、削除してください。"
 
+#. translators: %d is a count of roles
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr "ロール名の一意性を確保するため、重複するロール名 %d 件を変更しました。アクセス権は変更されていません。"
@@ -11074,6 +11108,7 @@ msgstr "トークンをリセット"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "暗号化データのリセットは、FOG クライアントを再インストールした場合、またはデバッガーを使用している場合にのみ行ってください"
 
+#. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
 msgstr "応答には、データベースの列ではなく、汎用の作成・編集処理では設定できない計算済みフィールドが含まれる場合があります: %s。"
@@ -11916,6 +11951,7 @@ msgstr "サーバー情報です。すべてのフィールドは文字列で、
 msgid "Server identity"
 msgstr "サーバーの識別情報"
 
+#. translators: %d is a number of concurrent sessions
 #, php-format
 msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
@@ -12646,6 +12682,7 @@ msgstr "期間内未展開"
 msgid "Standard"
 msgstr ""
 
+#. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
 msgid_plural "Start %d multicast sessions?"
@@ -13365,6 +13402,7 @@ msgstr "タスクタイプが無効です"
 msgid "Task type update failed!"
 msgstr "タスクタイプの更新に失敗しました！"
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
@@ -13376,7 +13414,7 @@ msgstr "タスク"
 msgid "Team"
 msgstr "チーム"
 
-msgid "Temp (C)"
+msgid "Temp (°C)"
 msgstr ""
 
 #, fuzzy
@@ -14032,6 +14070,8 @@ msgstr ""
 msgid "The hosts changed. Reload the page and try again."
 msgstr ""
 
+#. translators: %1$d is a number of storage
+#. groups, %2$s the groups and their host counts
 #, php-format
 msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
@@ -16006,10 +16046,6 @@ msgstr "時間の単位は文字列で指定してください"
 msgid "Unknown"
 msgstr "不明"
 
-#, fuzzy
-msgid "Unknown  re-run the installer"
-msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
-
 msgid "Unknown DB error"
 msgstr "不明なデータベースエラー"
 
@@ -16068,6 +16104,10 @@ msgstr "不明な状態です。"
 
 msgid "Unknown upload error occurred"
 msgstr "不明なアップロードエラーが発生しました"
+
+#, fuzzy
+msgid "Unknown — re-run the installer"
+msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
 
 msgid "Unless it was declined with"
 msgstr "次の理由で拒否された場合を除き"
@@ -17186,6 +17226,7 @@ msgstr "完了できませんでした"
 msgid "could not be killed"
 msgstr "強制終了できませんでした"
 
+#. translators: 1: http or https, 2: why that value is in effect
 #, php-format
 msgid "currently %1$s (%2$s)"
 msgstr "現在 %1$s（%2$s）"
@@ -17800,6 +17841,7 @@ msgstr "reboot、shutdown、または空欄。"
 msgid "recommended"
 msgstr "推奨"
 
+#. translators: %s is a time zone name, e.g. America/Chicago
 #, fuzzy, php-format
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr "このサーバーが UTC に移行する前の記録です。%s で記録されました"
@@ -17982,6 +18024,8 @@ msgstr "次のものとともに使用される Initrd（初期 RAM ディスク
 msgid "the local login form stays available at %s"
 msgstr "ローカルログインフォームは %s で引き続き利用できます"
 
+#. translators: %d is a number of storage
+#. groups
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
@@ -19528,6 +19572,10 @@ msgstr "{node}"
 
 #~ msgid "Needs action string of ask, get, or list"
 #~ msgstr "action には ask、get、list のいずれかの文字列が必要です"
+
+#, fuzzy
+#~ msgid "Network  Settings"
+#~ msgstr "ネットワークインターフェイス"
 
 #~ msgid "New"
 #~ msgstr "新規"

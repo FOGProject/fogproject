@@ -1,6 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: FOG\n"
+"Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Tomasz Garncarek\n"
 "Language-Team: Polish\n"
@@ -100,7 +101,7 @@ msgid "%1$s (%2$d hosts)"
 msgstr "%1$s: %2$s"
 
 #, php-format
-msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgid "%1$s (%2$s) · expires %3$s (this computer's clock)"
 msgstr ""
 
 #, php-format
@@ -119,6 +120,7 @@ msgstr "Usunięto %1$s (ID %2$s)"
 msgid "%1$s (ID %2$s) was saved"
 msgstr "Zapisano %1$s (ID %2$s)"
 
+#. translators: 1: a Secure Boot state, 2: a date and time
 #, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (stan na %2$s)"
@@ -183,6 +185,8 @@ msgstr "%1$s na %2$s: %3$s"
 msgid "%1$s/min, link speed unknown, %3$s"
 msgstr ""
 
+#. translators: %1$s is a storage group name,
+#. %2$d a number of hosts
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -229,6 +233,7 @@ msgstr[0] "Pozostał %d dzień"
 msgstr[1] "Pozostały %d dni"
 msgstr[2] "Pozostało %d dni"
 
+#. translators: %d is a number of days
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -244,6 +249,7 @@ msgstr "%d rozstrzygniętych, %d nierozstrzygniętych: %s"
 msgid "%d firmware updates are running; the limit is %d"
 msgstr ""
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
@@ -259,6 +265,7 @@ msgstr "%d komputerów ma przypisany obraz, którego nie może uruchomić"
 msgid "%d hosts in this group already have a task"
 msgstr "Liczba komputerów w tej grupie, które mają już zadanie: %d"
 
+#. translators: %d is a host count
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d komputerów w tej grupie znajduje się poza Twoimi lokalizacjami i nie zostało uwzględnionych."
@@ -336,6 +343,7 @@ msgstr[0] "Nie znaleziono elementów"
 msgstr[1] "Nie znaleziono elementów"
 msgstr[2] "Nie znaleziono elementów"
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "%d selected host"
 msgid_plural "%d selected hosts"
@@ -405,6 +413,8 @@ msgstr "%s (niezarejestrowany)"
 msgid "%s Image Transfer Log"
 msgstr "Dziennik przesyłania obrazów"
 
+#. translators: %s is the sentence that names the storage
+#. groups
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
@@ -453,6 +463,7 @@ msgstr "Nie można usunąć %s."
 msgid "%s deleted."
 msgstr "Usunięto %s."
 
+#. translators: %s is the plugin name.
 #, php-format
 msgid "%s does not declare schema() migrations, so re-installing it would drop and recreate its tables. Uninstall it first if that is what you want."
 msgstr "%s nie deklaruje migracji schema(), więc ponowna instalacja spowodowałaby usunięcie i odtworzenie tabel. Jeśli tego oczekujesz, najpierw odinstaluj wtyczkę."
@@ -565,6 +576,8 @@ msgstr "%s wyświetlił(a) Twoje konto dnia %s."
 msgid "%s will be kept."
 msgstr "Element %s zostanie zachowany."
 
+#. translators: %s is an imaging rate, such as
+#. "6.00 GB"
 #, php-format
 msgid "%s/min"
 msgstr ""
@@ -710,6 +723,7 @@ msgstr "90 dni"
 msgid "91 to 365 days"
 msgstr "Od 91 do 365 dni"
 
+#. translators: first %s is the token list, second the to-many ones.
 #, php-format
 msgid "?expand accepts: %1$s, or all. Each to-many token (%2$s) also adds <token>_total and <token>_truncated."
 msgstr "?expand przyjmuje: %1$s lub all. Każda relacja wielowartościowa (%2$s) dodaje również pola <token>_total i <token>_truncated."
@@ -1030,6 +1044,8 @@ msgstr "Główny certyfikat CA przesłany na tej stronie. Brak, jeśli nie zosta
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr "Dołączono również certyfikat główny (%s). FOG nie ufa mu automatycznie — należy zaimportować go świadomie na karcie „Zewnętrzny główny CA”, a następnie przyjąć certyfikat."
 
+#. translators: %1$d is a number of storage groups, %2$s the
+#. groups and their host counts
 #, php-format
 msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
 msgstr ""
@@ -2453,6 +2469,10 @@ msgstr "Nie można połączyć się z bazą danych"
 msgid "Cannot create"
 msgstr "Nie można utworzyć"
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s one of the things still referring to it (e.g.
+#. "location"). The English reads correctly whether one or many
+#. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr "Nie można usunąć %1$s, ponieważ %2$s nadal się do niego odwołuje. Najpierw zmień przypisanie lub usuń zależność."
@@ -4274,6 +4294,7 @@ msgstr "Edytuj grupy"
 msgid "Edit selected hosts"
 msgstr "Edytuj wybrane komputery"
 
+#. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "Edycja %d wybranych komputerów. Żadne pole nie zostanie zmienione, jeśli tego nie wybierzesz."
@@ -4287,6 +4308,7 @@ msgstr "Edycja globalnych ustawień Capone"
 msgid "Editing Global LDAP Settings"
 msgstr "Edycja globalnych ustawień LDAP"
 
+#. translators: %1$d is a host count, %2$s a group name
 #, php-format
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr "Edycja %1$d komputerów w grupie %2$s. Żadne pole nie zostanie zmienione, jeśli tego nie wybierzesz."
@@ -5025,6 +5047,7 @@ msgstr "Nie udało się zapomnieć "
 msgid "Failed to install "
 msgstr "Nie udało się zainstalować "
 
+#. translators: %s is the plugin name.
 #, php-format
 msgid "Failed to install %s"
 msgstr "Nie udało się zainstalować %s"
@@ -5438,6 +5461,7 @@ msgstr "Utwórz nowe żądanie podpisania"
 msgid "Generate a signing request"
 msgstr "Utwórz żądanie podpisania"
 
+#. translators: %s is a URL.
 #, php-format
 msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
 msgstr "Wygenerowano na podstawie tras i metadanych modeli tego serwera, więc dokument opisuje klasy i endpointy udostępniane przez tę instalację. Surowy dokument znajduje się pod %s."
@@ -6746,6 +6770,7 @@ msgstr "Dziedzicz"
 msgid "Inherit - use the system ldap.conf setting"
 msgstr "Dziedzicz — użyj systemowego ustawienia ldap.conf"
 
+#. translators: %s is the inherited default depth
 #, php-format
 msgid "Inherit global (%s)"
 msgstr "Dziedzicz globalne (%s)"
@@ -6925,6 +6950,7 @@ msgstr "Nieprawidłowa jednostka"
 msgid "Invalid Windows product key"
 msgstr "Nieprawidłowy klucz produktu Windows"
 
+#. translators: %s is the rejected value
 #, php-format
 msgid "Invalid certificate verification level: %s"
 msgstr "Nieprawidłowy poziom weryfikacji certyfikatu: %s"
@@ -8368,10 +8394,6 @@ msgid "Network"
 msgstr "Sieć (MB/s)"
 
 #, fuzzy
-msgid "Network  Settings"
-msgstr "Interfejs sieciowy"
-
-#, fuzzy
 msgid "Network Discovery"
 msgstr "Drukarka sieciowa"
 
@@ -8417,6 +8439,10 @@ msgstr "Drukarka sieciowa"
 
 msgid "Network interface name."
 msgstr "Nazwa interfejsu sieciowego."
+
+#, fuzzy
+msgid "Network → Settings"
+msgstr "Interfejs sieciowy"
 
 #, fuzzy
 msgid "Networks"
@@ -9572,6 +9598,7 @@ msgstr "OpenLDAP"
 msgid "Operation field not set"
 msgstr "Nie ustawiono pola operacji"
 
+#. translators: %1$s is a class name, %2$s a db table.
 #, php-format
 msgid "Operations on %1$s, stored in the %2$s table."
 msgstr "Operacje na %1$s, przechowywane w tabeli %2$s."
@@ -10189,6 +10216,8 @@ msgstr "Wstępnie wypełnione wartościami, których zażądałby FOG. Jeśli ni
 msgid "Predicted"
 msgstr "Chronione"
 
+#. translators: %1$s, %2$s and %3$s are times, such as
+#. "11 min"
 #, php-format
 msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
 msgstr ""
@@ -10790,6 +10819,7 @@ msgstr "Usunąć instancję agenta dla %s? Agent przestanie się uwierzytelniać
 msgid "Removed"
 msgstr "Usunięto"
 
+#. translators: %1$d row count, %2$s per-table breakdown
 #, php-format
 msgid "Removed %1$d association and satellite row(s) whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %2$s"
 msgstr "Usunięto %1$d osieroconych powiązań i wierszy podrzędnych, których rekord nadrzędny nie istniał, aby umożliwić utworzenie ograniczeń kluczy obcych. Według tabel: %2$s"
@@ -10798,6 +10828,8 @@ msgstr "Usunięto %1$d osieroconych powiązań i wierszy podrzędnych, których 
 msgid "Removed %1$d host(s) from %2$d group(s)."
 msgstr "Usunięto %1$d komputerów z %2$d grup."
 
+#. translators: %1$d row count, %2$s group name,
+#. %3$s per-table breakdown
 #, php-format
 msgid "Removed or cleared %1$d row(s) in the \"%2$s\" group whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %3$s"
 msgstr "Usunięto lub wyczyszczono %1$d osieroconych wierszy w grupie „%2$s”, których rekord nadrzędny nie istniał, aby umożliwić utworzenie ograniczeń kluczy obcych. Według tabel: %3$s"
@@ -10805,6 +10837,7 @@ msgstr "Usunięto lub wyczyszczono %1$d osieroconych wierszy w grupie „%2$s”
 msgid "Removed task type"
 msgstr "Usunięto typ zadania"
 
+#. translators: %1$d tasks, %2$d scheduled tasks
 #, php-format
 msgid "Removed the virus scan task types. %1$d task(s) and %2$d scheduled task(s) were deleted with them; their run history remains in the task log."
 msgstr "Usunięto typy zadań skanowania antywirusowego. Razem z nimi skasowano %1$d zadań i %2$d zadań zaplanowanych; historia wykonania pozostaje w dzienniku zadań."
@@ -10835,6 +10868,7 @@ msgstr "Zmień nazwę filtra lub jego udostępnianie"
 msgid "Rename or remove one of them."
 msgstr "Zmień nazwę lub usuń jeden z nich."
 
+#. translators: %d is a count of roles
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr "Zmieniono nazwy %d zduplikowanych ról, aby przywrócić ich unikatowość. Nie zmieniono uprawnień."
@@ -10992,6 +11026,7 @@ msgstr "Zresetuj token"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "Reset danych szyfrowania wykonuj tylko po ponownej instalacji klienta FOG lub podczas debugowania"
 
+#. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
 msgstr "Odpowiedzi mogą zawierać pola obliczane, które nie są kolumnami i których nie można ustawiać przez ogólne trasy tworzenia/edycji: %s."
@@ -11824,6 +11859,7 @@ msgstr "Informacje o serwerze. Wszystkie pola są łańcuchami znaków; jeśli i
 msgid "Server identity"
 msgstr "Tożsamość serwera"
 
+#. translators: %d is a number of concurrent sessions
 #, php-format
 msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
@@ -12551,6 +12587,7 @@ msgstr "Nieaktualny"
 msgid "Standard"
 msgstr ""
 
+#. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
 msgid_plural "Start %d multicast sessions?"
@@ -13270,6 +13307,7 @@ msgstr "Nieprawidłowy typ zadania"
 msgid "Task type update failed!"
 msgstr "Aktualizacja typu zadania nie powiodła się!"
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
@@ -13283,7 +13321,7 @@ msgstr "Zadania"
 msgid "Team"
 msgstr "Zespół"
 
-msgid "Temp (C)"
+msgid "Temp (°C)"
 msgstr ""
 
 msgid "Test Email Failed"
@@ -13929,6 +13967,8 @@ msgstr "Maska nazwy komputera musi zawierać co najmniej jeden znak * oznaczają
 msgid "The hosts changed. Reload the page and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
 
+#. translators: %1$d is a number of storage
+#. groups, %2$s the groups and their host counts
 #, php-format
 msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
@@ -15894,10 +15934,6 @@ msgstr "Jednostka czasu musi być łańcuchem znaków"
 msgid "Unknown"
 msgstr "Nieznane"
 
-#, fuzzy
-msgid "Unknown  re-run the installer"
-msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
-
 msgid "Unknown DB error"
 msgstr "Nieznany błąd bazy danych"
 
@@ -15954,6 +15990,10 @@ msgstr ""
 
 msgid "Unknown upload error occurred"
 msgstr "Wystąpił nieznany błąd przesyłania"
+
+#, fuzzy
+msgid "Unknown — re-run the installer"
+msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
 
 msgid "Unless it was declined with"
 msgstr "Chyba że odrzucono przez"
@@ -17058,6 +17098,7 @@ msgstr "nie można ukończyć"
 msgid "could not be killed"
 msgstr "nie można zakończyć procesu"
 
+#. translators: 1: http or https, 2: why that value is in effect
 #, php-format
 msgid "currently %1$s (%2$s)"
 msgstr "obecnie %1$s (%2$s)"
@@ -17673,6 +17714,7 @@ msgstr "reboot, shutdown lub wartość pusta."
 msgid "recommended"
 msgstr "zalecane"
 
+#. translators: %s is a time zone name, e.g. America/Chicago
 #, php-format
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr "zapisano przed przejściem serwera na UTC lub w jego pobliżu; czas może być podany w %s albo UTC"
@@ -17850,6 +17892,8 @@ msgstr "initrd (początkowy dysk RAM), który znajduje się obok"
 msgid "the local login form stays available at %s"
 msgstr "lokalny formularz logowania pozostaje dostępny pod %s"
 
+#. translators: %d is a number of storage
+#. groups
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Usunięto %1$d sesji multicast bez grupy magazynu"
@@ -18269,6 +18313,10 @@ msgstr "{node}"
 
 #~ msgid "NOT"
 #~ msgstr "NIE"
+
+#, fuzzy
+#~ msgid "Network  Settings"
+#~ msgstr "Interfejs sieciowy"
 
 #~ msgid "New"
 #~ msgstr "Nowy"

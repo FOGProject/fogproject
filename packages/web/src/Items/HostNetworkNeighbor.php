@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 
 /**
@@ -296,6 +297,45 @@ class HostNetworkNeighbor extends FOGController
             }
         }
         return false;
+    }
+    /**
+     * Whether the signed-in user may see a host's switch data. Only a user
+     * who can already see it, on the host tab (host.view) or on Network
+     * Topology (settings.view), gets it on another page.
+     *
+     * @return bool
+     */
+    public static function canViewLinks(): bool
+    {
+        return Authorization::can('host.view')
+            || Authorization::can('settings.view');
+    }
+    /**
+     * The four link fields of one host, as the session page and the speed
+     * split dialog show them. A null row, a host with no discovery yet,
+     * gets "Not discovered" and three empty fields.
+     *
+     * @param array|null $row The row HostNetworkNeighborManager::sessionLinks()
+     *                        chose, or null.
+     *
+     * @return array switch, port, linkSpeed and vlan, all strings
+     */
+    public static function linkFields(?array $row): array
+    {
+        if (null === $row) {
+            return [
+                'switch' => _('Not discovered'),
+                'port' => '',
+                'linkSpeed' => '',
+                'vlan' => ''
+            ];
+        }
+        return [
+            'switch' => self::switchLabel($row),
+            'port' => (string)($row['portID'] ?? ''),
+            'linkSpeed' => self::speedLabel($row['speed'] ?? null),
+            'vlan' => self::vlanLabel($row['pvid'] ?? null, $row['vlans'] ?? '')
+        ];
     }
     /**
      * Show a stored link speed, in Mbps. Empty when FOS did not report one.
