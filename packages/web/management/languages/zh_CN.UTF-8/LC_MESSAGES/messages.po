@@ -14865,6 +14865,10 @@ msgstr ""
 msgid "The API is disabled"
 msgstr "捐款将被禁用"
 
+#, fuzzy
+msgid "The API-only flags could not be read, so this change is refused."
+msgstr "无法读取临时文件"
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 
@@ -15005,6 +15009,10 @@ msgstr "方法不存在"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
+
+#, fuzzy
+msgid "The account sign-in sources could not be read, so this change is refused."
+msgstr "无法读取临时文件"
 
 msgid "The address is no longer kept for this client."
 msgstr ""

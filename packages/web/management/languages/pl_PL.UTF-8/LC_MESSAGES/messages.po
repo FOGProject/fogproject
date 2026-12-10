@@ -13344,6 +13344,10 @@ msgstr ""
 msgid "The API is disabled"
 msgstr "API jest wyłączone"
 
+#, fuzzy
+msgid "The API-only flags could not be read, so this change is refused."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "Ścieżka certyfikatu CA jest zbyt długa (maks. 255 znaków)"
 
@@ -13480,6 +13484,10 @@ msgstr "Jedna z pozycji menu na liście nie istnieje."
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
+
+#, fuzzy
+msgid "The account sign-in sources could not be read, so this change is refused."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
 msgid "The address is no longer kept for this client."

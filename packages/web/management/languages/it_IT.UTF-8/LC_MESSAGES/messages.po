@@ -14607,6 +14607,10 @@ msgstr ""
 msgid "The API is disabled"
 msgstr "Il valore predefinito è disabilitato"
 
+#, fuzzy
+msgid "The API-only flags could not be read, so this change is refused."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr ""
 
@@ -14747,6 +14751,10 @@ msgstr "Metodo non esiste"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
+
+#, fuzzy
+msgid "The account sign-in sources could not be read, so this change is refused."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The address is no longer kept for this client."
 msgstr ""
