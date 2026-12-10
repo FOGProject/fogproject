@@ -76,6 +76,16 @@ class ProblemCode extends FOGBase
                 'request.refused' => [406, _('The request was refused')],
                 'request.conflict' => [409, _('Conflict')],
                 'request.too_large' => [413, _('The request is too large')],
+                // Write safety (phase 4): If-Match, Idempotency-Key and the
+                // rate limits. The server.busy code is a 503 that carries
+                // Retry-After: the object lock was not free in time.
+                'request.precondition_failed' => [412, _('The object changed since you read it')],
+                'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
+                'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
+                'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
+                'rate_limit.exceeded' => [429, _('Too many requests')],
+                'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],
+                'server.busy' => [503, _('The server is busy')],
                 'auth.unauthenticated' => [401, _('Authentication required')],
                 'auth.token_invalid' => [401, _('The token is not valid')],
                 'auth.token_revoked' => [401, _('The token was revoked')],

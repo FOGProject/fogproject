@@ -119,7 +119,9 @@ $cases[] = [
         [[1, 'asc'], [0, 'asc']],
         ['mainLink', 'association']
     ),
-    'expect' => 'ORDER BY `usergroupAssoc` ASC, `uName` ASC',
+    // Every order ends with the primary key (phase 4), so a page of equal
+    // names is the same page on every request.
+    'expect' => 'ORDER BY `usergroupAssoc` ASC, `uName` ASC, `uId` ASC',
 ];
 
 // The LDAP plugin tabs put a directory-server column before the association
@@ -137,7 +139,7 @@ $cases[] = [
         [[2, 'asc'], [0, 'asc']],
         ['mainLink', 'ldapserver', 'association']
     ),
-    'expect' => 'ORDER BY `usergroupAssoc` ASC, `lgName` ASC',
+    'expect' => 'ORDER BY `usergroupAssoc` ASC, `lgName` ASC, `lgID` ASC',
 ];
 
 // Group's tri-state tab labels are all/some/none, which sort alphabetically as
@@ -163,7 +165,7 @@ $cases[] = [
         ['mainLink', 'association']
     ),
     'expect' => "ORDER BY FIELD(`groupAssoc`,'all','some','none') ASC, "
-        . '`sName` ASC',
+        . '`sName` ASC, `sID` ASC',
 ];
 
 // The API path sends no order at all. GH-956 made that fall back to the
@@ -177,7 +179,7 @@ $cases[] = [
         ['do' => 'usergroupAssoc', 'dt' => 'association'],
     ],
     'request' => ['columns' => []],
-    'expect' => 'ORDER BY `uName` ASC',
+    'expect' => 'ORDER BY `uName` ASC, `uId` ASC',
 ];
 
 $failures = [];

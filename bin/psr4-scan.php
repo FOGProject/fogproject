@@ -193,6 +193,13 @@ const TABLE = [
     // router, beside the response helpers they extend.
     'Problem' => 'Router',
     'ProblemCode' => 'Router',
+    // Write safety of the REST API (phase 4): the entity tag and object lock,
+    // the Idempotency-Key store and the rate limits. Each extends FOGBase for
+    // the database link and the settings, which no RULES ancestry rule
+    // places. Router, beside the response helpers they answer through.
+    'ETag' => 'Router',
+    'Idempotency' => 'Router',
+    'RateLimit' => 'Router',
     'Authorization' => 'Auth',
     'CSRF' => 'Auth',
     'SiteScope' => 'Auth',

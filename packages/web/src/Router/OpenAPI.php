@@ -328,7 +328,23 @@ class OpenAPI extends FOGBase
                 'quote the request id to the administrator, who finds the',
                 'cause in the PHP error log. The body is',
                 '`application/problem+json` when the request sends that in',
-                '`Accept`, else `application/json`.'
+                '`Accept`, else `application/json`.',
+                '',
+                'Write safety: a single GET carries an `ETag`. Send it as',
+                '`If-Match` on the PUT or the DELETE of that object and a',
+                'change made by someone else in between answers 412',
+                '`request.precondition_failed` and nothing changes; send it',
+                'as `If-None-Match` on a GET to get a 304. A create or a',
+                'task create with an `Idempotency-Key` header runs once: a',
+                'repeat gets the stored answer with `Idempotent-Replayed:',
+                'true`. Every list is ordered by the primary key as its last',
+                'sort key, so paging with start and length repeats and',
+                'skips no row. Rate limits answer 429 with `Retry-After` and',
+                'the `RateLimit` and `RateLimit-Policy` headers; the',
+                'fog-agent channel and the web interface are not limited.',
+                'Only a presented credential that is refused counts as a',
+                'failed sign-in. FOG_API_AUTH_FAIL_LIMIT=0 disables the',
+                'failed sign-in limit; the window is at least 1 second.'
             ]),
             'license' => [
                 'name' => 'GPL-3.0',
@@ -402,8 +418,65 @@ class OpenAPI extends FOGBase
                     . 'response. The same id is in `instance` of an error '
                     . 'and in the server log.'),
                 'schema' => ['type' => 'string']
+            ],
+            'ETag' => [
+                'description' => _('The version of the stored object: a '
+                    . 'quoted 32 character hex string made from the stored '
+                    . 'row, not from the response body. Send it back in '
+                    . '`If-Match` on a PUT or a DELETE to change the object '
+                    . 'only if nobody changed it since, or in `If-None-Match` '
+                    . 'on a GET to get a 304 when it has not changed.'),
+                'schema' => ['type' => 'string']
+            ],
+            'Retry-After' => [
+                'description' => _('Seconds to wait before the same request '
+                    . 'is tried again. Sent with a 429, with a 503 '
+                    . '`server.busy` and with a 409 '
+                    . '`idempotency.in_progress`.'),
+                'schema' => ['type' => 'integer']
+            ],
+            'RateLimit-Policy' => [
+                'description' => _('The limit this request counted against, '
+                    . 'as `"<name>";q=<quota>;w=<window seconds>` '
+                    . '(draft-ietf-httpapi-ratelimit-headers). Sent on every '
+                    . 'limited response, a success included. A request on '
+                    . '/agent/v1/ or with a session cookie is not limited and '
+                    . 'carries neither header.'),
+                'schema' => ['type' => 'string']
+            ],
+            'RateLimit' => [
+                'description' => _('What is left of the limit, as '
+                    . '`"<name>";r=<remaining>;t=<seconds until the window '
+                    . 'resets>`.'),
+                'schema' => ['type' => 'string']
+            ],
+            'Idempotent-Replayed' => [
+                'description' => _('`true` when the answer is the stored '
+                    . 'answer of an earlier request with the same '
+                    . '`Idempotency-Key`, and this request ran nothing.'),
+                'schema' => ['type' => 'string']
             ]
         ];
+    }
+    /**
+     * Adds response headers to one response of an operation, keeping the
+     * headers it already documents.
+     *
+     * @param array  $responses The responses.
+     * @param string $status    The response status key, e.g. '200'.
+     * @param array  $names     The header names, each a component header.
+     *
+     * @return array
+     */
+    private static function _withHeaders(array $responses, $status, array $names)
+    {
+        foreach ($names as $name) {
+            $responses[$status]['headers'][$name] = [
+                '$ref' => '#/components/headers/' . $name
+            ];
+        }
+
+        return $responses;
     }
     /**
      * Adds the deprecation headers to the 200 response of a create or an
@@ -818,6 +891,25 @@ class OpenAPI extends FOGBase
                         'description' => _('An internal error. The body '
                             . 'carries a request id, not the cause.')
                     ];
+                }
+                // Every REST operation can be refused by a rate limit
+                // (RateLimit): 429 `rate_limit.exceeded`, or
+                // `rate_limit.auth_failures` before a credential is tested.
+                if (!isset($responses['429'])) {
+                    $responses = self::_withHeaders(
+                        $responses + [
+                            '429' => [
+                                'description' => _('Too many requests: the '
+                                    . 'caller is over a rate limit '
+                                    . '(`rate_limit.exceeded`), or its IP '
+                                    . 'address had too many failed sign-ins '
+                                    . '(`rate_limit.auth_failures`). Retry '
+                                    . 'after the Retry-After header.')
+                            ]
+                        ],
+                        '429',
+                        ['Retry-After', 'RateLimit', 'RateLimit-Policy']
+                    );
                 }
                 foreach ($responses as $status => $response) {
                     if ((int)$status < 400) {
@@ -1705,12 +1797,24 @@ class OpenAPI extends FOGBase
                 'create',
                 sprintf(_('Create a %s'), $class),
                 _('Also reachable as /create and /new.'),
-                self::_withDeprecationHeaders(
-                    self::_entityResponse($ref, _('The created object.'))
+                self::_withHeaders(
+                    self::_withDeprecationHeaders(
+                        self::_entityResponse($ref, _('The created object.'))
+                    ),
+                    '200',
+                    ['Idempotent-Replayed']
                 )
-                + self::_errorResponse('400', self::_createBadRequest($class))
-                + self::_errorResponse('409', self::_nameTaken()),
-                [],
+                + self::_errorResponse(
+                    '400',
+                    self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
+                )
+                + self::_errorResponse(
+                    '409',
+                    self::_nameTaken() . self::_idempotencyInProgress()
+                )
+                + self::_errorResponse('422', self::_idempotencyKeyReused())
+                + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
+                [['$ref' => '#/components/parameters/IdempotencyKey']],
                 self::_entityBody($ref)
             );
         }
@@ -1722,11 +1826,20 @@ class OpenAPI extends FOGBase
                 'indiv',
                 sprintf(_('Get one %s by id'), $class),
                 self::_expandNote($class)
-                . _('Fields withheld from list responses are returned here.'),
-                self::_entityResponse($ref),
-                count(Route::relationMap($class)) > 0
-                    ? [['$ref' => '#/components/parameters/expand']]
-                    : []
+                . _('Fields withheld from list responses are returned here. '
+                    . 'The ETag header names this version of the object; '
+                    . 'send it back in If-Match on a PUT or a DELETE.'),
+                self::_withHeaders(
+                    self::_entityResponse($ref),
+                    '200',
+                    ['ETag']
+                ) + self::_notModifiedResponse(),
+                array_merge(
+                    [['$ref' => '#/components/parameters/IfNoneMatch']],
+                    count(Route::relationMap($class)) > 0
+                        ? [['$ref' => '#/components/parameters/expand']]
+                        : []
+                )
             ),
         ];
         if ($writable) {
@@ -1736,10 +1849,15 @@ class OpenAPI extends FOGBase
                 sprintf(_('Update a %s'), $class),
                 _('Also reachable as /update and /edit. Send only the fields '
                     . 'being changed.'),
-                self::_withDeprecationHeaders(self::_entityResponse($ref))
+                self::_withHeaders(
+                    self::_withDeprecationHeaders(self::_entityResponse($ref)),
+                    '200',
+                    ['ETag']
+                )
                 + self::_errorResponse('400', self::_editBadRequest($class))
-                + self::_errorResponse('409', self::_nameTaken()),
-                [],
+                + self::_errorResponse('409', self::_nameTaken())
+                + self::_preconditionResponses(),
+                [['$ref' => '#/components/parameters/IfMatch']],
                 self::_entityBody(self::updateRef($ref))
             );
             $paths['/' . $class . '/{id}']['delete'] = self::_op(
@@ -1754,7 +1872,8 @@ class OpenAPI extends FOGBase
                         . 'database refused the delete. The message names '
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
-                )
+                ) + self::_preconditionResponses(),
+                [['$ref' => '#/components/parameters/IfMatch']]
             );
         }
 
@@ -2035,9 +2154,22 @@ class OpenAPI extends FOGBase
                         . 'the answer is 403. The generic create and update '
                         . 'routes for task and scheduledtask check the same '
                         . 'permission against the row\'s type.'),
-                    self::_emptyResponse()
-                    + self::_errorResponse('400', self::_bodyNotObject()),
-                    [],
+                    self::_withHeaders(
+                        self::_emptyResponse(),
+                        '200',
+                        ['Idempotent-Replayed']
+                    )
+                    + self::_errorResponse(
+                        '400',
+                        self::_bodyNotObject() . self::_idempotencyKeyInvalid()
+                    )
+                    + self::_errorResponse(
+                        '409',
+                        ltrim(self::_idempotencyInProgress())
+                    )
+                    + self::_errorResponse('422', self::_idempotencyKeyReused())
+                    + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
+                    [['$ref' => '#/components/parameters/IdempotencyKey']],
                     [
                         'required' => true,
                         'content' => [
@@ -3192,6 +3324,93 @@ class OpenAPI extends FOGBase
     {
         return _('Another object already has this name. Classes whose names '
             . 'need not be unique never answer this.');
+    }
+    /**
+     * The sentence a 400 adds for a bad Idempotency-Key header. It starts
+     * with a space, to follow the text before it.
+     *
+     * @return string
+     */
+    private static function _idempotencyKeyInvalid()
+    {
+        return ' ' . _('The Idempotency-Key header is empty, longer than 255 '
+            . 'characters or not printable ASCII (`idempotency.key_invalid`).');
+    }
+    /**
+     * The sentence a 409 adds for a key whose first request still runs. It
+     * starts with a space, to follow the text before it.
+     *
+     * @return string
+     */
+    private static function _idempotencyInProgress()
+    {
+        return ' ' . _('Also answered when the Idempotency-Key names a request '
+            . 'that is still running (`idempotency.in_progress`, with '
+            . 'Retry-After).');
+    }
+    /**
+     * The 422 text for a key that another request already used.
+     *
+     * @return string
+     */
+    private static function _idempotencyKeyReused()
+    {
+        return _('The Idempotency-Key was already used by this user for a '
+            . 'request with another method, path or body '
+            . '(`idempotency.key_reused`).');
+    }
+    /**
+     * The 503 text for a request whose idempotency store cannot be used.
+     *
+     * @return string
+     */
+    private static function _idempotencyStoreUnavailable()
+    {
+        return _('A request with an Idempotency-Key was sent and the '
+            . 'idempotency store cannot be used (`server.unavailable`). The '
+            . 'store fails closed: the request is not run, because a retry '
+            . 'of an unprotected request could create a second object. '
+            . 'Retry later, or send the request without the header.');
+    }
+    /**
+     * The 304 of a conditional GET.
+     *
+     * @return array
+     */
+    private static function _notModifiedResponse()
+    {
+        return self::_withHeaders(
+            [
+                '304' => [
+                    'description' => _('The If-None-Match header names the '
+                        . 'stored object now. No body.')
+                ]
+            ],
+            '304',
+            ['ETag']
+        );
+    }
+    /**
+     * The 412 and the 503 of a request with If-Match.
+     *
+     * @return array
+     */
+    private static function _preconditionResponses()
+    {
+        return self::_errorResponse(
+            '412',
+            _('If-Match does not name the stored object: it changed since '
+                . 'the ETag was read (`request.precondition_failed`). The '
+                . 'ETag header carries the current tag. Nothing was changed.')
+        ) + self::_withHeaders(
+            self::_errorResponse(
+                '503',
+                _('The object lock was not free in 5 seconds '
+                    . '(`server.busy`). Retry after the Retry-After header.')
+            ),
+            '503',
+            ['Retry-After']
+        );
     }
 
     /**
@@ -5572,6 +5791,57 @@ class OpenAPI extends FOGBase
     private static function _commonParameters()
     {
         return [
+            'IfMatch' => [
+                'name' => 'If-Match',
+                'in' => 'header',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'description' => _(
+                    'One or more entity tags from an earlier ETag header, or '
+                    . '`*`. The change is made only if one of them names the '
+                    . 'stored object now; otherwise the answer is 412 '
+                    . '`request.precondition_failed` and nothing changes. The '
+                    . 'server holds a lock on the object while it compares '
+                    . 'and saves, so two requests with the same tag cannot '
+                    . 'both succeed. A lock that stays busy answers 503 '
+                    . '`server.busy` with Retry-After. Without the header the '
+                    . 'request is unconditional.'
+                )
+            ],
+            'IfNoneMatch' => [
+                'name' => 'If-None-Match',
+                'in' => 'header',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'description' => _(
+                    'One or more entity tags, or `*`. When one names the '
+                    . 'stored object now, the answer is 304 with no body.'
+                )
+            ],
+            'IdempotencyKey' => [
+                'name' => 'Idempotency-Key',
+                'in' => 'header',
+                'required' => false,
+                'schema' => [
+                    'type' => 'string',
+                    'minLength' => 1,
+                    'maxLength' => 255
+                ],
+                'description' => _(
+                    'A client-chosen key, 1 to 255 printable ASCII '
+                    . 'characters. The first request with a key for your '
+                    . 'user runs; a repeat with the same method, path and '
+                    . 'body gets the stored answer with `Idempotent-Replayed: '
+                    . 'true`. The same key with another request answers 422 '
+                    . '`idempotency.key_reused`; a repeat while the first '
+                    . 'still runs answers 409 `idempotency.in_progress`. A '
+                    . '5xx is not stored, so that request may be retried. A '
+                    . 'stored answer is kept 24 hours. The store fails '
+                    . 'closed: if it cannot be used, a request that sends '
+                    . 'this header answers 503 `server.unavailable` and does '
+                    . 'not run.'
+                )
+            ],
             'start' => [
                 'name' => 'start',
                 'in' => 'query',

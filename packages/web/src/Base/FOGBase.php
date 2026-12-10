@@ -3927,7 +3927,7 @@ abstract class FOGBase
             return true;
         }
         return (bool) preg_match(
-            '#(token|secret|privkey|private_key|apikey)#i',
+            '#(token|secret|privkey|private_key|apikey|etag_key)#i',
             $key
         );
     }

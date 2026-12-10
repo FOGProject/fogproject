@@ -20,6 +20,60 @@ require_once __DIR__ . '/fog-test-harness.php';
 require_once __DIR__ . '/problem-cgi.php';
 
 /**
+ * A PDO that sleeps before it prepares a statement the case names.
+ *
+ * SNAP_SLOW_SQL is a PCRE for the statement and SNAP_SLOW_MS the pause. It
+ * widens the window between a request's read and its write, so a test can
+ * prove a lock closes a race that is otherwise a few microseconds wide.
+ */
+class ApiRouteSlowPdo extends \PDO
+{
+    /**
+     * @param string $statement The SQL.
+     * @param array  $options   The driver options.
+     *
+     * @return \PDOStatement|false
+     */
+    #[\ReturnTypeWillChange]
+    public function prepare($statement, $options = [])
+    {
+        $slow = (string)getenv('SNAP_SLOW_SQL');
+        if ('' !== $slow && 1 === preg_match($slow, (string)$statement)) {
+            usleep((int)getenv('SNAP_SLOW_MS') * 1000);
+        }
+
+        return parent::prepare($statement, $options);
+    }
+}
+
+/**
+ * Points the application's PDODB at a real scratch database.
+ *
+ * The connection is buffered, as the application's own is. FOG_TEST_DSN,
+ * FOG_TEST_USER and FOG_TEST_PASS name the server, as for every database test.
+ *
+ * @param string $database The scratch database the parent built.
+ *
+ * @return void
+ */
+function apiRouteBindRealDb($database)
+{
+    require_once __DIR__ . '/directory-db-connect.php';
+    putenv('FOG_DIRECTORY_TEST_DB=' . $database);
+    $user = getenv('FOG_TEST_USER');
+    $pass = getenv('FOG_TEST_PASS');
+    $dsn = rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';')
+        . ';dbname=' . $database . ';charset=utf8';
+    $pdo = new ApiRouteSlowPdo(
+        $dsn,
+        false === $user ? 'root' : $user,
+        false === $pass ? '' : $pass,
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
+    );
+    directoryTestBindPdodb($pdo);
+}
+
+/**
  * One request, in its own process. The real emitter ends it.
  *
  * @return void
@@ -58,7 +112,18 @@ function apiRouteChild()
     }
     $osRow['osID'] = 1;
     $osRow['osName'] = 'before';
-    $db->responder = function ($sql, $params) use ($userRow, $osRow, $withOsRow, $apiEnabled, $webroot) {
+    // SNAP_REAL_DB=<database>: the request runs against that real scratch
+    // database (the parent built and seeded it) instead of the fake. The
+    // write-safety tests need a real server: GET_LOCK, INSERT ... ON
+    // DUPLICATE KEY UPDATE and a unique index have no meaning on a fake.
+    $realDb = '' !== (string)getenv('SNAP_REAL_DB');
+    if ($realDb) {
+        apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+        // LoadGlobals builds this on a live server; a host create reaches
+        // code that logs through it.
+        FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    }
+    $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
@@ -93,7 +158,23 @@ function apiRouteChild()
     ) {
         FogTestHarness::setStatic('FOGBase', $property, $value);
     }
-    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    // User 2 exists only in the real-database seed (a second principal).
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['*']]);
+    // SNAP_SESSION=1: the request arrives with a valid session, so the
+    // router sees an already-authenticated user before any credential test.
+    if ($realDb && '1' === (string)getenv('SNAP_SESSION')) {
+        FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+    }
+    // SNAP_BARRIER=<prefix>: signal ready, then wait for <prefix>.go, so two
+    // children start their request at the same moment.
+    $barrier = (string)getenv('SNAP_BARRIER');
+    if ('' !== $barrier) {
+        touch($barrier . '.ready.' . getmypid());
+        $until = microtime(true) + 20;
+        while (!is_file($barrier . '.go') && microtime(true) < $until) {
+            usleep(1000);
+        }
+    }
     // The two writers of a Link header, in either order, with no route
     // between them.
     $scenario = (string)getenv('SNAP_SCENARIO');

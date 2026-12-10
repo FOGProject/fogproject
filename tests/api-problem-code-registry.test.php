@@ -41,7 +41,10 @@ $t->check('the core table lists the brief\'s codes', [] === array_diff(
         'validation.failed', 'server.internal', 'server.not_implemented', 'server.unavailable',
         'auth.token_invalid', 'auth.token_revoked', 'auth.csrf_invalid', 'auth.out_of_scope',
         'auth.network_denied', 'validation.required', 'validation.invalid',
-        'request.body_not_object', 'request.unknown_filter', 'server.database'
+        'request.body_not_object', 'request.unknown_filter', 'server.database',
+        // Write safety (phase 4)
+        'request.precondition_failed', 'idempotency.key_invalid', 'idempotency.key_reused',
+        'idempotency.in_progress', 'rate_limit.exceeded', 'rate_limit.auth_failures', 'server.busy'
     ],
     array_keys(ProblemCode::core())
 ));
@@ -108,7 +111,8 @@ $t->check('build() logs the unregistered code', false !== strpos((string)file_ge
 foreach ([
     400 => 'request.invalid', 401 => 'auth.unauthenticated', 403 => 'auth.forbidden',
     404 => 'route.not_found', 405 => 'request.method_not_allowed', 406 => 'request.refused',
-    409 => 'request.conflict', 413 => 'request.too_large', 422 => 'validation.failed',
+    409 => 'request.conflict', 412 => 'request.precondition_failed', 413 => 'request.too_large',
+    422 => 'validation.failed', 429 => 'rate_limit.exceeded',
     500 => 'server.internal', 501 => 'server.not_implemented', 503 => 'server.unavailable',
     418 => 'request.invalid', 502 => 'server.internal'
 ] as $status => $code) {

@@ -5316,6 +5316,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
             // Ask for the target disk on a boot-menu deploy (schema 548).
             'FOG_DISKSELECT_CONSOLE' => true,
+            // The REST API rate limit switch (schema 551): a 1/0 flag.
+            'FOG_API_RATE_LIMIT_ENABLED' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',
@@ -5367,6 +5369,12 @@ class FOGConfigurationPage extends FOGPage
             'FOG_SOFTWARE_DRIFT_INTERVAL' => true,
             // FOG Agent: Agent\DirectoryJoin::RETRY_MIN..RETRY_MAX
             'FOG_AGENT_JOIN_COOLDOWN' => ['min' => 60, 'max' => 86400],
+            // REST API rate limits (schema 551). 0 turns a limit off; the
+            // window is at least 1 second, as RateLimit reads it.
+            'FOG_API_RATE_LIMIT_PER_MINUTE' => ['min' => 0, 'max' => 10000000],
+            'FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => ['min' => 0, 'max' => 10000000],
+            'FOG_API_AUTH_FAIL_LIMIT' => ['min' => 0, 'max' => 10000000],
+            'FOG_API_AUTH_FAIL_WINDOW' => ['min' => 1, 'max' => 86400],
             // FOG View Settings
             'FOG_VIEW_DEFAULT_SCREEN' => ['set' => $viewvals],
             'FOG_DATA_RETURNED' => true,
@@ -6011,6 +6019,27 @@ class FOGConfigurationPage extends FOGPage
                 );
                 $input .= '</div>';
                 break;
+            case 'FOG_AD_DEFAULT_PASSWORD':
+            case 'FOG_API_ETAG_KEY':
+                // Secrets that never go into the page. FOG_API_ETAG_KEY is the
+                // key of the API entity tags (ETag::key()). The mask stands
+                // for the stored value, and the save below keeps the stored
+                // value when the mask comes back.
+                $input = '<div class="input-group">'
+                    . self::makeInput(
+                        'form-control',
+                        $row['settingID'],
+                        '',
+                        'password',
+                        $row['settingKey'],
+                        (
+                            $row['settingValue'] ?
+                            '********************************' :
+                            ''
+                        )
+                    )
+                    . '</div>';
+                break;
             case (preg_match('#pass#i', $row['settingKey'])
                 && !preg_match('#(valid|min)#i', $row['settingKey'])):
                 switch ($row['settingKey']) {
@@ -6023,22 +6052,6 @@ class FOGConfigurationPage extends FOGPage
                             $row['settingKey'],
                             $row['settingValue']
                         );
-                        break;
-                    case 'FOG_AD_DEFAULT_PASSWORD':
-                        $input = '<div class="input-group">'
-                            . self::makeInput(
-                                'form-control',
-                                $row['settingID'],
-                                '',
-                                'password',
-                                $row['settingKey'],
-                                (
-                                    $row['settingValue'] ?
-                                    '********************************' :
-                                    ''
-                                )
-                            )
-                            . '</div>';
                         break;
                     default:
                         $input = '<div class="input-group">'
@@ -6254,6 +6267,7 @@ class FOGConfigurationPage extends FOGPage
                 }
                 switch ($name) {
                     case 'FOG_AD_DEFAULT_PASSWORD':
+                    case 'FOG_API_ETAG_KEY':
                         $set = (
                             preg_match('/^\*{32}$/', $set) ?
                             self::getSetting($name) :

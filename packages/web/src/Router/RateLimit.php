@@ -1,0 +1,470 @@
+<?php
+/**
+ * Rate limits for the REST API.
+ *
+ * PHP version 7.4+
+ *
+ * @category RateLimit
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Base\FOGBase;
+
+/**
+ * Three fixed-window limits on the REST router, counted in `apiRateLimits`.
+ *
+ * | Bucket        | Key       | Counts                              | Default       |
+ * |---------------|-----------|-------------------------------------|---------------|
+ * | principal     | p:<id>    | each request of a signed-in caller  | 1200 / 60 s   |
+ * | anonymous     | i:<ip>    | each request to a route that needs  | 300 / 60 s    |
+ * |               |           | no sign-in                          |               |
+ * | auth-failures | f:<ip>    | each refused presented credential   | 20 / 300 s    |
+ *
+ * The principal id is the first 32 hex characters of the stored hash of a
+ * Bearer token (a token's own row id would cost a second lookup), and the
+ * user id for the legacy fog-api-token plus fog-user-token headers and for
+ * basic auth. The IP is REMOTE_ADDR only (User::requestAddress()). A
+ * forwarded-for header is never read, because a caller could write it.
+ *
+ * FLEET MODEL. The limiter lives in Route::__construct(), and
+ * packages/web/api/index.php is the only place that builds a Route, so the
+ * limits cover the REST router and nothing else. These are the callers of
+ * that router. The sizes are the assumptions this model was written for:
+ * 10,000 hosts running fog-agent, 50 storage nodes, 500 FOS sessions in an
+ * hour, 50 administrators in the web interface.
+ *
+ *   | Caller                         | Reaches the router?           | Rate at that size                  | Counted? |
+ *   |--------------------------------|-------------------------------|------------------------------------|----------|
+ *   | fog-agent (client certificate) | yes, /agent/v1/*              | poll every 60 s: 167 req/s total   | NO       |
+ *   | web interface (session cookie) | yes                           | one admin: a few req/s             | NO       |
+ *   | API token or basic auth        | yes                           | one script: 1 to 20 req/s          | principal|
+ *   | monitor on system/status, info | yes, no sign-in               | 20 probes, 1 per 60 s, one IP      | anonymous|
+ *   | plugin public route (IdP back) | yes, no sign-in               | 5000 sign-ins in 15 min: 6 / min   | anonymous|
+ *   | storage node                   | no: status/*.php, HMAC signed | 0 req/s                            | -        |
+ *   | FOS (500 boots an hour)        | no: service/*.php, status/*.php| 0 req/s                           | -        |
+ *   | legacy FOG client              | no: service/*.php             | 0 req/s                            | -        |
+ *   | PHP daemons (packages/service) | no: they read the database    | 0 req/s                            | -        |
+ *
+ * EXEMPT BY CONSTRUCTION
+ *  - /agent/v1/*. It is certificate-authenticated machine traffic at fleet
+ *    scale (167 req/s for 10,000 agents) and has no principal to count. It
+ *    never reads the settings or the tables here. Route::__construct() tests
+ *    the anchored agent prefix, the same test the agent gate uses, so a path
+ *    that merely contains the segment is not exempt.
+ *  - Every session-cookie request: a person in the web interface, already
+ *    CSRF-gated, and the dashboard polls from there.
+ *  - The routes that reach no limiter call at all: the storage node, FOS,
+ *    legacy client and daemon traffic of the table is not REST.
+ *
+ * The defaults do not throttle any caller above. The nearest is one script at
+ * 20 req/s, which equals the 1200 per minute default exactly; an integration
+ * that runs faster raises FOG_API_RATE_LIMIT_PER_MINUTE or sets it to 0.
+ *
+ * FAILED SIGN-INS. A 401 from _testToken(), _testBearer() or _testAuth() counts
+ * one failure for the caller's IP, but only when a credential was PRESENTED:
+ * the cases that write a rejection row to the audit trail, plus a bad
+ * basic-auth user or password. A request that sent no credential at all also
+ * ends in a 401, and counts nothing: it is not an attempt, and counting it
+ * would let one misconfigured client lock its own address out. Before any
+ * credential is tested, refuseBlockedSource() reads the failures of that IP,
+ * and at the limit it answers 429 `rate_limit.auth_failures` and tests
+ * nothing. So a correct credential from a blocked IP is refused until the
+ * window ends.
+ * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
+ * at least 1 second.
+ *
+ * SECURITY. This class sits in the authentication path and can only refuse
+ * EARLIER. Every public gate returns void: none returns a verdict that the
+ * caller could read as "authenticated", and none changes who is allowed. The
+ * credential tests run, unchanged, whenever the gate does not answer 429.
+ *
+ * FAIL OPEN. If the settings or the table cannot be read, no limit applies
+ * and one error_log line names the failure. A broken limiter must never take
+ * the API down. A setting that is not a number reads as its default, and the
+ * enable switch is on only for a stored 1, so a server that has not run the
+ * schema step has no limit.
+ *
+ * HEADERS. A limited response, success included, carries the IETF
+ * draft-ietf-httpapi-ratelimit-headers fields
+ * `RateLimit-Policy: "<name>";q=<quota>;w=<window>` and
+ * `RateLimit: "<name>";r=<remaining>;t=<seconds to reset>`. A 429 adds
+ * Retry-After in seconds.
+ *
+ * @category RateLimit
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class RateLimit extends FOGBase
+{
+    /**
+     * The window of the principal and anonymous buckets, in seconds.
+     */
+    const MINUTE = 60;
+    /**
+     * Defaults, used when a setting is not a number.
+     */
+    const DEFAULT_PER_MINUTE = 1200;
+    const DEFAULT_ANON_PER_MINUTE = 300;
+    const DEFAULT_AUTH_FAIL_LIMIT = 20;
+    const DEFAULT_AUTH_FAIL_WINDOW = 300;
+    /**
+     * Rows whose window ended more than this many seconds ago are deleted.
+     */
+    const PRUNE_AGE = 3600;
+    /**
+     * The most rows one clean-up deletes.
+     */
+    const PRUNE_LIMIT = 500;
+    /**
+     * A clean-up runs on about one request in this many.
+     */
+    private const PRUNE_ONE_IN = 100;
+    /**
+     * Whether this request already logged a failure of the limiter.
+     *
+     * @var bool
+     */
+    private static $_logged = false;
+    /**
+     * The settings, or null when the limiter is off.
+     *
+     * @return array|null enabled limits: perMinute, anonPerMinute,
+     *                    failLimit, failWindow
+     */
+    private static function _settings()
+    {
+        if ('1' !== trim((string)self::getSetting('FOG_API_RATE_LIMIT_ENABLED'))) {
+            return null;
+        }
+        list($perMinute, $anon, $failLimit, $failWindow) = self::getSetting(
+            [
+                'FOG_API_RATE_LIMIT_PER_MINUTE',
+                'FOG_API_RATE_LIMIT_ANON_PER_MINUTE',
+                'FOG_API_AUTH_FAIL_LIMIT',
+                'FOG_API_AUTH_FAIL_WINDOW'
+            ]
+        );
+
+        return [
+            'perMinute' => self::_number($perMinute, self::DEFAULT_PER_MINUTE),
+            'anonPerMinute' => self::_number($anon, self::DEFAULT_ANON_PER_MINUTE),
+            'failLimit' => self::_number($failLimit, self::DEFAULT_AUTH_FAIL_LIMIT),
+            'failWindow' => max(
+                1,
+                self::_number($failWindow, self::DEFAULT_AUTH_FAIL_WINDOW)
+            ),
+        ];
+    }
+    /**
+     * A setting as a whole number of 0 or more.
+     *
+     * @param mixed $value   The stored value.
+     * @param int   $default What a value that is not a number reads as.
+     *
+     * @return int
+     */
+    private static function _number($value, $default)
+    {
+        $value = trim((string)$value);
+        if ('' === $value || !ctype_digit($value)) {
+            return $default;
+        }
+
+        return (int)$value;
+    }
+    /**
+     * Logs a failure of the limiter once per request, then lets the request
+     * through (see FAIL OPEN).
+     *
+     * @param \Throwable $e The failure.
+     *
+     * @return void
+     */
+    private static function _failOpen(\Throwable $e)
+    {
+        if (self::$_logged) {
+            return;
+        }
+        self::$_logged = true;
+        error_log(
+            'FOG API: rate limiter unavailable, no limit applied: '
+            . self::shortName($e) . ': ' . $e->getMessage()
+        );
+    }
+    /**
+     * Adds one to a bucket and reads it back.
+     *
+     * One atomic statement does the add: a row from an older window restarts
+     * at 1, so two requests never lose a count.
+     *
+     * @param string $key    The bucket key.
+     * @param int    $window The window length in seconds.
+     * @param int    $now    The time.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return int The count in the current window, this request included.
+     */
+    private static function _add($key, $window, $now)
+    {
+        $start = $now - ($now % $window);
+        $pdo = self::$DB->link();
+        $pdo->prepare(
+            'INSERT INTO `apiRateLimits` (`rlKey`, `rlWindow`, `rlCount`) '
+            . 'VALUES (:key, :window, 1) '
+            . 'ON DUPLICATE KEY UPDATE '
+            . '`rlCount` = IF(`rlWindow` = VALUES(`rlWindow`), `rlCount` + 1, 1), '
+            . '`rlWindow` = VALUES(`rlWindow`)'
+        )->execute([':key' => $key, ':window' => $start]);
+        $count = self::_read($key, $start);
+        if (1 === random_int(1, self::PRUNE_ONE_IN)) {
+            self::_prune($now);
+        }
+
+        return $count;
+    }
+    /**
+     * Delete old bucket rows. Bounded, so one request never pays for a backlog.
+     *
+     * @param int $now The current time, in seconds.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return void
+     */
+    private static function _prune($now)
+    {
+        self::$DB->link()->prepare(
+            'DELETE FROM `apiRateLimits` WHERE `rlWindow` < :cutoff LIMIT '
+            . (int)self::PRUNE_LIMIT
+        )->execute([':cutoff' => $now - self::PRUNE_AGE]);
+    }
+    /**
+     * The count of a bucket in the window that starts at $start.
+     *
+     * @param string $key   The bucket key.
+     * @param int    $start The start of the current window.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return int 0 when the bucket has no row in that window.
+     */
+    private static function _read($key, $start)
+    {
+        $statement = self::$DB->link()->prepare(
+            'SELECT `rlWindow`, `rlCount` FROM `apiRateLimits` WHERE `rlKey` = :key'
+        );
+        $statement->execute([':key' => $key]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!is_array($row) || (int)$row['rlWindow'] !== (int)$start) {
+            return 0;
+        }
+
+        return (int)$row['rlCount'];
+    }
+    /**
+     * Sends the two RateLimit headers.
+     *
+     * @param string $name   The policy name.
+     * @param int    $limit  The quota.
+     * @param int    $window The window in seconds.
+     * @param int    $count  The count in this window.
+     * @param int    $now    The time.
+     *
+     * @return int Seconds until the window resets.
+     */
+    private static function _headers($name, $limit, $window, $count, $now)
+    {
+        $reset = $window - ($now % $window);
+        if (!headers_sent()) {
+            header(sprintf('RateLimit-Policy: "%s";q=%d;w=%d', $name, $limit, $window));
+            header(
+                sprintf(
+                    'RateLimit: "%s";r=%d;t=%d',
+                    $name,
+                    max(0, $limit - $count),
+                    $reset
+                )
+            );
+        }
+
+        return $reset;
+    }
+    /**
+     * Answers 429 and ends the request.
+     *
+     * @param string $code  rate_limit.exceeded or rate_limit.auth_failures.
+     * @param string $text  The message.
+     * @param int    $reset Seconds until the window resets.
+     *
+     * @return void
+     */
+    private static function _refuse($code, $text, $reset)
+    {
+        Route::refuse(
+            HTTPResponseCodes::HTTP_TOO_MANY_REQUESTS,
+            $code,
+            $text,
+            ['Retry-After: ' . max(1, (int)$reset)]
+        );
+    }
+    /**
+     * Counts one request of a signed-in caller, or answers 429.
+     *
+     * Called after the credential tests bound the acting user.
+     *
+     * @param string $principal The bucket id: b:<token hash> or u:<user id>.
+     *
+     * @return void
+     */
+    public static function countPrincipal($principal)
+    {
+        self::_countBucket(
+            'principal',
+            'p:' . $principal,
+            'perMinute',
+            self::MINUTE
+        );
+    }
+    /**
+     * Counts one request to a route that needs no sign-in, or answers 429.
+     *
+     * @param string $ip REMOTE_ADDR. '' (no address) is not counted.
+     *
+     * @return void
+     */
+    public static function countAnonymous($ip)
+    {
+        if ('' === $ip) {
+            return;
+        }
+        self::_countBucket(
+            'anonymous',
+            'i:' . $ip,
+            'anonPerMinute',
+            self::MINUTE
+        );
+    }
+    /**
+     * The shared body of countPrincipal() and countAnonymous().
+     *
+     * @param string $name    The policy name.
+     * @param string $key     The bucket key.
+     * @param string $setting The limit's name in _settings().
+     * @param int    $window  The window in seconds.
+     *
+     * @return void
+     */
+    private static function _countBucket($name, $key, $setting, $window)
+    {
+        $over = null;
+        try {
+            $settings = self::_settings();
+            $limit = null === $settings ? 0 : $settings[$setting];
+            if ($limit < 1) {
+                return;
+            }
+            $now = time();
+            $count = self::_add(substr($key, 0, 191), $window, $now);
+            $reset = self::_headers($name, $limit, $window, $count, $now);
+            if ($count > $limit) {
+                $over = $reset;
+            }
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+
+            return;
+        }
+        if (null !== $over) {
+            self::_refuse(
+                'rate_limit.exceeded',
+                _('Too many requests. Retry after the time in the Retry-After header.'),
+                $over
+            );
+        }
+    }
+    /**
+     * Answers 429 when this IP already used its failed sign-ins, before any
+     * credential is tested.
+     *
+     * Reads the count and changes nothing. A request under the limit
+     * returns and the credential tests run as they always did.
+     *
+     * @param string $ip REMOTE_ADDR. '' (no address) is not checked.
+     *
+     * @return void
+     */
+    public static function refuseBlockedSource($ip)
+    {
+        if ('' === $ip) {
+            return;
+        }
+        $over = null;
+        try {
+            $settings = self::_settings();
+            if (null === $settings || $settings['failLimit'] < 1) {
+                return;
+            }
+            $window = $settings['failWindow'];
+            $now = time();
+            $count = self::_read(substr('f:' . $ip, 0, 191), $now - ($now % $window));
+            if ($count >= $settings['failLimit']) {
+                $over = self::_headers(
+                    'auth-failures',
+                    $settings['failLimit'],
+                    $window,
+                    $count,
+                    $now
+                );
+            }
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+
+            return;
+        }
+        if (null !== $over) {
+            self::_refuse(
+                'rate_limit.auth_failures',
+                _('Too many failed sign-in attempts. Retry after the time in the Retry-After header.'),
+                $over
+            );
+        }
+    }
+    /**
+     * Records one failed sign-in for the caller's IP.
+     *
+     * Called just before a 401 from a credential test is sent, and only when
+     * the caller presented a credential. It never answers, and a failure to
+     * count is only logged.
+     *
+     * @return void
+     */
+    public static function authFailed()
+    {
+        try {
+            $ip = \FOG\Items\User::requestAddress();
+            if ('' === $ip) {
+                return;
+            }
+            $settings = self::_settings();
+            if (null === $settings || $settings['failLimit'] < 1) {
+                return;
+            }
+            self::_add(
+                substr('f:' . $ip, 0, 191),
+                $settings['failWindow'],
+                time()
+            );
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+        }
+    }
+}
