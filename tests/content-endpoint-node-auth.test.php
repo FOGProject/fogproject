@@ -44,6 +44,29 @@ mkdir($store . '/imgA/sub', 0777, true);
 file_put_contents($store . '/imgA/d1.img', 'AAAA');
 file_put_contents($store . '/imgA/sub/p.img', 'BB');
 register_shutdown_function(function () use ($store) {
+    // The symlinked index folder case: the link, then the folder it names.
+    @unlink($store . '/.chunks/index/imgA-real/sub/p.img.idx');
+    if (is_link($store . '/.chunks/index/imgA')) {
+        @unlink($store . '/.chunks/index/imgA');
+    }
+    $rm = function ($dir) use (&$rm) {
+        if (is_link($dir) || !is_dir($dir)) {
+            @unlink($dir);
+            return;
+        }
+        foreach ((array)scandir($dir) as $n) {
+            if ('.' !== $n && '..' !== $n) {
+                $rm($dir . '/' . $n);
+            }
+        }
+        @rmdir($dir);
+    };
+    $rm($store . '/.chunks/index/imgA-real');
+    @unlink($store . '/.chunks/index/imgA/sub/p.img.idx');
+    @rmdir($store . '/.chunks/index/imgA/sub');
+    @rmdir($store . '/.chunks/index/imgA');
+    @rmdir($store . '/.chunks/index');
+    @rmdir($store . '/.chunks');
     @unlink($store . '/imgA/sub/p.img');
     @unlink($store . '/imgA/d1.img');
     @rmdir($store . '/imgA/sub');
@@ -347,6 +370,74 @@ $images[10]['imageGeneration'] = 5;
 $r = $ask($q);
 $t->check('404: no manifest at the current generation', 404 === $r['status']);
 $images[10]['imageGeneration'] = 4;
+
+// op=index (ADR 0046, chunk replication): the node path only, with the checks
+// of op=file, and the header must carry the manifest's sha256 and size.
+$idxDir = $store . '/.chunks/index/imgA';
+$writeIdx = function (string $file, int $size, string $sha) use ($idxDir): void {
+    $path = $idxDir . '/' . $file . '.idx';
+    if (!is_dir(dirname($path))) {
+        mkdir(dirname($path), 0777, true);
+    }
+    file_put_contents(
+        $path,
+        json_encode(['format' => 1, 'file' => $file, 'size' => $size, 'mtime' => 1, 'sha256' => $sha]) . "\n"
+        . "0 {$size} " . str_repeat('0', 64) . "\n"
+    );
+};
+$qi = ['op' => 'index', 'imageid' => '10', 'nodeid' => '5', 'path' => 'sub/p.img'];
+$expectLine = 'X-Accel-Redirect: /fog-internal-images/.chunks/index/imgA/sub/p.img.idx';
+
+$r = $ask($qi);
+$t->check('404: op=index with no index file', 404 === $r['status'] && [] === $lines);
+$writeIdx('sub/p.img', 2, str_repeat('b', 64));
+$r = $ask($qi);
+$t->check(
+    '200: op=index hands the .idx under the node root to the web server',
+    200 === $r['status'] && '' === $r['body'] && in_array($expectLine, $lines, true)
+);
+$r = $ask($qi, [], [], $token);
+$t->check('404: a Bearer request for op=index is an unknown operation', 404 === $r['status'] && [] === $lines);
+$r = $ask($qi, ['signKey' => 'another-secret']);
+$t->check('401: op=index with a bad MAC', 401 === $r['status'] && [] === $lines);
+$peer = [
+    'id' => '7',
+    'time' => (string)$now,
+    'mac' => hash_hmac('sha256', "content\nfile\n10\n5\nsub/p.img\n7\n" . $now, 'lab-only-node-secret'),
+    'addr' => '10.0.0.7',
+];
+$r = ContentEndpoint::handle(null, $qi, $io, $peer);
+$t->check('401: the MAC of op=file replayed as op=index', 401 === $r['status']);
+$pulls['7|10'] = false;
+$r = $ask($qi);
+$t->check('403: op=index for a node that does not pull the image', 403 === $r['status'] && [] === $lines);
+$pulls['7|10'] = true;
+// An index exists for the path, so only the manifest check can refuse it.
+$writeIdx('nope.img', 2, str_repeat('b', 64));
+$r = $ask(['path' => 'nope.img'] + $qi);
+$t->check('404: op=index for a path the manifest does not name', 404 === $r['status'] && [] === $lines);
+@unlink($idxDir . '/nope.img.idx');
+foreach (['../secret', '/etc/passwd', 'D1.IMG'] as $path) {
+    $r = $ask(['path' => $path] + $qi);
+    $t->check("404: op=index for the path '$path'", 404 === $r['status'] && [] === $lines);
+}
+$writeIdx('sub/p.img', 2, str_repeat('c', 64));
+$r = $ask($qi);
+$t->check('404: a stale index (header sha256 is not the manifest\'s)', 404 === $r['status'] && [] === $lines);
+$writeIdx('sub/p.img', 3, str_repeat('b', 64));
+$r = $ask($qi);
+$t->check('404: an index whose header size is not the manifest\'s', 404 === $r['status'] && [] === $lines);
+$writeIdx('sub/p.img', 2, str_repeat('b', 64));
+$r = $ask($qi);
+$t->check('200: op=index again once the header matches', 200 === $r['status'] && in_array($expectLine, $lines, true));
+rename($idxDir, $idxDir . '-real');
+symlink($idxDir . '-real', $idxDir);
+$r = $ask($qi);
+$t->check('404: .chunks/index/<image> is a symlink', 404 === $r['status'] && [] === $lines);
+unlink($idxDir);
+rename($idxDir . '-real', $idxDir);
+$r = $ask(['path' => 'd1.img'] + $qi);
+$t->check('404: op=index for a manifest file that has no index', 404 === $r['status'] && [] === $lines);
 
 // A Bearer request keeps the step 1 behavior, node headers or not.
 $r = $ask(['op' => 'manifest', 'imageid' => '10'], [], [], $token);

@@ -286,6 +286,53 @@ class Host extends FOGController
      */
     private static $_hostalo = [];
     /**
+     * The columns a host's own client request writes: "it just reached us".
+     *
+     * Shared by the legacy FOG Client (FOGClient::__construct()) and the
+     * fog-agent poll (Route::agentPoll()), so both mark the host alive the
+     * same way. The caller adds its own check-in clock.
+     *
+     * pingstatus is reset to 0 because the client just spoke to us, so by
+     * definition the host is up.
+     *
+     * pingmethod is left alone. The host page labels lastping with it, and
+     * lastping is still the pinger's real probe, so clearing it on a check-in
+     * would drop a true label.
+     *
+     * Deliberately NOT stamping lastping. A check-in says the client is
+     * alive and can reach the server, which is a different fact from
+     * "FOGPingHosts could open a socket to it", and keeping the two apart is
+     * the entire point of having two columns (schema step 353).
+     *
+     * ip is the address this request arrived FROM, which is the only address
+     * anything here knows to be real -- the client never tells us its IP and
+     * does not need to, so this costs no protocol change and no client
+     * release. REMOTE_ADDR only: X-Forwarded-For is caller-supplied and would
+     * let anything that can reach this endpoint write any address it liked
+     * into a field the pinger acts on.
+     *
+     * It is written on every check-in rather than once, because its whole
+     * value is being recent: a DHCP lease moves, and a stored address that is
+     * not refreshed is how a ping ends up answered by whatever holds the
+     * lease now. PingHosts does not trust it on age alone either -- it
+     * confirms the MAC answering there is one this host registers before
+     * believing the reply. See Ping::identityMatches().
+     *
+     * @return array Friendly field names => values, for HostManager::update().
+     */
+    public static function checkinFields()
+    {
+        $fields = ['pingstatus' => 0];
+        $peer = filter_var(
+            trim((string)($_SERVER['REMOTE_ADDR'] ?? '')),
+            FILTER_VALIDATE_IP
+        );
+        if (false !== $peer) {
+            $fields['ip'] = $peer;
+        }
+        return $fields;
+    }
+    /**
      * Set value to key
      *
      * @param string $key   the key to set to

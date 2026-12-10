@@ -3443,7 +3443,14 @@ class Route extends FOGBase
         }
         // Through the seat: it writes this OS's row and mirrors it to the
         // host, so a second OS's poll never overwrites this OS's version.
-        \FOG\Agent\Seat::record($Host, $fields);
+        // Liveness and IP are host facts, written the way the legacy client
+        // writes them, so the Hosts Overview and PingHosts see an agent host
+        // as up. They ride the seat's one host write: a second update here
+        // would double the host-row writes on the busiest client path.
+        \FOG\Agent\Seat::record($Host, $fields, Host::checkinFields());
+        // The machine's own name, when the admin opted in. Before desired(),
+        // so the answer below carries the new name. Never fails the poll.
+        \FOG\Agent\ReportedName::apply($Host, (array)$body);
         $desired = \FOG\Agent\State::desired($Host, $body);
         $answer = [
             'status' => 'ok',

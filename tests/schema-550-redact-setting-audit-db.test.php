@@ -1,10 +1,10 @@
 <?php
 /**
- * Schema step 549 redacts the secret-setting rows already in auditChange
+ * Schema step 550 redacts the secret-setting rows already in auditChange
  * (#2672).
  *
  * Before the fix a save of a secret setting wrote its old and new value in
- * plain text into auditChange. This runs the REAL step 549 closure against a
+ * plain text into auditChange. This runs the REAL step 550 closure against a
  * scratch database and checks:
  *   - a sensitive setting's row, found by its label, loses both values and
  *     gets acRedacted = 1;
@@ -21,23 +21,23 @@
  * Usage:
  *   FOG_TEST_DSN='mysql:host=127.0.0.1;port=33118' \
  *   FOG_TEST_USER=root FOG_TEST_PASS= \
- *   php tests/schema-549-redact-setting-audit-db.test.php
+ *   php tests/schema-550-redact-setting-audit-db.test.php
  *
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
 if (!getenv('FOG_TEST_DSN')) {
-    echo "SKIP schema 549 redact setting audit: FOG_TEST_DSN not set\n";
+    echo "SKIP schema 550 redact setting audit: FOG_TEST_DSN not set\n";
     exit(0);
 }
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
-FogTestHarness::boot('schema-549-redact-setting-audit-db');
+FogTestHarness::boot('schema-550-redact-setting-audit-db');
 FogTestHarness::fakeDb();
 
 // Per-run name (#2532).
-$db = 'fog_schema549_test_' . getmypid();
+$db = 'fog_schema550_test_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $pdo = new \PDO(
@@ -58,16 +58,16 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps(
     dirname(__DIR__) . '/packages/web/commons/schema.php',
     $db,
-    549
+    550
 );
-$step = $steps[548] ?? null;
+$step = $steps[549] ?? null;
 if (!is_array($step) || 1 !== count($step) || !($step[0] instanceof \Closure)
     || false === strpos(
         file_get_contents((new \ReflectionFunction($step[0]))->getFileName()),
         'Redact the secret settings that audit rows already hold (#2672)'
     )
 ) {
-    fwrite(STDERR, "FAIL: schema 549 must be the redaction closure at index 548\n");
+    fwrite(STDERR, "FAIL: schema 550 must be the redaction closure at index 549\n");
     exit(1);
 }
 // A stub made by the collector's autoloader is eval'd, so it has no file.
@@ -80,7 +80,7 @@ if (!class_exists('FOG\Router\Route')
 
 // The closure reaches the database as self::$DB: query() then fetch() then
 // get(), plus escape(). A query that returns rows keeps them for get().
-class Schema549Db
+class Schema550Db
 {
     public $pdo;
     // Like PDODB: false after a good query, a message after a failed one.
@@ -116,7 +116,7 @@ class Schema549Db
         return $this->pdo->quote(trim($data));
     }
 }
-SchemaCollector::$DB = new Schema549Db();
+SchemaCollector::$DB = new Schema550Db();
 SchemaCollector::$DB->pdo = $pdo;
 
 // A missing table: the step returns true and creates nothing.
@@ -282,13 +282,13 @@ if (2 !== $left) {
 $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 $sys = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/System.php');
-if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 549) {
-    $failures[] = 'FOG_SCHEMA is below 549';
+if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 550) {
+    $failures[] = 'FOG_SCHEMA is below 550';
 }
 
 if ($failures) {
-    fwrite(STDERR, "FAIL: schema 549 redact setting audit\n  - " . implode("\n  - ", $failures) . "\n");
+    fwrite(STDERR, "FAIL: schema 550 redact setting audit\n  - " . implode("\n  - ", $failures) . "\n");
     exit(1);
 }
-echo "PASS  schema 549 redacts secret-setting auditChange rows by label and by id, twice\n";
+echo "PASS  schema 550 redacts secret-setting auditChange rows by label and by id, twice\n";
 exit(0);

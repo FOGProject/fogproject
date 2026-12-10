@@ -542,12 +542,25 @@ class HostManagement extends FOGPage
                 $holders[] = ':c' . $i;
                 $binds[':c' . $i] = (string)$code;
             }
+            // "Last seen" is the newest of the three check columns: the
+            // pinger's (hostLastPing), the legacy client's (hostLastCheckin)
+            // and the fog-agent's (hostAgentCheckin). GREATEST() answers NULL
+            // when any argument is NULL, so a column with no date (NULL or
+            // the zero date, see noDateSql()) is replaced by '' first, which
+            // sorts below every date, and an all-empty result is turned back
+            // into NULL.
+            $lastSeen = "NULLIF(GREATEST(";
+            foreach (['hostLastPing', 'hostLastCheckin', 'hostAgentCheckin'] as $i => $col) {
+                $lastSeen .= ($i ? ', ' : '')
+                    . 'IF(' . self::noDateSql("`$col`") . ", '', `$col`)";
+            }
+            $lastSeen .= "), '')";
             $rows = self::$DB->query(
                 "SELECT `hostID` AS `id`, `hostName` AS `name`, "
-                . "`hostIP` AS `ip`, `hostLastPing` AS `lastping` "
+                . "`hostIP` AS `ip`, $lastSeen AS `lastseen` "
                 . "FROM `hosts` WHERE `hostPending` = 0" . $scope
                 . " AND `hostPingCode` IN (" . implode(',', $holders) . ")"
-                . " ORDER BY `hostLastPing` IS NULL, `hostLastPing` DESC,"
+                . " ORDER BY $lastSeen IS NULL, $lastSeen DESC,"
                 . " `hostName` ASC LIMIT " . (self::OVERVIEW_OFFLINE_ROWS + 1),
                 [],
                 $binds
@@ -559,8 +572,8 @@ class HostManagement extends FOGPage
                     'name' => (string)$row['name'],
                     'ip' => (string)$row['ip'],
                     // The host list's own formatter for this column.
-                    'lastping' => self::validDate($row['lastping'])
-                        ? self::niceDate($row['lastping'])->format('Y-m-d H:i:s')
+                    'lastseen' => self::validDate($row['lastseen'])
+                        ? self::niceDate($row['lastseen'])->format('Y-m-d H:i:s')
                         : ''
                 ];
             }

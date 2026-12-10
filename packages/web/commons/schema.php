@@ -15451,6 +15451,29 @@ $this->schema[] = [
 ];
 // 549
 $this->schema[] = [
+    // Let the fog-agent report the machine name (FOG_AGENT_NAME_FROM_CLIENT).
+    // After a re-image, Intune or Entra names the machine and the FOG host
+    // keeps its old name. 1 makes FOG rename the host to the name the agent
+    // reports at each check-in. Default 0 keeps names flowing only from FOG
+    // to the machine. INSERT IGNORE keeps an administrator's value if the
+    // step runs again. The description holds no apostrophe: the SQL is a
+    // single-quoted literal. No DDL: it is one globalSettings row. A host
+    // with Hostname Changer or AD join on in FOG keeps its FOG name.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_AGENT_NAME_FROM_CLIENT','The fog-agent reports the name of the "
+    . "machine at each check-in, and FOG renames the host to match. Use this "
+    . "when something other than FOG names the machine, such as Intune. A host "
+    . "with the Hostname Changer module enabled keeps its FOG name and the "
+    . "agent renames the machine instead. A host with AD join on in FOG also "
+    . "keeps its FOG name. Needs a fog-agent release that "
+    . "reports its name; an older agent sends no name and the host keeps its "
+    . "name.',"
+    . "'0','FOG Agent')",
+];
+// 550
+$this->schema[] = [
     // Redact the secret settings that audit rows already hold (#2672).
     // Before the fix, a save of a secret setting (a password, a token,
     // FOG_NODE_API_KEY) wrote its old and new value in plain text into

@@ -186,10 +186,11 @@ class PingHosts extends FOGService
             // it proves the machine is up AND that the agent works, where
             // the ping only proves something answered a TCP port. It also
             // costs nothing here -- no lookup, no socket -- and
-            // FOGClient::__construct() has already set that host's
-            // pingstatus to 0, so skipping it changes nothing anyone can
-            // see on screen. It only stops the pinger spending a DNS
-            // lookup re-deriving a fact it was handed a minute ago.
+            // FOGClient::__construct() (legacy client) or Route::agentPoll()
+            // (fog-agent) has already set that host's pingstatus to 0, so
+            // skipping it changes nothing anyone can see on screen. It only
+            // stops the pinger spending a DNS lookup re-deriving a fact it
+            // was handed a minute ago.
             //
             // The window is this service's own sleep interval, which is the
             // only self-consistent choice: "did we hear from it since the
@@ -206,20 +207,14 @@ class PingHosts extends FOGService
             $cutoff = self::niceDate()
                 ->modify(sprintf('-%d seconds', (int)static::$zzz))
                 ->format('Y-m-d H:i:s');
-            $skip = [];
-            $checkins = Route::getIds(
-                'host',
-                [],
-                ['id', 'lastcheckin']
+            $skip = self::recentCheckins(
+                (array)Route::getIds(
+                    'host',
+                    [],
+                    ['id', 'lastcheckin', 'agentCheckin']
+                ),
+                $cutoff
             );
-            foreach ((array)$checkins as $row) {
-                $when = isset($row['lastcheckin']) ? $row['lastcheckin'] : '';
-                // String compare: both sides are 'Y-m-d H:i:s', which sorts
-                // lexicographically, so this needs no date parsing per host.
-                if ($when && self::validDate($when) && $when > $cutoff) {
-                    $skip[(int)$row['id']] = true;
-                }
-            }
             // Resolution is one blocking gethostbyname() per host, and with
             // the connects batched it WAS the dominant cost of a cycle --
             // measured on an 88-host database where 86 names do not resolve,
@@ -662,6 +657,37 @@ class PingHosts extends FOGService
         }
 
         return $results;
+    }
+    /**
+     * Hosts to leave unpinged: those whose newest client check-in is newer
+     * than the cutoff.
+     *
+     * @param array  $rows   Route::getIds() rows: id, lastcheckin, agentCheckin
+     * @param string $cutoff 'Y-m-d H:i:s'
+     *
+     * @return array hostID => true
+     */
+    public static function recentCheckins(array $rows, $cutoff)
+    {
+        $skip = [];
+        foreach ($rows as $row) {
+            // Two clients, two columns: the legacy FOG Client writes
+            // lastcheckin and the fog-agent writes agentCheckin. The
+            // newer valid one of the two is when the host last spoke.
+            $when = '';
+            foreach (['lastcheckin', 'agentCheckin'] as $col) {
+                $one = isset($row[$col]) ? $row[$col] : '';
+                if ($one && self::validDate($one) && $one > $when) {
+                    $when = $one;
+                }
+            }
+            // String compare: both sides are 'Y-m-d H:i:s', which sorts
+            // lexicographically, so this needs no date parsing per host.
+            if ($when && self::validDate($when) && $when > $cutoff) {
+                $skip[(int)$row['id']] = true;
+            }
+        }
+        return $skip;
     }
     public function serviceRun()
     {
