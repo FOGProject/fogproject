@@ -2751,11 +2751,9 @@ class Route extends FOGBase
      * gate (refuseBlockedSource) and every authFailed() call read this one
      * method, so they cannot disagree about which bucket a request is in.
      * A Bearer token decides the request alone (_testBearer), so it is the
-     * whole identity when present. The basic-auth name is lowercased because
-     * passwordValidate() finds the account with a `uName` lookup on a
-     * utf8mb3_general_ci column, which ignores case: `Admin` and `admin` are
-     * one account and must be one bucket. RateLimit stores only a hash of
-     * the value.
+     * whole identity when present. A basic-auth name is keyed by the account
+     * it resolves to (see the comment in the method). RateLimit stores only
+     * a hash of the value.
      *
      * @return string The identity, or '' when no credential was presented.
      */
@@ -2775,7 +2773,28 @@ class Route extends FOGBase
         }
         list($authUser) = self::_basicAuthCredentials();
         if ('' !== $authUser) {
-            return 'basic:' . strtolower($authUser);
+            // Key by the ACCOUNT, not the spelling. The same `uName` lookup
+            // passwordValidate() makes folds case, accents and trailing
+            // spaces (utf8mb3_general_ci), so `admin`, `Admin`, `admín` and
+            // `admin ` are one account. Keyed by spelling, a guesser would
+            // get a new bucket per spelling and multiply its guess budget.
+            // One indexed read: load() tests no password and writes nothing.
+            // A name that resolves to no account has nothing to guess, so
+            // its spellings may keep separate buckets. A token is random and
+            // has no such variants, so the token identities stay as they are.
+            try {
+                $account = (new User())
+                    ->set('name', $authUser)
+                    ->load('name');
+                if ($account->isValid()) {
+                    return 'basic-id:' . (int)$account->get('id');
+                }
+            } catch (\Throwable $e) {
+                // An unreadable lookup falls back to the spelling: the limit
+                // must never take the API down (RateLimit fails open too).
+            }
+
+            return 'basic:' . strtolower(trim($authUser));
         }
         $apitoken = trim(
             base64_decode(

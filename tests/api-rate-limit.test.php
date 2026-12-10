@@ -260,6 +260,29 @@ $t->check(
     'case variants of a basic-auth name land in one bucket (three failures in it, still four rows)',
     4 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 3')
 );
+// A basic-auth name is keyed by the ACCOUNT it resolves to: the uName lookup
+// folds case, accents and trailing spaces, so every spelling of `snapshot` is
+// one account and must be one bucket. An unknown name has no account and keeps
+// its own bucket.
+$reset();
+$set(['FOG_API_AUTH_FAIL_LIMIT' => 50, 'FOG_API_AUTH_FAIL_WINDOW' => 3600]);
+$basicAs = static function ($name) use ($get) {
+    return $get('/fog/os/1', ['HTTP_FOG_API_TOKEN' => base64_encode('servertoken'), 'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode($name . ':wrong')], false)['status'];
+};
+$spellings = ['snapshot', 'SNAPSHOT', "snapsh\xc3\xb3t", 'snapshot '];
+$answers = [];
+foreach ($spellings as $name) {
+    $answers[] = $basicAs($name);
+}
+$fold = (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `uName` = 'snapsh\xc3\xb3t'")->fetchColumn();
+$t->check('the fixture database folds the accent variant onto the account (else this test proves nothing)', 1 === $fold);
+$t->check('four spellings of one account answer 401', [401, 401, 401, 401] === $answers);
+$t->check('four spellings of one account are ONE bucket with four failures', 1 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 4'));
+$basicAs('nosuchuser');
+$basicAs('NoSuchUser');
+$basicAs('nosuchother');
+$t->check('an unknown name has no account: its case variants share a bucket, another name has its own', 3 === $count('SELECT COUNT(*) FROM `apiRateLimits`') && 1 === $count('SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlCount` = 2'));
+$t->check('another account (second) is a bucket of its own', 401 === $basicAs('second') && 4 === $count('SELECT COUNT(*) FROM `apiRateLimits`'));
 // A request that presents nothing is not an attempt: the gate checks nothing
 // and nothing is counted, even at a limit of 1 (no identity, no bucket).
 $reset();
