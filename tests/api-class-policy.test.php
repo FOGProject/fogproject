@@ -632,5 +632,39 @@ $t->check(
         && false === strpos($deletemass, 'readDeleteOnlyClasses')
 );
 
+// A reserved name already stored in rolePermissions (a direct DB write, or
+// a plugin on a release that did not refuse it) is never honored: the
+// resolver drops it, so only '*' satisfies the sentinels.
+$stored = FogTestHarness::fakeDb();
+$stored->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'FROM `roleUserAssoc`')
+        && false !== strpos($sql, '`rpName`')
+    ) {
+        return [
+            ['rpName' => 'unmapped.*'],
+            ['rpName' => 'unmapped.route.x'],
+            ['rpName' => 'adminonly.plugadmin'],
+            ['rpName' => 'host.view'],
+        ];
+    }
+    return [];
+};
+FogTestHarness::setStatic('Authorization', '_permCache', []);
+$held = Authorization::getPermissions(9);
+$t->check(
+    'a stored reserved permission is dropped by the resolver',
+    ['host.view'] === array_values($held)
+);
+foreach (['unmapped.plugx', 'unmapped.route.x', 'adminonly.plugadmin'] as $p) {
+    $t->check(
+        "a role storing a reserved row still cannot $p",
+        !Authorization::can($p, 9)
+    );
+}
+$t->check(
+    'the same role keeps its ordinary permission',
+    Authorization::can('host.view', 9)
+);
+
 @unlink($errorLog);
 $t->finish();

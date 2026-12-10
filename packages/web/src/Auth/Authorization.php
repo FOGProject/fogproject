@@ -1173,7 +1173,12 @@ class Authorization extends FOGBase
         $perms = [];
         foreach ($rows as $row) {
             $name = trim((string)($row['rpName'] ?? ''));
-            if ('' !== $name) {
+            // A reserved name (unmapped / adminonly) is never honored, even
+            // if a row already holds one: it came from a direct DB write or
+            // from a plugin on a release that did not refuse it. Only '*'
+            // satisfies the sentinels, so "no role holds them" is a property
+            // of the resolver, not only of the writers.
+            if ('' !== $name && !self::_isReservedName($name)) {
                 $perms[] = $name;
             }
         }
