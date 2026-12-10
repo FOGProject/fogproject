@@ -3448,6 +3448,9 @@ class Route extends FOGBase
         // as up. They ride the seat's one host write: a second update here
         // would double the host-row writes on the busiest client path.
         \FOG\Agent\Seat::record($Host, $fields, Host::checkinFields());
+        // The machine's own name, when the admin opted in. Before desired(),
+        // so the answer below carries the new name. Never fails the poll.
+        \FOG\Agent\ReportedName::apply($Host, (array)$body);
         $desired = \FOG\Agent\State::desired($Host, $body);
         $answer = [
             'status' => 'ok',
