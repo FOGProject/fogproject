@@ -14978,6 +14978,39 @@ _resolveWebLeafPaths() {
             rm -f "${leaf}.new" >>$error_log 2>&1
         fi
     fi
+    # The same adoption for the leaf files that are links to the COMM keypair.
+    # Before the zone split, the vhost served .srvprivate.key and .srvpublic.crt,
+    # and an earlier run linked .webLeaf.key (or .webLeaf.pem) to them. The
+    # settings above repoint only the RECORDED path, so the link itself stays.
+    # _retireSnapinSsl then removes $snapindir/ssl, the link dangles, and genrsa
+    # writes through it: "Can't open .../.webLeaf.key for writing, No such file
+    # or directory", on every run. While it still resolves, the vhost serves
+    # the comm key, which is the thing the split exists to stop.
+    #
+    # Removing the link lets _createWebLeaf mint the web zone's own key and
+    # re-sign the leaf. Matched first by the link's own target NAME: the comm
+    # keypair's two, plus srvpublic.crt, the pre-split copy of the comm leaf in
+    # the web tree. Then removed only when it dangles, resolves into the client
+    # zone, or IS the web-tree srvpublic.crt, which createSSLCA rewrites from the
+    # comm leaf on every run. A 1.5 admin could point .srvpublic.crt and
+    # .srvprivate.key at their own ACME files, and createSSLCA links the leaf to
+    # them; a live link that resolves anywhere else is that, and it stays.
+    local clientzone webcopy target
+    clientzone="$(readlink -f -- "$(_pkiZoneDir client)" 2>/dev/null)"
+    webcopy="$(readlink -f -- "$webdirdest/management/other/ssl/srvpublic.crt" 2>/dev/null)"
+    for f in .webLeaf.key .webLeaf.pem; do
+        [[ -L ${leafdir}/${f} ]] || continue
+        case "$(basename -- "$(readlink -- "${leafdir}/${f}")")" in
+            .srvprivate.key|.srvpublic.crt|srvpublic.crt) ;;
+            *) continue ;;
+        esac
+        target="$(readlink -f -- "${leafdir}/${f}" 2>/dev/null)"
+        if [[ ! -e ${leafdir}/${f} ]] \
+            || [[ -n $clientzone && $target == "$clientzone"/* ]] \
+            || [[ -n $webcopy && $target == "$webcopy" ]]; then
+            rm -f -- "${leafdir}/${f}" >>$error_log 2>&1
+        fi
+    done
 }
 # The certificate the web server actually serves.
 #

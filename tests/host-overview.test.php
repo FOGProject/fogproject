@@ -189,6 +189,17 @@ $pdo->exec(
     . '`hostPingCode`, `hostLastPing`, `hostAgentFingerprint`, '
     . '`hostAgentVersion`) VALUES ' . implode(', ', $values)
 );
+// "Last Seen" is the newest of hostLastPing, hostLastCheckin and
+// hostAgentCheckin. off30 pinged on 12-01 but its agent checked in on 12-09
+// with no legacy check-in (NULL); off29 has a legacy check-in on 12-08.
+$pdo->exec(
+    "UPDATE `hosts` SET `hostAgentCheckin` = '2026-12-09 08:00:00' "
+    . "WHERE `hostID` = 30"
+);
+$pdo->exec(
+    "UPDATE `hosts` SET `hostLastCheckin` = '2026-12-08 08:00:00' "
+    . "WHERE `hostID` = 29"
+);
 $pdo->exec(
     'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`) VALUES '
     // active, in scope / active, out of scope / done / active, hostless
@@ -221,8 +232,18 @@ $t->check(
     30 - HostManagement::OVERVIEW_OFFLINE_ROWS === $d['offlineMore']
 );
 $t->check(
-    'most recently seen first',
-    '2026-12-03' === substr($d['offlineHosts'][0]['lastping'], 0, 10)
+    'Last Seen is the agent check-in when it is newer than the ping, and sorts first',
+    'off30' === $d['offlineHosts'][0]['name']
+        && '2026-12-09 08:00:00' === $d['offlineHosts'][0]['lastseen']
+);
+$t->check(
+    'Last Seen is the legacy check-in when it is the newest, and sorts second',
+    'off29' === $d['offlineHosts'][1]['name']
+        && '2026-12-08 08:00:00' === $d['offlineHosts'][1]['lastseen']
+);
+$t->check(
+    'then the ping, most recently seen first',
+    '2026-12-03' === substr($d['offlineHosts'][2]['lastseen'], 0, 10)
 );
 $names = array_column($d['offlineHosts'], 'name');
 $t->check('an out-of-scope host is never listed', !in_array('away35', $names, true));

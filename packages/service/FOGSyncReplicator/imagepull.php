@@ -14,15 +14,29 @@
  * The two talk over stdin and stdout, one JSON line per message:
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
- *    "cached"}} or {"sweep": {"root", "keep"}};
+ *    "cached", "sources": [{"folder"}], "class"}} or {"sweep": {"root",
+ *    "keep"}}. "sources" are the image folders chunks may come from, this
+ *    image first. "class" is the installed ImageChunker.php;
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} or {"need": path}, with {"hashing": path}
- *    at least every HASHING_EVERY seconds while a file is hashed, then
- *    {"listed": n};
+ *    at least every HASHING_EVERY seconds while a file is hashed or a local
+ *    index is scanned, then {"listed": n}, with "chunked": [paths] when a
+ *    local index with the current chunk parameters exists for the needs;
  *  - daemon -> child, for each need: {"file": path, "size": S} and exactly S
- *    raw bytes;
+ *    raw bytes; or, for a path in "chunked": {"chunked": path, "size": S,
+ *    "index": N} and exactly N bytes of the master's index of the file;
+ *  - child -> daemon, for a chunked file: {"refused": path} (the index is not
+ *    valid, or its need-set would not fit in memory) or {"nolocal": path}
+ *    (no local index holds a chunk of it); the daemon then sends a "file"
+ *    frame. Otherwise,
+ *    for each run of missing chunks, {"fetch": path, "offset": o, "length":
+ *    l}. The daemon answers {"range": path, "offset": o, "length": l} and
+ *    exactly l bytes, or {"abandon": path}, which ends the chunked try
+ *    (the daemon then sends a "file" frame). The file ends with "wrote" or
+ *    {"mismatch": path}; the daemon then sends a "file" frame, once;
  *  - child -> daemon, for each file: {"wrote": path, "size", "mtime",
- *    "ctime", "sha256"} or {"error": path, "message"};
+ *    "ctime", "sha256"} (a chunked file adds "local", "downloaded" chunks and
+ *    "bytes" downloaded) or {"error": path, "message"};
  *  - child -> daemon at the end: {"done": true} after the deletes, or
  *    {"failed": message}.
  *
@@ -91,6 +105,68 @@ class ImagePullChild
      */
     const CHUNK = 1048576;
     /**
+     * One chunk line of an index: offset, length, sha256 and "\n". The one
+     * form every reader of a master index uses.
+     *
+     * @var string
+     */
+    const INDEX_LINE = '/^(\d{1,15}) (\d{1,15}) ([0-9a-f]{64})\n$/D';
+    /**
+     * The bytes of memory the need-set holds for one index line. Measured at
+     * about 160 B per entry; 200 gives a margin.
+     *
+     * @var int
+     */
+    const NEED_ENTRY_BYTES = 200;
+    /**
+     * The part of the memory headroom the need-set may use. The rest is the
+     * margin for the other buffers of the process.
+     *
+     * @var float
+     */
+    const HEADROOM_USABLE = 0.75;
+    /**
+     * The part of the free RAM (MemAvailable) a need-set may raise
+     * memory_limit into. Half leaves room for the page cache the copy
+     * itself uses and for the other services on the node.
+     *
+     * @var float
+     */
+    const MEM_AVAILABLE_SHARE = 0.5;
+    /**
+     * The deepest index folder _walkIdx() enters: a bound that stops a loop.
+     *
+     * @var int
+     */
+    const WALK_DEPTH = 16;
+    /**
+     * _scan() sends a keepalive check once in 1024 entries. A mask, so a
+     * power of two less one.
+     *
+     * @var int
+     */
+    const TICK_MASK = 1023;
+    /**
+     * The most chunks of one run, so a run of tiny chunks cannot hold the
+     * daemon's request open.
+     *
+     * @var int
+     */
+    const RUN_CHUNKS = 4096;
+    /**
+     * The most open source files at one time.
+     *
+     * @var int
+     */
+    const MAX_HANDLES = 16;
+    /**
+     * The clock, in Unix seconds: fn(): int. A test replaces it to make a
+     * scan look slow.
+     *
+     * @var callable
+     */
+    public $clock;
+    /**
      * The chmod of a file or folder: fn(string $path, int $mode): bool. A
      * test replaces it to see the calls.
      *
@@ -104,6 +180,22 @@ class ImagePullChild
      * @var callable
      */
     public $devOf;
+    /**
+     * The bytes of memory this process may still use: fn(): int. The
+     * memory_limit this process started with (not a raised one) less what is
+     * in use now; PHP_INT_MAX when there is no limit. A test replaces it to make the need-set not fit.
+     *
+     * @var callable
+     */
+    public $headroom;
+    /**
+     * The bytes of RAM the kernel says are free: fn(): int, from
+     * /proc/meminfo MemAvailable; 0 when it cannot be read, so the limit is
+     * never raised blind. A test replaces it.
+     *
+     * @var callable
+     */
+    public $memAvailable;
     /**
      * The uid this script runs as: the owner a temporary folder must have.
      * A test replaces it to stand for another owner.
@@ -124,6 +216,49 @@ class ImagePullChild
      */
     private $_out;
     /**
+     * The real ftppath of the running job.
+     *
+     * @var string
+     */
+    private $_realRoot = '';
+    /**
+     * The image folder of the running job.
+     *
+     * @var string
+     */
+    private $_jobFolder = '';
+    /**
+     * The folders chunks may come from, in order; empty when this process
+     * cannot read an index (no class file).
+     *
+     * @var string[]
+     */
+    private $_srcFolders = [];
+    /**
+     * The real path of each source folder, by folder.
+     *
+     * @var array
+     */
+    private $_folderReal = [];
+    /**
+     * Open source files of the chunked file in progress, by source number.
+     *
+     * @var array
+     */
+    private $_handles = [];
+    /**
+     * The path a keepalive names, and when the last line went out.
+     *
+     * @var string
+     */
+    private $_busy = '';
+    /**
+     * See _busy.
+     *
+     * @var int
+     */
+    private $_tickAt = 0;
+    /**
      * Builds the writer.
      *
      * @param resource $in  The daemon's messages.
@@ -137,7 +272,24 @@ class ImagePullChild
             $st = @stat($path);
             return false === $st ? false : (int)$st['dev'];
         };
+        // Against the limit this process started with, not a raised one, so
+        // every file over it passes the free-RAM check again. A raise is not
+        // undone after its file: PHP keeps the freed need-set in its pools,
+        // so ini_set refuses to lower the limit below the memory it holds.
+        $baseLimit = self::_iniBytes((string)ini_get('memory_limit'));
+        $this->headroom = function () use ($baseLimit): int {
+            return $baseLimit < 0 ? PHP_INT_MAX : max(0, $baseLimit - memory_get_usage(true));
+        };
+        $this->memAvailable = function (): int {
+            $info = (string)@file_get_contents('/proc/meminfo');
+            return 1 === preg_match('/^MemAvailable:\s+(\d+) kB$/m', $info, $m)
+                ? (int)$m[1] * 1024
+                : 0;
+        };
         $this->uid = posix_geteuid();
+        $this->clock = function (): int {
+            return time();
+        };
     }
     /**
      * Whether a manifest path is safe as text: relative, with no `.`, `..`
@@ -159,6 +311,29 @@ class ImagePullChild
             }
         }
         return true;
+    }
+    /**
+     * A php.ini byte value ("128M", "1G", "-1") as bytes.
+     *
+     * @param string $value The value.
+     *
+     * @return int The bytes; -1 for no limit.
+     */
+    private static function _iniBytes(string $value): int
+    {
+        $value = trim($value);
+        $bytes = (int)$value;
+        switch (strtolower(substr($value, -1))) {
+            case 'g':
+                $bytes *= 1024;
+                // no break
+            case 'm':
+                $bytes *= 1024;
+                // no break
+            case 'k':
+                $bytes *= 1024;
+        }
+        return $bytes;
     }
     /**
      * Reads the first message and runs it.
@@ -291,7 +466,28 @@ class ImagePullChild
                 )
             );
         }
-        $this->_send(['listed' => count($manifest)]);
+        $this->_realRoot = $realRoot;
+        $this->_jobFolder = $folder;
+        $this->_srcFolders = $this->_loadSources($job);
+        // The needs the daemon may fetch an index for: a usable local index
+        // exists, and the file is not empty.
+        $chunked = [];
+        if ($needs && [] !== $this->_srcFolders) {
+            $first = (string)key($needs);
+            $this->_busyStart($first);
+            if ($this->_anySource($first)) {
+                foreach (array_keys($needs) as $path) {
+                    if ($manifest[(string)$path]['size'] > 0) {
+                        $chunked[(string)$path] = true;
+                    }
+                }
+            }
+        }
+        $this->_send(
+            ['listed' => count($manifest)]
+            + ([] === $chunked ? [] : ['chunked' => array_map('strval', array_keys($chunked))])
+        );
+        $tried = [];
         while ($needs) {
             $line = fgets($this->_in);
             if (false === $line) {
@@ -299,6 +495,13 @@ class ImagePullChild
                 return 0;
             }
             $frame = json_decode($line, true);
+            if (is_array($frame) && isset($frame['chunked'])) {
+                $end = $this->_chunkedFrame($frame, $realFolder, $tmp, $manifest, $chunked, $needs, $tried);
+                if (null !== $end) {
+                    return $end;
+                }
+                continue;
+            }
             $path = is_array($frame) ? (string)($frame['file'] ?? '') : '';
             $size = is_array($frame) ? ($frame['size'] ?? null) : null;
             if (!isset($needs[$path]) || !is_int($size)
@@ -323,6 +526,67 @@ class ImagePullChild
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
+    }
+    /**
+     * Handles one {"chunked"} frame of a job: checks it, builds the file from
+     * chunks and sends the result.
+     *
+     * @param array  $frame      The frame.
+     * @param string $realFolder The real image folder.
+     * @param string $tmp        The temporary folder of the image.
+     * @param array  $manifest   path => size, sha256.
+     * @param array  $chunked    The paths the daemon may send an index for.
+     * @param array  $needs      The paths still needed; a written one is removed.
+     * @param array  $tried      The paths that had a chunked frame; updated.
+     *
+     * @return int|null The exit status when the job ends; null to read the
+     *                  next frame.
+     */
+    private function _chunkedFrame(
+        array $frame,
+        string $realFolder,
+        string $tmp,
+        array $manifest,
+        array $chunked,
+        array &$needs,
+        array &$tried
+    ): ?int {
+        $path = (string)$frame['chunked'];
+        $size = $frame['size'] ?? null;
+        $bytes = $frame['index'] ?? null;
+        // Once per file: after a refusal, an abandon or a mismatch the daemon
+        // sends a whole file frame. $chunked is not empty only when the class
+        // file loaded, so the class constant is safe to read here.
+        if (!isset($chunked[$path], $needs[$path]) || isset($tried[$path])
+            || !is_int($size) || $size !== $manifest[$path]['size']
+            || !is_int($bytes) || $bytes < 1 || $bytes > \FOG\Util\ImageChunker::INDEX_MAX
+        ) {
+            return $this->_fail($tmp, 'The image pull helper got a frame it did not ask for');
+        }
+        $tried[$path] = true;
+        $res = $this->_chunked($realFolder, $tmp, $path, $bytes, $manifest[$path]);
+        if (isset($res['eof'])) {
+            // The input ended inside the frame.
+            $this->_remove($tmp);
+            return 3;
+        }
+        if (isset($res['frame'])) {
+            return $this->_fail($tmp, 'The image pull helper got a frame it did not ask for');
+        }
+        if (isset($res['error'])) {
+            $this->_send(['error' => $path, 'message' => $res['error']]);
+            return $this->_fail($tmp, $res['error']);
+        }
+        foreach (['refused', 'nolocal', 'mismatch'] as $kind) {
+            if (isset($res[$kind])) {
+                $this->_send([$kind => $path]);
+            }
+        }
+        if (isset($res['wrote'])) {
+            unset($needs[$path]);
+            $this->_send(['wrote' => $path] + $res['wrote']);
+        }
+        return null;
     }
     /**
      * Makes sure each folder of a relative path exists below a base, as a
@@ -377,11 +641,14 @@ class ImagePullChild
      *
      * @param string $folder The real image folder.
      * @param string $path   The manifest path.
+     * @param bool   $unlink False to leave a symlink in place: a chunk source
+     *                       in the folder of another image is not this pull's
+     *                       to clean.
      *
      * @return array|null The lstat() of a regular file; null when it is not
      *                    one
      */
-    private function _lookup(string $folder, string $path): ?array
+    private function _lookup(string $folder, string $path, bool $unlink = true): ?array
     {
         $parts = explode('/', $path);
         $full = $folder;
@@ -393,7 +660,9 @@ class ImagePullChild
                 return null;
             }
             if (0120000 === ($st['mode'] & 0170000)) {
-                @unlink($full);
+                if ($unlink) {
+                    @unlink($full);
+                }
                 return null;
             }
             $last = $i === count($parts) - 1;
@@ -464,8 +733,7 @@ class ImagePullChild
             return null;
         }
         $ctx = hash_init('sha256');
-        $this->_send(['hashing' => $path]);
-        $last = time();
+        $this->_busyStart($path);
         while (!feof($fh)) {
             $chunk = fread($fh, self::CHUNK);
             if (false === $chunk) {
@@ -473,10 +741,7 @@ class ImagePullChild
                 return null;
             }
             hash_update($ctx, $chunk);
-            if (time() - $last >= self::HASHING_EVERY) {
-                $this->_send(['hashing' => $path]);
-                $last = time();
-            }
+            $this->_tick();
         }
         fclose($fh);
         return hash_final($ctx);
@@ -496,36 +761,10 @@ class ImagePullChild
      */
     private function _write(string $folder, string $tmp, string $path, int $size, array $want): ?array
     {
-        $dir = dirname($path);
-        $error = null;
-        if (null === $this->_ensureDirs($folder, '.' === $dir ? '' : $dir)) {
-            $error = 'A folder of the file cannot be created';
-        }
-        $part = $tmp . '/' . hash('sha256', $path) . '.part';
-        $fh = false;
-        if (null === $error) {
-            // A leftover, or a planted symlink: removed, never followed.
-            clearstatcache(true, $part);
-            if (false !== @lstat($part)) {
-                @unlink($part);
-            }
-            $fh = @fopen($part, 'x');
-            if (false === $fh) {
-                $error = 'The temporary file cannot be created';
-            }
-        }
+        list($fh, $part, $error) = $this->_openPart($folder, $tmp, $path);
         $ctx = hash_init('sha256');
-        $left = $size;
-        while ($left > 0) {
-            $chunk = fread($this->_in, min(self::CHUNK, $left));
-            if (false === $chunk || '' === $chunk) {
-                if (false !== $fh) {
-                    fclose($fh);
-                    @unlink($part);
-                }
-                return null;
-            }
-            $left -= strlen($chunk);
+        // A failed write keeps reading, so the frame is drained.
+        $complete = $this->_readPieces($size, function (string $chunk) use ($ctx, &$fh, $part, &$error): bool {
             hash_update($ctx, $chunk);
             if (false !== $fh && strlen($chunk) !== fwrite($fh, $chunk)) {
                 fclose($fh);
@@ -533,6 +772,14 @@ class ImagePullChild
                 $fh = false;
                 $error = 'The temporary file cannot be written';
             }
+            return true;
+        });
+        if (!$complete) {
+            if (false !== $fh) {
+                fclose($fh);
+                @unlink($part);
+            }
+            return null;
         }
         if (false === $fh) {
             return ['error' => (string)$error];
@@ -542,6 +789,87 @@ class ImagePullChild
             @unlink($part);
             return ['error' => 'The file does not match the manifest'];
         }
+        return $this->_place($folder, $part, $path, $want);
+    }
+    /**
+     * Makes the folders of a file and opens its temporary file.
+     *
+     * @param string $folder The real image folder.
+     * @param string $tmp    The temporary folder of the image.
+     * @param string $path   The manifest path.
+     *
+     * @return array [handle or false, the temporary path, an error or null]
+     */
+    private function _openPart(string $folder, string $tmp, string $path): array
+    {
+        $dir = dirname($path);
+        $error = null;
+        if (null === $this->_ensureDirs($folder, '.' === $dir ? '' : $dir)) {
+            $error = 'A folder of the file cannot be created';
+        }
+        $part = $tmp . '/' . hash('sha256', $path) . '.part';
+        $fh = false;
+        if (null === $error) {
+            $fh = $this->_freshFile($part);
+            if (false === $fh) {
+                $error = 'The temporary file cannot be created';
+            }
+        }
+        return [$fh, $part, $error];
+    }
+    /**
+     * Opens a new file for writing. A leftover, or a planted symlink, is
+     * removed and never followed; 'x' then refuses any file that is there.
+     *
+     * @param string $file The file.
+     *
+     * @return resource|false
+     */
+    private function _freshFile(string $file)
+    {
+        clearstatcache(true, $file);
+        if (false !== @lstat($file)) {
+            @unlink($file);
+        }
+        return @fopen($file, 'x');
+    }
+    /**
+     * Reads exactly $bytes bytes from the input in CHUNK pieces and gives each
+     * piece to a callback.
+     *
+     * @param int      $bytes How many bytes.
+     * @param callable $each  fn(string $piece): bool; false stops the read.
+     *
+     * @return bool false when the input ended before $bytes were read; true
+     *              when they were, or when the callback stopped the read
+     */
+    private function _readPieces(int $bytes, callable $each): bool
+    {
+        $left = $bytes;
+        while ($left > 0) {
+            $piece = fread($this->_in, min(self::CHUNK, $left));
+            if (false === $piece || '' === $piece) {
+                return false;
+            }
+            $left -= strlen($piece);
+            if (!$each($piece)) {
+                return true;
+            }
+        }
+        return true;
+    }
+    /**
+     * Renames a checked temporary file over its target.
+     *
+     * @param string $folder The real image folder.
+     * @param string $part   The temporary file.
+     * @param string $path   The manifest path.
+     * @param array  $want   size, sha256.
+     *
+     * @return array size, mtime, ctime, sha256, or error => message
+     */
+    private function _place(string $folder, string $part, string $path, array $want): array
+    {
         ($this->chmod)($part, self::FILE_MODE);
         $target = $folder . '/' . $path;
         if (!@rename($part, $target)) {
@@ -559,6 +887,661 @@ class ImagePullChild
             'ctime' => (int)$st['ctime'],
             'sha256' => $want['sha256']
         ];
+    }
+    /**
+     * Starts a long read of one path: a keepalive line goes out now, and
+     * _tick() sends the next ones.
+     *
+     * @param string $path The manifest path the keepalive names.
+     *
+     * @return void
+     */
+    private function _busyStart(string $path): void
+    {
+        $this->_busy = $path;
+        $this->_tickAt = ($this->clock)();
+        $this->_send(['hashing' => $path]);
+    }
+    /**
+     * Sends {"hashing"} when HASHING_EVERY seconds have passed since the
+     * last line, so the daemon's stall timer never runs out on a slow read.
+     *
+     * @return void
+     */
+    private function _tick(): void
+    {
+        $now = ($this->clock)();
+        if ($now - $this->_tickAt >= self::HASHING_EVERY) {
+            $this->_send(['hashing' => $this->_busy]);
+            $this->_tickAt = $now;
+        }
+    }
+    /**
+     * Loads ImageChunker.php, as chunk-index.php does: the installed class
+     * file by its name, not a link. The daemon names it in the job.
+     *
+     * @param string $classFile The absolute path.
+     *
+     * @return bool whether the class can be used
+     */
+    private function _loadChunker(string $classFile): bool
+    {
+        if (!class_exists(\FOG\Util\ImageChunker::class, false)) {
+            $suffix = '/src/Util/ImageChunker.php';
+            if ('/' !== substr($classFile, 0, 1)
+                || $suffix !== substr($classFile, -strlen($suffix))
+                || is_link($classFile)
+                || !is_file($classFile)
+            ) {
+                return false;
+            }
+            require $classFile;
+        }
+        return \FOG\Util\ImageChunker::isSupported();
+    }
+    /**
+     * The folders chunks may come from, in the daemon's order, each checked
+     * as text. Empty when the class cannot be loaded.
+     *
+     * @param array $job The job.
+     *
+     * @return string[]
+     */
+    private function _loadSources(array $job): array
+    {
+        if (!$this->_loadChunker((string)($job['class'] ?? ''))) {
+            return [];
+        }
+        $out = [];
+        foreach ((array)($job['sources'] ?? []) as $source) {
+            $f = trim((string)(is_array($source) ? ($source['folder'] ?? '') : ''), '/');
+            $top = explode('/', $f)[0];
+            if (!self::safePath($f) || \FOG\Util\ImageChunker::CHUNK_DIR === $top
+                || self::PULL_DIR === $top || in_array($f, $out, true)
+            ) {
+                continue;
+            }
+            $out[] = $f;
+        }
+        return $out;
+    }
+    /**
+     * Whether a path is a real folder: not a link.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    private function _isRealDir(string $path): bool
+    {
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        return false !== $st && 0040000 === ($st['mode'] & 0170000);
+    }
+    /**
+     * The files below a folder of the index that have an index, as paths
+     * below the image folder. No link is followed.
+     *
+     * @param string $dir    The index folder.
+     * @param string $prefix The folders below the image folder so far.
+     * @param int    $depth  The depth so far.
+     *
+     * @return \Generator
+     */
+    private function _walkIdx(string $dir, string $prefix, int $depth): \Generator
+    {
+        foreach ((array)@scandir($dir) as $name) {
+            $name = (string)$name;
+            if ('.' === $name || '..' === $name) {
+                continue;
+            }
+            $full = $dir . '/' . $name;
+            clearstatcache(true, $full);
+            $st = @lstat($full);
+            if (false === $st) {
+                continue;
+            }
+            $rel = '' === $prefix ? $name : $prefix . '/' . $name;
+            $type = $st['mode'] & 0170000;
+            if (0040000 === $type && $depth < self::WALK_DEPTH) {
+                foreach ($this->_walkIdx($full, $rel, $depth + 1) as $found) {
+                    yield $found;
+                }
+            } elseif (0100000 === $type && '.idx' === substr($name, -4)
+                && self::safePath(substr($rel, 0, -4))
+            ) {
+                yield substr($rel, 0, -4);
+            }
+        }
+    }
+    /**
+     * The files of an image folder that have an index.
+     *
+     * @param string $folder The image folder, relative to the root.
+     *
+     * @return \Generator
+     */
+    private function _indexed(string $folder): \Generator
+    {
+        $dir = $this->_realRoot;
+        $parts = array_merge(
+            [\FOG\Util\ImageChunker::CHUNK_DIR, \FOG\Util\ImageChunker::INDEX_DIR],
+            explode('/', $folder)
+        );
+        foreach ($parts as $part) {
+            $dir .= '/' . $part;
+            if (!$this->_isRealDir($dir)) {
+                return;
+            }
+        }
+        foreach ($this->_walkIdx($dir, '', 0) as $rel) {
+            yield $rel;
+        }
+    }
+    /**
+     * Every file a chunk may come from: the earlier copy of this file, then
+     * the other files of this image, then the files of every other image.
+     * The order matters: the same file shares the most chunks, so it gives
+     * the most hits; the same image comes next; other images come last.
+     *
+     * @param string $path The file being built.
+     *
+     * @return \Generator yields [image folder, file below it]
+     */
+    private function _candidates(string $path): \Generator
+    {
+        yield [$this->_jobFolder, $path];
+        foreach ($this->_srcFolders as $folder) {
+            foreach ($this->_indexed($folder) as $rel) {
+                if ($folder !== $this->_jobFolder || $rel !== $path) {
+                    yield [$folder, $rel];
+                }
+            }
+        }
+    }
+    /**
+     * Opens a source file: the no-follow lookup (a link is left alone), then
+     * 'rbn' and an fstat() that must show the same regular file.
+     *
+     * @param string $folder The image folder.
+     * @param string $rel    The file below it.
+     *
+     * @return array|null [handle, fstat]
+     */
+    private function _openSource(string $folder, string $rel): ?array
+    {
+        if (!isset($this->_folderReal[$folder])) {
+            $real = realpath($this->_realRoot . '/' . $folder);
+            $this->_folderReal[$folder] = false !== $real && is_dir($real)
+                && 0 === strpos($real . '/', $this->_realRoot . '/')
+                ? $real
+                : false;
+        }
+        $real = $this->_folderReal[$folder];
+        $st = false === $real ? null : $this->_lookup($real, $rel, false);
+        if (null === $st) {
+            return null;
+        }
+        $fh = @fopen($real . '/' . $rel, 'rbn');
+        if (false === $fh) {
+            return null;
+        }
+        $fst = fstat($fh);
+        if (false === $fst || 0100000 !== ($fst['mode'] & 0170000)
+            || $fst['ino'] !== $st['ino'] || $fst['dev'] !== $st['dev']
+        ) {
+            fclose($fh);
+            return null;
+        }
+        return [$fh, $fst];
+    }
+    /**
+     * Whether a source's index is current: its header has the chunk
+     * parameters and the source's own size and mtime.
+     *
+     * @param string $folder The image folder.
+     * @param string $rel    The file below it.
+     * @param array  $fst    The open source's fstat().
+     *
+     * @return bool
+     */
+    private function _headerOk(string $folder, string $rel, array $fst): bool
+    {
+        $header = \FOG\Util\ImageChunker::readIndexHeader($this->_realRoot, $folder, $rel);
+        return null !== $header
+            && !\FOG\Util\ImageChunker::isStale($header, (int)$fst['size'], (int)$fst['mtime']);
+    }
+    /**
+     * Whether any source has a current index.
+     *
+     * @param string $path The file being built.
+     *
+     * @return bool
+     */
+    private function _anySource(string $path): bool
+    {
+        foreach ($this->_candidates($path) as list($folder, $rel)) {
+            $open = $this->_openSource($folder, $rel);
+            if (null === $open) {
+                continue;
+            }
+            fclose($open[0]);
+            $this->_tick();
+            if ($this->_headerOk($folder, $rel, $open[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Takes the master's index from the input into a temporary file.
+     *
+     * @param string $idxFile The temporary file.
+     * @param int    $bytes   How many bytes follow.
+     *
+     * @return int|null the line count when kept (counted as the bytes pass,
+     *                  so the index is read once here); -1 when it cannot
+     *                  be written; null when the input ended
+     */
+    private function _takeIndex(string $idxFile, int $bytes): ?int
+    {
+        $out = $this->_freshFile($idxFile);
+        $lines = 0;
+        // A failed write keeps reading, so the frame is drained.
+        $complete = $this->_readPieces($bytes, function (string $chunk) use (&$out, &$lines): bool {
+            $lines += substr_count($chunk, "\n");
+            if (false !== $out && strlen($chunk) !== fwrite($out, $chunk)) {
+                fclose($out);
+                $out = false;
+            }
+            return true;
+        });
+        if (!$complete) {
+            if (false !== $out) {
+                fclose($out);
+            }
+            return null;
+        }
+        if (false === $out) {
+            return -1;
+        }
+        fclose($out);
+        return $lines;
+    }
+    /**
+     * Makes room for the need-set of an index, and says whether it has room.
+     * Not a pure check: it can raise memory_limit. The line count times
+     * NEED_ENTRY_BYTES, against HEADROOM_USABLE of the headroom. When it does
+     * not fit under memory_limit (128M on a stock CLI: about 35 GB of image
+     * file) but fits in MEM_AVAILABLE_SHARE of the RAM the kernel says is
+     * free, the limit is raised for this process. Without that, every image
+     * file over about 35 GB would always come whole.
+     *
+     * @param int $lines The index line count.
+     *
+     * @return bool
+     */
+    private function _reserveNeed(int $lines): bool
+    {
+        $need = $lines * self::NEED_ENTRY_BYTES;
+        if ($need <= ($this->headroom)() * self::HEADROOM_USABLE) {
+            return true;
+        }
+        if ($need > ($this->memAvailable)() * self::MEM_AVAILABLE_SHARE) {
+            return false;
+        }
+        $target = memory_get_usage(true) + (int)ceil($need / self::HEADROOM_USABLE);
+        $limit = self::_iniBytes((string)ini_get('memory_limit'));
+        // Only ever raised: no limit (-1), or one already above the target,
+        // stays as it is.
+        if ($limit < 0 || $limit >= $target) {
+            return true;
+        }
+        return false !== ini_set('memory_limit', (string)$target);
+    }
+    /**
+     * Checks the master's index and builds the set of hashes the file needs,
+     * as 32-byte binary keys. One line is in memory at a time.
+     *
+     * @param string $idxFile The index.
+     * @param array  $want    size, sha256 of the manifest.
+     *
+     * @return array|null hash => true; null when the index is not valid
+     */
+    private function _masterNeed(string $idxFile, array $want): ?array
+    {
+        $fh = @fopen($idxFile, 'rb');
+        if (false === $fh) {
+            return null;
+        }
+        try {
+            $head = fgets($fh, \FOG\Util\ImageChunker::HEADER_MAX);
+            $h = is_string($head) && "\n" === substr($head, -1) ? json_decode($head, true) : null;
+            if (!is_array($h)
+                || ($h['format'] ?? null) !== \FOG\Util\ImageChunker::FORMAT
+                || ($h['params'] ?? null) !== \FOG\Util\ImageChunker::params()
+                || ($h['size'] ?? null) !== $want['size']
+                || ($h['sha256'] ?? null) !== $want['sha256']
+            ) {
+                return null;
+            }
+            $expect = 0;
+            $need = [];
+            while (false !== ($line = fgets($fh, \FOG\Util\ImageChunker::LINE_MAX))) {
+                if (1 !== preg_match(self::INDEX_LINE, $line, $m)) {
+                    return null;
+                }
+                $len = (int)$m[2];
+                if ((int)$m[1] !== $expect || $len < 1 || $len > \FOG\Util\ImageChunker::MAX_SIZE) {
+                    return null;
+                }
+                $expect += $len;
+                if ($expect > $want['size']) {
+                    return null;
+                }
+                $need[(string)hex2bin($m[3])] = true;
+                $this->_tick();
+            }
+            return $expect === $want['size'] && [] !== $need ? $need : null;
+        } finally {
+            fclose($fh);
+        }
+    }
+    /**
+     * Streams each source index, in order, and records the first source for
+     * each needed hash. The value of a hash is then 12 bytes: the source
+     * number and the offset. No index is held whole.
+     *
+     * @param array $need     hash => true (see _masterNeed()); updated.
+     * @param array $srcTable The sources that hold a hash; filled.
+     * @param string $path    The file being built.
+     *
+     * @return void
+     */
+    private function _scan(array &$need, array &$srcTable, string $path): void
+    {
+        $left = count($need);
+        $chunker = new \FOG\Util\ImageChunker($this->_realRoot, function (string $line): void {
+        });
+        foreach ($this->_candidates($path) as list($folder, $rel)) {
+            $open = $this->_openSource($folder, $rel);
+            if (null === $open) {
+                continue;
+            }
+            fclose($open[0]);
+            if (!$this->_headerOk($folder, $rel, $open[1])) {
+                continue;
+            }
+            $number = null;
+            $seen = 0;
+            try {
+                foreach ($chunker->entries($folder, $rel) as list($offset, $length, $hex)) {
+                    if (0 === (++$seen & self::TICK_MASK)) {
+                        $this->_tick();
+                    }
+                    $bin = (string)hex2bin($hex);
+                    if (true !== ($need[$bin] ?? null)) {
+                        continue;
+                    }
+                    if (null === $number) {
+                        $number = count($srcTable);
+                        $srcTable[] = [$folder, $rel];
+                    }
+                    $need[$bin] = pack('NJ', $number, $offset);
+                    if (0 === --$left) {
+                        return;
+                    }
+                }
+            } catch (\RuntimeException $e) {
+                // A source index that is not valid is skipped; what it gave
+                // before the bad line is checked chunk by chunk when read.
+                continue;
+            }
+            $this->_tick();
+        }
+    }
+    /**
+     * Reads one chunk of a source and checks its sha256.
+     *
+     * @param array  $srcTable The sources.
+     * @param string $ref      The 12 bytes _scan() stored.
+     * @param int    $length   The chunk length of the master's index.
+     * @param string $hex      The chunk sha256.
+     *
+     * @return string|null the bytes; null when they do not match
+     */
+    private function _readLocal(array $srcTable, string $ref, int $length, string $hex): ?string
+    {
+        $at = unpack('Nn/Jo', $ref);
+        $n = (int)$at['n'];
+        if (!array_key_exists($n, $this->_handles)) {
+            if (count($this->_handles) >= self::MAX_HANDLES) {
+                $this->_closeHandles();
+            }
+            $open = $this->_openSource($srcTable[$n][0], $srcTable[$n][1]);
+            $this->_handles[$n] = null === $open ? false : $open[0];
+        }
+        $fh = $this->_handles[$n];
+        if (false === $fh || 0 !== fseek($fh, (int)$at['o'])) {
+            return null;
+        }
+        $data = '';
+        while (strlen($data) < $length) {
+            $piece = fread($fh, $length - strlen($data));
+            if (false === $piece || '' === $piece) {
+                return null;
+            }
+            $data .= $piece;
+        }
+        return hash_equals($hex, hash('sha256', $data)) ? $data : null;
+    }
+    /**
+     * Closes every open source file.
+     *
+     * @return void
+     */
+    private function _closeHandles(): void
+    {
+        foreach ($this->_handles as $fh) {
+            if (is_resource($fh)) {
+                fclose($fh);
+            }
+        }
+        $this->_handles = [];
+    }
+    /**
+     * Asks the daemon for the pending run of missing chunks and writes the
+     * bytes it sends.
+     *
+     * @param string   $path The manifest path.
+     * @param resource $fh   The temporary file.
+     * @param \HashContext $ctx The whole-file hash.
+     * @param array    $s    written, bytes, start, len, n; updated.
+     *
+     * @return array|null null when the run is written; else a result:
+     *                    abandon, eof, frame or error
+     */
+    private function _flushRun(string $path, $fh, $ctx, array &$s): ?array
+    {
+        if (0 === $s['len']) {
+            return null;
+        }
+        $this->_send(['fetch' => $path, 'offset' => $s['start'], 'length' => $s['len']]);
+        $line = fgets($this->_in);
+        if (false === $line) {
+            return ['eof' => true];
+        }
+        $m = json_decode($line, true);
+        if (is_array($m) && isset($m['abandon']) && (string)$m['abandon'] === $path) {
+            return ['abandon' => true];
+        }
+        if (!is_array($m) || ($m['range'] ?? null) !== $path
+            || ($m['offset'] ?? null) !== $s['start'] || ($m['length'] ?? null) !== $s['len']
+        ) {
+            return ['frame' => true];
+        }
+        $error = null;
+        $complete = $this->_readPieces($s['len'], function (string $chunk) use ($ctx, $fh, &$error): bool {
+            hash_update($ctx, $chunk);
+            if (strlen($chunk) !== fwrite($fh, $chunk)) {
+                $error = 'The temporary file cannot be written';
+                return false;
+            }
+            $this->_tick();
+            return true;
+        });
+        if (!$complete) {
+            return ['eof' => true];
+        }
+        if (null !== $error) {
+            return ['error' => $error];
+        }
+        $s['written'] += $s['len'];
+        $s['bytes'] += $s['len'];
+        $s['len'] = 0;
+        $s['n'] = 0;
+        return null;
+    }
+    /**
+     * Builds one file from the master's index: the chunks a source holds are
+     * copied (each checked), the others come from the daemon in runs.
+     *
+     * @param string $folder   The real image folder.
+     * @param string $tmp      The temporary folder of the image.
+     * @param string $path     The manifest path.
+     * @param string $idxFile  The master's index.
+     * @param array  $need     hash => true or a source reference.
+     * @param array  $srcTable The sources.
+     * @param array  $want     size, sha256.
+     *
+     * @return array wrote => stat and counts; or refused, abandon, mismatch,
+     *               eof, frame, error
+     */
+    private function _build(
+        string $folder,
+        string $tmp,
+        string $path,
+        string $idxFile,
+        array $need,
+        array $srcTable,
+        array $want
+    ): array {
+        list($fh, $part, $error) = $this->_openPart($folder, $tmp, $path);
+        if (false === $fh) {
+            return ['error' => (string)$error];
+        }
+        $ih = @fopen($idxFile, 'rb');
+        if (false === $ih) {
+            fclose($fh);
+            @unlink($part);
+            return ['error' => 'The temporary file cannot be read'];
+        }
+        fgets($ih, \FOG\Util\ImageChunker::HEADER_MAX);
+        $ctx = hash_init('sha256');
+        $s = ['written' => 0, 'bytes' => 0, 'start' => 0, 'len' => 0, 'n' => 0];
+        $local = 0;
+        $down = 0;
+        $result = null;
+        while (null === $result && false !== ($line = fgets($ih, \FOG\Util\ImageChunker::LINE_MAX))) {
+            if (1 !== preg_match(self::INDEX_LINE, $line, $m)) {
+                // _masterNeed() checked every line; a failure here is a
+                // changed file, so the whole file comes instead.
+                $result = ['refused' => true];
+                break;
+            }
+            $offset = (int)$m[1];
+            $length = (int)$m[2];
+            $ref = $need[(string)hex2bin($m[3])] ?? null;
+            $data = is_string($ref) ? $this->_readLocal($srcTable, $ref, $length, $m[3]) : null;
+            $this->_tick();
+            if (null === $data) {
+                // Missing, or the local copy did not match: download it.
+                if ($s['len'] > 0
+                    && ($s['len'] + $length > \FOG\Util\ImageChunker::RANGE_MAX || $s['n'] >= self::RUN_CHUNKS)
+                ) {
+                    $result = $this->_flushRun($path, $fh, $ctx, $s);
+                }
+                if (null === $result) {
+                    $s['start'] = 0 === $s['len'] ? $offset : $s['start'];
+                    $s['len'] += $length;
+                    $s['n']++;
+                    $down++;
+                }
+                continue;
+            }
+            $result = $this->_flushRun($path, $fh, $ctx, $s);
+            if (null === $result) {
+                if (strlen($data) !== fwrite($fh, $data)) {
+                    $result = ['error' => 'The temporary file cannot be written'];
+                    continue;
+                }
+                hash_update($ctx, $data);
+                $s['written'] += $length;
+                $local++;
+            }
+        }
+        $result = $result ?? $this->_flushRun($path, $fh, $ctx, $s);
+        fclose($ih);
+        fclose($fh);
+        if (null !== $result) {
+            @unlink($part);
+            return $result;
+        }
+        if ($s['written'] !== $want['size'] || !hash_equals($want['sha256'], hash_final($ctx))) {
+            @unlink($part);
+            return ['mismatch' => true];
+        }
+        $placed = $this->_place($folder, $part, $path, $want);
+        if (isset($placed['error'])) {
+            return $placed;
+        }
+        return ['wrote' => $placed + ['local' => $local, 'downloaded' => $down, 'bytes' => $s['bytes']]];
+    }
+    /**
+     * Builds one file from chunks (a {"chunked"} frame).
+     *
+     * @param string $folder The real image folder.
+     * @param string $tmp    The temporary folder of the image.
+     * @param string $path   The manifest path.
+     * @param int    $bytes  The size of the master's index that follows.
+     * @param array  $want   size, sha256.
+     *
+     * @return array See _build(). refused when the index is not valid or its
+     *               need-set has no room; nolocal when no local index holds a
+     *               chunk of the file.
+     */
+    private function _chunked(string $folder, string $tmp, string $path, int $bytes, array $want): array
+    {
+        $this->_busyStart($path);
+        $idxFile = $tmp . '/' . hash('sha256', $path) . '.idx';
+        try {
+            $lines = $this->_takeIndex($idxFile, $bytes);
+            if (null === $lines) {
+                return ['eof' => true];
+            }
+            if ($lines < 0) {
+                return ['error' => 'The temporary file cannot be created'];
+            }
+            // A need-set that cannot fit in memory must not crash the child:
+            // the file comes whole instead.
+            if (!$this->_reserveNeed($lines)) {
+                return ['refused' => true];
+            }
+            $need = $this->_masterNeed($idxFile, $want);
+            if (null === $need) {
+                return ['refused' => true];
+            }
+            $srcTable = [];
+            $this->_scan($need, $srcTable, $path);
+            // The master's index is fine; nothing local shares a chunk.
+            if ([] === $srcTable) {
+                return ['nolocal' => true];
+            }
+            return $this->_build($folder, $tmp, $path, $idxFile, $need, $srcTable, $want);
+        } finally {
+            $this->_closeHandles();
+            @unlink($idxFile);
+        }
     }
     /**
      * Deletes every file below a folder that the manifest does not name, and

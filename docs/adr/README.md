@@ -69,3 +69,4 @@ Status is summarized here and stated in full in each file.
 | 0050 | [The REST API is versioned by path, and the unversioned routes are frozen](0050-the-rest-api-is-versioned-by-path-and-the-unversioned-routes-are-frozen.md) | proposed |
 | 0051 | [Events are a catalog, and webhooks are a 2.0 contract](0051-events-are-a-catalog-and-webhooks-are-a-2-0-contract.md) | proposed |
 | 0052 | [A token carries a subset of its owner's permissions](0052-a-token-carries-a-subset-of-its-owners-permissions.md) | proposed |
+| 0053 | [FOG reports on its own job and does not manage other systems](0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md) | accepted |

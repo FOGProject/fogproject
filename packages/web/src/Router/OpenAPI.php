@@ -3930,6 +3930,10 @@ class OpenAPI extends FOGBase
                             'properties' => [
                                 'agent_version' => ['type' => 'string'],
                                 'applied_revision' => ['type' => 'string'],
+                                'hostname' => [
+                                    'type' => 'string',
+                                    'description' => _('The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat.')
+                                ],
                                 'want_state' => ['type' => 'boolean'],
                                 'features' => [
                                     'type' => 'array',

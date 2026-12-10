@@ -7,14 +7,22 @@ assignees: ''
 
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+<!--
+Feature requests are welcome. Start with the use case, not the solution.
+How a request is decided, and what is out of scope:
+https://github.com/FOGProject/fogproject/blob/dev-branch/CONTRIBUTING.md#suggesting-enhancements
+-->
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**Who has the problem, and how often?**
+For example: "a school with 40 classrooms re-images every room each summer".
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**What do you do today to work around it, and what does that cost you?**
+
+**What would you like FOG to do?**
+If this needs a second or third step to be useful, describe the whole goal here.
+
+**Does this extend a feature that shipped recently?**
+If yes, what did you hit while you used it in real work?
 
 **Additional context**
-Add any other context or screenshots about the feature request here.
+Screenshots, logs, or links to how other tools solve the same problem.

@@ -21,6 +21,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Router\Route;
+use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -108,6 +109,20 @@ class ImagePull extends FOGBase
      */
     const MANIFEST_MAX = 67108864;
     /**
+     * The bytes of a chunk index kept in memory. A larger index spools to a
+     * file in sys_get_temp_dir(), outside the storage tree (A19), so the
+     * index is never held whole: PHP CLI's memory_limit is 128M.
+     *
+     * @var int
+     */
+    const INDEX_SPOOL_MEMORY = 2097152;
+    /**
+     * The size of one piece of the index copied to the child, in bytes.
+     *
+     * @var int
+     */
+    const COPY_PIECE = 1048576;
+    /**
      * The exception code of a child crash. Its message is the reason, in
      * English and untranslated, like the child's own messages; the sentence
      * around it ("Image pull helper stopped: %s") is the one msgid.
@@ -117,9 +132,11 @@ class ImagePull extends FOGBase
     const CRASH = 46002;
     /**
      * The HTTP request: fn(string $url, array $curlOptions, callable $onBody):
-     * array ['status' => int, 'error' => string]. $onBody(string $chunk,
-     * int $status): bool takes each piece of the body and answers false to
-     * abort. Null uses curl. A test sets it.
+     * array ['status' => int, 'error' => string, 'headers' => array]. The
+     * headers are those of the final response, by lower-case name. $onBody(
+     * string $chunk, int $status): bool takes each piece of the body and
+     * answers false to abort. A Range request sets CURLOPT_RANGE in the
+     * options. Null uses curl. A test sets it.
      *
      * @var callable|null
      */
@@ -397,18 +414,25 @@ class ImagePull extends FOGBase
                             'root' => (string)$node->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
-                            'cached' => (object)$cached
+                            'cached' => (object)$cached,
+                            'sources' => $this->chunkSources($node, $imageID, (string)$image['path']),
+                            'class' => $this->chunkerClassFile()
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
                 ) . "\n"
             );
             $needs = [];
+            $chunkable = [];
             for (;;) {
                 $msg = $this->_readMessage();
                 if (isset($msg['listed'])) {
                     if ((int)$msg['listed'] !== count($sizes)) {
                         throw new \RuntimeException('an unexpected reply', self::CRASH);
+                    }
+                    // The paths the child holds a local index for.
+                    foreach ((array)($msg['chunked'] ?? []) as $chunkPath) {
+                        $chunkable[(string)$chunkPath] = true;
                     }
                     break;
                 }
@@ -445,12 +469,26 @@ class ImagePull extends FOGBase
                     $this->_endChild();
                     return $this->_stopped($name);
                 }
-                $failure = $this->_sendFile($node, $master, $imageID, $path, $sizes[$path]);
-                if (null !== $failure) {
-                    $this->_endChild();
-                    return $this->_failed($node, $imageID, $name, $generation, $failure, $started);
+                // A file with a local index is built from chunks. The try
+                // returns null when it fell back, and the file then comes
+                // whole, once.
+                $why = 'nolocal';
+                $msg = isset($chunkable[$path]) && $sizes[$path] > 0
+                    ? $this->_pullChunked($node, $master, $imageID, $path, $sizes[$path], $why)
+                    : null;
+                if (null === $msg) {
+                    // One line says why chunk mode was skipped. An empty
+                    // file is never chunked, so it has nothing to say.
+                    if ($sizes[$path] > 0) {
+                        $this->_line($this->_wholeReason($name, $path, $why));
+                    }
+                    $failure = $this->_sendFile($node, $master, $imageID, $path, $sizes[$path]);
+                    if (null !== $failure) {
+                        $this->_endChild();
+                        return $this->_failed($node, $imageID, $name, $generation, $failure, $started);
+                    }
+                    $msg = $this->_readMessage();
                 }
-                $msg = $this->_readMessage();
                 if (isset($msg['error'])) {
                     $last = $this->_readMessage();
                     $this->_endChild();
@@ -468,6 +506,19 @@ class ImagePull extends FOGBase
                 }
                 $this->_store($node, $folder, $path, $msg);
                 $fetched++;
+                if (isset($msg['local'])) {
+                    $this->_line(
+                        sprintf(
+                            _('Image %1$s: %2$s built from chunks: %3$d taken locally, %4$d downloaded, %5$d of %6$d bytes downloaded'),
+                            $name,
+                            $path,
+                            (int)$msg['local'],
+                            (int)($msg['downloaded'] ?? 0),
+                            (int)($msg['bytes'] ?? 0),
+                            $sizes[$path]
+                        )
+                    );
+                }
             }
             $msg = $this->_readMessage();
             if (isset($msg['failed'])) {
@@ -636,6 +687,62 @@ class ImagePull extends FOGBase
             'path' => (string)$Image->get('path'),
             'generation' => (int)$Image->get('generation')
         ];
+    }
+    /**
+     * The image folders the child may take chunks from, this image first,
+     * then every other image of the node's group by id. Folder text only:
+     * root opens nothing under the storage tree (A19), the child does. A
+     * test replaces it.
+     *
+     * @param object $node    The record that pulls.
+     * @param int    $imageID The image.
+     * @param string $path    The image's path.
+     *
+     * @return array [['folder' => text]]
+     */
+    protected function chunkSources($node, int $imageID, string $path): array
+    {
+        $out = [];
+        $seen = [];
+        $add = function (string $imagePath) use ($node, &$out, &$seen) {
+            if (null === ImageVerify::imageFolder((string)$node->ftppath, $imagePath)) {
+                return;
+            }
+            $folder = trim($imagePath, '/');
+            if (!isset($seen[$folder])) {
+                $seen[$folder] = true;
+                $out[] = ['folder' => $folder];
+            }
+        };
+        $add($path);
+        foreach ($this->imageIDs((int)$node->storagegroupID) as $other) {
+            $row = (int)$other === $imageID ? null : $this->imageRow((int)$other);
+            if (null !== $row) {
+                $add((string)$row['path']);
+            }
+        }
+        return $out;
+    }
+    /**
+     * The real path of the installed ImageChunker.php for the child to
+     * require, or '' when there is none. A test replaces it.
+     *
+     * @return string
+     */
+    protected function chunkerClassFile(): string
+    {
+        $file = (new \ReflectionClass(ImageChunker::class))->getFileName();
+        $real = is_string($file) ? realpath($file) : false;
+        return false === $real ? '' : $real;
+    }
+    /**
+     * The most bytes of a chunk index body taken. A test lowers it.
+     *
+     * @return int
+     */
+    protected function indexMax(): int
+    {
+        return ImageChunker::INDEX_MAX;
     }
     /**
      * The shared secret the requests are signed with. A test replaces it.
@@ -818,21 +925,29 @@ class ImagePull extends FOGBase
      *
      * @param object   $node    The record that pulls.
      * @param array    $master  The group's master.
-     * @param string   $op      manifest or file.
+     * @param string   $op      manifest, file or index.
      * @param int      $imageID The image.
      * @param string   $path    The file path; '' for the manifest.
      * @param callable $onBody  fn(string $chunk, int $status): bool.
+     * @param array    $extra   More curl options, such as CURLOPT_RANGE.
      *
-     * @return array status, error
+     * @return array status, error, headers
      */
-    private function _request($node, array $master, string $op, int $imageID, string $path, callable $onBody): array
-    {
+    private function _request(
+        $node,
+        array $master,
+        string $op,
+        int $imageID,
+        string $path,
+        callable $onBody,
+        array $extra = []
+    ): array {
         $query = [
             'op' => $op,
             'imageid' => (string)$imageID,
             'nodeid' => (string)(int)$master['ngmID']
         ];
-        if ('file' === $op) {
+        if ('manifest' !== $op) {
             $query['path'] = $path;
         }
         $url = ContentToken::urlFor(
@@ -870,7 +985,7 @@ class ImagePull extends FOGBase
                 'X-FOG-Node-Time: ' . $time,
                 'X-FOG-Node-Mac: ' . $mac
             ]
-        ];
+        ] + $extra;
         $fetcher = self::$fetcher ?: [self::class, 'curlFetch'];
         $answer = (array)$fetcher($url, $options, $onBody);
         $error = (string)($answer['error'] ?? '');
@@ -886,7 +1001,8 @@ class ImagePull extends FOGBase
         }
         return [
             'status' => (int)($answer['status'] ?? 0),
-            'error' => $error
+            'error' => $error,
+            'headers' => (array)($answer['headers'] ?? [])
         ];
     }
     /**
@@ -897,20 +1013,33 @@ class ImagePull extends FOGBase
      * @param array    $options The curl options.
      * @param callable $onBody  fn(string $chunk, int $status): bool.
      *
-     * @return array status, error, errno (the curl error number; 0 on success)
+     * @return array status, error, errno (the curl error number; 0 on
+     *               success), headers (the final response's, lower-case
+     *               name => value)
      */
     public static function curlFetch(string $url, array $options, callable $onBody): array
     {
         $ch = curl_init($url);
         if (false === $ch) {
-            return ['status' => 0, 'error' => 'curl_init failed', 'errno' => 0];
+            return ['status' => 0, 'error' => 'curl_init failed', 'errno' => 0, 'headers' => []];
         }
         // An exception in the body handler (a child crash) aborts the
         // transfer and is thrown again once curl is closed.
         $thrown = null;
+        $headers = [];
         curl_setopt_array(
             $ch,
             $options + [
+                CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$headers) {
+                    // A new status line starts a new response (a 100, say).
+                    if (0 === strncmp($line, 'HTTP/', 5)) {
+                        $headers = [];
+                    } elseif (false !== strpos($line, ':')) {
+                        list($name, $value) = explode(':', $line, 2);
+                        $headers[strtolower(trim($name))] = trim($value);
+                    }
+                    return strlen($line);
+                },
                 CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use ($onBody, &$thrown) {
                     $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
                     try {
@@ -930,7 +1059,7 @@ class ImagePull extends FOGBase
         if (null !== $thrown) {
             throw $thrown;
         }
-        return ['status' => $status, 'error' => $error, 'errno' => $errno];
+        return ['status' => $status, 'error' => $error, 'errno' => $errno, 'headers' => $headers];
     }
     /**
      * The reason a request failed, with no body in it: curl's error, or the
@@ -950,6 +1079,179 @@ class ImagePull extends FOGBase
             return $answer['error'];
         }
         return sprintf('HTTP %d', $answer['status']);
+    }
+    /**
+     * The log line that names why a file came whole and not from chunks.
+     *
+     * @param string $name   The image name, escaped.
+     * @param string $path   The manifest path.
+     * @param string $reason nolocal, noindex, refused, abandoned or mismatch.
+     *
+     * @return string
+     */
+    private function _wholeReason(string $name, string $path, string $reason): string
+    {
+        switch ($reason) {
+            case 'noindex':
+                $format = _('Image %1$s: %2$s downloaded whole: the master has no usable chunk index for it');
+                break;
+            case 'refused':
+                $format = _('Image %1$s: %2$s downloaded whole: the chunk index of the master was refused');
+                break;
+            case 'abandoned':
+                $format = _('Image %1$s: %2$s downloaded whole: a Range answer could not be used');
+                break;
+            case 'mismatch':
+                $format = _('Image %1$s: %2$s downloaded whole: the copy built from chunks did not match');
+                break;
+            case 'nolocal':
+                $format = _('Image %1$s: %2$s downloaded whole: this node has no usable local chunk index for it');
+                break;
+            default:
+                // Every code is named above, so a misspelled one is caught
+                // by a test, not logged as another reason.
+                throw new \LogicException('unknown whole-download reason');
+        }
+        return sprintf($format, $name, $path);
+    }
+    /**
+     * Builds one file from chunks: fetches the master's index of it, hands
+     * it to the child, and answers each run the child asks for with a Range
+     * request. Nothing here opens a path under the storage tree.
+     *
+     * @param object $node    The record.
+     * @param array  $master  The group's master.
+     * @param int    $imageID The image.
+     * @param string $path    The manifest path.
+     * @param int    $size    The manifest size.
+     * @param string $why     Set when this returns null: noindex, refused,
+     *                        nolocal, abandoned or mismatch.
+     *
+     * @return array|null the child's wrote or error line; null when the
+     *                    file must come whole: no usable index, a refused
+     *                    index, no shared local chunk, an abandoned range
+     *                    or a mismatch
+     */
+    private function _pullChunked($node, array $master, int $imageID, string $path, int $size, string &$why): ?array
+    {
+        // The index goes to a stream, never a string: a large index spools to
+        // a file, so memory stays small whatever the file size.
+        $spool = fopen('php://temp/maxmemory:' . self::INDEX_SPOOL_MEMORY, 'w+');
+        if (false === $spool) {
+            $why = 'noindex';
+            return null;
+        }
+        $held = 0;
+        $answer = $this->_request(
+            $node,
+            $master,
+            'index',
+            $imageID,
+            $path,
+            function ($chunk, $status) use ($spool, &$held) {
+                if (200 !== $status || $held + strlen($chunk) > $this->indexMax()
+                    || strlen($chunk) !== fwrite($spool, $chunk)
+                ) {
+                    return false;
+                }
+                $held += strlen($chunk);
+                return true;
+            }
+        );
+        if (200 !== $answer['status'] || '' !== $answer['error'] || 0 === $held) {
+            fclose($spool);
+            $why = 'noindex';
+            return null;
+        }
+        rewind($spool);
+        try {
+            // The header, then the stream in COPY_PIECE pieces: never joined
+            // to it.
+            $this->_writeAll(
+                json_encode(['chunked' => $path, 'size' => $size, 'index' => $held], JSON_UNESCAPED_SLASHES)
+                . "\n"
+            );
+            while ('' !== ($piece = (string)fread($spool, self::COPY_PIECE))) {
+                $this->_writeAll($piece);
+            }
+        } finally {
+            fclose($spool);
+        }
+        for (;;) {
+            $msg = $this->_readMessage();
+            foreach (['refused', 'nolocal', 'mismatch'] as $kind) {
+                if (isset($msg[$kind]) && $path === (string)$msg[$kind]) {
+                    $why = $kind;
+                    return null;
+                }
+            }
+            if ((isset($msg['wrote']) && $path === (string)$msg['wrote']) || isset($msg['error'])) {
+                return $msg;
+            }
+            $offset = $msg['offset'] ?? null;
+            $length = $msg['length'] ?? null;
+            if (!isset($msg['fetch']) || $path !== (string)$msg['fetch']
+                || !is_int($offset) || !is_int($length) || $offset < 0
+                || $length < 1 || $length > ImageChunker::RANGE_MAX || $offset + $length > $size
+            ) {
+                throw new \RuntimeException('an unexpected reply', self::CRASH);
+            }
+            $bytes = $this->_fetchRange($node, $master, $imageID, $path, $offset, $length, $size);
+            if (null === $bytes) {
+                $this->_writeAll(json_encode(['abandon' => $path], JSON_UNESCAPED_SLASHES) . "\n");
+                $why = 'abandoned';
+                return null;
+            }
+            $this->_writeAll(
+                json_encode(['range' => $path, 'offset' => $offset, 'length' => $length], JSON_UNESCAPED_SLASHES)
+                . "\n" . $bytes
+            );
+        }
+    }
+    /**
+     * One Range request on op=file. The answer is taken only when it is a
+     * 206 with a Content-Range for exactly the bytes asked for, of a file of
+     * the manifest's size, and a body of exactly that length. The body is
+     * held (at most ImageChunker::RANGE_MAX), so nothing reaches the child until the
+     * whole answer is checked. A 200 is aborted at its first body piece.
+     *
+     * @param object $node    The record.
+     * @param array  $master  The group's master.
+     * @param int    $imageID The image.
+     * @param string $path    The manifest path.
+     * @param int    $offset  The first byte.
+     * @param int    $length  How many bytes.
+     * @param int    $size    The manifest size.
+     *
+     * @return string|null the bytes; null when the answer is not right
+     */
+    private function _fetchRange($node, array $master, int $imageID, string $path, int $offset, int $length, int $size): ?string
+    {
+        $end = $offset + $length - 1;
+        $got = '';
+        $answer = $this->_request(
+            $node,
+            $master,
+            'file',
+            $imageID,
+            $path,
+            function ($chunk, $status) use (&$got, $length) {
+                if (206 !== $status || strlen($got) + strlen($chunk) > $length) {
+                    return false;
+                }
+                $got .= $chunk;
+                return true;
+            },
+            [CURLOPT_RANGE => $offset . '-' . $end]
+        );
+        $range = (string)($answer['headers']['content-range'] ?? '');
+        if (206 !== $answer['status'] || '' !== $answer['error'] || strlen($got) !== $length
+            || 1 !== preg_match('/^bytes (\d+)-(\d+)\/(\d+)$/D', $range, $m)
+            || $m[1] !== (string)$offset || $m[2] !== (string)$end || $m[3] !== (string)$size
+        ) {
+            return null;
+        }
+        return $got;
     }
     /**
      * Streams one file to the child: the frame line, then exactly the size

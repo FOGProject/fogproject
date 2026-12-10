@@ -22,6 +22,7 @@ return array(
     'FOG\\Agent\\PrinterFacts' => $baseDir . '/src/Agent/PrinterFacts.php',
     'FOG\\Agent\\PrinterSet' => $baseDir . '/src/Agent/PrinterSet.php',
     'FOG\\Agent\\Releases' => $baseDir . '/src/Agent/Releases.php',
+    'FOG\\Agent\\ReportedName' => $baseDir . '/src/Agent/ReportedName.php',
     'FOG\\Agent\\Seat' => $baseDir . '/src/Agent/Seat.php',
     'FOG\\Agent\\SecureBootFacts' => $baseDir . '/src/Agent/SecureBootFacts.php',
     'FOG\\Agent\\Snapins' => $baseDir . '/src/Agent/Snapins.php',

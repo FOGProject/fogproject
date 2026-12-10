@@ -16,6 +16,7 @@ use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Util\ImageChunker;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -265,7 +266,9 @@ class ContentEndpoint extends FOGBase
         ) {
             return self::_text(503, 'unavailable');
         }
-        if (!in_array($op, ['manifest', 'file'], true)) {
+        // op=index is for a node only (the chunk index of a file, ADR 0046);
+        // the Bearer path above does not list it.
+        if (!in_array($op, ['manifest', 'file', 'index'], true)) {
             return self::_text(404, 'not found');
         }
         if (1 !== preg_match(self::ID_PATTERN, $imageID)) {
@@ -286,12 +289,23 @@ class ContentEndpoint extends FOGBase
         if ('manifest' === $op) {
             return self::_manifest((int)$imageID, $generation, $io);
         }
+        $who = sprintf('node %d', (int)$id);
+        if ('index' === $op) {
+            return self::_index(
+                (int)$imageID,
+                $generation,
+                $path,
+                (string)$image['imagePath'],
+                $who,
+                $io
+            );
+        }
         return self::_file(
             (int)$imageID,
             $generation,
             $path,
             (string)$image['imagePath'],
-            sprintf('node %d', (int)$id),
+            $who,
             $io
         );
     }
@@ -301,7 +315,7 @@ class ContentEndpoint extends FOGBase
      * the path is '' for a manifest.
      *
      * @param string $secret  FOG_STORAGENODE_MYSQLPASS
-     * @param string $op      manifest or file
+     * @param string $op      manifest, file or index
      * @param string $imageID the image id
      * @param string $nodeID  the master's record id (the nodeid parameter)
      * @param string $path    the file path, URL-decoded
@@ -498,43 +512,12 @@ class ContentEndpoint extends FOGBase
         string $who,
         array $io
     ): array {
-        // The manifest is the index, so a path outside it is refused below.
-        // This refuses the traversal forms too, whatever a manifest row
-        // says: ContentSender confines a file to the store, and the image's
-        // folder is narrower than that.
-        if ('' === $path
-            || '/' === $path[0]
-            || false !== strpos($path, "\0")
-            || array_intersect(explode('/', $path), ['', '.', '..'])
-        ) {
-            return self::_text(404, 'not found');
-        }
-        $rows = $io['rows'](
-            'SELECT `imfPath` FROM `imageManifestFiles` '
-            . 'WHERE `imfImageID` = :image AND `imfGeneration` = :gen '
-            . 'AND `imfPath` = :path',
-            [':image' => $imageID, ':gen' => $generation, ':path' => $path]
-        );
-        // The column's collation can match a different case or a trailing
-        // space. Only the exact path of the manifest is served.
-        $named = false;
-        foreach ($rows as $row) {
-            if ((string)$row['imfPath'] === $path) {
-                $named = true;
-            }
-        }
-        if (!$named) {
-            return self::_text(404, 'not found');
-        }
-        $folder = trim($imagePath, '/');
-        // The lines go to the fault log, not PHP's error log: under php-fpm
-        // that one is the pool's own file, which an operator does not read.
-        // No line names the path, the store or the token.
         $refused = sprintf('FOG content: could not send a file of %s', $who);
-        if ('' === $folder || in_array('..', explode('/', $folder), true)) {
-            self::logFault($refused);
-            return self::_text(500, 'server error');
+        $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
+        if (isset($target['response'])) {
+            return $target['response'];
         }
+        $folder = $target['folder'];
         $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
@@ -555,6 +538,118 @@ class ContentEndpoint extends FOGBase
             return self::_text(500, 'server error');
         }
         return ['status' => 200, 'type' => '', 'body' => ''];
+    }
+    /**
+     * The chunk index of one file the manifest names (op=index, node path
+     * only). The checks of op=file come first, from the same helper. The
+     * index sits under ContentSender::root(), where ImageVerify builds it, and
+     * its header must carry the manifest's sha256 and size for the path, so a
+     * stale index is never served.
+     *
+     * @param int    $imageID    the image
+     * @param int    $generation the image's current generation
+     * @param string $path       the requested path
+     * @param string $imagePath  the image's folder under the store
+     * @param string $who        "node <id>", for the log
+     * @param array  $io         the seams
+     *
+     * @return array
+     */
+    private static function _index(
+        int $imageID,
+        int $generation,
+        string $path,
+        string $imagePath,
+        string $who,
+        array $io
+    ): array {
+        $refused = sprintf('FOG content: could not send an index of %s', $who);
+        $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
+        if (isset($target['response'])) {
+            return $target['response'];
+        }
+        $root = ContentSender::root();
+        // Resolve the path once: the header is read from, and the send is
+        // of, the same file.
+        $idx = ImageChunker::indexPath($root, $target['folder'], $path);
+        if (null === $idx) {
+            return self::_text(404, 'not found');
+        }
+        $header = ImageChunker::readHeaderAt($root, $idx);
+        $row = $target['row'];
+        if (null === $header
+            || !is_string($header['sha256'] ?? null)
+            || !is_int($header['size'] ?? null)
+            || $header['sha256'] !== (string)$row['imfSha256']
+            || $header['size'] !== (int)$row['imfSize']
+        ) {
+            return self::_text(404, 'not found');
+        }
+        if (!ContentSender::send($idx)) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
+        return ['status' => 200, 'type' => '', 'body' => ''];
+    }
+    /**
+     * The checks op=file and op=index share, in one place so they cannot
+     * drift: the path form, the manifest row, and the image folder.
+     *
+     * @param int    $imageID    the image
+     * @param int    $generation the image's current generation
+     * @param string $path       the requested path
+     * @param string $imagePath  the image's folder under the store
+     * @param string $refused    the fault-log line for an unusable image folder
+     * @param array  $io         the seams
+     *
+     * @return array ['response' => the refusal], or ['row' => the manifest
+     *               row, 'folder' => the image folder]
+     */
+    private static function _target(
+        int $imageID,
+        int $generation,
+        string $path,
+        string $imagePath,
+        string $refused,
+        array $io
+    ): array {
+        // The manifest is the index, so a path outside it is refused below.
+        // This refuses the traversal forms too, whatever a manifest row
+        // says: ContentSender confines a file to the store, and the image's
+        // folder is narrower than that.
+        if ('' === $path
+            || '/' === $path[0]
+            || false !== strpos($path, "\0")
+            || array_intersect(explode('/', $path), ['', '.', '..'])
+        ) {
+            return ['response' => self::_text(404, 'not found')];
+        }
+        $rows = $io['rows'](
+            'SELECT `imfPath`, `imfSize`, `imfSha256` FROM `imageManifestFiles` '
+            . 'WHERE `imfImageID` = :image AND `imfGeneration` = :gen '
+            . 'AND `imfPath` = :path',
+            [':image' => $imageID, ':gen' => $generation, ':path' => $path]
+        );
+        // The column's collation can match a different case or a trailing
+        // space. Only the exact path of the manifest is served.
+        $named = null;
+        foreach ($rows as $row) {
+            if ((string)$row['imfPath'] === $path) {
+                $named = $row;
+            }
+        }
+        if (null === $named) {
+            return ['response' => self::_text(404, 'not found')];
+        }
+        $folder = trim($imagePath, '/');
+        if ('' === $folder || in_array('..', explode('/', $folder), true)) {
+            // The lines go to the fault log, not PHP's error log: under
+            // php-fpm that one is the pool's own file, which an operator does
+            // not read. No line names the path, the store or the token.
+            self::logFault($refused);
+            return ['response' => self::_text(500, 'server error')];
+        }
+        return ['row' => $named, 'folder' => $folder];
     }
     /**
      * A short text answer.

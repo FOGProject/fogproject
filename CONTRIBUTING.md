@@ -17,6 +17,7 @@ Below you'll find information on how the FOG Project is structured and how to co
 [How to contribute](#how-to-contribute)
   * [Reporting Bugs](#reporting-bugs)
   * [Suggesting Enhancements](#suggesting-enhancements)
+  * [What FOG is not](#what-fog-is-not)
   * [Your First Code Contribution](#your-first-code-contribution)
   * [Pull Requests](#pull-requests)
 
@@ -231,7 +232,7 @@ We use [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
  - **`dev-branch`** is the latest development branch. **All pull requests should
    target `dev-branch`** unless a maintainer explicitly directs you elsewhere.
- - **`working-1.6`** is the active 1.6 working line.
+ - **`working-1.6`** is frozen. Do not base work on it.
  - **`stable`** tracks the current released line.
 
 If you're unsure which branch to base your work on, ask on the forums or in your
@@ -266,16 +267,76 @@ You can also report bugs in the
 
 ### Suggesting Enhancements
 
-Enhancement suggestions are also tracked as
-[GitHub issues](https://github.com/FOGProject/fogproject/issues). When proposing
-one:
+Feature requests are welcome. They are how FOG stays useful, free, and current.
+FOG is built by a very small volunteer team, so a request has to make the case
+for the time it takes to build and to maintain for years after.
+
+Enhancement suggestions are tracked as
+[GitHub issues](https://github.com/FOGProject/fogproject/issues). A good request
+starts with the **use case**, not the solution:
 
  - **Search first** to see if it's already been suggested.
  - Use a **clear, descriptive title**.
- - Describe the **current behavior** and the **behavior you'd like**, and explain
-   **why** it would be useful — ideally to more than just your own setup.
+ - **Who has the problem**, and how often. For example: "a school with 40
+   classrooms re-images every room each summer".
+ - **What you do today** to work around it, and what that costs you.
+ - **What you would like FOG to do**, and why it helps more than just your own
+   setup.
+ - **The whole goal, up front.** If the feature only makes sense with a second
+   or third step, say so in the first request, so that it is designed once.
  - Where helpful, include mockups, example workflows, or links to how other tools
    solve the same problem.
+
+#### Building on a feature that just shipped
+
+Use a new feature in real work before you ask to extend it. A good follow-up
+request says what you hit while you used it: "the task timed out on 300 hosts",
+"the report has no column for X". A request that only exists because the first
+feature exists ("now that FOG has X, it should also do Y, Z, and W") is the
+part that belonged in the first request. It is judged as a new feature, with
+its own use case.
+
+#### How a request is decided
+
+The maintainers decide, because they build it, support it, and fix its bugs
+for years, unpaid. Every decision gets a reason. A request closed as not
+planned also says what would change the answer.
+
+ - **Out of scope** (see [What FOG is not](#what-fog-is-not)): closed as not
+   planned. A good argument for it is still an argument for a different tool.
+ - **In scope, no time right now**: left open with the `help wanted` label. A
+   pull request is welcome.
+ - **In scope and planned**: labeled and worked on.
+
+A closed request is reopened for new evidence: a use case that was not
+described, or many more people affected. It is not reopened because the same
+case is argued again.
+
+### What FOG is not
+
+FOG is a network imaging system. It boots hosts over PXE, captures and deploys
+images, and does the few post-deploy tasks that save a visit to the machine:
+AD join, printers, and snapins. FOG shows the state of that job. It does not
+manage systems that it does not own.
+
+So these requests are out of scope:
+
+ - Management of the server's network stack: interfaces, routes, DNS priority,
+   firewall rules, NAT, or uplink failover.
+ - Active discovery of network infrastructure: SNMP polls, switch queries, or
+   scans for devices that FOG does not image.
+ - A second front end for a tool that already has one, for example a graphical
+   installer.
+ - Any other feature that lets FOG change a system it does not own. AD join and
+   printer setup on the hosts FOG images are part of FOG's job.
+
+Each of these moves the learning curve into FOG instead of removing it. FOG
+then carries that system's security model, its differences per distribution,
+its tests, and its bug reports, with a small team. Use the tool that already
+does the job. If it must talk to FOG, use the REST API.
+
+The full reasoning is in
+[ADR 0053](docs/adr/0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md).
 
 ### Your First Code Contribution
 
@@ -305,10 +366,9 @@ To get a local development environment running:
 2. **One logical change per PR.** Keep pull requests focused — it makes review
    far easier and faster. Open separate PRs for unrelated changes.
 
-3. **Bump the version.** Increase the version number in
-   [`system.class.php`](https://github.com/FOGProject/fogproject/blob/dev-branch/packages/web/lib/fog/system.class.php)
-   (the `FOG_VERSION` define) to the version this change would represent,
-   following [SemVer](https://semver.org/).
+3. **Do not edit the version.** `FOG_VERSION` is generated from the commit
+   history into `packages/web/commons/version.php`, which git ignores. Only a
+   release changes the fallback version in `packages/web/src/Base/System.php`.
 
 4. **Follow the styleguides** below and match the conventions of the
    surrounding code.
@@ -338,8 +398,9 @@ PHP is the primary language; please match the existing conventions:
  - **Class name must match the filename** (case-sensitive) — the autoloader
    relies on it (e.g. `HostManagement` lives in `HostManagement.page.php`).
  - **Private methods** use a single underscore prefix (`_init()`, `_verCheck()`).
- - Prefer the established factory helpers over `new ClassName()` directly — use
-   `FOGBase::getClass()` / `FOGBase::getManager()`.
+ - Instantiate a class with `new ClassName()` and a `use` import. Use
+   `getClass()` only when a variable holds the class name (ADR 0043).
+   `getManager()` is still how you reach a model's manager.
  - Read input via `filter_input()` or the already-sanitized values — **never**
    raw `$_GET` / `$_POST`.
  - **Always escape user-controlled output** with `Initiator::e()` when echoing
