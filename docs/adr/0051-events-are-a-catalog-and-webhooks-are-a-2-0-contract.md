@@ -57,7 +57,7 @@ changes a wire name.
 | `task.progress` | None. FOS reports progress to the task row, not to the event bus. | No source. Needs a fire point in the progress write. 2.0 only. A progress event is high volume, so 1.x does not add it. |
 | `task.completed` | `HOST_TASKING_COMPLETE`, `HookManager::processEvent` at `TaskQueue.php:1251`. For an imaging task, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` at `TaskQueue.php:1374-1377`. | Exists. One wire name, many sources. |
 | `task.failed` | `HOST_IMAGE_FAIL` at `TaskQueue.php:1371` and `TaskError.php:239-240`. | Imaging only. A non-imaging failure needs a new fire point in `TaskError.php` at the early return. 1.x-additive. |
-| `task.cancelled` | None. | No source. Needs a new fire point in `Task::cancel()` after the successful save, beside `TaskLog::recordState()` (`Task.php:521-522`). 1.x-additive. |
+| `task.canceled` | None. | No source. Needs a new fire point in `Task::cancel()` after the successful save, beside `TaskLog::recordState()` (`Task.php:521-522`). 1.x-additive. |
 | `host.registered` | `HOST_REGISTER`, `processEvent` at `Registration.php:550, 1013, 1075`. | Exists. |
 | `image.captured` | `HOST_IMAGEUP_COMPLETE` at `TaskQueue.php:1376`. | Exists. It is the capture half of `task.completed`. The wire event carries the image id. |
 | `snapin.completed` | `HOST_SNAPIN_COMPLETE` (`Agent/Snapins.php:559-560`, `Client/SnapinClient.php:77-78`) and `HOST_SNAPINTASK_COMPLETE` (`Agent/Snapins.php:516-517`). | Exists. The two sources map to one name. The payload carries the snapin task id, and the job id when the job ends. |
@@ -136,7 +136,7 @@ A call that starts long work answers `202 Accepted` with:
 The status resource returns the state, the timestamps, the error object when
 the task failed, and links to the host, the image or the snapin. The state
 names are the catalog names: `queued`, `running`, `completed`, `failed`,
-`cancelled`. A client that cannot receive webhooks polls the status URL. The
+`canceled`. A client that cannot receive webhooks polls the status URL. The
 status URL and the webhook payload carry the same ids and the same error
 object, so one parser serves both.
 
@@ -150,7 +150,7 @@ the 2.0 resource.
 | Internal event | Fire point |
 |---|---|
 | Task created | the first save of a task row |
-| Task cancelled | `Task::cancel()`, after the successful save, at `Task.php:521-522` |
+| Task canceled | `Task::cancel()`, after the successful save, at `Task.php:521-522` |
 | Non-imaging task failed | `TaskError.php`, at the early return after the report is stored |
 | Storage sync pass completed | the end of a pass in `src/Service/SyncReplicator.php` |
 

@@ -142,7 +142,7 @@ that branches on it. Both get the same body.
 | Valid credential, the role lacks the permission | 403 | 403 |
 | Object outside the caller's site scope | **404**, same body as a missing object | 403 |
 | Object does not exist | 404 | 404 |
-| State conflict (duplicate, in use, not cancellable) | 409 | 409 |
+| State conflict (duplicate, in use, not cancelable) | 409 | 409 |
 | A refusal thrown with no HTTP code | **422** | 406 |
 | `PDOException`, `\Error`, any unexpected failure | **500** | 500, or 406 where it was 406 |
 
