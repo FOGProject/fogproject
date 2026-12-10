@@ -94,6 +94,80 @@ $t->check('two or more buckets: a line per bucket with a prediction, each led by
     'Building 2: Predicted: hosts finish on average in 2 min instead of 2 min; the last host in 2 min.',
 ] === ($both['labels']['predicted'] ?? null));
 $t->check('the modal shows the predicted lines under the detail line, with .text()', (int)strpos($common, 'task-speed-split-detail text-muted') < (int)strpos($common, '<div class="task-speed-split-predicted"></div>') && 1 === preg_match('/labels\.predicted\) \? labels\.predicted : \[\]\)\.forEach\(\s+function\(line\) \{\s+predicted\.append\(\$\(\'<p class="mb-1">\'\)\.text\(line\)\);/', $common));
+
+// The switch and port of each host (#2680). The gate and the row choice are
+// the session page's (tests/multicast-session-topology.test.php): host.view
+// or settings.view, and the primary MAC row only.
+$user = new class {
+    public function isValid()
+    {
+        return true;
+    }
+
+    public function get($key = '')
+    {
+        return 'id' === $key || '' === $key ? 777 : '';
+    }
+};
+foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+$linkRow = function (int $hostID, array $over) {
+    return array_merge(
+        [
+            'hostID' => $hostID, 'speed' => null, 'protocol' => 'LLDP',
+            'chassisID' => '', 'sysName' => '', 'mgmtIP' => '',
+            'portID' => '', 'portDescr' => '', 'pvid' => null, 'vlans' => '',
+            'autoneg' => null, 'date' => '2026-12-07 09:14:02'
+        ],
+        $over
+    );
+};
+// Host 1 has a full row, host 3 has no VLAN, host 5 heard nothing, and
+// host 4 has no row at all.
+$hnnRows = [
+    $linkRow(1, ['sysName' => 'lab-sw-3', 'portID' => 'Gi1/0/14', 'speed' => 100, 'pvid' => 20]),
+    $linkRow(3, ['sysName' => 'lab-sw-3', 'portID' => 'Gi1/0/15', 'speed' => 1000]),
+    $linkRow(5, ['protocol' => '']),
+];
+$db->responder = function ($sql, $params) use (&$hnnRows, $db) {
+    $db->error = false;
+    if (false !== strpos($sql, 'FROM `hostNetworkNeighbor`')) {
+        return $hnnRows;
+    }
+    return null;
+};
+$withPerms = function (array $perms) use ($m, $bucket) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [777 => $perms]);
+    return json_decode($m->invoke(null, new MulticastSpeedSplitSuggested('x', [$bucket])), true);
+};
+$open = $withPerms(['host.view']);
+$linkKeys = ['switch', 'port', 'linkSpeed', 'vlan'];
+$linkOf = function (array $body, int $id) use ($linkKeys) {
+    foreach ($body['speedSplit'] ?? [] as $h) {
+        if ($id === $h['id']) {
+            return array_intersect_key($h, array_flip($linkKeys));
+        }
+    }
+    return null;
+};
+$t->check('host.view: a host with a row has switch, port, link speed and VLAN', ['switch' => 'lab-sw-3', 'port' => 'Gi1/0/14', 'linkSpeed' => '100 Mbps', 'vlan' => '20'] === array_replace(array_flip($linkKeys), (array)$linkOf($open, 1)));
+$t->check('host.view: a host with no VLAN has an empty vlan', ['switch' => 'lab-sw-3', 'port' => 'Gi1/0/15', 'linkSpeed' => '1000 Mbps', 'vlan' => ''] === array_replace(array_flip($linkKeys), (array)$linkOf($open, 3)));
+$t->check('host.view: a host with no row reads "Not discovered" and three empty fields', ['switch' => 'Not discovered', 'port' => '', 'linkSpeed' => '', 'vlan' => ''] === $linkOf($open, 4));
+$t->check('host.view: a host that heard no LLDP reads "No LLDP heard"', 'No LLDP heard' === ($linkOf($open, 5)['switch'] ?? null));
+$t->check('host.view: the body has the four labels', ['switch' => 'Switch', 'port' => 'Port', 'linkSpeed' => 'Link speed', 'vlan' => 'VLAN'] === array_intersect_key($open['labels'] ?? [], array_flip($linkKeys)) && !array_key_exists('link', $open['labels'] ?? []));
+$viaSettings = $withPerms(['settings.view']);
+$t->check('settings.view opens it too', 'Switch' === ($viaSettings['labels']['switch'] ?? null) && 'lab-sw-3' === ($linkOf($viaSettings, 1)['switch'] ?? null));
+$closed = $withPerms(['task.view']);
+$t->check('task.view alone: no host carries a link field, and there is no link label', [] === array_filter($closed['speedSplit'] ?? [], function ($h) use ($linkKeys) {
+    return [] !== array_intersect_key($h, array_flip($linkKeys));
+}) && [] === array_intersect_key($closed['labels'] ?? [], array_flip($linkKeys)));
+$t->check('without either permission the host list is unchanged', [1, 3, 4, 5] === array_column($closed['speedSplit'] ?? [], 'id'));
+$t->check('the modal draws the four fields with .text(), and shows the columns only when the switch label is set', false !== strpos($common, '.text(h.switch || \'\')') && false !== strpos($common, '.text(h.port || \'\')') && false !== strpos($common, '.text(h.linkSpeed || \'\')') && false !== strpos($common, '.text(h.vlan || \'\')') && 1 === preg_match('/var showLink = !!labels\.switch;/', $common) && 1 === preg_match('/th\.task-speed-split-link\'\)\.toggle\(showLink\)/', $common) && 4 === substr_count($common, '.toggle(showLink)') - 1);
+
+// The shared helper, with no gate and no database (#2680).
+$t->check('linkFields(null) is "Not discovered" and three empty fields', ['switch' => 'Not discovered', 'port' => '', 'linkSpeed' => '', 'vlan' => ''] === \FOG\Items\HostNetworkNeighbor::linkFields(null));
+$t->check('linkFields() of a full row gives the four label strings', ['switch' => 'lab-sw-3', 'port' => 'Gi1/0/14', 'linkSpeed' => '100 Mbps', 'vlan' => '20'] === \FOG\Items\HostNetworkNeighbor::linkFields($hnnRows[0]));
 $t->check('FOGPageRender imports Task for formatRate()', 1 === preg_match('/^use FOG\\\\Items\\\\Task;$/m', $render));
 
 // ---- reading the answer ------------------------------------------------------

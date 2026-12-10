@@ -27,10 +27,13 @@ project_dir="${1:-$(git rev-parse --show-toplevel)}"
 langdir="$project_dir/packages/web/management/languages"
 pot="$langdir/messages.pot"
 
-# --omit-header and --no-location keep the output a pure function of the source
-# strings: without them every regeneration rewrites the POT-Creation-Date and
-# every source line number, so the file differs on every run even when no
-# translatable string changed.
+# --no-location keeps the output a pure function of the source strings: without
+# it every regeneration rewrites every source line number.
+# The header stays (no --omit-header) because it is the only place xgettext can
+# declare charset=UTF-8. Without a header xgettext writes pure ASCII, drops every
+# non-ASCII character from a msgid, and the translations of those msgids never
+# match at runtime (#2681). The POT-Creation-Date line is deleted right after
+# xgettext because it changes on every run.
 # The plugin tree is fetched, not committed (ADR 0009), and the find below is a
 # filesystem walk -- so regenerating from a clone that has not run
 # bin/fetch-plugins.sh quietly produces a catalogue with every plugin string
@@ -57,12 +60,25 @@ fi
 # error messages. It also makes the catalogue change whenever a dependency is
 # bumped, which is churn in a file nobody reads closely -- the same failure the
 # --no-wrap note below exists to prevent.
+#
+# --add-comments=translators: carries each `/* translators: ... */` comment in
+# the source into the catalog, where a translator reads it (#2681). Without
+# it a translator sees "%1$s, %2$s and %3$s" with no hint that they are times.
+#
+# The file list is sorted (LC_ALL=C, so every locale agrees) because a msgid
+# used in two files collects both comments in the order xgettext reads the
+# files. find's order differs between machines, and msgcat --sort-output below
+# sorts entries, not the comments inside one, so an unsorted list would make a
+# local commit and the CI sweep reorder each other's comments forever.
 xgettext --language=PHP --from-code=UTF-8 --output="$pot" \
-    --omit-header --no-location \
-    $(find "$project_dir/packages/web/" -name "*.php" -not -path "*/vendor/*")
+    --no-location --add-comments=translators: \
+    $(find "$project_dir/packages/web/" -name "*.php" -not -path "*/vendor/*" | LC_ALL=C sort)
+# Delete only the creation date; the rest of the header is constant (#2681).
+sed -i '/^"POT-Creation-Date: /d' "$pot"
 
-# Sorting makes the file order-independent, so two machines that walked the
-# source tree in a different order still produce the same POT.
+# msgcat --sort-output orders the entries. The sorted find list above orders
+# the comments inside one entry. Together they make the POT the same on every
+# machine, whatever order it walked the source tree in.
 #
 # --no-wrap is what makes the output the same across gettext versions. Without
 # it every entry is wrapped to ~80 columns, and different gettext releases choose

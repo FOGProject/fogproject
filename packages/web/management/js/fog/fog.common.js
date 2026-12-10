@@ -1574,7 +1574,11 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
       + '<p class="task-speed-split-detail text-muted"></p>'
       + '<div class="task-speed-split-predicted"></div>'
       + '<table class="table table-sm"><thead><tr><th></th>'
-      + '<th class="task-speed-split-group"></th><th></th><th></th>'
+      + '<th class="task-speed-split-group"></th><th></th>'
+      + '<th class="task-speed-split-link"></th>'
+      + '<th class="task-speed-split-link"></th>'
+      + '<th class="task-speed-split-link"></th>'
+      + '<th class="task-speed-split-link"></th><th></th>'
       + '</tr></thead><tbody></tbody></table></div>'
       + '<div class="modal-footer">'
       + '<button type="button" id="task-speed-split-keep" '
@@ -1598,9 +1602,17 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
   head.eq(0).text(labels.host || '');
   head.eq(1).text(labels.group || '');
   head.eq(2).text(labels.rate || '');
-  head.eq(3).text(labels.session || '');
+  head.eq(3).text(labels.switch || '');
+  head.eq(4).text(labels.port || '');
+  head.eq(5).text(labels.linkSpeed || '');
+  head.eq(6).text(labels.vlan || '');
+  head.eq(7).text(labels.session || '');
   // The group column shows only when the deploy spans storage groups.
   modal.find('.task-speed-split-group').toggle(!!res.showGroup);
+  // The four link columns show only when the server sent them, which it
+  // does for a user who can already see the switch data (#2680).
+  var showLink = !!labels.switch;
+  modal.find('th.task-speed-split-link').toggle(showLink);
   var tbody = modal.find('tbody').empty();
   res.speedSplit.forEach(function(h) {
     var id = parseInt(h.id, 10),
@@ -1619,6 +1631,15 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
         $('<td class="task-speed-split-group">').text(h.group || '')
           .toggle(!!res.showGroup),
         rate,
+        // The switch sends this text, so it only goes in with .text().
+        $('<td class="task-speed-split-link">').text(h.switch || '')
+          .toggle(showLink),
+        $('<td class="task-speed-split-link">').text(h.port || '')
+          .toggle(showLink),
+        $('<td class="task-speed-split-link">').text(h.linkSpeed || '')
+          .toggle(showLink),
+        $('<td class="task-speed-split-link">').text(h.vlan || '')
+          .toggle(showLink),
         $('<td>').append(
           $('<div class="btn-group btn-group-sm" role="group">').append(
             $('<input type="radio" class="btn-check">').attr({

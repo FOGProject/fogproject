@@ -103,7 +103,7 @@ msgid "%1$s (%2$d hosts)"
 msgstr "Dieser Host ist bereits vorhanden."
 
 #, php-format
-msgid "%1$s (%2$s)  expires %3$s (this computer's clock)"
+msgid "%1$s (%2$s) · expires %3$s (this computer's clock)"
 msgstr ""
 
 #, php-format
@@ -122,6 +122,7 @@ msgstr ""
 msgid "%1$s (ID %2$s) was saved"
 msgstr ""
 
+#. translators: 1: a Secure Boot state, 2: a date and time
 #, fuzzy, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "Dieser Host ist bereits vorhanden."
@@ -186,6 +187,8 @@ msgstr "Dieser Host ist bereits vorhanden."
 msgid "%1$s/min, link speed unknown, %3$s"
 msgstr ""
 
+#. translators: %1$s is a storage group name,
+#. %2$d a number of hosts
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -230,6 +233,7 @@ msgid_plural "%d days"
 msgstr[0] ""
 msgstr[1] ""
 
+#. translators: %d is a number of days
 #, php-format
 msgid "%d day left"
 msgid_plural "%d days left"
@@ -244,6 +248,7 @@ msgstr ""
 msgid "%d firmware updates are running; the limit is %d"
 msgstr ""
 
+#. translators: %d is a number of hosts
 #, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
@@ -258,6 +263,7 @@ msgstr ""
 msgid "%d hosts in this group already have a task"
 msgstr ""
 
+#. translators: %d is a host count
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
@@ -328,6 +334,7 @@ msgid_plural "%d problems found."
 msgstr[0] "Keine Elemente gefunden"
 msgstr[1] "Keine Elemente gefunden"
 
+#. translators: %d is a number of hosts
 #, fuzzy, php-format
 msgid "%d selected host"
 msgid_plural "%d selected hosts"
@@ -394,6 +401,8 @@ msgstr "Registriert"
 msgid "%s Image Transfer Log"
 msgstr "Image Übertragungsprotokoll"
 
+#. translators: %s is the sentence that names the storage
+#. groups
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
@@ -442,6 +451,7 @@ msgstr "wurde abgebrochen"
 msgid "%s deleted."
 msgstr "Gelöscht"
 
+#. translators: %s is the plugin name.
 #, php-format
 msgid "%s does not declare schema() migrations, so re-installing it would drop and recreate its tables. Uninstall it first if that is what you want."
 msgstr ""
@@ -554,6 +564,8 @@ msgstr ""
 msgid "%s will be kept."
 msgstr ""
 
+#. translators: %s is an imaging rate, such as
+#. "6.00 GB"
 #, php-format
 msgid "%s/min"
 msgstr ""
@@ -705,6 +717,7 @@ msgstr ""
 msgid "91 to 365 days"
 msgstr ""
 
+#. translators: first %s is the token list, second the to-many ones.
 #, php-format
 msgid "?expand accepts: %1$s, or all. Each to-many token (%2$s) also adds <token>_total and <token>_truncated."
 msgstr ""
@@ -1065,6 +1078,8 @@ msgstr ""
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr ""
 
+#. translators: %1$d is a number of storage groups, %2$s the
+#. groups and their host counts
 #, php-format
 msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
 msgstr ""
@@ -2693,6 +2708,10 @@ msgstr "Kann keine Verbindung zur Datenbank herstellen"
 msgid "Cannot create"
 msgstr "kann keine Verbindung aufbauen"
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s one of the things still referring to it (e.g.
+#. "location"). The English reads correctly whether one or many
+#. refer to it.
 #, php-format
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr ""
@@ -4737,6 +4756,7 @@ msgstr "Admingruppe"
 msgid "Edit selected hosts"
 msgstr "Ausgewählten MAcs freigeben"
 
+#. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
@@ -4753,6 +4773,7 @@ msgstr "Gruppeneinstellungen Module"
 msgid "Editing Global LDAP Settings"
 msgstr "Gruppeneinstellungen Module"
 
+#. translators: %1$d is a host count, %2$s a group name
 #, php-format
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr ""
@@ -5551,6 +5572,7 @@ msgstr "Verbindung nicht möglich"
 msgid "Failed to install "
 msgstr "Starten fehlgeschlagen"
 
+#. translators: %s is the plugin name.
 #, fuzzy, php-format
 msgid "Failed to install %s"
 msgstr "Starten fehlgeschlagen"
@@ -6017,6 +6039,7 @@ msgstr "Keine Datei wurde hochgeladen"
 msgid "Generate a signing request"
 msgstr "Keine Datei wurde hochgeladen"
 
+#. translators: %s is a URL.
 #, php-format
 msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
 msgstr ""
@@ -7514,6 +7537,7 @@ msgstr ""
 msgid "Inherit - use the system ldap.conf setting"
 msgstr ""
 
+#. translators: %s is the inherited default depth
 #, php-format
 msgid "Inherit global (%s)"
 msgstr ""
@@ -7723,6 +7747,7 @@ msgstr "Ungültige Einheit"
 msgid "Invalid Windows product key"
 msgstr "Host Produktschlüssel"
 
+#. translators: %s is the rejected value
 #, fuzzy, php-format
 msgid "Invalid certificate verification level: %s"
 msgstr "Wählen Sie ein gültiges Abbild"
@@ -9361,10 +9386,6 @@ msgid "Network"
 msgstr "Netzwerk-Drucker"
 
 #, fuzzy
-msgid "Network  Settings"
-msgstr "Netzwerk-Installer"
-
-#, fuzzy
 msgid "Network Discovery"
 msgstr "Netzwerk-Drucker"
 
@@ -9411,6 +9432,10 @@ msgstr "Netzwerk-Drucker"
 
 #, fuzzy
 msgid "Network interface name."
+msgstr "Netzwerk-Installer"
+
+#, fuzzy
+msgid "Network → Settings"
 msgstr "Netzwerk-Installer"
 
 #, fuzzy
@@ -10675,6 +10700,7 @@ msgstr "OpenLDAP"
 msgid "Operation field not set"
 msgstr "Operationsfeld nicht gesetzt: %s"
 
+#. translators: %1$s is a class name, %2$s a db table.
 #, php-format
 msgid "Operations on %1$s, stored in the %2$s table."
 msgstr ""
@@ -11379,6 +11405,8 @@ msgstr ""
 msgid "Predicted"
 msgstr "Geschützt"
 
+#. translators: %1$s, %2$s and %3$s are times, such as
+#. "11 min"
 #, php-format
 msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
 msgstr ""
@@ -12052,6 +12080,7 @@ msgstr ""
 msgid "Removed"
 msgstr "Entfernt"
 
+#. translators: %1$d row count, %2$s per-table breakdown
 #, php-format
 msgid "Removed %1$d association and satellite row(s) whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %2$s"
 msgstr ""
@@ -12060,6 +12089,8 @@ msgstr ""
 msgid "Removed %1$d host(s) from %2$d group(s)."
 msgstr ""
 
+#. translators: %1$d row count, %2$s group name,
+#. %3$s per-table breakdown
 #, php-format
 msgid "Removed or cleared %1$d row(s) in the \"%2$s\" group whose parent record no longer existed, so that foreign key constraints could be declared. Per table: %3$s"
 msgstr ""
@@ -12068,6 +12099,7 @@ msgstr ""
 msgid "Removed task type"
 msgstr "Ausgewählte entfernen "
 
+#. translators: %1$d tasks, %2$d scheduled tasks
 #, php-format
 msgid "Removed the virus scan task types. %1$d task(s) and %2$d scheduled task(s) were deleted with them; their run history remains in the task log."
 msgstr ""
@@ -12101,6 +12133,7 @@ msgstr ""
 msgid "Rename or remove one of them."
 msgstr "Fehler beim Aktualisieren des Tasks"
 
+#. translators: %d is a count of roles
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr ""
@@ -12265,6 +12298,7 @@ msgstr "Token zurücksetzen"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr ""
 
+#. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
 msgstr ""
@@ -13169,6 +13203,7 @@ msgstr ""
 msgid "Server identity"
 msgstr "Server-Shell"
 
+#. translators: %d is a number of concurrent sessions
 #, fuzzy, php-format
 msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
@@ -14006,6 +14041,7 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+#. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
 msgid_plural "Start %d multicast sessions?"
@@ -14836,6 +14872,7 @@ msgstr "Task-Typ ist nicht gültig"
 msgid "Task type update failed!"
 msgstr "Task-Typ aktualisieren fehlgeschlagen"
 
+#. translators: %d is a number of hosts
 #, fuzzy, php-format
 msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
@@ -14848,7 +14885,7 @@ msgstr "Tasks"
 msgid "Team"
 msgstr "Team"
 
-msgid "Temp (C)"
+msgid "Temp (°C)"
 msgstr ""
 
 #, fuzzy
@@ -15544,6 +15581,8 @@ msgstr ""
 msgid "The hosts changed. Reload the page and try again."
 msgstr ""
 
+#. translators: %1$d is a number of storage
+#. groups, %2$s the groups and their host counts
 #, php-format
 msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
@@ -17627,10 +17666,6 @@ msgid "Unknown"
 msgstr "Unbekannt"
 
 #, fuzzy
-msgid "Unknown  re-run the installer"
-msgstr "Host Moduleinstellungen"
-
-#, fuzzy
 msgid "Unknown DB error"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
@@ -17693,6 +17728,10 @@ msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 #, fuzzy
 msgid "Unknown upload error occurred"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
+
+#, fuzzy
+msgid "Unknown — re-run the installer"
+msgstr "Host Moduleinstellungen"
 
 msgid "Unless it was declined with"
 msgstr ""
@@ -18920,6 +18959,7 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "could not be killed"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
+#. translators: 1: http or https, 2: why that value is in effect
 #, php-format
 msgid "currently %1$s (%2$s)"
 msgstr ""
@@ -19606,6 +19646,7 @@ msgstr ""
 msgid "recommended"
 msgstr "(empfohlen)"
 
+#. translators: %s is a time zone name, e.g. America/Chicago
 #, php-format
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr ""
@@ -19799,6 +19840,8 @@ msgstr ""
 msgid "the local login form stays available at %s"
 msgstr ""
 
+#. translators: %d is a number of storage
+#. groups
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "bildet ab zu einer Speichergruppe"
@@ -20746,6 +20789,10 @@ msgstr ""
 
 #~ msgid "NOT"
 #~ msgstr "NICHT"
+
+#, fuzzy
+#~ msgid "Network  Settings"
+#~ msgstr "Netzwerk-Installer"
 
 #~ msgid "New"
 #~ msgstr "Neu"
