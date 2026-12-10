@@ -434,6 +434,8 @@ return array(
     'FOG\\Router\\HTTPResponseCodes' => $baseDir . '/src/Router/HTTPResponseCodes.php',
     'FOG\\Router\\LongestFirstRouteParser' => $baseDir . '/src/Router/LongestFirstRouteParser.php',
     'FOG\\Router\\OpenAPI' => $baseDir . '/src/Router/OpenAPI.php',
+    'FOG\\Router\\Problem' => $baseDir . '/src/Router/Problem.php',
+    'FOG\\Router\\ProblemCode' => $baseDir . '/src/Router/ProblemCode.php',
     'FOG\\Router\\Route' => $baseDir . '/src/Router/Route.php',
     'FOG\\Service\\AgentReleaseSync' => $baseDir . '/src/Service/AgentReleaseSync.php',
     'FOG\\Service\\FOGItemScanner' => $baseDir . '/src/Service/FOGItemScanner.php',

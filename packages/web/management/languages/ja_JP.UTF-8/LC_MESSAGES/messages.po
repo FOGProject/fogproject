@@ -734,6 +734,9 @@ msgstr ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "TCP/IP ポートプリンターには IP アドレスまたはホスト名が必要です。"
 
+msgid "A URL for the code."
+msgstr ""
+
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
 msgstr ""
 
@@ -776,6 +779,10 @@ msgstr "DMI フィールドを設定する必要があります！"
 
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
+
+#, fuzzy
+msgid "A field value is not valid"
+msgstr "月の値が無効です"
 
 msgid "A file"
 msgstr "ファイル"
@@ -984,6 +991,10 @@ msgstr ""
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr ""
 
+#, fuzzy
+msgid "A required field is empty"
+msgstr "必須のデータベースフィールドが空です"
+
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
@@ -1041,6 +1052,9 @@ msgstr "サーバー URL とトピックエンドポイントは必須です"
 #, fuzzy
 msgid "A session id is required."
 msgstr "権限名は必須です。"
+
+msgid "A short summary, translated."
+msgstr ""
 
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
@@ -1239,6 +1253,9 @@ msgstr "アクセス拒否"
 
 msgid "Access Token"
 msgstr "アクセストークン"
+
+msgid "Access from this network is denied"
+msgstr ""
 
 msgid "Access token"
 msgstr "アクセストークン"
@@ -1737,6 +1754,9 @@ msgstr "/list および /all からもアクセスできます。?filter= また
 msgid "Also reachable as /update and /edit. Send only the fields being changed."
 msgstr "/update および /edit からもアクセスできます。変更するフィールドだけを送信してください。"
 
+msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
+msgstr ""
+
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr ""
 
@@ -1805,6 +1825,12 @@ msgstr "論理セクターサイズが異なるディスクにイメージを展
 
 msgid "An image with this name already exists!"
 msgstr "この名前のイメージは既に存在します！"
+
+msgid "An internal error occurred. Quote the reference in instance to the administrator."
+msgstr ""
+
+msgid "An internal error. The body carries a request id, not the cause."
+msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "発行者 URL は必須です"
@@ -2060,8 +2086,16 @@ msgstr "認証されましたが、この操作は許可されていません。
 msgid "Authenticated by the client certificate enrollment issued, verified by the web server and bound to the host by its key fingerprint before the route runs; no token or session applies. Records the check-in and answers with the revision of the host's desired state, plus the state itself when the applied revision the agent sent is not current or it asked for it. The revision is opaque: compared for equality, never parsed. A certificate that no longer binds to a live host gets 401, which tells the agent to enroll again. The request may also carry facts about the host -- hardware inventory, the installed-program list -- sent only when their content hash moved or the answer asked; the same conditional as the state, run in the other direction."
 msgstr "登録時に発行されたクライアント証明書で認証します。Web サーバーが証明書を検証し、ルート処理の実行前に鍵のフィンガープリントを使ってホストと紐付けます。トークンやセッションは使用しません。チェックインを記録し、ホストの望ましい状態のリビジョンを返します。エージェントから送られた適用済みリビジョンが最新ではない場合、またはエージェントが状態を要求した場合は、状態本体も返します。リビジョンは不透明な値として扱い、一致するかどうかだけを比較し、内容は解析しません。証明書が有効なホストに紐付かなくなった場合は 401 を返し、エージェントに再登録を促します。リクエストにはハードウェアインベントリやインストール済みプログラム一覧などのホスト情報が含まれることもあります。これらは内容のハッシュが変わった場合か、応答側から要求された場合にのみ送信されます。状態の返却とは逆方向に、同じ条件付きの仕組みで送信されます。"
 
+#, fuzzy
+msgid "Authentication is required."
+msgstr "認証情報がないか、無効です。"
+
 msgid "Authentication missing or invalid."
 msgstr "認証情報がないか、無効です。"
+
+#, fuzzy
+msgid "Authentication required"
+msgstr "認証できません"
 
 msgid "Auto"
 msgstr "自動"
@@ -2109,6 +2143,10 @@ msgstr "ブートファイル"
 
 msgid "Backend"
 msgstr "バックエンド"
+
+#, fuzzy
+msgid "Bad request"
+msgstr "不正なリクエストです。"
 
 msgid "Bad request."
 msgstr "不正なリクエストです。"
@@ -5308,6 +5346,9 @@ msgstr "サービスアカウントや無人運用の連携向けです。トー
 msgid "For sites whose policy is that a private key never moves. FOG generates the key on this server and it stays there: download the request, have your CA sign it, and upload the certificate that comes back. The request carries the same names FOG puts in its own certificate, so the result serves netboot as well as browsers."
 msgstr "秘密鍵を外部に持ち出さない運用ポリシーの拠点向けです。FOG がこのサーバー上で鍵を生成し、秘密鍵はサーバー内に保持されます。署名要求をダウンロードして CA に署名してもらい、発行された証明書をアップロードしてください。署名要求には FOG が独自の証明書で使用する名前と同じ名前が含まれるため、取得した証明書はブラウザーだけでなくネットワークブートにも使用できます。"
 
+msgid "Forbidden"
+msgstr ""
+
 msgid "Forbidden (disallowed Origin)"
 msgstr "アクセスが拒否されました（許可されていない Origin）"
 
@@ -6882,6 +6923,10 @@ msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr "中間証明書（別ファイルの場合、PEM 形式、任意）"
+
+#, fuzzy
+msgid "Internal error"
+msgstr "直近のエラー"
 
 msgid "Invalid"
 msgstr "無効"
@@ -8983,6 +9028,10 @@ msgstr "このイメージに割り当てられたストレージグループが
 msgid "No storagegroups assigned to this snapin"
 msgstr "このスナップインに割り当てられたストレージグループがありません"
 
+#, fuzzy, php-format
+msgid "No such %s."
+msgstr "該当するユーザーが存在しません。"
+
 #, fuzzy
 msgid "No such boot PIN."
 msgstr "該当するユーザーが存在しません。"
@@ -9192,6 +9241,10 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "見つかりません"
+
+#, fuzzy
+msgid "Not implemented"
+msgstr "あり"
 
 msgid "Not in your sites"
 msgstr ""
@@ -9506,6 +9559,10 @@ msgstr "IP アドレスまたは CIDR 範囲を 1 行に 1 つ入力（カンマ
 
 msgid "One entry per row. The element shape follows the requested fields: a scalar when a single column is projected, an object when several are."
 msgstr "1 行につき 1 エントリを返します。要素の形式は要求したフィールドに従い、単一列の場合はスカラー値、複数列の場合はオブジェクトになります。"
+
+#, fuzzy
+msgid "One field a request failed on."
+msgstr "インポートに失敗しました！"
 
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr "ルート証明書が 1 件インポートされています。上の表の「インポート済みルート証明書」の行です。"
@@ -11944,6 +12001,10 @@ msgid "Service state"
 msgstr "サービス開始"
 
 #, fuzzy
+msgid "Service unavailable"
+msgstr "ノードは利用できません"
+
+#, fuzzy
 msgid "Services"
 msgstr "サービス"
 
@@ -12795,9 +12856,6 @@ msgstr "ストレージグループに到達可能なマスターノードがあ
 msgid "Storage Group name"
 msgstr "ストレージグループ名"
 
-msgid "Storage Group not found"
-msgstr "ストレージグループが見つかりません"
-
 msgid "Storage Group updated!"
 msgstr "ストレージグループを更新しました！"
 
@@ -13526,6 +13584,10 @@ msgid "The API is disabled"
 msgstr "API は無効になっています"
 
 #, fuzzy
+msgid "The API token is not valid."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "レコードを書き込めませんでした。"
 
@@ -13547,6 +13609,10 @@ msgstr "CA の秘密鍵はこのサーバー上にあります"
 
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr "CSR が使用可能な P-256 の証明書署名要求ではないか、必須フィールドが不足しています。"
+
+#, fuzzy
+msgid "The CSRF token is not valid"
+msgstr "現在のユーザーが無効です。"
 
 msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or Kea."
 msgstr ""
@@ -13730,6 +13796,10 @@ msgstr "アーカイブのサイズが上限の %s を超えています。"
 msgid "The archive must hold exactly one plugin directory."
 msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
 
+#, fuzzy
+msgid "The bearer token is not valid."
+msgstr "現在のユーザーが無効です。"
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -13901,6 +13971,9 @@ msgstr "この登録要求は既に保留中ではありません。"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
+
+msgid "The fields a validation failure names."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The file \"%s\" does not exist."
@@ -14191,6 +14264,9 @@ msgstr "リーフ証明書と、それに続くエージェント CA 証明書�
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The legacy key. The same text as `detail`."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -14336,11 +14412,18 @@ msgstr "ノードが次のアカウントによる SSH ログインを拒否し�
 msgid "The node trying to be used is currently"
 msgstr "使用しようとしているノードは現在"
 
+#, fuzzy
+msgid "The object is outside your scope"
+msgstr "このモジュールには設定可能な項目がありません。"
+
 msgid "The object."
 msgstr "オブジェクト。"
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
+
+msgid "The old name of Problem. Use Problem."
+msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
 msgstr "/unisearch?q= の旧形式です。末尾に整数を追加すると、結果数が全体ではなくクラスごとに制限されます。このルートはページングに対応しておらず、次ページを示す nextUrl もありません。/search からもアクセスできます。"
@@ -14551,6 +14634,10 @@ msgstr ""
 msgid "The request body is not a JSON object."
 msgstr ""
 
+#, fuzzy
+msgid "The request body must be a JSON object"
+msgstr "現在のユーザーが無効です。"
+
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
@@ -14561,6 +14648,14 @@ msgstr "インポートに失敗しました！"
 #, fuzzy, php-format
 msgid "The request for %1$s failed: %2$s"
 msgstr "インポートに失敗しました！"
+
+#, fuzzy
+msgid "The request is too large"
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The request was refused"
+msgstr "証明書が拒否されました"
 
 #, fuzzy
 msgid "The reservation was deleted."
@@ -14807,6 +14902,9 @@ msgstr ""
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
+msgid "The stable machine key, such as host.not_found or validation.required."
+msgstr ""
+
 msgid "The staged plugin no longer matches its manifest."
 msgstr "準備されたプラグインの内容がマニフェストと一致しなくなりました。"
 
@@ -14858,6 +14956,14 @@ msgstr "検索語です。パスの一部分として指定するため、/ ? # 
 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
+
+#, fuzzy
+msgid "The token is not valid"
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The token was revoked"
+msgstr "%d 件のトークンを失効させました。"
 
 msgid "The token."
 msgstr "トークン。"
@@ -15965,6 +16071,10 @@ msgstr ""
 msgid "Unknown field for %s: %s"
 msgstr "%s の不明なフィールド: %s"
 
+#, fuzzy
+msgid "Unknown filter field"
+msgstr "%s の不明なフィルターフィールド: %s"
+
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr "%s の不明なフィルターフィールド: %s"
@@ -16400,6 +16510,10 @@ msgstr ""
 msgid "VNC"
 msgstr "VNC"
 
+#, fuzzy
+msgid "Validation failed"
+msgstr "ロケーションの追加に失敗しました！"
+
 msgid "Value"
 msgstr "値"
 
@@ -16589,6 +16703,9 @@ msgstr "動作内容"
 
 msgid "What to do next"
 msgstr "次に行うこと"
+
+msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
+msgstr ""
 
 msgid "When"
 msgstr "日時"
@@ -17611,10 +17728,6 @@ msgstr "サーバーから応答がありません"
 msgid "no row id after save"
 msgstr "保存後に行 ID が取得できませんでした"
 
-#, fuzzy
-msgid "no such host"
-msgstr "該当するユーザーが存在しません。"
-
 msgid "nodes containing this image"
 msgstr "このイメージを保持しているノード"
 
@@ -18023,6 +18136,9 @@ msgstr "稼働中（ポートは閉じています）"
 
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr "より多くのドライバーが組み込まれた新しいカーネルに更新してください"
+
+msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
+msgstr ""
 
 msgid "used"
 msgstr "使用済み"
@@ -20108,6 +20224,9 @@ msgstr "{node}"
 #~ msgid "Storage Group deleted"
 #~ msgstr "ストレージグループを削除しました"
 
+#~ msgid "Storage Group not found"
+#~ msgstr "ストレージグループが見つかりません"
+
 #~ msgid "Storage Management"
 #~ msgstr "ストレージ管理"
 
@@ -20735,6 +20854,10 @@ msgstr "{node}"
 
 #~ msgid "no login will appear"
 #~ msgstr "ログイン画面は表示されません"
+
+#, fuzzy
+#~ msgid "no such host"
+#~ msgstr "該当するユーザーが存在しません。"
 
 #~ msgid "not found on disk"
 #~ msgstr "ディスク上に見つかりません"

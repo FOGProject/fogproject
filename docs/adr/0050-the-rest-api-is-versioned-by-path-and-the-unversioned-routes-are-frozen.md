@@ -1,0 +1,193 @@
+# The REST API is versioned by path, and the unversioned routes are frozen
+
+## Status
+
+proposed, 2026-12-10. Implemented on `feat/api-versioning`. The decisions
+marked **provisional** wait for review.
+
+## Context
+
+The REST API has no version (`docs/reviews/api-review-2026-12-10.md`,
+claim 2). Requests go to `<webroot>/<class>/<action>`. The installer sends
+every path that is not a real file or directory to `api/index.php`
+(`lib/common/functions.sh:17080-17082` Apache, `:16487` nginx). No response
+carries `Deprecation` or `Sunset`. `info.version` in the OpenAPI document
+is the FOG release (`src/Router/OpenAPI.php:271`).
+
+The fog-agent channel already has a version: `/agent/v1/`
+(`src/Router/Route.php:148`). That precedent is a path prefix.
+
+Five facts about FOG decide which mechanism works:
+
+| Fact | What it means |
+|---|---|
+| Self-hosted | No central operator. Each install serves exactly the contract its release carries |
+| Many installs never upgrade | A 1.6 server can run for years. Its contract must stay true for that long |
+| Plugins add classes | `API_VALID_CLASSES` (`Route.php:1327`) adds classes to the generic routes. A version scheme must cover them with no plugin work |
+| fog-agent and FOS ship separately | They do not use the REST routes (review, claim 3 table). The REST version does not govern them |
+| Four-part release numbers | `1.6.1.4620`: the fourth part is a commit count that differs per branch. A release number is not a contract version |
+
+## Decision
+
+### 1. Mechanism: a path prefix, `<webroot>api/v<N>/`
+
+`/fog/api/v1/host/list` is the versioned spelling of `/fog/host/list`.
+Only the major version is in the path. An additive change gets no number.
+
+| | Path prefix | `FOG-API-Version` header | Date versions (Stripe) |
+|---|---|---|---|
+| Visible in a log line, a browser, a `curl` command | yes | no | no |
+| A reverse proxy can send v1 to PHP and v2 to the 2.0 server | yes, by prefix | needs header routing | needs header routing |
+| A request with no version | is the unversioned path: explicit | silently gets a default | silently gets a pinned date |
+| Server must keep a transform per past version | no | no | **yes**, one per date |
+| Plugin classes covered with no plugin work | yes | yes | yes |
+| Means something on a server that never upgrades | yes | yes | no: the server knows one date |
+
+**Path prefix wins.** Date versions work for Stripe because one operator
+runs one deployment and pins each account. FOG has thousands of
+deployments, each frozen at its own release, so a date only restates the
+release. A header is invisible in logs and needs proxy work to route.
+
+`api/` is a real directory in the webroot. `api/v1/...` is not, so the
+existing rewrite rule already sends it to `api/index.php`. **No installer
+change is needed.** The router strips `api/v1/` after the webroot and
+dispatches the remainder through the same route table.
+
+`/fog/api/v1/agent/v1/...` answers 404. The agent channel has its own
+version and does not nest.
+
+### 2. How the unversioned routes behave
+
+- They are **frozen**. They keep today's status codes and today's body
+  keys. They can gain additive keys, as they always could.
+- They get the ADR 0049 body (a superset of today's) and
+  `application/json`.
+- They are **not** marked deprecated in 1.x. A Deprecation header on every
+  call would be noise to every existing script. **Provisional.**
+- They are documented as the second entry in `servers[]`.
+
+### 3. What `v1` adds over the unversioned routes
+
+| | `api/v1` | unversioned |
+|---|---|---|
+| Error body | ADR 0049 problem document | the same body |
+| Error media type | `application/problem+json` | `application/json` unless `Accept` asks |
+| Status codes | ADR 0049 rule 7 (422, 404 for out-of-scope, no 406) | today's |
+| Everything else | identical | identical |
+
+The difference is deliberately small. v1 is the 1.x contract with its
+error semantics corrected. It is not a redesign.
+
+### 4. Signaling
+
+A reusable helper, `FOG\Router\Deprecation`, sets three headers on a
+response:
+
+- `Deprecation: @<unix-time>` (RFC 9745), the moment the item was
+  deprecated;
+- `Sunset: <HTTP-date>` (RFC 8594), only when a removal date is decided;
+- `Link: <docs-url>; rel="deprecation"` (RFC 9745), the migration page.
+
+The helper logs each use: the request id, the user or token name, the
+remote address, the path and the deprecated item. A lab run shows which
+clients still use a deprecated item with `grep 'FOG API deprecated'` on
+the PHP error log.
+
+The OpenAPI document marks a deprecated operation, parameter or property
+with `deprecated: true`, and names its replacement in the description.
+
+### 5. Breaking versus additive
+
+| Additive (any 1.x release, no new version) | Breaking (needs `v2`) |
+|---|---|
+| A new route, class or operation | Removing or renaming a route, class or property |
+| A new optional request field or query parameter | A new required request field |
+| A new response key | Removing a response key, or changing its type |
+| A new problem `code` | Changing an existing `code` or its status |
+| A new enum value **only** where the document says the list is open | A new value in a closed enum |
+| A looser validation rule | A stricter validation rule |
+| A new optional header (`If-Match`, `Idempotency-Key`) | Making an optional header required |
+
+A plugin class is covered by the same table. A plugin that renames its
+own class breaks its own clients; core cannot prevent that.
+
+### 6. Column-spelled request keys (retiring `x-fog-column`)
+
+The review found that the REST layer never accepted a raw column name
+(claim 3). A body key spelled as a column is silently dropped today. The
+OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
+
+- **1.x, both prefixes:** a request body key that is a column name of the
+  route's class, and not a property name, gets the Deprecation headers and
+  a log line. The field is still ignored, as today. This finds the scripts
+  that think they are writing a field.
+- **1.x document:** the false sentence is corrected. `x-fog-column` stays
+  as an annotation, because fog-sdk reads it to build PowerShell parameter
+  aliases (fog-sdk `spec/tools/Build-FogApiSpec.ps1:242`). Its description
+  says it is informational.
+- **v2:** `x-fog-column` is absent. A body key that is not a property
+  answers 422 `validation.unknown_field`.
+- **The PHP model layer keeps both spellings.** Plugins call
+  `$host->get('hostName')` in-process. That is the plugin ABI, not the
+  REST contract, and v2 does not change it.
+
+### 7. The OpenAPI document
+
+- `info.version` is the contract version, `1.0.0`. It changes in the
+  minor part on an additive change, and in the major part only with a new
+  prefix.
+- `info.x-fog-version` carries the FOG release, which used to be in
+  `info.version`.
+- `servers[0]` is `<webroot>api/v1`. `servers[1]` is the bare webroot,
+  described as the frozen unversioned contract. A generator uses
+  `servers[0]`, so a newly generated client targets v1.
+
+### 8. The 2.0 stance
+
+The 2.0 server (Node.js) serves `/api/v2` natively. **It also serves
+`/api/v1` for the generic class routes and task create and cancel.** It
+does not serve the unversioned routes.
+
+| Option | Integrator cost | 2.0 cost |
+|---|---|---|
+| **2.0 serves v1 (subset)** | One client works against 1.x and 2.0 during the move | A translation layer: the v1 page envelope, `expand`, `pluginItems`, ADR 0049 bodies, property names |
+| v1 is the 1.x contract only | Every integrator ships two clients at the moment of upgrade | None |
+
+The translation layer is the price of an upgrade that does not break
+every integration on the same day. It is tested by replaying the 1.x
+OpenAPI document's operations against 2.0 (a conformance suite like
+`tests/openapi-conformance-checker.test.php`). Plugin classes and the
+`system/*` internals are excluded. **Provisional;** the cost of the layer
+must be sized against the 2.0 model before it is accepted.
+
+## Consequences
+
+- An integrator can target `api/v1` now and get stable error semantics.
+- Existing scripts see no change of status or key.
+- The router carries one prefix strip. The route table is not duplicated.
+- The pagination links (`nextUrl` and the rest) keep the prefix the
+  request arrived on.
+- fog-sdk regenerated from the new document targets `api/v1` by default.
+  Its error model gains `code`, `instance` and `errors`.
+
+## Alternatives rejected
+
+- **A version header.** Invisible in logs; needs proxy configuration to
+  route to 2.0.
+- **Date versions.** Need one operator who keeps every past transform.
+  FOG has no such operator.
+- **`/fog/v1/` with no `api/` segment.** Shorter, but `api/` names the
+  surface, and the 2.0 server will want one prefix to proxy.
+- **Deprecate the unversioned routes now.** Every existing call would
+  carry a warning that its author cannot act on until v1 has been out for
+  a release.
+
+## Open questions
+
+| Question | Provisional call |
+|---|---|
+| When do the unversioned routes get a `Deprecation` header? | With the first 2.0 beta, never in 1.x |
+| Does 2.0 serve v1? | Yes, the generic classes and task create and cancel; size it first |
+| `info.version` 1.0.0, or start at the FOG minor (1.6.0)? | 1.0.0: the contract and the release move independently |
+| Should `servers[0]` be v1, which moves regenerated fog-sdk clients to the new status codes? | Yes. fog-sdk is for new integrations |
+| Does v2 reject unknown body keys, or only column-spelled ones? | All unknown keys, 422 |

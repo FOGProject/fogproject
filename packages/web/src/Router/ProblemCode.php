@@ -1,0 +1,238 @@
+<?php
+/**
+ * The registry of REST API problem codes (ADR 0049).
+ *
+ * PHP version 7.4+
+ *
+ * @category ProblemCode
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Base\FOGBase;
+
+/**
+ * The registry of REST API problem codes.
+ *
+ * A code is `<area>.<condition>` in lowercase snake case. A client branches
+ * on the code, never on the title or the detail, because both are translated.
+ * Core codes come from core(). An entity code, `<class>.not_found`, is built
+ * from the route class and is not listed. A plugin adds codes through the
+ * `API_PROBLEM_CODES` hook, inside its own `plugin.<name>.` namespace.
+ *
+ * @category ProblemCode
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class ProblemCode extends FOGBase
+{
+    /**
+     * The shape a plugin code must have. Group 1 is the plugin name.
+     */
+    const PLUGIN_PATTERN = '/^plugin\.([a-z0-9_]+)\.[a-z0-9_.]+$/';
+    /**
+     * Objects the API names in a 404 that are not in Route::$validClasses.
+     */
+    const EXTRA_ENTITIES = ['bootpin'];
+    /**
+     * The core codes, built once: code => [default status, translated title].
+     *
+     * Every title is a literal _() call so xgettext can find it.
+     *
+     * @var array|null
+     */
+    private static $_core = null;
+    /**
+     * The plugin codes the hook gave and the registry accepted.
+     *
+     * @var array|null
+     */
+    private static $_plugin = null;
+    /**
+     * What the hook offered, by reference, before it is checked.
+     *
+     * @var array
+     */
+    private static $_offered = [];
+    /**
+     * The core codes: code => [default status, title].
+     *
+     * @return array
+     */
+    public static function core()
+    {
+        if (null === self::$_core) {
+            self::$_core = [
+                'request.invalid' => [400, _('Bad request')],
+                'request.body_not_object' => [400, _('The request body must be a JSON object')],
+                'request.unknown_filter' => [400, _('Unknown filter field')],
+                'request.method_not_allowed' => [405, _('Method not allowed')],
+                'request.refused' => [406, _('The request was refused')],
+                'request.conflict' => [409, _('Conflict')],
+                'request.too_large' => [413, _('The request is too large')],
+                'auth.unauthenticated' => [401, _('Authentication required')],
+                'auth.token_invalid' => [401, _('The token is not valid')],
+                'auth.token_revoked' => [401, _('The token was revoked')],
+                'auth.forbidden' => [403, _('Forbidden')],
+                'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],
+                'auth.out_of_scope' => [403, _('The object is outside your scope')],
+                'auth.network_denied' => [403, _('Access from this network is denied')],
+                'validation.required' => [400, _('A required field is empty')],
+                'validation.invalid' => [400, _('A field value is not valid')],
+                'validation.failed' => [422, _('Validation failed')],
+                'route.not_found' => [404, _('Not found')],
+                'server.internal' => [500, _('Internal error')],
+                'server.database' => [500, _('Internal error')],
+                'server.not_implemented' => [501, _('Not implemented')],
+                'server.unavailable' => [503, _('Service unavailable')],
+            ];
+        }
+
+        return self::$_core;
+    }
+    /**
+     * Whether $class is an object the API can answer a not-found for.
+     *
+     * @param string $class The lowercase class name.
+     *
+     * @return bool
+     */
+    public static function isEntity($class)
+    {
+        return '' !== $class
+            && (in_array($class, (array)Route::$validClasses, true)
+                || in_array($class, self::EXTRA_ENTITIES, true));
+    }
+    /**
+     * Whether $code is an entity not-found code, `<class>.not_found`.
+     *
+     * @param string $code The code to test.
+     *
+     * @return bool
+     */
+    private static function _isEntityNotFound($code)
+    {
+        if ('.not_found' !== substr($code, -10)) {
+            return false;
+        }
+
+        return self::isEntity(substr($code, 0, -10));
+    }
+    /**
+     * Fires the plugin hook once and keeps the entries it may keep.
+     *
+     * Each refusal is logged: a plugin outside its namespace, a plugin that is
+     * not installed, and a code that shadows a core code.
+     *
+     * @return array
+     */
+    private static function _pluginCodes()
+    {
+        if (null !== self::$_plugin) {
+            return self::$_plugin;
+        }
+        self::$_plugin = [];
+        // The hook may touch the database (the first processEvent() of an
+        // event name saves a row). This runs while an error is being
+        // answered, and the error can be a dead database. A failure here
+        // must cost the plugin codes, not the response.
+        try {
+            self::$HookManager->processEvent(
+                'API_PROBLEM_CODES',
+                ['codes' => &self::$_offered]
+            );
+        } catch (\Throwable $e) {
+            error_log('FOG API: API_PROBLEM_CODES failed: ' . $e->getMessage());
+            return self::$_plugin;
+        }
+        $installed = array_map('strtolower', (array)self::$pluginsinstalled);
+        foreach ((array)self::$_offered as $code => $entry) {
+            if (is_string($code)
+                && (isset(self::core()[$code]) || self::_isEntityNotFound($code))
+            ) {
+                error_log("FOG API: refused problem code '$code': it shadows a core code");
+                continue;
+            }
+            if (!is_string($code) || !preg_match(self::PLUGIN_PATTERN, $code, $m)) {
+                $shown = is_string($code) ? $code : gettype($code);
+                error_log("FOG API: refused problem code '$shown': not in a plugin.<name>. namespace");
+                continue;
+            }
+            if (!in_array($m[1], $installed, true)) {
+                error_log("FOG API: refused problem code '$code': plugin '{$m[1]}' is not installed");
+                continue;
+            }
+            $entry = (array)$entry;
+            self::$_plugin[$code] = [
+                (int)($entry[0] ?? 400),
+                (string)($entry[1] ?? $code)
+            ];
+        }
+
+        return self::$_plugin;
+    }
+    /**
+     * Forgets the plugin codes, so the hook fires again. For tests.
+     *
+     * @return void
+     */
+    public static function reset()
+    {
+        self::$_plugin = null;
+        self::$_offered = [];
+    }
+    /**
+     * Looks a code up.
+     *
+     * @param mixed $code The code.
+     *
+     * @return array|null [status, title], or null when the code is unknown.
+     */
+    public static function lookup($code)
+    {
+        if (!is_string($code) || '' === $code) {
+            return null;
+        }
+        if (isset(self::core()[$code])) {
+            return self::core()[$code];
+        }
+        if (self::_isEntityNotFound($code)) {
+            return [404, _('Not found')];
+        }
+        // The hook runs only for a code the core does not know, so an
+        // ordinary error never pays for it.
+        $plugin = self::_pluginCodes();
+
+        return $plugin[$code] ?? null;
+    }
+    /**
+     * Whether a code is registered.
+     *
+     * @param mixed $code The code.
+     *
+     * @return bool
+     */
+    public static function isRegistered($code)
+    {
+        return null !== self::lookup($code);
+    }
+    /**
+     * The translated title of a registered code.
+     *
+     * @param mixed $code The code.
+     *
+     * @return string The title, or '' for an unknown code.
+     */
+    public static function title($code)
+    {
+        $found = self::lookup($code);
+
+        return null === $found ? '' : $found[1];
+    }
+}

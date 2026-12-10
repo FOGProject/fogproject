@@ -187,6 +187,10 @@ const TABLE = [
     'OpenAPI' => 'Router',
     'HTTPResponseCodes' => 'Router',
     'LongestFirstRouteParser' => 'Router',
+    // ADR 0049: the REST error envelope and its code registry belong to the
+    // router, beside the response helpers they extend.
+    'Problem' => 'Router',
+    'ProblemCode' => 'Router',
     'Authorization' => 'Auth',
     'CSRF' => 'Auth',
     'SiteScope' => 'Auth',

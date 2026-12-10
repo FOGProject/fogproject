@@ -768,6 +768,9 @@ msgstr ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Drukarka korzystająca z portu TCP/IP wymaga adresu IP lub nazwy hosta."
 
+msgid "A URL for the code."
+msgstr ""
+
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
 msgstr ""
 
@@ -810,6 +813,10 @@ msgstr "Pole DMI musi być ustawione!"
 
 msgid "A domain already exists with this name!"
 msgstr "Domena o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "A field value is not valid"
+msgstr "Wartość miesiąca jest nieprawidłowa"
 
 msgid "A file"
 msgstr "Plik"
@@ -1014,6 +1021,10 @@ msgstr "Wynik żądania przeniesienia obiektu komputera do %s jest nieznany. Spr
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr "Żądanie przeniesienia obiektu komputera do %s mogło się wykonać albo nadal trwać."
 
+#, fuzzy
+msgid "A required field is empty"
+msgstr "Wymagane pole bazy danych jest puste"
+
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
@@ -1071,6 +1082,9 @@ msgstr "Wymagane są URL serwera i punkt końcowy tematu"
 #, fuzzy
 msgid "A session id is required."
 msgstr "Wymagana jest nazwa uprawnienia."
+
+msgid "A short summary, translated."
+msgstr ""
 
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
@@ -1266,6 +1280,9 @@ msgstr "Odmowa dostępu"
 
 msgid "Access Token"
 msgstr "Token dostępu"
+
+msgid "Access from this network is denied"
+msgstr ""
 
 msgid "Access token"
 msgstr "Token dostępu"
@@ -1754,6 +1771,9 @@ msgstr "Dostępne również jako /list i /all. Filtrowanie przez ?filter= lub r�
 msgid "Also reachable as /update and /edit. Send only the fields being changed."
 msgstr "Dostępne również jako /update i /edit. Wysyłaj tylko zmieniane pola."
 
+msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
+msgstr ""
+
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr "Odnośnik HTML do obiektu: „Nazwa - (id)”."
 
@@ -1820,6 +1840,12 @@ msgstr "Nie można wdrożyć obrazu na dysku o innym rozmiarze sektora logiczneg
 
 msgid "An image with this name already exists!"
 msgstr "Obraz o tej nazwie już istnieje!"
+
+msgid "An internal error occurred. Quote the reference in instance to the administrator."
+msgstr ""
+
+msgid "An internal error. The body carries a request id, not the cause."
+msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "Wymagany jest adres URL wystawcy"
@@ -2071,8 +2097,16 @@ msgstr "Uwierzytelniono, ale brak uprawnień."
 msgid "Authenticated by the client certificate enrollment issued, verified by the web server and bound to the host by its key fingerprint before the route runs; no token or session applies. Records the check-in and answers with the revision of the host's desired state, plus the state itself when the applied revision the agent sent is not current or it asked for it. The revision is opaque: compared for equality, never parsed. A certificate that no longer binds to a live host gets 401, which tells the agent to enroll again. The request may also carry facts about the host -- hardware inventory, the installed-program list -- sent only when their content hash moved or the answer asked; the same conditional as the state, run in the other direction."
 msgstr "Uwierzytelnianie odbywa się przez certyfikat rejestracyjny klienta: serwer WWW weryfikuje certyfikat, a przed obsługą żądania wiąże go z komputerem na podstawie odcisku klucza. Nie stosuje się tokenu ani sesji. Operacja zapisuje zgłoszenie agenta i zwraca rewizję pożądanego stanu komputera, a także sam stan, jeśli rewizja zgłoszona przez agenta jest nieaktualna lub agent zażądał danych. Rewizja jest nieprzezroczystym identyfikatorem porównywanym tylko pod kątem równości. Certyfikat niepowiązany z aktywnym komputerem powoduje odpowiedź 401 i konieczność ponownej rejestracji. Żądanie może też zawierać dane komputera — wykaz sprzętu i listę zainstalowanych programów — przekazywane wyłącznie po zmianie skrótu zawartości albo na żądanie serwera; analogicznie do przesyłania stanu w drugą stronę."
 
+#, fuzzy
+msgid "Authentication is required."
+msgstr "Brak uwierzytelnienia lub jest ono nieprawidłowe."
+
 msgid "Authentication missing or invalid."
 msgstr "Brak uwierzytelnienia lub jest ono nieprawidłowe."
+
+#, fuzzy
+msgid "Authentication required"
+msgstr "Błędy uwierzytelniania klientów"
 
 msgid "Auto"
 msgstr "Automatycznie"
@@ -2120,6 +2154,10 @@ msgstr "Pliki rozruchowe"
 
 msgid "Backend"
 msgstr "Zaplecze systemu"
+
+#, fuzzy
+msgid "Bad request"
+msgstr "Nieprawidłowe żądanie."
 
 msgid "Bad request."
 msgstr "Nieprawidłowe żądanie."
@@ -5293,6 +5331,9 @@ msgstr "Dla kont technicznych i integracji bezobsługowych. Token działa z upra
 msgid "For sites whose policy is that a private key never moves. FOG generates the key on this server and it stays there: download the request, have your CA sign it, and upload the certificate that comes back. The request carries the same names FOG puts in its own certificate, so the result serves netboot as well as browsers."
 msgstr "Dla organizacji, których polityka zabrania przenoszenia klucza prywatnego. FOG tworzy klucz na serwerze i pozostawia go tutaj: pobierz CSR, zleć podpisanie go przez swój CA, a następnie prześlij wystawiony certyfikat. Żądanie zawiera te same nazwy co własny certyfikat FOG, dzięki czemu certyfikat obsługuje zarówno rozruch sieciowy, jak i przeglądarki."
 
+msgid "Forbidden"
+msgstr ""
+
 msgid "Forbidden (disallowed Origin)"
 msgstr "Zabronione (niedozwolony nagłówek Origin)"
 
@@ -6858,6 +6899,10 @@ msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr "Certyfikaty pośrednie, jeśli są w osobnym pliku (PEM, opcjonalnie)"
+
+#, fuzzy
+msgid "Internal error"
+msgstr "Ostatni błąd"
 
 msgid "Invalid"
 msgstr "Nieprawidłowe"
@@ -8935,6 +8980,10 @@ msgstr "Do tego obrazu nie przypisano grup magazynów"
 msgid "No storagegroups assigned to this snapin"
 msgstr "Do tego pakietu nie przypisano grup magazynów"
 
+#, fuzzy, php-format
+msgid "No such %s."
+msgstr "nie istnieje taki komputer"
+
 msgid "No such boot PIN."
 msgstr "Nie istnieje taki kod PIN rozruchu."
 
@@ -9137,6 +9186,10 @@ msgstr ""
 
 msgid "Not found"
 msgstr "Nie znaleziono"
+
+#, fuzzy
+msgid "Not implemented"
+msgstr "obecny"
 
 msgid "Not in your sites"
 msgstr ""
@@ -9449,6 +9502,10 @@ msgstr "Jeden adres IP lub zakres CIDR w wierszu (albo lista rozdzielona przecin
 
 msgid "One entry per row. The element shape follows the requested fields: a scalar when a single column is projected, an object when several are."
 msgstr "Jeden wpis w każdym wierszu. Forma elementu zależy od żądanych pól: wartość skalarna dla jednej kolumny, obiekt dla kilku."
+
+#, fuzzy
+msgid "One field a request failed on."
+msgstr "Import nie powiódł się!"
 
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr "Zaimportowano jeden certyfikat. To wiersz „Zaimportowany główny CA” w tabeli powyżej."
@@ -11854,6 +11911,10 @@ msgid "Service state"
 msgstr "Uruchomienie usługi"
 
 #, fuzzy
+msgid "Service unavailable"
+msgstr "Węzeł jest niedostępny"
+
+#, fuzzy
 msgid "Services"
 msgstr "Usługa"
 
@@ -12702,9 +12763,6 @@ msgstr "Grupa magazynu nie ma dostępnego węzła głównego"
 msgid "Storage Group name"
 msgstr "Nazwa grupy magazynu"
 
-msgid "Storage Group not found"
-msgstr "Nie znaleziono grupy magazynu"
-
 msgid "Storage Group updated!"
 msgstr "Zaktualizowano grupę magazynowania!"
 
@@ -13427,6 +13485,10 @@ msgid "The API is disabled"
 msgstr "API jest wyłączone"
 
 #, fuzzy
+msgid "The API token is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
@@ -13448,6 +13510,10 @@ msgstr "Klucz prywatny CA znajduje się na tym serwerze"
 
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr "CSR nie jest prawidłowym żądaniem P-256 albo brakuje wymaganego pola."
+
+#, fuzzy
+msgid "The CSRF token is not valid"
+msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or Kea."
 msgstr ""
@@ -13630,6 +13696,10 @@ msgstr "Archiwum przekracza limit %s."
 msgid "The archive must hold exactly one plugin directory."
 msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
 
+#, fuzzy
+msgid "The bearer token is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -13798,6 +13868,9 @@ msgstr "Rejestracja nie jest już oczekująca."
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym żądaniem z ustawionym wol, a nie osobną trasą."
+
+msgid "The fields a validation failure names."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The file \"%s\" does not exist."
@@ -14086,6 +14159,9 @@ msgstr "Certyfikat końcowy, po nim CA agenta (PEM)."
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The legacy key. The same text as `detail`."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -14227,11 +14303,18 @@ msgstr "Węzeł odmówił logowania SSH dla"
 msgid "The node trying to be used is currently"
 msgstr "Węzeł, którego próbuje się użyć, jest obecnie"
 
+#, fuzzy
+msgid "The object is outside your scope"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "The object."
 msgstr "Obiekt."
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
+
+msgid "The old name of Problem. Use Problem."
+msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
 msgstr "Starszy zapis dla /unisearch?q=. Opcjonalna liczba całkowita na końcu ogranicza wyniki NA KLASĘ, nie łącznie; trasa nie obsługuje stronicowania i nie ma nextUrl. Dostępna również jako /search."
@@ -14440,6 +14523,10 @@ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
 msgid "The request body is not a JSON object."
 msgstr "Treść żądania nie jest obiektem JSON."
 
+#, fuzzy
+msgid "The request body must be a JSON object"
+msgstr "Treść żądania musi być obiektem JSON"
+
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr "Żądanie deklaruje directory-join-target-v1 niezgodnie z zapisanym żądaniem dla tego klucza albo nie można już jednoznacznie przypisać tożsamości do komputera. Żądanie pozostaje bez zmian; agent rejestruje się ponownie z nowym kluczem."
 
@@ -14450,6 +14537,14 @@ msgstr "Import nie powiódł się!"
 #, fuzzy, php-format
 msgid "The request for %1$s failed: %2$s"
 msgstr "Import nie powiódł się!"
+
+#, fuzzy
+msgid "The request is too large"
+msgstr "Nieprawidłowa treść żądania."
+
+#, fuzzy
+msgid "The request was refused"
+msgstr "Certyfikat został odrzucony"
 
 #, fuzzy
 msgid "The reservation was deleted."
@@ -14698,6 +14793,9 @@ msgstr ""
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
+msgid "The stable machine key, such as host.not_found or validation.required."
+msgstr ""
+
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
 
@@ -14749,6 +14847,14 @@ msgstr "Wyszukiwany termin. Ponieważ jest częścią ścieżki, tekst zawieraj�
 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
+
+#, fuzzy
+msgid "The token is not valid"
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, fuzzy
+msgid "The token was revoked"
+msgstr "Unieważniono %d tokenów."
 
 msgid "The token."
 msgstr "Token."
@@ -15852,6 +15958,10 @@ msgstr "Nieznana możliwość lub status albo element bez raportów dla danej mo
 msgid "Unknown field for %s: %s"
 msgstr "Nieznane pole dla %s: %s"
 
+#, fuzzy
+msgid "Unknown filter field"
+msgstr "Nieznane pola filtra dla %s: %s"
+
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr "Nieznane pola filtra dla %s: %s"
@@ -16285,6 +16395,10 @@ msgstr ""
 msgid "VNC"
 msgstr "VNC"
 
+#, fuzzy
+msgid "Validation failed"
+msgstr "Nie udało się dodać: lokalizacja!"
+
 msgid "Value"
 msgstr "Wartość"
 
@@ -16472,6 +16586,9 @@ msgstr "Co zrobić"
 
 msgid "What to do next"
 msgstr "Co dalej"
+
+msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
+msgstr ""
 
 msgid "When"
 msgstr "Kiedy"
@@ -17486,9 +17603,6 @@ msgstr "brak odpowiedzi serwera"
 msgid "no row id after save"
 msgstr "brak ID wiersza po zapisie"
 
-msgid "no such host"
-msgstr "nie istnieje taki komputer"
-
 msgid "nodes containing this image"
 msgstr "węzły zawierające ten obraz"
 
@@ -17888,6 +18002,9 @@ msgstr "dostępny, port zamknięty"
 
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr "zaktualizuj do nowszego jądra, które może zawierać więcej sterowników"
+
+msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
+msgstr ""
 
 msgid "used"
 msgstr "używane"
@@ -18306,6 +18423,9 @@ msgstr "{node}"
 #~ msgid "Storage Group deleted"
 #~ msgstr "Usunięto grupę magazynowania"
 
+#~ msgid "Storage Group not found"
+#~ msgstr "Nie znaleziono grupy magazynu"
+
 #~ msgid "Storage Management"
 #~ msgstr "Zarządzanie magazynowaniem"
 
@@ -18441,6 +18561,9 @@ msgstr "{node}"
 
 #~ msgid "n/a"
 #~ msgstr "nie dotyczy"
+
+#~ msgid "no such host"
+#~ msgstr "nie istnieje taki komputer"
 
 #~ msgid "or this is a new FOG installation"
 #~ msgstr "albo jest to nowa instalacja FOG"

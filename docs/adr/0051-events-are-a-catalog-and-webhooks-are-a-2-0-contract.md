@@ -1,0 +1,236 @@
+# Events are a catalog, and webhooks are a 2.0 contract
+
+## Status
+
+proposed, 2026-12-10
+
+## Context
+
+The REST API has no push channel. An integrator learns that a task ended by
+polling. The API review (`docs/reviews/api-review-2026-12-10.md`, section 8)
+lists the in-process events that a webhook could use. It also lists the gaps.
+
+What exists today:
+
+- `EventManager::notify()` and `HookManager::processEvent()` are in-process
+  buses (ADR 0017). A listener runs inside the request that fires the event.
+- The Slack, ntfy and Pushbullet plugins already send events outbound. Each one
+  registers a listener for `HOST_IMAGE_COMPLETE`, `HOST_IMAGEUP_COMPLETE`,
+  `HOST_IMAGE_FAIL`, `HOST_SNAPIN_COMPLETE` or `HOST_SNAPINTASK_COMPLETE`
+  (`/home/telliott/fog-plugins/slack/src/Events/ImageComplete_Slack.php:42-46`
+  and `ImageFail_Slack.php:133`). The listener sends the message during the
+  same request. A failed send is lost. No queue, retry or log exists.
+- A cancel fires no event. `Task::cancel()` writes a `taskLog` row and calls
+  `UbootTftpSync::remove()` (`packages/web/src/Items/Task.php:494-529`). The
+  comment at `:523-525` says so.
+- A non-imaging task failure fires no event. `TaskError.php` returns before
+  `HOST_IMAGE_FAIL` when `isImagingTask()` is false (the comment at
+  `packages/web/src/TaskHandling/TaskError.php:224-231`, the return after it).
+  The row and the log line are still written.
+- No event exists for a storage sync finishing or a storage node going offline.
+  `PingHosts` pings hosts. It does not watch storage nodes.
+- A task has no first-class job resource. A client that starts a task gets a
+  success body and must find the task by polling the task list.
+
+Activity and audit are already separate (ADRs 0020, 0021 and 0023). Activity is
+a filtered view over `history`, `userTracking` and `taskLog`. The audit trail is
+`auditLog` and `auditChange`. Both record who did what, and both are written
+for people to read.
+
+A webhook is a different thing. It is a machine contract with a delivery
+guarantee. This ADR decides its shape, and it decides what 1.x does now.
+
+## Decision
+
+Each part below is marked `1.x-additive` or `2.0`.
+
+### 1. The event catalog is a public name list (2.0 contract, 1.x-additive fire points)
+
+The catalog names events for integrators. The names are not the internal
+`HOST_*` names. A mapping table connects the two. An internal rename never
+changes a wire name.
+
+| Wire name | Existing source | Status |
+|---|---|---|
+| `task.created` | `Task` creation path. The `materialize()` call at task creation is the only hook point named in `Task.php:526-528`. | No event source today. Needs a new fire point where a task row is first saved. 1.x-additive. |
+| `task.started` | `HOST_CHECKIN`, `EventManager::notify` at `TaskQueue.php:438-441`. It does not fire for a hostless task. | Partial. A hostless task needs its own fire point. 1.x-additive. |
+| `task.progress` | None. FOS reports progress to the task row, not to the event bus. | No source. Needs a fire point in the progress write. 2.0 only. A progress event is high volume, so 1.x does not add it. |
+| `task.completed` | `HOST_TASKING_COMPLETE`, `HookManager::processEvent` at `TaskQueue.php:1251`. For an imaging task, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` at `TaskQueue.php:1374-1377`. | Exists. One wire name, many sources. |
+| `task.failed` | `HOST_IMAGE_FAIL` at `TaskQueue.php:1371` and `TaskError.php:239-240`. | Imaging only. A non-imaging failure needs a new fire point in `TaskError.php` at the early return. 1.x-additive. |
+| `task.canceled` | None. | No source. Needs a new fire point in `Task::cancel()` after the successful save, beside `TaskLog::recordState()` (`Task.php:521-522`). 1.x-additive. |
+| `host.registered` | `HOST_REGISTER`, `processEvent` at `Registration.php:550, 1013, 1075`. | Exists. |
+| `image.captured` | `HOST_IMAGEUP_COMPLETE` at `TaskQueue.php:1376`. | Exists. It is the capture half of `task.completed`. The wire event carries the image id. |
+| `snapin.completed` | `HOST_SNAPIN_COMPLETE` (`Agent/Snapins.php:559-560`, `Client/SnapinClient.php:77-78`) and `HOST_SNAPINTASK_COMPLETE` (`Agent/Snapins.php:516-517`). | Exists. The two sources map to one name. The payload carries the snapin task id, and the job id when the job ends. |
+| `storage.sync.completed` | None. `SyncReplicator` has no event. | No source. Needs a new fire point at the end of a replication pass for one node or group. 1.x-additive. |
+| `node.offline` | None. | No source. `PingHosts` pings hosts only. A new fire point needs a node health check, which does not exist. 2.0 only. |
+
+Payload rules:
+
+- Every payload carries `id`, `type`, `occurredAt` and `data`.
+- `occurredAt` is UTC with a zone suffix, in ISO 8601.
+- The `data` object carries ids, not nested records. A consumer fetches the
+  record from the REST API.
+- A payload never carries a credential, a token or a host key. This follows the
+  secret-strip rule at the emitter.
+
+The additive fire points are the only part that 1.x builds (Decision 5). They
+call `EventManager::notify()` with a new internal name. The five existing
+plugin listeners are unaffected, because they register by name.
+
+### 2. Delivery is signed, timestamped, retried and logged (2.0)
+
+| Item | Decision |
+|---|---|
+| Event id | A UUID, set once when the event is recorded. Every attempt for the event carries the same id. |
+| Guarantee | At-least-once. A consumer dedupes on `id`. |
+| Body | JSON, UTF-8, the payload from Decision 1. |
+| Header `X-FOG-Event` | The wire name, for example `task.failed`. |
+| Header `X-FOG-Delivery` | The event id. |
+| Header `X-FOG-Timestamp` | Unix seconds at the time of this attempt. |
+| Header `X-FOG-Signature` | `v1=` followed by the lowercase hex HMAC-SHA256. |
+| Signing string | `<X-FOG-Timestamp>.<X-FOG-Delivery>.<raw body bytes>`. The key is the endpoint secret. |
+| Replay window | A consumer rejects a timestamp more than 300 seconds from its own clock. Each retry gets a fresh timestamp and a fresh signature. |
+| Secret | One per endpoint. FOG shows it once at creation. A rotation keeps the old secret valid for 24 hours, and the sender signs with both (`v1=` twice). |
+| Success | Any 2xx response within 10 seconds. |
+| Retry | Exponential backoff with jitter: 30 seconds, 2 minutes, 10 minutes, 1 hour, 6 hours. That is five retries after the first attempt. |
+| Redirects | The sender does not follow them. |
+| Dead letter | After the last retry the delivery enters the `dead` state. Dead rows stay until retention removes them. An operator can redeliver one from the UI or the API. |
+| Delivery log | One row per attempt: time, response status, duration and the first 1 KiB of the response body. The UI lists them per endpoint and per event. |
+| Endpoint health | An endpoint with 50 consecutive dead deliveries becomes `paused`. A paused endpoint records events but does not send. An operator resumes it. |
+| TLS | Verification is on. This matches the outbound default in `FOGURLRequests` and the outbound-defaults bug class. |
+
+The sender writes each event to a delivery table in the same transaction that
+records the state change, or immediately after it. A listener never sends during
+the request. A failed send must never fail the task transition that caused it.
+This differs from the plugin listeners, which send inline.
+
+### 3. Events and the activity feed do not share a source (2.0 design, no 1.x change)
+
+The event stream and the activity feed stay separate.
+
+| Option | Cost |
+|---|---|
+| Events read from `history`, `userTracking` and `taskLog` | Those tables record what a person did, in prose with a structured frame (ADR 0020). They omit machine events such as a sync pass. Retention deletes rows (ADR 0023), which would drop an undelivered event. A reader rewrite changes what Activity shows. |
+| Activity reads from the event table | It moves the three tables the viewer reads today. It breaks ADR 0020 and ADR 0023, which are implemented. |
+| **Two writers, one fire point (chosen)** | The code that fires an event also calls the existing writers where it does today. The event table is a new table. Each has its own retention. |
+| Events read from `auditLog` | The audit trail records authorization decisions, including refused ones (ADR 0021). An event stream must not expose refusals to a webhook consumer. |
+
+The rules:
+
+- The fire point is the single place that knows a transition happened. It
+  writes the activity rows as it does today, and it records the event.
+- The event table has its own retention, registered in the retention registry
+  of ADR 0023.
+- An event never replaces an audit row. A webhook delivery is not an audit
+  record.
+- The activity viewer does not show a delivery. A delivery log is a UI page for
+  endpoint owners.
+
+### 4. A task is a first-class job resource (2.0)
+
+A call that starts long work answers `202 Accepted` with:
+
+- a `Location` header with the status URL, `/tasks/{id}`;
+- a body with `id`, `state`, `type`, `createdAt` and the status URL.
+
+The status resource returns the state, the timestamps, the error object when
+the task failed, and links to the host, the image or the snapin. The state
+names are the catalog names: `queued`, `running`, `completed`, `failed`,
+`canceled`. A client that cannot receive webhooks polls the status URL. The
+status URL and the webhook payload carry the same ids and the same error
+object, so one parser serves both.
+
+The 1.x task routes are unchanged. They are the source of the 2.0 model, not
+the 2.0 resource.
+
+### 5. 1.x gets the missing fire points and no delivery (1.x-additive)
+
+1.x adds four internal events and nothing else:
+
+| Internal event | Fire point |
+|---|---|
+| Task created | the first save of a task row |
+| Task canceled | `Task::cancel()`, after the successful save, at `Task.php:521-522` |
+| Non-imaging task failed | `TaskError.php`, at the early return after the report is stored |
+| Storage sync pass completed | the end of a pass in `src/Service/SyncReplicator.php` |
+
+Each is an `EventManager::notify()` call. No schema change. No new daemon.
+No payload contract beyond the existing in-process arrays. The additions are
+additive: no existing listener sees a changed event. A plugin may use them.
+
+The reason is the cost of a delivery loop. A delivery queue needs a table, a
+sender that survives a restart, and a clock for the backoff. FOG's PHP daemons
+under `packages/service/` offer three hosts:
+
+| Host | Fit | Cost |
+|---|---|---|
+| A new daemon, for example `FOGWebhookSender` | Right shape. One loop, one job. | A new service unit, an installer step for each distro family, a log file, rotation, and a setting. This is the largest cost. |
+| `FOGPluginRunner` (`src/Service/PluginRunner.php`) | It already runs plugin-declared tasks as the web user, which matches the web tier that writes the table. | Its sleep floor is the `PLUGINRUNNERSLEEPTIME` setting, default 60 seconds (`PluginRunner.php:89-95`). Each task interval rounds up to it (`:186-188`). The 30-second first retry would round up to 60. A sender would live in a plugin, not core. |
+| `FOGTaskScheduler` | It runs as root and carries scheduled-task work. | It mixes a network sender into a root daemon. ADR 0010 moved plugin code out of root for the same reason. Rejected. |
+
+Any of these also needs a delivery table, a secret store and a UI page. That is
+a schema step and a feature, not a fire point. The 1.x line is the patch line.
+A 1.x webhook that later gives way to the 2.0 contract would leave two
+contracts to support. The existing plugins already cover chat notices for
+people. An integrator who needs a machine feed can write a plugin listener for
+the existing and new internal events. This ADR does not block that.
+
+## Consequences
+
+- 1.x integrators keep polling. Their completion time is the poll interval. This
+  is a known gap, stated in the API review as integrator-pain.
+- The four 1.x fire points ship small and reversible. A cancel, a non-imaging
+  failure, a task creation and a sync pass become visible to every plugin.
+- The `task.progress` and `node.offline` events wait for 2.0. Neither has a
+  source, and each needs new design.
+- The 2.0 sender must not run inside the request that changes state.
+- The event table needs a retention entry and a size bound. A busy site fires
+  an event for every task transition.
+- A consumer must dedupe. The docs state the at-least-once rule in plain words.
+- The wire names and the internal names can differ. A test in 2.0 pins the
+  mapping table.
+- Signing uses a shared secret. A consumer that skips the check accepts forged
+  events. The docs show a verification example in two languages.
+
+## Alternatives rejected
+
+| Alternative | Why rejected |
+|---|---|
+| A core webhook in 1.x on `FOGPluginRunner` | The 60-second floor blurs the backoff. It needs a table, a secret store and a UI in the patch line. It leaves a second contract beside 2.0. |
+| A new 1.x daemon | A new unit on every distro is a heavy installer change for the patch line. |
+| A 1.x core sender inline in the request, like the plugins | A failed or slow endpoint stalls the FOS check-in or the cancel. There is no retry. |
+| Events share `history`, `userTracking` and `taskLog` | See Decision 3. It conflicts with ADRs 0020 and 0023. |
+| Server-sent events or WebSocket instead of webhooks | A consumer behind NAT can use them, but each open stream needs a held process. PHP-FPM holds none cheaply. The 2.0 Node server can add SSE later without changing the catalog. |
+| A bearer secret header instead of an HMAC | The header replays. The signature binds the timestamp and the body. |
+| Exactly-once delivery | Not achievable over HTTP. At-least-once with an event id gives the same effect for a consumer that dedupes. |
+
+## Open questions
+
+Each item has a provisional call. A later ADR or the 2.0 design may change it.
+
+- **Does 2.0 keep the plugin listeners as they are?** Provisional: yes. They
+  become consumers of the same event table, so a Slack message gains a retry.
+- **How long does the event table keep rows?** Provisional: 30 days for
+  delivered rows, 90 days for dead rows. Both are settings.
+- **Can an endpoint filter by event type?** Provisional: yes, a list of wire
+  names or a prefix such as `task.*`. The default is all events.
+- **Can an endpoint filter by site or group?** Provisional: yes, through the
+  object-scope boundary of ADRs 0006 and 0019. An endpoint receives only events
+  for objects its owner can read.
+- **Which permission creates an endpoint?** Provisional: a new `webhook`
+  permission node. A role without it sees no endpoint and no delivery log. This
+  is an access-control choice, so the 2.0 design asks for sign-off.
+- **Does a payload include a before and after of the record?** Provisional: no.
+  A payload carries ids and the new state. The consumer fetches the rest.
+- **Do hostless tasks fire `task.started`?** Provisional: yes, with a null host
+  id. `HOST_CHECKIN` skips them today (`TaskQueue.php:435`).
+- **Does `task.completed` fire once per snapin or once per job?** Provisional:
+  `snapin.completed` fires once per snapin task, and `task.completed` does not
+  fire for a snapin job. This matches the two existing internal names.
+- **Does a plugin plan to ship the 1.x webhook?** Provisional: not in this
+  workstream. If a plugin author asks, the four fire points are enough to
+  build it.
+- **What guards the endpoint URL against server-side request forgery?**
+  Provisional: the sender refuses loopback, link-local and private ranges unless
+  an admin setting allows them. A lab uses private ranges, so the default needs
+  a decision in the 2.0 design.

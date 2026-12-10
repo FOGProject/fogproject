@@ -767,6 +767,9 @@ msgstr ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
 
+msgid "A URL for the code."
+msgstr ""
+
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
 msgstr ""
 
@@ -815,6 +818,10 @@ msgstr "事件必须是字符串"
 #, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "A field value is not valid"
+msgstr "一个月值无效"
 
 #, fuzzy
 msgid "A file"
@@ -1038,6 +1045,10 @@ msgstr ""
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr ""
 
+#, fuzzy
+msgid "A required field is empty"
+msgstr "所需的数据库字段为空"
+
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
@@ -1099,6 +1110,9 @@ msgstr ""
 #, fuzzy
 msgid "A session id is required."
 msgstr "图像名是必需的！"
+
+msgid "A short summary, translated."
+msgstr ""
 
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
@@ -1321,6 +1335,9 @@ msgstr "访问令牌"
 
 msgid "Access Token"
 msgstr "访问令牌"
+
+msgid "Access from this network is denied"
+msgstr ""
 
 #, fuzzy
 msgid "Access token"
@@ -1896,6 +1913,9 @@ msgstr ""
 msgid "Also reachable as /update and /edit. Send only the fields being changed."
 msgstr ""
 
+msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
+msgstr ""
+
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr ""
 
@@ -1968,6 +1988,12 @@ msgstr ""
 #, fuzzy
 msgid "An image with this name already exists!"
 msgstr "使用此名称的主机名已经存在。"
+
+msgid "An internal error occurred. Quote the reference in instance to the administrator."
+msgstr ""
+
+msgid "An internal error. The body carries a request id, not the cause."
+msgstr ""
 
 #, fuzzy
 msgid "An issuer URL is required"
@@ -2248,8 +2274,16 @@ msgstr ""
 msgid "Authenticated by the client certificate enrollment issued, verified by the web server and bound to the host by its key fingerprint before the route runs; no token or session applies. Records the check-in and answers with the revision of the host's desired state, plus the state itself when the applied revision the agent sent is not current or it asked for it. The revision is opaque: compared for equality, never parsed. A certificate that no longer binds to a live host gets 401, which tells the agent to enroll again. The request may also carry facts about the host -- hardware inventory, the installed-program list -- sent only when their content hash moved or the answer asked; the same conditional as the state, run in the other direction."
 msgstr ""
 
+#, fuzzy
+msgid "Authentication is required."
+msgstr "图像名是必需的！"
+
 msgid "Authentication missing or invalid."
 msgstr ""
+
+#, fuzzy
+msgid "Authentication required"
+msgstr "服务器连接出错"
 
 msgid "Auto"
 msgstr "汽车"
@@ -2301,6 +2335,10 @@ msgstr "启动选项："
 
 msgid "Backend"
 msgstr ""
+
+#, fuzzy
+msgid "Bad request"
+msgstr "%s是必需的"
 
 #, fuzzy
 msgid "Bad request."
@@ -5819,6 +5857,9 @@ msgstr ""
 msgid "For sites whose policy is that a private key never moves. FOG generates the key on this server and it stays there: download the request, have your CA sign it, and upload the certificate that comes back. The request carries the same names FOG puts in its own certificate, so the result serves netboot as well as browsers."
 msgstr ""
 
+msgid "Forbidden"
+msgstr ""
+
 msgid "Forbidden (disallowed Origin)"
 msgstr ""
 
@@ -7599,6 +7640,10 @@ msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
+
+#, fuzzy
+msgid "Internal error"
+msgstr "错误"
 
 #, fuzzy
 msgid "Invalid"
@@ -9931,6 +9976,10 @@ msgstr "图像已经存在具有此名称！"
 msgid "No storagegroups assigned to this snapin"
 msgstr "分配图像存储组无效"
 
+#, fuzzy, php-format
+msgid "No such %s."
+msgstr "图片"
+
 msgid "No such boot PIN."
 msgstr ""
 
@@ -10150,6 +10199,10 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "图标文件未找到"
+
+#, fuzzy
+msgid "Not implemented"
+msgstr "库存"
 
 msgid "Not in your sites"
 msgstr ""
@@ -10487,6 +10540,10 @@ msgstr ""
 
 msgid "One entry per row. The element shape follows the requested fields: a scalar when a single column is projected, an object when several are."
 msgstr ""
+
+#, fuzzy
+msgid "One field a request failed on."
+msgstr "图片更新"
 
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr ""
@@ -13141,6 +13198,10 @@ msgid "Service state"
 msgstr "服务状态"
 
 #, fuzzy
+msgid "Service unavailable"
+msgstr "没有可用的散列"
+
+#, fuzzy
 msgid "Services"
 msgstr "服务"
 
@@ -14116,10 +14177,6 @@ msgid "Storage Group name"
 msgstr "存储组名称"
 
 #, fuzzy
-msgid "Storage Group not found"
-msgstr "存储组名称"
-
-#, fuzzy
 msgid "Storage Group updated!"
 msgstr "存储组更新"
 
@@ -14947,6 +15004,10 @@ msgid "The API is disabled"
 msgstr "捐款将被禁用"
 
 #, fuzzy
+msgid "The API token is not valid."
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "无法读取临时文件"
 
@@ -14970,6 +15031,10 @@ msgstr "有此服务器上没有组。"
 
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr ""
+
+#, fuzzy
+msgid "The CSRF token is not valid"
+msgstr "任务类型无效"
 
 msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or Kea."
 msgstr ""
@@ -15156,6 +15221,10 @@ msgstr ""
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
+#, fuzzy
+msgid "The bearer token is not valid."
+msgstr "任务类型无效"
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -15328,6 +15397,9 @@ msgid "The enrollment is no longer pending."
 msgstr "不复存在"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
+msgstr ""
+
+msgid "The fields a validation failure names."
 msgstr ""
 
 #, fuzzy, php-format
@@ -15624,6 +15696,9 @@ msgstr ""
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The legacy key. The same text as `detail`."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -15769,11 +15844,17 @@ msgstr ""
 msgid "The node trying to be used is currently"
 msgstr ""
 
+msgid "The object is outside your scope"
+msgstr ""
+
 #, fuzzy
 msgid "The object."
 msgstr "目的"
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+msgstr ""
+
+msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -15991,6 +16072,10 @@ msgstr ""
 msgid "The request body is not a JSON object."
 msgstr ""
 
+#, fuzzy
+msgid "The request body must be a JSON object"
+msgstr "任务类型无效"
+
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
@@ -16001,6 +16086,14 @@ msgstr "图片更新"
 #, fuzzy, php-format
 msgid "The request for %1$s failed: %2$s"
 msgstr "图片更新"
+
+#, fuzzy
+msgid "The request is too large"
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The request was refused"
+msgstr "没有文件被上传"
 
 #, fuzzy
 msgid "The reservation was deleted."
@@ -16253,6 +16346,9 @@ msgstr ""
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
+msgid "The stable machine key, such as host.not_found or validation.required."
+msgstr ""
+
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
@@ -16304,6 +16400,14 @@ msgstr ""
 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
+
+#, fuzzy
+msgid "The token is not valid"
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The token was revoked"
+msgstr "FTP连接失败"
 
 #, fuzzy
 msgid "The token."
@@ -17460,6 +17564,10 @@ msgstr ""
 msgid "Unknown field for %s: %s"
 msgstr ""
 
+#, fuzzy
+msgid "Unknown filter field"
+msgstr "主机描述"
+
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr ""
@@ -17955,6 +18063,10 @@ msgstr ""
 msgid "VNC"
 msgstr ""
 
+#, fuzzy
+msgid "Validation failed"
+msgstr "添加管理单元失败！"
+
 msgid "Value"
 msgstr "值"
 
@@ -18152,6 +18264,9 @@ msgid "What to do"
 msgstr "已成功更新"
 
 msgid "What to do next"
+msgstr ""
+
+msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
 msgstr ""
 
 msgid "When"
@@ -19269,9 +19384,6 @@ msgstr ""
 msgid "no row id after save"
 msgstr ""
 
-msgid "no such host"
-msgstr ""
-
 #, fuzzy
 msgid "nodes containing this image"
 msgstr "找不到包含该图像的任何节点"
@@ -19714,6 +19826,9 @@ msgid "up, port closed"
 msgstr ""
 
 msgid "update to a newer kernel which may have more drivers built in"
+msgstr ""
+
+msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
 msgstr ""
 
 msgid "used"
@@ -20730,6 +20845,10 @@ msgstr ""
 
 #~ msgid "Storage Group deleted"
 #~ msgstr "存储组中删除"
+
+#, fuzzy
+#~ msgid "Storage Group not found"
+#~ msgstr "存储组名称"
 
 #~ msgid "Storage Management"
 #~ msgstr "存储管理"

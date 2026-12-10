@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 
 /**
@@ -1699,7 +1700,9 @@ class Authorization extends FOGBase
         if ('api' === $surface) {
             Route::sendResponse(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
-                json_encode(['error' => $message])
+                json_encode(
+                    ['error' => $message, 'code' => 'auth.forbidden']
+                )
             );
 
             return;
@@ -2019,7 +2022,8 @@ class Authorization extends FOGBase
             json_encode(
                 [
                     'error' => _('You do not have permission to perform'
-                        . ' this action.')
+                        . ' this action.'),
+                    'code' => 'auth.forbidden'
                 ]
             )
         );
@@ -2762,12 +2766,18 @@ class Authorization extends FOGBase
         if (self::objectInScope($class, $id)) {
             return;
         }
+        // `auth.out_of_scope` lets the emitter answer a 404 with the body of
+        // a real miss on the versioned prefix (ADR 0049 rule 7). The class is
+        // recorded because a fixed route has no :class segment to read it
+        // from, and the miss body names the class.
+        Problem::outOfScope($class);
         Route::sendResponse(
             HTTPResponseCodes::HTTP_FORBIDDEN,
             json_encode(
                 [
                     'error' => _('You do not have permission to perform'
-                        . ' this action.')
+                        . ' this action.'),
+                    'code' => 'auth.out_of_scope'
                 ]
             )
         );

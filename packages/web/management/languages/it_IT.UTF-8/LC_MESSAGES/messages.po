@@ -765,6 +765,9 @@ msgstr ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
 
+msgid "A URL for the code."
+msgstr ""
+
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
 msgstr ""
 
@@ -812,6 +815,10 @@ msgstr "Campo chiave deve essere una stringa"
 #, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "Esiste già un snapin con questo nome!"
+
+#, fuzzy
+msgid "A field value is not valid"
+msgstr "valore del mese non è valido"
 
 msgid "A file"
 msgstr "Un file"
@@ -1030,6 +1037,10 @@ msgstr ""
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr ""
 
+#, fuzzy
+msgid "A required field is empty"
+msgstr "campo del database richiesto è vuoto"
+
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
@@ -1091,6 +1102,9 @@ msgstr ""
 #, fuzzy
 msgid "A session id is required."
 msgstr "È richiesto un nome di gruppo!"
+
+msgid "A short summary, translated."
+msgstr ""
 
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
@@ -1309,6 +1323,9 @@ msgstr "Token di accesso"
 
 msgid "Access Token"
 msgstr "Token di accesso"
+
+msgid "Access from this network is denied"
+msgstr ""
 
 #, fuzzy
 msgid "Access token"
@@ -1871,6 +1888,9 @@ msgstr ""
 msgid "Also reachable as /update and /edit. Send only the fields being changed."
 msgstr ""
 
+msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
+msgstr ""
+
 msgid "An HTML anchor to the object: \"Name - (id)\"."
 msgstr ""
 
@@ -1943,6 +1963,12 @@ msgstr ""
 #, fuzzy
 msgid "An image with this name already exists!"
 msgstr "Un nome host con questo nome esiste già"
+
+msgid "An internal error occurred. Quote the reference in instance to the administrator."
+msgstr ""
+
+msgid "An internal error. The body carries a request id, not the cause."
+msgstr ""
 
 #, fuzzy
 msgid "An issuer URL is required"
@@ -2221,8 +2247,16 @@ msgstr ""
 msgid "Authenticated by the client certificate enrollment issued, verified by the web server and bound to the host by its key fingerprint before the route runs; no token or session applies. Records the check-in and answers with the revision of the host's desired state, plus the state itself when the applied revision the agent sent is not current or it asked for it. The revision is opaque: compared for equality, never parsed. A certificate that no longer binds to a live host gets 401, which tells the agent to enroll again. The request may also carry facts about the host -- hardware inventory, the installed-program list -- sent only when their content hash moved or the answer asked; the same conditional as the state, run in the other direction."
 msgstr ""
 
+#, fuzzy
+msgid "Authentication is required."
+msgstr "È richiesto un nome di gruppo!"
+
 msgid "Authentication missing or invalid."
 msgstr ""
+
+#, fuzzy
+msgid "Authentication required"
+msgstr "Impossibile contattare il server"
 
 msgid "Auto"
 msgstr "Auto"
@@ -2275,6 +2309,10 @@ msgstr "Opzioni di avvio:"
 
 msgid "Backend"
 msgstr ""
+
+#, fuzzy
+msgid "Bad request"
+msgstr "è richiesto"
 
 #, fuzzy
 msgid "Bad request."
@@ -5747,6 +5785,9 @@ msgstr ""
 msgid "For sites whose policy is that a private key never moves. FOG generates the key on this server and it stays there: download the request, have your CA sign it, and upload the certificate that comes back. The request carries the same names FOG puts in its own certificate, so the result serves netboot as well as browsers."
 msgstr ""
 
+msgid "Forbidden"
+msgstr ""
+
 msgid "Forbidden (disallowed Origin)"
 msgstr ""
 
@@ -7487,6 +7528,10 @@ msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
+
+#, fuzzy
+msgid "Internal error"
+msgstr "Errore"
 
 msgid "Invalid"
 msgstr "Non valido"
@@ -9766,6 +9811,10 @@ msgstr "Un host già esiste con questo nome!"
 msgid "No storagegroups assigned to this snapin"
 msgstr "Il gruppo di archiviazione immagine assegnato non è valido"
 
+#, fuzzy, php-format
+msgid "No such %s."
+msgstr "Non sincronizzare l'immagine"
+
 msgid "No such boot PIN."
 msgstr ""
 
@@ -9980,6 +10029,10 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "File Icona non trovato"
+
+#, fuzzy
+msgid "Not implemented"
+msgstr "Consigliato"
 
 msgid "Not in your sites"
 msgstr ""
@@ -10317,6 +10370,10 @@ msgstr ""
 
 msgid "One entry per row. The element shape follows the requested fields: a scalar when a single column is projected, an object when several are."
 msgstr ""
+
+#, fuzzy
+msgid "One field a request failed on."
+msgstr "immagine aggiornata"
 
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr ""
@@ -12935,6 +12992,10 @@ msgid "Service state"
 msgstr "Servizio avviato"
 
 #, fuzzy
+msgid "Service unavailable"
+msgstr "Percorso non disponibile"
+
+#, fuzzy
 msgid "Services"
 msgstr "Servizio"
 
@@ -13878,10 +13939,6 @@ msgstr "Aggiornamento Gruppo di archiviazione fallito"
 msgid "Storage Group name"
 msgstr "Nome gruppo di archiviazione"
 
-#, fuzzy
-msgid "Storage Group not found"
-msgstr "Nome gruppo di archiviazione"
-
 msgid "Storage Group updated!"
 msgstr "Gruppo di archiviazione aggiornato!"
 
@@ -14689,6 +14746,10 @@ msgid "The API is disabled"
 msgstr "Il valore predefinito è disabilitato"
 
 #, fuzzy
+msgid "The API token is not valid."
+msgstr "Tipo di attività non è valido"
+
+#, fuzzy
 msgid "The API-only flags could not be read, so this change is refused."
 msgstr "Impossibile leggere il file temporaneo"
 
@@ -14712,6 +14773,10 @@ msgstr "Non ci sono gruppi su questo server"
 
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr ""
+
+#, fuzzy
+msgid "The CSRF token is not valid"
+msgstr "Tipo di attività non è valido"
 
 msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or Kea."
 msgstr ""
@@ -14898,6 +14963,10 @@ msgstr ""
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
+#, fuzzy
+msgid "The bearer token is not valid."
+msgstr "Tipo di attività non è valido"
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -15070,6 +15139,9 @@ msgid "The enrollment is no longer pending."
 msgstr "non è più in esecuzione"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
+msgstr ""
+
+msgid "The fields a validation failure names."
 msgstr ""
 
 #, fuzzy, php-format
@@ -15366,6 +15438,9 @@ msgstr ""
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The legacy key. The same text as `detail`."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -15511,11 +15586,17 @@ msgstr ""
 msgid "The node trying to be used is currently"
 msgstr "Il nodo che si sta cercando di essere utilizzato è attualmente"
 
+msgid "The object is outside your scope"
+msgstr ""
+
 #, fuzzy
 msgid "The object."
 msgstr "oggetto"
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+msgstr ""
+
+msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -15733,6 +15814,10 @@ msgstr ""
 msgid "The request body is not a JSON object."
 msgstr ""
 
+#, fuzzy
+msgid "The request body must be a JSON object"
+msgstr "Tipo di attività non è valido"
+
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
@@ -15743,6 +15828,14 @@ msgstr "immagine aggiornata"
 #, fuzzy, php-format
 msgid "The request for %1$s failed: %2$s"
 msgstr "immagine aggiornata"
+
+#, fuzzy
+msgid "The request is too large"
+msgstr "Tipo di attività non è valido"
+
+#, fuzzy
+msgid "The request was refused"
+msgstr "Nessun file è stato caricato"
 
 #, fuzzy
 msgid "The reservation was deleted."
@@ -15995,6 +16088,9 @@ msgstr ""
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
+msgid "The stable machine key, such as host.not_found or validation.required."
+msgstr ""
+
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
@@ -16046,6 +16142,14 @@ msgstr ""
 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
+
+#, fuzzy
+msgid "The token is not valid"
+msgstr "Tipo di attività non è valido"
+
+#, fuzzy
+msgid "The token was revoked"
+msgstr "Connessione FTP non è riuscita"
 
 #, fuzzy
 msgid "The token."
@@ -17190,6 +17294,10 @@ msgstr ""
 msgid "Unknown field for %s: %s"
 msgstr ""
 
+#, fuzzy
+msgid "Unknown filter field"
+msgstr "Impostazioni del modulo host"
+
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr ""
@@ -17673,6 +17781,10 @@ msgstr ""
 msgid "VNC"
 msgstr ""
 
+#, fuzzy
+msgid "Validation failed"
+msgstr "Aggiunta posizione non riuscita!"
+
 msgid "Value"
 msgstr "Valore"
 
@@ -17864,6 +17976,9 @@ msgid "What to do"
 msgstr "è stato cancellato"
 
 msgid "What to do next"
+msgstr ""
+
+msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
 msgstr ""
 
 msgid "When"
@@ -18955,9 +19070,6 @@ msgstr ""
 msgid "no row id after save"
 msgstr ""
 
-msgid "no such host"
-msgstr ""
-
 msgid "nodes containing this image"
 msgstr "nodi che contengono questa immagine"
 
@@ -19389,6 +19501,9 @@ msgstr ""
 
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr "aggiornare ad un nuovo kernel che abbia maggiori driver built in"
+
+msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
+msgstr ""
 
 msgid "used"
 msgstr ""
@@ -20452,6 +20567,10 @@ msgstr ""
 
 #~ msgid "Storage Group deleted"
 #~ msgstr "Storage Group cancellato"
+
+#, fuzzy
+#~ msgid "Storage Group not found"
+#~ msgstr "Nome gruppo di archiviazione"
 
 #~ msgid "Storage Management"
 #~ msgstr "Storage Management"
