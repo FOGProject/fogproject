@@ -3036,6 +3036,9 @@ msgstr ""
 msgid "Could not link plugin assets"
 msgstr ""
 
+msgid "Could not look for the auditChange table"
+msgstr ""
+
 msgid "Could not notify"
 msgstr ""
 
@@ -3064,10 +3067,16 @@ msgstr ""
 msgid "Could not read the directory to confirm it supports nested group chaining, saving the chain strategy unverified"
 msgstr ""
 
+msgid "Could not read the global settings"
+msgstr ""
+
 msgid "Could not read the group mappings"
 msgstr ""
 
 msgid "Could not read the recorded grants"
+msgstr ""
+
+msgid "Could not read the setting names in auditChange"
 msgstr ""
 
 msgid "Could not read tmp file."
@@ -3086,6 +3095,12 @@ msgstr ""
 
 #, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
+msgstr ""
+
+msgid "Could not redact a named auditChange setting row"
+msgstr ""
+
+msgid "Could not redact an unnamed auditChange setting row"
 msgstr ""
 
 msgid "Could not register"

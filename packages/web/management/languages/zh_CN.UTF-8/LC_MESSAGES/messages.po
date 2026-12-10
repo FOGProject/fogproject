@@ -3437,6 +3437,10 @@ msgid "Could not link plugin assets"
 msgstr "找不到临时文件名"
 
 #, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
 msgid "Could not notify"
 msgstr "无法读取tmp文件。"
 
@@ -3472,11 +3476,19 @@ msgid "Could not read the directory to confirm it supports nested group chaining
 msgstr ""
 
 #, fuzzy
+msgid "Could not read the global settings"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
 msgid "Could not read the group mappings"
 msgstr "无法读取tmp文件。"
 
 #, fuzzy
 msgid "Could not read the recorded grants"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
 msgstr "无法读取tmp文件。"
 
 msgid "Could not read tmp file."
@@ -3497,6 +3509,14 @@ msgstr "无法读取tmp文件。"
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "无法创建管理单元工作"
 
 #, fuzzy
 msgid "Could not register"

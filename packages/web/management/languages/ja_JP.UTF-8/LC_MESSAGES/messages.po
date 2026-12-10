@@ -3147,6 +3147,10 @@ msgstr "トークンを発行できませんでした！"
 msgid "Could not link plugin assets"
 msgstr "プラグインのアセットをリンクできませんでした"
 
+#, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "権限を付与した対象を記録できませんでした"
+
 msgid "Could not notify"
 msgstr "通知できませんでした"
 
@@ -3175,11 +3179,19 @@ msgstr "データベース構造を読み取れませんでした"
 msgid "Could not read the directory to confirm it supports nested group chaining, saving the chain strategy unverified"
 msgstr "ディレクトリを読み取れず、ネストされたグループのチェーン照合に対応しているか確認できませんでした。チェーン方式は未検証のまま保存します"
 
+#, fuzzy
+msgid "Could not read the global settings"
+msgstr "グループのマッピングを読み取れませんでした"
+
 msgid "Could not read the group mappings"
 msgstr "グループのマッピングを読み取れませんでした"
 
 msgid "Could not read the recorded grants"
 msgstr "記録済みの権限付与情報を読み取れませんでした"
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
+msgstr "グループのマッピングを読み取れませんでした"
 
 msgid "Could not read tmp file."
 msgstr "一時ファイルを読み取れませんでした。"
@@ -3198,6 +3210,14 @@ msgstr "権限を付与した対象を記録できませんでした"
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "権限を付与した対象を記録できませんでした"
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "ステージングディレクトリを作成できませんでした。"
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "ステージングディレクトリを作成できませんでした。"
 
 msgid "Could not register"
 msgstr "登録できませんでした"
