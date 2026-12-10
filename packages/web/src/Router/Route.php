@@ -3660,13 +3660,11 @@ class Route extends FOGBase
                 } catch (\RuntimeException $rejoinError) {
                     // plan() reads the database, so a PDOException lands here
                     // too. _agentMessage() keeps a deliberate refusal's reason
-                    // and swaps driver text for the generic sentence, both for
+                    // and swaps driver text, or a 5xx such as a failed seat
+                    // query, for the generic sentence and a log line, both for
                     // the agent's body and for the row the UI shows (ADR 0049
-                    // rule 5).
-                    $rejoinReason = self::_agentMessage(
-                        $rejoinError,
-                        HTTPResponseCodes::HTTP_OK
-                    );
+                    // rule 5). No code passed: the exception's own code decides.
+                    $rejoinReason = self::_agentMessage($rejoinError);
                     // Only a host with directory membership on has a row to note it on.
                     if ($Host->get('useAD')) {
                         \FOG\Agent\DirectoryRejoin::blocked($Host, $rejoinReason);

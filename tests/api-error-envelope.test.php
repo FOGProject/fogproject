@@ -389,6 +389,10 @@ $t->check(
     500 === $r['status'] && 500 === ($r['json']['status'] ?? null)
 );
 $t->check(
+    'a 500 never carries a code registered for a 4xx',
+    'server.internal' === ($r['json']['code'] ?? null)
+);
+$t->check(
     'a pass-through 500 loses its detail, type and instance',
     false === strpos($r['raw'] ?? json_encode($r['json']), 'SQLSTATE')
     && false === strpos(json_encode($r['json']), '/var/www')

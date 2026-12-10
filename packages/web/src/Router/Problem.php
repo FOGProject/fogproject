@@ -284,7 +284,9 @@ class Problem
         if ($what instanceof \Throwable) {
             $line .= sprintf(
                 '%s: %s at %s:%d' . "\n" . '%s',
-                get_class($what),
+                // Log text, so the short name (ADR 0013); the file and line
+                // that follow say where it came from.
+                \FOG\Base\FOGBase::shortName($what),
                 $what->getMessage(),
                 $what->getFile(),
                 $what->getLine(),
@@ -399,8 +401,15 @@ class Problem
             $title = ProblemCode::title($code);
         }
         if ($status >= 500) {
-            // The cause stays in the log. The client gets the request id and
-            // the six problem members; nothing a call site added survives.
+            // The cause stays in the log. The client gets the request id, the
+            // problem members and the legacy `error` key; nothing a call site
+            // added survives. A code registered for a 4xx (a body that said
+            // host.not_found inside a 500) would tell the client the wrong
+            // thing, so a 5xx keeps only a code registered as a 5xx.
+            $registered = ProblemCode::lookup($code);
+            if (null === $registered || (int)$registered[0] < 500) {
+                $code = self::_defaultCode($status);
+            }
             if (null !== $detail
                 && self::genericText() !== $detail
                 && !isset(self::$_logged[$detail])
