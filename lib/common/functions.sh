@@ -3579,14 +3579,10 @@ installFOGServices() {
     # The file holds no secrets, so use /tmp-style sticky world-writable perms.
     chown ${SVC_user}:${apacheuser} $fogprogramdir/cache >>$error_log 2>&1
     chmod 1777 $fogprogramdir/cache >>$error_log 2>&1
-    # Create the flush signal here, owned by FOG and writable by every tier.
-    # In a sticky world-writable directory, whoever creates a name first owns
-    # it: a local user who created it 0644 would stop every FOG process from
-    # raising the signal (#2688). Touching an existing file changes nothing.
-    touch $fogprogramdir/cache/.settings_cache_flush >>$error_log 2>&1
-    chown ${SVC_user}:${apacheuser} $fogprogramdir/cache/.settings_cache_flush >>$error_log 2>&1
-    chmod 0666 $fogprogramdir/cache/.settings_cache_flush >>$error_log 2>&1
     errorStat $?
+    # Do not create or chown a file inside this directory here: the installer
+    # runs as root, the directory is world-writable, and a name a local user
+    # planted as a link would make root chown/chmod the link's target (#2688).
     # GH-964: /opt/fog inherits usr_t, and httpd_t may READ usr_t but not write
     # it. The lab's audit log carried 74,406 httpd_t->usr_t:file denials and
     # every one of them was a write. Reads being allowed is what hides it:
