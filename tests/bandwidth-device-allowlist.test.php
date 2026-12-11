@@ -51,9 +51,12 @@ foreach (['tx_bytes', 'rx_bytes'] as $file) {
  */
 function bwaRun($net, $dev)
 {
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'bwa-err-');
     $proc = proc_open(
         [PHP_BINARY, '-d', 'display_errors=stderr', __FILE__],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         array_merge(
@@ -62,10 +65,10 @@ function bwaRun($net, $dev)
         )
     );
     $out = stream_get_contents($pipes[1]);
-    $err = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
     $start = strpos($out, '{');
     $json = false === $start ? null : json_decode(substr($out, $start), true);
     return [$json, $err];

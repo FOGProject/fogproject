@@ -288,23 +288,27 @@ function child($case, $body)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'rrpg-err-');
     $proc = proc_open(
         [$bin, '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
     );
     if (!is_resource($proc)) {
+        @unlink($errFile);
         return 'SPAWN FAILED';
     }
     fwrite($pipes[0], $body);
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]);
-    $err = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
 
     // Strip the CGI header block, then find the marker line. The bootstrap
     // emits warnings of its own under CGI (session ini settings after headers)

@@ -147,18 +147,23 @@ if ('' === $node) {
     file_put_contents($tmp, $script);
     $out = null;
     $err = 'node did not start';
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'pwpat-err-');
     $proc = proc_open(
         [$node, $tmp],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes
     );
     if (is_resource($proc)) {
         fwrite($pipes[0], $input);
         fclose($pipes[0]);
         $out = json_decode(stream_get_contents($pipes[1]), true);
-        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
         proc_close($proc);
+        $err = (string)file_get_contents($errFile);
     }
+    @unlink($errFile);
     unlink($tmp);
     $t->check('node ran the check' . ($err ? ": $err" : ''), is_array($out));
     foreach (array_keys($refuse) as $i => $what) {

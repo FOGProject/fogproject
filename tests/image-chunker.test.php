@@ -776,18 +776,22 @@ $t->check(
  */
 function runScript(string $script, array $args, string $cwd): array
 {
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'ic-err-');
     $proc = proc_open(
         array_merge([PHP_BINARY, $script], $args),
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         $cwd,
         ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'LANG' => 'C']
     );
     $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
-    return [proc_close($proc), $stdout . $stderr];
+    $status = proc_close($proc);
+    $stderr = (string)file_get_contents($errFile);
+    @unlink($errFile);
+    return [$status, $stdout . $stderr];
 }
 
 $procRoot = $work . '/root-proc';

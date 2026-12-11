@@ -36,9 +36,12 @@ $shell = function (string $host, string $domain, array $detected) use ($funcs): 
     $script = '. "$FUNCS" >/dev/null 2>&1; '
         . '_detectedHostname() { _usableHostname "$DET1" "$DET2"; }; '
         . '_dnsRecOwnNames';
+    // stderr goes to a file, not a pipe: nothing here reads it, and a full
+    // pipe would block the child.
+    $errFile = tempnam(sys_get_temp_dir(), 'ndo-err-');
     $proc = proc_open(
         ['bash', '-c', $script],
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         [
@@ -49,8 +52,8 @@ $shell = function (string $host, string $domain, array $detected) use ($funcs): 
     );
     $out = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    @unlink($errFile);
     $names = array_map('strtolower', array_filter(explode("\n", (string)$out), function ($l) {
         return '' !== $l;
     }));
@@ -125,17 +128,20 @@ register_shutdown_function(function () use ($shim, $marker) {
     @rmdir($shim);
 });
 $real = function (string $domain) use ($funcs, $path): array {
+    // stderr goes to a file, not a pipe: nothing here reads it, and a full
+    // pipe would block the child.
+    $errFile = tempnam(sys_get_temp_dir(), 'ndo-err-');
     $proc = proc_open(
         ['bash', '-c', '. "$FUNCS" >/dev/null 2>&1; _dnsRecOwnNames'],
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         ['PATH' => $path, 'FUNCS' => $funcs, 'NET_hostname' => '', 'DHCP_dnsmasq_domain' => $domain]
     );
     $out = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    @unlink($errFile);
     $names = array_values(array_unique(array_map('strtolower', array_filter(explode("\n", (string)$out), function ($l) {
         return '' !== $l;
     }))));

@@ -291,9 +291,12 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
         $env['HTTP_X_CSRF_TOKEN'] = 'tok';
     }
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'pdh-err-');
     $proc = proc_open(
         [trim((string)shell_exec('command -v php-cgi')), '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
@@ -301,10 +304,10 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
     fwrite($pipes[0], $body);
     fclose($pipes[0]);
     $stdout = (string)stream_get_contents($pipes[1]);
-    $stderr = (string)stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $stderr = (string)file_get_contents($errFile);
+    @unlink($errFile);
     $end = json_decode((string)file_get_contents($outFile), true);
     @unlink($stateFile);
     @unlink($outFile);

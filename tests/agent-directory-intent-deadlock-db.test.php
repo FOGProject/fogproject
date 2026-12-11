@@ -39,6 +39,8 @@ for ($i = 0; $i < 50; $i++) {
     $pdo->prepare('INSERT INTO hosts (hostID,hostName) VALUES (?,?)')->execute([9000 + $i, 'HEAVY' . $i]);
 }
 
+$errFile = null;
+$tryDone = false;
 $pdo->beginTransaction();
 try {
     // One equality write per row. InnoDB weighs a transaction by its locks
@@ -53,14 +55,18 @@ try {
     $workerTicket = $ticket;
     $workerTicket['guid_hex'] = bin2hex($workerTicket['guid']);
     unset($workerTicket['guid']);
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'adid-err-');
     $process = proc_open(
         [PHP_BINARY, '-d', 'error_reporting=E_ALL & ~E_DEPRECATED', __DIR__ . '/fixtures/agent-directory-intent-finish-worker.php',
             json_encode(['ticket' => $workerTicket], JSON_UNESCAPED_SLASHES)],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         dirname(__DIR__)
     );
     if (!is_resource($process)) {
+        @unlink($errFile);
         throw new \RuntimeException('cannot start the finish worker');
     }
 
@@ -88,17 +94,22 @@ try {
     } catch (\PDOException $e) {
         $parentOutcome = (string)($e->errorInfo[1] ?? $e->getMessage());
     }
+    $tryDone = true;
 } finally {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    // The read below never runs when the try threw, so remove the file here.
+    if (!$tryDone && null !== $errFile) {
+        @unlink($errFile);
+    }
 }
 
 $out = stream_get_contents($pipes[1]);
-$err = stream_get_contents($pipes[2]);
 fclose($pipes[1]);
-fclose($pipes[2]);
 proc_close($process);
+$err = (string)file_get_contents($errFile);
+@unlink($errFile);
 $worker = json_decode((string)$out, true);
 $t->check('InnoDB chose the lighter worker as the victim and the parent went on', 'completed' === $parentOutcome);
 $t->check(

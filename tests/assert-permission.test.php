@@ -345,9 +345,12 @@ $out = '';
 if ('' !== $cgi) {
     $body = '{"taskTypeID":1,"conflicts":"replace"}';
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'ap-err-');
     $proc = proc_open(
         [$cgi, '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         [
@@ -364,11 +367,10 @@ if ('' !== $cgi) {
         fwrite($pipes[0], $body);
         fclose($pipes[0]);
         $out = (string)stream_get_contents($pipes[1]);
-        stream_get_contents($pipes[2]);
         fclose($pipes[1]);
-        fclose($pipes[2]);
         proc_close($proc);
     }
+    @unlink($errFile);
 }
 $t->check('php-cgi is available to drive Route::task()', '' !== $cgi);
 $t->check(
