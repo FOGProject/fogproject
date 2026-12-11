@@ -1,0 +1,5 @@
+{
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#validation.required\",\"title\":\"A required field is empty\",\"status\":400,\"detail\":\"Required database field is empty: name\",\"instance\":\"urn:fog:request:ID\",\"code\":\"validation.required\",\"errors\":[{\"field\":\"name\",\"code\":\"validation.required\",\"message\":\"Required database field is empty: name\"}],\"error\":\"Required database field is empty: name\"}"
+}

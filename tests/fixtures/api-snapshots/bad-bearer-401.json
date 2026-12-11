@@ -1,0 +1,5 @@
+{
+    "status": 401,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#auth.token_invalid\",\"title\":\"The token is not valid\",\"status\":401,\"detail\":\"The bearer token is not valid.\",\"instance\":\"urn:fog:request:ID\",\"code\":\"auth.token_invalid\",\"error\":\"The bearer token is not valid.\"}"
+}

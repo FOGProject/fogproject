@@ -468,6 +468,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Reports\\Software_Report' => __DIR__ . '/../..' . '/src/Reports/Software_Report.php',
         'FOG\\Reports\\Storage_Report' => __DIR__ . '/../..' . '/src/Reports/Storage_Report.php',
         'FOG\\Reports\\User_Sessions' => __DIR__ . '/../..' . '/src/Reports/User_Sessions.php',
+        'FOG\\Router\\Deprecation' => __DIR__ . '/../..' . '/src/Router/Deprecation.php',
         'FOG\\Router\\HTTPResponseCodes' => __DIR__ . '/../..' . '/src/Router/HTTPResponseCodes.php',
         'FOG\\Router\\LongestFirstRouteParser' => __DIR__ . '/../..' . '/src/Router/LongestFirstRouteParser.php',
         'FOG\\Router\\OpenAPI' => __DIR__ . '/../..' . '/src/Router/OpenAPI.php',

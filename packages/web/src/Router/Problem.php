@@ -426,7 +426,7 @@ class Problem
             $instance = '';
         }
         $body = [
-            'type' => '' !== $type ? $type : self::TYPE_BASE . $code,
+            'type' => '' !== $type ? $type : self::TYPE_BASE . ProblemCode::typeAnchor($code),
             'title' => $title,
             'status' => $status,
             'detail' => $detail,

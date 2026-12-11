@@ -1,0 +1,5 @@
+{
+    "status": 400,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#request.body_not_object\",\"title\":\"The request body must be a JSON object\",\"status\":400,\"detail\":\"Request body must be a JSON object\",\"instance\":\"urn:fog:request:ID\",\"code\":\"request.body_not_object\",\"error\":\"Request body must be a JSON object\"}"
+}

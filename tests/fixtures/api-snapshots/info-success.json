@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"version\":\"1.6.0-snapshot\",\"paging\":{\"maxRows\":10000,\"expandMaxItems\":2500,\"description\":\"maxRows is the row cap applied to a list request that does not carry a start parameter, that asks for length=-1, or that sends a negative length. A request with an explicit non-negative start and a positive length is served verbatim and is not capped, so a client that always pages explicitly never meets maxRows. expandMaxItems is different: an ?expand request has its page size clamped to this value even when a larger length was asked for, so a page can come back smaller than requested. Advance by the number of rows actually returned rather than by the length you asked for, and follow nextUrl until it is null.\"},\"msg\":\"success\"}"
+}

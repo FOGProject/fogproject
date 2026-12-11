@@ -135,4 +135,15 @@ $t->check('a different 5xx later in the process still logs', 1 === substr_count(
 $t->check('an entity not-found title is the translated Not found', 'Not found' === ProblemCode::title('host.not_found'));
 $t->check('bootpin is an entity the API can name', ProblemCode::isRegistered('bootpin.not_found'));
 
+// The docs anchor of a code: its own for a core code, one shared anchor for
+// the generated entity codes, one for every plugin code.
+$t->check('a core code is its own anchor', 'auth.forbidden' === ProblemCode::typeAnchor('auth.forbidden'));
+$t->check('an entity not-found code points at class.not_found', 'class.not_found' === ProblemCode::typeAnchor('host.not_found'));
+$t->check('route.not_found keeps its own anchor', 'route.not_found' === ProblemCode::typeAnchor('route.not_found'));
+$t->check('a plugin code points at plugin-codes', 'plugin-codes' === ProblemCode::typeAnchor('plugin.demo.thing'));
+$t->check(
+    'the type URL of an entity miss ends in #class.not_found',
+    '#class.not_found' === substr(Problem::build(404, json_encode(['code' => 'host.not_found']))['type'], -16)
+);
+
 $t->finish();
