@@ -311,21 +311,49 @@ $t->check(
     1 === preg_match("/function hostBundlePost\\(\\).*?'setBundleOrder',\\s*'bundleorder'/s", $hostSrc)
     && 1 === preg_match("/function groupBundlePost\\(\\).*?'setBundleOrder',\\s*'bundleorder'/s", $groupSrc)
 );
+// The log holds only SQL text, so the responder records each UPDATE with
+// its bound values: an UPDATE that dropped the owner from its WHERE would
+// renumber every owner's row for that bundle, and only the values show it.
+$updates = [];
+$priorResponder = $db->responder;
+$db->responder = function ($sql, $params) use (&$updates) {
+    if (preg_match('/^\s*UPDATE\b/i', $sql)) {
+        $updates[] = [$sql, array_map('strval', array_values((array)$params))];
+    }
+    return null;
+};
+/**
+ * True when every recorded UPDATE is on $table, filters on $ownerColumn in
+ * its WHERE, and binds $ownerID.
+ */
+function bundleOrderOwnerPinned(array $updates, $table, $ownerColumn, $ownerID)
+{
+    foreach ($updates as list($sql, $values)) {
+        $where = (string)stristr($sql, 'WHERE');
+        if (false === strpos($sql, 'UPDATE `' . $table . '`')
+            || false === strpos($where, $ownerColumn)
+            || !in_array((string)$ownerID, $values, true)
+        ) {
+            return false;
+        }
+    }
+    return count($updates) > 0;
+}
 $db->log = [];
 (new \FOG\Items\Host())->set('id', 7)->setBundleOrder([12, 0, '13']);
-$hostLog = implode("\n", $db->log);
 $t->check(
     'Host::setBundleOrder updates only host 7 baSequence, skipping a bad id',
-    2 === substr_count($hostLog, 'UPDATE `bundleAssoc`')
-    && false === strpos($hostLog, 'groupBundleAssoc')
+    2 === count($updates)
+    && bundleOrderOwnerPinned($updates, 'bundleAssoc', 'baHostID', 7)
 );
+$updates = [];
 $db->log = [];
 (new \FOG\Items\Group())->set('id', 9)->setBundleOrder([12, 13]);
-$groupLog = implode("\n", $db->log);
 $t->check(
     'Group::setBundleOrder updates only group 9 gbaSequence',
-    2 === substr_count($groupLog, 'UPDATE `groupBundleAssoc`')
-    && false === strpos($groupLog, 'UPDATE `bundleAssoc`')
+    2 === count($updates)
+    && bundleOrderOwnerPinned($updates, 'groupBundleAssoc', 'gbaGroupID', 9)
 );
+$db->responder = $priorResponder;
 
 $t->finish();
