@@ -9,7 +9,7 @@
  *     those keys is not refused. The OpenAPI role schema marks the three
  *     keys readOnly.
  * (2) OpenAPI::document() writes no autoloader "no longer aliased" line:
- *     className() qualifies the bare route name before it reflects.
+ *     className() is ucfirst() of the route name and reflects nothing.
  *
  * (The 405 Allow header cases are in api-class-policy-versioned.test.php.)
  *
@@ -126,6 +126,19 @@ foreach (['permissions', 'users', 'usergroups'] as $key) {
         "the Role schema marks $key readOnly",
         true === ($role[$key]['readOnly'] ?? null)
     );
+}
+
+// The published schema names stay ucfirst() of the route name, for a core
+// class and a plugin class alike: generated clients are built on them.
+foreach ([
+    'tasklog' => 'Tasklog',
+    'usergroupmember' => 'Usergroupmember',
+    'oidcusergrant' => 'Oidcusergrant',
+    'ldapusergrant' => 'Ldapusergrant',
+    'ou' => 'Ou',
+] as $route => $published) {
+    $got = OpenAPI::className($route);
+    $t->check("className('$route') is the published $published (got $got)", $published === $got);
 }
 
 $t->finish();

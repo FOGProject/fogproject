@@ -121,15 +121,6 @@ class OpenAPI extends FOGBase
      * @var array
      */
     private static $_classVars = [];
-    /**
-     * Declared class-name casing per route class, memoised. Every schema
-     * name, every $ref and every operationId group asks for it, so a
-     * document that names 53 classes would otherwise reflect each of them
-     * hundreds of times.
-     *
-     * @var array
-     */
-    private static $_classNames = [];
 
     /**
      * Builds the whole document.
@@ -1036,9 +1027,13 @@ class OpenAPI extends FOGBase
      * global aliases went (ADR 0013). Generated clients are built on the
      * published names, so they stay; a rename is a contract change (#2691).
      *
-     * A plugin class still reflects and gets its declared casing. A class
-     * that will not reflect falls back to ucfirst(), the same shape
-     * _classVars() tolerates for a broken plugin.
+     * A plugin class is the same: its bare name never resolved either,
+     * since plugins are namespaced (`Oidcusergrant`, not `OIDCUserGrant`).
+     *
+     * No reflection at all: reflecting a bare core name reached the
+     * autoloader, which logged a "no longer aliased" line per class on every
+     * document request, and reflecting a qualified name would rename the
+     * published schemas.
      *
      * @param string $class The lowercase route class name.
      *
@@ -1046,36 +1041,7 @@ class OpenAPI extends FOGBase
      */
     public static function className($class)
     {
-        $class = (string)$class;
-        if ('' === $class) {
-            return '';
-        }
-        if (array_key_exists($class, self::$_classNames)) {
-            return self::$_classNames[$class];
-        }
-        $name = ucfirst($class);
-        try {
-            // Reflecting a bare core name reaches the autoloader, which logs
-            // a "no longer aliased" line for every core class (96 per
-            // document request). It also never resolved, so a core class has
-            // always kept the ucfirst() name; skip the lookup for one and the
-            // schema names stay as published. A plugin name still reflects.
-            if (isset(\Initiator::srcClassMap()[strtolower($class)])) {
-                return self::$_classNames[$class] = $name;
-            }
-            $obj = new \ReflectionClass(self::qualify($class));
-            $short = $obj->getShortName();
-            if ('' !== $short) {
-                $name = $short;
-            }
-        } catch (\Exception $e) {
-            // Keep the ucfirst fallback.
-        } catch (\Error $e) {
-            // A plugin class naming a parent that is not loaded raises
-            // Error rather than Exception. One broken plugin must not
-            // rename every schema in the document.
-        }
-        return self::$_classNames[$class] = $name;
+        return ucfirst((string)$class);
     }
 
     /**

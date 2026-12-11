@@ -177,10 +177,9 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
             ['PUT', 'plugrdo/5', 'GET, HEAD, DELETE'],
             ['PUT', 'plugrdo/5/edit', ''],
             ['POST', 'plugledger', 'GET, HEAD'],
-            // The unmatched-verb 405 (#2691): FastRoute also lists the
-            // refused POST and PUT, and Allow must not.
-            // FastRoute lists the verbs it holds a route for (GET, not
-            // HEAD), and the filter adds none.
+            // The unmatched-verb 405 (#2691): FastRoute lists every verb it
+            // holds a route for, the refused POST and PUT included (GET, not
+            // HEAD). Allow drops the refused ones and adds none.
             ['PATCH', 'plugrdo', 'GET'],
             ['PATCH', 'plugrdo/5', 'GET, DELETE'],
             ['OPTIONS', 'plugrdo', 'GET'],
