@@ -19,7 +19,8 @@
  * request still reaches its handler instead of the 404/405 path; the dead
  * unauth entries are gone and `bandwidth` is kept; the regMenu list column
  * has no formatter and the label rides under `regMenuText`, which the grid
- * JS reads.
+ * JS reads. #2691: a caller who may not view the class a path names gets
+ * 403, and a caller who may view it still gets 404 or 405.
  *
  * setMatches() dispatches the logical path that only Route's constructor
  * stores, and the constructor needs a full request. So each case dispatches through the
@@ -45,7 +46,8 @@ if (null !== $childCase) {
 }
 
 /**
- * Dispatches one request the way Route::__construct() does, minus auth, and
+ * Dispatches one request the way Route::__construct() does, with a bound
+ * user and permission cache in place of authentication, and
  * prints one marker line. Under asValue() sendResponse() throws, so the
  * status and body are readable.
  *
@@ -65,6 +67,21 @@ function runChild($case)
         }
     );
     $parts = explode(' ', $case, 2);
+    // The caller: an administrator unless the case asks for a role that
+    // holds host permissions only (#2691).
+    $kind = (string)($_GET['perms'] ?? '');
+    if (!in_array($kind, ['plain', 'admin'], true)) {
+        echo "CRASH unknown caller kind $kind\n";
+        return;
+    }
+    $perms = 'plain' === $kind
+        ? ['host.view', 'host.create', 'host.edit', 'host.delete']
+        : ['*'];
+    $actor = (new \FOG\Items\User())->set('id', 7)->set('name', 'unrouted-test');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $actor);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
     $result = $router->dispatch($parts[0], $parts[1]);
     if (\FastRoute\Dispatcher::FOUND === $result[0]) {
         // A routed request never reaches the 404/405 path.
@@ -108,10 +125,12 @@ function runChild($case)
  *
  * @param string $method the request method
  * @param string $uri    the request URI
+ * @param string $perms  'plain' for a role with host permissions only,
+ *                       'admin' for an administrator
  *
  * @return string the marker line
  */
-function child($method, $uri)
+function child($method, $uri, $perms = 'admin')
 {
     // Routes are registered without the webroot, which setMatches() strips.
     $uri = preg_replace('#^/fog#', '', $uri);
@@ -120,7 +139,8 @@ function child($method, $uri)
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
         'REQUEST_METHOD' => $method,
-        'QUERY_STRING' => 'case=' . rawurlencode($method . ' ' . $uri),
+        'QUERY_STRING' => 'case=' . rawurlencode($method . ' ' . $uri)
+            . '&perms=' . rawurlencode($perms),
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
@@ -183,6 +203,30 @@ $t->check(
     'the 405 body has an error string',
     is_array($body) && is_string($body['error'] ?? null) && '' !== $body['error']
 );
+
+// 2b. #2691: a caller who may not view the class is told 403, not 404 or
+// 405, so the answer does not reveal which routes the class has. The
+// caller holds host permissions only. A caller who may view the class
+// still gets 404 or 405.
+foreach (
+    [
+        ['POST', '/fog/image/1/edit', 'plain', 403],
+        ['POST', '/fog/image/1/task', 'plain', 403],
+        ['GET', '/fog/image/abc', 'plain', 403],
+        ['POST', '/fog/host/1/edit', 'plain', 405],
+        ['GET', '/fog/host/abc', 'plain', 404],
+        ['POST', '/fog/image/1/edit', 'admin', 405],
+        ['POST', '/fog/image/1/task', 'admin', 404],
+        ['GET', '/fog/nosuchthing', 'plain', 404],
+        ['DELETE', '/fog/system/status', 'plain', 405],
+    ] as $c
+) {
+    $line = child($c[0], $c[1], $c[2]);
+    $t->check(
+        "$c[2] caller: $c[0] $c[1] answers $c[3] (got: $line)",
+        0 === strpos($line, 'STATUS ' . $c[3] . ' ')
+    );
+}
 
 // 3. A routed request is still routed.
 $line = child('GET', '/fog/system/status');

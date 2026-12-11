@@ -2706,6 +2706,10 @@ class Route extends FOGBase
             $target(...$args);
             return;
         }
+        // #2691: a caller who may not view the class the path names is told
+        // 403 before 404 or 405, so the answer does not reveal which routes
+        // exist on that class. A matched route already refuses that caller.
+        self::_refuseUnmatchedClassWithoutView();
         // GH-1953: a path no route owns is 404 and a known path with the
         // wrong verb is 405, not 501. 501 means the server lacks a feature;
         // here the client asked for something that does not exist.
@@ -2733,6 +2737,35 @@ class Route extends FOGBase
         self::sendResponse(
             HTTPResponseCodes::HTTP_NOT_IMPLEMENTED
         );
+    }
+    /**
+     * Answers 403 for an unmatched path on a class the caller may not view.
+     *
+     * The first path segment names the class (/host/1/edit). When it is a
+     * routed class and the caller does not hold that class's view
+     * permission (the one GET /{class} requires), the gate refuses the
+     * request the way a matched route does: an audit row and 403. A caller
+     * who may view the class still gets 404 or 405. Any other path (no
+     * class segment, or a segment that is not a class) is left to the
+     * 404 and 405 answers.
+     *
+     * @return void
+     */
+    private static function _refuseUnmatchedClassWithoutView()
+    {
+        $class = (string)strtok(ltrim((string)self::_requestPath(), '/'), '/');
+        if ('' === $class
+            || !in_array($class, (array)self::$validClasses, true)
+        ) {
+            return;
+        }
+        $perm = Authorization::resolveApiPermission('list', $class);
+        // can() first, so a permitted caller leaves no "allowed" audit row
+        // for a request that then answers 404 or 405.
+        if (Authorization::can($perm)) {
+            return;
+        }
+        Authorization::requireApiPermission($perm, $class, 0, 'list');
     }
     /**
      * Test token information.
