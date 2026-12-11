@@ -170,6 +170,23 @@ class Route extends FOGBase
      */
     private static $_logicalRequestPath = '/';
     /**
+     * The rate limit bucket id of the Bearer token that authenticated the
+     * request: b: and the first 32 hex characters of the token's stored
+     * hash. '' for any other credential. Set only by _testBearer(), after the
+     * token resolved to a user, so a refused token never makes a bucket.
+     *
+     * @var string
+     */
+    private static $_bearerPrincipal = '';
+    /**
+     * The identities this request presents, for the failed sign-in limit.
+     * Set once in the constructor by _presentedIdentities(), read by the
+     * gate and by every failure count.
+     *
+     * @var array
+     */
+    private static $_identities = [];
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -842,6 +859,11 @@ class Route extends FOGBase
         // that pattern would mask unrelated settings -- and it is a shared
         // HMAC secret, so it must not be readable over REST.
         'FOG_NODE_API_KEY',
+        // ETag::KEY_SETTING, as a literal for the same reason. The key of the
+        // entity tags: a reader who held it could compute the tag of a guessed
+        // password offline, which is what keying the tag prevents.
+        // SENSITIVE_SETTING_PATTERN does not cover the name.
+        'FOG_API_ETAG_KEY',
     ];
     /**
      * Settings the pattern catches that are not credentials.
@@ -1384,6 +1406,31 @@ class Route extends FOGBase
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
         }
+        /**
+         * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
+         * machine traffic at fleet scale) and not for a session cookie (a
+         * person in the web interface). A route that needs no sign-in counts
+         * against the IP. A route that does first checks the failed sign-ins
+         * of this IP AND each identity the request presents, and refuses if
+         * ANY of them is at the limit (one script with a stale token behind
+         * a proxy must not lock out every other caller of that address, and
+         * a password guess must not escape its account's bucket by
+         * carrying a fresh token), BEFORE any credential is tested. The
+         * identities are computed once here and read by every failure
+         * count below. Both can only answer 429: they never skip a
+         * credential test below.
+         */
+        self::$_identities = self::_presentedIdentities();
+        if (!$sessionAuthed && !$isAgentRoute) {
+            if ($isunauth) {
+                RateLimit::countAnonymous(User::requestAddress());
+            } else {
+                RateLimit::refuseBlockedSource(
+                    User::requestAddress(),
+                    array_values(self::$_identities)
+                );
+            }
+        }
         if (!$sessionAuthed
             && !$isunauth
         ) {
@@ -1433,6 +1480,16 @@ class Route extends FOGBase
                             'code' => 'auth.network_denied'
                         ]
                     )
+                );
+            }
+            // The caller is signed in: one request on its own bucket. A
+            // Bearer token has its own bucket; a user has one for the legacy
+            // headers and basic auth.
+            if (self::$FOGUser->isValid()) {
+                RateLimit::countPrincipal(
+                    '' !== self::$_bearerPrincipal
+                        ? self::$_bearerPrincipal
+                        : 'u:' . (int)self::$FOGUser->get('id')
                 );
             }
         }
@@ -2440,10 +2497,7 @@ class Route extends FOGBase
      */
     private static function _testToken()
     {
-        $passtoken = base64_decode(
-            (string)filter_input(INPUT_SERVER, 'HTTP_FOG_API_TOKEN')
-        );
-        $passtoken = trim($passtoken);
+        $passtoken = self::_headerToken('HTTP_FOG_API_TOKEN');
         if (hash_equals((string)self::$_token, (string)$passtoken)) {
             return;
         }
@@ -2470,6 +2524,14 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
+            // The failure counts against the caller's IP (RateLimit), under
+            // the same rule as the audit row: only a credential that was
+            // presented. A request with no credential is a 401 but not an
+            // attempt, so it must not fill the bucket and lock out the
+            // sign-in of a caller that sent nothing wrong. Counting changes
+            // nothing about the answer below. The bucket is the address and
+            // the api-token identity the gate already read.
+            RateLimit::authFailed(self::_failIdentity('api-token'));
         }
         // 401, not 403. Nothing here has authenticated anybody: this method
         // runs before _testAuth() and its failure means the credential was
@@ -2531,6 +2593,59 @@ class Route extends FOGBase
             $val = $_SERVER[$key] ?? '';
         }
         return (string)$val;
+    }
+    /**
+     * Reads one request header from the server table, trimmed.
+     *
+     * The one reader of the write-safety headers (If-Match, If-None-Match,
+     * Idempotency-Key). filter_input(INPUT_SERVER) reads the SAPI's original
+     * table and does not see a value set at run time, so $_SERVER is the
+     * fallback.
+     *
+     * @param string $key The $_SERVER key, e.g. HTTP_IF_MATCH.
+     *
+     * @return string|null The trimmed value, or null when the request sent
+     *                     no such header. A header sent blank is '', so a
+     *                     caller can tell the two apart.
+     */
+    public static function requestHeader($key)
+    {
+        $value = filter_input(INPUT_SERVER, $key);
+        if (null === $value || false === $value) {
+            if (!array_key_exists($key, $_SERVER)) {
+                return null;
+            }
+            $value = $_SERVER[$key];
+        }
+
+        return trim((string)$value);
+    }
+    /**
+     * Refuses the request with an error body that names a code, and ends it.
+     *
+     * The one builder of a hand-made refusal in the write-safety classes
+     * (ETag, Idempotency, RateLimit) and Route::_requirePrecondition(). Each
+     * extra header is sent only while headers can still be sent, so a refusal
+     * that comes late never turns into a warning.
+     *
+     * @param int      $status  The status.
+     * @param string   $code    The problem code.
+     * @param string   $text    The message.
+     * @param string[] $headers Extra header lines, e.g. 'Retry-After: 1'.
+     *
+     * @return void
+     */
+    public static function refuse($status, $code, $text, array $headers = [])
+    {
+        if (!headers_sent()) {
+            foreach ($headers as $line) {
+                header($line);
+            }
+        }
+        self::sendResponse(
+            $status,
+            json_encode(['error' => $text, 'code' => $code])
+        );
     }
     /**
      * Resolves HTTP basic auth credentials for the current request.
@@ -2605,8 +2720,10 @@ class Route extends FOGBase
      *
      * @return string|null The decoded token, or null when no Bearer
      *                     credential was presented at all. An empty string
-     *                     means one was presented and was malformed, which
-     *                     is a failed attempt rather than an absent one.
+     *                     means the Bearer scheme was named with no token:
+     *                     the scheme still decides the request (a 401, no
+     *                     fall-through to the other schemes), but nothing is
+     *                     audited or counted.
      */
     public static function bearerCredential()
     {
@@ -2635,6 +2752,100 @@ class Route extends FOGBase
             return trim($rest);
         }
         return null;
+    }
+    /**
+     * A legacy token header, base64-decoded and trimmed.
+     *
+     * The one reader of fog-api-token and fog-user-token, so the credential
+     * tests and the failed sign-in identity decode the same bytes.
+     *
+     * @param string $server The $_SERVER key, e.g. HTTP_FOG_API_TOKEN.
+     *
+     * @return string '' when the header is absent.
+     */
+    private static function _headerToken($server)
+    {
+        return trim(
+            base64_decode((string)filter_input(INPUT_SERVER, $server))
+        );
+    }
+    /**
+     * The identities a request presents, for the failed sign-in limit.
+     *
+     * Read from the request headers alone, with no database lookup, and
+     * computed ONCE per request (the constructor stores the result in
+     * $_identities), so the gate and every failure count read the same
+     * values and cannot disagree. A Bearer token decides the request alone
+     * (_testBearer does not test the legacy schemes), so it is the only
+     * identity when present. Otherwise each legacy credential that is
+     * present is an identity of its own, keyed `api-token`, `user-token`
+     * and `basic`: a request can carry all three, and each one that fails is
+     * counted in its own bucket (see _failIdentity).
+     *
+     * Passwords are capped per address and account name: the `basic` bucket
+     * is the same for every request that names that account, whatever other
+     * headers it carries. Tokens are NOT capped per guess, since each guess
+     * is its own bucket. That is accepted: a Bearer token and a user token
+     * are 512-bit random values (createSecToken), so guessing one is
+     * impractical, and fog-api-token is one server-wide value that
+     * authenticates nobody alone (it must pair with a user token or a
+     * basic-auth password, and those are capped or unguessable).
+     *
+     * The basic name is normalized to match what the `uName` lookup in
+     * passwordValidate() treats as one account on a utf8mb3_general_ci
+     * column: trailing spaces are dropped and case is folded. Accents are
+     * folded too when the intl extension is loaded (Normalizer); FOG does
+     * not require intl, so without it `admín` and `admin` keep two buckets.
+     * RateLimit stores only a hash of each value.
+     *
+     * @return array The identity of each presented credential, keyed
+     *               `bearer`, or `api-token`, `user-token` and `basic`.
+     *               Empty when nothing was presented.
+     */
+    private static function _presentedIdentities()
+    {
+        $bearer = self::bearerCredential();
+        if (null !== $bearer && '' !== $bearer) {
+            return ['bearer' => 'bearer:' . $bearer];
+        }
+        $out = [];
+        $apitoken = self::_headerToken('HTTP_FOG_API_TOKEN');
+        if ('' !== $apitoken) {
+            $out['api-token'] = 'api-token:' . $apitoken;
+        }
+        $usertoken = self::_headerToken('HTTP_FOG_USER_TOKEN');
+        if ('' !== $usertoken) {
+            $out['user-token'] = 'user-token:' . $usertoken;
+        }
+        list($authUser, $authPass) = self::_basicAuthCredentials();
+        // A password with no user name is still an attempt (_testAuth counts
+        // it), so it is the identity `basic:` with an empty name.
+        if ('' !== $authUser || '' !== $authPass) {
+            $name = mb_strtolower(rtrim($authUser, ' '), 'UTF-8');
+            if (class_exists('Normalizer')) {
+                $folded = \Normalizer::normalize($name, \Normalizer::FORM_D);
+                if (is_string($folded)) {
+                    $stripped = preg_replace('/\p{Mn}+/u', '', $folded);
+                    $name = is_string($stripped) ? $stripped : $name;
+                }
+            }
+            $out['basic'] = 'basic:' . $name;
+        }
+
+        return $out;
+    }
+    /**
+     * The identity to count a failure against, from the one computed for
+     * this request. '' (nothing is counted) when that credential was not
+     * presented.
+     *
+     * @param string $kind bearer, api-token, user-token or basic.
+     *
+     * @return string
+     */
+    private static function _failIdentity($kind)
+    {
+        return self::$_identities[$kind] ?? '';
     }
     /**
      * Test Bearer authentication.
@@ -2677,6 +2888,7 @@ class Route extends FOGBase
             // Bind the token's owner as the acting user so role-based
             // authorization applies, exactly as the fog-user-token path does.
             self::$FOGUser = $user;
+            self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
             return true;
         }
         // Presented and refused. Recorded for the same reason the
@@ -2689,15 +2901,24 @@ class Route extends FOGBase
         // tried would be useful, but it would mean a second lookup path that
         // reports why a credential failed, and that is an oracle. "A bearer
         // token was refused" is the honest fact.
-        Audit::record(
-            [
-                'type' => Audit::TOKEN_REJECTED,
-                'outcome' => Audit::DENIED,
-                'subjectType' => 'user',
-                'authSource' => 'bearer',
-                'renderable' => 1
-            ]
-        );
+        //
+        // A bare "Bearer" header carries no token. It is not a presented
+        // credential, so it writes no audit row and never counts toward the
+        // failed sign-in limit -- the rule _testToken() applies to an absent
+        // header. Auditing it would let one IP add audit rows without limit,
+        // because nothing counts it toward the 429.
+        if ('' !== $token) {
+            Audit::record(
+                [
+                    'type' => Audit::TOKEN_REJECTED,
+                    'outcome' => Audit::DENIED,
+                    'subjectType' => 'user',
+                    'authSource' => 'bearer',
+                    'renderable' => 1
+                ]
+            );
+            RateLimit::authFailed(self::_failIdentity('bearer'));
+        }
         self::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
             json_encode(
@@ -2715,10 +2936,7 @@ class Route extends FOGBase
      */
     private static function _testAuth()
     {
-        $usertoken = base64_decode(
-            (string)filter_input(INPUT_SERVER, 'HTTP_FOG_USER_TOKEN')
-        );
-        $usertoken = trim($usertoken);
+        $usertoken = self::_headerToken('HTTP_FOG_USER_TOKEN');
         $pwtoken = (new User())
             ->set('token', $usertoken)
             ->load('token');
@@ -2756,6 +2974,20 @@ class Route extends FOGBase
             $authPass
         );
         if (!$auth) {
+            // Counts only when a credential was presented: a user token (the
+            // audit row above) or a basic-auth user or password. A request
+            // that sent none of them is a 401 but not an attempt. Each
+            // credential that failed counts in its own bucket: the user
+            // token was rejected (or the request would have returned above),
+            // and the basic credential failed here. So a password guess
+            // always reaches its account's bucket, whatever token it carries.
+            // A password with no user name counts as the bucket `basic:`.
+            if ('' !== $usertoken) {
+                RateLimit::authFailed(self::_failIdentity('user-token'));
+            }
+            if ('' !== $authUser || '' !== $authPass) {
+                RateLimit::authFailed(self::_failIdentity('basic'));
+            }
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(
@@ -2792,6 +3024,7 @@ class Route extends FOGBase
                     'renderable' => 1
                 ]
             );
+            RateLimit::authFailed(self::_failIdentity('basic'));
             self::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(
@@ -2894,6 +3127,10 @@ class Route extends FOGBase
             );
             $contentType = Problem::contentType();
         }
+        // A request that owns an Idempotency-Key stores the answer now: the
+        // problem body is built, and nothing changes it after this line.
+        // No-op for every other request.
+        Idempotency::finish((int)$code, (string)$msg, $contentType);
         HTTPResponseCodes::breakHead(
             $code,
             $msg,
@@ -7048,6 +7285,7 @@ class Route extends FOGBase
             self::$emitClassname = $classname;
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
+            self::_advertiseETag($class, $classname);
             self::$data = [];
             // Before getter(), not after: getter() now asks wantsExpand()
             // whether to build storagenode's images/snapinfiles, and reading
@@ -7080,6 +7318,119 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
+    }
+    /**
+     * Starts the Idempotency-Key protocol for the request, when it is a REST
+     * request that sent the header.
+     *
+     * The hash input is the logical path (ADR 0050), so /fog/host and
+     * /fog/api/v1/host are the same request, and the raw body.
+     *
+     * @return void
+     */
+    private static function _idempotencyBegin()
+    {
+        if (!self::$apiRequest) {
+            return;
+        }
+        Idempotency::begin(
+            'POST',
+            self::$_logicalRequestPath,
+            self::_rawRequestBody()
+        );
+    }
+    /**
+     * The If-Match header of a REST request, or '' for none.
+     *
+     * Route::delete() is also called by the web tier (the login page, the
+     * node-failure clean-up). Those calls are not REST requests and take no
+     * precondition, whatever header the page request carried.
+     *
+     * @return string
+     */
+    private static function _ifMatch()
+    {
+        return self::$apiRequest ? ETag::ifMatch() : '';
+    }
+    /**
+     * The entity tag of a loaded object (see ETag).
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return string The tag with its quotes.
+     */
+    private static function _entityTag($entity, $classname)
+    {
+        return ETag::forEntity(
+            $entity,
+            array_keys((array)self::_classVars($classname)['databaseFields'])
+        );
+    }
+    /**
+     * Sends the ETag of the object the request is about to answer with, and
+     * answers 304 when the caller already holds that version.
+     *
+     * Only the two routes that answer with the object's own state send it:
+     * the single GET (`indiv`) and the PUT (`update`), whose answer is the
+     * saved object, so its tag is the NEW tag. indiv() also runs inside
+     * create(), task() and the web tier's getItem(), none of which is a
+     * response about one stored object, so they send nothing. The matched
+     * route name tells them apart.
+     *
+     * The tag is computed right after load(), before getter() and the
+     * expansions, so it describes the stored row and nothing the response
+     * adds to it.
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return void
+     */
+    private static function _advertiseETag($entity, $classname)
+    {
+        $route = (string)(self::$matches['name'] ?? '');
+        if ('indiv' !== $route && 'update' !== $route) {
+            return;
+        }
+        $tag = self::_entityTag($entity, $classname);
+        ETag::send($tag);
+        if ('indiv' === $route
+            && ETag::matches(ETag::ifNoneMatch(), $tag, true)
+        ) {
+            // No body. The headers set so far (ETag, FOG-Request-Id, the
+            // rate limit headers) go out with the 304.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_NOT_MODIFIED,
+                ''
+            );
+        }
+    }
+    /**
+     * Refuses a PUT or a single DELETE whose If-Match does not name the
+     * stored version, with 412 and the current tag.
+     *
+     * Answers through sendResponse(), which ends the request, so this either
+     * returns having found the tag in the list or does not return at all.
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     * @param string $ifMatch   The If-Match header, not blank.
+     *
+     * @return void
+     */
+    private static function _requirePrecondition($entity, $classname, $ifMatch)
+    {
+        $tag = self::_entityTag($entity, $classname);
+        if (ETag::matches($ifMatch, $tag, false)) {
+            return;
+        }
+        ETag::send($tag);
+        self::refuse(
+            HTTPResponseCodes::HTTP_PRECONDITION_FAILED,
+            'request.precondition_failed',
+            _('The object changed since you read it. Read it again and retry the change.')
+        );
     }
     /**
      * A request name as the writer stores it, or a 400 for a non-scalar.
@@ -7983,11 +8334,22 @@ class Route extends FOGBase
      */
     public static function edit($class, $id)
     {
+        $lock = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
+            // If-Match: hold the object lock from before the load until the
+            // save is done, so the compare below and the write are one step
+            // (see ETag). No If-Match: no lock, the behavior of old.
+            $ifMatch = self::_ifMatch();
+            if ('' !== $ifMatch) {
+                $lock = ETag::lock($classVars['databaseTable'], $id);
+            }
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
+            if ('' !== $ifMatch) {
+                self::_requirePrecondition($class, $classname, $ifMatch);
+            }
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
             $grantBefore = self::_groupSoftwareKey($class, $classname);
@@ -8022,6 +8384,8 @@ class Route extends FOGBase
             self::indiv($classname, $id);
         } catch (\Exception $e) {
             self::_sendCaught($e);
+        } finally {
+            ETag::unlock($lock);
         }
     }
     /**
@@ -8034,6 +8398,9 @@ class Route extends FOGBase
      */
     public static function task($class, $id)
     {
+        // An Idempotency-Key makes a retry of this task create safe: the
+        // same key and request replays the first answer (see Idempotency).
+        self::_idempotencyBegin();
         $classname = strtolower($class);
         $class = self::_newEntity($class, $id);
         self::_requireFound($class);
@@ -8541,6 +8908,9 @@ class Route extends FOGBase
      */
     public static function create($class)
     {
+        // An Idempotency-Key makes a retry of this create safe: the same
+        // key and request replays the first answer (see Idempotency).
+        self::_idempotencyBegin();
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -9127,16 +9497,31 @@ class Route extends FOGBase
      */
     public static function delete($class, $id)
     {
+        $lock = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
             $vars = self::_requestBody();
             $whereItems = ['id' => $id];
+            // If-Match: hold the object lock from before the existence test
+            // until the delete is done (see ETag). deletemass() ends the
+            // request, so the lock is freed with the connection.
+            $ifMatch = self::_ifMatch();
+            if ('' !== $ifMatch) {
+                $lock = ETag::lock($classVars['databaseTable'], $id);
+            }
             $count = self::getCount($classname, $whereItems);
             if (!$count) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound($classname)
+                );
+            }
+            if ('' !== $ifMatch) {
+                self::_requirePrecondition(
+                    self::_newEntity($class, $id),
+                    $classname,
+                    $ifMatch
                 );
             }
             // Funnel REST single-delete through the shared cascade authority so it
@@ -9145,6 +9530,8 @@ class Route extends FOGBase
             return self::deletemass($class, $whereItems);
         } catch (\Exception $e) {
             self::_sendCaught($e);
+        } finally {
+            ETag::unlock($lock);
         }
         // See deletemass(): only reachable if _sendCaught() stops throwing.
         return null;

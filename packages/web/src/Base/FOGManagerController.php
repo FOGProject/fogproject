@@ -661,7 +661,7 @@ abstract class FOGManagerController extends FOGBase
      *
      * @param array $request Data sent to server by DataTables
      * @param array $columns Column information array
-     * @param array $orderby set order value
+     * @param string $orderby set order value
      *
      * @return string SQL order by clause
      */
@@ -692,11 +692,13 @@ abstract class FOGManagerController extends FOGBase
                 $orderCol = self::orderColumn($columns, 'id');
             }
             if (null !== $orderCol) {
-                $order = 'ORDER BY ' . self::orderRef($orderCol) . ' ASC';
+                $order = 'ORDER BY ' . self::orderRef($orderCol) . ' ASC'
+                    . self::orderTieBreaker($columns, [$orderCol]);
             }
             return $order;
         }
         $orderBy = [];
+        $orderCols = [];
         for ($i = 0, $ien = count($request['order'] ?: []); $i < $ien; $i++) {
             // Convert the column index into the column data property
             $columnIdx = intval($request['order'][$i]['column']);
@@ -722,11 +724,41 @@ abstract class FOGManagerController extends FOGBase
                 'ASC' :
                 'DESC';
             $orderBy[] = self::orderRef($orderCol).' '.$dir;
+            $orderCols[] = $orderCol;
         }
         if (count($orderBy ?: []) > 0) {
-            $order = 'ORDER BY '.implode(', ', $orderBy);
+            $order = 'ORDER BY ' . implode(', ', $orderBy)
+                . self::orderTieBreaker($columns, $orderCols);
+        } elseif (null !== ($idCol = self::orderColumn($columns, 'id'))) {
+            // Every requested key was unusable (not orderable, or no such
+            // column). Without this the list came back in storage order and
+            // paging could repeat or skip rows, the same fault as a tie.
+            $order = 'ORDER BY ' . self::orderRef($idCol) . ' ASC';
         }
         return $order;
+    }
+    /**
+     * The final sort key that makes a page order deterministic.
+     *
+     * ORDER BY name ASC with LIMIT start, length is not stable when two rows
+     * share a name: the server may hand them over in either order on two
+     * calls, so a page walk repeats one row and skips the other. The primary
+     * key is unique, so appending it as the last key fixes the order. It is
+     * appended unless the ORDER BY already ends with it.
+     *
+     * @param array $columns   Column information array
+     * @param array $orderCols The resolved columns of the ORDER BY, in order
+     *
+     * @return string ', `id` ASC', or '' when there is nothing to add: the
+     *                grid has no id column, or the ORDER BY ends with it
+     */
+    protected static function orderTieBreaker($columns, array $orderCols)
+    {
+        $id = self::orderColumn($columns, 'id');
+        if (null === $id || end($orderCols) === $id) {
+            return '';
+        }
+        return ', ' . self::orderRef($id) . ' ASC';
     }
     /**
      * Searching / Filtering

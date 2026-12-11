@@ -416,7 +416,17 @@ class Problem
             ) {
                 self::logInternal($detail);
             }
-            $detail = self::genericText();
+            // A 503 is a condition the client may act on (retry later), not a
+            // fault in the server's own code, so "an internal error occurred"
+            // misleads it. A 503 whose code is registered as a 503
+            // (server.busy, server.unavailable) says the registry's own title
+            // instead. It is the registry's text, never the call site's, so
+            // nothing a call site wrote reaches the client. 500 and 501 keep
+            // the generic sentence.
+            $registered = ProblemCode::lookup($code);
+            $detail = 503 === $status && null !== $registered && 503 === (int)$registered[0]
+                ? $registered[1]
+                : self::genericText();
             $errors = null;
             $extra = [];
             // A call site's title ('Import Failed') or a passed-through
@@ -464,10 +474,14 @@ class Problem
                 return 'request.refused';
             case 409:
                 return 'request.conflict';
+            case 412:
+                return 'request.precondition_failed';
             case 413:
                 return 'request.too_large';
             case 422:
                 return 'validation.failed';
+            case 429:
+                return 'rate_limit.exceeded';
             case 500:
                 return 'server.internal';
             case 501:

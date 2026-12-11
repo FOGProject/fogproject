@@ -210,6 +210,27 @@ return [
                 'awRequestedBy' => 'varchar(255) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'apiIdempotencyKeys' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `apiIdempotencyKeys` ( `ikID` int(11) NOT NULL AUTO_INCREMENT, `ikUserID` int(11) NOT NULL DEFAULT 0, `ikKey` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `ikRequestHash` char(64) NOT NULL DEFAULT \'\', `ikStatus` int(11) DEFAULT NULL, `ikContentType` varchar(100) NOT NULL DEFAULT \'application/json\', `ikBody` mediumtext DEFAULT NULL, `ikCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ikID`), UNIQUE KEY `ikUserKey` (`ikUserID`,`ikKey`), KEY `ikCreated` (`ikCreated`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ikID' => 'int(11) NOT NULL',
+                'ikUserID' => 'int(11) NOT NULL DEFAULT 0',
+                'ikKey' => 'varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL',
+                'ikRequestHash' => 'char(64) NOT NULL DEFAULT \'\'',
+                'ikStatus' => 'int(11) DEFAULT NULL',
+                'ikContentType' => 'varchar(100) NOT NULL DEFAULT \'application/json\'',
+                'ikBody' => 'mediumtext DEFAULT NULL',
+                'ikCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
+        'apiRateLimits' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `apiRateLimits` ( `rlKey` varchar(191) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `rlWindow` int(11) NOT NULL DEFAULT 0, `rlCount` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`rlKey`), KEY `rlWindow` (`rlWindow`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rlKey' => 'varchar(191) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL',
+                'rlWindow' => 'int(11) NOT NULL DEFAULT 0',
+                'rlCount' => 'int(11) NOT NULL DEFAULT 0',
+            ],
+        ],
         'apiTokens' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `apiTokens` ( `atID` int(11) NOT NULL AUTO_INCREMENT, `atUserID` int(11) NOT NULL DEFAULT 0, `atName` varchar(255) NOT NULL DEFAULT \'\', `atHash` char(64) NOT NULL DEFAULT \'\', `atEnabled` tinyint(1) NOT NULL DEFAULT 1, `atCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `atCreatedBy` varchar(255) NOT NULL DEFAULT \'\', `atLastUsed` datetime DEFAULT NULL, PRIMARY KEY (`atID`), UNIQUE KEY `atHash` (`atHash`), KEY `atUserID` (`atUserID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
