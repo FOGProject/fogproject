@@ -154,6 +154,17 @@ class Route extends FOGBase
      */
     const API_V1_SEGMENT = 'api/v1';
     /**
+     * Body keys a model's save() drops or rewrites, so the type check
+     * (#2698) does not judge them as sent. RegProfile::save() never writes
+     * menuID, nor nextNumber on an edit (a bad nextNumber on a create goes
+     * to the database, as before). Setting::save() strips comment
+     * lines from FOG_DEBUG_SSH_KEYS before it stores the value.
+     */
+    const SAVE_REWRITES = [
+        'regprofile' => ['menuID', 'nextNumber'],
+        'setting' => ['value'],
+    ];
+    /**
      * When a column-spelled body key was deprecated: 2026-12-10T00:00:00Z.
      */
     const COLUMN_KEYS_DEPRECATED_SINCE = 1796860800;
@@ -229,6 +240,42 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+    ];
+    /**
+     * The REST classes whose row grants an item to a host or a group (#2708).
+     *
+     * Keyed by the lowercased class name: [the owner's node, the owner
+     * field, the item field]. A group-keyed row reaches every member of its
+     * group, so a new grant is refused when the group has a member outside
+     * the user's sites (#2384, Group::assertNewGrantInScope(); the class
+     * name is the association class it reads). A host-keyed row grants to
+     * one host, so a change to a row whose stored host is outside the
+     * user's sites is refused. Both first need whole-number ids. A class
+     * that is not in Route::$validClasses has no REST route, and is listed
+     * so a plugin that adds it is covered.
+     */
+    const GRANT_CLASS_FIELDS = [
+        'groupsoftwareassociation' => ['group', 'groupID', 'softwareID'],
+        'groupsnapinassociation' => ['group', 'groupID', 'snapinID'],
+        'groupprinterassociation' => ['group', 'groupID', 'printerID'],
+        'groupmoduleassociation' => ['group', 'groupID', 'moduleID'],
+        'softwareassociation' => ['host', 'hostID', 'softwareID'],
+        'snapinassociation' => ['host', 'hostID', 'snapinID'],
+        'printerassociation' => ['host', 'hostID', 'printerID'],
+        'moduleassociation' => ['host', 'hostID', 'moduleID'],
+        'powermanagement' => ['host', 'hostID', null],
+    ];
+    /**
+     * The REST classes whose row stores no host but a job or task that does
+     * (#2708): class => the field that holds the job or task id. A snapin
+     * task names a snapin job (snapinJobs.sjHostID); a multicast session
+     * association names a task (tasks.taskHostID). The edit and delete rules
+     * read the host through it, as they read a stored hostID. Each value is
+     * [the field that holds the id, the class that owns the host].
+     */
+    const HOST_HOP_FIELDS = [
+        'snapintask' => ['jobID', 'SnapinJob'],
+        'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
      * Prefix stamped on a plugin route's name before it is registered.
@@ -7902,6 +7949,8 @@ class Route extends FOGBase
      */
     private static function _assertEditReferences($class, $classname, $classVars, $vars)
     {
+        // A change to a row of a host out of scope is refused (#2708).
+        self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -8441,6 +8490,28 @@ class Route extends FOGBase
                     );
                 }
             }
+            // The other types the database refuses (#2698), judged on the
+            // value the model's set() leaves, not the raw body value. A key
+            // the model's save() drops or rewrites is not stored as sent,
+            // so it is not judged here.
+            $problem = in_array(
+                $property,
+                self::SAVE_REWRITES[$classname] ?? [],
+                true
+            ) ? '' : self::_columnValueProblem(
+                $property,
+                $table,
+                (string)$column,
+                self::_valueAfterSet($classname, $property, $value, $stored),
+                $classVars
+            );
+            if ('' !== $problem) {
+                self::setErrorMessage(
+                    $problem,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem($property, 'validation.invalid', $problem)
+                );
+            }
             if (!preg_match(
                 '/^(?:var)?char\((\d+)\)/i',
                 self::columnType($table, (string)$column),
@@ -8464,6 +8535,312 @@ class Route extends FOGBase
             );
         }
     }
+
+    /**
+     * The value the model will store for a body key, or $stored.
+     *
+     * Some models change a value in set(): User hashes a password and Task
+     * turns a 10-digit epoch into a date. The column checks must judge that
+     * result, not the raw body value. A scratch object with no id takes the
+     * set(); a set() that throws leaves the trimmed raw value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param string $property  The body key.
+     * @param mixed  $value     The scalar body value.
+     * @param mixed  $stored    The trimmed body value.
+     *
+     * @return mixed
+     */
+    private static function _valueAfterSet($classname, $property, $value, $stored)
+    {
+        try {
+            $scratch = self::getClass($classname);
+            $scratch->set($property, $value);
+            $after = $scratch->get($property);
+        } catch (\Throwable $e) {
+            // Deliberate: the real set() later in this request throws the
+            // same error and answers it. This check only judges what set()
+            // would leave, so it falls back to the raw value.
+            return $stored;
+        }
+        if (!is_scalar($after) || false === $after) {
+            return $stored;
+        }
+
+        return is_string($after) ? trim($after) : $after;
+    }
+
+    /**
+     * Why the database would refuse this value for its column, or '' (#2698).
+     *
+     * The same manifest question as the length check, for the other types:
+     * an integer out of range or not a number, an enum outside its list, a
+     * date that is not one, a text over its byte limit, and a 4-byte
+     * character in a utf8mb3 column. Strict SQL mode refuses each of these
+     * and the route answered 500 for a bad value. A value the ORM already
+     * turns into a valid one is left alone: '' (save() writes NULL, 0 or the
+     * first enum member for it), and a non-number in a key that ends in "id"
+     * (save() writes NULL or 0 for it).
+     *
+     * @param string $property  The body key.
+     * @param string $table     The database table.
+     * @param string $column    The database column.
+     * @param mixed  $stored    The value the model will store (trimmed).
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string the problem, naming the field, or ''
+     */
+    private static function _columnValueProblem(
+        $property,
+        $table,
+        $column,
+        $stored,
+        $classVars
+    ) {
+        $type = self::columnType($table, $column);
+        // The type name is parsed once: the helpers take its parts.
+        if (!preg_match('/^\w+/', $type, $m)) {
+            return '';
+        }
+        $kind = strtolower($m[0]);
+        $intSizes = ['tinyint' => 'tiny', 'smallint' => 'small', 'mediumint' => 'medium', 'int' => '', 'bigint' => 'big'];
+        if (isset($intSizes[$kind])) {
+            return self::_intProblem(
+                $property,
+                $intSizes[$kind],
+                (bool)preg_match('/\bunsigned\b/i', $type),
+                $stored,
+                (array)($classVars['databaseFieldsNotInt'] ?? [])
+            );
+        }
+        if (in_array($kind, ['date', 'datetime', 'timestamp'], true)) {
+            // createdTime falls back to now() in save() when it is not a date.
+            return 'createdTime' === $property
+                ? ''
+                : self::_dateProblem($property, $kind, $stored);
+        }
+        if (!in_array($kind, ['enum', 'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'], true)) {
+            return '';
+        }
+        if ('enum' === $kind) {
+            $problem = self::_enumProblem($property, $type, $stored);
+        } else {
+            $problem = self::_textBytesProblem($property, $kind, $stored);
+        }
+        if ('' !== $problem) {
+            return $problem;
+        }
+        // A 4-byte character needs utf8mb4. Counted by lead byte, as the
+        // column refuses it, so a body string with one fails here and not as
+        // an incorrect string value (error 1366).
+        if (is_string($stored)
+            && preg_match('/[\xF0-\xF4]/', $stored)
+            && in_array(self::columnCharset($table, $column), ['utf8', 'utf8mb3'], true)
+        ) {
+            return sprintf(
+                _('%s contains a character this field cannot store'),
+                $property
+            );
+        }
+
+        return '';
+    }
+
+    /**
+     * An integer column's problem with a value, or ''.
+     *
+     * @param string $property The body key.
+     * @param string $size     tiny, small, medium, big or ''.
+     * @param bool   $unsigned Whether the column is unsigned.
+     * @param mixed  $stored   The value as save() would store it.
+     * @param array  $notInt   The model's keys that end in "id" and are strings.
+     *
+     * @return string
+     */
+    private static function _intProblem($property, $size, $unsigned, $stored, $notInt)
+    {
+        if (is_bool($stored) || '' === $stored) {
+            return '';
+        }
+        $lower = strtolower($property);
+        if ('id' === $lower) {
+            // save() keeps a positive integer and leaves the column out
+            // for anything else.
+            return '';
+        }
+        if ('id' === substr($lower, -2) && !in_array($property, $notInt, true)) {
+            // save() turns anything but an integer of 1 or more into NULL or
+            // 0, so only an integer can be out of range. Mirrors the "id"
+            // key rule in FOGController::save(); change both together.
+            $whole = filter_var($stored, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $whole) {
+                return '';
+            }
+            $stored = (string)$whole;
+        }
+        // [max, |min|, unsigned max] of each size, as digits: bigint is past
+        // PHP's int.
+        $limits = [
+            'tiny' => ['127', '128', '255'],
+            'small' => ['32767', '32768', '65535'],
+            'medium' => ['8388607', '8388608', '16777215'],
+            '' => ['2147483647', '2147483648', '4294967295'],
+            'big' => ['9223372036854775807', '9223372036854775808', '18446744073709551615'],
+        ][$size];
+        $max = $unsigned ? $limits[2] : $limits[0];
+        // Built only for a refusal: most values fit.
+        $message = function () use ($property, $unsigned, $limits, $max) {
+            return sprintf(
+                _('%1$s must be a whole number from %2$s to %3$s'),
+                $property,
+                $unsigned ? '0' : '-' . $limits[1],
+                $max
+            );
+        };
+        if (is_float($stored) || (is_string($stored) && !preg_match('/^[+-]?\d+$/', $stored))) {
+            // The server rounds a numeric string such as '3.5' or '1e3'
+            // and refuses a non-number.
+            if (!is_numeric($stored) || !is_finite((float)$stored)) {
+                return $message();
+            }
+            $rounded = round((float)$stored);
+            $low = $unsigned ? 0.0 : -(float)$limits[1];
+
+            return $rounded > (float)$max || $rounded < $low ? $message() : '';
+        }
+        $digits = (string)$stored;
+        $negative = '-' === $digits[0];
+        $digits = ltrim($digits, '+-');
+        $digits = ltrim($digits, '0');
+        if ('' === $digits) {
+            $digits = '0';
+            $negative = false;
+        }
+        $bound = $negative ? $limits[1] : $max;
+        $fits = strlen($digits) !== strlen($bound)
+            ? strlen($digits) < strlen($bound)
+            : strcmp($digits, $bound) <= 0;
+        if ($negative && $unsigned) {
+            $fits = false;
+        }
+
+        return $fits ? '' : $message();
+    }
+
+    /**
+     * A date column's problem with a value, or ''.
+     *
+     * Refuses only what strict SQL mode is known to refuse: a value with no
+     * digit, and the canonical Y-m-d[ H:i:s] spelling naming a day or time
+     * that does not exist (or a timestamp before 1970). Every other spelling
+     * goes to the database, which reads many more forms than a pattern here
+     * can list (any punctuation, compact digits, two-digit years). A
+     * spelling the database refuses still answers 500, as before. A zero
+     * date passes: the server stores it. '' passes: save() writes NULL.
+     *
+     * @param string $property The body key.
+     * @param string $kind     date, datetime or timestamp.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _dateProblem($property, $kind, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text) {
+            return '';
+        }
+        $ok = true;
+        if (!preg_match('/\d/', $text)) {
+            $ok = false;
+        } elseif (preg_match(
+            '/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?)?$/',
+            $text,
+            $m
+        )) {
+            $year = (int)$m[1];
+            $month = (int)$m[2];
+            $day = (int)$m[3];
+            $zero = 0 === $year && 0 === $month && 0 === $day;
+            $ok = ($zero || ($month <= 12 && $day <= 31
+                    && (0 === $month || 0 === $day || checkdate($month, $day, $year))))
+                && (int)($m[4] ?? 0) <= 23
+                && (int)($m[5] ?? 0) <= 59
+                && (int)($m[6] ?? 0) <= 59
+                && ('timestamp' !== $kind || $zero || $year >= 1970);
+        }
+        if ($ok) {
+            return '';
+        }
+
+        return sprintf(_('%1$s is not a valid %2$s'), $property, $kind);
+    }
+
+    /**
+     * An enum column's problem with a value, or ''.
+     *
+     * The server matches a member without regard to case or trailing
+     * spaces, and takes a number from 1 to the member count as its position.
+     * '' passes: save() writes the first member for it.
+     *
+     * @param string $property The body key.
+     * @param string $type     The column type from the manifest.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _enumProblem($property, $type, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text
+            || !preg_match("/^enum\\s*\\(\\s*((?:'(?:[^']|'')*'\\s*,?\\s*)+)\\)/i", $type, $list)
+            || !preg_match_all("/'((?:[^']|'')*)'/", $list[1], $members)
+        ) {
+            return '';
+        }
+        $names = [];
+        foreach ($members[1] as $member) {
+            $names[] = mb_strtolower(rtrim(str_replace("''", "'", $member)), 'UTF-8');
+        }
+        if (in_array(mb_strtolower($text, 'UTF-8'), $names, true)
+            || (ctype_digit($text) && (int)$text >= 1 && (int)$text <= count($names))
+        ) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s must be one of: %2$s'),
+            $property,
+            implode(', ', $names)
+        );
+    }
+
+    /**
+     * A text column's problem with a value's length in bytes, or ''.
+     *
+     * Only text, mediumtext and longtext have a byte limit; char and varchar
+     * are counted in characters by the check above.
+     *
+     * @param string $property The body key.
+     * @param string $kind     The lowercased column type name.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _textBytesProblem($property, $kind, $stored)
+    {
+        $limits = ['text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295];
+        if (!isset($limits[$kind]) || strlen((string)$stored) <= $limits[$kind]) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s is longer than %2$d bytes'),
+            $property,
+            $limits[$kind]
+        );
+    }
+
     /**
      * Refuse a task or scheduled task row of a type the user may not start.
      *
@@ -8660,51 +9037,71 @@ class Route extends FOGBase
         }
     }
     /**
-     * The group and software a groupsoftwareassociation row names.
+     * Whether a class is a group-keyed grant row (GRANT_CLASS_FIELDS).
+     *
+     * @param string $classname the lowercased class name
+     *
+     * @return bool
+     */
+    private static function _isGroupGrantClass($classname)
+    {
+        return 'group' === (self::GRANT_CLASS_FIELDS[$classname][0] ?? null);
+    }
+    /**
+     * The group and item a group-keyed grant row names.
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
      *
-     * @return array [groupID, softwareID], or [] for another class
+     * @return array [groupID, item id], or [] for another class
      */
-    private static function _groupSoftwareKey($class, $classname)
+    private static function _groupGrantKey($class, $classname)
     {
-        if ('groupsoftwareassociation' !== $classname) {
+        if (!self::_isGroupGrantClass($classname)) {
             return [];
         }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
         return [
-            (int)$class->get('groupID'),
-            (int)$class->get('softwareID')
+            (int)$class->get($spec[1]),
+            (int)$class->get($spec[2])
         ];
     }
     /**
-     * Refuse a software grant on a group with a member outside the user's
+     * Refuse a group grant on a group with a member outside the user's
      * sites (#2384).
      *
-     * Only a row that names a group or software it did not name before is a
+     * Only a row that names a group or item it did not name before is a
      * new grant. An edit that keeps both (sequence, state) only orders or
-     * flags a grant that exists, and passes. Other classes pass through.
+     * flags a grant that exists, and passes. A changed key is also refused
+     * when the STORED group has a member outside the sites (#2708). Other
+     * classes pass through.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
-     * @param array  $before    _groupSoftwareKey() before the edit, or []
+     * @param array  $before    _groupGrantKey() before the edit, or []
      *
      * @throws \Exception code 403 when a member is outside the user's sites
      *
      * @return void
      */
-    private static function _assertGroupSoftwareGrantInScope(
+    private static function _assertGroupGrantRowInScope(
         $class,
         $classname,
         array $before = []
     ) {
-        $key = self::_groupSoftwareKey($class, $classname);
+        $key = self::_groupGrantKey($class, $classname);
         if ([] === $key || $key === $before) {
             return;
         }
+        // A changed key also takes the row off its STORED group: moving a
+        // grant off a group with an outside member, or swapping its item,
+        // is refused with the same 403 (#2708).
+        if ([] !== $before && $before[0] > 0) {
+            (new Group($before[0]))->assertGrantInScope();
+        }
         (new Group($key[0]))->assertNewGrantInScope(
-            'groupsoftwareassociation',
-            'softwareID',
+            $classname,
+            self::GRANT_CLASS_FIELDS[$classname][2],
             [$key[1]]
         );
     }
@@ -8872,7 +9269,8 @@ class Route extends FOGBase
     }
     /**
      * Refuse a bundle grant on a group with a member outside the user's
-     * sites (#2707), as _assertGroupSoftwareGrantInScope() does for software.
+     * sites (#2707), as _assertGroupGrantRowInScope() does for the other
+     * group grant classes.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
@@ -8964,6 +9362,215 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a grant row whose owner or item id is not a whole number (#2708).
+     *
+     * The key compare of _assertGroupGrantRowInScope() casts to int, so
+     * "5.6" would be checked as item 5. The model's required-id check
+     * already refuses "5.6" at save (500, no row), so this is not an open
+     * path. This 400 is a clean refusal earlier, with the same rule and
+     * message as _assertReferencesInScope(). A caller with no bound keeps
+     * the old behavior. Runs on the body, before any key compare.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 when an id is not a whole number
+     *
+     * @return void
+     */
+    private static function _assertGrantIdsWhole($classname, $vars)
+    {
+        if (!isset(self::GRANT_CLASS_FIELDS[$classname])) {
+            return;
+        }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
+        if (null === Authorization::scopedObjectIDs($spec[0])) {
+            return;
+        }
+        foreach ([$spec[1], $spec[2]] as $field) {
+            if (null === $field || !property_exists($vars, $field)) {
+                continue;
+            }
+            $id = $vars->$field;
+            if (null === $id || '' === $id
+                || is_int($id)
+                || (is_string($id) && ctype_digit($id))
+            ) {
+                continue;
+            }
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * The whole, positive ids in a list, each once (#2708).
+     *
+     * @param array $ids the raw values
+     *
+     * @return array the ids as ints
+     */
+    private static function _positiveIds(array $ids)
+    {
+        return array_values(
+            array_unique(
+                array_filter(array_map('intval', $ids))
+            )
+        );
+    }
+    /**
+     * The hosts the jobs or tasks of a hop class name (#2708).
+     *
+     * The edit and delete rules share this. The read loads each owner row by
+     * its own id, with no site-scope fragment: a scoped read would drop
+     * another site's job or task, and then nothing would refuse.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param array  $ownerIDs  the stored or sent job or task ids
+     *
+     * @return array the host ids, 0 left out
+     */
+    private static function _hopHostIDs($classname, array $ownerIDs)
+    {
+        $owner = self::HOST_HOP_FIELDS[$classname][1];
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
+            $hosts[] = (int)self::_newEntity($owner, $id)->get('hostID');
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a change to a row whose stored host is outside the caller's
+     * scope (#2708).
+     *
+     * _assertEditReferences() skips a field the edit leaves unchanged, so a
+     * new softwareID on a row whose hostID stays put was never checked. The
+     * stored host decides: a row of a host the caller cannot open is not
+     * the caller's to change. Every class counts, by what _referenceNode()
+     * says the stored field names, and the two classes whose host is one hop
+     * away (HOST_HOP_FIELDS) count through the job or task they store. A
+     * stored group reference (a group scheduled task) is left to the old
+     * behavior. Same status and message
+     * as a reference to such a host. Re-sending a stored value is not a
+     * change.
+     *
+     * @param object $class     the loaded row
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 404 when the stored host is out of scope
+     *
+     * @return void
+     */
+    private static function _assertStoredHostInScope(
+        $class,
+        $classname,
+        $classVars,
+        $vars
+    ) {
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            // _applyEditFields() skips a null field and never sets the id.
+            if ('id' === $key
+                || !property_exists($vars, $key)
+                || null === $vars->$key
+            ) {
+                continue;
+            }
+            $val = $vars->$key;
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+            ) {
+                continue;
+            }
+            // A change. The stored host decides, not the one the body names.
+            foreach (array_keys($classVars['databaseFields']) as $ref) {
+                if ('host' === self::_referenceNode(
+                    $classname,
+                    $ref,
+                    (object)[],
+                    $class
+                )) {
+                    self::_assertReferencesInScope(
+                        'host',
+                        [(int)$class->get($ref)]
+                    );
+                }
+            }
+            // A host one hop away: the row stores a job or a task, and that
+            // one names the host. The stored one decides, and so does the
+            // one a changed field would move the row to.
+            $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+            if (null !== $hop) {
+                $owners = [$class->get($hop)];
+                if (isset($vars->$hop)) {
+                    $owners[] = $vars->$hop;
+                }
+                self::_assertReferencesInScope(
+                    'host',
+                    self::_hopHostIDs($classname, $owners)
+                );
+            }
+            return;
+        }
+    }
+    /**
+     * Refuses a REST delete of a row that references a host or group outside
+     * the caller's scope (#2708).
+     *
+     * A delete is a change, so it follows the edit rules: a row whose stored
+     * host (or, one hop away, the host of its job or task) is out of scope
+     * gives 404, and a group grant row whose stored group has a member
+     * outside the caller's sites gives 403. Called only from delete(), the
+     * REST entry, before anything is written. deletemass() does not call it:
+     * the in-process callers (the legacy client, a model's destroy(), a
+     * group's remove methods) run with no bound user and must not be judged.
+     * The row is loaded by its own id and its stored fields are read, with no
+     * site-scope fragment. A group scheduled task keeps its old behavior. The
+     * host or group object itself is not judged here: its own node is
+     * already scope-gated. A caller with no bound is not changed.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $row       the loaded row the delete takes
+     *
+     * @throws \Exception 404 for an out-of-scope host, 403 for a mixed group
+     *
+     * @return void
+     */
+    private static function _assertDeleteRowInScope(
+        $classname,
+        $classVars,
+        $row
+    ) {
+        $hosts = [];
+        foreach (array_keys($classVars['databaseFields']) as $ref) {
+            // A group task's hostID names a group: _referenceNode() says so.
+            if ('id' !== $ref
+                && 'host' === self::_referenceNode($classname, $ref, (object)[], $row)
+            ) {
+                $hosts[] = $row->get($ref);
+            }
+        }
+        // A host one hop away: the stored job or task names it.
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        $hosts = self::_positiveIds($hosts);
+        if (null !== $hop) {
+            $hosts = array_merge(
+                $hosts,
+                self::_hopHostIDs($classname, [$row->get($hop)])
+            );
+        }
+        self::_assertReferencesInScope('host', $hosts);
+        if (self::_isGroupGrantClass($classname)) {
+            $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
+            if ($groupID > 0) {
+                (new Group($groupID))->assertGrantInScope();
+            }
+        }
+    }
+    /**
      * Refuse a group body that grants a printer, snapin or module when the
      * group has a member outside the user's sites (#2384).
      *
@@ -9025,7 +9632,9 @@ class Route extends FOGBase
             }
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
-            $grantBefore = self::_groupSoftwareKey($class, $classname);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
+            $grantBefore = self::_groupGrantKey($class, $classname);
             $bundleItemBefore = self::_bundleItemKey($class, $classname);
             $groupBundleBefore = self::_groupBundleKey($class, $classname);
             $bundleAssocBefore = self::_bundleAssocKey($class, $classname);
@@ -9042,7 +9651,7 @@ class Route extends FOGBase
                 $classVars,
                 $schedBefore
             );
-            self::_assertGroupSoftwareGrantInScope(
+            self::_assertGroupGrantRowInScope(
                 $class,
                 $classname,
                 $grantBefore
@@ -9615,11 +10224,13 @@ class Route extends FOGBase
 
             self::_assertCreateName($classname, $vars);
             self::_assertUserPassword($classname, $vars);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
-            self::_assertGroupSoftwareGrantInScope($class, $classname);
+            self::_assertGroupGrantRowInScope($class, $classname);
             self::_assertBundleItemGrantInScope($class, $classname);
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_assertBundleAssocGrantInScope($class, $classname);
@@ -10222,8 +10833,14 @@ class Route extends FOGBase
                     $ifMatch
                 );
             }
-            // The REST delete of a bundle item or a bundle grant (#2707).
+            // A delete is a change: the row's stored host or group (#2708).
             // Here and not in deletemass(), which in-process callers reach.
+            self::_assertDeleteRowInScope(
+                $classname,
+                $classVars,
+                self::_newEntity($class, $id)
+            );
+            // The REST delete of a bundle item or a bundle grant (#2707).
             if (in_array(
                 $classname,
                 ['bundleitem', 'groupbundleassociation', 'bundleassociation'],
@@ -13414,6 +14031,27 @@ class Route extends FOGBase
                         $operator
                     );
                 }
+                if ('group' === $classname) {
+                    // A bounded caller cannot delete a group that reaches a
+                    // host outside their sites (#2713). Over exactly the ids
+                    // this call deletes, before any write. A caller with no
+                    // principal gets a null scope and passes, as today.
+                    // $itemIDs is resolved from the caller's filter only; the
+                    // delete itself falls back to the request body below, so
+                    // resolve the same filter here.
+                    $groupWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    Group::assertDeleteInScope(
+                        (array)self::getIds(
+                            $classname,
+                            $groupWhere,
+                            'id',
+                            $operator,
+                            $orderby
+                        )
+                    );
+                }
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);
@@ -14043,6 +14681,7 @@ class Route extends FOGBase
     {
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
+        self::_assertGrantIdsWhole($classname, $vars);
         Route::listem(
             $classname,
             ['id' => $vars->ids]
@@ -14074,13 +14713,14 @@ class Route extends FOGBase
                 'task',
                 'scheduledtask',
                 'group',
-                'groupsoftwareassociation',
                 'bundleitem',
                 'groupbundleassociation',
                 'bundleassociation'
             ],
             true
-        )) {
+        )
+            || self::_isGroupGrantClass($classname)
+        ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
                 if ('group' === $classname) {
@@ -14092,7 +14732,7 @@ class Route extends FOGBase
                     self::_assertGroupGrantInScope($copy, $vars);
                     continue;
                 }
-                $grantBefore = self::_groupSoftwareKey($copy, $classname);
+                $grantBefore = self::_groupGrantKey($copy, $classname);
                 $bundleItemBefore = self::_bundleItemKey($copy, $classname);
                 $groupBundleBefore = self::_groupBundleKey($copy, $classname);
                 $bundleAssocBefore = self::_bundleAssocKey($copy, $classname);
@@ -14112,7 +14752,7 @@ class Route extends FOGBase
                     $classVars,
                     $schedBefore
                 );
-                self::_assertGroupSoftwareGrantInScope(
+                self::_assertGroupGrantRowInScope(
                     $copy,
                     $classname,
                     $grantBefore

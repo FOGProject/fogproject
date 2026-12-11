@@ -100,6 +100,7 @@ return array(
     'FOG\\Db\\SchemaReconciler' => $baseDir . '/src/Db/SchemaReconciler.php',
     'FOG\\Events\\HostList' => $baseDir . '/src/Events/HostList.php',
     'FOG\\Exception\\DeployRefused' => $baseDir . '/src/Exception/DeployRefused.php',
+    'FOG\\Exception\\EditConflict' => $baseDir . '/src/Exception/EditConflict.php',
     'FOG\\Exception\\MulticastSpeedSplitSuggested' => $baseDir . '/src/Exception/MulticastSpeedSplitSuggested.php',
     'FOG\\Exception\\MulticastSplitRequired' => $baseDir . '/src/Exception/MulticastSplitRequired.php',
     'FOG\\Exception\\SnapinSaveException' => $baseDir . '/src/Exception/SnapinSaveException.php',

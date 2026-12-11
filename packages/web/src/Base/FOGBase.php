@@ -6371,6 +6371,40 @@ abstract class FOGBase
     }
 
     /**
+     * The character set of a column, or '' when the manifest does not say.
+     *
+     * A column's own CHARACTER SET wins; otherwise the table's DEFAULT
+     * CHARSET from its CREATE statement in the manifest. A plugin table is
+     * not in the manifest: columnType() reads its columns from
+     * information_schema, character set included, so the first rule finds it.
+     *
+     * @param string $table  the database table
+     * @param string $column the database column
+     *
+     * @return string lowercased, e.g. utf8mb3
+     */
+    protected static function columnCharset($table, $column)
+    {
+        if (preg_match(
+            '/CHARACTER\s+SET\s+(\w+)/i',
+            self::columnType($table, $column),
+            $match
+        )) {
+            return strtolower($match[1]);
+        }
+        $manifest = SchemaReconciler::manifest();
+        foreach ((array)($manifest['tables'] ?? []) as $name => $def) {
+            if (0 === strcasecmp((string)$name, (string)$table)
+                && preg_match('/DEFAULT\s+CHARSET=(\w+)/i', (string)($def['create'] ?? ''), $match)
+            ) {
+                return strtolower($match[1]);
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * Loads one table's columns from the server's own catalog.
      *
      * commons/schema-expected.php describes core's 67 tables and nothing
@@ -6406,7 +6440,8 @@ abstract class FOGBase
         try {
             $rows = self::$DB->query(
                 "SELECT `COLUMN_NAME` AS `c`, `COLUMN_TYPE` AS `ty`, "
-                . "`IS_NULLABLE` AS `n` FROM `information_schema`.`COLUMNS` "
+                . "`IS_NULLABLE` AS `n`, `CHARACTER_SET_NAME` AS `cs` "
+                . "FROM `information_schema`.`COLUMNS` "
                 . "WHERE `TABLE_SCHEMA` = DATABASE() "
                 . "AND LOWER(`TABLE_NAME`) = :table",
                 [],
@@ -6456,7 +6491,10 @@ abstract class FOGBase
             if (!isset($row['c'], $row['ty'])) {
                 continue;
             }
+            // A string column's character set rides in the definition, as
+            // it does in the manifest, for columnCharset() (#2698).
             self::$columnTypes[$table][strtolower($row['c'])] = trim($row['ty'])
+                . (!empty($row['cs']) ? ' CHARACTER SET ' . $row['cs'] : '')
                 . (isset($row['n']) && strtoupper($row['n']) === 'NO' ? ' NOT NULL' : '');
         }
     }

@@ -138,8 +138,16 @@ msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a 
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s is longer than %2$d bytes"
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy, php-format
 msgid "%1$s is longer than %2$d characters"
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy, php-format
+msgid "%1$s is not a valid %2$s"
+msgstr "ホストが無効です"
 
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
@@ -148,6 +156,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%1$s min"
 msgstr "不足"
+
+#, fuzzy, php-format
+msgid "%1$s must be a whole number from %2$s to %3$s"
+msgstr "0～100 の整数で指定してください"
+
+#, fuzzy, php-format
+msgid "%1$s must be one of: %2$s"
+msgstr "%1$s（%2$s 時点）"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -426,6 +442,10 @@ msgstr ""
 #, php-format
 msgid "%s cannot be used as %s."
 msgstr "%s は %s として使用できません。"
+
+#, php-format
+msgid "%s contains a character this field cannot store"
+msgstr ""
 
 #, php-format
 msgid "%s could not be loaded. Check that %s declares a class of that exact name."
@@ -1900,6 +1920,13 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "別のレコードがこのレコードを参照しているため、データベースが削除を拒否しました。メッセージに参照元が示されています。参照先を変更するか参照元を削除してから、再試行してください。"
+
+#, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
 
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr "このサーバーで検証できない保存済みアドレスから応答があったため、名前で再確認しました"
@@ -15338,6 +15365,9 @@ msgid "This group has hosts outside your sites. A printer, snapin, software or m
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
 msgstr ""
 
 #, fuzzy

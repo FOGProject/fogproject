@@ -25,6 +25,7 @@
 namespace FOG\Base;
 
 use FOG\Auth\Authorization;
+use FOG\Exception\EditConflict;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
 use FOG\Router\HTTPResponseCodes;
@@ -33,6 +34,73 @@ use FOG\Util\FOGCron;
 
 trait FOGPagePost
 {
+    /**
+     * A warning an edit handler wants shown with its success (see
+     * handleEditPost()). Empty means none.
+     *
+     * @var string
+     */
+    protected $editPostWarning = '';
+
+    /**
+     * Reads and clears the warning a handleEditPost() builder set.
+     *
+     * @return string
+     */
+    private function _takeEditPostWarning()
+    {
+        $warning = (string)$this->editPostWarning;
+        $this->editPostWarning = '';
+
+        return $warning;
+    }
+
+    /**
+     * Loads the baseline an edit POST carried into the page's object (#2693).
+     *
+     * The edit page sends back, as `fog_base`, what it showed: a keyed hash
+     * of each column and the lists a tab posts whole. save() then writes
+     * only what the user changed from that. Ignored, with no error, when
+     * it is absent, not JSON, or for another node or id: the save then
+     * behaves as before the baseline existed (an old cached script, a
+     * plugin's own form, an API client posting to sub=edit). Made under
+     * another session key (after a sign-out and sign-in) its field hashes
+     * match nothing and would answer 409 for every field the user changed,
+     * so only `fields` is dropped; a role keeps its list baseline
+     * (FOGController::applyEditBase()).
+     *
+     * @return array ['applied' => whether any part was applied,
+     *                'keyOk' => whether the key id matched]
+     */
+    private function _applyEditBaseline()
+    {
+        global $node;
+        if (!$this->obj instanceof FOGController) {
+            return ['applied' => false, 'keyOk' => false];
+        }
+        $raw = self::requestParam('fog_base', '');
+        if (!is_string($raw) || '' === $raw) {
+            return ['applied' => false, 'keyOk' => false];
+        }
+        $base = json_decode($raw, true);
+        $current = FOGController::editKeyId();
+        if (!is_array($base)
+            || ($base['node'] ?? null) !== $node
+            || (int)($base['id'] ?? 0) !== (int)$this->obj->get('id')
+            || (int)$this->obj->get('id') < 1
+        ) {
+            return ['applied' => false, 'keyOk' => false];
+        }
+        $keyOk = '' !== $current
+            && is_string($base['keyId'] ?? null)
+            && hash_equals($current, $base['keyId']);
+
+        return [
+            'applied' => $this->obj->applyEditBase($base, $keyOk),
+            'keyOk' => $keyOk
+        ];
+    }
+
     /**
      * Emits a JSON response body and terminates the request.
      *
@@ -282,6 +350,10 @@ trait FOGPagePost
      * @param string   $successTitle Translated success title.
      * @param string   $failTitle    Translated failure title.
      * @param callable $build        Closure(&$serverFault): mutates $this->obj.
+     * @param string   $warnTitle    Title for a success that carries a
+     *                               warning: when $build sets
+     *                               $this->editPostWarning, the response is
+     *                               a warning with this title.
      *
      * @return void
      */
@@ -291,7 +363,8 @@ trait FOGPagePost
         $successMsg,
         $successTitle,
         $failTitle,
-        callable $build
+        callable $build,
+        $warnTitle = ''
     ) {
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
@@ -299,22 +372,52 @@ trait FOGPagePost
             $hookBase . '_POST',
             [$entityKey => &$this->obj]
         );
+        // #2693: load what the edit page showed, before $build runs.
+        $baseline = $this->_applyEditBaseline();
+        $baselineApplied = $baseline['applied'];
+        $baselineKeyOk = $baseline['keyOk'];
         $serverFault = false;
         try {
             $build($serverFault);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = $hookBase . '_SUCCESS';
-            $msg = json_encode(
-                [
-                    'msg' => $successMsg,
-                    'title' => $successTitle
-                ]
-            );
+            $body = [
+                'msg' => $successMsg,
+                'title' => $successTitle
+            ];
+            $warning = $this->_takeEditPostWarning();
+            if ('' !== $warning) {
+                $body = [
+                    'warning' => $warning,
+                    'title' => $warnTitle
+                ];
+            }
+            // What this save wrote, so the page moves its baseline for
+            // those fields only. Only when a baseline was applied. After a
+            // re-login the field hashes are dropped (they are under a key
+            // the page's baseline is not), but a list still goes back: an
+            // old tab that never moved its list baseline would re-apply
+            // this save's changes on every later save.
+            if ($baselineApplied && $this->obj instanceof FOGController) {
+                $written = $this->obj->editBaselineWritten();
+                if (!$baselineKeyOk) {
+                    $written['fields'] = [];
+                }
+                if (count($written['fields']) || count($written['lists'] ?? [])) {
+                    $body['base'] = $written;
+                }
+            }
+            $msg = json_encode($body);
         } catch (\Exception $e) {
+            // An EditConflict (#2693): another user changed what this user
+            // changed. Not a server fault.
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                $e instanceof EditConflict ?
+                HTTPResponseCodes::HTTP_CONFLICT : (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
             $hook = $hookBase . '_FAIL';
             $msg = json_encode(

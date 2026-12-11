@@ -506,6 +506,9 @@ const TABLE = [
     'DeployRefused' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
+    // The 409 an edit POST answers when two writers changed one column
+    // (#2693). It extends \Exception, which RULES does not place.
+    'EditConflict' => 'Exception',
 ];
 
 /**

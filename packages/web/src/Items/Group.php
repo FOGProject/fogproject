@@ -119,12 +119,62 @@ class Group extends FOGController
      */
     public function destroy($field = 'id')
     {
+        // Checks the raw id. deletemass() checks the ids getIds() returns,
+        // which the request's group scope can narrow, so this is the check
+        // that holds for the page delete whatever that scope drops.
+        self::assertDeleteInScope([$this->get('id')]);
         // Funnel cleanup through the single cascade authority (the group case in
         // Route::deletemass removes groupassociation rows and fires
         // DELETEMASS_API for plugins). deletemass also deletes the group row; the
         // trailing parent::destroy() is a harmless no-op preserving the history.
         Route::deletemass('group', ['id' => $this->get('id')]);
         return parent::destroy($field);
+    }
+    /**
+     * Refuses a group delete when a group holds a member outside the scope.
+     *
+     * Deleting a group removes the grants it carried from every member, so a
+     * bounded caller must not delete a group that reaches a host outside
+     * their sites (#2713). Such a delete undoes the refusals of #2384 and
+     * the bundle lock. One query reads the members of all the ids; the scope is
+     * compared in PHP, as hasMembersOutsideScope() does.
+     *
+     * @param array $ids the group ids about to be deleted
+     *
+     * @throws \Exception code 403 when a group has a member outside the scope
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope($ids)
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return;
+        }
+        $rows = self::$DB->query(
+            'SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` IN ('
+            . implode(',', $ids) . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        $members = [];
+        foreach ((array)$rows as $row) {
+            $members[] = (int)$row['gmHostID'];
+        }
+        $members = array_filter(array_unique($members));
+        if (count(array_diff($members, array_map('intval', (array)$scope))) < 1) {
+            return;
+        }
+        throw new \Exception(
+            _(
+                'This group has hosts outside your sites. Deleting it removes '
+                . 'its grants from every member, so you cannot delete this '
+                . 'group. Ask an administrator.'
+            ),
+            \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+        );
     }
     /**
      * Saves the group elements.

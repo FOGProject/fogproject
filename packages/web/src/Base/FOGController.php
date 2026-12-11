@@ -19,6 +19,7 @@ namespace FOG\Base;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Db\ConstraintViolation;
+use FOG\Exception\EditConflict;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\History;
@@ -559,6 +560,31 @@ abstract class FOGController extends FOGBase
      */
     protected $assocBaseline = [];
     /**
+     * Each column as the edit page showed it, key => keyed hash (#2693).
+     *
+     * Sent back with an edit POST and loaded by setEditBaseline(). save()
+     * uses it for one decision only: did the USER change this column? A
+     * posted value equal to the baseline is what the form showed, so the
+     * user left it alone and it is not written, even when another writer
+     * has changed the row since. It is NOT $original: that stays the row as
+     * loaded this request, because the audit diff reads it.
+     *
+     * Hashes, never values: $databaseFields hold secrets (tokens,
+     * passwords) and the baseline travels through the browser.
+     *
+     * @var array
+     */
+    protected $editBaseline = [];
+    /**
+     * The columns the last save() wrote, key => the value it bound.
+     *
+     * Hashed only when the edit handler asks (editBaselineWritten()), so a
+     * save with no baseline does no hashing and makes no session key.
+     *
+     * @var array
+     */
+    protected $editWritten = [];
+    /**
      * Writes the auditChange rows for this save.
      *
      * Attaches to the header the authorization gate wrote for this request.
@@ -901,6 +927,227 @@ abstract class FOGController extends FOGBase
         return false === $new || false === $old || $new !== $old;
     }
     /**
+     * The session's key for edit baseline hashes.
+     *
+     * Random, made once per session and kept in $_SESSION. Keyed, so a hash
+     * of a secret cannot be tested offline against guesses.
+     *
+     * Only the edit page path makes it: editBaselineData() (the page emits a
+     * baseline) and the hashing that a posted baseline needs. A save with no
+     * baseline, from the API, a daemon or a client check-in, never reaches
+     * here, so those requests do not write the session.
+     *
+     * @return string
+     */
+    private static function _editBaseKey()
+    {
+        if (!self::_hasEditBaseKey()) {
+            $_SESSION['fog_edit_base_key'] = bin2hex(random_bytes(32));
+        }
+
+        return $_SESSION['fog_edit_base_key'];
+    }
+    /**
+     * Does the session hold a usable key for edit baseline hashes?
+     *
+     * @return bool
+     */
+    private static function _hasEditBaseKey()
+    {
+        return !empty($_SESSION['fog_edit_base_key'])
+            && is_string($_SESSION['fog_edit_base_key']);
+    }
+    /**
+     * An id for the session's key, safe to send to the browser.
+     *
+     * The baseline carries it. After a sign-out and sign-in the key is new
+     * and the hashes an old tab holds match nothing, so the edit handler
+     * ignores a baseline made under another key instead of answering 409
+     * for every field the user changed. Never creates the key.
+     *
+     * @return string the id, or '' when the session has no key
+     */
+    public static function editKeyId()
+    {
+        if (!self::_hasEditBaseKey()) {
+            return '';
+        }
+
+        return substr(
+            hash_hmac(
+                'sha256',
+                'fog-edit-base-key-id',
+                $_SESSION['fog_edit_base_key']
+            ),
+            0,
+            16
+        );
+    }
+    /**
+     * The keyed hash of one value, as save() would bind it.
+     *
+     * Normalized by _editText(): a string is trimmed, a boolean
+     * is '0'/'1' and a number is its string. NULL is the same as '': a form
+     * cannot show the difference, and it posts '' for a NULL column, so an
+     * untouched field must hash the same on the page and in the POST.
+     *
+     * @param mixed $val the value
+     *
+     * @return string|bool the hash, or false for an array or an object
+     */
+    public static function editHash($val)
+    {
+        $text = self::_editText($val);
+        if (false === $text) {
+            return false;
+        }
+
+        return hash_hmac('sha256', $text, self::_editBaseKey());
+    }
+    /**
+     * A value as the edit baseline compares it: NULL is '', a boolean is
+     * '0'/'1', a string is trimmed. The one normalization for editHash() and
+     * for the conflict decision, so the two cannot disagree about NULL.
+     *
+     * @param mixed $val the value
+     *
+     * @return string|bool the text, or false for an array or an object
+     */
+    private static function _editText($val)
+    {
+        if (null === $val) {
+            return '';
+        }
+        if (is_bool($val)) {
+            return $val ? '1' : '0';
+        }
+        if (is_scalar($val)) {
+            return trim((string)$val);
+        }
+
+        return false;
+    }
+    /**
+     * Does a bound value hash to the baseline's hash?
+     *
+     * @param mixed  $val  the value about to be bound
+     * @param string $base the baseline hash
+     *
+     * @return bool
+     */
+    private static function _editSame($val, $base)
+    {
+        $hash = self::editHash($val);
+
+        return false !== $hash && hash_equals((string)$base, $hash);
+    }
+    /**
+     * What the edit page emits as this row's baseline.
+     *
+     * Hashes of the row as loaded, and the id of the key they are made
+     * under. A model that posts a list whole adds it under 'lists' (Role).
+     * Empty for an object that did not load from a row.
+     *
+     * @return array ['fields' => key => hash, 'keyId' => string]
+     */
+    public function editBaselineData()
+    {
+        $fields = [];
+        if (!$this->found) {
+            return ['fields' => $fields, 'keyId' => self::editKeyId()];
+        }
+        foreach ($this->databaseFields as $rawKey => $column) {
+            $key = $this->key($rawKey);
+            if (trim($column) === ''
+                || strtolower($key) === 'id'
+                || !array_key_exists($key, $this->original)
+            ) {
+                continue;
+            }
+            $hash = self::editHash($this->original[$key]);
+            if (false !== $hash) {
+                $fields[$key] = $hash;
+            }
+        }
+
+        return [
+            'fields' => $fields,
+            'keyId' => self::editKeyId()
+        ];
+    }
+    /**
+     * Load the baseline a POST carried.
+     *
+     * Keeps only keys this model has and hashes of the expected shape. An
+     * object that did not load from a row keeps none: with no baseline
+     * save() does what it did before. The caller has already checked the key
+     * id (FOGPagePost::_applyEditBaseline()).
+     *
+     * @param array $fields key => hash
+     *
+     * @return self
+     */
+    public function setEditBaseline(array $fields)
+    {
+        if (!$this->found) {
+            return $this;
+        }
+        foreach ($fields as $name => $hash) {
+            $key = (string)$name;
+            $this->key($key);
+            if (!array_key_exists($key, $this->databaseFields)
+                || !is_string($hash)
+                || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash)
+            ) {
+                continue;
+            }
+            $this->editBaseline[$key] = $hash;
+        }
+
+        return $this;
+    }
+    /**
+     * Apply the baseline an edit POST carried (FOGPagePost).
+     *
+     * The field hashes count only when made under this session's key: after
+     * a sign-out and sign-in they match nothing. A model with a list
+     * baseline (Role) overrides this, since a list is plain names and does
+     * not depend on the key.
+     *
+     * @param array $base  the decoded baseline
+     * @param bool  $keyOk the baseline's key id is this session's
+     *
+     * @return bool whether any part of the baseline was applied
+     */
+    public function applyEditBase(array $base, $keyOk)
+    {
+        if (!$keyOk) {
+            return false;
+        }
+        $this->setEditBaseline((array)($base['fields'] ?? []));
+
+        return true;
+    }
+    /**
+     * What the last save() wrote, for the edit page to merge into its
+     * baseline. Only these: a tab still showing another column's old value
+     * must stay protected. Hashed here, so only the edit handler pays for it.
+     *
+     * @return array ['fields' => key => hash]; Role adds 'lists'
+     */
+    public function editBaselineWritten()
+    {
+        $fields = [];
+        foreach ($this->editWritten as $key => $val) {
+            $hash = self::editHash($val);
+            if (false !== $hash) {
+                $fields[$key] = $hash;
+            }
+        }
+
+        return ['fields' => $fields];
+    }
+    /**
      * A save has stored everything it was going to: nothing is pending.
      *
      * Clears the dirty mark of the columns only. additionalFields stay
@@ -994,6 +1241,11 @@ abstract class FOGController extends FOGBase
                 && isset($this->databaseFields['id']);
             // Columns written, dirty and different, on an existing row.
             $changed = [];
+            // #2693: columns the user changed that another writer changed
+            // too since the edit page loaded, and the value bound for each
+            // column this save writes.
+            $conflicts = [];
+            $writtenBound = [];
             $setParts = [];
             $setValues = [];
             $always = [];
@@ -1082,6 +1334,33 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                if ($isExisting && array_key_exists($key, $this->editBaseline)) {
+                    // #2693: the edit page sent what it showed for this
+                    // column. A posted value equal to it is a column the
+                    // user did not touch, so it is not written, even if
+                    // the row has moved since the page loaded.
+                    if (self::_editSame($val, $this->editBaseline[$key])) {
+                        continue;
+                    }
+                    // The user changed it. If the row also moved off what
+                    // the page showed, to something other than what is
+                    // being posted, two people changed one column: refuse.
+                    // Compared the way the baseline hashes it (NULL is ''),
+                    // so a NULL written since, then cleared here, is no clash.
+                    if (array_key_exists($key, $this->original)
+                        && (false === self::_editText($val)
+                            || self::_editText($val)
+                            !== self::_editText($this->original[$key]))
+                        && !self::_editSame(
+                            $this->original[$key],
+                            $this->editBaseline[$key]
+                        )
+                    ) {
+                        $conflicts[] = $key;
+                        continue;
+                    }
+                }
+
                 if ($isExisting) {
                     // Dirty is "a caller said so"; changed is "and it is not
                     // what the row already held". The value is compared the
@@ -1093,6 +1372,7 @@ abstract class FOGController extends FOGBase
                         continue;
                     }
                     $changed[$key] = true;
+                    $writtenBound[$key] = $val;
                     $setParts[] = sprintf('%s=%s', $eColumn, $paramSet);
                     $setValues[$paramSet] = $val;
                     continue;
@@ -1105,6 +1385,17 @@ abstract class FOGController extends FOGBase
                 $updateData[] = sprintf('%s=VALUES(%s)', $eColumn, $eColumn);
             }
 
+            if (count($conflicts) > 0) {
+                // Nothing has been written. The edit handler answers this
+                // class as HTTP 409, and the catch below hands it on instead
+                // of turning it into "false".
+                throw new EditConflict(
+                    sprintf(
+                        _('Another user changed %s since you opened this page. Reload to see the change.'),
+                        implode(', ', $conflicts)
+                    )
+                );
+            }
             if ($isExisting) {
                 if (count($setParts) < 1) {
                     // Nothing a caller touched differs from the row. No
@@ -1264,10 +1555,17 @@ abstract class FOGController extends FOGBase
                 foreach (array_keys($changed) as $writtenKey) {
                     $this->original[$writtenKey]
                         = $this->data[$writtenKey] ?? null;
+                    $this->editWritten[$writtenKey]
+                        = $writtenBound[$writtenKey];
                 }
             }
             $this->_savedClean();
         } catch (\Exception $e) {
+            // #2693: an edit conflict is the caller's to answer, not a
+            // failed write to log.
+            if ($e instanceof EditConflict) {
+                throw $e;
+            }
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
                     'has failed to save',

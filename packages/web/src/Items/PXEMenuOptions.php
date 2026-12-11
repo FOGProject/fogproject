@@ -105,6 +105,23 @@ class PXEMenuOptions extends FOGController
         return $chain;
     }
     /**
+     * Sets a value. The submenu flag becomes 1 or 0 here, as save() makes it,
+     * so a check of the value (the REST type check, #2698) sees what is stored.
+     *
+     * @param string $key   The key to set.
+     * @param mixed  $value The value to set.
+     *
+     * @return object
+     */
+    public function set($key, $value)
+    {
+        if ('submenu' === $this->key($key)) {
+            $value = $value ? 1 : 0;
+        }
+
+        return parent::set($key, $value);
+    }
+    /**
      * Saves the item, after the display order and the submenu rules pass.
      *
      * The checks live here and not on the page, so every write path takes

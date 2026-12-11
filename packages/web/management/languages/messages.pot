@@ -142,7 +142,15 @@ msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a 
 msgstr ""
 
 #, php-format
+msgid "%1$s is longer than %2$d bytes"
+msgstr ""
+
+#, php-format
 msgid "%1$s is longer than %2$d characters"
+msgstr ""
+
+#, php-format
+msgid "%1$s is not a valid %2$s"
 msgstr ""
 
 #, php-format
@@ -151,6 +159,14 @@ msgstr ""
 
 #, php-format
 msgid "%1$s min"
+msgstr ""
+
+#, php-format
+msgid "%1$s must be a whole number from %2$s to %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s must be one of: %2$s"
 msgstr ""
 
 #, php-format
@@ -443,6 +459,10 @@ msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
+msgstr ""
+
+#, php-format
+msgid "%s contains a character this field cannot store"
 msgstr ""
 
 #, php-format
@@ -1873,6 +1893,13 @@ msgid "Another object already has this name. Classes whose names need not be uni
 msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
+msgstr ""
+
+#, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
 msgstr ""
 
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
@@ -14583,6 +14610,9 @@ msgid "This group has hosts outside your sites. A printer, snapin, software or m
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
