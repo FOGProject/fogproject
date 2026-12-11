@@ -1688,7 +1688,7 @@ abstract class FOGPage extends FOGBase
         if (in_array($this->node, self::$searchPages)) {
             if (self::$ajax) {
                 header('Content-Type: application/json');
-                Route::listem($this->childClass);
+                Route::listemGrid($this->childClass);
                 $data = Route::getData();
                 // Initialized to match indexDivDisplay()'s parameter default.
                 // It was passed by reference while undeclared in this scope;
@@ -1713,7 +1713,7 @@ abstract class FOGPage extends FOGBase
                 // a real deny-all and must still narrow the list.
                 $scopeIDs = Authorization::scopedObjectIDs($this->node);
                 if (null !== $scopeIDs) {
-                    Route::listem(
+                    Route::listemGrid(
                         $this->childClass,
                         ['id' => $scopeIDs ?: [0]]
                     );
