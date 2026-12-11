@@ -16132,6 +16132,10 @@ msgstr ""
 msgid "The row has more cells than the header."
 msgstr ""
 
+#, fuzzy
+msgid "The row no longer exists"
+msgstr " não existe mais"
+
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
 
