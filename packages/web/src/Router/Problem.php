@@ -1,0 +1,481 @@
+<?php
+/**
+ * Builds the REST API error body: an RFC 9457 problem document that keeps the
+ * legacy keys (ADR 0049).
+ *
+ * PHP version 7.4+
+ *
+ * @category Problem
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+/**
+ * Builds the REST API error body.
+ *
+ * Route::sendResponse() is the one choke point every REST error leaves
+ * through. It hands the status and the body its caller built to build(), and
+ * sends what comes back. A call site keeps building `{"error": "..."}`; this
+ * class adds the problem members around it and keeps every legacy key.
+ *
+ * @category Problem
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class Problem
+{
+    /**
+     * Where the `type` member points. The anchor is the code.
+     */
+    const TYPE_BASE = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#';
+    /**
+     * The members this class owns. A legacy key with one of these names is
+     * not copied through, because it would overwrite the member.
+     */
+    const OWNED = ['type', 'title', 'status', 'detail', 'instance', 'code', 'errors', 'error'];
+    /**
+     * Strict mode applies the status rules of ADR 0049 rule 7. The versioned
+     * prefix sets it (ADR 0050). Unversioned routes keep today's statuses.
+     *
+     * @var bool
+     */
+    public static $strict = false;
+    /**
+     * Whether the request is on the fog-agent channel, which keeps its own
+     * error shape (ADR 0049 section 3). Route::__construct() sets it from its
+     * own anchored test of the request path. It is a flag and not a search of
+     * the URI here, because a path such as /host/list/agent/v1/x is a REST
+     * route and must keep the problem body and the 5xx redaction.
+     *
+     * @var bool
+     */
+    public static $agentRoute = false;
+    /**
+     * The id of this request, made on first use.
+     *
+     * @var string|null
+     */
+    private static $_requestId = null;
+    /**
+     * The texts already in the log, so build() does not write one twice. Keyed
+     * on the text, so a different failure later in the same process still logs.
+     *
+     * @var array
+     */
+    private static $_logged = [];
+    /**
+     * The class of the object the last scope refusal named.
+     *
+     * @var string
+     */
+    private static $_scopeClass = '';
+    /**
+     * The 128-bit id of this request, as 32 hex characters.
+     *
+     * The server never takes an id from the client: a client value in the log
+     * would let a caller forge log correlation (ADR 0049 rule 6).
+     *
+     * @return string
+     */
+    public static function requestId()
+    {
+        if (null === self::$_requestId) {
+            self::$_requestId = bin2hex(random_bytes(16));
+        }
+
+        return self::$_requestId;
+    }
+    /**
+     * Sets or clears strict mode.
+     *
+     * @param bool $strict Whether to apply the versioned status rules.
+     *
+     * @return void
+     */
+    public static function setStrict($strict)
+    {
+        self::$strict = (bool)$strict;
+    }
+    /**
+     * Marks the request as the fog-agent channel, or not.
+     *
+     * @param bool $agent Whether the request path is under /agent/v1/.
+     *
+     * @return void
+     */
+    public static function setAgentRoute($agent)
+    {
+        self::$agentRoute = (bool)$agent;
+    }
+    /**
+     * Forgets the per-request state. For tests.
+     *
+     * @return void
+     */
+    public static function reset()
+    {
+        self::$_requestId = null;
+        self::$_logged = [];
+        self::$_scopeClass = '';
+        self::$strict = false;
+        self::$agentRoute = false;
+    }
+    /**
+     * Reads a request header from the server table.
+     *
+     * filter_input(INPUT_SERVER) reads the SAPI's original table and does not
+     * see a value set at run time, so $_SERVER is the fallback.
+     *
+     * @param string $key The $_SERVER key.
+     *
+     * @return string
+     */
+    private static function _server($key)
+    {
+        $value = filter_input(INPUT_SERVER, $key);
+        if (null === $value || false === $value) {
+            $value = $_SERVER[$key] ?? '';
+        }
+
+        return (string)$value;
+    }
+    /**
+     * The Content-Type of an error body.
+     *
+     * application/problem+json when the request asks for it, and always in
+     * strict mode. Otherwise application/json, so a client that checks the
+     * media type exactly keeps working.
+     *
+     * @return string
+     */
+    public static function contentType()
+    {
+        if (self::$strict
+            || false !== stripos(self::_server('HTTP_ACCEPT'), 'application/problem+json')
+        ) {
+            return 'application/problem+json';
+        }
+
+        return 'application/json';
+    }
+    /**
+     * Whether the request is on the fog-agent channel.
+     *
+     * @return bool
+     */
+    public static function isAgentRoute()
+    {
+        return self::$agentRoute;
+    }
+    /**
+     * The text every redacted 5xx carries.
+     *
+     * @return string
+     */
+    public static function genericText()
+    {
+        return _('An internal error occurred. Quote the reference in instance to the administrator.');
+    }
+    /**
+     * The JSON a call site sends for an internal failure.
+     *
+     * The emitter adds the request id. The cause goes to logInternal().
+     *
+     * @param string $code server.internal or server.database.
+     *
+     * @return string
+     */
+    public static function internalBody($code)
+    {
+        return json_encode(
+            ['error' => self::genericText(), 'code' => (string)$code]
+        );
+    }
+    /**
+     * The class the dispatched route serves, lowercase, or ''.
+     *
+     * @return string
+     */
+    public static function entity()
+    {
+        $class = strtolower((string)(Route::$matches['params']['class'] ?? ''));
+
+        return ProblemCode::isEntity($class) ? $class : '';
+    }
+    /**
+     * The code and the text of a miss on one class.
+     *
+     * @param string $class The class, or '' for a path no route owns.
+     *
+     * @return array [code, text]
+     */
+    private static function _notFoundParts($class)
+    {
+        $class = strtolower((string)$class);
+        if (!ProblemCode::isEntity($class)) {
+            return ['route.not_found', _('No such route.')];
+        }
+
+        return [$class . '.not_found', sprintf(_('No such %s.'), $class)];
+    }
+    /**
+     * The JSON a missing object answers with. The one builder: a real miss,
+     * a fixed route's miss and a strict out-of-scope object all use it, so
+     * their bodies are the same member for member.
+     *
+     * @param string $class The class of the object, or '' for no route.
+     *
+     * @return string
+     */
+    public static function notFound($class)
+    {
+        list($code, $text) = self::_notFoundParts($class);
+
+        return json_encode(['error' => $text, 'code' => $code]);
+    }
+    /**
+     * Records the class of an object a scope refusal named.
+     *
+     * Authorization::requireApiObjectScope() calls it just before it sends
+     * the 403, so the strict mapping can answer the not-found body of that
+     * class, whether or not the route has a :class segment.
+     *
+     * @param string $class The class of the object.
+     *
+     * @return void
+     */
+    public static function outOfScope($class)
+    {
+        self::$_scopeClass = strtolower((string)$class);
+    }
+    /**
+     * Writes the full text of an internal failure to the server log.
+     *
+     * This is the only place the full text goes. One line, then the trace for
+     * a Throwable. The admin finds it with `grep <request id>`. Under the CLI
+     * one process serves many calls, so each line gets a fresh id there.
+     *
+     * @param \Throwable|string $what    The failure.
+     * @param string            $context Optional label for where it happened.
+     *
+     * @return void
+     */
+    public static function logInternal($what, $context = '')
+    {
+        if ('cli' === PHP_SAPI) {
+            self::$_requestId = null;
+        }
+        self::$_logged[$what instanceof \Throwable ? $what->getMessage() : (string)$what] = true;
+        $method = self::_server('REQUEST_METHOD');
+        $path = (string)strtok(self::_server('REQUEST_URI'), '?');
+        $line = sprintf(
+            'FOG API %s %s %s: %s',
+            self::requestId(),
+            $method,
+            $path,
+            '' !== $context ? $context . ': ' : ''
+        );
+        if ($what instanceof \Throwable) {
+            $line .= sprintf(
+                '%s: %s at %s:%d' . "\n" . '%s',
+                // Log text, so the short name (ADR 0013); the file and line
+                // that follow say where it came from.
+                \FOG\Base\FOGBase::shortName($what),
+                $what->getMessage(),
+                $what->getFile(),
+                $what->getLine(),
+                $what->getTraceAsString()
+            );
+        } else {
+            $line .= (string)$what;
+        }
+        error_log($line);
+    }
+    /**
+     * Whether a decoded JSON value is an object, not a list or a scalar.
+     *
+     * @param mixed $value The decoded value.
+     *
+     * @return bool
+     */
+    private static function _isObject($value)
+    {
+        return is_array($value)
+            && ([] === $value || array_keys($value) !== range(0, count($value) - 1));
+    }
+    /**
+     * Builds the problem document for one error.
+     *
+     * @param int               $status The status the caller chose.
+     * @param string|false|null $legacy What sendResponse() got: empty, a JSON
+     *                                  object string, or bare text.
+     *
+     * @return array The body. Its `status` member is the status to send: in
+     *               strict mode it can differ from $status.
+     */
+    public static function build($status, $legacy)
+    {
+        $status = (int)$status;
+        $text = is_string($legacy) ? $legacy : '';
+        $decoded = '' !== $text ? json_decode($text, true) : null;
+        $extra = [];
+        $detail = null;
+        $code = '';
+        $title = '';
+        $errors = null;
+        $type = '';
+        $instance = '';
+        if (self::_isObject($decoded)) {
+            // Already a problem document: keep it, but it still meets the
+            // status rules and the redaction below. The CALLER's status
+            // stands, never the body's: a body claiming 404 or 200 inside a
+            // 500 would otherwise lower the status and skip the redaction.
+            if (isset($decoded['status'], $decoded['type'])
+                && is_int($decoded['status'])
+                && is_string($decoded['type'])
+            ) {
+                $type = $decoded['type'];
+                $instance = is_string($decoded['instance'] ?? null) ? $decoded['instance'] : '';
+                if (isset($decoded['detail']) && is_scalar($decoded['detail'])) {
+                    $detail = (string)$decoded['detail'];
+                }
+            }
+            if (null === $detail && isset($decoded['error']) && is_scalar($decoded['error'])) {
+                $detail = (string)$decoded['error'];
+            }
+            $code = isset($decoded['code']) && is_string($decoded['code'])
+                ? $decoded['code']
+                : '';
+            $title = isset($decoded['title']) && is_string($decoded['title'])
+                ? $decoded['title']
+                : '';
+            if (isset($decoded['errors']) && is_array($decoded['errors'])) {
+                $errors = $decoded['errors'];
+            }
+            foreach ($decoded as $key => $value) {
+                if (!in_array($key, self::OWNED, true)) {
+                    $extra[$key] = $value;
+                }
+            }
+        } elseif ('' !== $text) {
+            $detail = $text;
+        }
+        if ('' !== $code && !ProblemCode::isRegistered($code)) {
+            error_log(
+                'FOG API ' . self::requestId() . ": unregistered problem code '$code'"
+            );
+            $code = '';
+        }
+        if ('' === $code) {
+            $code = self::_defaultCode($status);
+        }
+        // ADR 0049 rule 7. Only the versioned prefix applies these.
+        if (self::$strict) {
+            if (HTTPResponseCodes::HTTP_NOT_ACCEPTABLE === $status) {
+                $status = HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY;
+            } elseif (HTTPResponseCodes::HTTP_BAD_REQUEST === $status
+                && 0 === strpos($code, 'validation.')
+            ) {
+                $status = HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY;
+            } elseif (HTTPResponseCodes::HTTP_FORBIDDEN === $status
+                && 'auth.out_of_scope' === $code
+            ) {
+                // The body of a real miss on that class, with nothing of the
+                // refusal left.
+                $status = HTTPResponseCodes::HTTP_NOT_FOUND;
+                $class = '' !== self::$_scopeClass ? self::$_scopeClass : self::entity();
+                list($code, $detail) = self::_notFoundParts($class);
+                $title = '';
+                $errors = null;
+                $extra = [];
+                $type = '';
+            }
+        }
+        if ('' === $title) {
+            $title = ProblemCode::title($code);
+        }
+        if ($status >= 500) {
+            // The cause stays in the log. The client gets the request id, the
+            // problem members and the legacy `error` key; nothing a call site
+            // added survives. A code registered for a 4xx (a body that said
+            // host.not_found inside a 500) would tell the client the wrong
+            // thing, so a 5xx keeps only a code registered as a 5xx.
+            $registered = ProblemCode::lookup($code);
+            if (null === $registered || (int)$registered[0] < 500) {
+                $code = self::_defaultCode($status);
+            }
+            if (null !== $detail
+                && self::genericText() !== $detail
+                && !isset(self::$_logged[$detail])
+            ) {
+                self::logInternal($detail);
+            }
+            $detail = self::genericText();
+            $errors = null;
+            $extra = [];
+            // A call site's title ('Import Failed') or a passed-through
+            // type and instance are call-site text too.
+            $title = ProblemCode::title($code);
+            $type = '';
+            $instance = '';
+        }
+        $body = [
+            'type' => '' !== $type ? $type : self::TYPE_BASE . $code,
+            'title' => $title,
+            'status' => $status,
+            'detail' => $detail,
+            'instance' => '' !== $instance ? $instance : 'urn:fog:request:' . self::requestId(),
+            'code' => $code
+        ];
+        if (null !== $errors) {
+            $body['errors'] = $errors;
+        }
+        $body['error'] = $detail;
+
+        return $body + $extra;
+    }
+    /**
+     * The code an error gets when its call site gave none.
+     *
+     * @param int $status The status.
+     *
+     * @return string
+     */
+    private static function _defaultCode($status)
+    {
+        switch ($status) {
+            case 400:
+                return 'request.invalid';
+            case 401:
+                return 'auth.unauthenticated';
+            case 403:
+                return 'auth.forbidden';
+            case 404:
+                return self::_notFoundParts(self::entity())[0];
+            case 405:
+                return 'request.method_not_allowed';
+            case 406:
+                return 'request.refused';
+            case 409:
+                return 'request.conflict';
+            case 413:
+                return 'request.too_large';
+            case 422:
+                return 'validation.failed';
+            case 500:
+                return 'server.internal';
+            case 501:
+                return 'server.not_implemented';
+            case 503:
+                return 'server.unavailable';
+        }
+
+        return $status >= 500 ? 'server.internal' : 'request.invalid';
+    }
+}

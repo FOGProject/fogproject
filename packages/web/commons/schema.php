@@ -18,6 +18,7 @@ use FOG\Items\OS;
 use FOG\Items\Schema;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
+use FOG\Router\Route;
 
 /**
  * Schema layout for creating the database.
@@ -15470,4 +15471,98 @@ $this->schema[] = [
     . "reports its name; an older agent sends no name and the host keeps its "
     . "name.',"
     . "'0','FOG Agent')",
+];
+// 550
+$this->schema[] = [
+    // Redact the secret settings that audit rows already hold (#2672).
+    // Before the fix, a save of a secret setting (a password, a token,
+    // FOG_NODE_API_KEY) wrote its old and new value in plain text into
+    // auditChange. This step empties acOldValue and acNewValue and sets
+    // acRedacted to 1 on those rows. The row stays, so who changed the
+    // setting, and when, stay in the audit trail.
+    //
+    // A closure, so the step asks the same question as the runtime fix:
+    // Route::isSensitiveSetting(). A row names its setting in acSubjectLabel.
+    // A row with an empty label (only on a pre-1.6.0-RC dev install) is
+    // redacted unless its acSubjectID matches a current non-sensitive
+    // setting: over-redacting an old ordinary value is acceptable, leaving a
+    // secret is not.
+    //
+    // Idempotent: a redacted row has acRedacted = 1 and the WHERE skips it.
+    // A failed query returns a message, so the updater stops and the step
+    // runs again on the next update.
+    function () {
+        $q = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`TABLES` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() "
+            . "AND `TABLE_NAME` = 'auditChange'"
+        );
+        if (false !== $q->error) {
+            return _('Could not look for the auditChange table');
+        }
+        if ((int)$q->fetch()->get('n') < 1) {
+            return true;
+        }
+        // '' and not NULL: the runtime's redacted NULL reaches these text
+        // columns as '' too (Redaction::values()).
+        $where = "`acSubjectType` = 'setting' AND `acField` = 'value' "
+            . "AND `acRedacted` = 0";
+        $redact = "UPDATE `auditChange` SET `acOldValue` = '', "
+            . "`acNewValue` = '', `acRedacted` = 1 WHERE " . $where;
+
+        // Rows that name their setting. Each label is read and matched as
+        // its exact bytes, so a case variant or a stray space is tested by
+        // the PHP predicate as it is stored, and the UPDATE hits exactly the
+        // rows that label came from.
+        $q = self::$DB->query(
+            "SELECT DISTINCT HEX(CAST(`acSubjectLabel` AS BINARY)) AS `h` "
+            . "FROM `auditChange` WHERE " . $where
+            . " AND `acSubjectLabel` <> ''"
+        );
+        if (false !== $q->error) {
+            return _('Could not read the setting names in auditChange');
+        }
+        $labels = $q->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$labels as $row) {
+            $hex = (string)($row['h'] ?? '');
+            if (!ctype_xdigit($hex)
+                || !Route::isSensitiveSetting((string)hex2bin($hex))
+            ) {
+                continue;
+            }
+            $q = self::$DB->query(
+                $redact . " AND CAST(`acSubjectLabel` AS BINARY) = X'"
+                . $hex . "'"
+            );
+            if (false !== $q->error) {
+                return _('Could not redact a named auditChange setting row');
+            }
+        }
+
+        // Rows with no label: redact unless the id is an ordinary setting.
+        $q = self::$DB->query(
+            "SELECT `settingID` AS `id`, `settingKey` AS `k` "
+            . "FROM `globalSettings`"
+        );
+        if (false !== $q->error) {
+            return _('Could not read the global settings');
+        }
+        $ordinary = [];
+        foreach ((array)$q->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            if (!Route::isSensitiveSetting((string)($row['k'] ?? ''))) {
+                $ordinary[] = (int)$row['id'];
+            }
+        }
+        $q = self::$DB->query(
+            $redact . " AND `acSubjectLabel` = ''"
+            . ($ordinary
+                ? " AND `acSubjectID` NOT IN (" . implode(',', $ordinary) . ")"
+                : '')
+        );
+        if (false !== $q->error) {
+            return _('Could not redact an unnamed auditChange setting row');
+        }
+
+        return true;
+    },
 ];

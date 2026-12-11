@@ -243,13 +243,18 @@ class HTTPResponseCodes
     /**
      * Run the header based on code and exit.
      *
-     * @param int    $code The code to pass.
-     * @param string $msg  The message to send.
+     * @param int    $code        The code to pass.
+     * @param string $msg         The message to send.
+     * @param string $contentType The Content-Type of the body. An error
+     *                            body may be application/problem+json.
      *
      * @return void
      */
-    public static function breakHead($code, $msg = '')
-    {
+    public static function breakHead(
+        $code,
+        $msg = '',
+        $contentType = 'application/json'
+    ) {
         header(
             sprintf(
                 '%s %s',
@@ -263,7 +268,7 @@ class HTTPResponseCodes
         if (in_array($method, ['HEAD', 'OPTIONS'])) {
             header('Content-Length: 0');
         }
-        header('Content-Type: application/json');
+        header('Content-Type: ' . $contentType);
         echo $msg;
         exit;
     }

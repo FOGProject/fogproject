@@ -138,7 +138,7 @@ class OpenAPI extends FOGBase
             'security' => self::_globalSecurity(),
             'x-fog-paging' => self::pagingLimits(),
             'tags' => self::_tags(),
-            'paths' => self::_paths(),
+            'paths' => self::_problemResponses(self::_paths()),
             'components' => [
                 'securitySchemes' => self::_securitySchemes(),
                 'parameters' => self::_commonParameters(),
@@ -289,7 +289,19 @@ class OpenAPI extends FOGBase
                 'Field names: every property is also addressable by its raw',
                 'database column name, because the model layer flips',
                 '$databaseFields into $databaseFieldsFlipped and accepts',
-                'either spelling. Only the property name is documented here.'
+                'either spelling. Only the property name is documented here.',
+                '',
+                'Errors: every 4xx and 5xx body is a problem document (RFC',
+                '9457) that also keeps the legacy `error` key. Branch on',
+                '`code`, a stable key such as `host.not_found`, never on',
+                '`title` or `detail`, which are translated. `errors[]` lists',
+                'the fields of a validation failure. `instance` carries the',
+                'request id, which every response also returns in the',
+                '`FOG-Request-Id` header. A 5xx never carries the cause:',
+                'quote the request id to the administrator, who finds the',
+                'cause in the PHP error log. The body is',
+                '`application/problem+json` when the request sends that in',
+                '`Accept`, else `application/json`.'
             ]),
             'license' => [
                 'name' => 'GPL-3.0',
@@ -628,6 +640,140 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The Problem schema: an RFC 9457 document that keeps the legacy keys.
+     *
+     * Additional properties are allowed because a route may add members, such
+     * as `valid`, `conflicts` or `splits`. OAS 3.0.3, so no type unions.
+     *
+     * @return array
+     */
+    private static function _problemSchema()
+    {
+        return [
+            'type' => 'object',
+            'description' => _('An API error. Branch on `code`. `error` '
+                . 'repeats `detail` for clients written before the problem '
+                . 'document.'),
+            'required' => ['type', 'title', 'status', 'code', 'instance'],
+            'additionalProperties' => true,
+            'properties' => [
+                'type' => [
+                    'type' => 'string',
+                    'description' => _('A URL for the code.')
+                ],
+                'title' => [
+                    'type' => 'string',
+                    'description' => _('A short summary, translated.')
+                ],
+                'status' => ['type' => 'integer'],
+                'detail' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _('What went wrong, translated. A 5xx '
+                        . 'carries a generic sentence, never the cause.')
+                ],
+                'instance' => [
+                    'type' => 'string',
+                    'description' => _('urn:fog:request: and the request id, '
+                        . 'which the FOG-Request-Id header also carries.')
+                ],
+                'code' => [
+                    'type' => 'string',
+                    'description' => _('The stable machine key, such as '
+                        . 'host.not_found or validation.required.')
+                ],
+                'errors' => [
+                    'type' => 'array',
+                    'description' => _('The fields a validation failure '
+                        . 'names.'),
+                    'items' => ['$ref' => '#/components/schemas/ProblemFieldError']
+                ],
+                'error' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _('The legacy key. The same text as '
+                        . '`detail`.')
+                ]
+            ]
+        ];
+    }
+
+    /**
+     * Gives every error response of the REST API the Problem body (ADR 0049).
+     *
+     * The operations name their own 4xx and 5xx in dozens of places, some
+     * with a described `error` and some with nothing. One emitter now builds
+     * every one of those bodies, so one pass states it for all of them, and a
+     * route added later cannot forget. An inline schema that documents more
+     * than `error` and `title` is kept, composed after Problem. The fog-agent
+     * channel keeps its own body shape (ADR 0049 section 3) and is left as
+     * it was. Every other operation also gets the 500 the emitter can send.
+     *
+     * @param array $paths The paths object.
+     *
+     * @return array
+     */
+    private static function _problemResponses(array $paths)
+    {
+        $ref = ['$ref' => '#/components/schemas/Problem'];
+        foreach ($paths as $path => $item) {
+            if (0 === strpos($path, '/' . Route::AGENT_ROUTE_SEGMENT)) {
+                continue;
+            }
+            foreach ($item as $verb => $op) {
+                if (!is_array($op) || !isset($op['responses'])) {
+                    continue;
+                }
+                $responses = $op['responses'];
+                if (!isset($responses['500'])) {
+                    $responses['500'] = [
+                        'description' => _('An internal error. The body '
+                            . 'carries a request id, not the cause.')
+                    ];
+                }
+                foreach ($responses as $status => $response) {
+                    if ((int)$status < 400) {
+                        continue;
+                    }
+                    $schema = $ref;
+                    $inline = $response['content']['application/json']['schema'] ?? null;
+                    if (is_array($inline)
+                        && !isset($inline['$ref'])
+                        && array_diff(
+                            array_keys((array)($inline['properties'] ?? [])),
+                            ['error', 'title']
+                        )
+                    ) {
+                        $schema = ['allOf' => [$ref, $inline]];
+                    }
+                    $responses[$status]['content'] = [
+                        'application/json' => ['schema' => $schema],
+                        'application/problem+json' => ['schema' => $schema]
+                    ];
+                }
+                $paths[$path][$verb]['responses'] = $responses;
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
+     * The body of an error response: Problem, under both media types.
+     *
+     * @return array
+     */
+    private static function _problemContent()
+    {
+        $schema = ['schema' => ['$ref' => '#/components/schemas/Problem']];
+
+        return [
+            'application/json' => $schema,
+            'application/problem+json' => $schema
+        ];
+    }
+
+    /**
      * Every entity schema, plus the shared list envelope.
      *
      * @return array
@@ -640,11 +786,23 @@ class OpenAPI extends FOGBase
             'TaskRequest' => self::_taskRequestSchema(),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
-            'Error' => [
+            'Problem' => self::_problemSchema(),
+            'ProblemFieldError' => [
                 'type' => 'object',
+                'description' => _('One field a request failed on.'),
                 'properties' => [
-                    'error' => ['type' => 'string']
+                    'field' => ['type' => 'string'],
+                    'code' => ['type' => 'string'],
+                    'message' => ['type' => 'string']
                 ]
+            ],
+            // The name every client generated before the problem document
+            // keeps compiling against (ADR 0049 section 8). Also said in the
+            // description, because not every tool reads `deprecated` here.
+            'Error' => [
+                'deprecated' => true,
+                'description' => _('The old name of Problem. Use Problem.'),
+                'allOf' => [['$ref' => '#/components/schemas/Problem']]
             ]
         ];
         foreach (self::_documentedClasses() as $class) {
@@ -2891,11 +3049,7 @@ class OpenAPI extends FOGBase
         return [
             $code => [
                 'description' => $description,
-                'content' => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
+                'content' => self::_problemContent()
             ]
         ];
     }
@@ -3121,15 +3275,25 @@ class OpenAPI extends FOGBase
         return [
             '400' => [
                 'description' => _('Bad request.'),
-                'content' => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
+                'content' => self::_problemContent()
             ],
-            '401' => ['description' => _('Authentication missing or invalid.')],
-            '403' => ['description' => _('Authenticated but not permitted.')],
-            '404' => ['description' => _('No such object.')]
+            '401' => [
+                'description' => _('Authentication missing or invalid.'),
+                'content' => self::_problemContent()
+            ],
+            '403' => [
+                'description' => _('Authenticated but not permitted.'),
+                'content' => self::_problemContent()
+            ],
+            '404' => [
+                'description' => _('No such object.'),
+                'content' => self::_problemContent()
+            ],
+            '500' => [
+                'description' => _('An internal error. The body carries a '
+                    . 'request id, not the cause.'),
+                'content' => self::_problemContent()
+            ]
         ];
     }
 
@@ -5114,28 +5278,16 @@ class OpenAPI extends FOGBase
                         . 'migrations and is already installed, so '
                         . 're-running its installer would drop and recreate '
                         . 'its tables. The message says which.'),
-                    'content' => [
-                        'application/json' => [
-                            'schema' => ['$ref' => '#/components/schemas/Error']
-                        ]
-                    ]
+                    'content' => self::_problemContent()
                 ],
                 '404' => [
                     'description' => _('No plugin with that id.'),
-                    'content' => [
-                        'application/json' => [
-                            'schema' => ['$ref' => '#/components/schemas/Error']
-                        ]
-                    ]
+                    'content' => self::_problemContent()
                 ],
                 '500' => [
                     'description' => _('A migration step failed. The plugin '
                         . 'is left activated and not marked installed.'),
-                    'content' => [
-                        'application/json' => [
-                            'schema' => ['$ref' => '#/components/schemas/Error']
-                        ]
-                    ]
+                    'content' => self::_problemContent()
                 ]
             ]
         );
@@ -5189,11 +5341,7 @@ class OpenAPI extends FOGBase
                     'description' => _('Transport to the master storage node '
                         . 'failed, or the row would not save after the file '
                         . 'had landed.'),
-                    'content' => [
-                        'application/json' => [
-                            'schema' => ['$ref' => '#/components/schemas/Error']
-                        ]
-                    ]
+                    'content' => self::_problemContent()
                 ]
             ],
             [],
@@ -5316,11 +5464,7 @@ class OpenAPI extends FOGBase
                 '500' => [
                     'description' => _('Transport failed, or the group has no '
                         . 'reachable master node.'),
-                    'content' => [
-                        'application/json' => [
-                            'schema' => ['$ref' => '#/components/schemas/Error']
-                        ]
-                    ]
+                    'content' => self::_problemContent()
                 ]
             ],
             [],

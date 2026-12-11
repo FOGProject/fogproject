@@ -15,6 +15,9 @@
 
 namespace FOG\Auth;
 
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
+
 /**
  * CSRF, hopefully more secure handling centralized.
  *
@@ -69,6 +72,19 @@ class CSRF
         }
 
         if (!self::validate($provided)) {
+            // ADR 0049: an API caller gets a problem document, not text
+            // labeled text/html. The page path keeps its plain text.
+            if (Route::$apiRequest) {
+                Route::sendResponse(
+                    HTTPResponseCodes::HTTP_FORBIDDEN,
+                    json_encode(
+                        [
+                            'error' => _('Forbidden (invalid CSRF token)'),
+                            'code' => 'auth.csrf_invalid'
+                        ]
+                    )
+                );
+            }
             http_response_code(403);
             echo _('Forbidden (invalid CSRF token)');
             exit;
