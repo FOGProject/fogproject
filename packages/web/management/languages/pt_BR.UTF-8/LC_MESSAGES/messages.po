@@ -237,6 +237,12 @@ msgid "%d boot PIN(s) revoked."
 msgstr ""
 
 #, php-format
+msgid "%d bundle"
+msgid_plural "%d bundles"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d certificates in this file"
 msgstr ""
 
@@ -320,6 +326,10 @@ msgid "%d more offline hosts are not listed."
 msgstr ""
 
 #, php-format
+msgid "%d more outside your sites"
+msgstr ""
+
+#, php-format
 msgid "%d over"
 msgstr ""
 
@@ -359,6 +369,12 @@ msgid "%d snapin"
 msgid_plural "%d snapins"
 msgstr[0] "Snapin"
 msgstr[1] "Snapin"
+
+#, fuzzy, php-format
+msgid "%d software"
+msgid_plural "%d software"
+msgstr[0] "Listar todos os minutoss"
+msgstr[1] "Listar todos os minutoss"
 
 #, php-format
 msgid "%d to %d"
@@ -797,6 +813,19 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "A built-in sync item cannot be deleted."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+#, fuzzy
+msgid "A bundle already exists with this name!"
+msgstr "Uma imagem já existe com este nome!"
+
+msgid "A bundle granted here gives this host its software, snapins and printers. The host's own links apply first, then its bundles in this order, then its groups' bundles."
+msgstr ""
+
+msgid "A bundle granted here reaches every host in this group, including hosts added later. Its software, snapins and printers apply to each host after the host's own."
+msgstr ""
+
+msgid "A bundle name cannot be longer than 250 characters."
+msgstr ""
+
 msgid "A capture is queued or running"
 msgstr ""
 
@@ -879,6 +908,9 @@ msgstr "Grupo de armazenamento excluído"
 #, fuzzy
 msgid "A group name is required!"
 msgstr "Um nome de imagem é necessário!"
+
+msgid "A group or host that grants this bundle is outside your sites. A change to a bundle's items reaches every one that grants it, so you cannot change this bundle's items or delete it. Ask an administrator."
+msgstr ""
 
 msgid "A hook is not an event listener"
 msgstr ""
@@ -1017,6 +1049,9 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
+msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
+msgstr ""
+
 #, fuzzy
 msgid "A profile already uses this slug."
 msgstr "Uma imagem já existe com este nome!"
@@ -1147,6 +1182,9 @@ msgid "A snapin already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
+msgstr ""
+
+msgid "A snapin in this bundle reaches every host that gets the bundle. Adding it does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr ""
 
 #, fuzzy
@@ -1511,6 +1549,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Add broadcast failed!"
+msgstr "Adicionar snap-in falhou!"
+
+#, fuzzy
+msgid "Add bundle failed!"
 msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
@@ -2556,6 +2598,57 @@ msgstr ""
 #, fuzzy
 msgid "Bulk load failed"
 msgstr "Carga falhou: %s"
+
+#, fuzzy
+msgid "Bundle Create Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Bundle Create Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Bundle Management"
+msgstr "grupo de Gestão"
+
+#, fuzzy
+msgid "Bundle Name"
+msgstr "Nome do módulo"
+
+#, fuzzy
+msgid "Bundle Order"
+msgstr "Grupo"
+
+#, fuzzy
+msgid "Bundle Printer Assignment"
+msgstr "Argumentos Grupo Kernel"
+
+#, fuzzy
+msgid "Bundle Snapin Assignment"
+msgstr "História Snapin"
+
+#, fuzzy
+msgid "Bundle Update Fail"
+msgstr "Grupo Criar falhou"
+
+#, fuzzy
+msgid "Bundle Update Success"
+msgstr "usuário criado"
+
+#, fuzzy
+msgid "Bundle added!"
+msgstr "Nome da impressora"
+
+#, fuzzy
+msgid "Bundle update failed!"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Bundle updated!"
+msgstr "Impressora atualizado!"
+
+msgid "Bundles"
+msgstr ""
 
 msgid "Button Icon"
 msgstr ""
@@ -3698,6 +3791,10 @@ msgstr "Criar novo %s"
 
 #, fuzzy
 msgid "Create New Broadcast"
+msgstr "Criar novo %s"
+
+#, fuzzy
+msgid "Create New Bundle"
 msgstr "Criar novo %s"
 
 #, fuzzy
@@ -6124,6 +6221,10 @@ msgstr "Impressora"
 msgid "Granted To"
 msgstr "Criado por"
 
+#, fuzzy
+msgid "Granted to"
+msgstr "Criado por"
+
 msgid "Grants"
 msgstr ""
 
@@ -6144,6 +6245,10 @@ msgstr "Nó de Armazenamento Criado"
 #, fuzzy
 msgid "Group Associations"
 msgstr "Nó de Armazenamento Criado"
+
+#, fuzzy
+msgid "Group Bundle Assignment"
+msgstr "Argumentos Grupo Kernel"
 
 #, fuzzy
 msgid "Group Claim"
@@ -6291,6 +6396,9 @@ msgid "Groups Overview"
 msgstr "Grupo"
 
 msgid "Groups cannot create capture tasks"
+msgstr ""
+
+msgid "Groups that grant this bundle"
 msgstr ""
 
 msgid "Growth"
@@ -6484,6 +6592,10 @@ msgstr "No nó associado"
 #, fuzzy
 msgid "Host BIOS Exit Type"
 msgstr "Hospedar EFI Tipo Exit"
+
+#, fuzzy
+msgid "Host Bundle Associations"
+msgstr "Associação imagem"
 
 #, fuzzy
 msgid "Host Count"
@@ -6765,6 +6877,9 @@ msgid "Hosts registered per day"
 msgstr ""
 
 msgid "Hosts set to use Active Directory, with what each one last reported about itself. An OU difference is not corrected by the legacy client, which only reads the OU when it first joins the machine."
+msgstr ""
+
+msgid "Hosts that grant this bundle"
 msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
@@ -8518,6 +8633,10 @@ msgstr "Listar todos os %s"
 msgid "List All %s"
 msgstr "Listar todos os %s"
 
+#, fuzzy
+msgid "List All Bundles"
+msgstr "Listar todos os %s"
+
 msgid "List All Groups"
 msgstr "Listar todos os Grupos"
 
@@ -10233,6 +10352,13 @@ msgid "Not found"
 msgstr "Ícone do Arquivo não encontrado"
 
 #, fuzzy
+msgid "Not granted to any group."
+msgstr "Impressora"
+
+msgid "Not granted to any host."
+msgstr ""
+
+#, fuzzy
 msgid "Not implemented"
 msgstr "Inventário"
 
@@ -10306,6 +10432,9 @@ msgstr "Ícone do Arquivo não encontrado"
 #, fuzzy
 msgid "Not set"
 msgstr "Inventário"
+
+msgid "Not set (a later link, else package default)"
+msgstr ""
 
 msgid "Not set (other groups, else package default)"
 msgstr ""
@@ -10624,6 +10753,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a software item can have a state."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -11107,6 +11239,10 @@ msgid "Please confirm you would like to unset the primary group from the selecte
 msgstr ""
 
 #, fuzzy
+msgid "Please enter a bundle name."
+msgstr "Por favor insira um nome de host válido"
+
+#, fuzzy
 msgid "Please enter a name"
 msgstr "Por favor insira um nome de host válido"
 
@@ -11525,6 +11661,10 @@ msgstr "Nome da impressora"
 #, fuzzy
 msgid "Printer Name/Alias"
 msgstr "Printer Alias"
+
+#, fuzzy
+msgid "Printer Order"
+msgstr "Modelo de impressora"
 
 msgid "Printer Port"
 msgstr "Porta de impressora"
@@ -13989,6 +14129,9 @@ msgstr "atualização da impressora falhou!"
 msgid "Software granted here applies to every host in this group, including hosts added later. The order this group's software is applied in: a host applies its own software first, then the software granted here, in this order. An action set here applies to this group's hosts unless the host sets its own or an earlier group sets one."
 msgstr ""
 
+msgid "Software in this bundle applies to every host that gets the bundle, from a group or from the host itself. An action set here applies unless the host links the software itself or an earlier link sets one."
+msgstr ""
+
 #, fuzzy
 msgid "Software to link"
 msgstr "atualização da impressora falhou!"
@@ -15958,6 +16101,15 @@ msgstr ""
 msgid "The order software is applied in when the agent reconciles this host: this host's own entries first, then each group's. The action comes from this host if it sets one, else from the first group that sets one, else from the package."
 msgstr ""
 
+msgid "The order this bundle's printers are added in."
+msgstr ""
+
+msgid "The order this bundle's snapins run in. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
+msgstr ""
+
+msgid "The order this group's bundles apply in. A host applies its own bundles first, then the ones granted here, in this order."
+msgstr ""
+
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
 
@@ -16720,6 +16872,9 @@ msgstr ""
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This bundle is granted to hosts outside your sites. Only an administrator with access to those sites can change its items or delete it."
+msgstr ""
+
 #, fuzzy
 msgid "This cannot be undone."
 msgstr "Não foi possível ler arquivo temporário"
@@ -16785,10 +16940,13 @@ msgstr ""
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
-msgid "This group has hosts outside your sites. A printer, snapin, software or module added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
+msgid "This group has hosts outside your sites. A printer, snapin, software, module or bundle added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Removing a bundle from it reaches every member, so you cannot remove one from this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
@@ -17433,6 +17591,10 @@ msgstr "Evento deve ser uma string"
 msgid "Type"
 msgstr "Digitar"
 
+#, fuzzy
+msgid "Type must be software, snapin or printer."
+msgstr "Evento deve ser uma string"
+
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
@@ -17636,6 +17798,9 @@ msgstr "unicast"
 #, fuzzy
 msgid "Uninstall"
 msgstr "Plugins instalados"
+
+msgid "Uninstall from the hosts this bundle reaches"
+msgstr ""
 
 msgid "Uninstall from this group's hosts"
 msgstr ""
@@ -20007,6 +20172,9 @@ msgstr "não dentro desta"
 msgid "with this group"
 msgstr "não dentro desta"
 
+msgid "{action} (bundle {bundle})"
+msgstr ""
+
 msgid "{action} (group {group})"
 msgstr ""
 
@@ -20169,10 +20337,6 @@ msgstr ""
 #~ msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
-#~ msgid "Add rule failed!"
-#~ msgstr "Adicionar snap-in falhou!"
-
-#, fuzzy
 #~ msgid "Administrator Group"
 #~ msgstr "modificar Grupo"
 
@@ -20252,10 +20416,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
-#~ msgstr "Criar novo %s"
-
-#, fuzzy
-#~ msgid "Create New Rule"
 #~ msgstr "Criar novo %s"
 
 #, fuzzy
@@ -20698,10 +20858,6 @@ msgstr ""
 #~ msgstr "Última versão"
 
 #, fuzzy
-#~ msgid "List All Rules"
-#~ msgstr "Listar todos os %s"
-
-#, fuzzy
 #~ msgid "Login accepted"
 #~ msgstr "Carga falhou: %s"
 
@@ -20874,40 +21030,12 @@ msgstr ""
 #~ msgstr "Associação imagem"
 
 #, fuzzy
-#~ msgid "Rule Create Fail"
-#~ msgstr "atualização da impressora falhou!"
-
-#, fuzzy
-#~ msgid "Rule Create Success"
-#~ msgstr "Impressora já existe"
-
-#, fuzzy
-#~ msgid "Rule Name"
-#~ msgstr "Nome do módulo"
-
-#, fuzzy
 #~ msgid "Rule Node"
 #~ msgstr "Nome do módulo"
 
 #, fuzzy
 #~ msgid "Rule Type"
 #~ msgstr "Tipo de módulo"
-
-#, fuzzy
-#~ msgid "Rule Update Fail"
-#~ msgstr "Grupo Criar falhou"
-
-#, fuzzy
-#~ msgid "Rule Update Success"
-#~ msgstr "usuário criado"
-
-#, fuzzy
-#~ msgid "Rule added!"
-#~ msgstr "Nome da impressora"
-
-#, fuzzy
-#~ msgid "Rule update failed!"
-#~ msgstr "atualização da impressora falhou!"
 
 #~ msgid "SSL Path"
 #~ msgstr "Caminho SSL"
