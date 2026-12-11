@@ -143,6 +143,37 @@ $t->check('a boundary counts the others', 2 === $hid);
 list($vis, $hid) = BundleManagement::splitByScope([1, 2], []);
 $t->check('an empty scope is deny-all, not no boundary', [] === $vis && 2 === $hid);
 
+// 1b. The list counts. HookManager refuses a listener that is not a Hook
+// or a closure, and only logs the refusal, so a page method registered as
+// [$this, 'listCounts'] never ran and the list columns stayed empty.
+$hooks = (new \ReflectionClass(\FOG\Base\HookManager::class))->newInstanceWithoutConstructor();
+$accept = new \ReflectionMethod(\FOG\Base\HookManager::class, 'acceptListener');
+$accept->setAccessible(true);
+$accepted = true;
+try {
+    $accept->invoke($hooks, BundleManagement::listCountsListener());
+} catch (\Exception $e) {
+    $accepted = false;
+}
+$t->check('HookManager accepts the list-counts listener', $accepted);
+$listJson = json_encode(['data' => [['id' => 1], ['id' => 2]]]);
+try {
+    $listener = BundleManagement::listCountsListener();
+    $listener(['data' => &$listJson, 'childClass' => 'Bundle']);
+} catch (\Throwable $e) {
+    // A listener that cannot run adds nothing; the check below says so.
+}
+$listRows = json_decode($listJson, true)['data'] ?? [];
+$t->check(
+    'the list-counts listener adds every count column to each row',
+    2 === count($listRows)
+    && [] === array_diff(
+        ['softwareCount', 'snapinCount', 'printerCount', 'groupCount', 'hostCount'],
+        array_keys($listRows[0]),
+        array_keys($listRows[1])
+    )
+);
+
 // 2. The Granted to tab.
 $stub = new BundlePagesStubBundle();
 $page = pageWith('BundlePagesPage', $stub);
@@ -186,6 +217,8 @@ foreach ([
     $stub->outside = true;
     $out = captured(pageWith('BundlePagesPage', $stub), $method);
     $t->check("$method shows the callout when locked", false !== strpos($out, $callout));
+    // Each item tab prints the callout, so it must not carry an id.
+    $t->check("$method's callout has no id", false === strpos($out, 'id="bundle-add-locked"'));
     $t->check(
         "$method renders Add selected disabled when locked",
         1 === preg_match('/<button id="' . $slug . '-send"[^>]*disabled="disabled"/', $out)
@@ -314,20 +347,27 @@ $t->check(
 // The log holds only SQL text, so the responder records each UPDATE with
 // its bound values: an UPDATE that dropped the owner from its WHERE would
 // renumber every owner's row for that bundle, and only the values show it.
-$updates = [];
+// An object, not a by-reference array: the responder appends to it, and
+// phpstan can see an object change where it cannot see a reference.
+$updates = new \stdClass();
+$updates->rows = [];
 $priorResponder = $db->responder;
-$db->responder = function ($sql, $params) use (&$updates) {
+$db->responder = function ($sql, $params) use ($updates) {
     if (preg_match('/^\s*UPDATE\b/i', $sql)) {
-        $updates[] = [$sql, array_map('strval', array_values((array)$params))];
+        $updates->rows[] = [$sql, array_map('strval', array_values((array)$params))];
     }
     return null;
 };
 /**
- * True when every recorded UPDATE is on $table, filters on $ownerColumn in
- * its WHERE, and binds $ownerID.
+ * True when $expected UPDATEs were recorded, and each is on $table, filters
+ * on $ownerColumn in its WHERE, and binds $ownerID.
  */
-function bundleOrderOwnerPinned(array $updates, $table, $ownerColumn, $ownerID)
+function bundleOrderOwnerPinned(\stdClass $recorder, $expected, $table, $ownerColumn, $ownerID)
 {
+    $updates = (array)$recorder->rows;
+    if ($expected !== count($updates)) {
+        return false;
+    }
     foreach ($updates as list($sql, $values)) {
         $where = (string)stristr($sql, 'WHERE');
         if (false === strpos($sql, 'UPDATE `' . $table . '`')
@@ -343,16 +383,14 @@ $db->log = [];
 (new \FOG\Items\Host())->set('id', 7)->setBundleOrder([12, 0, '13']);
 $t->check(
     'Host::setBundleOrder updates only host 7 baSequence, skipping a bad id',
-    2 === count($updates)
-    && bundleOrderOwnerPinned($updates, 'bundleAssoc', 'baHostID', 7)
+    bundleOrderOwnerPinned($updates, 2, 'bundleAssoc', 'baHostID', 7)
 );
-$updates = [];
+$updates->rows = [];
 $db->log = [];
 (new \FOG\Items\Group())->set('id', 9)->setBundleOrder([12, 13]);
 $t->check(
     'Group::setBundleOrder updates only group 9 gbaSequence',
-    2 === count($updates)
-    && bundleOrderOwnerPinned($updates, 'groupBundleAssoc', 'gbaGroupID', 9)
+    bundleOrderOwnerPinned($updates, 2, 'groupBundleAssoc', 'gbaGroupID', 9)
 );
 $db->responder = $priorResponder;
 

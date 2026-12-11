@@ -87,10 +87,24 @@ class BundleManagement extends FOGPage
             []
         ];
         // The list answers the counts the listed objects do not carry.
+        // HookManager accepts a Hook object or a closure, never a page's
+        // own method: [$this, ...] is refused at register and only logged,
+        // so the counts never arrived. A static closure is the page form.
         self::$HookManager->register(
             'AJAX_DATA_DISPLAY_CHANGE',
-            [$this, 'listCounts']
+            self::listCountsListener()
         );
+    }
+    /**
+     * The AJAX_DATA_DISPLAY_CHANGE listener that adds the list counts.
+     *
+     * @return \Closure
+     */
+    public static function listCountsListener()
+    {
+        return static function ($arguments) {
+            self::listCounts($arguments);
+        };
     }
     /**
      * Adds the item and grant counts to the list payload.
@@ -100,7 +114,7 @@ class BundleManagement extends FOGPage
      *
      * @return void
      */
-    public function listCounts($arguments)
+    public static function listCounts($arguments)
     {
         if ('Bundle' !== ($arguments['childClass'] ?? '')) {
             return;
@@ -155,7 +169,10 @@ class BundleManagement extends FOGPage
             Route::getList('bundleitem', ['bundleID' => $ids], 'AND', 'id')
             as $item
         ) {
-            $out[(int)$item->bundleID][(string)$item->type]++;
+            // Count only a listed bundle and a known type.
+            if (isset($out[(int)$item->bundleID][(string)$item->type])) {
+                $out[(int)$item->bundleID][(string)$item->type]++;
+            }
         }
         $groups = Route::getIds(
             'groupbundleassociation',
@@ -228,7 +245,8 @@ class BundleManagement extends FOGPage
         if (!$this->_addLocked()) {
             return;
         }
-        echo '<div class="alert alert-warning" id="bundle-add-locked" '
+        // A class, not an id: the callout prints once per item tab.
+        echo '<div class="alert alert-warning bundle-add-locked" '
             . 'role="alert">'
             . \Initiator::e(
                 _(
