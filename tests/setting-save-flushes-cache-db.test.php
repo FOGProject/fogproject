@@ -142,11 +142,14 @@ $t->check('web: the save removed the shared cache file', !is_file($cacheFile));
 $t->check('web: the same process reads the newest value', 'newer' === FOGBase::getSetting($key));
 
 // Cross-process: another process flushed after this file was built.
+// The file is dated 10 seconds back and the flush 5: a flush stamped in the
+// future is ignored as planted (#2688), so the flush must be in the past.
 $payload = json_decode((string)file_get_contents($cacheFile), true);
-$builtAt = (int)$payload['ts'];
+$payload['ts'] = time() - 10;
+file_put_contents($cacheFile, json_encode($payload));
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = 'other' WHERE `settingID` = $id");
 $resetCache();
-touch($flushFile, $builtAt + 5);
+touch($flushFile, time() - 5);
 $t->check(
     'web: a flush newer than the file makes a request re-read',
     'other' === FOGBase::getSetting($key)
