@@ -4,7 +4,7 @@
  * string. Before the fix a real epoch threw in Task::set() and
  * '1234567890' was stored as year 7890.
  *
- * PHP version 7.4
+ * PHP version 7.4+
  *
  * @category Tests
  * @package  FOGProject
