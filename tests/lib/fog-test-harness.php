@@ -410,8 +410,9 @@ class FogFakeDb
      *
      * save() treats an UPDATE that matched no row as a failure unless the
      * row is still there, so a fake that answers 0 for every statement turns
-     * every save of a loaded row into a failure. 1 is the row it changed. A
-     * test of the deleted-row case sets this to 0.
+     * every save of a loaded row into a failure. 1 is the row it changed.
+     * The deleted-row case is tested against a real database
+     * (save-dirty-fields-db.test.php), not through this flag.
      *
      * @var int
      */

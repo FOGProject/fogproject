@@ -462,8 +462,6 @@ class Role extends FOGController
             null === $base ? $permissions : array_diff($permissions, $base),
             (array)$cur
         );
-        // The list is now what the table holds for this object's own edits.
-        $this->assocBaseline['permissions'] = $permissions;
         if (count($add ?: [])) {
             $insert_values = [];
             foreach ($add as $permission) {
@@ -484,6 +482,11 @@ class Role extends FOGController
                 $insert_values
             );
         }
+        // Only now is the list what the table holds for this object's own
+        // edits. Set after the grant guard, so a refused grant leaves the
+        // baseline alone and a retry runs the guard again instead of
+        // seeing nothing to add.
+        $this->assocBaseline['permissions'] = $permissions;
         return $this;
     }
     /**

@@ -3713,8 +3713,16 @@ class GroupManagement extends FOGPage
             $memberImages[(int)$host->imageID] = true;
         }
         $onlyImageID = (int)key($memberImages);
-        return 1 === count($memberImages) && $onlyImageID > 0
-            ? $onlyImageID : 0;
+        if (1 !== count($memberImages) || $onlyImageID < 1) {
+            return 0;
+        }
+        // A disabled image cannot be deployed, so it is not preselected for
+        // a new task: buildSelectBox() keeps a selected item even when it is
+        // disabled (so an edit form never drops the stored value), which
+        // here would preselect an image the server then refuses.
+        return (new ImageManager())->count(
+            ['id' => $onlyImageID, 'isEnabled' => 1]
+        ) > 0 ? $onlyImageID : 0;
     }
     /**
      * Actually creates the tasking.

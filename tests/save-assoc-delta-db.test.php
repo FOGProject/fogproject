@@ -318,9 +318,27 @@ try {
 }
 $t->check('an unknown permission is still refused on add', $refused);
 $t->check('and is not written', ['host.view', 'snapin.view'] === rolePerms($pdo));
-// An object with no read of the list (new) diffs the whole table, as it did.
-$rd = new Role(1);
+// A retry on the same object runs the guard again: the refused save must not
+// have moved the baseline, or the retry would see nothing to add.
+$retried = false;
+try {
+    @$rc->save();
+} catch (\Exception $e) {
+    $retried = true;
+}
+$t->check('a retry of the refused save is refused again', $retried);
+// An object with no baseline -- built from a row array, as loadMany() builds
+// it, so loadItem() never records what it read -- diffs the whole table.
+$roleRow = $pdo->query('SELECT * FROM `roles` WHERE `rID` = 1')
+    ->fetch(\PDO::FETCH_ASSOC);
+$rd = new Role($roleRow);
 $rd->set('permissions', ['host.view']);
+$baselineOf = new \ReflectionProperty($rd, 'assocBaseline');
+$baselineOf->setAccessible(true);
+$t->check(
+    'the array-built role carries no permissions baseline',
+    !array_key_exists('permissions', (array)$baselineOf->getValue($rd))
+);
 $t->check('a role that never read its permissions still saves', (bool)$rd->save());
 $t->check('and its list is the whole list', ['host.view'] === rolePerms($pdo));
 
