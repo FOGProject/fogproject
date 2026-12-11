@@ -1878,6 +1878,206 @@ class Route extends FOGBase
         self::$_requestFilter = null;
         return $filter;
     }
+    /**
+     * The class of the REST read route being dispatched, or null (#2719).
+     *
+     * Set by the dispatcher for the list, count, names, ids, active, search
+     * and single-row GET routes, and consumed once by the first handler that reads that
+     * class. The row-owner boundary (_ownerScopeWhere(),
+     * _assertReadRowInScope()) applies only to that read. A nested,
+     * in-process read of the same class while serving the request -- a
+     * group's member check, the bundle lock's grantor count -- must still
+     * see every row, or the check that counts rows outside the caller's
+     * sites would never find one.
+     *
+     * @var string|null
+     */
+    private static $_ownerScopeClass = null;
+    /**
+     * Records the class of a REST read route about to run (#2719).
+     *
+     * @param string $routeName The matched route's name.
+     * @param string $class     The class the path names.
+     *
+     * @return void
+     */
+    public static function captureOwnerScopeRead($routeName, $class)
+    {
+        self::$_ownerScopeClass = null;
+        // active and search answer through listem() too.
+        if (in_array(
+            $routeName,
+            ['list', 'count', 'names', 'ids', 'indiv', 'active', 'search'],
+            true
+        )) {
+            self::$_ownerScopeClass = strtolower((string)$class);
+        }
+    }
+    /**
+     * Whether this read is the dispatched REST read of $classname, once.
+     *
+     * @param string $classname The lowercased class name.
+     *
+     * @return bool
+     */
+    private static function _takeOwnerScopeRead($classname)
+    {
+        // getIds()/getNames() are in-process reads, never the route's own.
+        if (0 !== self::$_internalReadDepth
+            || null === self::$_ownerScopeClass
+            || strtolower((string)$classname) !== self::$_ownerScopeClass
+        ) {
+            return false;
+        }
+        self::$_ownerScopeClass = null;
+        return true;
+    }
+    /**
+     * The site boundary on a row's stored owner, as SQL, or null (#2719).
+     *
+     * A row that names a host, group, user, user group or task (by the
+     * same field map the write checks use, REFERENCE_SCOPE_FIELDS and
+     * _referenceNode()) is visible only when that object is in the caller's
+     * scope. A row whose host is one hop away (HOST_HOP_FIELDS) is judged by
+     * its job's or task's host. A class that is itself a site-scoped node
+     * already carries its own boundary and is left alone. An unset
+     * reference (NULL or 0) names nothing and does not hide the row. A
+     * group scheduled task keeps its group's id in hostID, so that column
+     * is judged by the row's isGroupTask flag.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with. Always
+     *                          qualified: a hop subquery would otherwise
+     *                          bind a bare column to its own table.
+     *
+     * @return string|null the WHERE fragment, or null for no boundary
+     */
+    private static function _ownerScopeWhere($classname, $classVars, $table)
+    {
+        if (SiteScope::isScopedNode($classname)) {
+            return null;
+        }
+        $fields = (array)($classVars['databaseFields'] ?? []);
+        $col = function ($column) use ($table) {
+            return sprintf('`%s`.`%s`', $table, $column);
+        };
+        // NULL or 0 names nothing; otherwise the scope decides.
+        $ref = function ($node, $expr) {
+            $where = Authorization::scopedObjectWhere($node, $expr);
+            if (null === $where) {
+                return null;
+            }
+            return sprintf('(%1$s IS NULL OR %1$s = 0 OR %2$s)', $expr, $where);
+        };
+        $parts = [];
+        foreach ($fields as $key => $column) {
+            if ('scheduledtask' === $classname && 'hostID' === $key) {
+                $flag = $col($fields['isGroupTask'] ?? 'stIsGroup');
+                $asGroup = $ref('group', $col($column));
+                $asHost = $ref('host', $col($column));
+                if (null !== $asGroup || null !== $asHost) {
+                    $parts[] = sprintf(
+                        '((%1$s = 1 AND %2$s) OR (%1$s <> 1 AND %3$s))',
+                        $flag,
+                        $asGroup ?? '1=1',
+                        $asHost ?? '1=1'
+                    );
+                }
+                continue;
+            }
+            $node = self::_referenceNode($classname, $key, (object)[]);
+            if (null === $node) {
+                continue;
+            }
+            $part = $ref($node, $col($column));
+            if (null !== $part) {
+                $parts[] = $part;
+            }
+        }
+        $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
+        if (null !== $hop && isset($fields[$hop[0]])) {
+            $owner = self::_classVars($hop[1]);
+            $part = $ref(
+                'host',
+                sprintf(
+                    '(SELECT `%s` FROM `%s` WHERE `%s` = %s)',
+                    $owner['databaseFields']['hostID'],
+                    $owner['databaseTable'],
+                    $owner['databaseFields']['id'],
+                    $col($fields[$hop[0]])
+                )
+            );
+            if (null !== $part) {
+                $parts[] = $part;
+            }
+        }
+        return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * Joins two optional WHERE fragments with AND; null means none.
+     *
+     * @param string|null $first  A fragment, or null.
+     * @param string|null $second A fragment, or null.
+     *
+     * @return string|null
+     */
+    private static function _andWhere($first, $second)
+    {
+        if (null === $first || '' === $first) {
+            return $second;
+        }
+        if (null === $second || '' === $second) {
+            return $first;
+        }
+        return sprintf('(%s) AND (%s)', $first, $second);
+    }
+    /**
+     * Answers a single-row read of a row whose stored owner is outside the
+     * caller's scope with 404 (#2719).
+     *
+     * The single-row form of _ownerScopeWhere(): the same fields, the same
+     * hop, the same group scheduled task rule. The same body
+     * _requireFound() sends for a missing row, so a hidden row is not
+     * confirmed to exist. An unset reference names nothing. A class that is
+     * itself a site-scoped node is already judged by the dispatcher and is
+     * left alone.
+     *
+     * @param object $class     The loaded row.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return void
+     */
+    private static function _assertReadRowInScope($class, $classname, $classVars)
+    {
+        if (SiteScope::isScopedNode($classname)) {
+            return;
+        }
+        $owners = [];
+        foreach (array_keys((array)$classVars['databaseFields']) as $key) {
+            $node = self::_referenceNode($classname, $key, (object)[], $class);
+            if (null !== $node) {
+                $owners[$node][] = $class->get($key);
+            }
+        }
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        if (null !== $hop) {
+            foreach (self::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
+                $owners['host'][] = $id;
+            }
+        }
+        foreach ($owners as $node => $ids) {
+            foreach (self::_positiveIds($ids) as $id) {
+                if (!Authorization::objectInScope($node, $id)) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        Problem::notFound(Problem::entity())
+                    );
+                }
+            }
+        }
+    }
     public static function handleWhereItems($whereItems, $class = null)
     {
         // ?filter= from the dispatched route, consumed once. Only when
@@ -2750,6 +2950,12 @@ class Route extends FOGBase
             // the dispatcher, because this is the only place that knows the
             // request matched a filterable route -- see handleWhereItems().
             self::captureRequestFilter(self::$matches['name'] ?? '');
+            // And which class a REST read route reads, so the row-owner
+            // boundary applies to that read only (#2719).
+            self::captureOwnerScopeRead(
+                self::$matches['name'] ?? '',
+                self::$matches['params']['class'] ?? ''
+            );
             // Splitting call to get closure from 'target' index of self::$matches
             // from the execution of the closure.
             // For some reason this trips up some versions of PHP, thus breaking search.
@@ -5652,6 +5858,8 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
+        // First, before any nested read of the same class (#2719).
+        $ownerScope = self::_takeOwnerScopeRead($class);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -5725,6 +5933,14 @@ class Route extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
+            // The REST list also hides rows on another site's host or
+            // group (#2719). Not an in-process list: see $_ownerScopeClass.
+            if ($ownerScope) {
+                $scopeWhere = self::_andWhere(
+                    $scopeWhere,
+                    self::_ownerScopeWhere($classname, $classVars, $table)
+                );
+            }
             self::$data = FOGManagerController::complex(
                 null !== $pass_vars ? $pass_vars : '',
                 $table,
@@ -7605,6 +7821,8 @@ class Route extends FOGBase
      */
     public static function indiv($class, $id)
     {
+        // First, before any nested read of the same class (#2719).
+        $ownerScope = self::_takeOwnerScopeRead($class);
         try {
             $classname = strtolower($class);
             // Recorded for printer(): a single-entity payload is flat and does
@@ -7612,6 +7830,14 @@ class Route extends FOGBase
             self::$emitClassname = $classname;
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
+            // A row on another site's host or group reads as missing (#2719).
+            if ($ownerScope) {
+                self::_assertReadRowInScope(
+                    $class,
+                    $classname,
+                    self::_classVars($classname)
+                );
+            }
             self::_advertiseETag($class, $classname);
             self::$data = [];
             // Before getter(), not after: getter() now asks wantsExpand()
@@ -12159,6 +12385,8 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
+        // First, before any nested read of the same class (#2719).
+        $ownerScope = self::_takeOwnerScopeRead($class);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -12372,9 +12600,20 @@ class Route extends FOGBase
                 false,
                 $operator,
                 $orderby,
-                self::_requestScopeWhere(
-                    $classname,
-                    '`' . $classVars['databaseFields']['id'] . '`'
+                self::_andWhere(
+                    self::_requestScopeWhere(
+                        $classname,
+                        '`' . $classVars['databaseFields']['id'] . '`'
+                    ),
+                    // The /ids route only (#2719). Qualified, so a hop
+                    // subquery cannot bind the column to its own table.
+                    $ownerScope
+                        ? self::_ownerScopeWhere(
+                            $classname,
+                            $classVars,
+                            $classVars['databaseTable']
+                        )
+                        : null
                 )
             );
 
@@ -14579,6 +14818,8 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
+        // First, before any nested read of the same class (#2719).
+        $ownerScope = self::_takeOwnerScopeRead($class);
         try {
             header('Content-type: application/json');
             if (empty($operator)) {
@@ -14617,9 +14858,19 @@ class Route extends FOGBase
                 false,
                 $operator,
                 $orderby,
-                self::_requestScopeWhere(
-                    $classname,
-                    '`' . $classVars['databaseFields']['id'] . '`'
+                self::_andWhere(
+                    self::_requestScopeWhere(
+                        $classname,
+                        '`' . $classVars['databaseFields']['id'] . '`'
+                    ),
+                    // The /names route only (#2719). Qualified, as in ids().
+                    $ownerScope
+                        ? self::_ownerScopeWhere(
+                            $classname,
+                            $classVars,
+                            $classVars['databaseTable']
+                        )
+                        : null
                 )
             );
             // false from get() (a failed query) reads as an empty list. See ids().
