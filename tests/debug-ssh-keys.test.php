@@ -535,4 +535,14 @@ list($texts, $deleted) = debugKeyRestDelete([7], true);
 $t->check('a REST delete the database refuses runs the DELETE', $deleted);
 $t->check('a REST delete the database refuses writes no audit row', array() === $texts);
 
+// A deleted setting must not linger in other processes' cache (#2684): the
+// delete raises the cross-process flush signal. A refused delete raises none.
+$flushFile = FOG_CACHE_DIR . DS . '.settings_cache_flush';
+@unlink($flushFile);
+debugKeyRestDelete([8]);
+$t->check('REST delete of a setting raises the settings cache flush signal', is_file($flushFile));
+@unlink($flushFile);
+debugKeyRestDelete([8], true);
+$t->check('a REST delete the database refuses raises no flush signal', !is_file($flushFile));
+
 $t->finish();

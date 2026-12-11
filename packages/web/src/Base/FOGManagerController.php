@@ -15,6 +15,8 @@ namespace FOG\Base;
 
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 
 /**
@@ -1821,19 +1823,23 @@ abstract class FOGManagerController extends FOGBase
     /**
      * Throw a fatal error.
      *
-     * This writes out an error message in a JSON string which DataTables will
-     * see and show to the user in the browser.
+     * The full text, which carries the PDO message and the SQL, goes to the
+     * server log. The client gets a 500 with a generic `error` and the
+     * request id (ADR 0049 rule 5). It used to echo the SQL under a 200.
+     * fog.common.js's DataTables error handler reads `error`, so the page
+     * path and the API path both work.
      *
-     * @param string $msg Message to send to the client
+     * @param string $msg Message for the server log. Never sent to the client.
      *
      * @return void
      */
     public static function fatal($msg)
     {
-        echo json_encode(
-            ['error' => $msg]
+        Problem::logInternal((string)$msg, 'fatal');
+        Route::sendResponse(
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            Problem::internalBody('server.database')
         );
-        exit(0);
     }
     /**
      * Create a PDO binding key which can be used for escaping variables safely

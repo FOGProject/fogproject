@@ -303,6 +303,7 @@ eval(
 eval(
     'namespace FOG\IntegrityStub;'
     . 'use FOG\Router\HTTPResponseCodes;'
+    . 'use FOG\Router\Problem;'
     . 'class RouteStub {'
     . '  public static $sent = [];'
     . '  public static function sendResponse($code, $body) { self::$sent[] = [$code, $body]; throw new \RuntimeException("sent"); }'

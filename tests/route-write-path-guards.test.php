@@ -408,8 +408,11 @@ function runChild($case)
             );
             echo 'ALLOWED STATEMENTS ' . count($db->log) . ' WROTE ' . countWrites($db) . "\n";
         } catch (\Throwable $e) {
+            // The status is printed because a 404 now carries a JSON body
+            // (ADR 0049) and the message no longer says "404".
             echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
-                . ' STATEMENTS ' . count($db->log) . ' WROTE ' . countWrites($db) . "\n";
+                . ' STATEMENTS ' . count($db->log) . ' WROTE ' . countWrites($db)
+                . ' STATUS ' . $e->getCode() . "\n";
         }
         return;
     }
@@ -450,7 +453,7 @@ function runChild($case)
             echo 'ALLOWED STATEMENTS ' . count($db->log) . "\n";
         } catch (\Throwable $e) {
             echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
-                . ' STATEMENTS ' . count($db->log) . "\n";
+                . ' STATEMENTS ' . count($db->log) . ' STATUS ' . $e->getCode() . "\n";
         }
         return;
     }
