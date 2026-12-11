@@ -4030,7 +4030,10 @@ abstract class FOGBase
             && is_array($payload['data'])
             && (int) $payload['ts'] <= $now
             && ($now - (int) $payload['ts']) < self::$settingsCacheTTL
-            && $flushMtime <= (int) $payload['ts']
+            // The flush mtime is whole seconds, so a file built in the flush's
+            // own second may have raced the write: an equal second is stale.
+            // The cost: each request in that second rebuilds the file once.
+            && $flushMtime < (int) $payload['ts']
         ) {
             $ts = (int) $payload['ts'];
             foreach ($payload['data'] as $k => $v) {
@@ -4098,8 +4101,11 @@ abstract class FOGBase
         $missing = [];
         foreach ($keys as $k) {
             $entry = self::$_settingsCache[$k] ?? null;
+            // >=, not >: the flush mtime is whole seconds, so an entry read in
+            // the flush's own second may have raced the write. The cost: every
+            // read in that second goes to the database, until the clock moves.
             $stale = $entry !== null && !$warmed
-                && ($flushMtime > $entry['ts']
+                && ($flushMtime >= $entry['ts']
                     || ($now - $entry['ts']) >= self::$settingsCacheTTL);
             if ($entry === null || $stale) {
                 $missing[] = $k;

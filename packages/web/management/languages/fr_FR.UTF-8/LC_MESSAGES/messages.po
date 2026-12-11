@@ -3220,6 +3220,10 @@ msgstr "Impossible d'émettre le jeton !"
 msgid "Could not link plugin assets"
 msgstr "Impossible de lier les ressources du plugin"
 
+#, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
 msgid "Could not notify"
 msgstr "Impossible de notifier"
 
@@ -3248,11 +3252,19 @@ msgstr "Impossible de lire la structure de la base de données"
 msgid "Could not read the directory to confirm it supports nested group chaining, saving the chain strategy unverified"
 msgstr "Impossible de lire le répertoire pour confirmer qu'il prend en charge le chaînage de groupes imbriqués ; la stratégie de chaînage est enregistrée sans vérification."
 
+#, fuzzy
+msgid "Could not read the global settings"
+msgstr "Impossible de lire les correspondances de groupe"
+
 msgid "Could not read the group mappings"
 msgstr "Impossible de lire les correspondances de groupe"
 
 msgid "Could not read the recorded grants"
 msgstr "Impossible de lire les autorisations enregistrées"
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
+msgstr "Impossible de lire les correspondances de groupe"
 
 msgid "Could not read tmp file."
 msgstr "Impossible de lire le fichier tmp."
@@ -3271,6 +3283,14 @@ msgstr "Impossible d'enregistrer les cibles autorisées"
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Impossible d'enregistrer les cibles autorisées"
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "Impossible de créer le répertoire de transit."
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "Impossible de créer le répertoire de transit."
 
 msgid "Could not register"
 msgstr "Impossible de s'inscrire"

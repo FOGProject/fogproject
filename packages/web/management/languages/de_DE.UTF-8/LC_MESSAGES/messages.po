@@ -3497,6 +3497,10 @@ msgid "Could not link plugin assets"
 msgstr "Temporärer Dateiname konnte nicht gefunden werden."
 
 #, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "Could not notify"
 msgstr "Konnte nicht benachrichtigen"
 
@@ -3532,11 +3536,19 @@ msgid "Could not read the directory to confirm it supports nested group chaining
 msgstr ""
 
 #, fuzzy
+msgid "Could not read the global settings"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "Could not read the group mappings"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "Could not read the recorded grants"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
 msgid "Could not read tmp file."
@@ -3557,6 +3569,14 @@ msgstr "Tmp-Datei konnte nicht gelesen werden."
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 #, fuzzy
 msgid "Could not register"

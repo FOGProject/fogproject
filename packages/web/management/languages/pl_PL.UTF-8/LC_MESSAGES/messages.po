@@ -3203,6 +3203,10 @@ msgstr "Nie udało się wystawić tokenu!"
 msgid "Could not link plugin assets"
 msgstr "Nie udało się podłączyć zasobów wtyczki"
 
+#, fuzzy
+msgid "Could not look for the auditChange table"
+msgstr "Nie udało się zapisać przyznanych zasobów docelowych"
+
 msgid "Could not notify"
 msgstr "Nie udało się powiadomić"
 
@@ -3231,11 +3235,19 @@ msgstr "Nie udało się odczytać struktury bazy danych"
 msgid "Could not read the directory to confirm it supports nested group chaining, saving the chain strategy unverified"
 msgstr "Nie udało się sprawdzić w katalogu obsługi łańcuchów grup zagnieżdżonych; zapisano strategię bez weryfikacji"
 
+#, fuzzy
+msgid "Could not read the global settings"
+msgstr "Nie udało się odczytać mapowań grup"
+
 msgid "Could not read the group mappings"
 msgstr "Nie udało się odczytać mapowań grup"
 
 msgid "Could not read the recorded grants"
 msgstr "Nie udało się odczytać zapisanych przydziałów"
+
+#, fuzzy
+msgid "Could not read the setting names in auditChange"
+msgstr "Nie udało się odczytać mapowań grup"
 
 msgid "Could not read tmp file."
 msgstr "Nie udało się odczytać pliku tymczasowego."
@@ -3254,6 +3266,14 @@ msgstr "Nie udało się zapisać przyznanych zasobów docelowych"
 #, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Nie udało się zapisać przyznanych zasobów docelowych"
+
+#, fuzzy
+msgid "Could not redact a named auditChange setting row"
+msgstr "Nie udało się utworzyć katalogu pośredniego."
+
+#, fuzzy
+msgid "Could not redact an unnamed auditChange setting row"
+msgstr "Nie udało się utworzyć katalogu pośredniego."
 
 msgid "Could not register"
 msgstr "Nie udało się zarejestrować"

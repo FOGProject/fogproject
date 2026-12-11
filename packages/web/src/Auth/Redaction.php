@@ -15,6 +15,7 @@ namespace FOG\Auth;
 
 use FOG\Base\FOGBase;
 use FOG\Base\HookManager;
+use FOG\Items\Setting;
 use FOG\Router\Route;
 
 /**
@@ -334,11 +335,35 @@ class Redaction extends FOGBase
      */
     public static function values($class, $field, $old, $new)
     {
-        if (self::isSensitive($class, $field)) {
+        // A Setting row is a key/value pair: the field is always 'value', so
+        // the field name says nothing. Whether the value is a secret depends
+        // on the row's key, which Route::isSensitiveSetting() classifies from
+        // static arrays only (no autoload re-entry).
+        if (self::isSensitive($class, $field)
+            || self::_isSensitiveSettingValue($class, $field)
+        ) {
             return ['old' => null, 'new' => null, 'redacted' => 1];
         }
 
         return ['old' => $old, 'new' => $new, 'redacted' => 0];
+    }
+    /**
+     * Whether this is the value field of a sensitive Setting row.
+     *
+     * @param mixed  $class object or class name
+     * @param string $field friendly key
+     *
+     * @return bool
+     */
+    private static function _isSensitiveSettingValue($class, $field)
+    {
+        if (!$class instanceof Setting
+            || 'value' !== strtolower(trim((string)$field))
+        ) {
+            return false;
+        }
+
+        return Route::isSensitiveSetting((string)$class->get('name'));
     }
     /**
      * Drops the memoized map. For tests that mutate the registries.
