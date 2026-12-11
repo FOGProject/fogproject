@@ -654,7 +654,8 @@ class Group extends FOGController
     public function removeBundles($removeArray)
     {
         // Unlinking an out-of-scope grantor defeats the bundle lock (#2707).
-        // deletemass() repeats this check; a path that skips it still fails.
+        // The model path judges its own unlink: deletemass() judges only a
+        // bundle delete, and the REST row delete judges in Route::delete().
         $this->assertUnlinkInScope();
         Route::deletemass(
             'groupbundleassociation',

@@ -314,8 +314,9 @@ class Bundle extends FOGController
      */
     public function removeItems($type, array $itemIDs)
     {
-        // Repeats deletemass()'s check on purpose: a path that skips
-        // deletemass is still refused.
+        // The model path judges its own item change: deletemass() judges
+        // only a bundle delete, and the REST row delete judges in
+        // Route::delete().
         $this->assertItemsChangeable();
         Route::deletemass(
             'bundleitem',

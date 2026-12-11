@@ -8786,9 +8786,9 @@ class Route extends FOGBase
      * A bundle or bundleitem delete is refused when a grantor of the bundle
      * is outside the user's sites. A grant delete is judged by the STORED
      * owner: unlinking an out-of-scope grantor would defeat that lock. A
-     * host grant on a host out of scope is a 404 (as the reference check
-     * answers); a group grant on a group out of the user's group scope, or
-     * with a member outside their sites, is a 403 with the group refusal.
+     * grant on a host or group out of the user's scope is a 404, so the
+     * answer does not confirm it exists; a grant on a group in scope with a
+     * member outside their sites is a 403 with the unlink refusal.
      *
      * The rows are chosen by the same filter deletemass() deletes by: a
      * mass delete carries its filter in the body, not in $whereItems.
@@ -10236,7 +10236,9 @@ class Route extends FOGBase
             // instead of a bare row delete that orphaned every association.
             return self::deletemass($class, $whereItems);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            // A 404 answers the class's own not-found body, so a row the
+            // caller cannot see reads the same as a row that is missing.
+            self::_sendCaughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }

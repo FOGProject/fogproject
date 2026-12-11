@@ -1490,7 +1490,8 @@ list($line, $writes) = restCall(
 );
 $t->check(
     'DELETE groupbundleassociation/{id} of a group outside the group scope: 404',
-    refusedStatus($line, 404, REFERENCE_MSG)
+    // The class's own not-found body: a hidden row reads as a missing one.
+    refusedStatus($line, 404, 'No such groupbundleassociation.')
     && 0 === deletesFrom($writes, 'groupBundleAssoc')
 );
 list($line, $writes) = restCall(
@@ -1530,7 +1531,7 @@ $t->check(
 list($line, $writes) = restCall('delete', 'bundleassociation', 1, 'DELETE', [], $assocWorld);
 $t->check(
     'DELETE bundleassociation/{id} of a host outside the site: 404, no row deleted',
-    refusedStatus($line, 404, REFERENCE_MSG)
+    refusedStatus($line, 404, 'No such bundleassociation.')
     && 0 === deletesFrom($writes, 'bundleAssoc')
 );
 list($line, $writes) = restCall('delete', 'bundleassociation', 2, 'DELETE', [], $assocWorld);
