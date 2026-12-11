@@ -39,9 +39,10 @@
  * base64 form the FOG UI displays (Route::_testToken() and Route::_testAuth()
  * base64_decode the header), and each is sent verbatim in the headers
  * fog-api-token and fog-user-token. The tool never prints, logs or reports
- * them. It checks them first with GET /whoami and stops if the server
- * rejects them, because a 401 or 403 is documented on every operation and
- * would otherwise read as OK.
+ * them. The document itself needs a login, so rejected credentials stop the
+ * run at the document fetch with its status. Then it checks them with
+ * GET /whoami and stops if the server rejects them, because a 401 or 403 is
+ * documented on every operation and would otherwise read as OK.
  *
  * What runs:
  *   - GET with no path parameter: called.
@@ -198,7 +199,9 @@ $r = $send('GET', '/system/openapi', null);
 $doc = 200 === $r['status'] ? json_decode($r['body'], true) : null;
 if (!is_array($doc) || !isset($doc['paths'])) {
     fwrite(STDERR, 'could not read the OpenAPI document from ' . $base . '/system/openapi (status '
-        . $r['status'] . ('' !== (string)$r['error'] ? ': ' . $r['error'] : '') . ")\n");
+        . $r['status'] . ('' !== (string)$r['error'] ? ': ' . $r['error'] : '') . ")\n"
+        // The document needs a login, so 401 here means the credentials.
+        . (401 === (int)$r['status'] ? "the server rejected the credentials\n" : ''));
     exit(2);
 }
 

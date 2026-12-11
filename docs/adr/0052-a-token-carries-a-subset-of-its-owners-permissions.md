@@ -45,6 +45,7 @@ Facts in the code today:
 - `system/openapi` and `swagger.json` are in `$unauthexact`
   (`Route.php`, ~1169-1187). `API_VALID_CLASSES` runs before dispatch, so the
   document lists every installed plugin class. Only `FOG_API_ENABLED` gates it.
+  (State on 2026-12-10. D8, amended 2026-12-11, moved both behind a login.)
 
 ## Decision
 
@@ -185,18 +186,22 @@ stays enough for the question "was this used this month".
   this user hold" with a per-request cache keyed by user id. A per-token answer
   needs a second key.
 
-### D8. `system/openapi` and `swagger.json`: keep them open by default, add a setting (1.x-additive)
+### D8. `system/openapi` and `swagger.json`: require a login (amended 2026-12-11)
 
-Recommendation: a setting `FOG_API_OPENAPI_PUBLIC`, default `1` (open, today's
-behavior). When an admin sets `0`, both paths require authentication. They
-stay in the router's normal auth path. The setting is a `globalSettings` row,
-so the 1.x schema change is one settings row (`setSetting()` does not create it).
+Decision (maintainer, 2026-12-11): both paths require a login, with no
+setting. Any signed-in caller may read them. They left `$unauthexact` and
+stay on the router's normal auth path. This replaces the earlier
+recommendation below (a setting, default open), which this ADR proposed on
+2026-12-10.
 
 | Option | For | Against |
 |---|---|---|
-| Keep open, no setting | No change. Generators fetch anonymously. | Lists every plugin class and every route to anyone who reaches the server. No way to close it. |
-| Authenticate always | Closes the inventory leak. | Breaks every generator and every integrator that fetches the spec before it has a token. Breaks the 1.6 default behavior with no warning. |
-| Setting, default open (chosen) | No upgrade change. An admin who needs it closed can close it. | The default install still discloses the inventory. |
+| Keep open, no setting | No change. Generators fetch anonymously. | Lists every plugin class, every route, the build and the server address to anyone who reaches the server. No way to close it. |
+| Authenticate always (chosen) | Closes the inventory leak on every install, the default included. An integrator already holds a token. | A tool that fetched the spec with no credentials must now send the token headers. The fog-docs API reference and the release notes say so. |
+| Setting, default open (proposed 2026-12-10, not taken) | No upgrade change. | The default install still discloses the inventory, and few admins would find the setting. |
+
+The details below describe the setting that was not built. They are kept
+for the record.
 
 Details:
 
@@ -223,7 +228,7 @@ full permissions. The table lists each path that skips the token check.
 | `fog-api-token` + `fog-user-token` headers | `Route::_testToken()`, `_testAuth()` | Binds the owner with full permissions. Needs `users.uAllowAPI`. | A holder of the plaintext `uAPIToken` has the owner's full access. No scope applies. | Leave as is in 1.x (ADR 0027 keeps it untouched). Document that scopes apply only to Bearer tokens. Deprecate in 2.0. |
 | HTTP basic auth | `_testAuth()` | Password check, then `uAllowAPI`. Needs the server-wide token. | A password is an unscoped, full credential. | Leave as is in 1.x. Remove in 2.0 for API use. |
 | Session cookie | `Route::$sessionAuthed`, ~1213 | Browser session. CSRF applies to changes. | A scope never applies. A session is a person, not an integration. | Leave as is. This is correct: a token scope narrows a machine credential. |
-| Unauthenticated routes | `$unauthexact`, `$unauthprefixes` | `system/status`, `system/info`, `system/openapi`, `swagger.json`, `bandwidth`, `agent/v1/enroll`, public plugin routes. | They need no token, so a scope never applies. | `openapi` and `swagger.json` get D8. The rest stay open for the reason their comments give. |
+| Unauthenticated routes | `$unauthexact`, `$unauthprefixes` | `system/status`, `system/info`, `bandwidth`, `agent/v1/enroll`, public plugin routes. `system/openapi` and `swagger.json` were here until D8 (amended 2026-12-11) moved them behind a login. | They need no token, so a scope never applies. | They stay open for the reason their comments give. |
 | fog-agent client certificate | `Route::_agentPrincipal()` | A bound host. No user. | Outside the token model. | Out of scope. A scope never applies. |
 | Impersonation (ADR 0033) | `_assertImpersonationPermits()` | A second identity inside a span. | A scoped token may start a span only if it holds the permission that starts one. | The scope check runs in `can()`, so it already applies. Confirm in the build with a test. |
 
@@ -250,7 +255,7 @@ Each one narrows access. None grants new access.
 ## Consequences
 
 **Schema change, 1.x.** Two nullable columns on `apiTokens`: `atScopes TEXT NULL`
-and `atExpires DATETIME NULL`. One settings row, `FOG_API_OPENAPI_PUBLIC`.
+and `atExpires DATETIME NULL`. D8 needs no settings row (amended 2026-12-11).
 One optional settings row, `FOG_API_TOKEN_MAX_DAYS`. Both columns default to
 NULL, so every row that exists keeps its behavior. The schema step must be
 guarded like the neighboring steps, because `working-1.6` and `dev-branch`
@@ -294,7 +299,7 @@ parameter it may want. List this in the PR body.
 | D5 last-used | exists | none |
 | D6 OIDC | 1.x-additive | none; docs only |
 | D7 site boundary | 1.x-additive (no per-token site); 2.0 (per-token site subset) | none in 1.x |
-| D8 OpenAPI visibility | 1.x-additive (setting); 2.0 (default closed) | one settings row |
+| D8 OpenAPI visibility | 1.x, shipped 2026-12-11: login required, no setting | none |
 | D9 legacy credentials | 1.x documents; 2.0 retires | none |
 
 ## Alternatives rejected
@@ -308,7 +313,7 @@ parameter it may want. List this in the PR body.
 | `atReadOnly` flag beside scopes. | Two enforcement paths for one idea. |
 | Force every token to re-issue on upgrade. | Breaks every integration. See D2. |
 | Make `resolve()` honor `uAllowAPI`. | Reverses ADR 0027 and breaks tokens for accounts whose `uAllowAPI` is off today. Needs its own decision. |
-| Authenticate the OpenAPI document with no setting. | Breaks generators with no warning. See D8. |
+| Authenticate the OpenAPI document with no setting. | Rejected on 2026-12-10, then chosen on 2026-12-11. See D8. |
 | OAuth 2.0 scopes through an IdP. | ADR 0027 rejected FOG as an authorization server. Revisit with a 2.0 resource-server design. |
 | Scope filter in `Route` only. | Misses the inline `can()` and `assertCan()` checks in handlers. |
 
@@ -319,7 +324,7 @@ parameter it may want. List this in the PR body.
 | Does the 1.x token-create API reject unknown fields, so a `scopes` field sent to an older server fails loudly? | Yes on the new server. An older server cannot be fixed. Document that a client reads back the created token's scopes. |
 | Should the owner's `uAPIToken` and basic auth accept scopes too? | No. A user has one `uAPIToken` and no label to attach a scope list to. Retire both for API use in 2.0. |
 | Should a scoped token be able to issue a new token at all? | Only with an explicit `apitoken.create` scope, and never wider than itself. |
-| Should `FOG_API_OPENAPI_PUBLIC` default to closed in 1.x? | No. Default open in 1.x, default closed in 2.0. |
+| Should `FOG_API_OPENAPI_PUBLIC` default to closed in 1.x? | Superseded: D8 (amended 2026-12-11) requires a login with no setting. |
 | Does a token expiry need an admin-set maximum in the first release? | Ship the setting with default 0 (no limit). It changes nothing until an admin sets it. |
 | Should a per-token site subset ship in 1.x? | No. 2.0, after `SiteScope` carries a second cache key. |
 | Should an IdP-disabled OIDC account's tokens stop working at once? | Not in this ADR. Name the gap in the plugin docs. Revisit with a periodic account re-check in 2.0. |

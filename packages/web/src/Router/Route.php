@@ -1498,11 +1498,9 @@ class Route extends FOGBase
         $unauthexact = [
             $webrootbase . 'system/status',
             $webrootbase . 'system/info',
-            $webrootbase . 'system/openapi',
-            // swagger.json is where a great many people and tools look first,
-            // Swagger UI having been the name for this long before it was
-            // renamed OpenAPI. Same handler, same document.
-            $webrootbase . 'swagger.json',
+            // system/openapi and swagger.json are not here: they need a
+            // login. The document names this server's installed plugins,
+            // its build and its address, which fingerprint the server.
             // fog-agent enrollment. The caller has no certificate yet -- that
             // is what it is asking for -- so it cannot authenticate. The
             // handler issues nothing on its own authority: see
@@ -1964,8 +1962,8 @@ class Route extends FOGBase
      * Rejected rather than silently ignored. Dropping the key would answer
      * with the UNFILTERED set, which is a worse surprise than an error --
      * a caller asking for one host would get all of them. The field names
-     * are already public in the OpenAPI document, so naming them here tells
-     * an attacker nothing they could not read from /system/openapi.
+     * are in the OpenAPI document, which any signed-in caller may read, so
+     * naming them here tells the caller nothing new.
      *
      * @param array  $whereItems The request-supplied filter.
      * @param string $class      The entity being filtered.
@@ -4904,10 +4902,9 @@ class Route extends FOGBase
     /**
      * Serves an OpenAPI description of this server's API.
      *
-     * Unauthenticated, alongside status/info, so a client can discover what
-     * it is talking to before it has credentials. It exposes only the shape
-     * of the API -- class names, field names and types -- all of which are
-     * already public in the source, and no data.
+     * Needs a login. It carries no data, but it names this server's
+     * installed plugins, its build and its address, so it is not served to
+     * an anonymous caller. Any signed-in caller may read it.
      *
      * Built per request rather than read from a shipped file, because
      * $validClasses and the sensitive-field lists are both mutated at

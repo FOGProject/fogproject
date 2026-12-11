@@ -8449,6 +8449,10 @@ msgstr "Nom de la table à supprimer requis."
 msgid "Needs a 256-bit key!"
 msgstr "Nécessite une clé de 256 bits !"
 
+#, fuzzy
+msgid "Needs a login. Generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
+msgstr "Non authentifiée, cette ressource est générée à chaque requête à partir des métadonnées de routage et de modèle en temps réel de ce serveur. Elle est également disponible à l'adresse /swagger.json, où la plupart des outils effectuent leur première recherche."
+
 msgid "Needs operator review"
 msgstr "Vérification par un opérateur nécessaire"
 
@@ -16099,9 +16103,6 @@ msgstr ""
 
 msgid "Unattributed"
 msgstr "Non attribué"
-
-msgid "Unauthenticated, and generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
-msgstr "Non authentifiée, cette ressource est générée à chaque requête à partir des métadonnées de routage et de modèle en temps réel de ce serveur. Elle est également disponible à l'adresse /swagger.json, où la plupart des outils effectuent leur première recherche."
 
 msgid "Unauthenticated, because this is how an agent obtains the client certificate it will authenticate with afterward. The agent posts a certificate signing request and its firmware identity; the server resolves the machine the way iPXE registration does and answers issued, pending or denied. Pending is the normal first answer for a machine nobody has approved yet -- the agent polls until an admin decides on /agent/enrollment/{id}/{action}, an enrollment token pre-approves it, or the server itself imaged the host recently (FOG_AGENT_ENROLL_DEPLOY_WINDOW). A pending agent can do nothing else: without a certificate no other agent route accepts it. Protocol 1."
 msgstr "Non authentifié, car c'est ainsi qu'un agent obtient le certificat client avec lequel il s'authentifiera ultérieurement. L'agent envoie une requête de signature de certificat et l'identité de son firmware ; le serveur résout la machine de la même manière que lors d'un enregistrement iPXE et répond par « accordé », « en attente » ou « refusé ». « En attente » est la première réponse habituelle pour une machine non encore approuvée : l'agent interroge le serveur jusqu'à ce qu'un administrateur prenne une décision sur /agent/enrollment/{id}/{action}, qu'un jeton d'inscription le pré-approuve ou que le serveur lui-même ait récemment déployé l'image système sur l'hôte (FOG_AGENT_ENROLL_DEPLOY_WINDOW). Un agent en attente ne peut rien faire d'autre : sans certificat, aucune autre route d'agent ne l'accepte. Protocole 1."

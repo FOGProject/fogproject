@@ -4843,7 +4843,7 @@ class OpenAPI extends FOGBase
                     '',
                     'openapi',
                     _('This document'),
-                    _('Unauthenticated, and generated per request from this '
+                    _('Needs a login. Generated per request from this '
                         . 'server\'s live routing and model metadata. Also '
                         . 'served at /swagger.json, which is where most '
                         . 'tooling looks first.'),

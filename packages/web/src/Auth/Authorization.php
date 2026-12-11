@@ -501,12 +501,12 @@ class Authorization extends FOGBase
         // usergroup.view and role.view, so it can disclose nothing the caller
         // could not already list.
         'savedfiltertargets' => null,
-        // The API description, and its swagger.json alias. Public for the
-        // same reason status/info are: a client should be able to discover
-        // what it is talking to before it has credentials. Both expose only
-        // the shape of the API -- class names, field names, types, all
-        // already public in the source -- and no data. Declared here rather
-        // than left to the unknown-route fallback so the intent is recorded.
+        // The API description, and its swagger.json alias. The router
+        // requires a login for both: the document names this server's
+        // installed plugins, its build and its address. Once signed in, any
+        // caller may read it. It carries no data, and every API client needs
+        // it. Declared here rather than left to the unknown-route fallback
+        // so the intent is recorded.
         'openapi' => null,
         'openapiSwaggerAlias' => null,
         // fog-agent enrollment: public by construction (the caller is asking

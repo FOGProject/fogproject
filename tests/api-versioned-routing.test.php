@@ -59,12 +59,21 @@ $t->check('v1 system/export 401 is application/problem+json', 0 === strpos($v1['
 $t->check('v1 system/export is not served to a bearer-less caller', false === strpos($v1['body'], '"rows"'));
 
 // A route that is public stays public under the prefix.
-$open = $run('GET', '/fog/api/v1/system/openapi');
-$t->check('v1 system/openapi needs no auth (200)', 200 === $open['status']);
-$doc = json_decode($open['body'], true);
-$t->check('v1 system/openapi is the OpenAPI document', is_array($doc) && isset($doc['openapi']));
-$swagger = $run('GET', '/fog/api/v1/swagger.json');
-$t->check('v1 swagger.json needs no auth (200)', 200 === $swagger['status']);
+$status = $run('GET', '/fog/api/v1/system/status');
+$t->check('v1 system/status needs no auth (200)', 200 === $status['status']);
+
+// The OpenAPI document needs a login under either spelling: it names the
+// server's installed plugins, its build and its address. A signed-in
+// caller reads it.
+foreach (['/fog/system/openapi', '/fog/swagger.json', '/fog/api/v1/system/openapi', '/fog/api/v1/swagger.json'] as $path) {
+    $anon = $run('GET', $path);
+    $t->check("$path without a login is 401", 401 === $anon['status']);
+    $t->check("$path without a login carries no document", false === strpos($anon['body'], '"openapi"'));
+    $authed = $run('GET', $path, '', true);
+    $t->check("$path with tokens is 200", 200 === $authed['status']);
+    $doc = json_decode($authed['body'], true);
+    $t->check("$path with tokens is the OpenAPI document", is_array($doc) && isset($doc['openapi']));
+}
 
 // The agent channel does not nest.
 $agent = $run('GET', '/fog/api/v1/agent/v1/poll');
