@@ -118,8 +118,9 @@ class Group extends FOGController
      */
     public function destroy($field = 'id')
     {
-        // Deliberate repeat of the check Route::deletemass() makes at depth 0,
-        // for paths that reach destroy() without going through deletemass().
+        // Checks the raw id. deletemass() checks the ids getIds() returns,
+        // which the request's group scope can narrow, so this is the check
+        // that holds for the page delete whatever that scope drops.
         self::assertDeleteInScope([$this->get('id')]);
         // Funnel cleanup through the single cascade authority (the group case in
         // Route::deletemass removes groupassociation rows and fires
@@ -133,8 +134,8 @@ class Group extends FOGController
      *
      * Deleting a group removes the grants it carried from every member, so a
      * bounded caller must not delete a group that reaches a host outside
-     * their sites (#2713). It undoes the refusals of #2384 and the bundle
-     * lock. One query reads the members of all the ids; the scope is
+     * their sites (#2713). Such a delete undoes the refusals of #2384 and
+     * the bundle lock. One query reads the members of all the ids; the scope is
      * compared in PHP, as hasMembersOutsideScope() does.
      *
      * @param array $ids the group ids about to be deleted
