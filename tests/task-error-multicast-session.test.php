@@ -114,7 +114,10 @@ if ('cli' !== PHP_SAPI) {
             if (0 === strpos($one[0], 'INSERT INTO `taskLog`')) {
                 $logged = true;
             }
-            if (0 === strpos($one[0], 'INSERT INTO `tasks`')
+            // A loaded task is saved as UPDATE ... SET <changed columns>.
+            if ((0 === strpos($one[0], 'INSERT INTO `tasks`')
+                    || (0 === strpos($one[0], 'UPDATE `tasks` SET')
+                        && false !== strpos($one[0], ':fog_pk_id')))
                 && in_array(TaskState::getFailedState(), $one[1], false)
             ) {
                 $failed = true;

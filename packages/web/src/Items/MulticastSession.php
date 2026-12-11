@@ -1002,10 +1002,14 @@ class MulticastSession extends FOGController
      * Takes the stored shutdown flag before cancel() or complete() saves.
      *
      * The multicast manager loads the session once, when it first sees it,
-     * and later calls cancel() or complete() on that object. save() writes
-     * every field, so without this it puts back the flag the session
-     * started with, after an admin changed it with setShutdown() (#2286).
-     * Retry incomplete hosts then made its tasks with the old flag.
+     * and later calls cancel() or complete() on that object. save() used to
+     * write every field and so put back the flag the session started with,
+     * after an admin changed it with setShutdown() (#2286). It now writes
+     * only what was set, so the old flag is no longer written back. The
+     * stored flag is still taken here, so the object, and the retry that
+     * reads it, carry it. It goes into the data and into the loaded
+     * snapshot, not through set(): the save then writes nothing for it, and
+     * a change made between this read and the save is not written back.
      *
      * @return void
      */
@@ -1017,7 +1021,10 @@ class MulticastSession extends FOGController
             'shutdown'
         );
         if (count($stored) > 0) {
-            $this->set('shutdown', (int)reset($stored));
+            $flag = (int)reset($stored);
+            $this->data['shutdown'] = $flag;
+            $this->original['shutdown'] = $flag;
+            unset($this->dirty['shutdown']);
         }
     }
     /**

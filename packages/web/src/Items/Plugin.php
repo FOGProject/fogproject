@@ -1142,11 +1142,12 @@ class Plugin extends FOGController
             }
             if ($changed) {
                 // Constructed WITH the id, so the row is loaded before the
-                // save. save() writes every databaseField, so saving an
-                // unloaded object would blank the columns discovery does not
-                // set -- state, installed, version, pSchema -- silently
-                // uninstalling every plugin. The load costs a query, which is
-                // why it is on this branch and not the common one.
+                // save and save() UPDATEs only the columns set below. An
+                // unloaded object would INSERT every databaseField and blank
+                // the columns discovery does not set -- state, installed,
+                // version, pSchema -- silently uninstalling every plugin.
+                // The load costs a query, which is why it is on this branch
+                // and not the common one.
                 $plugin = new Plugin($id);
                 foreach ($fields as $field => $value) {
                     $plugin->set($field, $value);

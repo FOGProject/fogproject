@@ -112,7 +112,12 @@ $db->responder = function ($sql, $p) use ($world) {
         }
         return $rows;
     }
-    if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
+    // A new item is an INSERT; a loaded one, save()'s UPDATE of the changed
+    // columns, keyed by :fog_pk_id (a manager's mass UPDATE has none).
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')
+        || (0 === strpos($sql, 'UPDATE `pxeMenu` SET')
+            && false !== strpos($sql, ':fog_pk_id'))
+    ) {
         $world->written[] = $p;
         return [];
     }
@@ -161,8 +166,16 @@ $wroteParent = function ($id, array $fields) use ($world) {
     }
     $world->setField('written', []);
     $item->save();
-    return count($world->written)
-        ? $world->written[0][':pxeParentID_insert']
+    // :_insert on a new item, :_set on a loaded one (only changed columns).
+    $w = count($world->written) ? $world->written[0] : null;
+    if (null === $w) {
+        return 'nothing written';
+    }
+    if (array_key_exists(':pxeParentID_insert', $w)) {
+        return $w[':pxeParentID_insert'];
+    }
+    return array_key_exists(':pxeParentID_set', $w)
+        ? $w[':pxeParentID_set']
         : 'nothing written';
 };
 
@@ -234,8 +247,14 @@ $t->check('an item inside a submenu cannot be made the default',
     $refused(5, ['default' => 1]));
 $t->check('a submenu cannot be made the default',
     $refused(1, ['default' => 1]));
+// Only the default changes, so only it is written: not a parent write, any write.
+$plain = new PXEMenuOptions(4);
+$plain->set('default', 1);
+$world->setField('written', []);
+$plain->save();
 $t->check('a plain top-menu item can be the default',
-    'nothing written' !== $wroteParent(4, ['default' => 1]));
+    1 === count($world->written)
+    && array_key_exists(':pxeDefault_set', $world->written[0]));
 $withDefault = $world->table;
 $withDefault[4]['pxeDefault'] = 1;
 $world->setField('table', $withDefault);

@@ -583,9 +583,13 @@ check('the refused deploy leaves the snapin task and its job alone', 0 === updat
 $GLOBALS['imageOff'] = false;
 $error = taskHost($deploy);
 check('deploy over a queued snapin task throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
-$staleSaved = array_filter(insertsTo('tasks'), function ($ins) {
-    return in_array(77, array_map('intval', array_values($ins['params'])), true);
-});
+// The cancel of a loaded task is save()'s UPDATE ... WHERE taskID=:fog_pk_id.
+$staleSaved = array_filter(
+    array_merge(insertsTo('tasks'), updatesTo('tasks')),
+    function ($ins) {
+        return in_array(77, array_map('intval', array_values($ins['params'])), true);
+    }
+);
 check('the deploy that goes through cancels the stale snapin task', 1 === count($staleSaved), $fails, $checks);
 $GLOBALS['activeTasks'] = [];
 

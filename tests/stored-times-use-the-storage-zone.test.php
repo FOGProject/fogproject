@@ -139,9 +139,10 @@ if ('' === $display) {
 
 // --- 4. the auto-filled createdTime is a stored value --------------------
 
-$save = sz_body($controller, 'save');
+// The auto-fill sits in _bindValue(), which save() calls for every column.
+$save = sz_body($controller, '_bindValue');
 if ('' === $save) {
-    $fails[] = 'FOGController::save() not found';
+    $fails[] = 'FOGController::_bindValue() not found';
 } elseif (!preg_match(
     "/case 'createdTime':.*?self::storageNow\(\)/s",
     $save

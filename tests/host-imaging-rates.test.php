@@ -275,7 +275,11 @@ $seen = ratesCheckoutSeen(
     function ($sql, $params) use ($db) {
         // Only the task save fails.
         $db->error = false;
-        if (0 === strpos($sql, 'INSERT INTO `tasks`')) {
+        // The task is loaded, so save() UPDATEs its changed columns.
+        if (0 === strpos($sql, 'INSERT INTO `tasks`')
+            || (0 === strpos($sql, 'UPDATE `tasks` SET')
+                && false !== strpos($sql, ':fog_pk_id'))
+        ) {
             $db->error = 'boom';
             return [];
         }

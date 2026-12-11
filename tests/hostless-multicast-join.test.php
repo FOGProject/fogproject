@@ -107,6 +107,16 @@ function mcWritesTo(array $seen, $table)
  */
 function mcRow(array $stmt)
 {
+    // save() of a loaded row is UPDATE ... SET <changed columns> WHERE <id>.
+    if (preg_match('#^\s*UPDATE `\w+` SET #', $stmt[0])
+        && preg_match_all('#`([^`]+)`=(:\w+)#', $stmt[0], $mm)
+    ) {
+        $written = [];
+        foreach ($mm[1] as $i => $col) {
+            $written[$col] = ((array)$stmt[1])[$mm[2][$i]] ?? null;
+        }
+        return $written;
+    }
     if (!preg_match('#\(([^)]*)\)\s*VALUES#is', $stmt[0], $m)) {
         return [];
     }

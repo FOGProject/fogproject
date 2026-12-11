@@ -278,7 +278,9 @@ Enrollment::handle(
         'identity' => ['macs' => ['02:46:00:00:00:10']], 'token' => $token],
     '203.0.113.9'
 );
-$t->check('adopt: a row with a real CSR is not overwritten', trim($csr) === $csrOf($fpRig));
+// The row was inserted raw, with the CSR's trailing newline. save() no longer
+// rewrites a column nobody set, so that newline is no longer trimmed away.
+$t->check('adopt: a row with a real CSR is not overwritten', $csr === $csrOf($fpRig));
 // A directory-identity agent on a no-row seat. The first repeat adopts and
 // stores its identity as first contact does, so the SECOND repeat matches the
 // gate: 202, not 409 enrollment_upgrade_requires_new_key.

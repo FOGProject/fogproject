@@ -312,7 +312,24 @@ class Image extends FOGController
                 'host',
                 ['imageID' => $this->get('id')]
             );
-            if (count($this->get('hosts')) > 0) {
+            // What THIS object changed: the hosts it dropped from the list
+            // it first read (and that are still on the image), and the hosts
+            // it added. A host another writer put on the image after that
+            // read is in $ids and not in the list, and is not removed. With
+            // no first read of the list (a new image) the table is the
+            // baseline, as it always was.
+            $hosts = self::positiveIntIds($this->get('hosts'));
+            $base = array_key_exists('hosts', $this->assocBaseline)
+                ? self::positiveIntIds($this->assocBaseline['hosts'])
+                : null;
+            $AddIDs = $hosts;
+            if (null !== $base) {
+                $RemIDs = array_intersect(
+                    array_diff($base, $hosts),
+                    (array)$ids
+                );
+                $AddIDs = array_diff($hosts, $base);
+            } elseif (count($this->get('hosts')) > 0) {
                 $DBIDs = $ids;
             } else {
                 $RemIDs = $ids;
@@ -329,6 +346,7 @@ class Image extends FOGController
                     );
                 }
             }
+            $this->assocBaseline['hosts'] = $hosts;
             $RemIDs = array_filter($RemIDs ?? []);
             if (count($RemIDs) > 0) {
                 (new HostManager())->update(
@@ -346,12 +364,14 @@ class Image extends FOGController
             if (count($this->get('hosts')) < 1) {
                 return $this;
             }
-            (new HostManager())
-                ->update(
-                    ['id' => $this->get('hosts')],
-                    '',
-                    ['imageID' => $this->get('id')]
-                );
+            if (count($AddIDs) > 0) {
+                (new HostManager())
+                    ->update(
+                        ['id' => array_values($AddIDs)],
+                        '',
+                        ['imageID' => $this->get('id')]
+                    );
+            }
         }
         $find = [
             'imageID' => $this->get('id'),

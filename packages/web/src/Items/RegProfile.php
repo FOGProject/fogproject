@@ -328,6 +328,9 @@ class RegProfile extends FOGController
                 )
             );
         }
+        // Straight into $data, not set(): the row is already written above,
+        // so the value must NOT be dirty. save() persists only dirty columns
+        // and would otherwise write it a second time.
         $this->data['nextNumber'] = $newInt;
         return $this;
     }
@@ -403,6 +406,8 @@ class RegProfile extends FOGController
         if (false !== $res->error) {
             return false;
         }
+        // Straight into $data, not set(): intentionally not dirty-tracked.
+        // The row is already written above, and save() never carries it.
         $this->data['menuID'] = $menuID;
         return true;
     }
@@ -548,11 +553,12 @@ class RegProfile extends FOGController
         $stored = $this->_storedState();
         $this->_assertUsable((int) ($stored['menuID'] ?? 0));
         // The main write never carries rpNextNumber for a stored profile.
-        // Registrations claim numbers with their own atomic UPDATE, and
-        // FOGController::save() writes every field it holds, so a save made
-        // from a stale copy (any tab of the edit page) would set the counter
-        // back and let two machines get one name. changeNextNumber() is the
-        // only way to move it. A new profile has no claims yet and writes it.
+        // Registrations claim numbers with their own atomic UPDATE.
+        // FOGController::save() writes only the columns a caller set, but a
+        // caller that set() it from a stale copy (any tab of the edit page)
+        // would set the counter back and let two machines get one name.
+        // changeNextNumber() is the only way to move it. A new profile has
+        // no claims yet and writes it.
         //
         // rpMenuID is never in the main write, new profile or not: the
         // server alone says which menu entry a profile owns (_syncMenu()),

@@ -178,14 +178,18 @@ if (strpos($squashed, $branch) === false) {
     $failures[] = 'the foreign-key branch no longer excludes $notInt keys';
 }
 
-// The lookup has to be built before the loop that reads it, or every model
-// silently loses the exclusion.
+// The lookup has to be built before the call that reads it, or every model
+// silently loses the exclusion. The branch itself sits in _bindValue(), which
+// takes the lookup as a parameter, so the order that matters is save()
+// building it before it calls _bindValue().
+$call = '$this->_bindValue($key,$column,$this->get($key),$required,$notInt';
 $checks++;
-if (strpos($squashed, $build) !== false
-    && strpos($squashed, $branch) !== false
-    && strpos($squashed, $build) > strpos($squashed, $branch)
+if (false === strpos($squashed, $call)) {
+    $failures[] = 'save() no longer hands the $notInt lookup to _bindValue()';
+} elseif (strpos($squashed, $build) !== false
+    && strpos($squashed, $build) > strpos($squashed, $call)
 ) {
-    $failures[] = '$notInt is built after the branch that reads it';
+    $failures[] = '$notInt is built after the call that reads it';
 }
 
 // ---------------------------------------------------------------

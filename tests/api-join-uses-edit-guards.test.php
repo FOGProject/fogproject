@@ -111,21 +111,31 @@ $join = function ($body) use ($classVars, &$writes) {
     return '';
 };
 
-$pass = ':' . $cols['password'] . '_insert';
-$display = ':' . $cols['display'] . '_insert';
+// save() UPDATEs an existing row with only the columns that changed, so the
+// password the body did not name is not in the statement at all. That is
+// stronger than writing the stored hash back: nothing can re-hash it, and a
+// concurrent password change is not undone.
+$pass = ':' . $cols['password'] . '_set';
+$display = ':' . $cols['display'] . '_set';
 
-// 1. An unnamed password is written back exactly as stored.
-$err = $join(['ids' => [1], 'description' => 'x']);
-$t->check("join with only description completed (got: $err)", '' === $err);
+// 1. An unnamed password is not written.
+$err = $join(['ids' => [1], 'display' => 'x']);
+$t->check("join with only display completed (got: $err)", '' === $err);
 $t->check(
-    'join with only description wrote the user row once',
+    'join with only display wrote the user row once',
     1 === count($writes)
 );
-$stored = isset($writes[0][$pass]) ? $writes[0][$pass] : null;
 $t->check(
-    'join re-hashed the stored password hash, which locks the user out '
-    . "(stored $hash, wrote " . var_export($stored, true) . ')',
-    $hash === $stored
+    'join did not write the stored password (it would re-hash it and lock the user out)',
+    !isset($writes[0][$pass]) && !in_array($hash, (array)($writes[0] ?? []), true)
+);
+
+// 1b. A field the model does not have is not set, so nothing is written.
+$err = $join(['ids' => [1], 'description' => 'x']);
+$t->check("join with an unknown field completed (got: $err)", '' === $err);
+$t->check(
+    'join with an unknown field wrote nothing',
+    0 === count($writes)
 );
 
 // 2. A named field still lands, and the password is still untouched.
@@ -136,8 +146,8 @@ $t->check(
     isset($writes[0][$display]) && 'New Display' === $writes[0][$display]
 );
 $t->check(
-    'join with display re-hashed the stored password hash',
-    isset($writes[0][$pass]) && $hash === $writes[0][$pass]
+    'join with display wrote the password',
+    !isset($writes[0][$pass])
 );
 
 // 3. A server-owned field is refused like edit() refuses it.
