@@ -368,9 +368,9 @@ class Image extends FOGController
                 );
                 unset($RemIDs);
             }
-            if (count($this->get('hosts')) < 1) {
-                return $this;
-            }
+            // No early return for an emptied list (#2689): the storage
+            // groups, the primary group and the closing load() below must
+            // still run. With no hosts, $AddIDs is empty.
             if (count($AddIDs) > 0) {
                 (new HostManager())
                     ->update(

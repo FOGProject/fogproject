@@ -254,6 +254,49 @@ $id->save();
 // The list as read was [2, 3], and was replaced by [1]: 2 and 3 go, 1 stays on.
 $t->check('a whole-list set() removes what was read and is absent', [1] === hostsOfImage($pdo));
 
+// Emptying the host list must not skip the rest of save() (#2689): the
+// storage groups set in the same save are written too.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'sg1'), (2, 'sg2')");
+$pdo->exec(
+    'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) '
+    . "VALUES (7, 1, '1')"
+);
+$ie = new Image(7);
+$ie->set('hosts', []);
+$ie->set('storagegroups', [2]);
+$t->check('an image with its last host removed saves', (bool)$ie->save());
+$t->check('the image has no host', [] === hostsOfImage($pdo));
+$groups = array_map(
+    'intval',
+    $pdo->query('SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = 7 ORDER BY 1')
+        ->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check(
+    'the storage groups set in the same save are written (got ' . json_encode($groups) . ')',
+    [2] === $groups
+);
+// A primary group that is kept gets its flag back on the same kind of save.
+$pdo->exec('UPDATE `hosts` SET `hostImage` = 7 WHERE `hostID` = 1');
+$pdo->exec("UPDATE `imageGroupAssoc` SET `igaPrimary` = '1' WHERE `igaImageID` = 7");
+$ig = new Image(7);
+$ig->get('hosts');
+$ig->set('hosts', []);
+$ig->set('storagegroups', [1, 2]);
+$t->check('an image saves with its last host removed and a group added', (bool)$ig->save());
+$groups = array_map(
+    'intval',
+    $pdo->query('SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = 7 ORDER BY 1')
+        ->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check('the added group is written (got ' . json_encode($groups) . ')', [1, 2] === $groups);
+$primary = $pdo->query(
+    "SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = 7 AND `igaPrimary` = '1'"
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'the kept primary group is still primary (got ' . json_encode($primary) . ')',
+    ['2'] === array_map('strval', $primary)
+);
+
 // ---------------------------------------------------------------------------
 // 7. An object that read nothing (new) still gets every link it names.
 // ---------------------------------------------------------------------------
