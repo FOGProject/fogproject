@@ -3720,9 +3720,11 @@ class GroupManagement extends FOGPage
         // a new task: buildSelectBox() keeps a selected item even when it is
         // disabled (so an edit form never drops the stored value), which
         // here would preselect an image the server then refuses.
-        return (new ImageManager())->count(
+        $enabled = Route::getList(
+            'image',
             ['id' => $onlyImageID, 'isEnabled' => 1]
-        ) > 0 ? $onlyImageID : 0;
+        );
+        return count($enabled) > 0 ? $onlyImageID : 0;
     }
     /**
      * Actually creates the tasking.

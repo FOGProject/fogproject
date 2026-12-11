@@ -137,13 +137,24 @@ if (!preg_match(
     . 'foreach \(Route::getList\(\'host\', \$find\) as \$host\) \{'
     . '\s*\$memberImages\[\(int\)\$host->imageID\] = true;\s*\}.*?'
     . '\$onlyImageID = \(int\)key\(\$memberImages\);\s*'
-    . 'return 1 === count\(\$memberImages\) && \$onlyImageID > 0#s',
+    . 'if \(1 !== count\(\$memberImages\) \|\| \$onlyImageID < 1\) \{\s*'
+    . 'return 0;#s',
     $page
 ) || preg_match(
     '#if \(\$this->obj->doMembersHaveUniformImages\(\)\)#',
     $page
 )) {
     $fails[] = 'the form can preselect an image when a member has no image';
+}
+// A disabled image is never preselected for a new task: buildSelectBox()
+// keeps a selected item even when disabled, and the server refuses it.
+if (!preg_match(
+    '#Route::getList\(\s*\'image\',\s*\[\'id\' => \$onlyImageID, '
+    . '\'isEnabled\' => 1\]\s*\);\s*return count\(\$enabled\) > 0 \? '
+    . '\$onlyImageID : 0;#',
+    $page
+)) {
+    $fails[] = 'the form can preselect a disabled image';
 }
 
 // The scheduler passes the stored pick on.
