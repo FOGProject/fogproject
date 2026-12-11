@@ -91,7 +91,7 @@
             if (err) {
                 return;
             }
-            mintModal.modal('hide');
+            $.hideModal(mintModal);
             // The only time the token exists on screen.
             mintedToken.val(data.token);
             showTokenModal.modal('show');
@@ -116,7 +116,7 @@
     confirmRevoke.on('click', function() {
         revokeBtn.prop('disabled', true);
         $.apiCall(method, base + 'deleteAgentTokens', {tokens: $.getSelectedIds(table)}, function(err) {
-            revokeModal.modal('hide');
+            $.hideModal(revokeModal);
             table.ajax.reload(null, false);
         });
     });

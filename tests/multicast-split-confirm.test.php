@@ -129,7 +129,7 @@ $t->check('the split helper keys on a 409 with a splits list', 1 === preg_match(
 $t->check('the conflict helper still keys on its own list, so each ignores the other\'s 409', 1 === preg_match('/!Array\.isArray\(jqXHR\.responseJSON\.conflicts\)/', $common));
 $t->check('the split helper binds namespaced and unbinds first', 1 === preg_match('/\.off\(\'\.fogTaskSplit\'\)\s+\.on\(\'show\.bs\.modal\.fogTaskSplit\'/', $common));
 $t->check('the split helper builds names with .text()', 1 === preg_match('/\$\(\'<td>\'\)\.text\(s\.name/', $common));
-$t->check('confirming resubmits, stopping does not', 1 === preg_match('/#task-split-start\', function\(\) \{\s+confirmed = true;\s+resubmit\(\);/', $common) && 1 === preg_match('/#task-split-stop\', function\(\) \{\s+modal\.modal\(\'hide\'\);/', $common));
+$t->check('confirming resubmits, stopping does not', 1 === preg_match('/#task-split-start\', function\(\) \{\s+confirmed = true;\s+resubmit\(\);/', $common) && 1 === preg_match('/#task-split-stop\', function\(\) \{\s+\$\.hideModal\(modal\);/', $common));
 $t->check('the commit button is primary and floats end, as the dismiss floats start', 1 === preg_match('/id="task-split-start" \'\s+\+ \'class="btn btn-primary float-end"/', $common) && 1 === preg_match('/id="task-split-stop" \'\s+\+ \'class="btn btn-outline-secondary float-start"/', $common));
 $t->check('no start label hides the start button and the question', 1 === preg_match('/\.text\(labels\.start \|\| \'\'\)\.toggle\(!!labels\.start\)/', $common) && 1 === preg_match('/task-split-question\'\)\.toggle\(!!labels\.question\)/', $common));
 $t->check('a close with no confirmation calls onDismiss', 1 === preg_match('/if \(!confirmed && typeof onDismiss === \'function\'\) \{\s+onDismiss\(\);/', $common));
@@ -141,7 +141,7 @@ $t->check('the group modal re-posts a split confirmation as a hidden field', 1 =
 $t->check('the group modal keeps one answer while it asks the other', 1 === preg_match('/answer\(\'conflicts\', choice\);\s+send\(\);\s+\}, clearAnswers\)\) \{\s+return;\s+\}\s+if \(\$\.groupTaskSplit/', $edit));
 $t->check('the group modal does not clear an answer before a 409 is handled', 1 === preg_match('/processForm\(function\(err\) \{\s+if \(err\) \{\s+if \(\$\.groupTaskConflicts/', $edit));
 // Three questions since the speed split (#2391), each dismissed the same way.
-$t->check('a stop or a refusal clears every answer', 3 === substr_count($edit, 'clearAnswers)) {') && 1 === preg_match('/clearAnswers\(\);\s+return;\s+\}\s+taskModal\.modal\(\'hide\'\)/', $edit) && 1 === preg_match('/input\[name="conflicts"\],input\[name="splitByStorageGroup"\]/', $edit));
+$t->check('a stop or a refusal clears every answer', 3 === substr_count($edit, 'clearAnswers)) {') && 1 === preg_match('/clearAnswers\(\);\s+return;\s+\}\s+\$\.hideModal\(taskModal\)/', $edit) && 1 === preg_match('/input\[name="conflicts"\],input\[name="splitByStorageGroup"\]/', $edit));
 
 // The host list asks the same question.
 $t->check('the host list re-posts the same form with the field', 1 === preg_match('/\$\.groupTaskSplit\(err, function\(\) \{\s+clearSplit\(\);\s+\$\(\'<input>\'\)\.attr\(\{\s+type: \'hidden\',\s+name: \'splitByStorageGroup\'\s+\}\)\.val\(\'1\'\)\.appendTo\(form\);\s+send\(\);/', $list));

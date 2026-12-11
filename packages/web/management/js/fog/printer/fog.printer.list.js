@@ -60,12 +60,18 @@
     });
     createnewSendBtn.on('click', function(e) {
         e.preventDefault();
+        // One request per click, as $.registerListPage (#2723).
+        if (createnewSendBtn.prop('disabled')) {
+            return;
+        }
+        createnewSendBtn.prop('disabled', true);
         createForm.processForm(function(err) {
+            createnewSendBtn.prop('disabled', false);
             if (err) {
                 return;
             }
             table.draw(false);
-            createnewModal.modal('hide');
+            $.hideModal(createnewModal);
         }, ':input:visible');
     });
     // Type-section + copy-from-existing wiring, shared with the printer add

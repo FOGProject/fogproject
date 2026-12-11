@@ -324,19 +324,28 @@
   // method and the action are on the button, as on the grid's own.
   // The button only opens the page's confirm modal; the modal's own Cancel
   // session button does the post. The text is translated on the server.
-  var cancelModal = $('#multicast-session-cancel-modal');
+  var cancelModal = $('#multicast-session-cancel-modal'),
+    // One post per confirm (#2723): a second click before the modal has
+    // closed sends nothing. Its own flag, not the opener's disabled state,
+    // which load() rewrites every poll while the modal is open.
+    canceling = false;
   cancelBtn.on('click', function() {
     cancelModal.modal('show');
   });
   cancelModal.on('click', '#multicast-session-cancel-go', function(e) {
     e.preventDefault();
-    cancelModal.modal('hide');
+    if (canceling) {
+      return;
+    }
+    canceling = true;
+    $.hideModal(cancelModal);
     cancelBtn.prop('disabled', true);
     $.apiCall(
       cancelBtn.attr('method'),
       cancelBtn.attr('action'),
       {cancelconfirm: '1', tasks: [sessionId]},
       function(err) {
+        canceling = false;
         if (err) {
           cancelBtn.prop('disabled', false);
           return;
@@ -351,19 +360,26 @@
   // udp-sender to go. As with cancel, the button only opens the confirm
   // modal and the modal's own button does the post; method and action are on
   // the button. The session id is "sessionid", not "id", as in load().
-  var startModal = $('#multicast-session-startnow-modal');
+  var startModal = $('#multicast-session-startnow-modal'),
+    // As canceling: one post per confirm (#2723).
+    starting = false;
   startBtn.on('click', function() {
     startModal.modal('show');
   });
   startModal.on('click', '#multicast-session-startnow-go', function(e) {
     e.preventDefault();
-    startModal.modal('hide');
+    if (starting) {
+      return;
+    }
+    starting = true;
+    $.hideModal(startModal);
     startBtn.prop('disabled', true);
     $.apiCall(
       startBtn.attr('method'),
       startBtn.attr('action'),
       {sessionid: sessionId},
       function(err) {
+        starting = false;
         if (err) {
           startBtn.prop('disabled', false);
           return;
@@ -422,6 +438,10 @@
   });
   retryModal.on('click', '#multicast-session-retry-go', function(e) {
     e.preventDefault();
+    // As cancel: one post per confirm (#2723).
+    if (retrying) {
+      return;
+    }
     var hostIds = [];
     retryList.find('input:checked').each(function() {
       hostIds.push(parseInt($(this).val(), 10));
@@ -430,7 +450,7 @@
     if (!hostIds.length) {
       return;
     }
-    retryModal.modal('hide');
+    $.hideModal(retryModal);
     retrying = true;
     retryBtn.prop('disabled', true);
     $.apiCall(

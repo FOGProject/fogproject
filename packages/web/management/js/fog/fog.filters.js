@@ -275,7 +275,7 @@
                 apply.type = 'button';
                 apply.addEventListener('click', function () {
                     applyFilter(dt, filter);
-                    bootstrap.Modal.getInstance(modal()).hide();
+                    $.hideModal(modal());
                 });
                 row.appendChild(name);
 
@@ -399,7 +399,8 @@
                     if (saved) {
                         showChip(dt, saved.name);
                     }
-                    bootstrap.Modal.getInstance(modal()).hide();
+                    // A save can answer inside the show fade (#2723).
+                    $.hideModal(modal());
                     $.notify('Filter', 'Saved.', 'success');
                 },
                 error: function (xhr) {

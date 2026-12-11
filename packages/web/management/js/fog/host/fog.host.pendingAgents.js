@@ -136,7 +136,7 @@
         var opts = {pending: $.getSelectedIds(table)};
         opts[which] = 1;
         $.apiCall(method, action, opts, function(err) {
-            modal.modal('hide');
+            $.hideModal(modal);
             disableButtons(false);
             // Redraw whatever happened: a partial failure has still
             // decided some rows, and the error toast names the rest.

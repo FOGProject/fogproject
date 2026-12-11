@@ -308,7 +308,7 @@
                     if (err) {
                         return;
                     }
-                    uploadModalEl.modal('hide');
+                    $.hideModal(uploadModalEl);
                     table.draw(false);
                 }
             );

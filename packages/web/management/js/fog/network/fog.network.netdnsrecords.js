@@ -66,7 +66,7 @@
     $.apiCall('post', url, {action: 'delete', id: deleteId}, function(err) {
       btn.prop('disabled', false);
       if (!err) {
-        delModal.modal('hide');
+        $.hideModal(delModal);
         window.location.reload();
       }
     });
@@ -92,7 +92,7 @@
     $.apiCall('post', url, $('#dnsrecord-form').serialize(), function(err, data) {
       btn.prop('disabled', false);
       if (!err) {
-        modal.modal('hide');
+        $.hideModal(modal);
         window.location.reload();
         return;
       }

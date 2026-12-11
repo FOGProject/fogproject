@@ -1100,7 +1100,7 @@
               if (err) {
                 return;
               }
-              taskModal.modal('hide');
+              $.hideModal(taskModal);
             });
           });
           taskModal.on('hidden.bs.modal', function(e) {

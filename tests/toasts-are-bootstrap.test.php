@@ -127,4 +127,120 @@ $t->check(
     && !preg_match('/(titleEl|bodyEl)\.innerHTML/', $stripped)
 );
 
+// ---------------------------------------------------------------------------
+// 5. A duplicate notice never re-show()s a toast that is mid-transition.
+// ---------------------------------------------------------------------------
+// Two show() calls inside one fade queue two completion callbacks, each arms a
+// hide timer, and Bootstrap keeps only the last handle. The other timer fires
+// after dispose() and throws "Cannot read properties of null (reading
+// 'classList')" (#2723). A source check, not a browser run: the shape is the
+// guard around the dedupe show().
+$t->check(
+    'the de-dupe path skips show() while the toast is "showing" (#2723)',
+    (bool)preg_match(
+        '~if\s*\(!existing\.el\.classList\.contains\(\'showing\'\)\)\s*\{\s*existing\.toast\.show\(\);~',
+        $stripped
+    )
+);
+// hide() adds `showing` again and keeps `show` until the hide ends, so a
+// duplicate during the hide fade would merge into a closing toast and be lost.
+// The toast drops its own de-dupe entry at hide.bs.toast, and hidden.bs.toast
+// only deletes an entry that is still its own.
+$t->check(
+    'the toast drops its own de-dupe entry at hide.bs.toast (#2723)',
+    (bool)preg_match(
+        '~addEventListener\(\'hide\.bs\.toast\',\s*function\(\)\s*\{\s*'
+        . 'if\s*\(active\[key\]\s*&&\s*active\[key\]\.el\s*===\s*el\)\s*\{\s*'
+        . 'delete active\[key\];~',
+        $stripped
+    )
+);
+$t->check(
+    'hidden.bs.toast deletes the entry only when it is still its own (#2723)',
+    (bool)preg_match(
+        '~addEventListener\(\'hidden\.bs\.toast\',\s*function\(\)\s*\{\s*'
+        . 'if\s*\(active\[key\]\s*&&\s*active\[key\]\.el\s*===\s*el\)\s*\{\s*'
+        . 'delete active\[key\];~',
+        $stripped
+    )
+);
+
+// ---------------------------------------------------------------------------
+// 6. The association tab's remove-confirm sends one request, and its modal
+//    closes even when the answer lands inside the show fade (#2723).
+// ---------------------------------------------------------------------------
+// Source checks of the deleteConfirm click handler; the browser run (one POST
+// on a double-click, modal hidden after a fast refusal) is the behavior proof.
+// The button is re-enabled when the modal has HIDDEN, not when the request
+// returns: a click in the rest of the show fade must not send a second POST.
+$t->check(
+    'the remove-confirm returns early while disabled, disables itself, and re-enables on hidden.bs.modal before $.deleteAssociated (#2723)',
+    (bool)preg_match(
+        '~deleteConfirm\.on\(\'click\',\s*function\(\)\s*\{\s*'
+        . 'if\s*\(deleteConfirm\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
+        . 'deleteConfirm\.prop\(\'disabled\',\s*true\);\s*'
+        . 'deleteModal\.one\(\'hidden\.bs\.modal\',\s*function\(\)\s*\{\s*'
+        . 'deleteConfirm\.prop\(\'disabled\',\s*false\);\s*\}\);\s*'
+        . '\$\.deleteAssociated\(~',
+        $stripped
+    )
+);
+$t->check(
+    'the remove-confirm callback hides through $.hideModal (#2723)',
+    (bool)preg_match(
+        '~\$\.deleteAssociated\(table,\s*updateBtn\.attr\(\'action\'\),\s*function\(err\)\s*\{\s*'
+        . '\$\.hideModal\(deleteModal\);~',
+        $stripped
+    )
+);
+// The edit page's delete confirm: same guard, hide through the helper.
+$t->check(
+    'the edit-page delete confirm is guarded, re-enables on hidden.bs.modal and hides through $.hideModal (#2723)',
+    (bool)preg_match(
+        '~if\s*\(deleteConfirm\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
+        . 'deleteConfirm\.prop\(\'disabled\',\s*true\);\s*'
+        . 'deleteModal\.one\(\'hidden\.bs\.modal\',\s*function\(\)\s*\{\s*'
+        . 'deleteConfirm\.prop\(\'disabled\',\s*false\);\s*\}\);\s*'
+        . '\$\.apiCall\(\'post\',\s*action,\s*delOpts,\s*function\(err\)\s*\{\s*'
+        . '\$\.hideModal\(deleteModal\);~',
+        $stripped
+    )
+);
+$t->check(
+    'the create-new send button is guarded and re-enabled on every path (#2723)',
+    (bool)preg_match(
+        '~createnewSendBtn\.on\(\'click\',\s*function\(e\)\s*\{\s*e\.preventDefault\(\);\s*'
+        . 'if\s*\(createnewSendBtn\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
+        . 'createnewSendBtn\.prop\(\'disabled\',\s*true\);\s*'
+        . 'createForm\.processForm\(function\(err\)\s*\{\s*'
+        . 'createnewSendBtn\.prop\(\'disabled\',\s*false\);\s*'
+        . 'if\s*\(err\)\s*\{\s*return;\s*\}\s*table\.draw\(false\);\s*'
+        . '\$\.hideModal\(createnewModal\);~',
+        $stripped
+    )
+);
+
+// ---------------------------------------------------------------------------
+// 7. $.hideModal waits out the show fade; the converted sites use it (#2723).
+// ---------------------------------------------------------------------------
+// Bootstrap 5.3.3 drops a hide() made while _isShown && _isTransitioning.
+$t->check(
+    '$.hideModal tests _isShown && _isTransitioning, defers through shown.bs.modal, and falls back to a plain hide (#2723)',
+    (bool)preg_match(
+        '~\$\.hideModal = function\(modal\)\s*\{.*?'
+        . 'if\s*\(inst\s*&&\s*inst\._isShown\s*&&\s*inst\._isTransitioning\)\s*\{\s*'
+        . '\$m\.one\(\'shown\.bs\.modal\',\s*function\(\)\s*\{\s*\$m\.modal\(\'hide\'\);\s*\}\);\s*'
+        . 'return;\s*\}\s*'
+        . '\$m\.modal\(\'hide\'\);\s*\};~s',
+        $stripped
+    )
+);
+// A count, not a list of sites: every converted call in fog.common.js (17 at
+// the time of writing) goes through the helper. A site changed back to a bare
+// modal('hide') lowers it.
+$t->check(
+    'at least 17 fog.common.js sites hide through $.hideModal (#2723)',
+    preg_match_all('~\$\.hideModal\(~', $stripped) >= 17
+);
+
 $t->finish();

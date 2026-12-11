@@ -158,7 +158,7 @@
           // rejected duplicate name can be edited rather than retyped.
           return;
         }
-        issueModal.modal('hide');
+        $.hideModal(issueModal);
         $('#newtokenname').val('');
         // Shown, never stored. Deliberately not written to localStorage, a
         // data attribute, or anywhere else a later render could recover it

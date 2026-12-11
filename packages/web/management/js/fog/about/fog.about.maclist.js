@@ -68,7 +68,7 @@
           updatemacsbtn.prop('disabled', false);
           deletemacsbtn.prop('disabled', false);
           // Hide the modal as work is complete.
-          updatemacModal.modal('hide');
+          $.hideModal(updatemacModal);
         }
       });
     });
@@ -122,7 +122,7 @@
           updatemacsbtn.prop('disabled', false);
           deletemacsbtn.prop('disabled', false);
           // Hide the modal as work is complete.
-          deletemacModal.modal('hide');
+          $.hideModal(deletemacModal);
         }
       });
     });
