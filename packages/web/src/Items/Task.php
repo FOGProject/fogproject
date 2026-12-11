@@ -577,7 +577,12 @@ class Task extends TaskType
             && is_numeric($value)
             && strlen($value) == 10
         ) {
-            $value = self::niceDate($value)->format('Y-m-d H:i:s');
+            // An epoch: '@' makes DateTime read seconds since 1970 (UTC).
+            // Without it the digits parsed as a date string, so a real
+            // epoch threw and '1234567890' became year 7890 (#2711).
+            $value = self::niceDate('@' . $value)
+                ->setTimezone(self::storageTimeZone())
+                ->format('Y-m-d H:i:s');
         }
         if ($this->key($key) == 'stateID'
             && $this->get('stateID') != $value
