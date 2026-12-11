@@ -535,12 +535,44 @@ class RoleManagement extends FOGPage
                     $perms = array_merge($perms, $granted);
                 }
             }
-            $perms = array_merge($perms, $this->_taskTypeGrants());
+            // The Task Types half is not on this form. Keep the half the page
+            // SHOWED (the baseline), so it equals the baseline and makes no
+            // change: the current table may hold rows another admin changed
+            // since, which this tab never displayed.
+            $perms = array_merge(
+                $perms,
+                self::_taskTypeOf($this->_heldPermissions())
+            );
         }
+        $this->_setPermissionsGuarded($perms);
+    }
+    /**
+     * Set the role's full permission list, unless it would leave no admin.
+     *
+     * #2693: Role::save() stores the DELTA between the list the tab showed
+     * and the list it posts, on top of what the role holds now. The
+     * last-admin check judges the list that save stores, from the one method
+     * that computes it, never the posted list: a stale tab would otherwise
+     * be judged on grants it never owned.
+     *
+     * @param array $perms the full list the tab posts
+     *
+     * @throws \Exception when no administrator would remain
+     *
+     * @return void
+     */
+    private function _setPermissionsGuarded(array $perms)
+    {
+        // Read first: it loads the list, which sets the baseline when the
+        // POST carried none (then base = current and the result is the
+        // posted list, as before the baseline existed).
+        $this->obj->get('permissions');
+        $this->obj->set('permissions', $perms);
         $adminRemains = Authorization::adminExistsGiven(
             [
                 'rolePermissions' => [
-                    (int)$this->obj->get('id') => $perms
+                    (int)$this->obj->get('id')
+                        => $this->obj->resultingPermissions()
                 ]
             ]
         );
@@ -549,7 +581,40 @@ class RoleManagement extends FOGPage
                 _('This change would leave no user with administrator access.')
             );
         }
-        $this->obj->set('permissions', $perms);
+    }
+    /**
+     * The permission list the page showed: the baseline a POST carried, or
+     * the role's current list when it carried none.
+     *
+     * @return array
+     */
+    private function _heldPermissions()
+    {
+        $base = $this->obj->permissionBaseline();
+        if (null !== $base) {
+            return $base;
+        }
+
+        return Role::normalizePermissions($this->obj->get('permissions'));
+    }
+    /**
+     * The task type entries of a permission list: 'tasktype.*' and
+     * 'tasktype.<id>'.
+     *
+     * @param array $list the list
+     *
+     * @return array
+     */
+    private static function _taskTypeOf(array $list)
+    {
+        return array_values(
+            array_filter(
+                $list,
+                function ($perm) {
+                    return 0 === strpos((string)$perm, 'tasktype.');
+                }
+            )
+        );
     }
     /**
      * The role's current task type grants: 'tasktype.*' and 'tasktype.<id>'.
@@ -558,14 +623,7 @@ class RoleManagement extends FOGPage
      */
     private function _taskTypeGrants()
     {
-        return array_values(
-            array_filter(
-                (array)$this->obj->get('permissions'),
-                function ($perm) {
-                    return 0 === strpos((string)$perm, 'tasktype.');
-                }
-            )
-        );
+        return self::_taskTypeOf((array)$this->obj->get('permissions'));
     }
     /**
      * Present the task types tab: which task types this role may start.
@@ -698,12 +756,16 @@ class RoleManagement extends FOGPage
     public function roleTaskTypePost()
     {
         self::checkAuthAndCSRF();
-        $perms = (array)$this->obj->get('permissions');
-        if (in_array('*', $perms, true)) {
+        // #2693: the other half of the list is what the page SHOWED (the
+        // baseline), not the table now, so a stale tab leaves the
+        // Permissions half equal to its baseline and makes no change there.
+        // With no baseline posted it is the current list, as before.
+        $held = $this->_heldPermissions();
+        if (in_array('*', $held, true)) {
             return;
         }
         $perms = array_values(
-            array_diff($perms, $this->_taskTypeGrants())
+            array_diff($held, self::_taskTypeOf($held))
         );
         if (isset($_POST['tasktypeall'])) {
             $perms[] = 'tasktype.*';
@@ -722,7 +784,7 @@ class RoleManagement extends FOGPage
                 }
             }
         }
-        $this->obj->set('permissions', array_values(array_unique($perms)));
+        $this->_setPermissionsGuarded(array_values(array_unique($perms)));
     }
     /**
      * Present the users tab.

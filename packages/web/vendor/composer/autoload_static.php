@@ -137,6 +137,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Db\\SchemaReconciler' => __DIR__ . '/../..' . '/src/Db/SchemaReconciler.php',
         'FOG\\Events\\HostList' => __DIR__ . '/../..' . '/src/Events/HostList.php',
         'FOG\\Exception\\DeployRefused' => __DIR__ . '/../..' . '/src/Exception/DeployRefused.php',
+        'FOG\\Exception\\EditConflict' => __DIR__ . '/../..' . '/src/Exception/EditConflict.php',
         'FOG\\Exception\\MulticastSpeedSplitSuggested' => __DIR__ . '/../..' . '/src/Exception/MulticastSpeedSplitSuggested.php',
         'FOG\\Exception\\MulticastSplitRequired' => __DIR__ . '/../..' . '/src/Exception/MulticastSplitRequired.php',
         'FOG\\Exception\\SnapinSaveException' => __DIR__ . '/../..' . '/src/Exception/SnapinSaveException.php',

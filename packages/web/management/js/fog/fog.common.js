@@ -7718,6 +7718,69 @@ $.ajaxSetup({
 });
 
 /**
+ * Edit baseline (#2693).
+ *
+ * An edit page emits <script id="fog-edit-base"> with a keyed hash of each
+ * column as the page loaded it, and the lists a tab posts whole. Every POST
+ * to sub=edit for that node and id carries it back as fog_base, so the
+ * server writes only what this user changed from what the page showed.
+ * Without this the protection is off and a save works as it did before: no
+ * error. A successful save answers with `base`, the fields it wrote; only
+ * those move in the stored baseline, so a tab still showing another
+ * field's old value stays protected. A 409 is a conflict and goes through
+ * the normal error path, and the form keeps its input.
+ */
+$.ajaxPrefilter(function(opts, orig, jqXHR) {
+  if (opts.crossDomain || !/^post$/i.test(opts.type || '')) {
+    return;
+  }
+  var el = document.getElementById('fog-edit-base');
+  if (!el) {
+    return;
+  }
+  var query = String(opts.url || '').split('#')[0].split('?')[1];
+  if (!query) {
+    return;
+  }
+  var params = new URLSearchParams(query);
+  if (params.get('sub') !== 'edit'
+    || params.get('node') !== el.getAttribute('data-node')
+    || params.get('id') !== el.getAttribute('data-id')) {
+    return;
+  }
+  var base = $(el).data('fogBase');
+  if (!base) {
+    try {
+      base = JSON.parse(el.textContent);
+    } catch (e) {
+      return;
+    }
+    // PHP encodes an empty array as [], not {}.
+    base.fields = Array.isArray(base.fields) ? {} : (base.fields || {});
+    base.lists = Array.isArray(base.lists) ? {} : (base.lists || {});
+    base.node = el.getAttribute('data-node');
+    base.id = el.getAttribute('data-id');
+    $(el).data('fogBase', base);
+  }
+  var json = JSON.stringify(base);
+  if (window.FormData && opts.data instanceof FormData) {
+    opts.data.append('fog_base', json);
+  } else if (typeof opts.data === 'string'
+    && String(opts.contentType).indexOf('json') < 0) {
+    opts.data += (opts.data ? '&' : '') + 'fog_base=' + encodeURIComponent(json);
+  } else {
+    return;
+  }
+  jqXHR.done(function(res) {
+    if (!res || !res.base) {
+      return;
+    }
+    $.extend(base.fields, res.base.fields || {});
+    $.extend(base.lists, res.base.lists || {});
+  });
+});
+
+/**
  * Override setInterval (to make sure all intervals can be cleared on page switch.)
  */
 var intervals = [];
