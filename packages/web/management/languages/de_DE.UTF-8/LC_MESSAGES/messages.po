@@ -140,6 +140,10 @@ msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a 
 msgstr ""
 
 #, php-format
+msgid "%1$s is longer than %2$d characters"
+msgstr ""
+
+#, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
 
@@ -16158,10 +16162,10 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "Task-Typ ist nicht gültig"
 
-msgid "The request body is not a JSON object, or a required field is missing or empty. The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
 msgstr ""
 
-msgid "The request body is not a JSON object, or it sets name to an empty value."
+msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."
 msgstr ""
 
 msgid "The request body is not a JSON object."
@@ -19118,6 +19122,10 @@ msgstr "zwingen"
 #, fuzzy
 msgid "foreign key(s) could not be added"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "format must be a number from 0 to 6"
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
 #, fuzzy
 msgid "found"
