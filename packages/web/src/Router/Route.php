@@ -8316,9 +8316,11 @@ class Route extends FOGBase
                 continue;
             }
             if ('image' === $classname && 'format' === $property) {
+                // '' stays allowed: an image with no format reads back as
+                // '', and a client that PUTs back what it read must not fail.
                 $ok = is_int($value)
                     ? $value >= 0 && $value <= 6
-                    : is_string($value) && 1 === preg_match('/^[0-6]$/', $value);
+                    : is_string($value) && 1 === preg_match('/^[0-6]?$/', $value);
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
                     self::setErrorMessage(

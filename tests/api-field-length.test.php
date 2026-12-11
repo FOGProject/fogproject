@@ -162,7 +162,8 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     }
     // A valid format passes the check; whatever happens next, it is not the
     // refusal.
-    foreach (['0', '3', '6', 3] as $good) {
+    // '' is what an image with no format reads back as.
+    foreach (['0', '3', '6', 3, ''] as $good) {
         $label = "PUT {$prefix}image/1 format " . json_encode($good);
         $r = $run('PUT', $prefix . 'image/1', ['format' => $good]);
         $t->check("$label is not refused (got {$r['status']} {$r['body']})", $r['status'] < 400);
