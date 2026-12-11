@@ -13078,6 +13078,27 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                if ('group' === $classname) {
+                    // A bounded caller cannot delete a group that reaches a
+                    // host outside their sites (#2713). Over exactly the ids
+                    // this call deletes, before any write. A caller with no
+                    // principal gets a null scope and passes, as today.
+                    // $itemIDs is resolved from the caller's filter only; the
+                    // delete itself falls back to the request body below, so
+                    // resolve the same filter here.
+                    $groupWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    Group::assertDeleteInScope(
+                        (array)self::getIds(
+                            $classname,
+                            $groupWhere,
+                            'id',
+                            $operator,
+                            $orderby
+                        )
+                    );
+                }
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);

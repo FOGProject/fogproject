@@ -719,14 +719,24 @@ list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     '1',
     $both
 );
+// Group 9 holds hosts 1 to 4. A user who reaches only some of them cannot
+// delete it (#2713): 403, no host and no group is deleted. A user who reaches
+// all four deletes the group and the four hosts.
 $t->check(
-    'multi-delete with andHosts deletes the in-scope members only, not 3 or 4'
-    . ' (' . json_encode($hostDeletes) . ')',
-    ['1,2'] === $hostDeletes
+    'multi-delete with andHosts on a group with a member outside the sites'
+    . ' deletes nothing and answers 403 (' . json_encode($hostDeletes) . ')',
+    [] === $hostDeletes && 0 === $groupDeletes && 403 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '1,2,3,4',
+    '1',
+    $both
 );
 $t->check(
-    'multi-delete with andHosts still deletes the group and answers 200',
-    1 === $groupDeletes && 200 === $code
+    'multi-delete with andHosts on a group fully in the sites deletes its'
+    . ' members and the group, 200 (' . json_encode($hostDeletes) . ')',
+    ['1,2,3,4'] === $hostDeletes && 1 === $groupDeletes && 200 === $code
 );
 list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     'deletemulti',
@@ -735,8 +745,20 @@ list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     $both
 );
 $t->check(
-    'multi-delete with andHosts=0 deletes no host, only the group',
-    [] === $hostDeletes && 1 === $groupDeletes
+    'multi-delete with andHosts=0 on a group with a member outside the sites'
+    . ' deletes nothing and answers 403',
+    [] === $hostDeletes && 0 === $groupDeletes && 403 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletemulti',
+    '1,2,3,4',
+    '0',
+    $both
+);
+$t->check(
+    'multi-delete with andHosts=0 on a group fully in the sites deletes no'
+    . ' host, only the group',
+    [] === $hostDeletes && 1 === $groupDeletes && 200 === $code
 );
 list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     'deletemulti',
@@ -745,8 +767,9 @@ list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     $both
 );
 $t->check(
-    'multi-delete with andHosts for a user who reaches no member deletes no host',
-    [] === $hostDeletes && 1 === $groupDeletes
+    'multi-delete with andHosts for a user who reaches no member deletes'
+    . ' nothing and answers 403',
+    [] === $hostDeletes && 0 === $groupDeletes && 403 === $code
 );
 
 // --- "and hosts" needs host.delete as well (#2550) -------------------------
@@ -785,7 +808,7 @@ foreach ($paths as $mode => $label) {
 }
 list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     'deletemulti',
-    '1,2',
+    '1,2,3,4',
     '0',
     'group.delete'
 );
@@ -795,16 +818,33 @@ $t->check(
 );
 list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
     'deletegroup',
+    '1,2,3,4',
+    '1',
+    $both
+);
+$t->check(
+    'delete with andHosts and both permissions deletes the members and the'
+    . ' group (' . json_encode($hostDeletes) . ', ' . $code . ')',
+    // Group::destroy() runs deletemass() and then its parent's own DELETE,
+    // so the group row sees two statements here.
+    ['1,2,3,4'] === $hostDeletes && $groupDeletes > 0 && 200 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletegroup',
     '1,2',
     '1',
     $both
 );
 $t->check(
-    'delete with andHosts and both permissions deletes the in-scope members'
-    . ' and the group (' . json_encode($hostDeletes) . ', ' . $code . ')',
-    // Group::destroy() runs deletemass() and then its parent's own DELETE,
-    // so the group row sees two statements here.
-    ['1,2'] === $hostDeletes && $groupDeletes > 0 && 200 === $code
+    'delete with andHosts on a group with a member outside the sites deletes'
+    . ' nothing and answers 403 (#2713)',
+    [] === $hostDeletes && 0 === $groupDeletes && 403 === $code
+);
+list($body, $code, $hostDeletes, $groupDeletes) = runDeleteChild(
+    'deletegroup',
+    '1,2,3,4',
+    '1',
+    $both
 );
 $t->check(
     'delete with andHosts and both permissions writes no DENIED row',
