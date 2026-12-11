@@ -33,11 +33,12 @@ use FOG\Items\Setting;
  * guesses offline against it. The key stays on the server, so the tag
  * confirms no guess.
  *
- * THE RACE THE TAG ALONE DOES NOT CLOSE. FOGController::save() writes every
- * field from the row it loaded at the start of the request. Two PUTs that
- * both loaded the row, both compared the tag and both passed would then both
- * save, and the second would write back the first one's field from its stale
- * snapshot. So a request that carries If-Match holds a MySQL advisory lock,
+ * THE RACE THE TAG ALONE DOES NOT CLOSE. Two PUTs can both load the row,
+ * both compare the tag and both pass. FOGController::save() writes only the
+ * fields a request changed (#2692), so two PUTs of different fields both
+ * land. Two PUTs of the same field do not: the second overwrites the first,
+ * though its tag was stale and it should have failed with 412. So a request
+ * that carries If-Match holds a MySQL advisory lock,
  * GET_LOCK('fog_etag_<table>_<id>', 5), around load, compare and save. The
  * second request waits, then loads the row the first one saved, and fails the
  * compare with 412. A lock that is not free in 5 seconds answers 503
