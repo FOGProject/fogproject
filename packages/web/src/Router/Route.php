@@ -170,6 +170,12 @@ class Route extends FOGBase
      */
     private static $_logicalRequestPath = '/';
     /**
+     * Where bandwidth() looks for interfaces. A test points it at a fixture.
+     *
+     * @var string
+     */
+    private static $_sysClassNet = '/sys/class/net';
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -10385,7 +10391,15 @@ class Route extends FOGBase
      */
     public static function bandwidth($dev)
     {
-        if (!$dev || !preg_match('/^[a-zA-Z0-9._-]+$/', $dev)) {
+        // Only a name /sys/class/net lists as an interface. The old pattern
+        // check let '.' and '..' through (#2685), and any unknown name read
+        // files that do not exist. status/bandwidth.php allow-lists the same
+        // way.
+        $interfaces = array_diff(
+            (array)@scandir(self::$_sysClassNet),
+            ['.', '..']
+        );
+        if (!is_string($dev) || !in_array($dev, $interfaces, true)) {
             echo json_encode(
                 [
                     'dev' => _('Unknown'),
@@ -10395,11 +10409,12 @@ class Route extends FOGBase
             );
             exit;
         }
-        $txlast = file_get_contents("/sys/class/net/$dev/statistics/tx_bytes");
-        $rxlast = file_get_contents("/sys/class/net/$dev/statistics/rx_bytes");
+        $stats = self::$_sysClassNet . "/$dev/statistics";
+        $txlast = (int)@file_get_contents("$stats/tx_bytes");
+        $rxlast = (int)@file_get_contents("$stats/rx_bytes");
         usleep(200000);
-        $txcurr = file_get_contents("/sys/class/net/$dev/statistics/tx_bytes");
-        $rxcurr = file_get_contents("/sys/class/net/$dev/statistics/rx_bytes");
+        $txcurr = (int)@file_get_contents("$stats/tx_bytes");
+        $rxcurr = (int)@file_get_contents("$stats/rx_bytes");
         $tx = round(ceil(($txcurr - $txlast)) / 1024 * 8 / 200, 2);
         $rx = round(ceil(($rxcurr - $rxlast)) / 1024 * 8 / 200, 2);
         echo json_encode(
