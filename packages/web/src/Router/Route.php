@@ -10399,7 +10399,7 @@ class Route extends FOGBase
             (array)@scandir(self::$_sysClassNet),
             ['.', '..']
         );
-        if (!is_string($dev) || !in_array($dev, $interfaces, true)) {
+        if (!in_array((string)$dev, $interfaces, true)) {
             echo json_encode(
                 [
                     'dev' => _('Unknown'),
