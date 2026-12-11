@@ -203,6 +203,37 @@ function runChild($case)
                 json_encode(['type' => 'x', 'title' => 't', 'status' => 406, 'code' => 'request.refused', 'detail' => 'no'])
             );
             break;
+        case 'busy503':
+            // A 503 with a code registered as a 503, and call-site text.
+            Route::sendResponse(
+                503,
+                json_encode(
+                    [
+                        'error' => 'SELECT GET_LOCK failed on 10.0.0.5', 'code' => 'server.busy',
+                        'node' => '10.0.0.5', 'errors' => [['field' => 'f']]
+                    ]
+                )
+            );
+            break;
+        case 'unavailable503':
+            Route::sendResponse(
+                503,
+                json_encode(['error' => 'SQLSTATE[HY000] apiIdempotencyKeys', 'code' => 'server.unavailable'])
+            );
+            break;
+        case 'bare503':
+            // No code at all: the default for a 503 is server.unavailable.
+            Route::sendResponse(503, json_encode(['error' => 'SQLSTATE[HY000] secret text']));
+            break;
+        case 'wrongcode503':
+            // A code registered for a 4xx inside a 503 is not trusted.
+            Route::sendResponse(503, json_encode(['error' => 'cause', 'code' => 'host.not_found']));
+            break;
+        case 'busy500':
+            // server.busy is registered as a 503. In a 500 it keeps the
+            // generic sentence: only a 503 gets its code's title.
+            Route::sendResponse(500, json_encode(['error' => 'cause', 'code' => 'server.busy']));
+            break;
         case 'extras500':
             Route::sendResponse(
                 500,
@@ -415,6 +446,25 @@ foreach (['passthrough500', 'extras500'] as $case) {
     $t->check("$case keeps only the problem members (" . implode(',', array_keys((array)$r['json'])) . ')', $redacted === array_keys((array)$r['json']));
     $t->check("$case carries the generic detail", $generic === ($r['json']['detail'] ?? null));
 }
+// A 503 whose code is registered as a 503 says that code's registry title, not
+// "an internal error occurred": the client is told to retry, not that the
+// server is broken. It is still the registry's text, never the call site's.
+foreach (
+    [
+        'busy503' => ['server.busy', 'The server is busy'],
+        'unavailable503' => ['server.unavailable', 'Service unavailable'],
+        'bare503' => ['server.unavailable', 'Service unavailable'],
+        'wrongcode503' => ['server.unavailable', 'Service unavailable'],
+    ] as $case => $want
+) {
+    $r = $run($case);
+    $t->check("$case answers 503 with code {$want[0]}", 503 === $r['status'] && $want[0] === ($r['json']['code'] ?? null));
+    $t->check("$case detail and error are the title \"{$want[1]}\", not the generic sentence", $want[1] === ($r['json']['detail'] ?? null) && $want[1] === ($r['json']['error'] ?? null));
+    $t->check("$case carries no call-site text", false === strpos(json_encode($r['json']), 'SELECT') && false === strpos(json_encode($r['json']), 'SQLSTATE') && false === strpos(json_encode($r['json']), '10.0.0.5') && false === strpos(json_encode($r['json']), 'secret text'));
+    $t->check("$case keeps only the problem members", $redacted === array_keys((array)$r['json']));
+}
+$r = $run('busy500');
+$t->check('a 500 with a code registered as a 503 keeps the generic sentence', 500 === $r['status'] && $generic === ($r['json']['detail'] ?? null));
 $r = $run('passthrough406', ['PROBE_STRICT' => '1']);
 $t->check(
     'a pass-through 406 becomes 422 in strict mode',

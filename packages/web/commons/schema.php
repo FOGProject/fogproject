@@ -15566,3 +15566,81 @@ $this->schema[] = [
         return true;
     },
 ];
+// 551
+$this->schema[] = [
+    // The Idempotency-Key store of the REST API (write safety, phase 4).
+    // A POST /{class} create or a POST /{class}/{id}/task that carries an
+    // Idempotency-Key header is run once per (user, key). ikStatus is NULL
+    // while the first request still runs; then it holds the status and ikBody
+    // and ikContentType hold the answer that a retry gets back.
+    // ikRequestHash is the sha256 of method, logical path and raw body, so a
+    // reused key with a different request is refused.
+    // ikKey is utf8mb3_bin: keys are compared byte for byte, so "A" and "a"
+    // are two keys. ikCreated has its own index so the 24 hour clean-up
+    // finds old rows without a scan. No other table points at it.
+    "CREATE TABLE IF NOT EXISTS `apiIdempotencyKeys` ( "
+    . "`ikID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`ikUserID` int(11) NOT NULL DEFAULT 0, "
+    . "`ikKey` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, "
+    . "`ikRequestHash` char(64) NOT NULL DEFAULT '', "
+    . "`ikStatus` int(11) DEFAULT NULL, "
+    . "`ikContentType` varchar(100) NOT NULL DEFAULT 'application/json', "
+    . "`ikBody` mediumtext DEFAULT NULL, "
+    . "`ikCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`ikID`), "
+    . "UNIQUE KEY `ikUserKey` (`ikUserID`,`ikKey`), "
+    . "KEY `ikCreated` (`ikCreated`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 552
+$this->schema[] = [
+    // The counters of the REST API rate limits (write safety, phase 4). One
+    // row is one bucket: rlKey names it (p:<token or user>, i:<ip>,
+    // f:<ip>), rlWindow is the start of the fixed window it counts, and
+    // rlCount is the requests in that window. Router\RateLimit bumps it with
+    // one INSERT ... ON DUPLICATE KEY UPDATE, so two requests never lose a
+    // count. A row from an older window restarts at 1, and old rows are
+    // deleted a few at a time. rlKey is utf8mb3_bin so an IPv6 address
+    // compares byte for byte.
+    "CREATE TABLE IF NOT EXISTS `apiRateLimits` ( "
+    . "`rlKey` varchar(191) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, "
+    . "`rlWindow` int(11) NOT NULL DEFAULT 0, "
+    . "`rlCount` int(11) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`rlKey`), "
+    . "KEY `rlWindow` (`rlWindow`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 553
+$this->schema[] = [
+    // The REST API rate limit settings (write safety, phase 4). They show
+    // under FOG Settings -> API System. The enable switch defaults on; the
+    // three limits are requests per minute for a signed-in token or user,
+    // requests per minute for one IP address on a route that needs no
+    // sign-in, and failed sign-ins per window for one IP address and
+    // credential. 0 turns a limit off. The window is not a limit: it is at least 1 second, so
+    // a 0 there reads as 1. INSERT IGNORE keeps an administrator's value if the
+    // step runs again. The descriptions hold no apostrophe: each value is a
+    // single-quoted SQL literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_API_RATE_LIMIT_ENABLED','Limit how fast one caller can use the "
+    . "REST API. A request over a limit gets 429 with a Retry-After header. "
+    . "The fog-agent channel and the web interface are never limited. "
+    . "(Default on)','1','API System'),"
+    . "('FOG_API_RATE_LIMIT_PER_MINUTE','Requests per minute for one API "
+    . "token or user. 0 turns this limit off. (Default 1200)','1200',"
+    . "'API System'),"
+    . "('FOG_API_RATE_LIMIT_ANON_PER_MINUTE','Requests per minute for one IP "
+    . "address on a route that needs no sign-in. 0 turns this limit off. "
+    . "(Default 300)','300','API System'),"
+    . "('FOG_API_AUTH_FAIL_LIMIT','Failed API sign-ins from one IP address "
+    . "with the same credential or user name in each window before the API "
+    . "answers 429 without testing the credential. Only a presented "
+    . "credential that is refused counts. "
+    . "FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the "
+    . "window is at least 1 second. (Default 20)','20','API System'),"
+    . "('FOG_API_AUTH_FAIL_WINDOW','Seconds in the failed API sign-in window. "
+    . "FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the "
+    . "window is at least 1 second. (Default 300)','300','API System')",
+];

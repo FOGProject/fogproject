@@ -1,0 +1,330 @@
+<?php
+/**
+ * The Idempotency-Key of the REST API: one run for each (user, key).
+ *
+ * PHP version 7.4+
+ *
+ * @category Idempotency
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Base\FOGBase;
+
+/**
+ * Makes a retried POST safe.
+ *
+ * Two routes read the header: the generic create, `POST /{class}`, and the
+ * task create, `POST /{class}/{id}/task`. Route::create() and Route::task()
+ * call begin() first. Every other POST ignores the header.
+ *
+ * FLOW
+ *  1. No header: nothing happens. A header that is empty, longer than 255
+ *     characters or not printable ASCII answers 400 `idempotency.key_invalid`.
+ *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body).
+ *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
+ *     inserted this request owns the key and runs. finish() is called from
+ *     Route::sendResponse(), the one place every answer leaves through, and
+ *     stores the status, the Content-Type and the body. A 5xx deletes the row
+ *     instead, so the client may retry.
+ *  4. The row existed. A different hash answers 422 `idempotency.key_reused`.
+ *     A NULL status answers 409 `idempotency.in_progress` with Retry-After: 1.
+ *     Otherwise the stored status and body are sent again, with the original
+ *     Content-Type and `Idempotent-Replayed: true`.
+ *
+ * The principal is the acting user id, whether the request came by token,
+ * basic auth or session. A key never crosses users: it is half of the unique
+ * index.
+ *
+ * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
+ * there is no daemon. begin() also treats a row older than 24 hours that the
+ * clean-up has not reached yet as absent, so an old key never replays.
+ *
+ * A REQUEST THAT DIES. A process that ends without an answer (a fatal error,
+ * or an exit that does not go through sendResponse) would leave a NULL row
+ * and the key would answer 409 for 24 hours. A shutdown function deletes the
+ * row of a request that was never finished.
+ *
+ * WHEN THE STORE CANNOT BE USED. A client that sends the header relies on it.
+ * If the table cannot be read, the request answers 503 `server.unavailable`
+ * and does not run. Running it without the protection would let a retry
+ * create a second object while the client believes it is safe. (The rate
+ * limiter does the opposite and fails open, because it protects the server
+ * and not the client.)
+ *
+ * @category Idempotency
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class Idempotency extends FOGBase
+{
+    /**
+     * The $_SERVER key of the header.
+     */
+    const SERVER_KEY = 'HTTP_IDEMPOTENCY_KEY';
+    /**
+     * The longest key, in characters.
+     */
+    const MAX_KEY = 255;
+    /**
+     * How long a stored answer is kept, in hours.
+     */
+    const RETAIN_HOURS = 24;
+    /**
+     * How many old rows one insert deletes at most.
+     */
+    const PRUNE_LIMIT = 500;
+    /**
+     * The id of the row this request owns, or null.
+     *
+     * @var int|null
+     */
+    private static $_row = null;
+    /**
+     * Whether the shutdown function is registered.
+     *
+     * @var bool
+     */
+    private static $_registered = false;
+    /**
+     * Reads the header.
+     *
+     * @return string|null The trimmed value, or null when the request sent
+     *                     no such header.
+     */
+    private static function _key()
+    {
+        return Route::requestHeader(self::SERVER_KEY);
+    }
+    /**
+     * Deletes one row of the store.
+     *
+     * The one DELETE by id: a 5xx answer, a request that died, and an expired
+     * row all end in it.
+     *
+     * @param int $id The row id.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return void
+     */
+    private static function _forget($id)
+    {
+        self::$DB->link()
+            ->prepare('DELETE FROM `apiIdempotencyKeys` WHERE `ikID` = :id')
+            ->execute([':id' => (int)$id]);
+    }
+    /**
+     * Starts the request: refuses it, replays it, or lets it run as the owner
+     * of its key.
+     *
+     * @param string $method The HTTP method.
+     * @param string $path   The logical request path (ADR 0050), so the
+     *                       versioned and unversioned spellings are one.
+     * @param string $body   The raw request body.
+     *
+     * @return void
+     */
+    public static function begin($method, $path, $body)
+    {
+        $key = self::_key();
+        if (null === $key) {
+            return;
+        }
+        if (1 !== preg_match('/^[\x20-\x7e]{1,' . self::MAX_KEY . '}$/', $key)) {
+            Route::refuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'idempotency.key_invalid',
+                sprintf(
+                    _('The Idempotency-Key must be 1 to %d printable ASCII characters.'),
+                    self::MAX_KEY
+                )
+            );
+        }
+        $user = (int)self::$FOGUser->get('id');
+        $hash = hash('sha256', $method . "\n" . $path . "\n" . $body);
+        $existing = null;
+        try {
+            $existing = self::_claim($user, $key, $hash);
+        } catch (\Throwable $e) {
+            Problem::logInternal($e, 'idempotency store');
+            Route::refuse(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'server.unavailable',
+                _('The idempotency store is not available.')
+            );
+        }
+        if (null === $existing) {
+            // This request owns the key and runs.
+            return;
+        }
+        if (!hash_equals((string)$existing['ikRequestHash'], $hash)) {
+            Route::refuse(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'idempotency.key_reused',
+                _('This Idempotency-Key was used for a different request.')
+            );
+        }
+        if (null === $existing['ikStatus']) {
+            Route::refuse(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'idempotency.in_progress',
+                _('A request with this Idempotency-Key is still running.'),
+                ['Retry-After: 1']
+            );
+        }
+        // The same request again: send the stored answer. Not through
+        // sendResponse(), so the answer is not stored a second time.
+        if (!headers_sent()) {
+            header('Idempotent-Replayed: true');
+        }
+        HTTPResponseCodes::breakHead(
+            (int)$existing['ikStatus'],
+            (string)$existing['ikBody'],
+            (string)$existing['ikContentType']
+        );
+    }
+    /**
+     * Inserts the row for (user, key), or reads the row that is there.
+     *
+     * @param int    $user The acting user id.
+     * @param string $key  The key.
+     * @param string $hash The request hash.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return array|null The existing row, or null when this call inserted
+     *                    its own and now owns the key.
+     */
+    private static function _claim($user, $key, $hash)
+    {
+        $pdo = self::$DB->link();
+        // Delete a bounded batch of rows past retention first. The batch is
+        // bounded so one request never pays for a large backlog.
+        $pdo->exec(
+            'DELETE FROM `apiIdempotencyKeys` WHERE `ikCreated` < '
+            . '(NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR) '
+            . 'LIMIT ' . (int)self::PRUNE_LIMIT
+        );
+        // Two tries: a row that vanishes between the INSERT IGNORE and the
+        // SELECT (its owner died, or the clean-up took it) is inserted again.
+        for ($try = 0; $try < 2; $try++) {
+            $insert = $pdo->prepare(
+                'INSERT IGNORE INTO `apiIdempotencyKeys` '
+                . '(`ikUserID`, `ikKey`, `ikRequestHash`) VALUES (:user, :key, :hash)'
+            );
+            $insert->execute([':user' => $user, ':key' => $key, ':hash' => $hash]);
+            if (1 === $insert->rowCount()) {
+                self::_own((int)$pdo->lastInsertId());
+
+                return null;
+            }
+            $select = $pdo->prepare(
+                'SELECT `ikID`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, '
+                . '(`ikCreated` < (NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR)) AS `ikExpired` '
+                . 'FROM `apiIdempotencyKeys` WHERE `ikUserID` = :user AND `ikKey` = :key'
+            );
+            $select->execute([':user' => $user, ':key' => $key]);
+            $row = $select->fetch(\PDO::FETCH_ASSOC);
+            $select->closeCursor();
+            if (!is_array($row)) {
+                continue;
+            }
+            if ('1' !== (string)$row['ikExpired']) {
+                return $row;
+            }
+            // Past retention but not yet reached by the bounded clean-up: it
+            // is absent. Delete it and claim the key again.
+            self::_forget((int)$row['ikID']);
+        }
+
+        // Inserted by nobody and read by nobody twice: the store is not
+        // behaving, and nothing can be promised.
+        throw new \RuntimeException('the idempotency row could not be claimed');
+    }
+    /**
+     * Records that this request owns a row, and arms the clean-up for a
+     * request that ends without an answer.
+     *
+     * @param int $id The row id.
+     *
+     * @return void
+     */
+    private static function _own($id)
+    {
+        self::$_row = $id;
+        if (self::$_registered) {
+            return;
+        }
+        self::$_registered = true;
+        register_shutdown_function(
+            static function () {
+                // finish() clears the row. A row still held here means no
+                // answer went through sendResponse(): delete it so the key is
+                // not stuck on 409 for a day.
+                if (null === self::$_row) {
+                    return;
+                }
+                $id = self::$_row;
+                self::$_row = null;
+                try {
+                    self::_forget($id);
+                } catch (\Throwable $e) {
+                    error_log('FOG API: idempotency row not released: ' . self::shortName($e));
+                }
+            }
+        );
+    }
+    /**
+     * Stores the answer of the request that owns a key.
+     *
+     * Called by Route::sendResponse() just before the answer is sent, after
+     * a problem body is built. A 5xx deletes the row so the client may retry.
+     * Any other status, 4xx included, is stored: a retry of a request that
+     * the server refused gets the same refusal.
+     *
+     * @param int    $status      The status being sent.
+     * @param string $body        The body being sent.
+     * @param string $contentType The Content-Type being sent.
+     *
+     * @return void
+     */
+    public static function finish($status, $body, $contentType)
+    {
+        if (null === self::$_row) {
+            return;
+        }
+        $id = self::$_row;
+        self::$_row = null;
+        try {
+            $pdo = self::$DB->link();
+            if ((int)$status >= 500) {
+                self::_forget($id);
+
+                return;
+            }
+            $pdo->prepare(
+                'UPDATE `apiIdempotencyKeys` SET `ikStatus` = :status, '
+                . '`ikContentType` = :type, `ikBody` = :body WHERE `ikID` = :id'
+            )->execute(
+                [
+                    ':status' => (int)$status,
+                    ':type' => (string)$contentType,
+                    ':body' => (string)$body,
+                    ':id' => $id
+                ]
+            );
+        } catch (\Throwable $e) {
+            // The answer still goes out. The row stays NULL, and the
+            // shutdown function is no longer armed for it, so a retry
+            // answers 409 until the 24 hour clean-up reaches it.
+            error_log('FOG API: idempotency answer not stored: ' . self::shortName($e));
+        }
+    }
+}

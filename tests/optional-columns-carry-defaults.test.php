@@ -209,6 +209,12 @@ $storageRequired = [
     // with one INSERT that always names the time (#2391), in the storage
     // zone. A row without the time could not be ordered, so it stays bare.
     'hostimagingrates' => ['hirrecordedat' => true],
+    // Two more raw-SQL stores, not models: Router\Idempotency and
+    // Router\RateLimit write them with INSERT statements that always name
+    // the key (phase 4, write safety). A row without a key is meaningless,
+    // so both stay bare on purpose.
+    'apiidempotencykeys' => ['ikkey' => true],
+    'apiratelimits' => ['rlkey' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

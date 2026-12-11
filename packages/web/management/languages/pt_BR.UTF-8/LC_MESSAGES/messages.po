@@ -796,6 +796,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "Um nome de imagem é necessário!"
 
+msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -1043,6 +1046,15 @@ msgstr ""
 
 #, php-format
 msgid "A request to move this computer object to %s may have run, or may still be running."
+msgstr ""
+
+msgid "A request with an Idempotency-Key was sent and the idempotency store cannot be used (`server.unavailable`). The store fails closed: the request is not run, because a retry of an unprotected request could create a second object. Retry later, or send the request without the header."
+msgstr ""
+
+msgid "A request with this Idempotency-Key is still running"
+msgstr ""
+
+msgid "A request with this Idempotency-Key is still running."
 msgstr ""
 
 #, fuzzy
@@ -1894,6 +1906,9 @@ msgstr ""
 #, fuzzy
 msgid "Already reserved"
 msgstr "Já está registado como"
+
+msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -5661,7 +5676,7 @@ msgstr "O campo e os valores não têm parâmetros iguais."
 msgid "Fields not defined for this class"
 msgstr "Nenhum campo de banco de dados definidos para esta classe"
 
-msgid "Fields withheld from list responses are returned here."
+msgid "Fields withheld from list responses are returned here. The ETag header names this version of the object; send it back in If-Match on a PUT or a DELETE."
 msgstr ""
 
 msgid "File"
@@ -6909,6 +6924,9 @@ msgid "If the served certificate carries no name the netboot URL could use, the 
 msgstr ""
 
 msgid "If you are looking to configure settings for a specific host"
+msgstr ""
+
+msgid "If-Match does not name the stored object: it changed since the ETag was read (`request.precondition_failed`). The ETag header carries the current tag. Nothing was changed."
 msgstr ""
 
 #, fuzzy
@@ -10551,6 +10569,12 @@ msgstr "imagem atualizada"
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr ""
 
+msgid "One or more entity tags from an earlier ETag header, or `*`. The change is made only if one of them names the stored object now; otherwise the answer is 412 `request.precondition_failed` and nothing changes. The server holds a lock on the object while it compares and saves, so two requests with the same tag cannot both succeed. A lock that stays busy answers 503 `server.busy` with Retry-After. Without the header the request is unconditional."
+msgstr ""
+
+msgid "One or more entity tags, or `*`. When one names the stored object now, the answer is 304 with no body."
+msgstr ""
+
 msgid "One or more files must be uploaded via the \"snapinfiles[]\" multipart field"
 msgstr ""
 
@@ -12936,6 +12960,9 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
+msgstr ""
+
 #, fuzzy
 msgid "Seconds."
 msgstr "Ícone"
@@ -15134,6 +15161,26 @@ msgstr ""
 msgid "The IPv4 pool is %d%% full."
 msgstr ""
 
+msgid "The Idempotency-Key header is empty, longer than 255 characters or not printable ASCII (`idempotency.key_invalid`)."
+msgstr ""
+
+#, fuzzy
+msgid "The Idempotency-Key header is not valid"
+msgstr "tipo de tarefa não é válido"
+
+#, php-format
+msgid "The Idempotency-Key must be 1 to %d printable ASCII characters."
+msgstr ""
+
+msgid "The Idempotency-Key was already used by this user for a request with another method, path or body (`idempotency.key_reused`)."
+msgstr ""
+
+msgid "The Idempotency-Key was used for a different request"
+msgstr ""
+
+msgid "The If-None-Match header names the stored object now. No body."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -15534,6 +15581,10 @@ msgstr ""
 msgid "The id the package manager knows, e.g. googlechrome."
 msgstr ""
 
+#, fuzzy
+msgid "The idempotency store is not available."
+msgstr "Não existem grupos neste servidor."
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -15714,6 +15765,9 @@ msgstr ""
 msgid "The legacy key. The same text as `detail`."
 msgstr ""
 
+msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<window seconds>` (draft-ietf-httpapi-ratelimit-headers). Sent on every limited response, a success included. A request on /agent/v1/ or with a session cookie is not limited and carries neither header."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -15859,7 +15913,19 @@ msgstr ""
 msgid "The node trying to be used is currently"
 msgstr ""
 
+msgid "The object changed since you read it"
+msgstr ""
+
+msgid "The object changed since you read it. Read it again and retry the change."
+msgstr ""
+
+msgid "The object is being changed by another request. Try again."
+msgstr ""
+
 msgid "The object is outside your scope"
+msgstr ""
+
+msgid "The object lock was not free in 5 seconds (`server.busy`). Retry after the Retry-After header."
 msgstr ""
 
 #, fuzzy
@@ -16254,6 +16320,10 @@ msgstr ""
 msgid "The server holds no installed-software hash for this host and wants the list on the next poll."
 msgstr ""
 
+#, fuzzy
+msgid "The server is busy"
+msgstr "atualização da impressora falhou!"
+
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr ""
 
@@ -16469,6 +16539,9 @@ msgstr ""
 msgid "The version data lists no version"
 msgstr ""
 
+msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
+msgstr ""
+
 msgid "The web application can read the following private keys. It should not be able to read any of them, and anything able to run code in this web application can copy them."
 msgstr ""
 
@@ -16588,6 +16661,9 @@ msgstr ""
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "O método não existe"
+
+msgid "This Idempotency-Key was used for a different request."
+msgstr ""
 
 #, fuzzy
 msgid "This VLAN does not exist."
@@ -17242,7 +17318,23 @@ msgstr ""
 msgid "Too many MACs"
 msgstr "Hospedeiro primário MAC"
 
+msgid "Too many failed sign-in attempts"
+msgstr ""
+
+msgid "Too many failed sign-in attempts. Retry after the time in the Retry-After header."
+msgstr ""
+
 msgid "Too many leases in one request"
+msgstr ""
+
+#, fuzzy
+msgid "Too many requests"
+msgstr "Hospedeiro primário MAC"
+
+msgid "Too many requests. Retry after the time in the Retry-After header."
+msgstr ""
+
+msgid "Too many requests: the caller is over a rate limit (`rate_limit.exceeded`), or its IP address and credential had too many failed sign-ins (`rate_limit.auth_failures`). Retry after the Retry-After header."
 msgstr ""
 
 msgid "Topic Endpoint"
@@ -18255,6 +18347,9 @@ msgstr ""
 msgid "What gets enrolled"
 msgstr "foi atualizado com sucesso"
 
+msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
+msgstr ""
+
 #, fuzzy
 msgid "What it does"
 msgstr "foi atualizado com sucesso"
@@ -18680,6 +18775,9 @@ msgid "Your stored preferences"
 msgstr ""
 
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
+msgstr ""
+
+msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
 msgstr ""
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
