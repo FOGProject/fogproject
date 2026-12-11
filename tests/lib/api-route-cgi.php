@@ -105,6 +105,15 @@ function apiRouteChild()
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
     $userRow['uAPIToken'] = 'usertoken';
+    // SNAP_ROLE_ROW=1: a role 1 exists, for the role edit cases.
+    $roleVars = \FOG\Base\FOGCore::getClass('Role', '', true);
+    $roleRow = [];
+    foreach ($roleVars['databaseFields'] as $column) {
+        $roleRow[$column] = '';
+    }
+    $roleRow['rID'] = 1;
+    $roleRow['rName'] = 'before';
+    $withRoleRow = '1' === (string)getenv('SNAP_ROLE_ROW');
     $osVars = \FOG\Base\FOGCore::getClass('OS', '', true);
     $osRow = [];
     foreach ($osVars['databaseFields'] as $column) {
@@ -123,7 +132,7 @@ function apiRouteChild()
         // code that logs through it.
         FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     }
-    $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $apiEnabled, $webroot) {
+    $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
@@ -137,6 +146,9 @@ function apiRouteChild()
         }
         if ($withOsRow && false !== strpos($sql, '`os`') && false !== strpos($sql, 'WHERE `osID`')) {
             return $osRow;
+        }
+        if ($withRoleRow && false !== strpos($sql, '`roles`') && false !== strpos($sql, 'WHERE `rID`')) {
+            return $roleRow;
         }
 
         return null;

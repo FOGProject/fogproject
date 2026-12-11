@@ -129,6 +129,10 @@ msgstr "%1$s (stan na %2$s)"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, php-format
+msgid "%1$s cannot be set on a role here. Use the %2$s route."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s h"
 msgstr "%1$s: %2$s"
