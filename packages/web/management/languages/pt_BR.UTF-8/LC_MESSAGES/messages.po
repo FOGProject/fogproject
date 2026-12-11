@@ -149,8 +149,16 @@ msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a 
 msgstr ""
 
 #, php-format
+msgid "%1$s is longer than %2$d bytes"
+msgstr ""
+
+#, php-format
 msgid "%1$s is longer than %2$d characters"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s is not a valid %2$s"
+msgstr "Host não é válido"
 
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
@@ -159,6 +167,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%1$s min"
 msgstr "Versão"
+
+#, fuzzy, php-format
+msgid "%1$s must be a whole number from %2$s to %3$s"
+msgstr "Evento deve ser uma string"
+
+#, fuzzy, php-format
+msgid "%1$s must be one of: %2$s"
+msgstr "Impressora já existe"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
@@ -450,6 +466,10 @@ msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
+msgstr ""
+
+#, php-format
+msgid "%s contains a character this field cannot store"
 msgstr ""
 
 #, php-format
