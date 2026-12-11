@@ -471,7 +471,12 @@ function readIsNotFound($line)
 }
 
 $checks = new FogChecks();
-FogTestHarness::failIfCiLacksCgi('association-read-scope');
+// Only when php-cgi is missing: CI fails, a local box without it skips.
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('association-read-scope');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
 
 // --- 1. The list routes of snapinassociation carry the fragment -----------
 
