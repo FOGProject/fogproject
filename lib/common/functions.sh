@@ -4796,6 +4796,23 @@ _copyIpxeTree() {
     mv -f "$staging" "$manifest" >>$error_log 2>&1
     return 0
 }
+# Re-stamp the boot script's names after _applyBootDelay rewrote them. Every
+# name is hard-linked to the root autoexec.ipxe by then, so the ROOT decides
+# for all five. If _copyIpxeTree() kept the root as the admin's, none is
+# re-stamped: they carry FOG's original sum on purpose, and recording the
+# admin's bytes made the next run overwrite their script (GH-2716). Deciding
+# per name lost the script when the admin replaced only the root by rename
+# (sed -i), which broke the link: the other names re-stamped with the admin's
+# bytes and the next cp -f wrote FOG's script through them.
+_restampAutoexec() {
+    [[ " ${ipxeSkipped} " == *" autoexec.ipxe "* ]] && return 0
+    _restampIpxeManifest "${tftpdirdst%/}" \
+        autoexec.ipxe \
+        i386-efi/autoexec.ipxe \
+        arm64-efi/autoexec.ipxe \
+        secureboot/autoexec.ipxe \
+        secureboot/arm64-efi/autoexec.ipxe
+}
 downloadipxe() {
     # iPXE binaries used to be 70 files committed to this repository. They are
     # now a release asset, verified and unpacked into the same staging tree the
@@ -5214,12 +5231,7 @@ configureTFTPandPXE() {
     # updating the boot script for good -- the same trap _signLocalIpxe() hits
     # and for the same reason. Naming a path the manifest does not carry is
     # harmless: only existing lines are rewritten.
-    _restampIpxeManifest "${tftpdirdst%/}" \
-        autoexec.ipxe \
-        i386-efi/autoexec.ipxe \
-        arm64-efi/autoexec.ipxe \
-        secureboot/autoexec.ipxe \
-        secureboot/arm64-efi/autoexec.ipxe
+    _restampAutoexec
     _retireStaleEfiPaths
     # Root owns the TFTP tree (see _lockTftpTree). The storage account owns only
     # pxelinux.cfg/ and fog-uboot/, because UbootTftpSync writes them over SFTP
@@ -20045,7 +20057,8 @@ _resignRefind() {
 # original design's "nothing stamps or verifies /tftpboot" note was true when
 # written and is not now.
 #
-# Only lines for files actually signed are rewritten. Everything else is copied
+# Only lines for the files the caller names are rewritten; both callers leave
+# out a file the admin replaced (GH-2716). Everything else is copied
 # through byte for byte -- including an entry deliberately carrying the ORIGINAL
 # sum for a file the admin really did replace, which is what keeps that file
 # from being quietly overwritten on the run after this one.
@@ -20118,7 +20131,17 @@ _signLocalIpxe() {
         return 0
     fi
     local fpath certpem anchorpem failed=0 signed=0
-    local restamp=()
+    local restamp=() rel presum msum mrel
+    # The manifest's sums, so only FOG's own copy of a file is re-stamped.
+    # _copyIpxeTree() carries the ORIGINAL sum for a file the admin replaced;
+    # re-stamping that file after signing it recorded the admin's bytes, the
+    # next run read them as FOG's, and overwrote them (GH-2716).
+    declare -A fogsums=()
+    if [[ -f ${tftproot}/.fog-ipxe-manifest ]]; then
+        while IFS='|' read -r msum mrel; do
+            [[ -n $msum && -n $mrel ]] && fogsums["$mrel"]="$msum"
+        done < "${tftproot}/.fog-ipxe-manifest"
+    fi
     certpem=$(_secureBootCertPem) || return 0
     # Verified against the anchor, signed with the leaf -- the same split-PKI
     # handling _resignRefind() uses. See _secureBootAnchorPem().
@@ -20172,6 +20195,8 @@ _signLocalIpxe() {
         [[ $signed -eq 0 ]] && dots "Signing iPXE binaries for Secure Boot"
         signed=1
         count=$((count + 1))
+        rel="${fpath#${tftproot}/}"
+        presum=$(sha256sum "$fpath" 2>/dev/null | cut -d' ' -f1)
         # Signed via a temporary rather than in place: sbsign reads its input
         # while writing its output, so input and --output must differ. The
         # temporary is created in the same directory so it inherits the same
@@ -20183,8 +20208,10 @@ _signLocalIpxe() {
             if mv -f "${fpath}.signing" "$fpath" >>$error_log 2>&1; then
                 # Collected rather than stamped here: the sum has to be taken
                 # after the mv, and rewriting the manifest once at the end is
-                # one pass over it instead of one per file.
-                restamp+=("${fpath#${tftproot}/}")
+                # one pass over it instead of one per file. Only when the bytes
+                # just signed are the ones FOG laid down: an admin's file keeps
+                # the original sum, so it stays theirs on the next run.
+                [[ -n $presum && ${fogsums[$rel]:-} == "$presum" ]] && restamp+=("$rel")
             else
                 failed=1
             fi

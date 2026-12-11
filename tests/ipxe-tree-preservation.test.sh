@@ -172,8 +172,7 @@ installRun() {
     _applyBootDelay >/dev/null
     ln -f "$tftpdirdst/autoexec.ipxe" "$tftpdirdst/i386-efi/autoexec.ipxe"
     ln -f "$tftpdirdst/autoexec.ipxe" "$tftpdirdst/secureboot/autoexec.ipxe"
-    _restampIpxeManifest "$tftpdirdst" \
-        autoexec.ipxe i386-efi/autoexec.ipxe secureboot/autoexec.ipxe
+    _restampAutoexec
 }
 installRun
 installRun
@@ -192,6 +191,92 @@ if grep -q "ADMIN SCRIPT" "$tftpdirdst/secureboot/autoexec.ipxe"; then
 else
     bad "the admin's edit was overwritten through a hard link"
 fi
+# The full install step, not just the copy: the boot delay rewrites the kept
+# script and the re-stamp used to record it, so the run after overwrote it
+# under every name (GH-2716).
+installRun
+installRun
+if grep -q "ADMIN SCRIPT" "$tftpdirdst/autoexec.ipxe"; then
+    ok "the admin's script survives two full install runs"
+else
+    bad "the admin's script was overwritten after the boot-script re-stamp"
+fi
+# Replacing the root by rename (sed -i, mv) breaks the hard link, so the other
+# names still match FOG's sum on the next copy. A per-name decision re-stamped
+# them with the admin's bytes once the links were remade, and the run after
+# wrote FOG's script through them.
+tftpdirdst="$WORK/renamedst"
+mkdir -p "$tftpdirdst"
+installRun
+{ cat "$tftpdirdst/autoexec.ipxe"; echo "RENAMED ADMIN"; } > "$WORK/renamed.tmp"
+mv -f "$WORK/renamed.tmp" "$tftpdirdst/autoexec.ipxe"
+installRun
+installRun
+if grep -q "RENAMED ADMIN" "$tftpdirdst/autoexec.ipxe"; then
+    ok "an admin script replaced by rename survives two full install runs"
+else
+    bad "an admin script replaced by rename was overwritten through the links"
+fi
+
+# An admin who replaces only a subdirectory name by rename gets it linked back
+# to FOG's root on the same run. With the root unchanged it is re-stamped, so
+# it is not reported as the admin's on every later run.
+tftpdirdst="$WORK/subdst"
+mkdir -p "$tftpdirdst"
+installRun
+echo "SUBDIR ADMIN" > "$WORK/sub.tmp"
+mv -f "$WORK/sub.tmp" "$tftpdirdst/i386-efi/autoexec.ipxe"
+installRun
+installRun
+is "$ipxeSkipped" "" "a subdirectory name linked back to FOG's script is not reported as the admin's"
+
+# --- an admin binary survives Secure Boot signing (GH-2716) -------------------
+# A site put iPXE 1.21.1 back as snponly.efi. _copyIpxeTree kept it, then
+# _signLocalIpxe signed it and re-stamped the manifest with its new sum, so the
+# next install read it as FOG's own and replaced it with v2.x again. The real
+# copy and sign functions run in order; only sbsign/sbverify are stubs (sbsign
+# appends a marker, sbverify passes a file that carries it).
+tftpdirsrc="$WORK/sigsrc"
+tftpdirdst="$WORK/sigdst"
+mkdir -p "$tftpdirsrc" "$tftpdirdst" "$WORK/sigbin"
+cat > "$WORK/sigbin/sbsign" <<'EOF'
+#!/bin/bash
+out=""; in=""
+while [[ $# -gt 0 ]]; do
+    case $1 in --key|--cert|--addcert) shift ;; --output) out=$2; shift ;; *) in=$1 ;; esac
+    shift
+done
+{ cat "$in"; echo "FOG-SIGNED"; } > "$out"
+EOF
+cat > "$WORK/sigbin/sbverify" <<'EOF'
+#!/bin/bash
+grep -q FOG-SIGNED "${@: -1}"
+EOF
+chmod +x "$WORK/sigbin/sbsign" "$WORK/sigbin/sbverify"
+signRun() {
+    (
+        PATH="$WORK/sigbin:$PATH"
+        PKI_sb_codesign_key="$WORK/k" PKI_sb_codesign_cert="$WORK/c" PKI_sb_ca_cert=""
+        _secureBootCertPem() { echo "$WORK/c"; }
+        _secureBootAnchorPem() { echo "$WORK/c"; }
+        _signLocalIpxe >/dev/null 2>&1
+    )
+}
+echo "fog-snponly-v2" > "$tftpdirsrc/snponly.efi"
+echo "fog-ipxe-v2"    > "$tftpdirsrc/ipxe.efi"
+_copyIpxeTree; signRun
+echo "IPXE 1.21.1" > "$tftpdirdst/snponly.efi"
+_copyIpxeTree; signRun
+is "$ipxeSkipped" "snponly.efi" "the admin's binary is kept on the run that signs it"
+echo "fog-snponly-v3" > "$tftpdirsrc/snponly.efi"
+echo "fog-ipxe-v3"    > "$tftpdirsrc/ipxe.efi"
+_copyIpxeTree; signRun
+is "$(head -1 "$tftpdirdst/snponly.efi")" "IPXE 1.21.1" \
+   "the admin's signed binary survives the next install"
+is "$(head -1 "$tftpdirdst/ipxe.efi")" "fog-ipxe-v3" \
+   "FOG's own signed binary still updates"
+_copyIpxeTree
+is "$ipxeSkipped" "snponly.efi" "and FOG's own signed binary is not reported as the admin's"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || { echo "  (see $error_log)"; exit 1; }
