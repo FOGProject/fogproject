@@ -16831,6 +16831,9 @@ msgstr ""
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
 msgstr ""
 
+msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
+msgstr ""
+
 msgid "This group has no hosts you can edit"
 msgstr ""
 

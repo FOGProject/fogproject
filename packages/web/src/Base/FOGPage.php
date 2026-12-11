@@ -2722,14 +2722,19 @@ abstract class FOGPage extends FOGBase
      *
      * @param int[] $targets     the host ids to delete
      * @param bool  $serverFault set true when a host is still there afterward
+     * @param array $groupIDs    the groups about to be deleted with them
      *
-     * @throws \Exception code 403 when the user lacks host.delete, or when
-     *                    a host is still there afterward
+     * @throws \Exception code 403 when the user lacks host.delete, when a
+     *                    group has a member outside the user's sites, or
+     *                    when a host is still there afterward
      *
      * @return void
      */
-    private function _deleteHostsByID(array $targets, &$serverFault)
-    {
+    private function _deleteHostsByID(
+        array $targets,
+        &$serverFault,
+        array $groupIDs = []
+    ) {
         // group.delete alone must not delete hosts (#2550). Checked before
         // the empty-list return, so "and hosts" without host.delete is
         // refused even when no member is in reach. The refusal writes a
@@ -2741,6 +2746,10 @@ abstract class FOGPage extends FOGBase
                 . ' Nothing was deleted.'
             )
         );
+        // Refuse a group that reaches a host outside the user's sites before
+        // any member host goes (#2713); deletemass() would refuse the group
+        // only after the hosts were deleted.
+        Group::assertDeleteInScope($groupIDs);
         if (count($targets) < 1) {
             return;
         }
@@ -2846,7 +2855,7 @@ abstract class FOGPage extends FOGBase
                     $targets = array_merge($targets, $group->targetHostIDs());
                 }
                 $ids = array_values(array_unique($targets));
-                $this->_deleteHostsByID($ids, $serverFault);
+                $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
             $msg = json_encode(
@@ -4478,7 +4487,8 @@ abstract class FOGPage extends FOGBase
                     // An empty id filter would match every host.
                     $this->_deleteHostsByID(
                         $this->obj->targetHostIDs(),
-                        $serverFault
+                        $serverFault,
+                        [$this->obj->get('id')]
                     );
                 }
             }
