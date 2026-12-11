@@ -107,6 +107,13 @@ class OpenAPI extends FOGBase
      */
     const OAS_VERSION = '3.0.3';
     /**
+     * The version of the REST contract this document describes (ADR 0050).
+     * Not the FOG release: the minor part moves on an additive change, and
+     * the major part only with a new path prefix. The release is in
+     * info.x-fog-version.
+     */
+    const API_VERSION = '1.0.0';
+    /**
      * Reflected metadata per class, memoised. Tags, paths and schemas each
      * walk the class list, so without this every class is reflected three
      * times on a request that already reflects 50 of them.
@@ -142,6 +149,7 @@ class OpenAPI extends FOGBase
             'components' => [
                 'securitySchemes' => self::_securitySchemes(),
                 'parameters' => self::_commonParameters(),
+                'headers' => self::_commonHeaders(),
                 'schemas' => self::_schemas()
             ]
         ];
@@ -268,7 +276,9 @@ class OpenAPI extends FOGBase
     {
         return [
             'title' => 'FOG Project API',
-            'version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
+            // The contract version, not the release (ADR 0050 section 7).
+            'version' => self::API_VERSION,
+            'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
             'description' => implode("\n", [
                 'Generated from this server\'s own routing and model metadata,',
                 'so it describes the classes and routes THIS server exposes,',
@@ -286,10 +296,27 @@ class OpenAPI extends FOGBase
                 '`fog-user-token` header or HTTP basic auth. Basic auth does',
                 'not replace the `fog-api-token` header.',
                 '',
-                'Field names: every property is also addressable by its raw',
-                'database column name, because the model layer flips',
-                '$databaseFields into $databaseFieldsFlipped and accepts',
-                'either spelling. Only the property name is documented here.',
+                'Field names: the REST API reads and writes property names',
+                'only. A request body key spelled as a database column name',
+                'is ignored, and the response carries a `Deprecation` header',
+                'so the script that sends it can be found. `x-fog-column` on',
+                'a property names its column and is informational, for',
+                'tooling.',
+                '',
+                'Versions: `<base>/api/v1` is version 1 of this contract and',
+                'is the first entry in `servers`. The unversioned routes',
+                'under `<base>` are frozen: they keep today\'s status codes',
+                'and body keys. Version 1 differs from them only in its',
+                'errors. A validation failure is 422 where the unversioned',
+                'route answers 400. An object outside the caller\'s sites is',
+                '404, the same answer as a missing object. A request is',
+                'never refused with 406. Every v1 error is',
+                '`application/problem+json`. `info.version` is the contract',
+                'version and `info.x-fog-version` is the FOG release.',
+                'A deprecated item is announced with a `Deprecation` header',
+                '(RFC 9745), a `Sunset` header (RFC 8594) when a removal date',
+                'is decided, and a `Link` header with `rel="deprecation"` to',
+                'the migration page. The FOG server logs each use.',
                 '',
                 'Errors: every 4xx and 5xx body is a problem document (RFC',
                 '9457) that also keeps the legacy `error` key. Branch on',
@@ -321,18 +348,79 @@ class OpenAPI extends FOGBase
      */
     private static function _servers()
     {
-        $base = rtrim((string)Route::webrootbase(), '/');
+        $base = sprintf(
+            '%s://%s%s',
+            self::$httpproto,
+            self::$httphost,
+            rtrim((string)Route::webrootbase(), '/')
+        );
+        // ADR 0050 section 7: the versioned base first, so a generator
+        // targets v1. Paths stay relative to either one.
         return [
             [
-                'url' => sprintf(
-                    '%s://%s%s',
-                    self::$httpproto,
-                    self::$httphost,
-                    $base
-                ),
-                'description' => _('This FOG server')
+                'url' => $base . '/' . Route::API_V1_SEGMENT,
+                'description' => _('API v1')
+            ],
+            [
+                'url' => $base,
+                'description' => _('Unversioned (frozen) contract')
             ]
         ];
+    }
+    /**
+     * The response headers the API documents once, for operations to
+     * reference.
+     *
+     * @return array
+     */
+    private static function _commonHeaders()
+    {
+        return [
+            'Deprecation' => [
+                'description' => _('Sent when the request used a deprecated '
+                    . 'item: "@" and the Unix time it was deprecated '
+                    . '(RFC 9745). On a create or an update it means the '
+                    . 'body carried a key spelled as a column name, which '
+                    . 'the API ignores.'),
+                'schema' => ['type' => 'string']
+            ],
+            'Sunset' => [
+                'description' => _('Sent only when a removal date is decided: '
+                    . 'an HTTP-date (RFC 8594).'),
+                'schema' => ['type' => 'string']
+            ],
+            'Link' => [
+                'description' => _('Pagination relations (first, prev, next, '
+                    . 'last) on a list, and rel="deprecation" with the '
+                    . 'migration page when the response carries a '
+                    . 'Deprecation header. One header line each; read them '
+                    . 'all.'),
+                'schema' => ['type' => 'string']
+            ],
+            'FOG-Request-Id' => [
+                'description' => _('The id of this request, on every '
+                    . 'response. The same id is in `instance` of an error '
+                    . 'and in the server log.'),
+                'schema' => ['type' => 'string']
+            ]
+        ];
+    }
+    /**
+     * Adds the deprecation headers to the 200 response of a create or an
+     * update, where a column-spelled body key can raise them.
+     *
+     * @param array $responses The responses.
+     *
+     * @return array
+     */
+    private static function _withDeprecationHeaders(array $responses)
+    {
+        $responses['200']['headers'] = [
+            'Deprecation' => ['$ref' => '#/components/headers/Deprecation'],
+            'Link' => ['$ref' => '#/components/headers/Link']
+        ];
+
+        return $responses;
     }
 
     /**
@@ -1617,7 +1705,9 @@ class OpenAPI extends FOGBase
                 'create',
                 sprintf(_('Create a %s'), $class),
                 _('Also reachable as /create and /new.'),
-                self::_entityResponse($ref, _('The created object.'))
+                self::_withDeprecationHeaders(
+                    self::_entityResponse($ref, _('The created object.'))
+                )
                 + self::_errorResponse('400', self::_createBadRequest($class))
                 + self::_errorResponse('409', self::_nameTaken()),
                 [],
@@ -1646,7 +1736,7 @@ class OpenAPI extends FOGBase
                 sprintf(_('Update a %s'), $class),
                 _('Also reachable as /update and /edit. Send only the fields '
                     . 'being changed.'),
-                self::_entityResponse($ref)
+                self::_withDeprecationHeaders(self::_entityResponse($ref))
                 + self::_errorResponse('400', self::_editBadRequest($class))
                 + self::_errorResponse('409', self::_nameTaken()),
                 [],

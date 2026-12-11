@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"draw\":0,\"recordsTotal\":3,\"recordsFiltered\":3,\"truncated\":false,\"data\":[{\"id\":1,\"DT_RowId\":\"row_1\",\"name\":\"osName-1\",\"mainlink\":\"<a href=\\\"..\\/management\\/index.php?node=os&sub=edit&id=1\\\">osName-1 - (1)<\\/a>\",\"description\":\"osDescription-1\",\"family\":\"\"},{\"id\":2,\"DT_RowId\":\"row_2\",\"name\":\"osName-2\",\"mainlink\":\"<a href=\\\"..\\/management\\/index.php?node=os&sub=edit&id=2\\\">osName-2 - (2)<\\/a>\",\"description\":\"osDescription-2\",\"family\":\"\"},{\"id\":3,\"DT_RowId\":\"row_3\",\"name\":\"osName-3\",\"mainlink\":\"<a href=\\\"..\\/management\\/index.php?node=os&sub=edit&id=3\\\">osName-3 - (3)<\\/a>\",\"description\":\"osDescription-3\",\"family\":\"\"}],\"_searchtypes\":{\"id\":\"num\",\"DT_RowId\":\"num\",\"name\":\"string\",\"mainlink\":\"string\",\"description\":\"string\",\"family\":\"string\"},\"_unadjustednote\":\"\",\"_lang\":\"os\",\"recordsReturned\":3,\"firstUrl\":null,\"prevUrl\":null,\"nextUrl\":null,\"lastUrl\":null}"
+}

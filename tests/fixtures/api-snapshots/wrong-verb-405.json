@@ -1,0 +1,5 @@
+{
+    "status": 405,
+    "type": "application/json",
+    "body": "{\"type\":\"https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-problems#request.method_not_allowed\",\"title\":\"Method not allowed\",\"status\":405,\"detail\":\"Method not allowed.\",\"instance\":\"urn:fog:request:ID\",\"code\":\"request.method_not_allowed\",\"error\":\"Method not allowed.\"}"
+}
