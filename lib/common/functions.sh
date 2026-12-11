@@ -18590,6 +18590,22 @@ _installerTmpDir() {
         return 1
     }
 }
+# Stamps one FOS release xattr (version or tag_name) on a downloaded file.
+#
+# GH-2704: the values come from a GitHub API call, unauthenticated unless
+# GITHUB_TOKEN is set. When the address is rate-limited, the tag reads "null" and the versions are
+# empty. An empty value made `attr` fail, and the install stopped although
+# every file had downloaded. The xattrs only record which release a file
+# came from, and a file without them is a normal state. So an unknown value
+# is logged and skipped. A real attr failure still ends the install.
+_stampFosAttr() {
+    local name="$1" value="$2" file="$3"
+    if [[ -z $value || $value == null ]]; then
+        echo "FOS release ${name} unknown (the GitHub API gave no release data); ${file} left without it" >>$error_log
+        return 0
+    fi
+    attr -s "$name" -V "$value" "$file" >>$error_log 2>&1 || errorStat $?
+}
 downloadfiles() {
     local copypath="" tmpdir=""
     dots "Downloading kernel, init and fog-client binaries"
@@ -18620,7 +18636,24 @@ downloadfiles() {
     # Bounded like every other fetch here. This one takes --max-time as well as
     # --connect-timeout because it is a few KB of JSON, not a tarball, so there
     # is no legitimate slow-link case for it to break.
-    fileversions=$(curl -sL --connect-timeout $inetConnectTimeout --max-time $inetMaxTime -H "Accept: application/vnd.github+json" "https://api.github.com/repos/FOGProject/fos/${fosRelease}" | jq '.tag_name, .body' | paste -sd '|')
+    #
+    # GH-2704: the status is kept and logged when it is not 200. A 403 here is
+    # usually the hourly limit for unauthenticated requests from this address,
+    # and it used to show up only as empty fields.
+    #
+    # A GITHUB_TOKEN in the environment lifts that limit. It goes to curl as a
+    # config file on stdin (-K -), written by the printf builtin, so the token
+    # never appears in a process's argument list. With no token, the config is
+    # empty and the request is the unauthenticated one it always was.
+    local fosApi fosApiCode fosApiAuth=""
+    [[ -n ${GITHUB_TOKEN:-} ]] && fosApiAuth="header = \"Authorization: Bearer ${GITHUB_TOKEN}\""
+    fosApi=$(printf '%s\n' "$fosApiAuth" | curl -K - -sL --connect-timeout $inetConnectTimeout --max-time $inetMaxTime -w '\n%{http_code}' -H "Accept: application/vnd.github+json" "https://api.github.com/repos/FOGProject/fos/${fosRelease}")
+    fosApiCode="${fosApi##*$'\n'}"
+    fosApi="${fosApi%$'\n'*}"
+    if [[ $fosApiCode != 200 ]]; then
+        echo "GitHub API answered HTTP ${fosApiCode} for FOS ${fosRelease}; the release tag and versions are unknown (403 is usually the hourly limit for unauthenticated requests from this address)" >>$error_log
+    fi
+    fileversions=$(printf '%s' "$fosApi" | jq '.tag_name, .body' 2>>$error_log | paste -sd '|')
     tag_name="$(echo $fileversions | awk -F'|' '{print $1}')"
     fileversion="$(echo $fileversions | awk -F'|' '{print $2}')"
     kern_version=$(echo -e $fileversion | sed -n 's/.*Linux kernel \([0-9.]*\).*/\1/p')
@@ -18702,28 +18735,28 @@ downloadfiles() {
     echo "Done"
     dots "Copying binaries to destination paths"
     cp -vf ${copypath}bzImage ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $kern_version ${webdirdest}/service/ipxe/bzImage >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/bzImage >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$kern_version" ${webdirdest}/service/ipxe/bzImage
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/bzImage
     _stampFogSum ${webdirdest}/service/ipxe/bzImage
     cp -vf ${copypath}bzImage32 ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $kern_version ${webdirdest}/service/ipxe/bzImage32 >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/bzImage32 >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$kern_version" ${webdirdest}/service/ipxe/bzImage32
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/bzImage32
     _stampFogSum ${webdirdest}/service/ipxe/bzImage32
     cp -vf ${copypath}arm_Image ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $kern_version ${webdirdest}/service/ipxe/arm_Image >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/arm_Image >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$kern_version" ${webdirdest}/service/ipxe/arm_Image
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/arm_Image
     _stampFogSum ${webdirdest}/service/ipxe/arm_Image
     cp -vf ${copypath}init.xz ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $build_version ${webdirdest}/service/ipxe/init.xz >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/init.xz >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$build_version" ${webdirdest}/service/ipxe/init.xz
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/init.xz
     _stampFogSum ${webdirdest}/service/ipxe/init.xz
     cp -vf ${copypath}init_32.xz ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $build_version ${webdirdest}/service/ipxe/init_32.xz >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/init_32.xz >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$build_version" ${webdirdest}/service/ipxe/init_32.xz
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/init_32.xz
     _stampFogSum ${webdirdest}/service/ipxe/init_32.xz
     cp -vf ${copypath}arm_init.cpio.gz ${webdirdest}/service/ipxe/ >>$error_log 2>&1 || errorStat $?
-    attr -s version -V $build_version ${webdirdest}/service/ipxe/arm_init.cpio.gz >>$error_log 2>&1 || errorStat $?
-    attr -s tag_name -V $tag_name ${webdirdest}/service/ipxe/arm_init.cpio.gz >>$error_log 2>&1 || errorStat $?
+    _stampFosAttr version "$build_version" ${webdirdest}/service/ipxe/arm_init.cpio.gz
+    _stampFosAttr tag_name "$tag_name" ${webdirdest}/service/ipxe/arm_init.cpio.gz
     _stampFogSum ${webdirdest}/service/ipxe/arm_init.cpio.gz
     cp -vf ${copypath}FOGService.msi ${copypath}SmartInstaller.exe ${webdirdest}/client/ >>$error_log 2>&1
     errorStat $?
