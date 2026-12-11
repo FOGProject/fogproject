@@ -14,7 +14,12 @@
  *     outside the user's sites, and when a granting host is outside them,
  *     and writes nothing. It writes when every grantor is in scope, for a
  *     '*' holder, with no boundary, and for a key the bundle already holds;
- *   - Bundle::removeItems() is not checked;
+ *   - Bundle::removeItems() and destroy() are refused the same way;
+ *   - unlinking a grantor (DELETE and mass DELETE of groupbundleassociation
+ *     and bundleassociation, a PUT or join that re-points groupID or hostID,
+ *     Group::removeBundles(), Host::removeBundles()) is judged by the STORED
+ *     owner, so the lock cannot be shed by unlinking an outside grantor;
+ *   - a granting group outside the group scope locks, even with no member;
  *   - Group::addBundles() refuses a new bundle on a mixed group;
  *   - REST POST /bundleitem, PUT /bundleitem/{id} (a re-point of itemID, of
  *     type, and of bundleID), PUT /bundleitem/join, POST and PUT of
@@ -37,6 +42,7 @@
 use FOG\Auth\SiteScope;
 use FOG\Items\Bundle;
 use FOG\Items\Group;
+use FOG\Items\Host;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -93,7 +99,11 @@ function worldWith(array $over = [])
                 ['gbaID' => 2, 'gbaGroupID' => 9, 'gbaBundleID' => 4,
                     'gbaSequence' => 1],
                 ['gbaID' => 3, 'gbaGroupID' => 9, 'gbaBundleID' => 10,
-                    'gbaSequence' => 2]
+                    'gbaSequence' => 2],
+                // Bundle 12 is granted to group 20: no member, and outside
+                // the group scope (an "empty" out-of-scope grantor).
+                ['gbaID' => 4, 'gbaGroupID' => 20, 'gbaBundleID' => 12,
+                    'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
             'groupMembers' => [
@@ -173,7 +183,7 @@ function installResponder($db, array &$world, array &$calls)
             || false !== strpos($sql, 'siteHostMembers')
         ) {
             $scopeIDs = false !== strpos($sql, 'siteGroupMembers')
-                ? [1, 2, 3, 9, 10]
+                ? ($world['groupScope'] ?? [1, 2, 3, 9, 10])
                 : $world['members'];
             if (isset($bare['oid'])) {
                 return [
@@ -1375,6 +1385,282 @@ $t->check(
     "PUT bundleassociation re-pointing bundleID for a '*' holder passes",
     404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
+
+// --- S4: unlinking a grantor is judged by the STORED owner -------------------
+
+// Unlinking an out-of-scope grantor would defeat the bundle lock (unlink the
+// other site, then edit). Row 2 of groupBundleAssoc is (group 9, bundle 4):
+// group 9 holds hosts 3 and 4 outside the site. Row 1 is (group 1, bundle 4):
+// group 1 holds host 1 only.
+list($line, $writes) = restCall('delete', 'groupbundleassociation', 2, 'DELETE', []);
+$t->check(
+    'DELETE groupbundleassociation/{id} of a mixed group: 403, no row deleted',
+    refusedWith($line, BUNDLE_GROUP_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall('delete', 'groupbundleassociation', 1, 'DELETE', []);
+$t->check(
+    'DELETE groupbundleassociation/{id} of an in-scope group deletes the row',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'groupbundleassociation',
+    1,
+    'DELETE',
+    [],
+    ['groupScope' => [2, 3, 9, 10]]
+);
+$t->check(
+    'DELETE groupbundleassociation/{id} of a group outside the group scope: 403',
+    refusedWith($line, BUNDLE_GROUP_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'groupbundleassociation',
+    2,
+    'DELETE',
+    [],
+    ['perms' => ['*']]
+);
+$t->check(
+    "DELETE groupbundleassociation/{id}: a '*' holder deletes any row",
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'groupbundleassociation',
+    0,
+    'DELETE',
+    ['bundleID' => 4]
+);
+$t->check(
+    'mass DELETE groupbundleassociation hitting a mixed group: 403, none deleted',
+    refusedWith($line, BUNDLE_GROUP_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'groupbundleassociation',
+    0,
+    'DELETE',
+    ['groupID' => 1]
+);
+$t->check(
+    'mass DELETE groupbundleassociation of an in-scope group deletes (control)',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall('delete', 'bundleassociation', 1, 'DELETE', [], $assocWorld);
+$t->check(
+    'DELETE bundleassociation/{id} of a host outside the site: 404, no row deleted',
+    refusedStatus($line, 404, REFERENCE_MSG)
+    && 0 === deletesFrom($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall('delete', 'bundleassociation', 2, 'DELETE', [], $assocWorld);
+$t->check(
+    'DELETE bundleassociation/{id} of an in-site host deletes the row',
+    404 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'bundleassociation',
+    1,
+    'DELETE',
+    [],
+    ['perms' => ['*']] + $assocWorld
+);
+$t->check(
+    "DELETE bundleassociation/{id}: a '*' holder deletes any row",
+    404 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'bundleassociation',
+    0,
+    'DELETE',
+    ['bundleID' => 4],
+    $assocWorld
+);
+$t->check(
+    'mass DELETE bundleassociation hitting an out-of-site host: 404, none deleted',
+    refusedStatus($line, 404, REFERENCE_MSG)
+    && 0 === deletesFrom($writes, 'bundleAssoc')
+);
+// A re-point moves the grant OFF the stored owner: that is an unlink.
+list($line, $writes) = restCall(
+    'edit',
+    'groupbundleassociation',
+    2,
+    'PUT',
+    ['groupID' => 1]
+);
+$t->check(
+    'PUT groupbundleassociation re-pointing groupID off a mixed group: 403',
+    refusedWith($line, BUNDLE_GROUP_REFUSAL_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'groupbundleassociation',
+    1,
+    'PUT',
+    ['groupID' => 3]
+);
+$t->check(
+    'PUT groupbundleassociation re-pointing groupID off an in-scope group passes',
+    403 !== markerStatus($line) && 1 === writesTo($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'joining',
+    'groupbundleassociation',
+    0,
+    'PUT',
+    ['ids' => [1, 2], 'groupID' => 3],
+    ['rowLimit' => 2]
+);
+$t->check(
+    'PUT groupbundleassociation/join re-pointing groupID off a mixed group: none saved',
+    refusedWith($line, BUNDLE_GROUP_REFUSAL_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
+);
+// Host 3 is the stored host of row 1; the NEW host 1 is in scope, so only
+// the stored owner can refuse this.
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    1,
+    'PUT',
+    ['hostID' => 1],
+    $assocWorld
+);
+$t->check(
+    'PUT bundleassociation re-pointing hostID off an out-of-site host: 404',
+    refusedStatus($line, 404, REFERENCE_MSG)
+    && 0 === writesTo($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    2,
+    'PUT',
+    ['hostID' => 2],
+    $assocWorld
+);
+$t->check(
+    'PUT bundleassociation re-pointing hostID off an in-site host passes',
+    404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    1,
+    'PUT',
+    ['hostID' => 1],
+    ['perms' => ['*']] + $assocWorld
+);
+$t->check(
+    "PUT bundleassociation re-pointing hostID for a '*' holder passes",
+    404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
+);
+
+// Page path: Group::removeBundles() and Host::removeBundles().
+$mark = count($calls);
+list($msg, $code) = modelCall(
+    function () {
+        (new Group())->set('id', 9)->removeBundles([4]);
+    },
+    'groupBundleAssoc'
+);
+$t->check(
+    'Group::removeBundles on a mixed group: 403, nothing deleted',
+    BUNDLE_GROUP_REFUSAL_MSG === $msg && 403 === $code
+    && 0 === statementCount($mark, 'DELETE FROM')
+);
+$mark = count($calls);
+list($msg) = modelCall(
+    function () {
+        (new Group())->set('id', 1)->removeBundles([4]);
+    },
+    'groupBundleAssoc'
+);
+$t->check(
+    'Group::removeBundles on an in-scope group deletes the grant',
+    '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `groupBundleAssoc`')
+);
+perms(['*']);
+$mark = count($calls);
+list($msg) = modelCall(
+    function () {
+        (new Group())->set('id', 9)->removeBundles([4]);
+    },
+    'groupBundleAssoc'
+);
+$t->check(
+    "Group::removeBundles for a '*' holder on a mixed group deletes the grant",
+    '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `groupBundleAssoc`')
+);
+perms(['host.view', 'group.view', 'bundle.view', 'bundle.edit']);
+list($msg, $code) = modelCall(
+    function () {
+        (new Host())->set('id', 3)->removeBundles([4]);
+    },
+    'bundleAssoc'
+);
+$t->check(
+    'Host::removeBundles on a host outside the site: 404',
+    REFERENCE_MSG === $msg && 404 === $code
+);
+list($msg) = modelCall(
+    function () {
+        (new Host())->set('id', 1)->removeBundles([4]);
+    },
+    'bundleAssoc'
+);
+$t->check(
+    'Host::removeBundles on an in-site host is not refused',
+    '' === $msg
+);
+
+// An out-of-group-scope granting group with NO member still locks the items.
+$world['members'] = [1, 2, 3, 4];
+$t->check(
+    'hasGrantorsOutsideScope: an empty granting group outside the group scope: true',
+    true === (new Bundle())->set('id', 12)->hasGrantorsOutsideScope()
+);
+$mark = count($calls);
+list($msg, $code) = modelCall(
+    function () {
+        (new Bundle())->set('id', 12)->removeItems('software', [5]);
+    },
+    'bundleItems'
+);
+$t->check(
+    'removeItems on a bundle granted to an out-of-scope empty group: 403, no delete',
+    BUNDLE_REFUSAL_MSG === $msg && 403 === $code
+    && 0 === statementCount($mark, 'DELETE FROM')
+);
+$world['groupScope'] = [1, 2, 3, 9, 10, 20];
+$mark = count($calls);
+list($msg) = modelCall(
+    function () {
+        (new Bundle())->set('id', 12)->removeItems('software', [5]);
+    },
+    'bundleItems'
+);
+$t->check(
+    'removeItems on that bundle with the group in scope is allowed',
+    '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
+        && false === (new Bundle())->set('id', 12)->hasGrantorsOutsideScope()
+);
+unset($world['groupScope']);
+perms(['*']);
+$t->check(
+    "hasGrantorsOutsideScope: a '*' holder with an out-of-scope empty group: false",
+    false === (new Bundle())->set('id', 12)->hasGrantorsOutsideScope()
+);
+perms(['host.view', 'group.view', 'bundle.view', 'bundle.edit']);
+$world['members'] = [1, 2];
 
 // --- S3: Bundle::hasGrantorsOutsideScope() ----------------------------------
 

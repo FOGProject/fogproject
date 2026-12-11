@@ -8772,12 +8772,20 @@ class Route extends FOGBase
         (new Bundle($key[0]))->assertNewItemInScope($key[1], $key[2]);
     }
     /**
-     * Refuse deleting a bundle, or bundle items, when a grantor of the
-     * bundle is outside the user's sites (#2707).
+     * Refuse deleting a bundle, bundle items, or a bundle grant when that
+     * would shed or use the lock on a bundle shared outside the user's
+     * sites (#2707).
      *
      * Runs at the outermost deletemass() only, before any write, so the
      * single delete, the mass delete and the bundleitem delete all pass it.
      * A cascade from a bundle delete (depth above 0) never reaches it.
+     *
+     * A bundle or bundleitem delete is refused when a grantor of the bundle
+     * is outside the user's sites. A grant delete is judged by the STORED
+     * owner: unlinking an out-of-scope grantor would defeat that lock. A
+     * host grant on a host out of scope is a 404 (as the reference check
+     * answers); a group grant on a group out of the user's group scope, or
+     * with a member outside their sites, is a 403 with the group refusal.
      *
      * The rows are chosen by the same filter deletemass() deletes by: a
      * mass delete carries its filter in the body, not in $whereItems.
@@ -8786,7 +8794,7 @@ class Route extends FOGBase
      * @param array  $whereItems the filter the rows are chosen by
      * @param string $operator   AND or OR between the filter terms
      *
-     * @throws \Exception code 403 when a grantor is outside the user's sites
+     * @throws \Exception code 403 or 404, as above
      *
      * @return void
      */
@@ -8795,11 +8803,43 @@ class Route extends FOGBase
         $whereItems,
         $operator
     ) {
-        if ('bundle' !== $classname && 'bundleitem' !== $classname) {
+        if (!in_array(
+            $classname,
+            [
+                'bundle',
+                'bundleitem',
+                'groupbundleassociation',
+                'bundleassociation'
+            ],
+            true
+        )) {
             return;
         }
         if (count($whereItems ?: []) < 1) {
             $whereItems = self::getsearchbody($classname);
+        }
+        if ('groupbundleassociation' === $classname
+            || 'bundleassociation' === $classname
+        ) {
+            $isGroup = 'groupbundleassociation' === $classname;
+            $ownerIDs = (array)self::getIds(
+                $classname,
+                $whereItems,
+                $isGroup ? 'groupID' : 'hostID',
+                $operator,
+                'id'
+            );
+            foreach (array_unique(array_map('intval', $ownerIDs)) as $ownerID) {
+                if ($isGroup) {
+                    (new Group($ownerID))->assertUnlinkInScope();
+                } elseif (!Authorization::objectInScope('host', $ownerID)) {
+                    throw new \Exception(
+                        _('A referenced object does not exist.'),
+                        HTTPResponseCodes::HTTP_NOT_FOUND
+                    );
+                }
+            }
+            return;
         }
         $bundleIDs = (array)self::getIds(
             $classname,
@@ -8856,6 +8896,11 @@ class Route extends FOGBase
         if ([] === $key || $key === $before) {
             return;
         }
+        // A re-point leaves the STORED group: judge it as an unlink, so the
+        // lock cannot be shed by moving a grant off an outside group.
+        if ([] !== $before) {
+            (new Group($before[0]))->assertUnlinkInScope();
+        }
         (new Group($key[0]))->assertNewGrantInScope(
             'groupbundleassociation',
             'bundleID',
@@ -8906,6 +8951,15 @@ class Route extends FOGBase
         $key = self::_bundleAssocKey($class, $classname);
         if ([] === $key || $key === $before || $key[0] < 1) {
             return;
+        }
+        // A re-point leaves the STORED host: judge it as an unlink.
+        if ([] !== $before
+            && !Authorization::objectInScope('host', $before[0])
+        ) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
         }
         if (!Authorization::objectInScope('host', $key[0])) {
             throw new \Exception(

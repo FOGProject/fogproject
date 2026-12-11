@@ -257,13 +257,42 @@ class Group extends FOGController
      */
     public function assertGrantInScope()
     {
-        $this->assertNoMembersOutsideScope(
-            _(
-                'This group has hosts outside your sites. A printer, snapin, '
-                . 'software, module or bundle added to a group reaches every '
-                . 'member, so you cannot add one to this group. Ask an '
-                . 'administrator.'
-            )
+        $this->assertNoMembersOutsideScope($this->_grantRefusalMessage());
+    }
+    /**
+     * Refuses unlinking a bundle from this group when the group is outside
+     * the user's group scope or holds a member outside their sites (#2707).
+     *
+     * An unlink of an out-of-scope grantor would defeat the bundle lock:
+     * unlink the other site, then edit the items. Same 403 and text as
+     * assertGrantInScope(). A '*' holder and an unscoped install pass.
+     *
+     * @throws \Exception code 403 when the group is not wholly in scope
+     *
+     * @return void
+     */
+    public function assertUnlinkInScope()
+    {
+        if (!Authorization::objectInScope('group', (int)$this->get('id'))) {
+            throw new \Exception(
+                $this->_grantRefusalMessage(),
+                \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+        $this->assertGrantInScope();
+    }
+    /**
+     * The one refusal text for a group grant.
+     *
+     * @return string
+     */
+    private function _grantRefusalMessage()
+    {
+        return _(
+            'This group has hosts outside your sites. A printer, snapin, '
+            . 'software, module or bundle added to a group reaches every '
+            . 'member, so you cannot add one to this group. Ask an '
+            . 'administrator.'
         );
     }
     /**
@@ -615,6 +644,9 @@ class Group extends FOGController
      */
     public function removeBundles($removeArray)
     {
+        // Unlinking an out-of-scope grantor defeats the bundle lock (#2707).
+        // deletemass() repeats this check; a path that skips it still fails.
+        $this->assertUnlinkInScope();
         Route::deletemass(
             'groupbundleassociation',
             [

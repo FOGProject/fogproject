@@ -92,15 +92,13 @@ trait FOGPageRender
      *                          a column headed "Associated" over a control
      *                          offering three answers describes something
      *                          else.
-     * @param bool   $lockAdd   whether "Add selected" is shown disabled and
-     *                          the Create New button is left out (#2707). The
+     * @param bool   $locked    whether the tab is locked: "Add selected" and
+     *                          "Remove selected" are shown disabled and the
+     *                          Create New button is left out (#2707). The
      *                          bundle page passes true when a grantor of the
      *                          bundle is outside the user's sites.
-     *                          Presentation only: the server refuses the add
-     *                          either way.
-     * @param bool   $lockRemove whether "Remove selected" is shown disabled
-     *                          and a ticked box is rendered disabled (#2707,
-     *                          same case as $lockAdd). Presentation only.
+     *                          Presentation only: the server refuses the
+     *                          add, remove and edit either way.
      *
      * @return void
      */
@@ -115,8 +113,7 @@ trait FOGPageRender
         $noun = '',
         $allowRemove = true,
         $assocHeader = '',
-        $lockAdd = false,
-        $lockRemove = false
+        $locked = false
     ) {
         $this->headerData = [
             $colHeader,
@@ -139,7 +136,7 @@ trait FOGPageRender
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
-            $lockAdd
+            $locked
                 ? $props . ' disabled="disabled" data-add-locked="1" '
                 : $props
         );
@@ -148,14 +145,14 @@ trait FOGPageRender
                 "$tabSlug-remove",
                 _('Remove selected'),
                 'btn btn-danger float-start',
-                $lockRemove
+                $locked
                     ? $props . ' disabled="disabled" data-remove-locked="1" '
                     : $props
             );
         }
 
         $createModal = '';
-        if ($createNode !== '' && !$lockAdd) {
+        if ($createNode !== '' && !$locked) {
             $createModal = self::renderAssocCreate(
                 $tabSlug,
                 $createNode,
@@ -318,13 +315,12 @@ trait FOGPageRender
      * @param string $node      the node being edited: 'host' or 'group'
      * @param string $helpBlock the help line, translated, NOT escaped: it is
      *                          escaped here
-     * @param bool   $lockAdd   whether Link is shown disabled and Create is
-     *                          left out (#2707, a bundle with a grantor
-     *                          outside the user's sites). Presentation only.
-     * @param bool   $lockEdit  whether the grid is read-only: no Action
-     *                          select, remove, drag or row checkbox, and
-     *                          Save and Remove selected are disabled (#2707,
-     *                          same case as $lockAdd). Presentation only.
+     * @param bool   $locked    whether the grid is locked: Link is shown
+     *                          disabled and Create is left out, and the grid
+     *                          is read-only (no Action select, remove, drag
+     *                          or row checkbox; Save and Remove selected
+     *                          disabled). #2707, a bundle with a grantor
+     *                          outside the user's sites. Presentation only.
      *
      * @return void
      */
@@ -332,8 +328,7 @@ trait FOGPageRender
         $tabSlug,
         $node,
         $helpBlock,
-        $lockAdd = false,
-        $lockEdit = false
+        $locked = false
     ) {
         // 'bundle' (#2707) is a group-shaped owner: it has no parent to
         // inherit from, so it takes the group's columns and wording.
@@ -359,12 +354,12 @@ trait FOGPageRender
                 "$tabSlug-link",
                 _('Link software'),
                 'btn btn-primary float-end',
-                $lockAdd
+                $locked
                     ? ' type="button" disabled="disabled" '
                     : ' type="button" '
             );
             // Appends the Create button after Link, so it lands to its left.
-            if (!$lockAdd) {
+            if (!$locked) {
                 $modals .= self::renderAssocCreate(
                     $tabSlug,
                     'software',
@@ -499,7 +494,7 @@ trait FOGPageRender
         echo '></div>';
         echo '<table id="' . $tabSlug . '-grid" class="table table-sm w-100"'
             . ' data-can-edit="'
-            . ($canEdit && !$lockEdit ? '1' : '0') . '"'
+            . ($canEdit && !$locked ? '1' : '0') . '"'
             // The host's software level, so the Remove modal can drop
             // "Stop managing" for an Exclusive host. A group has none.
             . ($isHost
@@ -527,7 +522,7 @@ trait FOGPageRender
                 "$tabSlug-save",
                 _('Save changes'),
                 'btn btn-primary float-end',
-                $lockEdit ? $props . ' disabled="disabled" ' : $props
+                $locked ? $props . ' disabled="disabled" ' : $props
             );
             // Destructive, so left. Opens the same forced choice as a row's
             // Remove, for every checked row.

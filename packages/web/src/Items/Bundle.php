@@ -177,8 +177,8 @@ class Bundle extends FOGController
      * Whether the current user is bounded and a group or host that grants
      * the bundle is outside their sites.
      *
-     * True when any granting group has a member outside the user's sites, or
-     * any granting host is outside them. assertNewItemInScope() uses it, so
+     * True when any granting group is outside the user's group scope or has
+     * a member outside their sites, or any granting host is outside them. assertNewItemInScope() uses it, so
      * a page that warns and the write that refuses cannot disagree. One query
      * per grant table: the group members are read for every granting group
      * at once, then compared with the scope as one set difference, as
@@ -193,7 +193,8 @@ class Bundle extends FOGController
             return false;
         }
         $scope = Authorization::scopedObjectIDs('host');
-        if (null !== $scope) {
+        $groupScope = Authorization::scopedObjectIDs('group');
+        if (null !== $scope || null !== $groupScope) {
             $groupIDs = self::positiveIntIds(
                 Route::getIds(
                     'groupbundleassociation',
@@ -203,7 +204,19 @@ class Bundle extends FOGController
                     'id'
                 )
             );
-            if (count($groupIDs) > 0) {
+            // A granting group outside the user's group scope counts even
+            // when it has no members, as the Granted-to tab hides it.
+            if (null !== $groupScope
+                && count(
+                    array_diff(
+                        $groupIDs,
+                        array_map('intval', (array)$groupScope)
+                    )
+                ) > 0
+            ) {
+                return true;
+            }
+            if (null !== $scope && count($groupIDs) > 0) {
                 $members = self::positiveIntIds(
                     Route::getIds(
                         'groupassociation',
@@ -300,6 +313,8 @@ class Bundle extends FOGController
      */
     public function removeItems($type, array $itemIDs)
     {
+        // Repeats deletemass()'s check on purpose: a path that skips
+        // deletemass is still refused.
         $this->assertItemsChangeable();
         Route::deletemass(
             'bundleitem',
@@ -361,6 +376,8 @@ class Bundle extends FOGController
      */
     public function destroy($key = 'id')
     {
+        // Repeats deletemass()'s check on purpose: a path that skips
+        // deletemass is still refused.
         $this->assertItemsChangeable();
         // Funnel cleanup through the single cascade authority: the bundle
         // case in Route::deletemass removes the items and both kinds of

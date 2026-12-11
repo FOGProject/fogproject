@@ -52,11 +52,11 @@ class BundleManagement extends FOGPage
      */
     public $node = 'bundle';
     /**
-     * Whether the add controls are locked for this request, once asked.
+     * Whether the item controls are locked for this request, once asked.
      *
      * @var bool|null
      */
-    private $_addLockedCache = null;
+    private $_itemsLockedCache = null;
     /**
      * Initializes the bundle page class.
      *
@@ -92,16 +92,15 @@ class BundleManagement extends FOGPage
         // so the counts never arrived. A static closure is the page form.
         self::$HookManager->register(
             'AJAX_DATA_DISPLAY_CHANGE',
-            self::listCountsListener()
+            self::_listCountsListener()
         );
     }
     /**
      * The AJAX_DATA_DISPLAY_CHANGE listener that adds the list counts.
-     * It is public so the test checks the same closure production registers.
      *
      * @return \Closure
      */
-    public static function listCountsListener()
+    private static function _listCountsListener()
     {
         return static function ($arguments) {
             self::listCounts($arguments);
@@ -224,26 +223,28 @@ class BundleManagement extends FOGPage
         return [$visible, count($ids) - count($visible)];
     }
     /**
-     * Whether the add controls are locked: a grantor of this bundle is
-     * outside the user's sites, so the server would refuse an add.
+     * Whether the items are locked (add, remove, state, order, delete): a
+     * grantor of this bundle is outside the user's sites, so the server
+     * would refuse any of them.
      *
      * @return bool
      */
-    private function _addLocked()
+    private function _itemsLocked()
     {
-        if (null === $this->_addLockedCache) {
-            $this->_addLockedCache = (bool)$this->obj->hasGrantorsOutsideScope();
+        if (null === $this->_itemsLockedCache) {
+            $this->_itemsLockedCache = (bool)$this->obj->hasGrantorsOutsideScope();
         }
-        return $this->_addLockedCache;
+        return $this->_itemsLockedCache;
     }
     /**
-     * Prints the callout that explains a locked add, when it is locked.
+     * Prints the callout that explains locked items (add, remove, state,
+     * order, delete), when they are locked.
      *
      * @return void
      */
     private function _lockCallout()
     {
-        if (!$this->_addLocked()) {
+        if (!$this->_itemsLocked()) {
             return;
         }
         // A class, not an id: the callout prints once per item tab.
@@ -420,7 +421,7 @@ class BundleManagement extends FOGPage
             'general-delete',
             _('Delete'),
             'btn btn-danger float-start',
-            $this->_addLocked() ? ' disabled="disabled" ' : ''
+            $this->_itemsLocked() ? ' disabled="disabled" ' : ''
         );
         self::$HookManager->processEvent(
             'BUNDLE_GENERAL_FIELDS',
@@ -477,7 +478,7 @@ class BundleManagement extends FOGPage
             $slug . '-order-save',
             _('Save order'),
             'btn btn-primary float-end',
-            $this->_addLocked()
+            $this->_itemsLocked()
                 ? $props . ' disabled="disabled" data-items-locked="1" '
                 : $props
         );
@@ -516,8 +517,7 @@ class BundleManagement extends FOGPage
                 . 'set here applies unless the host links the software '
                 . 'itself or an earlier link sets one.'
             ),
-            $this->_addLocked(),
-            $this->_addLocked()
+            $this->_itemsLocked()
         );
     }
     /**
@@ -546,7 +546,7 @@ class BundleManagement extends FOGPage
      */
     public function bundleSnapins()
     {
-        $locked = $this->_addLocked();
+        $locked = $this->_itemsLocked();
         $this->_lockCallout();
         $this->renderAssocTab(
             'bundle-snapin',
@@ -563,7 +563,6 @@ class BundleManagement extends FOGPage
             '',
             true,
             '',
-            $locked,
             $locked
         );
         $this->_orderCard(
@@ -592,7 +591,7 @@ class BundleManagement extends FOGPage
      */
     public function bundlePrinters()
     {
-        $locked = $this->_addLocked();
+        $locked = $this->_itemsLocked();
         $this->_lockCallout();
         $this->renderAssocTab(
             'bundle-printer',
@@ -608,7 +607,6 @@ class BundleManagement extends FOGPage
             '',
             true,
             '',
-            $locked,
             $locked
         );
         $this->_orderCard(

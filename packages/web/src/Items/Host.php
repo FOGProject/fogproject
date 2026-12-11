@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
@@ -2630,6 +2631,14 @@ class Host extends FOGController
      */
     public function removeBundles($removeArray)
     {
+        // Unlinking from an out-of-scope host defeats the bundle lock
+        // (#2707). 404 and the text the reference check uses.
+        if (!Authorization::objectInScope('host', (int)$this->get('id'))) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
         return $this->addRemItem(
             'bundles',
             (array)$removeArray,
