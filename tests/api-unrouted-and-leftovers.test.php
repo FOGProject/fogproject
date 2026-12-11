@@ -71,6 +71,10 @@ function runChild($case)
         echo "ALLOWED\n";
         return;
     }
+    // The 405 branch filters Allow through the router (#2691).
+    FogTestHarness::setStatic('Route', 'router', $router);
+    FogTestHarness::setStatic('Route', '_logicalRequestPath', $parts[1]);
+    FogTestHarness::setStatic('Route', '_webrootbase', '');
     FogTestHarness::setStatic('Route', 'matches', false);
     // Absent on a tree that predates GH-1953, where runMatches() sends 501.
     if (property_exists('FOG\Router\Route', '_unmatched')) {

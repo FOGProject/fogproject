@@ -1061,7 +1061,15 @@ class OpenAPI extends FOGBase
         }
         $name = ucfirst($class);
         try {
-            $obj = new \ReflectionClass($class);
+            // Reflecting a bare core name reaches the autoloader, which logs
+            // a "no longer aliased" line for every core class (96 per
+            // document request). It also never resolved, so a core class has
+            // always kept the ucfirst() name; skip the lookup for one and the
+            // schema names stay as published. A plugin name still reflects.
+            if (isset(\Initiator::srcClassMap()[strtolower($class)])) {
+                return self::$_classNames[$class] = $name;
+            }
+            $obj = new \ReflectionClass(self::qualify($class));
             $short = $obj->getShortName();
             if ('' !== $short) {
                 $name = $short;

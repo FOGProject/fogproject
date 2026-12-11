@@ -1268,13 +1268,19 @@ class Route extends FOGBase
      * have no other route: GET reads them as nothing, so the list is empty.
      *
      * @param string $path The request path, as the router sees it.
+     * @param array|null $verbs The verbs to test. Null tests the usual five.
+     *                          The unmatched-405 branch passes the verbs
+     *                          FastRoute listed, so no verb is added to them.
      *
      * @return string The value of the Allow header.
      */
-    public static function refusedWriteAllow($path)
+    public static function refusedWriteAllow($path, $verbs = null)
     {
         $allowed = [];
-        foreach (['GET', 'HEAD', 'POST', 'PUT', 'DELETE'] as $verb) {
+        if (null === $verbs) {
+            $verbs = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'];
+        }
+        foreach ($verbs as $verb) {
             $result = self::$router->dispatch($verb, (string)$path);
             if (\FastRoute\Dispatcher::FOUND === $result[0]
                 && [__CLASS__, 'refuseClassWrite'] !== $result[1]['target']
@@ -2704,7 +2710,15 @@ class Route extends FOGBase
         // wrong verb is 405, not 501. 501 means the server lacks a feature;
         // here the client asked for something that does not exist.
         if (\FastRoute\Dispatcher::METHOD_NOT_ALLOWED === (self::$_unmatched[0] ?? null)) {
-            header('Allow: ' . implode(', ', (array)self::$_unmatched[1]));
+            // FastRoute lists every verb registered on the path, including
+            // the refuseClassWrite 405 stubs. Drop those so Allow names only
+            // verbs that do not answer 405 (same rule as refuseClassWrite).
+            header(
+                'Allow: ' . self::refusedWriteAllow(
+                    (string)self::_requestPath(),
+                    (array)self::$_unmatched[1]
+                )
+            );
             self::sendResponse(
                 HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
                 json_encode(['error' => _('Method not allowed.')])
@@ -7954,6 +7968,8 @@ class Route extends FOGBase
         // The bulk edit (_joiningUpdate()) reaches here too, so one call
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
+        // A role's association keys write nothing here: refuse them (#2691).
+        self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
@@ -8276,6 +8292,48 @@ class Route extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     *
+     * The generic create and edit paths have no 'role' case in the
+     * association switch, so these keys answered 200 and wrote nothing
+     * (#2691). Making them write would add a second way to grant permissions,
+     * so the generic route refuses them and names the route that does the
+     * work. Runs before any write, for create and edit alike.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 when one of the keys is present
+     *
+     * @return void
+     */
+    private static function _refuseRoleAssociations($classname, $vars)
+    {
+        if ('role' !== $classname) {
+            return;
+        }
+        $routes = [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ];
+        foreach ($routes as $key => $route) {
+            if (!property_exists($vars, $key)) {
+                continue;
+            }
+            $message = sprintf(
+                _('%1$s cannot be set on a role here. Use the %2$s route.'),
+                $key,
+                $route
+            );
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem($key, 'validation.invalid', $message)
+            );
+        }
     }
     /**
      * Refuse a body string that is longer than its column (#2694).
@@ -8989,6 +9047,8 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        // A role's association keys write nothing here: refuse them (#2691).
+        self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
