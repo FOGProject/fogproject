@@ -253,6 +253,10 @@ class Route extends FOGBase
      * user's sites is refused. Both first need whole-number ids. A class
      * that is not in Route::$validClasses has no REST route, and is listed
      * so a plugin that adds it is covered.
+     *
+     * groupbundleassociation is left out on purpose: its own helper checks
+     * a stored group with Group::assertUnlinkInScope() (404 when hidden, the
+     * unlink text when mixed), which this map's group path does not (#2727).
      */
     const GRANT_CLASS_FIELDS = [
         'groupsoftwareassociation' => ['group', 'groupID', 'softwareID'],
@@ -263,6 +267,7 @@ class Route extends FOGBase
         'snapinassociation' => ['host', 'hostID', 'snapinID'],
         'printerassociation' => ['host', 'hostID', 'printerID'],
         'moduleassociation' => ['host', 'hostID', 'moduleID'],
+        'bundleassociation' => ['host', 'hostID', 'bundleID'],
         'powermanagement' => ['host', 'hostID', null],
     ];
     /**
@@ -9306,62 +9311,6 @@ class Route extends FOGBase
         );
     }
     /**
-     * The host and bundle a bundleassociation row names (#2707).
-     *
-     * @param object $class     the entity
-     * @param string $classname the lowercased class name
-     *
-     * @return array [hostID, bundleID], or [] for another class
-     */
-    private static function _bundleAssocKey($class, $classname)
-    {
-        if ('bundleassociation' !== $classname) {
-            return [];
-        }
-        return [
-            (int)$class->get('hostID'),
-            (int)$class->get('bundleID')
-        ];
-    }
-    /**
-     * Refuse a bundle grant on a host outside the user's sites (#2707).
-     *
-     * A row whose key differs from the key before the edit grants a bundle
-     * to a host. The host reference check skips an unchanged hostID, so an
-     * edit that re-points only bundleID of a row on an out-of-site host would
-     * otherwise pass. 404 and the same text as the reference check, so the
-     * answer does not say whether the host exists. Other classes pass
-     * through.
-     *
-     * @param object $class     the entity being written
-     * @param string $classname the lowercased class name
-     * @param array  $before    _bundleAssocKey() before the edit, or []
-     *
-     * @throws \Exception code 404 when the host is outside the user's sites
-     *
-     * @return void
-     */
-    private static function _assertBundleAssocGrantInScope(
-        $class,
-        $classname,
-        array $before = []
-    ) {
-        $key = self::_bundleAssocKey($class, $classname);
-        if ([] === $key || $key === $before || $key[0] < 1) {
-            return;
-        }
-        // A re-point leaves the STORED host: judge it as an unlink.
-        if ([] !== $before) {
-            (new Host($before[0]))->assertUnlinkInScope();
-        }
-        if (!Authorization::objectInScope('host', $key[0])) {
-            throw new \Exception(
-                _('A referenced object does not exist.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
-    }
-    /**
      * Refuses a grant row whose owner or item id is not a whole number (#2708).
      *
      * The key compare of _assertGroupGrantRowInScope() casts to int, so
@@ -9637,7 +9586,6 @@ class Route extends FOGBase
             $grantBefore = self::_groupGrantKey($class, $classname);
             $bundleItemBefore = self::_bundleItemKey($class, $classname);
             $groupBundleBefore = self::_groupBundleKey($class, $classname);
-            $bundleAssocBefore = self::_bundleAssocKey($class, $classname);
             $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
@@ -9665,11 +9613,6 @@ class Route extends FOGBase
                 $class,
                 $classname,
                 $groupBundleBefore
-            );
-            self::_assertBundleAssocGrantInScope(
-                $class,
-                $classname,
-                $bundleAssocBefore
             );
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
@@ -10233,7 +10176,6 @@ class Route extends FOGBase
             self::_assertGroupGrantRowInScope($class, $classname);
             self::_assertBundleItemGrantInScope($class, $classname);
             self::_assertGroupBundleGrantInScope($class, $classname);
-            self::_assertBundleAssocGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -14718,8 +14660,7 @@ class Route extends FOGBase
                 'scheduledtask',
                 'group',
                 'bundleitem',
-                'groupbundleassociation',
-                'bundleassociation'
+                'groupbundleassociation'
             ],
             true
         )
@@ -14739,7 +14680,6 @@ class Route extends FOGBase
                 $grantBefore = self::_groupGrantKey($copy, $classname);
                 $bundleItemBefore = self::_bundleItemKey($copy, $classname);
                 $groupBundleBefore = self::_groupBundleKey($copy, $classname);
-                $bundleAssocBefore = self::_bundleAssocKey($copy, $classname);
                 $schedBefore = self::_scheduledKey(
                     $copy,
                     $classname,
@@ -14770,11 +14710,6 @@ class Route extends FOGBase
                     $copy,
                     $classname,
                     $groupBundleBefore
-                );
-                self::_assertBundleAssocGrantInScope(
-                    $copy,
-                    $classname,
-                    $bundleAssocBefore
                 );
             }
         }
