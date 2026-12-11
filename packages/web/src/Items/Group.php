@@ -297,7 +297,8 @@ class Group extends FOGController
     /**
      * Refuses a group grant when the group holds a member outside the scope.
      *
-     * The one message for a printer, snapin, software or module grant, so
+     * The one message for a printer, snapin, software, module or bundle
+     * grant, so
      * the REST arms that act on the group before the grant call (see
      * Route::_assertGroupGrantInScope()) say the same thing.
      *

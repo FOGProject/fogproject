@@ -10840,7 +10840,11 @@ class Route extends FOGBase
                 $classVars,
                 self::_newEntity($class, $id)
             );
-            // The REST delete of a bundle item or a bundle grant (#2707).
+            // The bundle lock on a bundle item or grant row (#2707). Not the
+            // same check as the one above: that one hides another site's
+            // stored host or group; this one refuses a change to a bundle a
+            // grantor outside the caller's sites holds. Also not in
+            // deletemass(), for the same reason.
             if (in_array(
                 $classname,
                 ['bundleitem', 'groupbundleassociation', 'bundleassociation'],
