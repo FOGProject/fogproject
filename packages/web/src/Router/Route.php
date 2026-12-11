@@ -1899,6 +1899,29 @@ class Route extends FOGBase
      */
     private static $_ownerScopeClass = null;
     /**
+     * True while the dispatched REST read of listem() or indiv(), or the web
+     * UI's group grid read (listemGrid()), builds its payload (#2725).
+     *
+     * listem() and indiv() set it from the same capture as the row-owner
+     * boundary, so only the route's own read narrows what it reports about
+     * related rows; listemGrid() sets it for the one grid read. It
+     * narrows two things: the ids expandRelations() adds, and the group
+     * list's `members` count. It narrows nothing else. In-process checks
+     * such as Group::hasMembersOutsideScope() and targetHostIDs() read
+     * get('hosts'), which is never narrowed. (Group::getHostCount() is
+     * narrowed for a bounded caller through count() and listem(), with or
+     * without this flag, and no site check uses it.)
+     *
+     * Only listem(), indiv() and listemGrid() set it, because only they
+     * build a payload with related rows. The other two _takeOwnerScopeRead() callers, ids()
+     * and names(), return flat lists of the class's own ids and names and
+     * have no relation or count to narrow. The row-owner boundary they
+     * apply is separate.
+     *
+     * @var bool
+     */
+    private static $_narrowRead = false;
+    /**
      * Records the class of a REST read route about to run (#2719).
      *
      * @param string $routeName The matched route's name.
@@ -1936,6 +1959,122 @@ class Route extends FOGBase
         }
         self::$_ownerScopeClass = null;
         return true;
+    }
+    /**
+     * Starts the narrowing of the related rows a dispatched read reports
+     * (#2725).
+     *
+     * It returns false when the flag is already on, so a nested read never
+     * clears the outer read's flag.
+     *
+     * @param bool $ownerScope What _takeOwnerScopeRead() answered.
+     *
+     * @return bool true when this call set it, so the caller clears it
+     */
+    private static function _beginNarrowRead($ownerScope)
+    {
+        if (!$ownerScope || self::$_narrowRead) {
+            return false;
+        }
+        self::$_narrowRead = true;
+        return true;
+    }
+    /**
+     * The related ids a dispatched read may report, or the input (#2725).
+     *
+     * A relation to a site-scoped node (host, group, user, user group,
+     * task) keeps only the ids in the caller's scope. A relation to any
+     * other node, an in-process read other than listemGrid()'s, a '*'
+     * holder and an install with no sites are unchanged.
+     *
+     * @param string $node The related node's class.
+     * @param array  $ids  The related ids.
+     *
+     * @return array
+     */
+    private static function _narrowRelatedIDs($node, array $ids)
+    {
+        if (!self::$_narrowRead || !SiteScope::isScopedNode($node)) {
+            return $ids;
+        }
+        return self::_visibleMembers($node, $ids);
+    }
+    /**
+     * The web UI grid's list read: listem(), with a group's `members` count
+     * narrowed to the caller's hosts (#2725).
+     *
+     * The grid reads in-process, so no REST capture is behind it. For the
+     * group class this sets the narrowing flag around that one read. Any
+     * other class is a plain listem(). A '*' holder and an install with no
+     * sites are unchanged.
+     *
+     * @param string $class      The class to list.
+     * @param mixed  $whereItems Any special things to search for.
+     *
+     * @return void
+     */
+    public static function listemGrid($class, $whereItems = false)
+    {
+        $set = self::_beginNarrowRead(
+            'group' === strtolower((string)$class)
+        );
+        try {
+            self::listem($class, $whereItems);
+        } finally {
+            if ($set) {
+                self::$_narrowRead = false;
+            }
+        }
+    }
+    /**
+     * Narrows the member count of each row of a dispatched group list.
+     *
+     * The count is a SQL COUNT over every member, so the rows are corrected
+     * after the query, with one query for the page (#2725). The single
+     * read's `hostcount` needs no such step: Group::getHostCount() counts
+     * through Route::getCount(), whose host list already carries the
+     * caller's host scope.
+     *
+     * @param array $data The list payload from complex().
+     *
+     * @return array
+     */
+    private static function _narrowGroupListCounts($data)
+    {
+        if (!self::$_narrowRead
+            || !isset($data['data'])
+            || !is_array($data['data'])
+        ) {
+            return $data;
+        }
+        $scopeWhere = Authorization::scopedObjectWhere('host', '`gmHostID`');
+        if (null === $scopeWhere) {
+            return $data;
+        }
+        $ids = [];
+        foreach ($data['data'] as $row) {
+            if (is_array($row) && isset($row['id']) && (int)$row['id'] > 0) {
+                $ids[(int)$row['id']] = (int)$row['id'];
+            }
+        }
+        $counts = [];
+        if (count($ids) > 0) {
+            foreach (self::_rawRows(
+                'SELECT `gmGroupID`,COUNT(`gmHostID`) AS `n`'
+                . ' FROM `groupMembers` WHERE `gmGroupID` IN ('
+                . implode(',', $ids) . ') AND ' . $scopeWhere
+                . ' GROUP BY `gmGroupID`'
+            ) as $r) {
+                $counts[(int)$r['gmGroupID']] = (int)$r['n'];
+            }
+        }
+        foreach ($data['data'] as $i => $row) {
+            if (!is_array($row) || !array_key_exists('members', $row)) {
+                continue;
+            }
+            $data['data'][$i]['members'] = $counts[(int)($row['id'] ?? 0)] ?? 0;
+        }
+        return $data;
     }
     /**
      * The site boundary on a row's stored owner, as SQL, or null (#2719).
@@ -5865,6 +6004,8 @@ class Route extends FOGBase
     ) {
         // First, before any nested read of the same class (#2719).
         $ownerScope = self::_takeOwnerScopeRead($class);
+        // The related rows this read reports are narrowed too (#2725).
+        $narrowSet = self::_beginNarrowRead($ownerScope);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -5981,6 +6122,10 @@ class Route extends FOGBase
                 is_array($whereItems) ? $whereItems : []
             );
             self::$data['_lang'] = $classname;
+            // A group's member count counts only the caller's hosts (#2725).
+            if ('group' === $classname) {
+                self::$data = self::_narrowGroupListCounts(self::$data);
+            }
             self::$data = self::_listExpandRows(
                 self::$data,
                 $class,
@@ -5989,6 +6134,10 @@ class Route extends FOGBase
             self::paginate(null !== $pass_vars ? $pass_vars : []);
         } catch (\Exception $e) {
             self::_sendCaught($e);
+        } finally {
+            if ($narrowSet) {
+                self::$_narrowRead = false;
+            }
         }
     }
     /**
@@ -7828,6 +7977,8 @@ class Route extends FOGBase
     {
         // First, before any nested read of the same class (#2719).
         $ownerScope = self::_takeOwnerScopeRead($class);
+        // The related rows this read reports are narrowed too (#2725).
+        $narrowSet = self::_beginNarrowRead($ownerScope);
         try {
             $classname = strtolower($class);
             // Recorded for printer(): a single-entity payload is flat and does
@@ -7875,6 +8026,10 @@ class Route extends FOGBase
             );
         } catch (\Exception $e) {
             self::_sendCaught($e);
+        } finally {
+            if ($narrowSet) {
+                self::$_narrowRead = false;
+            }
         }
     }
     /**
@@ -8235,7 +8390,8 @@ class Route extends FOGBase
         }
     }
     /**
-     * The members of an association the caller may see, for an edit diff.
+     * The members of an association the caller may see: for an edit diff,
+     * and for the related ids a narrowed read reports (#2725).
      *
      * An edit's hosts or groups list is the whole new membership, and a
      * member it leaves out is removed. A site-scoped caller cannot list a
@@ -12205,7 +12361,17 @@ class Route extends FOGBase
             }
             if (empty($rel['many'])) {
                 $obj = $class->get($rel['field']);
-                if ($obj instanceof FOGController && $obj->isValid()) {
+                // A related object outside the caller's sites is left out
+                // of a dispatched read (#2725).
+                $id = $obj instanceof FOGController ? (int)$obj->get('id') : 0;
+                if ($obj instanceof FOGController
+                    && $obj->isValid()
+                    && in_array(
+                        $id,
+                        self::_narrowRelatedIDs($rel['class'], [$id]),
+                        true
+                    )
+                ) {
                     $g = self::getter($rel['class'], $obj);
                     if (is_array($g)) {
                         // Registered, not stripped. Same rule as embed():
@@ -12218,7 +12384,12 @@ class Route extends FOGBase
                 }
                 continue;
             }
-            $ids = self::positiveIntIds((array)$class->get($rel['field']));
+            // Before the count and the cap, so `<token>_total` does not
+            // tell how many were left out (#2725).
+            $ids = self::_narrowRelatedIDs(
+                $rel['class'],
+                self::positiveIntIds((array)$class->get($rel['field']))
+            );
             $total = count($ids);
             $truncated = false;
             if ($total > self::EXPAND_MAX_ITEMS) {
