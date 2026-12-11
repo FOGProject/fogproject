@@ -247,6 +247,13 @@ msgid "%d boot PIN(s) revoked."
 msgstr "Unieważnione kody PIN rozruchu: %d."
 
 #, php-format
+msgid "%d bundle"
+msgid_plural "%d bundles"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
 msgid "%d certificates in this file"
 msgstr "Liczba certyfikatów w pliku: %d"
 
@@ -335,6 +342,10 @@ msgstr[2] "%d modułów"
 msgid "%d more offline hosts are not listed."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d more outside your sites"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 #, php-format
 msgid "%d over"
 msgstr ""
@@ -381,6 +392,13 @@ msgid_plural "%d snapins"
 msgstr[0] "%d pakiet"
 msgstr[1] "%d pakiety"
 msgstr[2] "%d pakietów"
+
+#, fuzzy, php-format
+msgid "%d software"
+msgid_plural "%d software"
+msgstr[0] "Powiąż oprogramowanie"
+msgstr[1] "Powiąż oprogramowanie"
+msgstr[2] "Powiąż oprogramowanie"
 
 #, php-format
 msgid "%d to %d"
@@ -815,6 +833,21 @@ msgstr "Rozgłoszenie o tej nazwie już istnieje!"
 msgid "A built-in sync item cannot be deleted."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "A bundle already exists with this name!"
+msgstr "Moduł o tej nazwie już istnieje!"
+
+msgid "A bundle granted here gives this host its software, snapins and printers. The host's own links apply first, then its bundles in this order, then its groups' bundles."
+msgstr ""
+
+#, fuzzy
+msgid "A bundle granted here reaches every host in this group, including hosts added later. Its software, snapins and printers apply to each host after the host's own."
+msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, również dodanych później. Samo przyznanie nie uruchamia go — wdrożenie wykonaj z karty Zadania."
+
+#, fuzzy
+msgid "A bundle name cannot be longer than 250 characters."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
 msgid "A capture is queued or running"
 msgstr ""
 
@@ -887,6 +920,9 @@ msgstr "Należy wybrać grupę."
 
 msgid "A group name is required!"
 msgstr "Wymagana nazwa grupy!"
+
+msgid "A group or host that grants this bundle is outside your sites. A change to a bundle's items reaches every one that grants it, so you cannot change this bundle's items or delete it. Ask an administrator."
+msgstr ""
 
 msgid "A hook is not an event listener"
 msgstr "Hook nie jest nasłuchem zdarzeń"
@@ -1015,6 +1051,9 @@ msgstr "Drukarka o tej nazwie już istnieje!"
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "Drukarka przyznana tej grupie będzie dostępna na wszystkich jej komputerach, również dodanych później. Usunięcie komputera z grupy odbierze mu tę drukarkę. Nie wpłynie to na drukarki przypisane bezpośrednio do komputera."
 
+msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
+msgstr ""
+
 msgid "A profile already uses this slug."
 msgstr "Inny profil używa już tego identyfikatora."
 
@@ -1137,6 +1176,10 @@ msgid "A snapin already exists with this name!"
 msgstr "Pakiet o tej nazwie już istnieje!"
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
+msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, również dodanych później. Samo przyznanie nie uruchamia go — wdrożenie wykonaj z karty Zadania."
+
+#, fuzzy
+msgid "A snapin in this bundle reaches every host that gets the bundle. Adding it does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, również dodanych później. Samo przyznanie nie uruchamia go — wdrożenie wykonaj z karty Zadania."
 
 msgid "A software entry already exists with this name!"
@@ -1456,6 +1499,10 @@ msgstr ""
 
 msgid "Add broadcast failed!"
 msgstr "Nie udało się dodać: rozgłaszanie!"
+
+#, fuzzy
+msgid "Add bundle failed!"
+msgstr "Nie udało się dodać: moduł!"
 
 msgid "Add capone failed!"
 msgstr "Nie udało się dodać Capone!"
@@ -2377,6 +2424,57 @@ msgstr "Zbiorcza edycja %s"
 
 msgid "Bulk load failed"
 msgstr "Ładowanie zbiorcze nie powiodło się"
+
+#, fuzzy
+msgid "Bundle Create Fail"
+msgstr "Nie udało się utworzyć: moduł"
+
+#, fuzzy
+msgid "Bundle Create Success"
+msgstr "Pomyślnie utworzono: moduł"
+
+#, fuzzy
+msgid "Bundle Management"
+msgstr "Zarządzanie: moduły"
+
+#, fuzzy
+msgid "Bundle Name"
+msgstr "Nazwa modułu"
+
+#, fuzzy
+msgid "Bundle Order"
+msgstr "Kolejność grup"
+
+#, fuzzy
+msgid "Bundle Printer Assignment"
+msgstr "Przypisanie drukarki do grupy"
+
+#, fuzzy
+msgid "Bundle Snapin Assignment"
+msgstr "Przypisanie pakietów do grupy"
+
+#, fuzzy
+msgid "Bundle Update Fail"
+msgstr "Nie udało się zaktualizować: moduł"
+
+#, fuzzy
+msgid "Bundle Update Success"
+msgstr "Pomyślnie zaktualizowano: moduł"
+
+#, fuzzy
+msgid "Bundle added!"
+msgstr "Dodano: moduł!"
+
+#, fuzzy
+msgid "Bundle update failed!"
+msgstr "Aktualizacja modułu nie powiodła się!"
+
+#, fuzzy
+msgid "Bundle updated!"
+msgstr "Zaktualizowano: moduł!"
+
+msgid "Bundles"
+msgstr ""
 
 msgid "Button Icon"
 msgstr "Ikona przycisku"
@@ -3408,6 +3506,10 @@ msgstr "Utwórz nowy: %s"
 
 msgid "Create New Broadcast"
 msgstr "Utwórz nowe rozgłaszanie"
+
+#, fuzzy
+msgid "Create New Bundle"
+msgstr "Utwórz nowy moduł"
 
 msgid "Create New Capone"
 msgstr "Utwórz nowy Capone"
@@ -5604,6 +5706,10 @@ msgstr "Przydział wysłany do grupy"
 msgid "Granted To"
 msgstr "Przyznano dla"
 
+#, fuzzy
+msgid "Granted to"
+msgstr "Przyznano dla"
+
 msgid "Grants"
 msgstr "Przydziały"
 
@@ -5621,6 +5727,10 @@ msgstr "Powiązanie: grupa"
 
 msgid "Group Associations"
 msgstr "Powiązania: grupy"
+
+#, fuzzy
+msgid "Group Bundle Assignment"
+msgstr "Przypisanie drukarki do grupy"
 
 msgid "Group Claim"
 msgstr "Atrybut grupy (claim)"
@@ -5740,6 +5850,10 @@ msgstr "Kolejność grup"
 
 msgid "Groups cannot create capture tasks"
 msgstr "Nie można przechwytywać obrazu dla całej grupy komputerów"
+
+#, fuzzy
+msgid "Groups that grant this bundle"
+msgstr "Zestaw kotwic zaufania"
 
 msgid "Growth"
 msgstr "Przyrost"
@@ -5910,6 +6024,10 @@ msgstr "Powiązania komputerów"
 
 msgid "Host BIOS Exit Type"
 msgstr "Tryb wyjścia BIOS komputera"
+
+#, fuzzy
+msgid "Host Bundle Associations"
+msgstr "Powiązania modułów komputera"
 
 msgid "Host Count"
 msgstr "Liczba komputerów"
@@ -6150,6 +6268,9 @@ msgstr "Komputery rejestrowane dziennie"
 
 msgid "Hosts set to use Active Directory, with what each one last reported about itself. An OU difference is not corrected by the legacy client, which only reads the OU when it first joins the machine."
 msgstr "Komputery skonfigurowane do używania Active Directory wraz z ostatnio zgłoszonymi danymi. Starszy klient nie koryguje niezgodności OU, ponieważ odczytuje OU tylko podczas pierwszego dołączenia do domeny."
+
+msgid "Hosts that grant this bundle"
+msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
 msgstr "Komputery, których klient FOG został odrzucony przez ten serwer i od tamtej pory się nie uwierzytelnił. Komputer znika z listy po następnym poprawnym zgłoszeniu. Identyfikacja podczas uzgadniania odbywa się przez adres MAC, dlatego przed działaniem porównaj adres źródłowy z komputerem."
@@ -7704,6 +7825,10 @@ msgstr "Wyświetl listę %s"
 msgid "List All %s"
 msgstr "Wyświetl wszystkie: %s"
 
+#, fuzzy
+msgid "List All Bundles"
+msgstr "Lista wszystkich: moduły"
+
 msgid "List All Groups"
 msgstr "Lista wszystkich: grupy"
 
@@ -9248,6 +9373,13 @@ msgid "Not found"
 msgstr "Nie znaleziono"
 
 #, fuzzy
+msgid "Not granted to any group."
+msgstr "Przydział wysłany do grupy"
+
+msgid "Not granted to any host."
+msgstr ""
+
+#, fuzzy
 msgid "Not implemented"
 msgstr "obecny"
 
@@ -9319,6 +9451,10 @@ msgstr "Nie znaleziono"
 #, fuzzy
 msgid "Not set"
 msgstr "Jeszcze niewidziany"
+
+#, fuzzy
+msgid "Not set (a later link, else package default)"
+msgstr "Nie ustawiono (inne grupy, a w przeciwnym razie wartość domyślna pakietu)"
 
 msgid "Not set (other groups, else package default)"
 msgstr "Nie ustawiono (inne grupy, a w przeciwnym razie wartość domyślna pakietu)"
@@ -9612,6 +9748,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a software item can have a state."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -10052,6 +10191,10 @@ msgstr "Potwierdź usunięcie grupy głównej z wybranych obrazów"
 msgid "Please confirm you would like to unset the primary group from the selected snapins"
 msgstr "Potwierdź usunięcie grupy głównej z wybranych pakietów"
 
+#, fuzzy
+msgid "Please enter a bundle name."
+msgstr "Wprowadź nazwę drukarki."
+
 msgid "Please enter a name"
 msgstr "Wprowadź nazwę"
 
@@ -10411,6 +10554,10 @@ msgstr "Nazwa drukarki"
 
 msgid "Printer Name/Alias"
 msgstr "Nazwa/alias drukarki"
+
+#, fuzzy
+msgid "Printer Order"
+msgstr "Model drukarki"
 
 msgid "Printer Port"
 msgstr "Port drukarki"
@@ -12626,6 +12773,9 @@ msgstr ""
 msgid "Software granted here applies to every host in this group, including hosts added later. The order this group's software is applied in: a host applies its own software first, then the software granted here, in this order. An action set here applies to this group's hosts unless the host sets its own or an earlier group sets one."
 msgstr "Oprogramowanie przypisane tutaj dotyczy wszystkich komputerów w tej grupie, także dodanych później. Kolejność stosowania oprogramowania grupy: komputer najpierw stosuje własne przypisania oprogramowania, a następnie oprogramowanie przypisane tutaj, w tej kolejności. Ustawiona tutaj akcja dotyczy komputerów grupy, chyba że komputer ma własną akcję lub ustala ją wcześniejsza grupa."
 
+msgid "Software in this bundle applies to every host that gets the bundle, from a group or from the host itself. An action set here applies unless the host links the software itself or an earlier link sets one."
+msgstr ""
+
 msgid "Software to link"
 msgstr "Oprogramowanie do powiązania"
 
@@ -14447,6 +14597,17 @@ msgstr "Jednorazowe uruchomienie zostało przejęte; zawiera dane uwierzytelniaj
 msgid "The order software is applied in when the agent reconciles this host: this host's own entries first, then each group's. The action comes from this host if it sets one, else from the first group that sets one, else from the package."
 msgstr "Kolejność stosowania oprogramowania podczas uzgadniania stanu komputera przez agenta: najpierw własne wpisy komputera, następnie wpisy kolejnych grup. Akcja pochodzi z komputera, jeśli została na nim ustawiona, w przeciwnym razie z pierwszej grupy, która ją ustawia, a w ostateczności z pakietu."
 
+msgid "The order this bundle's printers are added in."
+msgstr ""
+
+#, fuzzy
+msgid "The order this bundle's snapins run in. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
+msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpierw własne pakiety, następnie przyznane grupie w podanej kolejności. Kolejność wpływa na wykonanie tylko przy włączonej opcji „Przerwij sekwencję pakietów w razie błędu”."
+
+#, fuzzy
+msgid "The order this group's bundles apply in. A host applies its own bundles first, then the ones granted here, in this order."
+msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpierw własne pakiety, następnie przyznane grupie w podanej kolejności. Kolejność wpływa na wykonanie tylko przy włączonej opcji „Przerwij sekwencję pakietów w razie błędu”."
+
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpierw własne pakiety, następnie przyznane grupie w podanej kolejności. Kolejność wpływa na wykonanie tylko przy włączonej opcji „Przerwij sekwencję pakietów w razie błędu”."
 
@@ -15189,6 +15350,9 @@ msgstr "Archiwum przekracza limit %s."
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This bundle is granted to hosts outside your sites. Only an administrator with access to those sites can change its items or delete it."
+msgstr ""
+
 msgid "This cannot be undone."
 msgstr "Tej operacji nie można cofnąć."
 
@@ -15255,13 +15419,16 @@ msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
-msgid "This group has hosts outside your sites. A printer, snapin, software or module added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
+msgid "This group has hosts outside your sites. A printer, snapin, software, module or bundle added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Removing a bundle from it reaches every member, so you cannot remove one from this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
@@ -15894,6 +16061,10 @@ msgstr "Txt musi być łańcuchem znaków"
 msgid "Type"
 msgstr "Typ"
 
+#, fuzzy
+msgid "Type must be software, snapin or printer."
+msgstr "Klucz musi być łańcuchem znaków lub indeksem"
+
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
@@ -16071,6 +16242,10 @@ msgstr "Unicast"
 
 msgid "Uninstall"
 msgstr "Odinstaluj"
+
+#, fuzzy
+msgid "Uninstall from the hosts this bundle reaches"
+msgstr "Odinstaluj z tego komputera"
 
 msgid "Uninstall from this group's hosts"
 msgstr "Odinstaluj z komputerów tej grupy"
@@ -18211,6 +18386,10 @@ msgstr "z komputerem"
 
 msgid "with this group"
 msgstr "z tą grupą"
+
+#, fuzzy
+msgid "{action} (bundle {bundle})"
+msgstr "{action} (grupa {group})"
 
 msgid "{action} (group {group})"
 msgstr "{action} (grupa {group})"
