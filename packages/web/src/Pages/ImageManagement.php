@@ -472,6 +472,15 @@ class ImageManagement extends FOGPage
                 $imagemanage = (int)trim(
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
+                // The select offers 0 to 6 only; refuse a forged value as
+                // the other bad input here is refused (#2694).
+                if ($imagemanage < Image::FORMAT_MIN
+                    || $imagemanage > Image::FORMAT_MAX
+                ) {
+                    throw new \Exception(
+                        _('format must be a number from 0 to 6')
+                    );
+                }
                 $exists = (new ImageManager())
                     ->exists($image);
                 if ($exists) {
@@ -899,6 +908,10 @@ class ImageManagement extends FOGPage
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
         );
+        // As in the create path (#2694).
+        if ($imagemanage < Image::FORMAT_MIN || $imagemanage > Image::FORMAT_MAX) {
+            throw new \Exception(_('format must be a number from 0 to 6'));
+        }
         $this->obj
             ->set('name', $image)
             ->set('description', $description)

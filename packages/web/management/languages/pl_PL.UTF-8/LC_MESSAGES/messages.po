@@ -137,6 +137,10 @@ msgstr "%1$s: %2$s"
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s is longer than %2$d characters"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
@@ -14597,11 +14601,13 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "Nieprawidłowa treść żądania."
 
-msgid "The request body is not a JSON object, or a required field is missing or empty. The message names the field."
+#, fuzzy
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
 msgstr "Treść żądania nie jest obiektem JSON albo brakuje wymaganego pola lub jest ono puste. Komunikat wskazuje pole."
 
-msgid "The request body is not a JSON object, or it sets name to an empty value."
-msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
+#, fuzzy
+msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."
+msgstr "Treść żądania nie jest obiektem JSON albo brakuje wymaganego pola lub jest ono puste. Komunikat wskazuje pole."
 
 msgid "The request body is not a JSON object."
 msgstr "Treść żądania nie jest obiektem JSON."
@@ -17366,6 +17372,10 @@ msgstr "wymuszony"
 msgid "foreign key(s) could not be added"
 msgstr "nie udało się dodać kluczy obcych"
 
+#, fuzzy
+msgid "format must be a number from 0 to 6"
+msgstr "Port musi być liczbą całkowitą od 1 do 65535"
+
 msgid "found"
 msgstr "znaleziono"
 
@@ -18591,6 +18601,9 @@ msgstr "{node}"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Ustawienie „Is Master Node” określa, który"
+
+#~ msgid "The request body is not a JSON object, or it sets name to an empty value."
+#~ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."

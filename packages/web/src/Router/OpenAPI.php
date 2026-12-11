@@ -3292,8 +3292,9 @@ class OpenAPI extends FOGBase
      */
     private static function _createBadRequest($class)
     {
-        return _('The request body is not a JSON object, or a required field '
-            . 'is missing or empty. The message names the field.')
+        return _('The request body is not a JSON object, a required field '
+            . 'is missing or empty, or a string is longer than its column '
+            . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class);
     }
 
@@ -3304,8 +3305,9 @@ class OpenAPI extends FOGBase
      */
     private static function _editBadRequest($class)
     {
-        return _('The request body is not a JSON object, or it sets name to '
-            . 'an empty value.')
+        return _('The request body is not a JSON object, it sets name to '
+            . 'an empty value, or a string is longer than its column '
+            . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class);
     }
 

@@ -7955,6 +7955,8 @@ class Route extends FOGBase
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        // A string that cannot fit its column is a 400, not a 500 (#2694).
+        self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
@@ -8274,6 +8276,99 @@ class Route extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Refuse a body string that is longer than its column (#2694).
+     *
+     * The OpenAPI document publishes maxLength for every char(N) and
+     * varchar(N) column, but the server never held a client to it: strict
+     * SQL mode refused the write (1406 Data too long) and the route
+     * answered 500 for what is a bad value. Runs before the fields are
+     * applied, for create and edit alike.
+     *
+     * Only a body key spelled as a property name is checked, because that is
+     * the only spelling the generic routes write. A null and a non-scalar
+     * value are left to the field loops. The length is counted in characters,
+     * as the column counts it, not in bytes.
+     *
+     * An image's `format` also has a fixed range, 0 to 6 (the options of the
+     * image pages); a one character column would store "9" or "x" without
+     * error, so the length check alone does not cover it.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 for a value that does not fit
+     *
+     * @return void
+     */
+    private static function _assertFieldLengths($classname, $classVars, $vars)
+    {
+        $fields = (array)($classVars['databaseFields'] ?? []);
+        $table = (string)($classVars['databaseTable'] ?? '');
+        foreach ($fields as $property => $column) {
+            if (!property_exists($vars, $property)) {
+                continue;
+            }
+            $value = $vars->$property;
+            if (null === $value || !is_scalar($value)) {
+                continue;
+            }
+            // save() trims every string before it writes, so measure and
+            // match what it would store, not the raw body value.
+            $stored = is_string($value) ? trim($value) : $value;
+            if ('image' === $classname && 'format' === $property) {
+                // '' stays allowed: an image with no format reads back as
+                // '', and a client that PUTs back what it read must not fail.
+                // A whole float such as 3.0 stored '3' before, so it still
+                // does.
+                // Range first: (int) of INF or of a float past 2^63 is 0.
+                if (is_float($value)
+                    && floor($value) === $value
+                    && $value >= Image::FORMAT_MIN
+                    && $value <= Image::FORMAT_MAX
+                ) {
+                    $stored = (int)$value;
+                }
+                $ok = is_int($stored)
+                    ? $stored >= Image::FORMAT_MIN && $stored <= Image::FORMAT_MAX
+                    : is_string($stored)
+                        && ('' === $stored
+                            || (ctype_digit($stored)
+                                && (int)$stored >= Image::FORMAT_MIN
+                                && (int)$stored <= Image::FORMAT_MAX));
+                if (!$ok) {
+                    $message = _('format must be a number from 0 to 6');
+                    self::setErrorMessage(
+                        $message,
+                        HTTPResponseCodes::HTTP_BAD_REQUEST,
+                        self::_fieldProblem($property, 'validation.invalid', $message)
+                    );
+                }
+            }
+            if (!preg_match(
+                '/^(?:var)?char\((\d+)\)/i',
+                self::columnType($table, (string)$column),
+                $m
+            )) {
+                continue;
+            }
+            $max = (int)$m[1];
+            if (mb_strlen((string)$stored, 'UTF-8') <= $max) {
+                continue;
+            }
+            $message = sprintf(
+                _('%1$s is longer than %2$d characters'),
+                $property,
+                $max
+            );
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem($property, 'validation.invalid', $message)
+            );
+        }
     }
     /**
      * Refuse a task or scheduled task row of a type the user may not start.
@@ -8895,6 +8990,8 @@ class Route extends FOGBase
     {
         self::_signalColumnKeys($classVars, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        // A string that cannot fit its column is a 400, not a 500 (#2694).
+        self::_assertFieldLengths($classname, $classVars, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {

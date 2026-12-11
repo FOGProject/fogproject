@@ -141,6 +141,10 @@ msgstr "%1$s : %2$s"
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s is longer than %2$d characters"
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
 #, php-format
 msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
 msgstr ""
@@ -14695,11 +14699,13 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "Le corps de la requête est invalide."
 
-msgid "The request body is not a JSON object, or a required field is missing or empty. The message names the field."
+#, fuzzy
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
 msgstr "Le corps de la requête n'est pas un objet JSON, ou un champ obligatoire est manquant ou vide. Le message indique le nom du champ."
 
-msgid "The request body is not a JSON object, or it sets name to an empty value."
-msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
+#, fuzzy
+msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."
+msgstr "Le corps de la requête n'est pas un objet JSON, ou un champ obligatoire est manquant ou vide. Le message indique le nom du champ."
 
 msgid "The request body is not a JSON object."
 msgstr "Le corps de la requête n'est pas un objet JSON."
@@ -17475,6 +17481,10 @@ msgstr "forcé"
 msgid "foreign key(s) could not be added"
 msgstr "Impossible d'ajouter de clé(s) étrangère(s)."
 
+#, fuzzy
+msgid "format must be a number from 0 to 6"
+msgstr "Le port doit être un nombre entier compris entre 1 et 65535."
+
 msgid "found"
 msgstr "trouvé"
 
@@ -19382,6 +19392,9 @@ msgstr "{node}"
 
 #~ msgid "The order this group's software is applied in. A host applies its own software first, then the software granted here, in this order."
 #~ msgstr "Ordre d'application des logiciels de ce groupe : l'hôte applique d'abord son propre logiciel, puis celui fourni ici, dans cet ordre."
+
+#~ msgid "The request body is not a JSON object, or it sets name to an empty value."
+#~ msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
