@@ -4796,20 +4796,22 @@ _copyIpxeTree() {
     mv -f "$staging" "$manifest" >>$error_log 2>&1
     return 0
 }
-# Re-stamp the boot script's names after _applyBootDelay rewrote them. A name
-# _copyIpxeTree() kept as the admin's (in $ipxeSkipped) is left alone: it
-# carries FOG's original sum on purpose, and recording the admin's bytes made
-# the next run overwrite their script (GH-2716). Hard-linked names are skipped
-# together, so this drops all of them at once.
+# Re-stamp the boot script's names after _applyBootDelay rewrote them. Every
+# name is hard-linked to the root autoexec.ipxe by then, so the ROOT decides
+# for all five. If _copyIpxeTree() kept the root as the admin's, none is
+# re-stamped: they carry FOG's original sum on purpose, and recording the
+# admin's bytes made the next run overwrite their script (GH-2716). Deciding
+# per name lost the script when the admin replaced only the root by rename
+# (sed -i), which broke the link: the other names re-stamped with the admin's
+# bytes and the next cp -f wrote FOG's script through them.
 _restampAutoexec() {
-    local rel stamp=()
-    for rel in autoexec.ipxe i386-efi/autoexec.ipxe arm64-efi/autoexec.ipxe \
-            secureboot/autoexec.ipxe secureboot/arm64-efi/autoexec.ipxe; do
-        [[ " ${ipxeSkipped} " == *" ${rel} "* ]] && continue
-        stamp+=("$rel")
-    done
-    [[ ${#stamp[@]} -gt 0 ]] || return 0
-    _restampIpxeManifest "${tftpdirdst%/}" "${stamp[@]}"
+    [[ " ${ipxeSkipped} " == *" autoexec.ipxe "* ]] && return 0
+    _restampIpxeManifest "${tftpdirdst%/}" \
+        autoexec.ipxe \
+        i386-efi/autoexec.ipxe \
+        arm64-efi/autoexec.ipxe \
+        secureboot/autoexec.ipxe \
+        secureboot/arm64-efi/autoexec.ipxe
 }
 downloadipxe() {
     # iPXE binaries used to be 70 files committed to this repository. They are

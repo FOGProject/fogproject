@@ -201,6 +201,34 @@ if grep -q "ADMIN SCRIPT" "$tftpdirdst/autoexec.ipxe"; then
 else
     bad "the admin's script was overwritten after the boot-script re-stamp"
 fi
+# Replacing the root by rename (sed -i, mv) breaks the hard link, so the other
+# names still match FOG's sum on the next copy. A per-name decision re-stamped
+# them with the admin's bytes once the links were remade, and the run after
+# wrote FOG's script through them.
+tftpdirdst="$WORK/renamedst"
+mkdir -p "$tftpdirdst"
+installRun
+{ cat "$tftpdirdst/autoexec.ipxe"; echo "RENAMED ADMIN"; } > "$WORK/renamed.tmp"
+mv -f "$WORK/renamed.tmp" "$tftpdirdst/autoexec.ipxe"
+installRun
+installRun
+if grep -q "RENAMED ADMIN" "$tftpdirdst/autoexec.ipxe"; then
+    ok "an admin script replaced by rename survives two full install runs"
+else
+    bad "an admin script replaced by rename was overwritten through the links"
+fi
+
+# An admin who replaces only a subdirectory name by rename gets it linked back
+# to FOG's root on the same run. With the root unchanged it is re-stamped, so
+# it is not reported as the admin's on every later run.
+tftpdirdst="$WORK/subdst"
+mkdir -p "$tftpdirdst"
+installRun
+echo "SUBDIR ADMIN" > "$WORK/sub.tmp"
+mv -f "$WORK/sub.tmp" "$tftpdirdst/i386-efi/autoexec.ipxe"
+installRun
+installRun
+is "$ipxeSkipped" "" "a subdirectory name linked back to FOG's script is not reported as the admin's"
 
 # --- an admin binary survives Secure Boot signing (GH-2716) -------------------
 # A site put iPXE 1.21.1 back as snponly.efi. _copyIpxeTree kept it, then
