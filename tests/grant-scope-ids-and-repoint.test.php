@@ -5,11 +5,11 @@
  *
  * Two paths went around the #2384 grant check:
  *
- *   - R1. The group grant key was cast with (int) while the row stored the
- *     raw value, which MySQL rounds. A group with an outside member that held
- *     software 5 took {softwareID: "5.6"} as "software 5, already held", and
- *     the row stored software 6. A bounded caller now needs whole-number
- *     owner and item ids on every grant class, on create, edit and join.
+ *   - R1. The group grant key is cast with (int) in the compare. The model's
+ *     required-id check already refuses "5.6" at save (500, no row), so this
+ *     is not an open path. A bounded caller now gets a clean 400 earlier: the
+ *     owner and item ids must be whole numbers on every grant class, on
+ *     create, edit and join.
  *   - R2. The #2384 before/after key rule covers every group-keyed grant
  *     class (software, snapin, printer, module), through create, edit and
  *     the join pre-check, not only software.
@@ -30,7 +30,6 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
-use FOG\Auth\SiteScope;
 use FOG\Items\User;
 use FOG\Router\Route;
 
@@ -43,7 +42,8 @@ const GRANT_WHOLE_MSG = 'A referenced id must be a whole number.';
 const GRANT_GONE_MSG = 'A referenced object does not exist.';
 
 /**
- * The grant classes: [table, id column, owner column, item column, item field].
+ * The grant classes: [table, id column, owner column, item column, item
+ * field, owner field ('groupID' or 'hostID')].
  *
  * @return array class => spec
  */
@@ -123,6 +123,73 @@ function grantStoredRows()
         ];
     };
     $rows['hostMAC'] = [80 => $mac(80, 5), 81 => $mac(81, 1)];
+    $soft = function ($id, $host) {
+        return [
+            'hsID' => $id, 'hsHostID' => $host, 'hsName' => 'app',
+            'hsSource' => 'msi', 'hsVersion' => '1'
+        ];
+    };
+    $rows['hostSoftware'] = [80 => $soft(80, 5), 81 => $soft(81, 1)];
+    // A scheduled task: 80 is on host 5 (another site), 82 on host 1, and 81
+    // is a group task on group 10, whose members are all in the site.
+    $sched = function ($id, $isGroup, $target) {
+        return [
+            'stID' => $id, 'stName' => 'job', 'stDesc' => '', 'stType' => 'C',
+            'stTaskTypeID' => 4, 'stMinute' => '0', 'stHour' => '0',
+            'stDOM' => '*', 'stMonth' => '*', 'stDOW' => '*',
+            'stIsGroup' => $isGroup, 'stGroupHostID' => $target,
+            'stShutDown' => 0, 'stActive' => 1, 'stImageID' => 0,
+            'stCancelSnapins' => 0
+        ];
+    };
+    $rows['scheduledTasks'] = [
+        80 => $sched(80, 0, 5), 81 => $sched(81, 1, 10), 82 => $sched(82, 0, 1)
+    ];
+    // Hosts one hop away: a snapin job and a task each name their host, and
+    // the snapin task and the multicast session association name the job
+    // and the task. 50 and 60 are on host 5; 51 and 61 on host 1.
+    $job = function ($id, $host) {
+        return [
+            'sjID' => $id, 'sjHostID' => $host, 'sjStateID' => 1,
+            'sjAbortOnFail' => 0, 'sjCreateTime' => ''
+        ];
+    };
+    $rows['snapinJobs'] = [50 => $job(50, 5), 51 => $job(51, 1)];
+    $rows['tasks'] = [
+        60 => ['taskID' => 60, 'taskHostID' => 5],
+        61 => ['taskID' => 61, 'taskHostID' => 1]
+    ];
+    $stask = function ($id, $job) {
+        return ['stID' => $id, 'stJobID' => $job, 'stSnapinID' => 5,
+            'stState' => 1, 'stCheckinDate' => '2026-01-01 00:00:00',
+            'stCompleteDate' => '2026-01-01 00:00:00'];
+    };
+    // Rows 1 to 3 are the ones a join loads; the second is on host 5.
+    $rows['snapinTasks'] = [
+        1 => $stask(1, 51), 2 => $stask(2, 50), 3 => $stask(3, 51),
+        80 => $stask(80, 50), 81 => $stask(81, 51)
+    ];
+    $rows['multicastSessionsAssoc'] = [
+        1 => ['msaID' => 1, 'msID' => 1, 'tID' => 61],
+        2 => ['msaID' => 2, 'msID' => 1, 'tID' => 60],
+        3 => ['msaID' => 3, 'msID' => 1, 'tID' => 61],
+        80 => ['msaID' => 80, 'msID' => 1, 'tID' => 60],
+        81 => ['msaID' => 81, 'msID' => 1, 'tID' => 61]
+    ];
+    // Every column of the model, so a load reads no missing key (a warning
+    // on stderr fills the pipe the parent has not read yet).
+    foreach ([
+        'hostSoftware' => 'HostSoftware', 'scheduledTasks' => 'ScheduledTask',
+        'snapinJobs' => 'SnapinJob', 'tasks' => 'Task',
+        'snapinTasks' => 'SnapinTask',
+        'multicastSessionsAssoc' => 'MulticastSessionAssociation'
+    ] as $table => $model) {
+        $cols = (new \ReflectionClass('FOG\\Items\\' . $model))
+            ->getDefaultProperties()['databaseFields'];
+        foreach ($rows[$table] as $id => $row) {
+            $rows[$table][$id] = $row + array_fill_keys(array_values($cols), '');
+        }
+    }
     return $rows;
 }
 
@@ -245,11 +312,13 @@ if (isset($_GET['case'])) {
     foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
         FogTestHarness::setStatic($cls, 'FOGUser', $user);
     }
+    // Task type 4 is declared, and the scoped user may start it.
+    FogTestHarness::setStatic('Authorization', '_taskTypes', [4 => 'Inventory']);
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic(
         'Authorization',
         '_permCache',
-        [3 => 'star' === ($_GET['who'] ?? '') ? ['*'] : ['host.view', 'group.view']]
+        [3 => 'star' === ($_GET['who'] ?? '') ? ['*'] : ['host.view', 'group.view', 'tasktype.4']]
     );
     $call = (string)$_GET['case'];
     $cls = (string)$_GET['cls'];
@@ -277,9 +346,6 @@ if (isset($_GET['case'])) {
     }
     echo $line . "\n";
     foreach ($calls as $c) {
-        if (isset($_GET['dbg'])) {
-            echo 'SQL ' . $c[0] . ' ' . json_encode($c[1]) . "\n";
-        }
         if (preg_match('/^(INSERT|UPDATE|DELETE)/', $c[0])) {
             echo 'WRITE ' . substr($c[0], 0, 90) . "\n";
         }
@@ -535,6 +601,54 @@ foreach (grantSpecs() as $cls => $s) {
             "R2 a '*' user's PUT $cls/71 with a new item writes the row",
             403 !== grantStatusOf($line) && 1 === grantWritesTo($w, $table)
         );
+
+        // --- R4: a changed key leaves a mixed STORED group ----------------------
+        // Row 71 is on group 9 (a member outside the sites). Group 10 holds
+        // the same item, so the new key alone reaches nothing new.
+        list($line, $w) = grantRestCall('edit', $cls, 71, 'PUT', [$ownerField => 10]);
+        $t->check(
+            "R4 PUT $cls/71 moved off the mixed group 9 onto group 10: 403, no row",
+            grantRefusedAs($line, 403, GRANT_GROUP_MSG) && 0 === grantWritesTo($w, $table)
+        );
+        list($line, $w) = grantRestCall(
+            'edit',
+            $cls,
+            71,
+            'PUT',
+            [$ownerField => 10, $itemField => 6]
+        );
+        $t->check(
+            "R4 PUT $cls/71 moved to group 10 with a swapped item: 403, no row",
+            grantRefusedAs($line, 403, GRANT_GROUP_MSG) && 0 === grantWritesTo($w, $table)
+        );
+        list($line, $w) = grantRestCall('edit', $cls, 70, 'PUT', [$ownerField => 10]);
+        $t->check(
+            "R4 PUT $cls/70 re-sending its own group 10 is not refused",
+            403 !== grantStatusOf($line)
+        );
+        list($line, $w) = grantRestCall(
+            'joining',
+            $cls,
+            0,
+            'PUT',
+            ['ids' => [1, 2, 3], $ownerField => 10]
+        );
+        $t->check(
+            "R4 PUT $cls/join: the row stored on group 9 is refused, none saved",
+            grantRefusedAs($line, 403, GRANT_GROUP_MSG) && 0 === grantWritesTo($w, $table)
+        );
+        list($line, $w) = grantRestCall(
+            'edit',
+            $cls,
+            71,
+            'PUT',
+            [$ownerField => 10],
+            'star'
+        );
+        $t->check(
+            "R4 a '*' user's PUT $cls/71 moved to group 10 writes the row",
+            403 !== grantStatusOf($line) && 1 === grantWritesTo($w, $table)
+        );
         continue;
     }
 
@@ -702,6 +816,105 @@ foreach ([
     $t->check(
         "R3 a '*' user's PUT $cls/80 writes the row",
         404 !== grantStatusOf($line) && 1 === grantWritesTo($w, $table)
+    );
+}
+
+// A null field is no change: the edit skips it, so the stored row of another
+// site's host is left alone and the request is not refused.
+list($line, $w) = grantRestCall(
+    'edit',
+    'softwareassociation',
+    80,
+    'PUT',
+    ['softwareID' => null, 'hostID' => null]
+);
+$t->check(
+    'R5 PUT softwareassociation/80 (host 5) with null fields is not refused',
+    404 !== grantStatusOf($line)
+);
+
+// A host-ID class that is not a grant: a change to another site's host row.
+list($line, $w) = grantRestCall('edit', 'hostsoftware', 80, 'PUT', ['name' => 'new']);
+$t->check(
+    'R5 PUT hostsoftware/80 (host 5, another site) changing name: 404, no row',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, 'hostSoftware')
+);
+list($line, $w) = grantRestCall('edit', 'hostsoftware', 81, 'PUT', ['name' => 'new']);
+$t->check(
+    'R5 PUT hostsoftware/81 (host 1, in site) changing name writes the row',
+    404 !== grantStatusOf($line) && 1 === grantWritesTo($w, 'hostSoftware')
+);
+list($line, $w) = grantRestCall('edit', 'hostsoftware', 80, 'PUT', ['name' => 'new'], 'star');
+$t->check(
+    "R5 a '*' user's PUT hostsoftware/80 writes the row",
+    404 !== grantStatusOf($line) && 1 === grantWritesTo($w, 'hostSoftware')
+);
+
+// A scheduled task: a host task keeps its host in hostID; a group task keeps
+// its group's id there, and is not read as a host.
+list($line, $w) = grantRestCall('edit', 'scheduledtask', 80, 'PUT', ['description' => 'd']);
+$t->check(
+    'R5 PUT scheduledtask/80 (host task on host 5, another site): 404, no row',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, 'scheduledTasks')
+);
+list($line, $w) = grantRestCall('edit', 'scheduledtask', 82, 'PUT', ['description' => 'd']);
+$t->check(
+    'R5 PUT scheduledtask/82 (host task on host 1, in site) writes the row',
+    404 !== grantStatusOf($line) && 1 === grantWritesTo($w, 'scheduledTasks')
+);
+list($line, $w) = grantRestCall('edit', 'scheduledtask', 81, 'PUT', ['description' => 'd']);
+$t->check(
+    'R5 PUT scheduledtask/81 (group task on in-site group 10) keeps today\'s behavior',
+    404 !== grantStatusOf($line) && 1 === grantWritesTo($w, 'scheduledTasks')
+);
+
+// A host one hop away: the row stores a job or a task, and that names the host.
+$hops = [
+    'snapintask' => ['snapinTasks', 'snapinID', 6, 'jobID', 50],
+    'multicastsessionassociation' => ['multicastSessionsAssoc', 'msID', 2, 'taskID', 60]
+];
+foreach ($hops as $cls => $spec) {
+    list($table, $field, $value, $hopField, $outsideHop) = $spec;
+    list($line, $w) = grantRestCall('edit', $cls, 80, 'PUT', [$field => $value]);
+    $t->check(
+        "R6 PUT $cls/80 (host 5 through its $hopField) changing $field: 404, no row",
+        grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    list($line, $w) = grantRestCall('edit', $cls, 81, 'PUT', [$field => $value]);
+    $t->check(
+        "R6 PUT $cls/81 (host 1 through its $hopField) changing $field is not refused",
+        404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+    );
+    list($line, $w) = grantRestCall(
+        'edit',
+        $cls,
+        81,
+        'PUT',
+        [$hopField => $outsideHop]
+    );
+    $t->check(
+        "R6 PUT $cls/81 re-pointed at host 5's $hopField: 404, no row",
+        grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    // The snapin task list runs its own joined query, which the fake database
+    // does not answer, so its join is not driven here; it shares the check.
+    if ('snapintask' !== $cls) {
+        list($line, $w) = grantRestCall(
+            'joining',
+            $cls,
+            0,
+            'PUT',
+            ['ids' => [1, 2, 3], $field => $value]
+        );
+        $t->check(
+            "R6 PUT $cls/join with host 5's row second: 404, none saved",
+            grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+        );
+    }
+    list($line, $w) = grantRestCall('edit', $cls, 80, 'PUT', [$field => $value], 'star');
+    $t->check(
+        "R6 a '*' user's PUT $cls/80 is not refused",
+        404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
     );
 }
 

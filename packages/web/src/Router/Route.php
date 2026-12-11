@@ -253,6 +253,17 @@ class Route extends FOGBase
         'powermanagement' => ['host', 'hostID', null],
     ];
     /**
+     * The REST classes whose row stores no host but a job or task that does
+     * (#2708): class => the field that holds the job or task id. A snapin
+     * task names a snapin job (snapinJobs.sjHostID); a multicast session
+     * association names a task (tasks.taskHostID). The edit rule reads the
+     * host through it, as it reads a stored hostID.
+     */
+    const HOST_HOP_FIELDS = [
+        'snapintask' => 'jobID',
+        'multicastsessionassociation' => 'taskID',
+    ];
+    /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
      * The route NAME is what resolveApiPermission() keys on, so an
@@ -8715,7 +8726,9 @@ class Route extends FOGBase
      *
      * Only a row that names a group or item it did not name before is a
      * new grant. An edit that keeps both (sequence, state) only orders or
-     * flags a grant that exists, and passes. Other classes pass through.
+     * flags a grant that exists, and passes. A changed key is also refused
+     * when the STORED group has a member outside the sites (#2708). Other
+     * classes pass through.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
@@ -8734,6 +8747,12 @@ class Route extends FOGBase
         if ([] === $key || $key === $before) {
             return;
         }
+        // A changed key also takes the row off its STORED group: moving a
+        // grant off a group with an outside member, or swapping its item,
+        // is refused with the same 403 (#2708).
+        if ([] !== $before && $before[0] > 0) {
+            (new Group($before[0]))->assertGrantInScope();
+        }
         (new Group($key[0]))->assertNewGrantInScope(
             $classname,
             self::GRANT_CLASS_FIELDS[$classname][2],
@@ -8743,11 +8762,12 @@ class Route extends FOGBase
     /**
      * Refuses a grant row whose owner or item id is not a whole number (#2708).
      *
-     * The key compare of _assertGroupGrantRowInScope() casts to int, and the
-     * row stores the raw value, which MySQL rounds: "5.6" is checked as item
-     * 5 and stored as item 6. Same rule and message as
-     * _assertReferencesInScope(). A caller with no bound keeps the old
-     * behavior. Runs on the body, before any key compare.
+     * The key compare of _assertGroupGrantRowInScope() casts to int, so
+     * "5.6" would be checked as item 5. The model's required-id check
+     * already refuses "5.6" at save (500, no row), so this is not an open
+     * path. This 400 is a clean refusal earlier, with the same rule and
+     * message as _assertReferencesInScope(). A caller with no bound keeps
+     * the old behavior. Runs on the body, before any key compare.
      *
      * @param string $classname the lowercased class name
      * @param object $vars      the decoded request body
@@ -8783,6 +8803,25 @@ class Route extends FOGBase
         }
     }
     /**
+     * The host a job or task id names, for a class that stores no host of
+     * its own (#2708): one query.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param mixed  $id        the stored or sent job or task id
+     *
+     * @return int the host id, or 0 when there is none
+     */
+    private static function _hopHostID($classname, $id)
+    {
+        if (!is_scalar($id) || (int)$id < 1) {
+            return 0;
+        }
+        $owner = 'snapintask' === $classname
+            ? new SnapinJob((int)$id)
+            : new Task((int)$id);
+        return (int)$owner->get('hostID');
+    }
+    /**
      * Refuses a change to a row whose stored host is outside the caller's
      * scope (#2708).
      *
@@ -8790,8 +8829,10 @@ class Route extends FOGBase
      * new softwareID on a row whose hostID stays put was never checked. The
      * stored host decides: a row of a host the caller cannot open is not
      * the caller's to change. Every class counts, by what _referenceNode()
-     * says the stored field names; a stored group reference (a group
-     * scheduled task) is left to the old behavior. Same status and message
+     * says the stored field names, and the two classes whose host is one hop
+     * away (HOST_HOP_FIELDS) count through the job or task they store. A
+     * stored group reference (a group scheduled task) is left to the old
+     * behavior. Same status and message
      * as a reference to such a host. Re-sending a stored value is not a
      * change.
      *
@@ -8837,6 +8878,17 @@ class Route extends FOGBase
                         [(int)$class->get($ref)]
                     );
                 }
+            }
+            // A host one hop away: the row stores a job or a task, and that
+            // one names the host. The stored one decides, and so does the
+            // one a changed field would move the row to.
+            $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
+            if (null !== $hop) {
+                $hosts = [self::_hopHostID($classname, $class->get($hop))];
+                if (isset($vars->$hop)) {
+                    $hosts[] = self::_hopHostID($classname, $vars->$hop);
+                }
+                self::_assertReferencesInScope('host', $hosts);
             }
             return;
         }
