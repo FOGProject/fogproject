@@ -169,6 +169,9 @@ class ResolverTestDB
     /** @var bool */
     private $_all = false;
 
+    /** @var int how many statements query() has run */
+    public $queries = 0;
+
     public function __construct(\PDO $pdo)
     {
         $this->pdo = $pdo;
@@ -176,6 +179,7 @@ class ResolverTestDB
 
     public function query($sql = null, $data = [], $params = [])
     {
+        ++$this->queries;
         $this->error = false;
         $this->_stmt = null;
         try {
@@ -241,6 +245,11 @@ $need = [
     'software',
     'softwareAssoc',
     'groupSoftwareAssoc',
+    // Bundles (#2707): every resolver now reads these, so every case needs them.
+    'bundles',
+    'bundleItems',
+    'groupBundleAssoc',
+    'bundleAssoc',
 ];
 foreach ($need as $table) {
     if (!isset($expected[$table]['create'])) {
@@ -255,7 +264,8 @@ foreach ($need as $table) {
 
 $dbProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB');
 $dbProp->setAccessible(true);
-$dbProp->setValue(null, new ResolverTestDB($pdo));
+$resolverDb = new ResolverTestDB($pdo);
+$dbProp->setValue(null, $resolverDb);
 
 /*
  * The scenario, chosen so that the RIGHT answer and the several plausible
@@ -851,6 +861,187 @@ $check(
         (string)file_get_contents($webroot . '/src/Agent/SoftwareSet.php'),
         "'state' => \$link['effective'],"
     )
+);
+
+/*
+ * Bundles (#2707). Tiers three and four, after host-direct and group-direct.
+ *
+ *   host 20 (group 30)  direct 950; group 30 direct 951 absent; group 30
+ *                       grants bundle 40 = software 951 present, 952.
+ *   host 21 (group 31)  group 31's bundle 42 row is written BEFORE host 21's
+ *                       own bundle 41, so only the tier puts 41 first.
+ *   host 22             bundles 43 [970,971] and 44 [971,972] as snapins and
+ *                       as software: 971 is once, at its first position.
+ *   host 23 (group 32)  group default printer 1100; bundle printer 1101.
+ *   host 24             only a bundle printer 1101: no default.
+ *   host 25 (group 33)  bundle 45 sets 980 absent: the state's source.
+ *   host 26             bundle 46 sets 981 present, granted to the host.
+ */
+$pdo->exec(
+    "INSERT INTO `groups` (`groupID`,`groupName`,`groupOrder`) VALUES "
+    . "(30,'bundle-g30',0),(31,'bundle-g31',0),(32,'bundle-g32',0),"
+    . "(33,'bundle-g33',0)"
+);
+$pdo->exec(
+    "INSERT INTO `groupMembers` (`gmHostID`,`gmGroupID`) VALUES "
+    . "(20,30),(21,31),(23,32),(25,33)"
+);
+$pdo->exec(
+    "INSERT INTO `softwareAssoc` (`swaHostID`,`swaSoftwareID`,`swaSequence`) "
+    . "VALUES (20,950,0)"
+);
+$pdo->exec(
+    "INSERT INTO `groupSoftwareAssoc` "
+    . "(`gswaGroupID`,`gswaSoftwareID`,`gswaSequence`,`gswaState`) "
+    . "VALUES (30,951,0,'absent')"
+);
+$pdo->exec(
+    "INSERT INTO `bundleItems` "
+    . "(`biBundleID`,`biType`,`biItemID`,`biSequence`,`biState`) VALUES "
+    . "(40,'software',952,2,NULL),(40,'software',951,1,'present'),"
+    . "(41,'software',960,0,NULL),(42,'software',961,0,NULL),"
+    . "(43,'software',970,0,NULL),(43,'software',971,1,NULL),"
+    . "(44,'software',971,0,NULL),(44,'software',972,1,NULL),"
+    . "(43,'snapin',970,0,NULL),(43,'snapin',971,1,NULL),"
+    . "(44,'snapin',971,0,NULL),(44,'snapin',972,1,NULL),"
+    . "(47,'printer',1101,0,NULL),"
+    . "(45,'software',980,0,'absent'),(46,'software',981,0,'present')"
+);
+$pdo->exec(
+    "INSERT INTO `groupBundleAssoc` (`gbaGroupID`,`gbaBundleID`,`gbaSequence`) "
+    . "VALUES (30,40,0),(31,42,0),(32,47,0),(33,45,0)"
+);
+$pdo->exec(
+    "INSERT INTO `bundleAssoc` (`baHostID`,`baBundleID`,`baSequence`) VALUES "
+    . "(21,41,0),(22,43,0),(22,44,1),(23,47,0),(24,47,0),(26,46,0)"
+);
+$pdo->exec(
+    "INSERT INTO `groupPrinterAssoc` "
+    . "(`gpaGroupID`,`gpaPrinterID`,`gpaIsDefault`) VALUES (32,1100,1)"
+);
+$bundleRow = static function ($detail, $hostID, $softwareID) {
+    foreach ($detail[$hostID] ?? [] as $row) {
+        if ($row['id'] === $softwareID) {
+            return [$row['state'], $row['groupID'], $row['bundleID']];
+        }
+    }
+    return 'missing';
+};
+$detail = \FOG\Assign\Resolver::resolveSoftwareDetail([20, 21, 22, 25, 26, 10]);
+// (a) the worked example.
+$check(
+    'bundles: host direct, group direct, then the group bundle, in that order',
+    array_column($detail[20] ?? [], 'id') === [950, 951, 952]
+);
+$check(
+    'bundles: a group direct state beats the bundle state, bundleID 0',
+    $bundleRow($detail, 20, 951) === ['absent', 30, 0]
+);
+$check(
+    'bundles: a bundle item records the grantor group and the bundle',
+    $bundleRow($detail, 20, 952) === [null, 30, 40]
+);
+// (b) host bundle before group bundle.
+$check(
+    'bundles: the host bundle comes before the group bundle',
+    array_column($detail[21] ?? [], 'id') === [960, 961]
+        && $bundleRow($detail, 21, 960) === [null, 0, 41]
+        && $bundleRow($detail, 21, 961) === [null, 31, 42]
+);
+// (c) one item in two bundles.
+$check(
+    'bundles: software in two bundles appears once, at its first position',
+    array_column($detail[22] ?? [], 'id') === [970, 971, 972]
+);
+$snapins = \FOG\Assign\Resolver::resolveSnapins([20, 21, 22, 10, 12]);
+$check(
+    'bundles: a snapin in two bundles appears once, at its first position',
+    ($snapins[22] ?? []) === [970, 971, 972]
+);
+// (e) a host with no bundle rows resolves as before.
+$check(
+    'bundles: a host with no bundle rows resolves exactly as before',
+    ($snapins[10] ?? []) === [700, 701, 702, 801, 800, 810, 820]
+        && ($snapins[12] ?? 'x') === []
+        && ($snapins[20] ?? 'x') === []
+        && $bundleRow($detail, 10, 904) === ['absent', 1, 0]
+);
+// (f) a state set only by a bundle records that bundle.
+$check(
+    'bundles: a state set only by a group bundle records the bundle',
+    $bundleRow($detail, 25, 980) === ['absent', 33, 45]
+);
+$check(
+    'bundles: a state set by a host bundle has groupID 0 and the bundle',
+    $bundleRow($detail, 26, 981) === ['present', 0, 46]
+);
+$check(
+    'bundles: a direct link has bundleID 0',
+    $bundleRow($detail, 10, 901) === ['present', 0, 0]
+);
+// (d) printers.
+$printers = \FOG\Assign\Resolver::resolvePrinters([23, 24]);
+$check(
+    'bundles: a bundle printer joins the list after the group printers',
+    ($printers[23]['printers'] ?? []) === [1100, 1101]
+);
+$check(
+    'bundles: a group default printer still wins over a bundle printer',
+    ($printers[23]['default'] ?? 'x') === 1100
+);
+$check(
+    'bundles: a bundle printer alone is in the list but never the default',
+    ($printers[24]['printers'] ?? []) === [1101]
+        && array_key_exists('default', $printers[24] ?? [])
+        && null === $printers[24]['default']
+);
+
+/*
+ * The bundle read is one query for all hosts. Eight hosts, each granted a
+ * bundle of its own, must cost the same number of statements as two. A
+ * _bundleItems() that queried per host would cost more as hosts are added.
+ */
+$perHost = [];
+for ($h = 100; $h < 108; $h++) {
+    $perHost[] = "($h," . (200 + $h) . ',0)';
+}
+$pdo->exec(
+    'INSERT INTO `bundleAssoc` (`baHostID`,`baBundleID`,`baSequence`) VALUES '
+    . implode(',', $perHost)
+);
+$bundleRows = [];
+for ($h = 100; $h < 108; $h++) {
+    $b = 200 + $h;
+    foreach (['software', 'snapin', 'printer'] as $type) {
+        $bundleRows[] = "($b,'$type'," . (3000 + $h) . ',0,NULL)';
+    }
+}
+$pdo->exec(
+    'INSERT INTO `bundleItems` '
+    . '(`biBundleID`,`biType`,`biItemID`,`biSequence`,`biState`) VALUES '
+    . implode(',', $bundleRows)
+);
+$countQueries = static function ($ids) use ($resolverDb) {
+    $out = [];
+    foreach (['resolveSoftwareDetail', 'resolveSnapins', 'resolvePrinters'] as $fn) {
+        $before = $resolverDb->queries;
+        $res = \FOG\Assign\Resolver::$fn($ids);
+        $out[$fn] = [$resolverDb->queries - $before, count($res)];
+    }
+    return $out;
+};
+$few = $countQueries([100, 101]);
+$many = $countQueries([100, 101, 102, 103, 104, 105, 106, 107]);
+foreach (['resolveSoftwareDetail', 'resolveSnapins', 'resolvePrinters'] as $fn) {
+    $check(
+        "bundles: $fn issues the same number of queries for 8 hosts as for 2",
+        $few[$fn][0] === $many[$fn][0] && 2 === $few[$fn][1]
+            && 8 === $many[$fn][1] && $few[$fn][0] > 0
+    );
+}
+$check(
+    'bundles: the eight hosts each resolve their own bundle item',
+    (\FOG\Assign\Resolver::resolveSnapins([100, 107])[107] ?? []) === [3107]
 );
 
 $pdo->exec('DROP TABLE `software`');

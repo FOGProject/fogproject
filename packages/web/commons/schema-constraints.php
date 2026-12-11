@@ -529,4 +529,16 @@ return [
     // invisible.
     ['child' => 'syncStates', 'column' => 'ssNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'syncStates', 'column' => 'ssItemID', 'parent' => '(ssKind)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // Bundles (schema 554, #2707). A bundle owns its items and its grants, and
+    // a group or a host owns the rows that grant a bundle, so each row goes
+    // with either end: `junction` and CASCADE. The tables are new, so there is
+    // nothing to sweep. biItemID is a software, snapins or printers id, by
+    // biType, so no constraint is expressible (`poly`); the delete path of
+    // Software, Snapin and Printer removes its rows, with the type filter.
+    ['child' => 'bundleItems', 'column' => 'biBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
+    ['child' => 'bundleItems', 'column' => 'biItemID', 'parent' => '(biType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'groupBundleAssoc', 'column' => 'gbaGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
+    ['child' => 'groupBundleAssoc', 'column' => 'gbaBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
+    ['child' => 'bundleAssoc', 'column' => 'baHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
+    ['child' => 'bundleAssoc', 'column' => 'baBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
 ];

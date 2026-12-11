@@ -1052,6 +1052,25 @@
     });
 
     // ---------------------------------------------------------------
+    // BUNDLES TAB (#2707)
+    // Association goes through Host::addBundles(), which stages the grant
+    // for save(). The order list mirrors the grants.
+    var hostBundleOrder = $.registerOrderList({
+        list: '#host-bundle-order-list',
+        save: '#host-bundle-order-save',
+        sub: 'getBundleOrderList',
+        field: 'bundleorder',
+        empty: 'No bundles are granted to this host.'
+    });
+    var hostBundlesTable = $.registerAssociationTab({
+        slug: 'host-bundle',
+        item: 'bundle',
+        sub: 'getBundlesList',
+        afterCommit: hostBundleOrder.load
+    });
+    $.registerCreateAndAssociate('host-bundle', hostBundlesTable);
+
+    // ---------------------------------------------------------------
     // SOFTWARE STATUS TAB (read only)
     var hostSoftwareStatusTable = $('#host-software-status-table').registerTable(null, {
         columns: [
@@ -1908,6 +1927,7 @@
         hostGroupsTable.search(Common.search).draw();
         hostPrintersTable.search(Common.search).draw();
         hostSnapinsTable.search(Common.search).draw();
+        hostBundlesTable.search(Common.search).draw();
         if (hostSoftwareTable) {
             hostSoftwareTable.search(Common.search).draw();
         }

@@ -175,6 +175,11 @@ class Snapin extends FOGController
             'snapinassociation',
             $find
         );
+        // Its items in bundles (#2707), by type: biItemID has no FK.
+        Route::deletemass(
+            'bundleitem',
+            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SNAPIN]
+        );
 
         return parent::destroy($key);
     }

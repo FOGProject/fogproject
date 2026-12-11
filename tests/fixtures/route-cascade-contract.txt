@@ -1,12 +1,20 @@
 agentwake	(nothing)	
 architecture	(nothing)	
+bundle	bundleassociation	bundleID
+bundle	bundleitem	bundleID
+bundle	groupbundleassociation	bundleID
+bundleassociation	(nothing)	
+bundleitem	(nothing)	
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
+group	groupbundleassociation	groupID
 group	sitegroupmember	groupID
 groupassociation	(nothing)	
+groupbundleassociation	(nothing)	
 groupsoftwareassociation	(nothing)	
 history	(nothing)	
 hookevent	(nothing)	
+host	bundleassociation	hostID
 host	groupassociation	hostID
 host	hostautologout	hostID
 host	hostnetworkconnection	hostID
@@ -49,6 +57,7 @@ os	(nothing)
 oui	(nothing)	
 plugin	(nothing)	
 powermanagement	(nothing)	
+printer	bundleitem	itemID,type
 printer	printerassociation	printerID
 printerassociation	(nothing)	
 pxemenuoptions	(nothing)	
@@ -68,12 +77,14 @@ site	siterolegrant	siteID
 site	siteusergroupgrant	siteID
 site	siteusergroupmember	siteID
 site	siteusermember	siteID
+snapin	bundleitem	itemID,type
 snapin	snapinassociation	snapinID
 snapin	snapingroupassociation	snapinID
 snapinassociation	(nothing)	
 snapingroupassociation	(nothing)	
 snapinjob	(nothing)	
 snapintask	(nothing)	
+software	bundleitem	itemID,type
 software	groupsoftwareassociation	softwareID
 software	softwareassociation	softwareID
 software	softwarestatus	softwareID

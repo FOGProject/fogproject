@@ -2420,6 +2420,12 @@ $.registerGeneralTab = function(opts) {
 //                    per-row toggle commit. For tabs whose side panel must
 //                    refresh once the association save lands (host-snapin's run
 //                    order). Passed through as $.checkItemUpdate's done callback.
+// opts.allowAdd    - optional; default true. Pass false to lock the add side
+//                    (the bundle tabs when a grantor is outside the user's
+//                    sites): "Add selected" stays disabled and an unassociated
+//                    checkbox is rendered disabled, so no add can be started.
+//                    Remove and a ticked box are unaffected. The server still
+//                    refuses the add; this only tells the user first.
 // opts.allowRemove - optional; default true. Pass false for a tab whose
 //                    membership is a single-valued property of the row rather
 //                    than a link row, so it can be repointed but not broken --
@@ -2441,14 +2447,21 @@ $.registerAssociationTab = function(opts) {
     removeBtn = $('#' + slug + '-remove'),
     deleteModal = $('#' + item + 'DelModal'),
     deleteConfirm = $('#confirm' + item + 'DeleteModal'),
-    allowRemove = opts.allowRemove !== false,
+    // data-remove-locked: the server rendered Remove locked (a bundle with a
+    // grantor outside the user's sites), so no ticked box can be unticked.
+    removeLocked = removeBtn.attr('data-remove-locked') === '1',
+    allowRemove = opts.allowRemove !== false && !removeLocked,
+    allowAdd = opts.allowAdd !== false,
     columns = opts.columns || [{data: 'mainLink'}, {data: 'association'}],
     checkboxRender = opts.checkboxRender || function(row) {
       var associated = row.association === 'associated',
         checkval = associated ? ' checked' : '',
         // Ticking still works -- that is the repoint. Unticking is what has
         // no meaning, and it is a live commit path, not just a display state.
-        lockval = (associated && !allowRemove) ? ' disabled' : '';
+        // A locked add (allowAdd false) is the reverse: an unticked box is
+        // an add, so it is rendered disabled.
+        lockval = ((associated && !allowRemove) || (!associated && !allowAdd))
+          ? ' disabled' : '';
       return '<div class="form-check">'
         + '<input type="checkbox" class="associated" name="associate[]" id="'
         + slug + '-associate-' + row.id
@@ -2466,8 +2479,9 @@ $.registerAssociationTab = function(opts) {
     }]);
 
   function disableButtons(disable) {
-    updateBtn.prop('disabled', disable);
-    removeBtn.prop('disabled', disable);
+    // A locked add stays disabled whatever is selected.
+    updateBtn.prop('disabled', disable || !allowAdd);
+    removeBtn.prop('disabled', disable || removeLocked);
   }
   function onSelect(selected) {
     disableButtons(selected.count() == 0);
@@ -2674,6 +2688,126 @@ $.registerAssociationTab = function(opts) {
   });
 
   return table;
+};
+// -----------------------------------------------------------------------
+// $.registerOrderList(opts) - a run-order list with Move up / Move down and a
+// Save order button, for an association tab whose items carry a sequence (the
+// bundle tabs, #2707). Same markup and behavior as the host and group snapin
+// order cards, which keep their own copies; the bundle order lists share this
+// helper. No timers: the list loads on registration and
+// after the owning tab commits, through the returned load().
+//
+// opts.list   - the <ol> selector (the server draws it).
+// opts.save   - the Save order button selector. Its method and action
+//               attributes carry the tab's update URL.
+// opts.sub    - the page sub that answers {data: [{id, name}, ...]}.
+// opts.field  - the POST field the ordered id list is sent under.
+// opts.empty  - the text shown when the list is empty.
+// opts.node   - optional; the node of the page. Default Common.node.
+// Returns {load: function}.
+$.registerOrderList = function(opts) {
+  var list = $(opts.list),
+    saveBtn = $(opts.save),
+    // data-items-locked: the server locked the bundle's items (a grantor is
+    // outside the user's sites), so Save stays disabled and the arrows go.
+    locked = saveBtn.attr('data-items-locked') === '1',
+    node = opts.node || Common.node;
+
+  if (!list.length) {
+    return {load: $.noop};
+  }
+
+  function positions() {
+    list.children('li').each(function(i) {
+      $(this).find('.order-pos').text((i + 1) + '. ');
+    });
+  }
+
+  function render(items) {
+    list.empty();
+    if (!items || items.length === 0) {
+      list.append(
+        $('<li>', {'class': 'list-group-item text-muted'}).text(opts.empty)
+      );
+      saveBtn.prop('disabled', true);
+      return;
+    }
+    saveBtn.prop('disabled', locked);
+    $.each(items, function(i, item) {
+      var controls = locked ? $('<span>') : $('<span>', {'class': 'float-end'}).append(
+        $('<button>', {
+          'type': 'button',
+          'class': 'btn btn-sm btn-secondary order-up',
+          'title': 'Move up'
+        }).append($('<i>', {'class': 'fas fa-arrow-up'})),
+        ' ',
+        $('<button>', {
+          'type': 'button',
+          'class': 'btn btn-sm btn-secondary order-down',
+          'title': 'Move down'
+        }).append($('<i>', {'class': 'fas fa-arrow-down'}))
+      );
+      list.append(
+        $('<li>', {'class': 'list-group-item', 'data-id': item.id}).append(
+          $('<span>', {'class': 'order-pos'}),
+          $('<span>', {'class': 'order-name'}).text(item.name),
+          controls
+        )
+      );
+    });
+    positions();
+  }
+
+  function load() {
+    $.ajax({
+      url: '../management/index.php?node=' + node
+        + '&sub=' + opts.sub + '&id=' + Common.id,
+      dataType: 'json',
+      success: function(data) {
+        render(data && data.data ? data.data : []);
+      }
+    });
+  }
+
+  list.on('click', '.order-up', function(e) {
+    e.preventDefault();
+    var li = $(this).closest('li'),
+      prev = li.prev('li');
+    if (prev.length) {
+      li.insertBefore(prev);
+      positions();
+    }
+  });
+
+  list.on('click', '.order-down', function(e) {
+    e.preventDefault();
+    var li = $(this).closest('li'),
+      next = li.next('li');
+    if (next.length) {
+      li.insertAfter(next);
+      positions();
+    }
+  });
+
+  saveBtn.on('click', function(e) {
+    e.preventDefault();
+    var order = [],
+      data = {};
+    list.children('li').each(function() {
+      var id = $(this).attr('data-id');
+      if (id) {
+        order.push(id);
+      }
+    });
+    if (order.length === 0) {
+      return;
+    }
+    data[opts.field] = order;
+    $.apiCall($(this).attr('method'), $(this).attr('action'), data);
+  });
+
+  load();
+  return {load: load};
 };
 // -----------------------------------------------------------------------
 // wireCreateModal(slug, opts) - the machinery behind the "Create New X" button
@@ -2972,6 +3106,9 @@ $.registerSoftwareGrid = function(opts) {
     }
     if (r.source === 'group') {
       return '→ ' + fill(i18n.tplGroup, {action: action, group: r.sourceName});
+    }
+    if (r.source === 'bundle') {
+      return '→ ' + fill(i18n.tplBundle, {action: action, bundle: r.sourceName});
     }
     // No link set a state: the package default applies. Name the group that
     // grants the entry, when one does.

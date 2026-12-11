@@ -15,10 +15,12 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
+use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\SnapinAssociationManager;
@@ -210,6 +212,9 @@ class Host extends FOGController
         // assocSetter('Software', 'software') diffs against this exact key.
         // See appendSoftwareSequence() and loadSoftwares() below.
         'softwares',
+        // The bundles the host grants (#2707); save()'s
+        // assocSetter('Bundle', 'bundle') diffs against this exact key.
+        'bundles',
         'modules',
         'inventory',
         'task',
@@ -507,7 +512,8 @@ class Host extends FOGController
             ->assocSetter('Module', 'module')
             ->assocSetter('Printer', 'printer')
             ->assocSetter('Snapin', 'snapin')
-            ->assocSetter('Software', 'software');
+            ->assocSetter('Software', 'software')
+            ->assocSetter('Bundle', 'bundle');
         // assocSetter inserts new snapin associations with sequence 0; give
         // any unsequenced rows a run-order value after the existing ones so
         // newly added snapins land at the end rather than jumping to front.
@@ -522,6 +528,10 @@ class Host extends FOGController
         // against 'softwares' (the pluralized alter item), not 'software'.
         if ($this->isDirty('softwares')) {
             self::appendSoftwareSequence($this->get('id'));
+        }
+        // The same, for a bundle grant's baSequence (#2707).
+        if ($this->isDirty('bundles')) {
+            self::appendBundleSequence($this->get('id'));
         }
         // Safety net: never leave the host with MAC rows but no primary MAC.
         // The primac join requires hmPrimary='1', so a host with no primary
@@ -861,6 +871,24 @@ class Host extends FOGController
             'sequence'
         );
         $this->set('softwares', (array)$software);
+    }
+    /**
+     * Loads the bundles this host grants, in run order (#2707).
+     *
+     * Mirrors loadSoftwares().
+     *
+     * @return void
+     */
+    protected function loadBundles()
+    {
+        $bundles = Route::getIds(
+            'bundleassociation',
+            ['hostID' => $this->get('id')],
+            'bundleID',
+            'AND',
+            'sequence'
+        );
+        $this->set('bundles', (array)$bundles);
     }
     /**
      * Loads the modules this host itself has turned ON.
@@ -2575,6 +2603,139 @@ class Host extends FOGController
                     ['sequence' => ++$maxSequence]
                 );
         }
+    }
+    /**
+     * Adds bundles to the host (#2707).
+     *
+     * Staged in-memory like addSoftware(); save() persists the rows. No
+     * scope call: the host edit is already gated on the host being in scope.
+     *
+     * @param array $addArray the bundle ids to add
+     *
+     * @return object
+     */
+    public function addBundles($addArray)
+    {
+        return $this->addRemItem(
+            'bundles',
+            (array)$addArray,
+            'merge'
+        );
+    }
+    /**
+     * Removes bundles from the host.
+     *
+     * @param array $removeArray the bundle ids to remove
+     *
+     * @return object
+     */
+    public function removeBundles($removeArray)
+    {
+        $this->assertUnlinkInScope();
+        return $this->addRemItem(
+            'bundles',
+            (array)$removeArray,
+            'diff'
+        );
+    }
+    /**
+     * Refuses unlinking a bundle from this host when it is outside the
+     * user's sites (#2707).
+     *
+     * Unlinking an out-of-scope grantor would defeat the bundle lock. The
+     * answer is a 404, with the text the reference check uses, so a hidden
+     * host is not confirmed.
+     *
+     * @throws \Exception code 404 when the host is out of scope
+     *
+     * @return void
+     */
+    public function assertUnlinkInScope()
+    {
+        if (!Authorization::objectInScope('host', (int)$this->get('id'))) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
+     * Numbers any of the host's bundle grants that have no sequence yet.
+     *
+     * Mirrors appendSoftwareSequence() over bundleAssoc/baSequence.
+     *
+     * @param int $hostID the host whose unsequenced rows to number
+     *
+     * @return void
+     */
+    public static function appendBundleSequence($hostID)
+    {
+        $hostID = (int)$hostID;
+        if ($hostID < 1) {
+            return;
+        }
+        $associations = Route::getList(
+            'bundleassociation',
+            ['hostID' => $hostID],
+            'AND',
+            'sequence'
+        );
+        $maxSequence = 0;
+        $unsequenced = [];
+        foreach ($associations as $association) {
+            $sequence = (int)$association->sequence;
+            if ($sequence > 0) {
+                $maxSequence = max($maxSequence, $sequence);
+            } else {
+                $unsequenced[] = $association->bundleID;
+            }
+        }
+        foreach ($unsequenced as $bundleID) {
+            (new BundleAssociationManager())
+                ->update(
+                    [
+                        'hostID' => $hostID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => ++$maxSequence]
+                );
+        }
+    }
+    /**
+     * Sets the run order of the host's bundle grants from an ordered list of
+     * bundle ids (first id runs first). Writes only this host's rows.
+     *
+     * Mirrors setSnapinOrder() above over bundleAssoc/baSequence.
+     *
+     * @param array $bundleIDs the ordered bundle ids
+     *
+     * @return object
+     */
+    public function setBundleOrder($bundleIDs)
+    {
+        $hostID = (int)$this->get('id');
+        if ($hostID < 1) {
+            return $this;
+        }
+        $sequence = 0;
+        foreach ((array)$bundleIDs as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new BundleAssociationManager())
+                ->update(
+                    [
+                        'hostID' => $hostID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
+        }
+        return $this;
     }
     /**
      * Sets the run order of the host's software from an ordered list of

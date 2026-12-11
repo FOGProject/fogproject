@@ -241,6 +241,11 @@ msgid "%d boot PIN(s) revoked."
 msgstr "%d 件のトークンを失効させました。"
 
 #, php-format
+msgid "%d bundle"
+msgid_plural "%d bundles"
+msgstr[0] ""
+
+#, php-format
 msgid "%d certificates in this file"
 msgstr "このファイルに含まれる証明書: %d 件"
 
@@ -317,6 +322,10 @@ msgstr[0] "%d 件のモジュール"
 msgid "%d more offline hosts are not listed."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d more outside your sites"
+msgstr "このモジュールには設定可能な項目がありません。"
+
 #, php-format
 msgid "%d over"
 msgstr ""
@@ -351,6 +360,11 @@ msgstr[0] "選択したホスト: %d 台"
 msgid "%d snapin"
 msgid_plural "%d snapins"
 msgstr[0] "%d 件のスナップイン"
+
+#, fuzzy, php-format
+msgid "%d software"
+msgid_plural "%d software"
+msgstr[0] "すべてのソフトウェアを一覧表示"
 
 #, php-format
 msgid "%d to %d"
@@ -781,6 +795,21 @@ msgstr "この名前のブロードキャストは既に存在します！"
 msgid "A built-in sync item cannot be deleted."
 msgstr "ファイルまたはパスにアクセスできません"
 
+#, fuzzy
+msgid "A bundle already exists with this name!"
+msgstr "この名前のルールは既に存在します"
+
+msgid "A bundle granted here gives this host its software, snapins and printers. The host's own links apply first, then its bundles in this order, then its groups' bundles."
+msgstr ""
+
+#, fuzzy
+msgid "A bundle granted here reaches every host in this group, including hosts added later. Its software, snapins and printers apply to each host after the host's own."
+msgstr "ここで割り当てたスナップインは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。割り当てただけでは実行されません。実行する場合は「タスク」タブから展開してください。"
+
+#, fuzzy
+msgid "A bundle name cannot be longer than 250 characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 msgid "A capture is queued or running"
 msgstr ""
 
@@ -854,6 +883,9 @@ msgstr "グループを選択してください。"
 
 msgid "A group name is required!"
 msgstr "グループ名は必須です！"
+
+msgid "A group or host that grants this bundle is outside your sites. A change to a bundle's items reaches every one that grants it, so you cannot change this bundle's items or delete it. Ask an administrator."
+msgstr ""
 
 msgid "A hook is not an event listener"
 msgstr "フックはイベントリスナーではありません"
@@ -984,6 +1016,9 @@ msgstr "この名前のプリンターは既に存在します！"
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "ここで割り当てたプリンターは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。ホストをグループから削除すると、そのプリンターの割り当ても解除されます。ただし、ホストに直接割り当てたプリンターは、グループへの追加や削除の影響を受けません。"
 
+msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
+msgstr ""
+
 #, fuzzy
 msgid "A profile already uses this slug."
 msgstr "この名前のロールは既に存在します！"
@@ -1107,6 +1142,10 @@ msgid "A snapin already exists with this name!"
 msgstr "この名前のスナップインは既に存在します！"
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
+msgstr "ここで割り当てたスナップインは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。割り当てただけでは実行されません。実行する場合は「タスク」タブから展開してください。"
+
+#, fuzzy
+msgid "A snapin in this bundle reaches every host that gets the bundle. Adding it does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "ここで割り当てたスナップインは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。割り当てただけでは実行されません。実行する場合は「タスク」タブから展開してください。"
 
 msgid "A software entry already exists with this name!"
@@ -1430,6 +1469,10 @@ msgstr ""
 
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
+
+#, fuzzy
+msgid "Add bundle failed!"
+msgstr "モジュールの追加に失敗しました！"
 
 msgid "Add capone failed!"
 msgstr "Capone の追加に失敗しました！"
@@ -2373,6 +2416,57 @@ msgstr "%s を一括編集"
 
 msgid "Bulk load failed"
 msgstr "一括読み込みに失敗しました"
+
+#, fuzzy
+msgid "Bundle Create Fail"
+msgstr "モジュールの作成に失敗しました"
+
+#, fuzzy
+msgid "Bundle Create Success"
+msgstr "モジュールを作成しました"
+
+#, fuzzy
+msgid "Bundle Management"
+msgstr "モジュール管理"
+
+#, fuzzy
+msgid "Bundle Name"
+msgstr "ルール名"
+
+#, fuzzy
+msgid "Bundle Order"
+msgstr "グループの順序"
+
+#, fuzzy
+msgid "Bundle Printer Assignment"
+msgstr "グループへのプリンター割り当て"
+
+#, fuzzy
+msgid "Bundle Snapin Assignment"
+msgstr "グループへのスナップイン割り当て"
+
+#, fuzzy
+msgid "Bundle Update Fail"
+msgstr "ルールの更新に失敗しました"
+
+#, fuzzy
+msgid "Bundle Update Success"
+msgstr "ルールを更新しました"
+
+#, fuzzy
+msgid "Bundle added!"
+msgstr "モジュールを追加しました！"
+
+#, fuzzy
+msgid "Bundle update failed!"
+msgstr "モジュールの更新に失敗しました！"
+
+#, fuzzy
+msgid "Bundle updated!"
+msgstr "ルールを更新しました！"
+
+msgid "Bundles"
+msgstr ""
 
 msgid "Button Icon"
 msgstr "ボタンアイコン"
@@ -3413,6 +3507,10 @@ msgstr "新しい %s を作成"
 
 msgid "Create New Broadcast"
 msgstr "新しいブロードキャストを作成"
+
+#, fuzzy
+msgid "Create New Bundle"
+msgstr "新しいモジュールを作成"
 
 msgid "Create New Capone"
 msgstr "新しい Capone を作成"
@@ -5621,6 +5719,10 @@ msgstr "グループに許可を送信しました"
 msgid "Granted To"
 msgstr "権限付与先"
 
+#, fuzzy
+msgid "Granted to"
+msgstr "権限付与先"
+
 msgid "Grants"
 msgstr "権限付与"
 
@@ -5638,6 +5740,10 @@ msgstr "グループの関連付け"
 
 msgid "Group Associations"
 msgstr "グループの関連付け"
+
+#, fuzzy
+msgid "Group Bundle Assignment"
+msgstr "グループへのプリンター割り当て"
 
 msgid "Group Claim"
 msgstr "グループクレーム"
@@ -5757,6 +5863,10 @@ msgstr "グループの順序"
 
 msgid "Groups cannot create capture tasks"
 msgstr "グループからキャプチャタスクを作成することはできません"
+
+#, fuzzy
+msgid "Groups that grant this bundle"
+msgstr "信頼の起点となる証明書バンドル"
 
 msgid "Growth"
 msgstr "増加"
@@ -5927,6 +6037,10 @@ msgstr "ホストの関連付け"
 
 msgid "Host BIOS Exit Type"
 msgstr "ホスト BIOS 終了方法"
+
+#, fuzzy
+msgid "Host Bundle Associations"
+msgstr "ホストとモジュールの関連付け"
 
 msgid "Host Count"
 msgstr "ホスト数"
@@ -6170,6 +6284,9 @@ msgstr "日別のホスト登録数"
 
 msgid "Hosts set to use Active Directory, with what each one last reported about itself. An OU difference is not corrected by the legacy client, which only reads the OU when it first joins the machine."
 msgstr "Active Directory を使用するよう設定されたホストと、各ホストが最後に報告した状態を表示します。従来のクライアントは初回のドメイン参加時にのみ OU を読み取るため、OU の不一致を自動修正しません。"
+
+msgid "Hosts that grant this bundle"
+msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
 msgstr ""
@@ -7735,6 +7852,10 @@ msgstr "%s を一覧表示"
 #, php-format
 msgid "List All %s"
 msgstr "すべての %s を一覧表示"
+
+#, fuzzy
+msgid "List All Bundles"
+msgstr "すべてのモジュールを一覧表示"
 
 msgid "List All Groups"
 msgstr "すべてのグループを一覧表示"
@@ -9303,6 +9424,13 @@ msgid "Not found"
 msgstr "見つかりません"
 
 #, fuzzy
+msgid "Not granted to any group."
+msgstr "グループに許可を送信しました"
+
+msgid "Not granted to any host."
+msgstr ""
+
+#, fuzzy
 msgid "Not implemented"
 msgstr "あり"
 
@@ -9374,6 +9502,9 @@ msgstr "見つかりません"
 #, fuzzy
 msgid "Not set"
 msgstr "未確認"
+
+msgid "Not set (a later link, else package default)"
+msgstr ""
 
 msgid "Not set (other groups, else package default)"
 msgstr ""
@@ -9669,6 +9800,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a software item can have a state."
 msgstr ""
 
 #, fuzzy
@@ -10115,6 +10249,10 @@ msgstr "選択したイメージのプライマリグループ設定を解除し
 msgid "Please confirm you would like to unset the primary group from the selected snapins"
 msgstr "選択したスナップインのプライマリグループ設定を解除してもよろしいですか？"
 
+#, fuzzy
+msgid "Please enter a bundle name."
+msgstr "プリンター名を入力してください。"
+
 msgid "Please enter a name"
 msgstr "名前を入力してください"
 
@@ -10478,6 +10616,10 @@ msgstr "プリンター名"
 
 msgid "Printer Name/Alias"
 msgstr "プリンター名/エイリアス"
+
+#, fuzzy
+msgid "Printer Order"
+msgstr "プリンターモデル"
 
 msgid "Printer Port"
 msgstr "プリンターポート"
@@ -12719,6 +12861,9 @@ msgstr "ソフトウェアの更新に失敗しました！"
 msgid "Software granted here applies to every host in this group, including hosts added later. The order this group's software is applied in: a host applies its own software first, then the software granted here, in this order. An action set here applies to this group's hosts unless the host sets its own or an earlier group sets one."
 msgstr "このグループのソフトウェアの適用順序です。ホスト自身に割り当てられたソフトウェアを先に適用し、その後でグループから割り当てられたソフトウェアをこの順序で適用します。"
 
+msgid "Software in this bundle applies to every host that gets the bundle, from a group or from the host itself. An action set here applies unless the host links the software itself or an earlier link sets one."
+msgstr ""
+
 #, fuzzy
 msgid "Software to link"
 msgstr "ソフトウェアの作成に失敗しました"
@@ -14555,6 +14700,18 @@ msgstr ""
 msgid "The order software is applied in when the agent reconciles this host: this host's own entries first, then each group's. The action comes from this host if it sets one, else from the first group that sets one, else from the package."
 msgstr ""
 
+#, fuzzy
+msgid "The order this bundle's printers are added in."
+msgstr "追加可能なプリンターを確認するにはここをクリックしてください"
+
+#, fuzzy
+msgid "The order this bundle's snapins run in. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
+msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
+
+#, fuzzy
+msgid "The order this group's bundles apply in. A host applies its own bundles first, then the ones granted here, in this order."
+msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
+
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
 
@@ -15296,6 +15453,9 @@ msgstr "以下の項目は旧クライアントでのみ使用されます。"
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This bundle is granted to hosts outside your sites. Only an administrator with access to those sites can change its items or delete it."
+msgstr ""
+
 msgid "This cannot be undone."
 msgstr "この操作は元に戻せません。"
 
@@ -15361,13 +15521,16 @@ msgstr "このモジュールには設定可能な項目がありません。"
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
-msgid "This group has hosts outside your sites. A printer, snapin, software or module added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
+msgid "This group has hosts outside your sites. A printer, snapin, software, module or bundle added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Removing a bundle from it reaches every member, so you cannot remove one from this group. Ask an administrator."
 msgstr ""
 
 #, fuzzy
@@ -16001,6 +16164,10 @@ msgstr "Txt は文字列で指定してください"
 msgid "Type"
 msgstr "タイプ"
 
+#, fuzzy
+msgid "Type must be software, snapin or printer."
+msgstr "キーは文字列またはインデックスで指定してください"
+
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
@@ -16179,6 +16346,10 @@ msgstr "ユニキャスト"
 #, fuzzy
 msgid "Uninstall"
 msgstr "インストール"
+
+#, fuzzy
+msgid "Uninstall from the hosts this bundle reaches"
+msgstr "このノードの Init とカーネルを使用"
 
 msgid "Uninstall from this group's hosts"
 msgstr ""
@@ -18344,6 +18515,9 @@ msgstr "ホストと"
 msgid "with this group"
 msgstr "このグループと"
 
+msgid "{action} (bundle {bundle})"
+msgstr ""
+
 msgid "{action} (group {group})"
 msgstr ""
 
@@ -18420,9 +18594,6 @@ msgstr "{node}"
 
 #~ msgid "A location with that name already exists."
 #~ msgstr "この名前のロケーションは既に存在します。"
-
-#~ msgid "A rule already exists with this name"
-#~ msgstr "この名前のルールは既に存在します"
 
 #~ msgid "A snapin name is required!"
 #~ msgstr "スナップイン名は必須です！"
@@ -18638,9 +18809,6 @@ msgstr "{node}"
 
 #~ msgid "Check here to see what images can be added"
 #~ msgstr "追加可能なイメージを確認するにはここをクリックしてください"
-
-#~ msgid "Check here to see what printers can be added"
-#~ msgstr "追加可能なプリンターを確認するにはここをクリックしてください"
 
 #~ msgid "Check here to see what rules can be added"
 #~ msgstr "追加可能なルールを確認するにはここをクリックしてください"
@@ -20176,15 +20344,6 @@ msgstr "{node}"
 #~ msgid "Rule Membership"
 #~ msgstr "ルールの所属情報"
 
-#~ msgid "Rule Name"
-#~ msgstr "ルール名"
-
-#~ msgid "Rule Update Fail"
-#~ msgstr "ルールの更新に失敗しました"
-
-#~ msgid "Rule Update Success"
-#~ msgstr "ルールを更新しました"
-
 #~ msgid "Rule Value"
 #~ msgstr "ルール値"
 
@@ -20196,9 +20355,6 @@ msgstr "{node}"
 
 #~ msgid "Rule type"
 #~ msgstr "ルールタイプ"
-
-#~ msgid "Rule updated!"
-#~ msgstr "ルールを更新しました！"
 
 #~ msgid "SSL Path"
 #~ msgstr "SSL パス"

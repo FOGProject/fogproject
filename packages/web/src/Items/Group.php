@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
 use FOG\Managers\GroupSnapinAssociationManager;
@@ -296,7 +297,8 @@ class Group extends FOGController
     /**
      * Refuses a group grant when the group holds a member outside the scope.
      *
-     * The one message for a printer, snapin, software or module grant, so
+     * The one message for a printer, snapin, software, module or bundle
+     * grant, so
      * the REST arms that act on the group before the grant call (see
      * Route::_assertGroupGrantInScope()) say the same thing.
      *
@@ -306,12 +308,51 @@ class Group extends FOGController
      */
     public function assertGrantInScope()
     {
+        $this->assertNoMembersOutsideScope($this->_grantRefusalMessage());
+    }
+    /**
+     * Refuses unlinking a bundle from this group when the group is outside
+     * the user's group scope or holds a member outside their sites (#2707).
+     *
+     * An unlink of an out-of-scope grantor would defeat the bundle lock:
+     * unlink the other site, then edit the items. A group outside the
+     * user's group scope is a 404, as a hidden group must not be confirmed.
+     * A group in scope with a member outside their sites is a 403 with its
+     * own text. A '*' holder and an unscoped install pass.
+     *
+     * @throws \Exception code 404 when the group is out of scope, or 403
+     *                    when it holds a member outside the user's sites
+     *
+     * @return void
+     */
+    public function assertUnlinkInScope()
+    {
+        if (!Authorization::objectInScope('group', (int)$this->get('id'))) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                \FOG\Router\HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
         $this->assertNoMembersOutsideScope(
             _(
-                'This group has hosts outside your sites. A printer, snapin, '
-                . 'software or module added to a group reaches every member, '
-                . 'so you cannot add one to this group. Ask an administrator.'
+                'This group has hosts outside your sites. Removing a bundle '
+                . 'from it reaches every member, so you cannot remove one '
+                . 'from this group. Ask an administrator.'
             )
+        );
+    }
+    /**
+     * The one refusal text for a group grant.
+     *
+     * @return string
+     */
+    private function _grantRefusalMessage()
+    {
+        return _(
+            'This group has hosts outside your sites. A printer, snapin, '
+            . 'software, module or bundle added to a group reaches every '
+            . 'member, so you cannot add one to this group. Ask an '
+            . 'administrator.'
         );
     }
     /**
@@ -611,6 +652,145 @@ class Group extends FOGController
                 'groupID' => $this->get('id')
             ]
         );
+        return $this;
+    }
+    /**
+     * Grants bundles to this group (#2707).
+     *
+     * One row on the group, as addSoftware() writes one. A bundle reaches
+     * every member, so a bundle the group does not hold yet is refused when
+     * the group has a member outside the user's sites.
+     *
+     * @param array $addArray the bundle ids to grant
+     *
+     * @throws \Exception code 403 when a member is outside the scope
+     *
+     * @return object
+     */
+    public function addBundles($addArray)
+    {
+        $addArray = self::positiveIntIds($addArray);
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1 || count($addArray) < 1) {
+            return $this;
+        }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupbundleassociation',
+            'bundleID',
+            $addArray
+        );
+        $insert_values = [];
+        foreach ($addArray as $bundleID) {
+            $insert_values[] = [$groupID, $bundleID];
+        }
+        // sequence is not in the field list: insertBatch upserts on the
+        // unique key and would overwrite the order of a held grant.
+        (new GroupBundleAssociationManager())
+            ->insertBatch(
+                ['groupID', 'bundleID'],
+                $insert_values
+            );
+        $this->appendBundleSequence();
+
+        return $this;
+    }
+    /**
+     * Revokes bundles from this group.
+     *
+     * @param array $removeArray the bundle ids to remove
+     *
+     * @return object
+     */
+    public function removeBundles($removeArray)
+    {
+        // Unlinking an out-of-scope grantor defeats the bundle lock (#2707).
+        // The model path judges its own unlink: deletemass() judges only a
+        // bundle delete, and the REST row delete judges in Route::delete().
+        $this->assertUnlinkInScope();
+        Route::deletemass(
+            'groupbundleassociation',
+            [
+                'bundleID' => $removeArray,
+                'groupID' => $this->get('id')
+            ]
+        );
+        return $this;
+    }
+    /**
+     * Numbers any of this group's bundle grants that have no sequence yet.
+     *
+     * Mirrors appendSoftwareSequence() over groupBundleAssoc.
+     *
+     * @return object
+     */
+    public function appendBundleSequence()
+    {
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1) {
+            return $this;
+        }
+        $associations = Route::getList(
+            'groupbundleassociation',
+            ['groupID' => $groupID],
+            'AND',
+            'sequence'
+        );
+        $maxSequence = 0;
+        $unsequenced = [];
+        foreach ($associations as $association) {
+            $sequence = (int)$association->sequence;
+            if ($sequence > 0) {
+                $maxSequence = max($maxSequence, $sequence);
+            } else {
+                $unsequenced[] = $association->bundleID;
+            }
+        }
+        foreach ($unsequenced as $bundleID) {
+            (new GroupBundleAssociationManager())
+                ->update(
+                    [
+                        'groupID' => $groupID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => ++$maxSequence]
+                );
+        }
+        return $this;
+    }
+    /**
+     * Sets the run order of the bundles this group grants.
+     *
+     * Mirrors setSnapinOrder() below over groupBundleAssoc/gbaSequence.
+     *
+     * @param array $bundleIDs the ordered bundle ids (first runs first)
+     *
+     * @return object
+     */
+    public function setBundleOrder($bundleIDs)
+    {
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1) {
+            return $this;
+        }
+        $sequence = 0;
+        foreach ((array)$bundleIDs as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new GroupBundleAssociationManager())
+                ->update(
+                    [
+                        'groupID' => $groupID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
+        }
         return $this;
     }
     /**

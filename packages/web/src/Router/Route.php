@@ -29,6 +29,8 @@ use FOG\Db\DatabaseManager;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
+use FOG\Items\Bundle;
+use FOG\Items\BundleItem;
 use FOG\Items\Group;
 use FOG\Items\History;
 use FOG\Items\Host;
@@ -1015,6 +1017,10 @@ class Route extends FOGBase
         'softwareassociation',
         'groupsoftwareassociation',
         'softwarestatus',
+        'bundle',
+        'bundleitem',
+        'groupbundleassociation',
+        'bundleassociation',
         'storagegroup',
         'storagenode',
         'syncpath',
@@ -9100,6 +9106,262 @@ class Route extends FOGBase
         );
     }
     /**
+     * The bundle, type and item a bundleitem row names (#2707).
+     *
+     * The key is never the row id: an edit that re-points any of the three
+     * is a new item, so it cannot pass as a re-save.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [bundleID, type, itemID], or [] for another class
+     */
+    private static function _bundleItemKey($class, $classname)
+    {
+        if ('bundleitem' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('bundleID'),
+            (string)$class->get('type'),
+            (int)$class->get('itemID')
+        ];
+    }
+    /**
+     * Refuse a new bundle item when a grantor of the bundle reaches a host
+     * outside the user's sites (#2707).
+     *
+     * Only a row whose key differs from the key before the edit is a new
+     * item. A state or sequence change on a held item passes. After a
+     * re-point of bundleID the check runs on the NEW bundle (key[0] after).
+     * Other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _bundleItemKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a grantor is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertBundleItemGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        if ('bundleitem' === $classname) {
+            // The raw ids, before the key casts them: see
+            // Bundle::assertWholeIds().
+            Bundle::assertWholeIds(
+                [$class->get('bundleID'), $class->get('itemID')]
+            );
+        }
+        $key = self::_bundleItemKey($class, $classname);
+        // An edit of a held row (a state, a sequence, a re-point) changes
+        // what every grantor's hosts get: refuse it for the bundle the row
+        // was in, even when its key did not change.
+        if ([] !== $before) {
+            (new Bundle($before[0]))->assertItemsChangeable();
+        }
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        (new Bundle($key[0]))->assertNewItemInScope($key[1], $key[2]);
+    }
+    /**
+     * Refuse deleting a bundle, bundle items, or a bundle grant when that
+     * would shed or use the lock on a bundle shared outside the user's
+     * sites (#2707).
+     *
+     * Runs before any write: from the outermost deletemass() for a bundle,
+     * and from delete() for the REST delete of a bundle item or a grant.
+     * deletemass() does not judge those row classes, because
+     * Software::destroy() and Snapin::destroy() delete bundle items there
+     * for a caller whose own delete permission governs. A cascade from a
+     * bundle delete (depth above 0) never reaches it.
+     *
+     * A bundle or bundleitem delete is refused when a grantor of the bundle
+     * is outside the user's sites. A grant delete is judged by the STORED
+     * owner: unlinking an out-of-scope grantor would defeat that lock. A
+     * grant on a host or group out of the user's scope is a 404, so the
+     * answer does not confirm it exists; a grant on a group in scope with a
+     * member outside their sites is a 403 with the unlink refusal.
+     *
+     * The rows are chosen by the same filter deletemass() deletes by: a
+     * mass delete carries its filter in the body, not in $whereItems.
+     *
+     * @param string $classname  the lowercased class name
+     * @param array  $whereItems the filter the rows are chosen by
+     * @param string $operator   AND or OR between the filter terms
+     *
+     * @throws \Exception code 403 or 404, as above
+     *
+     * @return void
+     */
+    private static function _assertBundleDeleteInScope(
+        $classname,
+        $whereItems,
+        $operator
+    ) {
+        if (!in_array(
+            $classname,
+            [
+                'bundle',
+                'bundleitem',
+                'groupbundleassociation',
+                'bundleassociation'
+            ],
+            true
+        )) {
+            return;
+        }
+        if (count($whereItems ?: []) < 1) {
+            $whereItems = self::getsearchbody($classname);
+        }
+        if ('groupbundleassociation' === $classname
+            || 'bundleassociation' === $classname
+        ) {
+            $isGroup = 'groupbundleassociation' === $classname;
+            $ownerIDs = (array)self::getIds(
+                $classname,
+                $whereItems,
+                $isGroup ? 'groupID' : 'hostID',
+                $operator,
+                'id'
+            );
+            foreach (array_unique(array_map('intval', $ownerIDs)) as $ownerID) {
+                if ($isGroup) {
+                    (new Group($ownerID))->assertUnlinkInScope();
+                } else {
+                    (new Host($ownerID))->assertUnlinkInScope();
+                }
+            }
+            return;
+        }
+        $bundleIDs = (array)self::getIds(
+            $classname,
+            $whereItems,
+            'bundle' === $classname ? 'id' : 'bundleID',
+            $operator,
+            'id'
+        );
+        foreach (array_unique(array_map('intval', $bundleIDs)) as $bundleID) {
+            (new Bundle($bundleID))->assertItemsChangeable();
+        }
+    }
+    /**
+     * The group and bundle a groupbundleassociation row names (#2707).
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [groupID, bundleID], or [] for another class
+     */
+    private static function _groupBundleKey($class, $classname)
+    {
+        if ('groupbundleassociation' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('groupID'),
+            (int)$class->get('bundleID')
+        ];
+    }
+    /**
+     * Refuse a bundle grant on a group with a member outside the user's
+     * sites (#2707), as _assertGroupGrantRowInScope() does for the other
+     * group grant classes.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _groupBundleKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertGroupBundleGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        if ('groupbundleassociation' === $classname) {
+            // The raw id, before the key casts it: see
+            // Bundle::assertWholeIds().
+            Bundle::assertWholeIds([$class->get('bundleID')]);
+        }
+        $key = self::_groupBundleKey($class, $classname);
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        // A re-point leaves the STORED group: judge it as an unlink, so the
+        // lock cannot be shed by moving a grant off an outside group.
+        if ([] !== $before) {
+            (new Group($before[0]))->assertUnlinkInScope();
+        }
+        (new Group($key[0]))->assertNewGrantInScope(
+            'groupbundleassociation',
+            'bundleID',
+            [$key[1]]
+        );
+    }
+    /**
+     * The host and bundle a bundleassociation row names (#2707).
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [hostID, bundleID], or [] for another class
+     */
+    private static function _bundleAssocKey($class, $classname)
+    {
+        if ('bundleassociation' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('hostID'),
+            (int)$class->get('bundleID')
+        ];
+    }
+    /**
+     * Refuse a bundle grant on a host outside the user's sites (#2707).
+     *
+     * A row whose key differs from the key before the edit grants a bundle
+     * to a host. The host reference check skips an unchanged hostID, so an
+     * edit that re-points only bundleID of a row on an out-of-site host would
+     * otherwise pass. 404 and the same text as the reference check, so the
+     * answer does not say whether the host exists. Other classes pass
+     * through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _bundleAssocKey() before the edit, or []
+     *
+     * @throws \Exception code 404 when the host is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertBundleAssocGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        $key = self::_bundleAssocKey($class, $classname);
+        if ([] === $key || $key === $before || $key[0] < 1) {
+            return;
+        }
+        // A re-point leaves the STORED host: judge it as an unlink.
+        if ([] !== $before) {
+            (new Host($before[0]))->assertUnlinkInScope();
+        }
+        if (!Authorization::objectInScope('host', $key[0])) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
      * Refuses a grant row whose owner or item id is not a whole number (#2708).
      *
      * The key compare of _assertGroupGrantRowInScope() casts to int, so
@@ -9373,6 +9635,9 @@ class Route extends FOGBase
             // Before any key compare (#2708).
             self::_assertGrantIdsWhole($classname, $vars);
             $grantBefore = self::_groupGrantKey($class, $classname);
+            $bundleItemBefore = self::_bundleItemKey($class, $classname);
+            $groupBundleBefore = self::_groupBundleKey($class, $classname);
+            $bundleAssocBefore = self::_bundleAssocKey($class, $classname);
             $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
@@ -9390,6 +9655,21 @@ class Route extends FOGBase
                 $class,
                 $classname,
                 $grantBefore
+            );
+            self::_assertBundleItemGrantInScope(
+                $class,
+                $classname,
+                $bundleItemBefore
+            );
+            self::_assertGroupBundleGrantInScope(
+                $class,
+                $classname,
+                $groupBundleBefore
+            );
+            self::_assertBundleAssocGrantInScope(
+                $class,
+                $classname,
+                $bundleAssocBefore
             );
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
@@ -9951,6 +10231,9 @@ class Route extends FOGBase
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
             self::_assertGroupGrantRowInScope($class, $classname);
+            self::_assertBundleItemGrantInScope($class, $classname);
+            self::_assertGroupBundleGrantInScope($class, $classname);
+            self::_assertBundleAssocGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -10557,6 +10840,18 @@ class Route extends FOGBase
                 $classVars,
                 self::_newEntity($class, $id)
             );
+            // The bundle lock on a bundle item or grant row (#2707). Not the
+            // same check as the one above: that one hides another site's
+            // stored host or group; this one refuses a change to a bundle a
+            // grantor outside the caller's sites holds. Also not in
+            // deletemass(), for the same reason.
+            if (in_array(
+                $classname,
+                ['bundleitem', 'groupbundleassociation', 'bundleassociation'],
+                true
+            )) {
+                self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
+            }
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -12296,6 +12591,9 @@ class Route extends FOGBase
         $kinds = [
             'snapin' => ['groupSnapinAssoc', 'gsaGroupID'],
             'software' => ['groupSoftwareAssoc', 'gswaGroupID'],
+            // Bundles (#2707), after software: a bundle grants software,
+            // snapins and printers as one unit.
+            'bundle' => ['groupBundleAssoc', 'gbaGroupID'],
             'printer' => ['groupPrinterAssoc', 'gpaGroupID'],
             'module' => ['groupModuleAssoc', 'gmaGroupID'],
             'power' => ['groupPowerManagement', 'gpmGroupID']
@@ -12340,7 +12638,7 @@ class Route extends FOGBase
      * catalog extractor to find them; building the msgid from $kind would
      * leave every one of these untranslated in every language.
      *
-     * @param string $kind One of snapin, printer, module, power.
+     * @param string $kind One of snapin, software, bundle, printer, module, power.
      * @param int    $n    How many, for the plural form.
      *
      * @return string A format string taking one %d.
@@ -12350,6 +12648,12 @@ class Route extends FOGBase
         switch ($kind) {
             case 'snapin':
                 return ngettext('%d snapin', '%d snapins', $n);
+            case 'software':
+                // Had no case and fell through to the module label, so a
+                // group's software count read "N modules".
+                return ngettext('%d software', '%d software', $n);
+            case 'bundle':
+                return ngettext('%d bundle', '%d bundles', $n);
             case 'printer':
                 return ngettext('%d printer', '%d printers', $n);
             case 'power':
@@ -13141,13 +13445,17 @@ class Route extends FOGBase
                     // Network Discovery rows (#2546). Neither table has a
                     // foreign key in effect, so they outlived the host.
                     'hostnetworkneighbor' => $findWhere,
-                    'hostnetworkconnection' => $findWhere
+                    'hostnetworkconnection' => $findWhere,
+                    // The bundles the host grants (#2707).
+                    'bundleassociation' => $findWhere
                 ];
                 break;
             case 'group':
                 $findWhere = ['groupID' => $itemIDs];
                 $removeItems = [
-                    'groupassociation' => $findWhere
+                    'groupassociation' => $findWhere,
+                    // The bundles the group grants (#2707).
+                    'groupbundleassociation' => $findWhere
                 ];
                 break;
             case 'image':
@@ -13213,7 +13521,10 @@ class Route extends FOGBase
             case 'printer':
                 $findWhere = ['printerID' => $itemIDs];
                 $removeItems = [
-                    'printerassociation' => $findWhere
+                    'printerassociation' => $findWhere,
+                    // Its items in bundles (#2707). The type filter keeps
+                    // software 5 and snapin 5 apart: biItemID has no FK.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_PRINTER]
                 ];
                 break;
             case 'software':
@@ -13224,7 +13535,18 @@ class Route extends FOGBase
                 $removeItems = [
                     'softwareassociation' => $findWhere,
                     'groupsoftwareassociation' => $findWhere,
-                    'softwarestatus' => $findWhere
+                    'softwarestatus' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SOFTWARE]
+                ];
+                break;
+            case 'bundle':
+                // A bundle's items and every grant of it (#2707).
+                $findWhere = ['bundleID' => $itemIDs];
+                $removeItems = [
+                    'bundleitem' => $findWhere,
+                    'groupbundleassociation' => $findWhere,
+                    'bundleassociation' => $findWhere
                 ];
                 break;
             case 'regprofile':
@@ -13258,7 +13580,9 @@ class Route extends FOGBase
                 );
                 $removeItems = [
                     'snapinassociation' => $findWhere,
-                    'snapingroupassociation' => $findWhere
+                    'snapingroupassociation' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SNAPIN]
                 ];
                 // Drop this snapin's tasks HERE, inline, and not by adding
                 // 'snapintask' to $removeItems above.
@@ -13697,6 +14021,20 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                // Only a bundle delete is judged here. The row classes
+                // (bundleitem and the two grants) are deleted at depth 0 by
+                // Software::destroy() and Snapin::destroy(), which a scoped
+                // caller may run on an item in a shared bundle; their REST
+                // delete is judged in delete(), and the model paths
+                // (Bundle::removeItems(), Group::removeBundles(),
+                // Host::removeBundles()) judge their own.
+                if ('bundle' === $classname) {
+                    self::_assertBundleDeleteInScope(
+                        $classname,
+                        $whereItems,
+                        $operator
+                    );
+                }
                 if ('group' === $classname) {
                     // A bounded caller cannot delete a group that reaches a
                     // host outside their sites (#2713). Over exactly the ids
@@ -14373,7 +14711,18 @@ class Route extends FOGBase
         // The #2384 refusals (a scheduled task, a grant) run here too, for
         // the classes they apply to, so they are not met after the first
         // object is saved.
-        if (in_array($classname, ['task', 'scheduledtask', 'group'], true)
+        if (in_array(
+            $classname,
+            [
+                'task',
+                'scheduledtask',
+                'group',
+                'bundleitem',
+                'groupbundleassociation',
+                'bundleassociation'
+            ],
+            true
+        )
             || self::_isGroupGrantClass($classname)
         ) {
             foreach ($classes->data as $row) {
@@ -14388,6 +14737,9 @@ class Route extends FOGBase
                     continue;
                 }
                 $grantBefore = self::_groupGrantKey($copy, $classname);
+                $bundleItemBefore = self::_bundleItemKey($copy, $classname);
+                $groupBundleBefore = self::_groupBundleKey($copy, $classname);
+                $bundleAssocBefore = self::_bundleAssocKey($copy, $classname);
                 $schedBefore = self::_scheduledKey(
                     $copy,
                     $classname,
@@ -14408,6 +14760,21 @@ class Route extends FOGBase
                     $copy,
                     $classname,
                     $grantBefore
+                );
+                self::_assertBundleItemGrantInScope(
+                    $copy,
+                    $classname,
+                    $bundleItemBefore
+                );
+                self::_assertGroupBundleGrantInScope(
+                    $copy,
+                    $classname,
+                    $groupBundleBefore
+                );
+                self::_assertBundleAssocGrantInScope(
+                    $copy,
+                    $classname,
+                    $bundleAssocBefore
                 );
             }
         }

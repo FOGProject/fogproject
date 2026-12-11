@@ -246,6 +246,12 @@ msgid "%d boot PIN(s) revoked."
 msgstr ""
 
 #, php-format
+msgid "%d bundle"
+msgid_plural "%d bundles"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d certificates in this file"
 msgstr ""
 
@@ -329,6 +335,10 @@ msgid "%d more offline hosts are not listed."
 msgstr ""
 
 #, php-format
+msgid "%d more outside your sites"
+msgstr ""
+
+#, php-format
 msgid "%d over"
 msgstr ""
 
@@ -366,6 +376,12 @@ msgstr[1] ""
 #, php-format
 msgid "%d snapin"
 msgid_plural "%d snapins"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d software"
+msgid_plural "%d software"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -799,6 +815,18 @@ msgstr ""
 msgid "A built-in sync item cannot be deleted."
 msgstr ""
 
+msgid "A bundle already exists with this name!"
+msgstr ""
+
+msgid "A bundle granted here gives this host its software, snapins and printers. The host's own links apply first, then its bundles in this order, then its groups' bundles."
+msgstr ""
+
+msgid "A bundle granted here reaches every host in this group, including hosts added later. Its software, snapins and printers apply to each host after the host's own."
+msgstr ""
+
+msgid "A bundle name cannot be longer than 250 characters."
+msgstr ""
+
 msgid "A capture is queued or running"
 msgstr ""
 
@@ -868,6 +896,9 @@ msgid "A group must be selected."
 msgstr ""
 
 msgid "A group name is required!"
+msgstr ""
+
+msgid "A group or host that grants this bundle is outside your sites. A change to a bundle's items reaches every one that grants it, so you cannot change this bundle's items or delete it. Ask an administrator."
 msgstr ""
 
 msgid "A hook is not an event listener"
@@ -994,6 +1025,9 @@ msgstr ""
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
+msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
+msgstr ""
+
 msgid "A profile already uses this slug."
 msgstr ""
 
@@ -1108,6 +1142,9 @@ msgid "A snapin already exists with this name!"
 msgstr ""
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
+msgstr ""
+
+msgid "A snapin in this bundle reaches every host that gets the bundle. Adding it does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr ""
 
 msgid "A software entry already exists with this name!"
@@ -1421,6 +1458,9 @@ msgid "Add an address range before you enable this scope."
 msgstr ""
 
 msgid "Add broadcast failed!"
+msgstr ""
+
+msgid "Add bundle failed!"
 msgstr ""
 
 msgid "Add capone failed!"
@@ -2324,6 +2364,45 @@ msgid "Bulk edit %s"
 msgstr ""
 
 msgid "Bulk load failed"
+msgstr ""
+
+msgid "Bundle Create Fail"
+msgstr ""
+
+msgid "Bundle Create Success"
+msgstr ""
+
+msgid "Bundle Management"
+msgstr ""
+
+msgid "Bundle Name"
+msgstr ""
+
+msgid "Bundle Order"
+msgstr ""
+
+msgid "Bundle Printer Assignment"
+msgstr ""
+
+msgid "Bundle Snapin Assignment"
+msgstr ""
+
+msgid "Bundle Update Fail"
+msgstr ""
+
+msgid "Bundle Update Success"
+msgstr ""
+
+msgid "Bundle added!"
+msgstr ""
+
+msgid "Bundle update failed!"
+msgstr ""
+
+msgid "Bundle updated!"
+msgstr ""
+
+msgid "Bundles"
 msgstr ""
 
 msgid "Button Icon"
@@ -3309,6 +3388,9 @@ msgid "Create New %s"
 msgstr ""
 
 msgid "Create New Broadcast"
+msgstr ""
+
+msgid "Create New Bundle"
 msgstr ""
 
 msgid "Create New Capone"
@@ -5410,6 +5492,9 @@ msgstr ""
 msgid "Granted To"
 msgstr ""
 
+msgid "Granted to"
+msgstr ""
+
 msgid "Grants"
 msgstr ""
 
@@ -5426,6 +5511,9 @@ msgid "Group Association"
 msgstr ""
 
 msgid "Group Associations"
+msgstr ""
+
+msgid "Group Bundle Assignment"
 msgstr ""
 
 msgid "Group Claim"
@@ -5543,6 +5631,9 @@ msgid "Groups Overview"
 msgstr ""
 
 msgid "Groups cannot create capture tasks"
+msgstr ""
+
+msgid "Groups that grant this bundle"
 msgstr ""
 
 msgid "Growth"
@@ -5707,6 +5798,9 @@ msgid "Host Associations"
 msgstr ""
 
 msgid "Host BIOS Exit Type"
+msgstr ""
+
+msgid "Host Bundle Associations"
 msgstr ""
 
 msgid "Host Count"
@@ -5939,6 +6033,9 @@ msgid "Hosts registered per day"
 msgstr ""
 
 msgid "Hosts set to use Active Directory, with what each one last reported about itself. An OU difference is not corrected by the legacy client, which only reads the OU when it first joins the machine."
+msgstr ""
+
+msgid "Hosts that grant this bundle"
 msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
@@ -7441,6 +7538,9 @@ msgstr ""
 msgid "List All %s"
 msgstr ""
 
+msgid "List All Bundles"
+msgstr ""
+
 msgid "List All Groups"
 msgstr ""
 
@@ -8897,6 +8997,12 @@ msgstr ""
 msgid "Not found"
 msgstr ""
 
+msgid "Not granted to any group."
+msgstr ""
+
+msgid "Not granted to any host."
+msgstr ""
+
 msgid "Not implemented"
 msgstr ""
 
@@ -8961,6 +9067,9 @@ msgid "Not run"
 msgstr ""
 
 msgid "Not set"
+msgstr ""
+
+msgid "Not set (a later link, else package default)"
 msgstr ""
 
 msgid "Not set (other groups, else package default)"
@@ -9248,6 +9357,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a software item can have a state."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -9677,6 +9789,9 @@ msgstr ""
 msgid "Please confirm you would like to unset the primary group from the selected snapins"
 msgstr ""
 
+msgid "Please enter a bundle name."
+msgstr ""
+
 msgid "Please enter a name"
 msgstr ""
 
@@ -10028,6 +10143,9 @@ msgid "Printer Name"
 msgstr ""
 
 msgid "Printer Name/Alias"
+msgstr ""
+
+msgid "Printer Order"
 msgstr ""
 
 msgid "Printer Port"
@@ -12129,6 +12247,9 @@ msgstr ""
 msgid "Software granted here applies to every host in this group, including hosts added later. The order this group's software is applied in: a host applies its own software first, then the software granted here, in this order. An action set here applies to this group's hosts unless the host sets its own or an earlier group sets one."
 msgstr ""
 
+msgid "Software in this bundle applies to every host that gets the bundle, from a group or from the host itself. An action set here applies unless the host links the software itself or an earlier link sets one."
+msgstr ""
+
 msgid "Software to link"
 msgstr ""
 
@@ -13849,6 +13970,15 @@ msgstr ""
 msgid "The order software is applied in when the agent reconciles this host: this host's own entries first, then each group's. The action comes from this host if it sets one, else from the first group that sets one, else from the package."
 msgstr ""
 
+msgid "The order this bundle's printers are added in."
+msgstr ""
+
+msgid "The order this bundle's snapins run in. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
+msgstr ""
+
+msgid "The order this group's bundles apply in. A host applies its own bundles first, then the ones granted here, in this order."
+msgstr ""
+
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
 
@@ -14545,6 +14675,9 @@ msgstr ""
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This bundle is granted to hosts outside your sites. Only an administrator with access to those sites can change its items or delete it."
+msgstr ""
+
 msgid "This cannot be undone."
 msgstr ""
 
@@ -14606,13 +14739,16 @@ msgstr ""
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
-msgid "This group has hosts outside your sites. A printer, snapin, software or module added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
+msgid "This group has hosts outside your sites. A printer, snapin, software, module or bundle added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
 msgstr ""
 
 msgid "This group has hosts outside your sites. Deleting it removes its grants from every member, so you cannot delete this group. Ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. Removing a bundle from it reaches every member, so you cannot remove one from this group. Ask an administrator."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
@@ -15201,6 +15337,9 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
+msgid "Type must be software, snapin or printer."
+msgstr ""
+
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
@@ -15365,6 +15504,9 @@ msgid "Unicast"
 msgstr ""
 
 msgid "Uninstall"
+msgstr ""
+
+msgid "Uninstall from the hosts this bundle reaches"
 msgstr ""
 
 msgid "Uninstall from this group's hosts"
@@ -17450,6 +17592,9 @@ msgid "with the host"
 msgstr ""
 
 msgid "with this group"
+msgstr ""
+
+msgid "{action} (bundle {bundle})"
 msgstr ""
 
 msgid "{action} (group {group})"

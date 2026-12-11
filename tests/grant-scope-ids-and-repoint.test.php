@@ -47,8 +47,8 @@ use FOG\Router\Route;
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 const GRANT_GROUP_MSG = 'This group has hosts outside your sites. A printer, '
-    . 'snapin, software or module added to a group reaches every member, so '
-    . 'you cannot add one to this group. Ask an administrator.';
+    . 'snapin, software, module or bundle added to a group reaches every '
+    . 'member, so you cannot add one to this group. Ask an administrator.';
 const GRANT_WHOLE_MSG = 'A referenced id must be a whole number.';
 const GRANT_GONE_MSG = 'A referenced object does not exist.';
 

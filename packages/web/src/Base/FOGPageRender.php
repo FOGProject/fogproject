@@ -92,6 +92,14 @@ trait FOGPageRender
      *                          a column headed "Associated" over a control
      *                          offering three answers describes something
      *                          else.
+     * @param bool   $locked    whether the tab is locked: "Add selected" and
+     *                          "Remove selected" are shown disabled, a ticked
+     *                          box is rendered disabled, and the Create New
+     *                          button is left out (#2707). The
+     *                          bundle page passes true when a grantor of the
+     *                          bundle is outside the user's sites.
+     *                          Presentation only: the server refuses the
+     *                          add, remove and edit either way.
      *
      * @return void
      */
@@ -105,7 +113,8 @@ trait FOGPageRender
         $createNode = '',
         $noun = '',
         $allowRemove = true,
-        $assocHeader = ''
+        $assocHeader = '',
+        $locked = false
     ) {
         $this->headerData = [
             $colHeader,
@@ -122,23 +131,29 @@ trait FOGPageRender
             )
             . '" ';
 
+        // A locked add carries data-add-locked, which only the assoc tab's
+        // script reads, so a row selection does not enable the button again.
         $buttons = self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
-            $props
+            $locked
+                ? $props . ' disabled="disabled" data-add-locked="1" '
+                : $props
         );
         if ($allowRemove) {
             $buttons .= self::makeButton(
                 "$tabSlug-remove",
                 _('Remove selected'),
                 'btn btn-danger float-start',
-                $props
+                $locked
+                    ? $props . ' disabled="disabled" data-remove-locked="1" '
+                    : $props
             );
         }
 
         $createModal = '';
-        if ($createNode !== '') {
+        if ($createNode !== '' && !$locked) {
             $createModal = self::renderAssocCreate(
                 $tabSlug,
                 $createNode,
@@ -301,13 +316,26 @@ trait FOGPageRender
      * @param string $node      the node being edited: 'host' or 'group'
      * @param string $helpBlock the help line, translated, NOT escaped: it is
      *                          escaped here
+     * @param bool   $locked    whether the grid is locked: Link is shown
+     *                          disabled and Create is left out, and the grid
+     *                          is read-only (no Action select, remove, drag
+     *                          or row checkbox; Save and Remove selected
+     *                          disabled). #2707, a bundle with a grantor
+     *                          outside the user's sites. Presentation only.
      *
      * @return void
      */
-    protected function renderSoftwareGrid($tabSlug, $node, $helpBlock)
-    {
+    protected function renderSoftwareGrid(
+        $tabSlug,
+        $node,
+        $helpBlock,
+        $locked = false
+    ) {
+        // 'bundle' (#2707) is a group-shaped owner: it has no parent to
+        // inherit from, so it takes the group's columns and wording.
         $canEdit = Authorization::can($node . '.edit');
         $isHost = 'host' === $node;
+        $isBundle = 'bundle' === $node;
         $level = $isHost ? SoftwareSet::levelOf($this->obj) : '';
         $e = function ($text) {
             return \Initiator::e($text);
@@ -327,15 +355,19 @@ trait FOGPageRender
                 "$tabSlug-link",
                 _('Link software'),
                 'btn btn-primary float-end',
-                ' type="button" '
+                $locked
+                    ? ' type="button" disabled="disabled" '
+                    : ' type="button" '
             );
             // Appends the Create button after Link, so it lands to its left.
-            $modals .= self::renderAssocCreate(
-                $tabSlug,
-                'software',
-                $buttons,
-                $this->obj->get('id')
-            );
+            if (!$locked) {
+                $modals .= self::renderAssocCreate(
+                    $tabSlug,
+                    'software',
+                    $buttons,
+                    $this->obj->get('id')
+                );
+            }
             $modals .= self::makeModal(
                 "$tabSlug-linkModal",
                 _('Link software'),
@@ -380,7 +412,11 @@ trait FOGPageRender
                     "$tabSlug-remove-uninstall",
                     $isHost
                         ? _('Uninstall from this host')
-                        : _('Uninstall from this group\'s hosts'),
+                        : (
+                            $isBundle
+                                ? _('Uninstall from the hosts this bundle reaches')
+                                : _('Uninstall from this group\'s hosts')
+                        ),
                     'btn btn-danger',
                     ' type="button" '
                 ),
@@ -395,10 +431,13 @@ trait FOGPageRender
             // A group has no parent, so its Inherit says what an unset
             // action falls back to; a host's Inherit is explained by the
             // resolved text next to it.
-            'inheritGroup' => _('Not set (other groups, else package default)'),
+            'inheritGroup' => $isBundle
+                ? _('Not set (a later link, else package default)')
+                : _('Not set (other groups, else package default)'),
             'tplPackage' => _('{action} (package default)'),
             'tplPackageVia' => _('{action} (package default, via group {group})'),
             'tplGroup' => _('{action} (group {group})'),
+            'tplBundle' => _('{action} (bundle {bundle})'),
             'tplHost' => _('{action} (this host)'),
             'statusConverged' => _('Converged'),
             'statusInstalled' => _('Installed'),
@@ -455,7 +494,8 @@ trait FOGPageRender
         }
         echo '></div>';
         echo '<table id="' . $tabSlug . '-grid" class="table table-sm w-100"'
-            . ' data-can-edit="' . ($canEdit ? '1' : '0') . '"'
+            . ' data-can-edit="'
+            . ($canEdit && !$locked ? '1' : '0') . '"'
             // The host's software level, so the Remove modal can drop
             // "Stop managing" for an Exclusive host. A group has none.
             . ($isHost
@@ -483,7 +523,7 @@ trait FOGPageRender
                 "$tabSlug-save",
                 _('Save changes'),
                 'btn btn-primary float-end',
-                $props
+                $locked ? $props . ' disabled="disabled" ' : $props
             );
             // Destructive, so left. Opens the same forced choice as a row's
             // Remove, for every checked row.
@@ -620,6 +660,11 @@ trait FOGPageRender
      *                             add or remove. Pass the same expression the
      *                             page's info-card note uses (assocCount()),
      *                             so the two never disagree.
+     * @param string $joinExtra    an extra, trusted ON condition for a join
+     *                             table that holds several kinds of row (a
+     *                             bundle's items: the type column). Built by
+     *                             the caller from constants, never request
+     *                             input.
      *
      * @return void
      */
@@ -631,12 +676,14 @@ trait FOGPageRender
         $assocItemKey,
         $ownerKey,
         array $columns,
-        $assocCount = null
+        $assocCount = null,
+        $joinExtra = ''
     ) {
         $join = [
             "LEFT OUTER JOIN `$assocTable` ON "
             . "$itemKey = $assocItemKey "
             . "AND $ownerKey = '" . $this->obj->get('id') . "'"
+            . ('' !== $joinExtra ? " AND $joinExtra" : '')
         ];
         $extra = [];
         if (null !== $assocCount) {

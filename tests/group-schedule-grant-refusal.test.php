@@ -52,8 +52,8 @@ require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 
 const REFUSAL_GROUP_MSG = 'This group has hosts outside your sites. A printer, '
-    . 'snapin, software or module added to a group reaches every member, so '
-    . 'you cannot add one to this group. Ask an administrator.';
+    . 'snapin, software, module or bundle added to a group reaches every '
+    . 'member, so you cannot add one to this group. Ask an administrator.';
 const REFUSAL_POWER_MSG = 'This group has hosts outside your sites. A power '
     . 'schedule runs on every member, so you cannot add one to this group. '
     . 'Ask an administrator.';
