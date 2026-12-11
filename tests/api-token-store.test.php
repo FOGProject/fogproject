@@ -117,7 +117,8 @@ $cases = [
     ['Bearer ' . $sample,                  $sample],
     ['bearer ' . $sample,                  $sample],
     ['Bearer   ' . $sample . '  ',         $sample],
-    // Presented but empty: an attempt, so '' rather than null.
+    // The scheme with no token: '' rather than null, so the Bearer arm still
+    // answers the 401 and the request does not fall through to another scheme.
     ['Bearer',                             ''],
     ['Bearer ',                            ''],
     // Not the Bearer scheme -> not our credential, fall through.

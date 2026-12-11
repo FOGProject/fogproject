@@ -215,6 +215,9 @@ return [
     ['child' => 'nfsFailures', 'column' => 'nfTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'nfsFailures', 'column' => 'nfHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'nfsFailures', 'column' => 'nfGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
+    // A stored answer to an Idempotency-Key request. It is kept 24 hours and
+    // pruned by age, so it must not hold a deleted user's id hostage.
+    ['child' => 'apiIdempotencyKeys', 'column' => 'ikUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
 
     // ---- polymorphic: target table chosen by a sibling column -----------
     ['child' => 'scheduledTasks', 'column' => 'stGroupHostID', 'parent' => '(hosts|groups)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
