@@ -43,8 +43,9 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/fake-table-filter.php';
 
 const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
-    . 'your sites. An item added to a bundle reaches every one that grants '
-    . 'it, so you cannot add one to this bundle. Ask an administrator.';
+    . 'your sites. A change to a bundle\'s items reaches every one that '
+    . 'grants it, so you cannot change this bundle\'s items or delete it. '
+    . 'Ask an administrator.';
 const BUNDLE_GROUP_REFUSAL_MSG = 'This group has hosts outside your sites. A '
     . 'printer, snapin, software, module or bundle added to a group reaches '
     . 'every member, so you cannot add one to this group. Ask an '
@@ -70,6 +71,14 @@ function worldWith(array $over = [])
         'siteCount' => 2,
         'members' => [1, 2],
         't' => [
+            'bundles' => [
+                ['bID' => 4, 'bName' => 'four', 'bDescription' => '',
+                    'bCreatedBy' => 'x', 'bCreatedTime' => '2026-01-01 00:00:00'],
+                ['bID' => 10, 'bName' => 'ten', 'bDescription' => '',
+                    'bCreatedBy' => 'x', 'bCreatedTime' => '2026-01-01 00:00:00'],
+                ['bID' => 11, 'bName' => 'eleven', 'bDescription' => '',
+                    'bCreatedBy' => 'x', 'bCreatedTime' => '2026-01-01 00:00:00']
+            ],
             'bundleItems' => [
                 ['biID' => 1, 'biBundleID' => 11, 'biType' => 'software',
                     'biItemID' => 5, 'biSequence' => 1, 'biState' => null],
@@ -257,6 +266,10 @@ if (isset($_GET['case'])) {
                     \FOG\Router\Route::create($cls);
                 } elseif ('edit' === $call) {
                     \FOG\Router\Route::edit($cls, $rid);
+                } elseif ('delete' === $call) {
+                    \FOG\Router\Route::delete($cls, $rid);
+                } elseif ('deletemass' === $call) {
+                    \FOG\Router\Route::deletemass($cls);
                 } else {
                     \FOG\Router\Route::joining($cls);
                 }
@@ -351,6 +364,25 @@ function writesTo(array $writes, $table)
         if (false !== strpos($w, 'INTO `' . $table . '`')
             || false !== strpos($w, 'UPDATE `' . $table . '`')
         ) {
+            ++$n;
+        }
+    }
+    return $n;
+}
+
+/**
+ * How many DELETE statements a REST child ran against a table.
+ *
+ * @param array  $writes restCall()'s write lines
+ * @param string $table  the table name
+ *
+ * @return int
+ */
+function deletesFrom(array $writes, $table)
+{
+    $n = 0;
+    foreach ($writes as $w) {
+        if (0 === strpos($w, 'DELETE FROM `' . $table . '`')) {
             ++$n;
         }
     }
@@ -557,8 +589,46 @@ list($msg, $code, $ins) = modelCall(
     'bundleItems'
 );
 $t->check(
-    'removeItems on that bundle is not checked',
+    'removeItems on a bundle granted to a mixed group: 403, nothing deleted',
+    BUNDLE_REFUSAL_MSG === $msg && 403 === $code
+    && 0 === statementCount($mark, 'DELETE FROM')
+);
+// Bundle 11 has no grantor.
+$mark = count($calls);
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 11)->removeItems('software', [5]);
+    },
+    'bundleItems'
+);
+$t->check(
+    'removeItems on a bundle nobody grants is allowed',
     '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
+);
+$mark = count($calls);
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->destroy();
+    },
+    'bundleItems'
+);
+$t->check(
+    'destroy of a bundle granted to a mixed group: 403, nothing deleted',
+    BUNDLE_REFUSAL_MSG === $msg && 403 === $code
+    && 0 === statementCount($mark, 'DELETE FROM')
+);
+// A name or description edit never reaches the check.
+$mark = count($calls);
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->set('name', 'renamed')
+            ->set('description', 'd')->save();
+    },
+    'bundleItems'
+);
+$t->check(
+    'a name and description edit on that bundle is allowed',
+    '' === $msg && 1 <= statementCount($mark, 'INSERT INTO `bundles`')
 );
 
 // The group's members are all in the site.
@@ -623,6 +693,28 @@ list($msg, $code, $ins) = modelCall(
 $t->check(
     "a '*' holder adds to a bundle granted to a mixed group",
     '' === $msg && 1 === $ins
+);
+$mark = count($calls);
+list($msg) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->removeItems('snapin', [6]);
+    },
+    'bundleItems'
+);
+$t->check(
+    "a '*' holder removes an item of a bundle granted to a mixed group",
+    '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
+);
+$mark = count($calls);
+list($msg) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->destroy();
+    },
+    'bundleItems'
+);
+$t->check(
+    "a '*' holder deletes a bundle granted to a mixed group",
+    '' === $msg && 1 <= statementCount($mark, 'DELETE FROM `bundles`')
 );
 perms(['host.view', 'group.view', 'bundle.view', 'bundle.edit']);
 $world['t']['bundleAssoc'] = [];
@@ -766,8 +858,144 @@ list($line, $writes) = restCall(
     ['state' => 'absent', 'sequence' => 4]
 );
 $t->check(
-    'PUT bundleitem: a state and sequence change on a held item passes',
+    'PUT bundleitem: a state and sequence change on a held item is refused',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleitem',
+    1,
+    'PUT',
+    ['state' => 'absent', 'sequence' => 4]
+);
+$t->check(
+    'PUT bundleitem: a state and sequence change on a bundle nobody grants passes',
     403 !== markerStatus($line) && 1 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleitem',
+    2,
+    'PUT',
+    ['state' => 'absent'],
+    ['members' => [1, 2, 3, 4]]
+);
+$t->check(
+    'PUT bundleitem: a state change with every grantor in scope passes',
+    403 !== markerStatus($line) && 1 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleitem',
+    2,
+    'PUT',
+    ['state' => 'absent'],
+    ['perms' => ['*']]
+);
+$t->check(
+    "PUT bundleitem: a '*' holder changes a state on any bundle",
+    403 !== markerStatus($line) && 1 === writesTo($writes, 'bundleItems')
+);
+
+// --- REST: DELETE bundleitem/{id}, bundleitem mass, bundle/{id}, bundle mass -
+
+// Row 3 is (bundle 4, snapin 6); bundle 4 is granted to group 9.
+list($line, $writes) = restCall('delete', 'bundleitem', 3, 'DELETE', []);
+$t->check(
+    'DELETE bundleitem/{id} on a bundle with an outside grantor: 403, no delete',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall('delete', 'bundleitem', 1, 'DELETE', []);
+$t->check(
+    'DELETE bundleitem/{id} on a bundle nobody grants deletes the row',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'bundleitem',
+    3,
+    'DELETE',
+    [],
+    ['members' => [1, 2, 3, 4]]
+);
+$t->check(
+    'DELETE bundleitem/{id} with every grantor in scope deletes the row',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'bundleitem',
+    3,
+    'DELETE',
+    [],
+    ['perms' => ['*']]
+);
+$t->check(
+    "DELETE bundleitem/{id}: a '*' holder deletes the row",
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'bundleitem',
+    0,
+    'DELETE',
+    ['bundleID' => 4]
+);
+$t->check(
+    'mass DELETE bundleitem on a bundle with an outside grantor: 403, no delete',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'bundleitem',
+    0,
+    'DELETE',
+    ['bundleID' => 11]
+);
+$t->check(
+    'mass DELETE bundleitem on a bundle nobody grants deletes (control)',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundleItems')
+);
+list($line, $writes) = restCall('delete', 'bundle', 4, 'DELETE', []);
+$t->check(
+    'DELETE bundle/{id} with an outside grantor: 403, nothing deleted',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'bundleItems')
+    && 0 === deletesFrom($writes, 'bundles')
+    && 0 === deletesFrom($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall('delete', 'bundle', 11, 'DELETE', []);
+$t->check(
+    'DELETE bundle/{id} on a bundle nobody grants deletes it (control)',
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundles')
+);
+list($line, $writes) = restCall(
+    'delete',
+    'bundle',
+    4,
+    'DELETE',
+    [],
+    ['perms' => ['*']]
+);
+$t->check(
+    "DELETE bundle/{id}: a '*' holder deletes it",
+    403 !== markerStatus($line) && 1 === deletesFrom($writes, 'bundles')
+);
+list($line, $writes) = restCall(
+    'deletemass',
+    'bundle',
+    0,
+    'DELETE',
+    ['id' => 4]
+);
+$t->check(
+    'mass DELETE bundle with an outside grantor: 403, nothing deleted',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === deletesFrom($writes, 'bundles')
+    && 0 === deletesFrom($writes, 'bundleItems')
 );
 list($line, $writes) = restCall(
     'edit',
@@ -808,7 +1036,20 @@ list($line, $writes) = restCall(
     ['rowLimit' => 2]
 );
 $t->check(
-    'PUT bundleitem/join of a sequence on held items saves both (control)',
+    'PUT bundleitem/join of a sequence on a mixed bundle: refused, neither saved',
+    refusedWith($line, BUNDLE_REFUSAL_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'joining',
+    'bundleitem',
+    0,
+    'PUT',
+    ['ids' => [1, 2], 'sequence' => 5],
+    ['rowLimit' => 2, 'members' => [1, 2, 3, 4]]
+);
+$t->check(
+    'PUT bundleitem/join of a sequence with every grantor in scope saves both (control)',
     403 !== markerStatus($line) && 2 === writesTo($writes, 'bundleItems')
 );
 

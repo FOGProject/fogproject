@@ -109,13 +109,32 @@ class Bundle extends FOGController
         if (count((array)$held) > 0) {
             return;
         }
+        $this->assertItemsChangeable();
+    }
+    /**
+     * Refuses ANY change to the bundle's item list, and a delete of the
+     * bundle, when a grantor is outside the user's sites (#2707).
+     *
+     * A removed item, a changed state (absent uninstalls), a changed order
+     * and a deleted bundle all reach every host of every grantor, as an add
+     * does. Called before any write by every path: the page posts, the
+     * bundleitem and bundle REST routes, removeItems() and destroy(). A '*'
+     * holder, a site-less install and a bundle with only in-scope grantors
+     * pass. A name or description edit and a grant link never call it.
+     *
+     * @throws \Exception code 403 when a grantor is outside the scope
+     *
+     * @return void
+     */
+    public function assertItemsChangeable()
+    {
         if ($this->hasGrantorsOutsideScope()) {
             throw new \Exception(
                 _(
                     'A group or host that grants this bundle is outside your '
-                    . 'sites. An item added to a bundle reaches every one that '
-                    . 'grants it, so you cannot add one to this bundle. Ask '
-                    . 'an administrator.'
+                    . 'sites. A change to a bundle\'s items reaches every one '
+                    . 'that grants it, so you cannot change this bundle\'s '
+                    . 'items or delete it. Ask an administrator.'
                 ),
                 \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
             );
@@ -269,16 +288,19 @@ class Bundle extends FOGController
     /**
      * Removes items of one type from the bundle.
      *
-     * Not scope-checked, as Group::removeSoftware() is not: removal reaches
-     * nothing new.
+     * Refused for a bounded caller when a grantor is outside their sites:
+     * a removed item reaches every grantor's hosts (absent uninstalls).
      *
      * @param string $type    software, snapin or printer
      * @param array  $itemIDs the item ids
+     *
+     * @throws \Exception code 403 when a grantor is outside the scope
      *
      * @return object
      */
     public function removeItems($type, array $itemIDs)
     {
+        $this->assertItemsChangeable();
         Route::deletemass(
             'bundleitem',
             [
@@ -339,6 +361,7 @@ class Bundle extends FOGController
      */
     public function destroy($key = 'id')
     {
+        $this->assertItemsChangeable();
         // Funnel cleanup through the single cascade authority: the bundle
         // case in Route::deletemass removes the items and both kinds of
         // grant, and deletemass also deletes the bundle row. The trailing

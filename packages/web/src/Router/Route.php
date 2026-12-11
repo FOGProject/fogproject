@@ -8760,10 +8760,57 @@ class Route extends FOGBase
             );
         }
         $key = self::_bundleItemKey($class, $classname);
+        // An edit of a held row (a state, a sequence, a re-point) changes
+        // what every grantor's hosts get: refuse it for the bundle the row
+        // was in, even when its key did not change.
+        if ([] !== $before) {
+            (new Bundle($before[0]))->assertItemsChangeable();
+        }
         if ([] === $key || $key === $before) {
             return;
         }
         (new Bundle($key[0]))->assertNewItemInScope($key[1], $key[2]);
+    }
+    /**
+     * Refuse deleting a bundle, or bundle items, when a grantor of the
+     * bundle is outside the user's sites (#2707).
+     *
+     * Runs at the outermost deletemass() only, before any write, so the
+     * single delete, the mass delete and the bundleitem delete all pass it.
+     * A cascade from a bundle delete (depth above 0) never reaches it.
+     *
+     * The rows are chosen by the same filter deletemass() deletes by: a
+     * mass delete carries its filter in the body, not in $whereItems.
+     *
+     * @param string $classname  the lowercased class name
+     * @param array  $whereItems the filter the rows are chosen by
+     * @param string $operator   AND or OR between the filter terms
+     *
+     * @throws \Exception code 403 when a grantor is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertBundleDeleteInScope(
+        $classname,
+        $whereItems,
+        $operator
+    ) {
+        if ('bundle' !== $classname && 'bundleitem' !== $classname) {
+            return;
+        }
+        if (count($whereItems ?: []) < 1) {
+            $whereItems = self::getsearchbody($classname);
+        }
+        $bundleIDs = (array)self::getIds(
+            $classname,
+            $whereItems,
+            'bundle' === $classname ? 'id' : 'bundleID',
+            $operator,
+            'id'
+        );
+        foreach (array_unique(array_map('intval', $bundleIDs)) as $bundleID) {
+            (new Bundle($bundleID))->assertItemsChangeable();
+        }
     }
     /**
      * The group and bundle a groupbundleassociation row names (#2707).
@@ -13293,6 +13340,11 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                self::_assertBundleDeleteInScope(
+                    $classname,
+                    $whereItems,
+                    $operator
+                );
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);

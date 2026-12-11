@@ -68,6 +68,12 @@ class BundlePagesStubBundle
     {
         return $this->outside;
     }
+    public function assertItemsChangeable()
+    {
+        if ($this->outside) {
+            throw new \Exception('outside', 403);
+        }
+    }
 }
 
 /**
@@ -145,27 +151,45 @@ $t->check('an empty scope is deny-all, not no boundary', [] === $vis && 2 === $h
 
 // 1b. The list counts. HookManager refuses a listener that is not a Hook
 // or a closure, and only logs the refusal, so a page method registered as
-// [$this, 'listCounts'] never ran and the list columns stayed empty.
-$hooks = (new \ReflectionClass(\FOG\Base\HookManager::class))->newInstanceWithoutConstructor();
+// [$this, 'listCounts'] never ran and the list columns stayed empty. The
+// real constructor registers on a fresh HookManager; the test reads back
+// what it stored, asks acceptListener() about it, and fires the event.
+$hooks = new \FOG\Base\HookManager();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+// The list sub: an edit sub with no id makes the constructor exit.
+$GLOBALS['sub'] = 'list';
+new BundleManagement();
+$GLOBALS['sub'] = 'edit';
+$dataRef = new \ReflectionProperty(\FOG\Base\HookManager::class, 'data');
+$dataRef->setAccessible(true);
+$registered = (array)($dataRef->getValue($hooks)['AJAX_DATA_DISPLAY_CHANGE'] ?? []);
+$t->check(
+    'the constructor registers a closure for AJAX_DATA_DISPLAY_CHANGE',
+    1 === count($registered) && $registered[0] instanceof \Closure
+);
 $accept = new \ReflectionMethod(\FOG\Base\HookManager::class, 'acceptListener');
 $accept->setAccessible(true);
-$accepted = true;
+$accepted = count($registered) > 0;
 try {
-    $accept->invoke($hooks, BundleManagement::listCountsListener());
-} catch (\Exception $e) {
+    foreach ($registered as $listener) {
+        $accept->invoke($hooks, $listener);
+    }
+} catch (\Throwable $e) {
     $accepted = false;
 }
-$t->check('HookManager accepts the list-counts listener', $accepted);
+$t->check('HookManager accepts the listener the constructor registers', $accepted);
 $listJson = json_encode(['data' => [['id' => 1], ['id' => 2]]]);
 try {
-    $listener = BundleManagement::listCountsListener();
-    $listener(['data' => &$listJson, 'childClass' => 'Bundle']);
+    $hooks->processEvent(
+        'AJAX_DATA_DISPLAY_CHANGE',
+        ['data' => &$listJson, 'childClass' => 'Bundle']
+    );
 } catch (\Throwable $e) {
     // A listener that cannot run adds nothing; the check below says so.
 }
 $listRows = json_decode($listJson, true)['data'] ?? [];
 $t->check(
-    'the list-counts listener adds every count column to each row',
+    'processEvent writes the five count columns back into each row',
     2 === count($listRows)
     && [] === array_diff(
         ['softwareCount', 'snapinCount', 'printerCount', 'groupCount', 'hostCount'],
@@ -209,7 +233,8 @@ $t->check('no grantor says so, with no count', false !== strpos($out, 'Not grant
 
 // 3. The locked add.
 $callout = 'This bundle is granted to hosts outside your sites. '
-    . 'Only an administrator with access to those sites can add items to it.';
+    . 'Only an administrator with access to those sites can change its items '
+    . 'or delete it.';
 foreach ([
     'bundleSnapins' => 'bundle-snapin',
     'bundlePrinters' => 'bundle-printer'
@@ -224,14 +249,24 @@ foreach ([
         1 === preg_match('/<button id="' . $slug . '-send"[^>]*disabled="disabled"/', $out)
     );
     $t->check(
-        "$method leaves Remove selected enabled when locked",
-        1 === preg_match('/<button id="' . $slug . '-remove"/', $out)
-        && 1 !== preg_match('/<button id="' . $slug . '-remove"[^>]*disabled/', $out)
+        "$method renders Remove selected disabled when locked",
+        1 === preg_match('/<button id="' . $slug . '-remove"[^>]*disabled="disabled"/', $out)
+    );
+    $t->check(
+        "$method renders Save order disabled when locked",
+        1 === preg_match('/<button id="' . $slug . '-order-save"[^>]*disabled="disabled"/', $out)
     );
     $t->check("$method has no Create New button when locked", false === strpos($out, $slug . '-create'));
     $stub->outside = false;
     $out = captured(pageWith('BundlePagesPage', $stub), $method);
     $t->check("$method shows no callout when not locked", false === strpos($out, $callout));
+    $t->check(
+        "$method renders Remove selected and Save order enabled when not locked",
+        1 === preg_match('/<button id="' . $slug . '-remove"/', $out)
+        && 1 !== preg_match('/<button id="' . $slug . '-remove"[^>]*disabled/', $out)
+        && 1 === preg_match('/<button id="' . $slug . '-order-save"/', $out)
+        && 1 !== preg_match('/<button id="' . $slug . '-order-save"[^>]*disabled/', $out)
+    );
     $t->check(
         "$method renders Add selected enabled when not locked",
         1 === preg_match('/<button id="' . $slug . '-send"/', $out)
@@ -245,13 +280,84 @@ $t->check(
     'bundleSoftware renders Link software disabled when locked',
     1 === preg_match('/<button id="bundle-software-link"[^>]*disabled="disabled"/', $out)
 );
+$t->check(
+    'bundleSoftware renders the grid read-only and Save changes disabled when locked',
+    false !== strpos($out, 'data-can-edit="0"')
+    && 1 === preg_match('/<button id="bundle-software-save"[^>]*disabled="disabled"/', $out)
+);
+$out = captured(pageWith('BundlePagesPage', $stub), 'bundleGeneral');
+$t->check(
+    'bundleGeneral renders Delete disabled and Update enabled when locked',
+    1 === preg_match('/<button id="general-delete"[^>]*disabled="disabled"/', $out)
+    && 1 !== preg_match('/<button id="general-send"[^>]*disabled/', $out)
+);
 $stub->outside = false;
+$out = captured(pageWith('BundlePagesPage', $stub), 'bundleGeneral');
+$t->check(
+    'bundleGeneral renders Delete enabled when not locked',
+    1 === preg_match('/<button id="general-delete"/', $out)
+    && 1 !== preg_match('/<button id="general-delete"[^>]*disabled/', $out)
+);
 $out = captured(pageWith('BundlePagesPage', $stub), 'bundleSoftware');
+$t->check(
+    'bundleSoftware renders the grid editable and Save enabled when not locked',
+    false !== strpos($out, 'data-can-edit="1"')
+    && 1 !== preg_match('/<button id="bundle-software-save"[^>]*disabled/', $out)
+);
 $t->check('bundleSoftware shows no callout when not locked', false === strpos($out, $callout));
 $t->check(
     'bundleSoftware renders the software grid for the bundle node',
     false !== strpos($out, 'id="bundle-software-grid"')
 );
+
+// 3b. The posts that change the item list refuse before any write when a
+// grantor is outside the user's sites: an order save, a state change, and
+// (through Bundle::removeItems(), pinned in bundle-grant-scope.test.php) a
+// remove. The delete is Bundle::destroy(), pinned there too.
+$writesTo = new \stdClass();
+$writesTo->n = 0;
+$priorResponder = $db->responder;
+$db->responder = function ($sql, $params) use ($writesTo) {
+    if (preg_match('/^\s*(UPDATE|INSERT|DELETE)\b/i', $sql)) {
+        ++$writesTo->n;
+    }
+    return null;
+};
+/**
+ * Calls a private page method; returns [exception code or 0, write count].
+ *
+ * @param object $page   the page
+ * @param string $method the private method
+ * @param array  $args   its arguments
+ * @param object $counts the write counter
+ *
+ * @return array
+ */
+function privatePost($page, $method, array $args, $counts)
+{
+    $counts->n = 0;
+    $m = new \ReflectionMethod(BundleManagement::class, $method);
+    $m->setAccessible(true);
+    $code = 0;
+    try {
+        $m->invokeArgs($page, $args);
+    } catch (\Exception $e) {
+        $code = $e->getCode();
+    }
+    return [$code, $counts->n];
+}
+foreach ([
+    '_setItemOrder' => ['snapin', [3, 4]],
+    '_setSoftwareStates' => [['5' => 'absent']]
+] as $method => $args) {
+    $stub->outside = true;
+    list($code, $writes) = privatePost(pageWith('BundlePagesPage', $stub), $method, $args, $writesTo);
+    $t->check("$method refuses with 403 and writes nothing when locked", 403 === $code && 0 === $writes);
+    $stub->outside = false;
+    list($code, $writes) = privatePost(pageWith('BundlePagesPage', $stub), $method, $args, $writesTo);
+    $t->check("$method writes when no grantor is outside the sites", 0 === $code && $writes > 0);
+}
+$db->responder = $priorResponder;
 
 // 4. The edit view carries the five tabs, and the post reaches each.
 $src = file_get_contents($root . '/src/Pages/BundleManagement.php');
@@ -361,6 +467,15 @@ $db->responder = function ($sql, $params) use ($updates) {
 /**
  * True when $expected UPDATEs were recorded, and each is on $table, filters
  * on $ownerColumn in its WHERE, and binds $ownerID.
+ *
+ * @param \stdClass  $recorder    the object whose `rows` array holds
+ *                                [sql, bound values] per UPDATE
+ * @param int        $expected    the number of UPDATEs expected
+ * @param string     $table       the table every UPDATE must be on
+ * @param string     $ownerColumn the owner column the WHERE must filter on
+ * @param int|string $ownerID     the owner id the UPDATE must bind
+ *
+ * @return bool
  */
 function bundleOrderOwnerPinned(\stdClass $recorder, $expected, $table, $ownerColumn, $ownerID)
 {
@@ -379,14 +494,12 @@ function bundleOrderOwnerPinned(\stdClass $recorder, $expected, $table, $ownerCo
     }
     return count($updates) > 0;
 }
-$db->log = [];
 (new \FOG\Items\Host())->set('id', 7)->setBundleOrder([12, 0, '13']);
 $t->check(
     'Host::setBundleOrder updates only host 7 baSequence, skipping a bad id',
     bundleOrderOwnerPinned($updates, 2, 'bundleAssoc', 'baHostID', 7)
 );
 $updates->rows = [];
-$db->log = [];
 (new \FOG\Items\Group())->set('id', 9)->setBundleOrder([12, 13]);
 $t->check(
     'Group::setBundleOrder updates only group 9 gbaSequence',

@@ -97,6 +97,7 @@ class BundleManagement extends FOGPage
     }
     /**
      * The AJAX_DATA_DISPLAY_CHANGE listener that adds the list counts.
+     * It is public so the test checks the same closure production registers.
      *
      * @return \Closure
      */
@@ -252,7 +253,7 @@ class BundleManagement extends FOGPage
                 _(
                     'This bundle is granted to hosts outside your sites. '
                     . 'Only an administrator with access to those sites can '
-                    . 'add items to it.'
+                    . 'change its items or delete it.'
                 )
             )
             . '</div>';
@@ -418,7 +419,8 @@ class BundleManagement extends FOGPage
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
-            'btn btn-danger float-start'
+            'btn btn-danger float-start',
+            $this->_addLocked() ? ' disabled="disabled" ' : ''
         );
         self::$HookManager->processEvent(
             'BUNDLE_GENERAL_FIELDS',
@@ -475,7 +477,9 @@ class BundleManagement extends FOGPage
             $slug . '-order-save',
             _('Save order'),
             'btn btn-primary float-end',
-            $props
+            $this->_addLocked()
+                ? $props . ' disabled="disabled" data-items-locked="1" '
+                : $props
         );
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
@@ -512,6 +516,7 @@ class BundleManagement extends FOGPage
                 . 'set here applies unless the host links the software '
                 . 'itself or an earlier link sets one.'
             ),
+            $this->_addLocked(),
             $this->_addLocked()
         );
     }
@@ -558,6 +563,7 @@ class BundleManagement extends FOGPage
             '',
             true,
             '',
+            $locked,
             $locked
         );
         $this->_orderCard(
@@ -602,6 +608,7 @@ class BundleManagement extends FOGPage
             '',
             true,
             '',
+            $locked,
             $locked
         );
         $this->_orderCard(
@@ -638,8 +645,9 @@ class BundleManagement extends FOGPage
      * The shared item-tab POST: add, remove and order of one item type.
      *
      * A new item goes through Bundle::addItems(), which scope-checks every
-     * new key before it writes any row. Remove and order touch rows the
-     * bundle already holds.
+     * new key before it writes any row. Remove and order are refused the
+     * same way (assertItemsChangeable()) when a grantor is outside the
+     * user's sites.
      *
      * @param string $type       software, snapin or printer
      * @param string $orderField the POST field carrying the ordered ids
@@ -682,6 +690,9 @@ class BundleManagement extends FOGPage
         if ($bundleID < 1 || !in_array($type, BundleItem::TYPES, true)) {
             return;
         }
+        // An order change reaches every grantor's hosts: refused, before
+        // any row is written, when one is outside the user's sites.
+        $this->obj->assertItemsChangeable();
         $sequence = 0;
         foreach ($itemIDs as $itemID) {
             $itemID = (int)$itemID;
@@ -717,6 +728,8 @@ class BundleManagement extends FOGPage
         if ($bundleID < 1) {
             return;
         }
+        // A state change (absent uninstalls) reaches every grantor's hosts.
+        $this->obj->assertItemsChangeable();
         foreach ($states as $softwareID => $given) {
             $softwareID = (int)$softwareID;
             if ($softwareID < 1 || !is_string($given)) {

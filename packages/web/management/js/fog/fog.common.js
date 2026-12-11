@@ -2447,7 +2447,10 @@ $.registerAssociationTab = function(opts) {
     removeBtn = $('#' + slug + '-remove'),
     deleteModal = $('#' + item + 'DelModal'),
     deleteConfirm = $('#confirm' + item + 'DeleteModal'),
-    allowRemove = opts.allowRemove !== false,
+    // data-remove-locked: the server rendered Remove locked (a bundle with a
+    // grantor outside the user's sites), so no ticked box can be unticked.
+    removeLocked = removeBtn.attr('data-remove-locked') === '1',
+    allowRemove = opts.allowRemove !== false && !removeLocked,
     allowAdd = opts.allowAdd !== false,
     columns = opts.columns || [{data: 'mainLink'}, {data: 'association'}],
     checkboxRender = opts.checkboxRender || function(row) {
@@ -2478,7 +2481,7 @@ $.registerAssociationTab = function(opts) {
   function disableButtons(disable) {
     // A locked add stays disabled whatever is selected.
     updateBtn.prop('disabled', disable || !allowAdd);
-    removeBtn.prop('disabled', disable);
+    removeBtn.prop('disabled', disable || removeLocked);
   }
   function onSelect(selected) {
     disableButtons(selected.count() == 0);
@@ -2705,6 +2708,9 @@ $.registerAssociationTab = function(opts) {
 $.registerOrderList = function(opts) {
   var list = $(opts.list),
     saveBtn = $(opts.save),
+    // data-items-locked: the server locked the bundle's items (a grantor is
+    // outside the user's sites), so Save stays disabled and the arrows go.
+    locked = saveBtn.attr('data-items-locked') === '1',
     node = opts.node || Common.node;
 
   if (!list.length) {
@@ -2726,9 +2732,9 @@ $.registerOrderList = function(opts) {
       saveBtn.prop('disabled', true);
       return;
     }
-    saveBtn.prop('disabled', false);
+    saveBtn.prop('disabled', locked);
     $.each(items, function(i, item) {
-      var controls = $('<span>', {'class': 'float-end'}).append(
+      var controls = locked ? $('<span>') : $('<span>', {'class': 'float-end'}).append(
         $('<button>', {
           'type': 'button',
           'class': 'btn btn-sm btn-secondary order-up',

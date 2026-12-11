@@ -95,9 +95,12 @@ trait FOGPageRender
      * @param bool   $lockAdd   whether "Add selected" is shown disabled and
      *                          the Create New button is left out (#2707). The
      *                          bundle page passes true when a grantor of the
-     *                          bundle is outside the user's sites. Remove
-     *                          stays live. Presentation only: the server
-     *                          refuses the add either way.
+     *                          bundle is outside the user's sites.
+     *                          Presentation only: the server refuses the add
+     *                          either way.
+     * @param bool   $lockRemove whether "Remove selected" is shown disabled
+     *                          and a ticked box is rendered disabled (#2707,
+     *                          same case as $lockAdd). Presentation only.
      *
      * @return void
      */
@@ -112,7 +115,8 @@ trait FOGPageRender
         $noun = '',
         $allowRemove = true,
         $assocHeader = '',
-        $lockAdd = false
+        $lockAdd = false,
+        $lockRemove = false
     ) {
         $this->headerData = [
             $colHeader,
@@ -144,7 +148,9 @@ trait FOGPageRender
                 "$tabSlug-remove",
                 _('Remove selected'),
                 'btn btn-danger float-start',
-                $props
+                $lockRemove
+                    ? $props . ' disabled="disabled" data-remove-locked="1" '
+                    : $props
             );
         }
 
@@ -315,6 +321,10 @@ trait FOGPageRender
      * @param bool   $lockAdd   whether Link is shown disabled and Create is
      *                          left out (#2707, a bundle with a grantor
      *                          outside the user's sites). Presentation only.
+     * @param bool   $lockEdit  whether the grid is read-only: no Action
+     *                          select, remove, drag or row checkbox, and
+     *                          Save and Remove selected are disabled (#2707,
+     *                          same case as $lockAdd). Presentation only.
      *
      * @return void
      */
@@ -322,7 +332,8 @@ trait FOGPageRender
         $tabSlug,
         $node,
         $helpBlock,
-        $lockAdd = false
+        $lockAdd = false,
+        $lockEdit = false
     ) {
         // 'bundle' (#2707) is a group-shaped owner: it has no parent to
         // inherit from, so it takes the group's columns and wording.
@@ -487,7 +498,8 @@ trait FOGPageRender
         }
         echo '></div>';
         echo '<table id="' . $tabSlug . '-grid" class="table table-sm w-100"'
-            . ' data-can-edit="' . ($canEdit ? '1' : '0') . '"'
+            . ' data-can-edit="'
+            . ($canEdit && !$lockEdit ? '1' : '0') . '"'
             // The host's software level, so the Remove modal can drop
             // "Stop managing" for an Exclusive host. A group has none.
             . ($isHost
@@ -515,7 +527,7 @@ trait FOGPageRender
                 "$tabSlug-save",
                 _('Save changes'),
                 'btn btn-primary float-end',
-                $props
+                $lockEdit ? $props . ' disabled="disabled" ' : $props
             );
             // Destructive, so left. Opens the same forced choice as a row's
             // Remove, for every checked row.
