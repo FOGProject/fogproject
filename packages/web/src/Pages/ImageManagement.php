@@ -474,7 +474,9 @@ class ImageManagement extends FOGPage
                 );
                 // The select offers 0 to 6 only; refuse a forged value as
                 // the other bad input here is refused (#2694).
-                if ($imagemanage < 0 || $imagemanage > 6) {
+                if ($imagemanage < Image::FORMAT_MIN
+                    || $imagemanage > Image::FORMAT_MAX
+                ) {
                     throw new \Exception(
                         _('format must be a number from 0 to 6')
                     );
@@ -907,7 +909,7 @@ class ImageManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'imagemanage')
         );
         // As in the create path (#2694).
-        if ($imagemanage < 0 || $imagemanage > 6) {
+        if ($imagemanage < Image::FORMAT_MIN || $imagemanage > Image::FORMAT_MAX) {
             throw new \Exception(_('format must be a number from 0 to 6'));
         }
         $this->obj

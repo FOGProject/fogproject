@@ -149,7 +149,8 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     $ver = '/fog/api/v1/' === $prefix;
 
     // (a) format: out of range, too long, not a number.
-    foreach (['10', '7', 'x', '-1', 10, 7, 3.5, true] as $bad) {
+    // 1.8446744073709552e19 is past 2^63: (int) of it is 0.
+    foreach (['10', '7', 'x', '-1', 10, 7, 3.5, true, 1.8446744073709552e19] as $bad) {
         $label = "PUT {$prefix}image/1 format " . json_encode($bad);
         $r = $run('PUT', $prefix . 'image/1', ['format' => $bad]);
         $t->check("$label is $refused (got {$r['status']})", $refused === $r['status']);
@@ -162,8 +163,9 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     }
     // A valid format passes the check; whatever happens next, it is not the
     // refusal.
-    // '' is what an image with no format reads back as.
-    foreach (['0', '3', '6', 3, ''] as $good) {
+    // '' is what an image with no format reads back as. save() trims, so
+    // ' 3' stores '3'; a whole float stored '3' before too.
+    foreach (['0', '3', '6', 3, '', ' 3', '3 ', 3.0] as $good) {
         $label = "PUT {$prefix}image/1 format " . json_encode($good);
         $r = $run('PUT', $prefix . 'image/1', ['format' => $good]);
         $t->check("$label is not refused (got {$r['status']} {$r['body']})", $r['status'] < 400);
@@ -180,6 +182,9 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     }
     $r = $run('PUT', $prefix . 'image/1', ['name' => str_repeat('a', 40)]);
     $t->check("PUT {$prefix}image/1 name of exactly 40 is not refused (got {$r['status']} {$r['body']})", $r['status'] < 400);
+    // save() trims, so 40 characters plus a trailing space stored 40.
+    $r = $run('PUT', $prefix . 'image/1', ['name' => str_repeat('a', 40) . ' ']);
+    $t->check("PUT {$prefix}image/1 name of 40 plus a space is not refused (got {$r['status']} {$r['body']})", $r['status'] < 400);
     // 40 characters, 80 bytes.
     $r = $run('PUT', $prefix . 'image/1', ['name' => str_repeat("\u{e9}", 40)]);
     $t->check("PUT {$prefix}image/1 name of 40 multibyte characters is not refused (got {$r['status']} {$r['body']})", $r['status'] < 400);

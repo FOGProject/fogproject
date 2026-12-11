@@ -8315,12 +8315,29 @@ class Route extends FOGBase
             if (null === $value || !is_scalar($value)) {
                 continue;
             }
+            // save() trims every string before it writes, so measure and
+            // match what it would store, not the raw body value.
+            $stored = is_string($value) ? trim($value) : $value;
             if ('image' === $classname && 'format' === $property) {
                 // '' stays allowed: an image with no format reads back as
                 // '', and a client that PUTs back what it read must not fail.
-                $ok = is_int($value)
-                    ? $value >= 0 && $value <= 6
-                    : is_string($value) && 1 === preg_match('/^[0-6]?$/', $value);
+                // A whole float such as 3.0 stored '3' before, so it still
+                // does.
+                // Range first: (int) of INF or of a float past 2^63 is 0.
+                if (is_float($value)
+                    && floor($value) === $value
+                    && $value >= Image::FORMAT_MIN
+                    && $value <= Image::FORMAT_MAX
+                ) {
+                    $stored = (int)$value;
+                }
+                $ok = is_int($stored)
+                    ? $stored >= Image::FORMAT_MIN && $stored <= Image::FORMAT_MAX
+                    : is_string($stored)
+                        && ('' === $stored
+                            || (ctype_digit($stored)
+                                && (int)$stored >= Image::FORMAT_MIN
+                                && (int)$stored <= Image::FORMAT_MAX));
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
                     self::setErrorMessage(
@@ -8338,7 +8355,7 @@ class Route extends FOGBase
                 continue;
             }
             $max = (int)$m[1];
-            if (mb_strlen((string)$value, 'UTF-8') <= $max) {
+            if (mb_strlen((string)$stored, 'UTF-8') <= $max) {
                 continue;
             }
             $message = sprintf(

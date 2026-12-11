@@ -32,6 +32,13 @@ use FOG\Util\SyncPathRules;
 class Image extends FOGController
 {
     /**
+     * The image formats the image pages offer: 0 (Partclone Gzip) to
+     * 6 (Partclone Zstd Split 200MiB). The REST routes and the pages refuse
+     * any other value (#2694).
+     */
+    const FORMAT_MIN = 0;
+    const FORMAT_MAX = 6;
+    /**
      * The image table
      *
      * @var string
