@@ -83,6 +83,7 @@ class Bundle extends FOGController
      */
     public function assertNewItemInScope($type, $itemID)
     {
+        self::assertWholeIds([$itemID]);
         $bundleID = (int)$this->get('id');
         $itemID = (int)$itemID;
         $type = (string)$type;
@@ -108,7 +109,7 @@ class Bundle extends FOGController
         if (count((array)$held) > 0) {
             return;
         }
-        if ($this->_grantorOutsideScope($bundleID)) {
+        if ($this->hasGrantorsOutsideScope()) {
             throw new \Exception(
                 _(
                     'A group or host that grants this bundle is outside your '
@@ -121,18 +122,57 @@ class Bundle extends FOGController
         }
     }
     /**
-     * Whether any group or host that grants the bundle is outside the scope.
+     * Refuses an id that is not a whole number, for a bounded caller.
      *
-     * One query per grant table: the group members are read for every
-     * granting group at once, then compared with the scope as one set
-     * difference, as Group::hasMembersOutsideScope() does for one group.
+     * The checks here cast to int, and MySQL rounds a value such as 5.6 to 6
+     * when it stores it, so the id checked would not be the id stored. The
+     * same rule as Route::_assertReferencesInScope(): an int, or a string of
+     * digits. A caller with no bound (scopedObjectIDs() null: a '*' holder,
+     * a site-less install) keeps the old behavior. An empty value is "no
+     * reference" and passes.
      *
-     * @param int $bundleID the bundle id
+     * @param array $ids the raw ids
+     *
+     * @throws \Exception code 400 for a value that is not a whole number
+     *
+     * @return void
+     */
+    public static function assertWholeIds(array $ids)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        foreach ($ids as $id) {
+            if (null === $id || '' === $id) {
+                continue;
+            }
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                throw new \Exception(
+                    _('A referenced id must be a whole number.'),
+                    \FOG\Router\HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+    }
+    /**
+     * Whether the current user is bounded and a group or host that grants
+     * the bundle is outside their sites.
+     *
+     * True when any granting group has a member outside the user's sites, or
+     * any granting host is outside them. assertNewItemInScope() uses it, so
+     * a page that warns and the write that refuses cannot disagree. One query
+     * per grant table: the group members are read for every granting group
+     * at once, then compared with the scope as one set difference, as
+     * Group::hasMembersOutsideScope() does for one group.
      *
      * @return bool
      */
-    private function _grantorOutsideScope($bundleID)
+    public function hasGrantorsOutsideScope()
     {
+        $bundleID = (int)$this->get('id');
+        if ($bundleID < 1) {
+            return false;
+        }
         $scope = Authorization::scopedObjectIDs('host');
         if (null !== $scope) {
             $groupIDs = self::positiveIntIds(
@@ -199,6 +239,9 @@ class Bundle extends FOGController
     public function addItems($type, array $itemIDs)
     {
         $bundleID = (int)$this->get('id');
+        // Before positiveIntIds() casts: a bounded caller's 5.6 is refused,
+        // not stored as 5 or 6.
+        self::assertWholeIds($itemIDs);
         $itemIDs = array_values(array_unique(self::positiveIntIds($itemIDs)));
         if ($bundleID < 1
             || count($itemIDs) < 1

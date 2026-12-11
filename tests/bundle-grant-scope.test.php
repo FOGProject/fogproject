@@ -46,8 +46,9 @@ const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
     . 'your sites. An item added to a bundle reaches every one that grants '
     . 'it, so you cannot add one to this bundle. Ask an administrator.';
 const BUNDLE_GROUP_REFUSAL_MSG = 'This group has hosts outside your sites. A '
-    . 'printer, snapin, software or module added to a group reaches every '
-    . 'member, so you cannot add one to this group. Ask an administrator.';
+    . 'printer, snapin, software, module or bundle added to a group reaches '
+    . 'every member, so you cannot add one to this group. Ask an '
+    . 'administrator.';
 
 /**
  * The fixture every process starts from, with overrides.
@@ -242,8 +243,8 @@ if (isset($_GET['case'])) {
     FogTestHarness::setStatic(
         'Authorization',
         '_permCache',
-        [3 => ['host.view', 'group.view', 'bundle.view', 'bundle.create',
-            'bundle.edit']]
+        [3 => $world['perms'] ?? ['host.view', 'group.view', 'bundle.view',
+            'bundle.create', 'bundle.edit']]
     );
     $line = 'ALLOWED';
     $call = (string)$_GET['case'];
@@ -385,6 +386,28 @@ function refusedWith($line, $msg)
     return 403 === (int)$m[1] && is_array($body)
         && isset($body['error']) && $msg === $body['error'];
 }
+
+/**
+ * True when a REST child answered this status with exactly this message.
+ *
+ * @param string $line   the child's marker line
+ * @param int    $status the HTTP status
+ * @param string $msg    the message text
+ *
+ * @return bool
+ */
+function refusedStatus($line, $status, $msg)
+{
+    if (1 !== preg_match('/^STATUS (\d+) (.*)$/', $line, $m)) {
+        return false;
+    }
+    $body = json_decode($m[2], true);
+    return $status === (int)$m[1] && is_array($body)
+        && isset($body['error']) && $msg === $body['error'];
+}
+
+const WHOLE_ID_MSG = 'A referenced id must be a whole number.';
+const REFERENCE_MSG = 'A referenced object does not exist.';
 
 FogTestHarness::boot('bundle-grant-scope');
 $db = FogTestHarness::fakeDb();
@@ -906,5 +929,251 @@ $t->check(
     // hold; what is pinned is that nothing refused the write.
     403 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
+
+// --- S1: a bounded caller sends whole-number ids only ----------------------
+
+// Bundle 4 holds software 5 and is granted to a mixed group. "5.6" would be
+// checked as held item 5 and stored by MySQL as 6.
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->addItems('software', ['5.6']);
+    },
+    'bundleItems'
+);
+$t->check(
+    'addItems of "5.6" for a bounded caller: 400, no row',
+    WHOLE_ID_MSG === $msg && 400 === $code && 0 === $ins
+);
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->assertNewItemInScope('software', '5.6');
+    },
+    'bundleItems'
+);
+$t->check(
+    'assertNewItemInScope of "5.6" for a bounded caller: 400',
+    WHOLE_ID_MSG === $msg && 400 === $code
+);
+perms(['*']);
+list($msg, $code, $ins) = modelCall(
+    function () {
+        (new Bundle())->set('id', 4)->addItems('software', ['5.6']);
+    },
+    'bundleItems'
+);
+$t->check(
+    "addItems of \"5.6\" for a '*' holder keeps today's behavior",
+    '' === $msg && 1 === $ins
+);
+perms(['host.view', 'group.view', 'bundle.view', 'bundle.edit']);
+
+list($line, $writes) = restCall(
+    'create',
+    'bundleitem',
+    0,
+    'POST',
+    ['bundleID' => 4, 'type' => 'software', 'itemID' => '5.6']
+);
+$t->check(
+    'POST bundleitem itemID "5.6" (held 5) for a bounded caller: 400, no row',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'create',
+    'bundleitem',
+    0,
+    'POST',
+    ['bundleID' => '0.6', 'type' => 'software', 'itemID' => 7]
+);
+$t->check(
+    'POST bundleitem bundleID "0.6" for a bounded caller: 400, no row',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'create',
+    'bundleitem',
+    0,
+    'POST',
+    ['bundleID' => 4, 'type' => 'software', 'itemID' => '5.6'],
+    ['perms' => ['*']]
+);
+// Today's behavior for a caller with no bound: the ORM's own save() refuses a
+// required *ID that is not an integer (500), so no row is written and the 400
+// is not sent.
+$t->check(
+    "POST bundleitem itemID \"5.6\" for a '*' holder keeps today's behavior",
+    500 === markerStatus($line) && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleitem',
+    2,
+    'PUT',
+    ['itemID' => '5.6']
+);
+$t->check(
+    'PUT bundleitem itemID "5.6" for a bounded caller: 400, row unchanged',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'joining',
+    'bundleitem',
+    0,
+    'PUT',
+    ['ids' => [1, 2], 'itemID' => '5.6'],
+    ['rowLimit' => 2]
+);
+$t->check(
+    'PUT bundleitem/join itemID "5.6" for a bounded caller: 400, none saved',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'bundleItems')
+);
+list($line, $writes) = restCall(
+    'create',
+    'groupbundleassociation',
+    0,
+    'POST',
+    ['groupID' => 1, 'bundleID' => '2.5']
+);
+$t->check(
+    'POST groupbundleassociation bundleID "2.5" for a bounded caller: 400',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'create',
+    'groupbundleassociation',
+    0,
+    'POST',
+    ['groupID' => 1, 'bundleID' => '2.5'],
+    ['perms' => ['*']]
+);
+$t->check(
+    "POST groupbundleassociation bundleID \"2.5\" for a '*' holder: as today",
+    500 === markerStatus($line) && 0 === writesTo($writes, 'groupBundleAssoc')
+);
+list($line, $writes) = restCall(
+    'joining',
+    'groupbundleassociation',
+    0,
+    'PUT',
+    ['ids' => [1, 2], 'bundleID' => '2.5'],
+    ['rowLimit' => 2]
+);
+$t->check(
+    'PUT groupbundleassociation/join bundleID "2.5" for a bounded caller: 400',
+    refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
+);
+
+// --- S2: a bundle grant on a host outside the sites -------------------------
+
+// Row 1 grants bundle 4 to host 3 (outside the site); row 2 grants bundle 4
+// to host 1 (inside). Only the bundle changes: hostID is unchanged, so the
+// host reference check skips it.
+$assocWorld = [
+    't' => [
+        'bundleAssoc' => [
+            ['baID' => 1, 'baHostID' => 3, 'baBundleID' => 4,
+                'baSequence' => 1],
+            ['baID' => 2, 'baHostID' => 1, 'baBundleID' => 4,
+                'baSequence' => 1]
+        ]
+    ] + worldWith()['t']
+];
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    1,
+    'PUT',
+    ['bundleID' => 11],
+    $assocWorld
+);
+$t->check(
+    'PUT bundleassociation re-pointing bundleID on an out-of-site host: 404',
+    refusedStatus($line, 404, REFERENCE_MSG)
+    && 0 === writesTo($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'joining',
+    'bundleassociation',
+    0,
+    'PUT',
+    ['ids' => [1, 2], 'bundleID' => 11],
+    ['rowLimit' => 2] + $assocWorld
+);
+$t->check(
+    'PUT bundleassociation/join on an out-of-site host row: 404, none saved',
+    refusedStatus($line, 404, REFERENCE_MSG)
+    && 0 === writesTo($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    2,
+    'PUT',
+    ['bundleID' => 11],
+    $assocWorld
+);
+$t->check(
+    'PUT bundleassociation re-pointing bundleID on an in-site host passes',
+    404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
+);
+list($line, $writes) = restCall(
+    'edit',
+    'bundleassociation',
+    1,
+    'PUT',
+    ['bundleID' => 11],
+    ['perms' => ['*']] + $assocWorld
+);
+$t->check(
+    "PUT bundleassociation re-pointing bundleID for a '*' holder passes",
+    404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
+);
+
+// --- S3: Bundle::hasGrantorsOutsideScope() ----------------------------------
+
+sites(true);
+$world['members'] = [1, 2];
+$t->check(
+    'hasGrantorsOutsideScope: a group with outside members: true',
+    true === (new Bundle())->set('id', 4)->hasGrantorsOutsideScope()
+);
+$t->check(
+    'hasGrantorsOutsideScope: a bundle nobody grants: false',
+    false === (new Bundle())->set('id', 11)->hasGrantorsOutsideScope()
+);
+$world['t']['bundleAssoc'] = [
+    ['baID' => 1, 'baHostID' => 3, 'baBundleID' => 11, 'baSequence' => 1]
+];
+$t->check(
+    'hasGrantorsOutsideScope: a granting host outside the sites: true',
+    true === (new Bundle())->set('id', 11)->hasGrantorsOutsideScope()
+);
+$world['members'] = [1, 2, 3, 4];
+$t->check(
+    'hasGrantorsOutsideScope: every grantor in scope: false',
+    false === (new Bundle())->set('id', 4)->hasGrantorsOutsideScope()
+    && false === (new Bundle())->set('id', 11)->hasGrantorsOutsideScope()
+);
+$world['members'] = [1, 2];
+perms(['*']);
+$t->check(
+    "hasGrantorsOutsideScope: a '*' holder: false",
+    false === (new Bundle())->set('id', 4)->hasGrantorsOutsideScope()
+    && false === (new Bundle())->set('id', 11)->hasGrantorsOutsideScope()
+);
+perms(['host.view', 'group.view', 'bundle.view', 'bundle.edit']);
+sites(false);
+$t->check(
+    'hasGrantorsOutsideScope: no site boundary: false',
+    false === (new Bundle())->set('id', 4)->hasGrantorsOutsideScope()
+);
+$world['t']['bundleAssoc'] = [];
+sites(true);
 
 $t->finish();

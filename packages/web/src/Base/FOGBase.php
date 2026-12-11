@@ -357,6 +357,7 @@ abstract class FOGBase
      * @var array
      */
     protected static $searchPages = [
+        'bundle',
         'group',
         'host',
         'image',

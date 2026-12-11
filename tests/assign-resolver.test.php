@@ -169,6 +169,9 @@ class ResolverTestDB
     /** @var bool */
     private $_all = false;
 
+    /** @var int how many statements query() has run */
+    public $queries = 0;
+
     public function __construct(\PDO $pdo)
     {
         $this->pdo = $pdo;
@@ -176,6 +179,7 @@ class ResolverTestDB
 
     public function query($sql = null, $data = [], $params = [])
     {
+        ++$this->queries;
         $this->error = false;
         $this->_stmt = null;
         try {
@@ -260,7 +264,8 @@ foreach ($need as $table) {
 
 $dbProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB');
 $dbProp->setAccessible(true);
-$dbProp->setValue(null, new ResolverTestDB($pdo));
+$resolverDb = new ResolverTestDB($pdo);
+$dbProp->setValue(null, $resolverDb);
 
 /*
  * The scenario, chosen so that the RIGHT answer and the several plausible
@@ -989,6 +994,54 @@ $check(
     ($printers[24]['printers'] ?? []) === [1101]
         && array_key_exists('default', $printers[24] ?? [])
         && null === $printers[24]['default']
+);
+
+/*
+ * The bundle read is one query for all hosts. Eight hosts, each granted a
+ * bundle of its own, must cost the same number of statements as two. A
+ * _bundleItems() that queried per host would cost more as hosts are added.
+ */
+$perHost = [];
+for ($h = 100; $h < 108; $h++) {
+    $perHost[] = "($h," . (200 + $h) . ',0)';
+}
+$pdo->exec(
+    'INSERT INTO `bundleAssoc` (`baHostID`,`baBundleID`,`baSequence`) VALUES '
+    . implode(',', $perHost)
+);
+$bundleRows = [];
+for ($h = 100; $h < 108; $h++) {
+    $b = 200 + $h;
+    foreach (['software', 'snapin', 'printer'] as $type) {
+        $bundleRows[] = "($b,'$type'," . (3000 + $h) . ',0,NULL)';
+    }
+}
+$pdo->exec(
+    'INSERT INTO `bundleItems` '
+    . '(`biBundleID`,`biType`,`biItemID`,`biSequence`,`biState`) VALUES '
+    . implode(',', $bundleRows)
+);
+$countQueries = static function ($ids) use ($resolverDb) {
+    $out = [];
+    foreach (['resolveSoftwareDetail', 'resolveSnapins', 'resolvePrinters'] as $fn) {
+        $before = $resolverDb->queries;
+        $res = \FOG\Assign\Resolver::$fn($ids);
+        $out[$fn] = [$resolverDb->queries - $before, count($res)];
+    }
+    return $out;
+};
+$few = $countQueries([100, 101]);
+$many = $countQueries([100, 101, 102, 103, 104, 105, 106, 107]);
+foreach (['resolveSoftwareDetail', 'resolveSnapins', 'resolvePrinters'] as $fn) {
+    $check(
+        "bundles: $fn issues the same number of queries for 8 hosts as for 2",
+        $few[$fn][0] === $many[$fn][0] && 2 === $few[$fn][1]
+            && 8 === $many[$fn][1] && $few[$fn][0] > 0
+    );
+}
+$check(
+    'bundles: the eight hosts each resolve their own bundle item',
+    (\FOG\Assign\Resolver::resolveSnapins([100, 107])[107] ?? []) === [3107]
 );
 
 $pdo->exec('DROP TABLE `software`');

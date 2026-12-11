@@ -29,6 +29,7 @@ use FOG\Items\Setting;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\ImageManager;
@@ -736,6 +737,103 @@ class GroupManagement extends FOGPage
         );
         if (is_array($states) && count($states) > 0) {
             $this->obj->setSoftwareStates($states);
+        }
+    }
+    /**
+     * Group bundles (#2707).
+     *
+     * Mirrors groupSnapins(): the bundles this group grants, with a run
+     * order. Association runs through Group::addBundles()/removeBundles(),
+     * which write one row on the GROUP and scope-check a new bundle.
+     *
+     * @return void
+     */
+    public function groupBundles()
+    {
+        // Trailing 'bundle' opts this tab into the "Create New Bundle" button
+        // and modal (see renderAssocCreate), shown with bundle.create.
+        $this->renderAssocTab(
+            'group-bundle',
+            _('Group Bundle Assignment'),
+            _('Bundle Name'),
+            'bundle',
+            'btn btn-primary float-end',
+            _(
+                'A bundle granted here reaches every host in this group, '
+                . 'including hosts added later. Its software, snapins and '
+                . 'printers apply to each host after the host\'s own.'
+            ),
+            'bundle'
+        );
+
+        $props = ' method="post" action="'
+            . self::makeTabUpdateURL(
+                'group-bundle',
+                $this->obj->get('id')
+            )
+            . '" ';
+
+        $orderButton = self::makeButton(
+            'group-bundle-order-save',
+            _('Save order'),
+            'btn btn-primary float-end',
+            $props
+        );
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Bundle Order');
+        echo '</h4>';
+        echo '<p class="form-text">';
+        echo _(
+            'The order this group\'s bundles apply in. A host applies its '
+            . 'own bundles first, then the ones granted here, in this order.'
+        );
+        echo '</p>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<ol id="group-bundle-order-list" class="list-group"></ol>';
+        echo '</div>';
+        echo '<div class="card-footer">';
+        echo $orderButton;
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * Group bundle post
+     *
+     * A new bundle goes through Group::addBundles() (scope-checked). The
+     * order only renumbers grants the group already holds.
+     *
+     * @return void
+     */
+    public function groupBundlePost()
+    {
+        $this->assocPost('addBundles', 'removeBundles');
+        if (!isset($_POST['bundleorder'])) {
+            return;
+        }
+        $order = filter_input_array(
+            INPUT_POST,
+            ['bundleorder' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $groupID = (int)$this->obj->get('id');
+        $sequence = 0;
+        foreach ((array)($order['bundleorder'] ?? []) as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($groupID < 1 || $bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new GroupBundleAssociationManager())
+                ->update(
+                    [
+                        'groupID' => $groupID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
         }
     }
     /**
@@ -3005,6 +3103,13 @@ class GroupManagement extends FOGPage
                         'generator' => function () {
                             $this->groupSoftware();
                         }
+                    ],
+                    [
+                        'name' => _('Bundles'),
+                        'id' => 'group-bundle',
+                        'generator' => function () {
+                            $this->groupBundles();
+                        }
                     ]
                 ]
             ]
@@ -3133,6 +3238,9 @@ class GroupManagement extends FOGPage
                         break;
                     case 'group-software':
                         $this->groupSoftwarePost();
+                        break;
+                    case 'group-bundle':
+                        $this->groupBundlePost();
                         break;
                     case 'group-module':
                         $this->groupModulePost();
@@ -3481,6 +3589,65 @@ class GroupManagement extends FOGPage
             }
         }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(['data' => $data]));
+    }
+    /**
+     * Presents the bundles list table.
+     *
+     * @return void
+     */
+    public function getBundlesList()
+    {
+        $this->assocItemsList(
+            'bundle',
+            'groupbundleassociation',
+            'groupBundleAssoc',
+            '`bundles`.`bID`',
+            '`groupBundleAssoc`.`gbaBundleID`',
+            '`groupBundleAssoc`.`gbaGroupID`',
+            [
+                [
+                    'db' => 'groupAssoc',
+                    'dt' => 'association',
+                    'removeFromQuery' => true
+                ]
+            ]
+        );
+    }
+    /**
+     * Returns the bundles this group grants, in order (gbaSequence).
+     *
+     * @return void
+     */
+    public function getBundleOrderList()
+    {
+        $bundleIDs = [];
+        $grants = Route::getList(
+            'groupbundleassociation',
+            ['groupID' => $this->obj->get('id')],
+            'AND',
+            'sequence'
+        );
+        foreach ($grants as $grant) {
+            $bundleIDs[] = (int)$grant->bundleID;
+        }
+        $names = [];
+        if (count($bundleIDs) > 0) {
+            foreach (Route::getList('bundle', ['id' => $bundleIDs]) as $Bundle) {
+                $names[(int)$Bundle->id] = (string)$Bundle->name;
+            }
+        }
+        $data = [];
+        foreach ($bundleIDs as $bundleID) {
+            // Only ids that resolve to a real bundle are orderable.
+            if (!isset($names[$bundleID])) {
+                continue;
+            }
+            $data[] = ['id' => $bundleID, 'name' => $names[$bundleID]];
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['data' => $data])
+        );
     }
     /**
      * Returns the Software tab grid: the software this group grants, in run

@@ -29,7 +29,23 @@ class BundleItem extends FOGController
     /**
      * The kinds of item a bundle holds.
      */
-    const TYPES = ['software', 'snapin', 'printer'];
+    const TYPES = [
+        self::TYPE_SOFTWARE,
+        self::TYPE_SNAPIN,
+        self::TYPE_PRINTER
+    ];
+    /**
+     * The type of a software item.
+     */
+    const TYPE_SOFTWARE = 'software';
+    /**
+     * The type of a snapin item.
+     */
+    const TYPE_SNAPIN = 'snapin';
+    /**
+     * The type of a printer item.
+     */
+    const TYPE_PRINTER = 'printer';
     /**
      * The table.
      *
@@ -82,13 +98,18 @@ class BundleItem extends FOGController
             );
         }
         $state = (string)$this->get('state');
-        if ('software' !== $type && '' !== $state) {
+        if (self::TYPE_SOFTWARE !== $type && '' !== $state) {
             throw new \Exception(
                 _('Only a software item can have a state.'),
                 400
             );
         }
-        Software::assertLinkState($state);
+        try {
+            Software::assertLinkState($state);
+        } catch (\Exception $e) {
+            // assertLinkState() throws with no code; this is a bad request.
+            throw new \Exception($e->getMessage(), 400);
+        }
         return parent::save();
     }
 }

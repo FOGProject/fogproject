@@ -45,6 +45,7 @@ use FOG\Items\Software;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
+use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
@@ -4788,6 +4789,123 @@ class HostManagement extends FOGPage
         $this->assocPost('addSnapin', 'removeSnapin', 'setSnapinOrder');
     }
     /**
+     * Host bundles (#2707).
+     *
+     * Mirrors hostSnapins(): Host::addBundles()/removeBundles() stage the
+     * grant and save() persists it via assocSetter().
+     *
+     * @return void
+     */
+    public function hostBundles()
+    {
+        // Trailing 'bundle' opts this tab into the "Create New Bundle" button
+        // and modal (see renderAssocCreate), shown with bundle.create.
+        $this->renderAssocTab(
+            'host-bundle',
+            _('Host Bundle Associations'),
+            _('Bundle Name'),
+            'bundle',
+            'btn btn-primary float-end',
+            _(
+                'A bundle granted here gives this host its software, snapins '
+                . 'and printers. The host\'s own links apply first, then '
+                . 'its bundles in this order, then its groups\' bundles.'
+            ),
+            'bundle'
+        );
+
+        $props = ' method="post" action="'
+            . self::makeTabUpdateURL(
+                'host-bundle',
+                $this->obj->get('id')
+            )
+            . '" ';
+
+        $orderButton = self::makeButton(
+            'host-bundle-order-save',
+            _('Save order'),
+            'btn btn-primary float-end',
+            $props
+        );
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Bundle Order');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<ol id="host-bundle-order-list" class="list-group"></ol>';
+        echo '</div>';
+        echo '<div class="card-footer">';
+        echo $orderButton;
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * Returns the bundles this host grants, in order.
+     *
+     * @return void
+     */
+    public function getBundleOrderList()
+    {
+        $bundleIDs = array_map('intval', (array)$this->obj->get('bundles'));
+        $names = [];
+        if (count($bundleIDs) > 0) {
+            foreach (Route::getList('bundle', ['id' => $bundleIDs]) as $Bundle) {
+                $names[(int)$Bundle->id] = (string)$Bundle->name;
+            }
+        }
+        $data = [];
+        foreach ($bundleIDs as $bundleID) {
+            // Only ids that resolve to a real bundle are orderable.
+            if (!isset($names[$bundleID])) {
+                continue;
+            }
+            $data[] = ['id' => $bundleID, 'name' => $names[$bundleID]];
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['data' => $data])
+        );
+    }
+    /**
+     * Host bundle post
+     *
+     * A new bundle is staged by Host::addBundles() and persisted by save().
+     * The order only renumbers grants the host already holds.
+     *
+     * @return void
+     */
+    public function hostBundlePost()
+    {
+        $this->assocPost('addBundles', 'removeBundles');
+        if (!isset($_POST['bundleorder'])) {
+            return;
+        }
+        $order = filter_input_array(
+            INPUT_POST,
+            ['bundleorder' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $hostID = (int)$this->obj->get('id');
+        $sequence = 0;
+        foreach ((array)($order['bundleorder'] ?? []) as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($hostID < 1 || $bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new BundleAssociationManager())
+                ->update(
+                    [
+                        'hostID' => $hostID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
+        }
+    }
+    /**
      * Host software.
      *
      * Mirrors hostSnapins(): software is a package a host is held to
@@ -5065,6 +5183,13 @@ class HostManagement extends FOGPage
                 ) as $Bundle
             ) {
                 $bundleNames[(int)$Bundle->id] = (string)$Bundle->name;
+            }
+            // A bundle with no name (deleted since the state was set) reads
+            // "(bundle #5)" in the label, not "(bundle )".
+            foreach (array_unique($bundleIDs) as $bundleID) {
+                if ('' === ($bundleNames[$bundleID] ?? '')) {
+                    $bundleNames[$bundleID] = '#' . $bundleID;
+                }
             }
         }
         $statuses = [];
@@ -6738,6 +6863,13 @@ class HostManagement extends FOGPage
                             $this->hostSoftware();
                         }
                     ],
+                    [
+                        'name' => _('Bundles'),
+                        'id' => 'host-bundle',
+                        'generator' => function () {
+                            $this->hostBundles();
+                        }
+                    ],
                 ]
             ]
         ];
@@ -6975,6 +7107,9 @@ class HostManagement extends FOGPage
                         break;
                     case 'host-software':
                         $this->hostSoftwarePost();
+                        break;
+                    case 'host-bundle':
+                        $this->hostBundlePost();
                         break;
                     case 'host-module':
                         $this->hostModulePost();
@@ -8619,6 +8754,29 @@ class HostManagement extends FOGPage
             '`snapins`.`sID`',
             '`snapinAssoc`.`saSnapinID`',
             '`snapinAssoc`.`saHostID`',
+            [
+                [
+                    'db' => 'hostAssoc',
+                    'dt' => 'association',
+                    'removeFromQuery' => true
+                ]
+            ]
+        );
+    }
+    /**
+     * Presents the bundles list table.
+     *
+     * @return void
+     */
+    public function getBundlesList()
+    {
+        $this->assocItemsList(
+            'bundle',
+            'bundleassociation',
+            'bundleAssoc',
+            '`bundles`.`bID`',
+            '`bundleAssoc`.`baBundleID`',
+            '`bundleAssoc`.`baHostID`',
             [
                 [
                     'db' => 'hostAssoc',

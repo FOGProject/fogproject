@@ -260,8 +260,9 @@ class Group extends FOGController
         $this->assertNoMembersOutsideScope(
             _(
                 'This group has hosts outside your sites. A printer, snapin, '
-                . 'software or module added to a group reaches every member, '
-                . 'so you cannot add one to this group. Ask an administrator.'
+                . 'software, module or bundle added to a group reaches every '
+                . 'member, so you cannot add one to this group. Ask an '
+                . 'administrator.'
             )
         );
     }

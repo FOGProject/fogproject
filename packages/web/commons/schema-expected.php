@@ -338,14 +338,14 @@ return [
             ],
         ],
         'bundleItems' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `bundleItems` ( `biID` int(11) NOT NULL AUTO_INCREMENT, `biBundleID` int(11) NOT NULL, `biType` varchar(10) NOT NULL, `biItemID` int(11) NOT NULL, `biSequence` int(11) NOT NULL DEFAULT 0, `biState` varchar(10) DEFAULT NULL, PRIMARY KEY (`biID`), UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `bundleItems` ( `biID` int(11) NOT NULL AUTO_INCREMENT, `biBundleID` int(11) NOT NULL, `biType` varchar(10) NOT NULL, `biItemID` int(11) NOT NULL, `biSequence` int(11) NOT NULL DEFAULT 0, `biState` varchar(8) DEFAULT NULL, PRIMARY KEY (`biID`), UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'biID' => 'int(11) NOT NULL',
                 'biBundleID' => 'int(11) NOT NULL',
                 'biType' => 'varchar(10) NOT NULL',
                 'biItemID' => 'int(11) NOT NULL',
                 'biSequence' => 'int(11) NOT NULL DEFAULT 0',
-                'biState' => 'varchar(10) DEFAULT NULL',
+                'biState' => 'varchar(8) DEFAULT NULL',
             ],
         ],
         'bundles' => [

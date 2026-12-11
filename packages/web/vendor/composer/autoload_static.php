@@ -423,6 +423,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Pages\\AgentActivityManagement' => __DIR__ . '/../..' . '/src/Pages/AgentActivityManagement.php',
         'FOG\\Pages\\ApiDocumentation' => __DIR__ . '/../..' . '/src/Pages/ApiDocumentation.php',
         'FOG\\Pages\\AuditManagement' => __DIR__ . '/../..' . '/src/Pages/AuditManagement.php',
+        'FOG\\Pages\\BundleManagement' => __DIR__ . '/../..' . '/src/Pages/BundleManagement.php',
         'FOG\\Pages\\ClientManagement' => __DIR__ . '/../..' . '/src/Pages/ClientManagement.php',
         'FOG\\Pages\\DashboardPage' => __DIR__ . '/../..' . '/src/Pages/DashboardPage.php',
         'FOG\\Pages\\FOGConfigurationPage' => __DIR__ . '/../..' . '/src/Pages/FOGConfigurationPage.php',

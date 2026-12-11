@@ -14,6 +14,7 @@
 namespace FOG\Assign;
 
 use FOG\Base\FOGBase;
+use FOG\Items\BundleItem;
 use FOG\Items\Software;
 
 /**
@@ -151,7 +152,7 @@ class Resolver extends FOGBase
         $ordered = self::_orderedGroupIDs($groupIDs);
         // Tiers three and four: the bundles the host and its groups grant.
         $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
-        $items = self::_bundleItems($grants, 'snapin');
+        $items = self::_bundleItems($grants, BundleItem::TYPE_SNAPIN);
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
@@ -273,7 +274,7 @@ class Resolver extends FOGBase
         $ordered = self::_orderedGroupIDs($groupIDs);
         // Tiers three and four: the bundles the host and its groups grant.
         $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
-        $items = self::_bundleItems($grants, 'software');
+        $items = self::_bundleItems($grants, BundleItem::TYPE_SOFTWARE);
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
@@ -491,7 +492,7 @@ class Resolver extends FOGBase
         $ordered = self::_orderedGroupIDs($groupIDs);
         // Tiers three and four: the bundles the host and its groups grant.
         $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
-        $items = self::_bundleItems($grants, 'printer');
+        $items = self::_bundleItems($grants, BundleItem::TYPE_PRINTER);
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
@@ -1009,10 +1010,17 @@ class Resolver extends FOGBase
      * @param string $type   software, snapin or printer
      *
      * @return array bundleID => [['id' => itemID, 'state' => mixed], ...]
+     * @throws \InvalidArgumentException when $type is not a bundle item type
      * @throws \RuntimeException on any query failure
      */
     private static function _bundleItems(array $grants, $type)
     {
+        // $type is written into the SQL below, so only a known one passes.
+        if (!in_array($type, BundleItem::TYPES, true)) {
+            throw new \InvalidArgumentException(
+                'Unknown bundle item type: ' . (string)$type
+            );
+        }
         $bundleIDs = [];
         foreach ($grants as $list) {
             foreach ($list as $grant) {

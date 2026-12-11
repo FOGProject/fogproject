@@ -189,6 +189,7 @@ abstract class FOGPage extends FOGBase
         'syncpath',
         'snapin',
         'software',
+        'bundle',
         'regprofile',
         'plugin',
         'printer',
@@ -601,6 +602,12 @@ abstract class FOGPage extends FOGBase
             'software' => [
                 _('Software'),
                 'fas fa-box-open'
+            ],
+            // Named lists of software, snapins and printers (#2707). Gated
+            // on bundle.view by the permission filter below.
+            'bundle' => [
+                _('Bundles'),
+                'fas fa-boxes-stacked'
             ],
             // Firmware release approval (#2457, phase 3).
             'firmware' => [
@@ -1204,6 +1211,9 @@ abstract class FOGPage extends FOGBase
                 return ['overview' => _('Overview'),
                         'list' => _('List All Software'),
                         'add' => _('Create New Software')];
+            case 'bundle':
+                return ['list' => _('List All Bundles'),
+                        'add' => _('Create New Bundle')];
             case 'storagegroup':
                 // Overview first, as for hosts, groups, images and snapins.
                 // storagegroup.view.

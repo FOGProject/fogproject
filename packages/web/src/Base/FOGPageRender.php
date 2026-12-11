@@ -92,6 +92,12 @@ trait FOGPageRender
      *                          a column headed "Associated" over a control
      *                          offering three answers describes something
      *                          else.
+     * @param bool   $lockAdd   whether "Add selected" is shown disabled and
+     *                          the Create New button is left out (#2707). The
+     *                          bundle page passes true when a grantor of the
+     *                          bundle is outside the user's sites. Remove
+     *                          stays live. Presentation only: the server
+     *                          refuses the add either way.
      *
      * @return void
      */
@@ -105,7 +111,8 @@ trait FOGPageRender
         $createNode = '',
         $noun = '',
         $allowRemove = true,
-        $assocHeader = ''
+        $assocHeader = '',
+        $lockAdd = false
     ) {
         $this->headerData = [
             $colHeader,
@@ -122,11 +129,15 @@ trait FOGPageRender
             )
             . '" ';
 
+        // A locked add carries data-add-locked, which the tab's script reads
+        // so a row selection does not enable the button again.
         $buttons = self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
-            $props
+            $lockAdd
+                ? $props . ' disabled="disabled" data-add-locked="1" '
+                : $props
         );
         if ($allowRemove) {
             $buttons .= self::makeButton(
@@ -138,7 +149,7 @@ trait FOGPageRender
         }
 
         $createModal = '';
-        if ($createNode !== '') {
+        if ($createNode !== '' && !$lockAdd) {
             $createModal = self::renderAssocCreate(
                 $tabSlug,
                 $createNode,
@@ -301,13 +312,23 @@ trait FOGPageRender
      * @param string $node      the node being edited: 'host' or 'group'
      * @param string $helpBlock the help line, translated, NOT escaped: it is
      *                          escaped here
+     * @param bool   $lockAdd   whether Link is shown disabled and Create is
+     *                          left out (#2707, a bundle with a grantor
+     *                          outside the user's sites). Presentation only.
      *
      * @return void
      */
-    protected function renderSoftwareGrid($tabSlug, $node, $helpBlock)
-    {
+    protected function renderSoftwareGrid(
+        $tabSlug,
+        $node,
+        $helpBlock,
+        $lockAdd = false
+    ) {
+        // 'bundle' (#2707) is a group-shaped owner: it has no parent to
+        // inherit from, so it takes the group's columns and wording.
         $canEdit = Authorization::can($node . '.edit');
         $isHost = 'host' === $node;
+        $isBundle = 'bundle' === $node;
         $level = $isHost ? SoftwareSet::levelOf($this->obj) : '';
         $e = function ($text) {
             return \Initiator::e($text);
@@ -327,15 +348,19 @@ trait FOGPageRender
                 "$tabSlug-link",
                 _('Link software'),
                 'btn btn-primary float-end',
-                ' type="button" '
+                $lockAdd
+                    ? ' type="button" disabled="disabled" data-add-locked="1" '
+                    : ' type="button" '
             );
             // Appends the Create button after Link, so it lands to its left.
-            $modals .= self::renderAssocCreate(
-                $tabSlug,
-                'software',
-                $buttons,
-                $this->obj->get('id')
-            );
+            if (!$lockAdd) {
+                $modals .= self::renderAssocCreate(
+                    $tabSlug,
+                    'software',
+                    $buttons,
+                    $this->obj->get('id')
+                );
+            }
             $modals .= self::makeModal(
                 "$tabSlug-linkModal",
                 _('Link software'),
@@ -380,7 +405,11 @@ trait FOGPageRender
                     "$tabSlug-remove-uninstall",
                     $isHost
                         ? _('Uninstall from this host')
-                        : _('Uninstall from this group\'s hosts'),
+                        : (
+                            $isBundle
+                                ? _('Uninstall from the hosts this bundle reaches')
+                                : _('Uninstall from this group\'s hosts')
+                        ),
                     'btn btn-danger',
                     ' type="button" '
                 ),
@@ -395,7 +424,9 @@ trait FOGPageRender
             // A group has no parent, so its Inherit says what an unset
             // action falls back to; a host's Inherit is explained by the
             // resolved text next to it.
-            'inheritGroup' => _('Not set (other groups, else package default)'),
+            'inheritGroup' => $isBundle
+                ? _('Not set (a later link, else package default)')
+                : _('Not set (other groups, else package default)'),
             'tplPackage' => _('{action} (package default)'),
             'tplPackageVia' => _('{action} (package default, via group {group})'),
             'tplGroup' => _('{action} (group {group})'),
@@ -621,6 +652,11 @@ trait FOGPageRender
      *                             add or remove. Pass the same expression the
      *                             page's info-card note uses (assocCount()),
      *                             so the two never disagree.
+     * @param string $joinExtra    an extra, trusted ON condition for a join
+     *                             table that holds several kinds of row (a
+     *                             bundle's items: the type column). Built by
+     *                             the caller from constants, never request
+     *                             input.
      *
      * @return void
      */
@@ -632,12 +668,14 @@ trait FOGPageRender
         $assocItemKey,
         $ownerKey,
         array $columns,
-        $assocCount = null
+        $assocCount = null,
+        $joinExtra = ''
     ) {
         $join = [
             "LEFT OUTER JOIN `$assocTable` ON "
             . "$itemKey = $assocItemKey "
             . "AND $ownerKey = '" . $this->obj->get('id') . "'"
+            . ('' !== $joinExtra ? " AND $joinExtra" : '')
         ];
         $extra = [];
         if (null !== $assocCount) {

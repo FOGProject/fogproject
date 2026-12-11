@@ -386,6 +386,7 @@ return array(
     'FOG\\Pages\\AgentActivityManagement' => $baseDir . '/src/Pages/AgentActivityManagement.php',
     'FOG\\Pages\\ApiDocumentation' => $baseDir . '/src/Pages/ApiDocumentation.php',
     'FOG\\Pages\\AuditManagement' => $baseDir . '/src/Pages/AuditManagement.php',
+    'FOG\\Pages\\BundleManagement' => $baseDir . '/src/Pages/BundleManagement.php',
     'FOG\\Pages\\ClientManagement' => $baseDir . '/src/Pages/ClientManagement.php',
     'FOG\\Pages\\DashboardPage' => $baseDir . '/src/Pages/DashboardPage.php',
     'FOG\\Pages\\FOGConfigurationPage' => $baseDir . '/src/Pages/FOGConfigurationPage.php',

@@ -1,0 +1,307 @@
+<?php
+/**
+ * The Bundles page, its two tab twins and its menu entry (#2707).
+ *
+ * Rules pinned:
+ *
+ *   - The Bundles page edit view has the General, Software, Snapins,
+ *     Printers and Granted to tabs, and its post handler reaches each;
+ *   - the Granted to tab lists only the groups and hosts in the user's
+ *     scope, says "%d more outside your sites" for the rest, and shows every
+ *     row with no count for a user with no boundary;
+ *   - a bundle with a grantor outside the user's sites shows a callout on the
+ *     Software, Snapins and Printers tabs and renders "Add selected" (and
+ *     Link software) disabled, with no Create button; Remove stays enabled.
+ *     A bundle with none shows no callout and an enabled control;
+ *   - the group and host edit pages carry a Bundles tab, and each renders;
+ *   - every NEW item a Bundles tab posts reaches Bundle::addItems(), and a
+ *     group's reaches Group::addBundles();
+ *   - the sidebar lists Bundles right after Software only for a user who
+ *     holds bundle.view.
+ *
+ * Only the database is faked. The page methods run for real.
+ *
+ * Usage: php tests/bundle-pages.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\User;
+use FOG\Pages\BundleManagement;
+use FOG\Pages\GroupManagement;
+use FOG\Pages\HostManagement;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('bundle-pages');
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+$root = dirname(__DIR__) . '/packages/web';
+
+$GLOBALS['node'] = 'bundle';
+$GLOBALS['sub'] = 'edit';
+
+// A signed-in user who may edit bundles: the software grid only draws its
+// write controls (Link, Save) for bundle.edit.
+$user = (new User())->set('id', 3)->set('name', 'menu');
+foreach (['FOGBase', 'Authorization'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic(
+    'Authorization',
+    '_permCache',
+    [3 => ['bundle.view', 'bundle.edit']]
+);
+
+/**
+ * A bundle stand-in: an id, and the answer to the scope question.
+ */
+class BundlePagesStubBundle
+{
+    /** @var bool */
+    public $outside = false;
+    public function get($key)
+    {
+        return 'id' === $key ? 5 : '';
+    }
+    public function hasGrantorsOutsideScope()
+    {
+        return $this->outside;
+    }
+}
+
+/**
+ * The page with its three data seams answered by the test: who grants the
+ * bundle, the user's boundary, and the names.
+ */
+class BundlePagesPage extends BundleManagement
+{
+    /** @var array class => ids */
+    public $grantors = [];
+    /** @var array node => ids|null */
+    public $scopes = [];
+    protected function _grantorIds($class, $field)
+    {
+        return $this->grantors[$class] ?? [];
+    }
+    protected function _scopeFor($node)
+    {
+        return $this->scopes[$node] ?? null;
+    }
+    protected function _grantNames($node, array $ids)
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            $out[$id] = $node . '-' . $id;
+        }
+        return $out;
+    }
+}
+
+/**
+ * Builds a page without its constructor and gives it an object.
+ *
+ * @param string $class the page class
+ * @param object $obj   the object it edits
+ *
+ * @return object
+ */
+function pageWith($class, $obj)
+{
+    $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+    $ref = new \ReflectionProperty('FOG\\Base\\FOGPage', 'obj');
+    $ref->setAccessible(true);
+    $ref->setValue($page, $obj);
+    return $page;
+}
+
+/**
+ * Runs one page method and returns what it echoed.
+ *
+ * @param object $page   the page
+ * @param string $method the method
+ *
+ * @return string
+ */
+function captured($page, $method)
+{
+    ob_start();
+    try {
+        $page->{$method}();
+    } finally {
+        $out = ob_get_clean();
+    }
+    return $out;
+}
+
+// 1. splitByScope: the one place the filter lives.
+list($vis, $hid) = BundleManagement::splitByScope([1, 2, 3, 4], null);
+$t->check('no boundary: every id visible, none hidden', [1, 2, 3, 4] === $vis && 0 === $hid);
+list($vis, $hid) = BundleManagement::splitByScope([1, 2, 3, 4], [2, 4, 9]);
+$t->check('a boundary keeps only the ids in scope', [2, 4] === $vis);
+$t->check('a boundary counts the others', 2 === $hid);
+list($vis, $hid) = BundleManagement::splitByScope([1, 2], []);
+$t->check('an empty scope is deny-all, not no boundary', [] === $vis && 2 === $hid);
+
+// 2. The Granted to tab.
+$stub = new BundlePagesStubBundle();
+$page = pageWith('BundlePagesPage', $stub);
+$page->grantors = [
+    'groupbundleassociation' => [1, 9, 10],
+    'bundleassociation' => [7, 8]
+];
+$page->scopes = ['group' => [1, 2, 3], 'host' => [7]];
+$out = captured($page, 'bundleGrantedTo');
+$t->check('an in-scope group is listed', false !== strpos($out, 'group-1'));
+$t->check('an out-of-scope group is not listed', false === strpos($out, 'group-9') && false === strpos($out, 'group-10'));
+$t->check(
+    'the groups card says how many are outside',
+    false !== strpos($out, '2 more outside your sites')
+);
+$t->check('an in-scope host is listed', false !== strpos($out, 'host-7'));
+$t->check('an out-of-scope host is not listed', false === strpos($out, 'host-8'));
+$t->check(
+    'the hosts card says how many are outside',
+    false !== strpos($out, '1 more outside your sites')
+);
+$page->scopes = ['group' => null, 'host' => null];
+$out = captured($page, 'bundleGrantedTo');
+$t->check(
+    'a user with no boundary sees every group and host',
+    false !== strpos($out, 'group-9') && false !== strpos($out, 'group-10')
+    && false !== strpos($out, 'host-8')
+);
+$t->check('a user with no boundary sees no count line', false === strpos($out, 'more outside your sites'));
+$page->grantors = [];
+$out = captured($page, 'bundleGrantedTo');
+$t->check('no grantor says so, with no count', false !== strpos($out, 'Not granted to any group.') && false === strpos($out, 'more outside'));
+
+// 3. The locked add.
+$callout = 'This bundle is granted to hosts outside your sites. '
+    . 'Only an administrator with access to those sites can add items to it.';
+foreach ([
+    'bundleSnapins' => 'bundle-snapin',
+    'bundlePrinters' => 'bundle-printer'
+] as $method => $slug) {
+    $stub->outside = true;
+    $out = captured(pageWith('BundlePagesPage', $stub), $method);
+    $t->check("$method shows the callout when locked", false !== strpos($out, $callout));
+    $t->check(
+        "$method renders Add selected disabled when locked",
+        1 === preg_match('/<button id="' . $slug . '-send"[^>]*disabled="disabled"/', $out)
+    );
+    $t->check(
+        "$method leaves Remove selected enabled when locked",
+        1 === preg_match('/<button id="' . $slug . '-remove"/', $out)
+        && 1 !== preg_match('/<button id="' . $slug . '-remove"[^>]*disabled/', $out)
+    );
+    $t->check("$method has no Create New button when locked", false === strpos($out, $slug . '-create'));
+    $stub->outside = false;
+    $out = captured(pageWith('BundlePagesPage', $stub), $method);
+    $t->check("$method shows no callout when not locked", false === strpos($out, $callout));
+    $t->check(
+        "$method renders Add selected enabled when not locked",
+        1 === preg_match('/<button id="' . $slug . '-send"/', $out)
+        && 1 !== preg_match('/<button id="' . $slug . '-send"[^>]*disabled/', $out)
+    );
+}
+$stub->outside = true;
+$out = captured(pageWith('BundlePagesPage', $stub), 'bundleSoftware');
+$t->check('bundleSoftware shows the callout when locked', false !== strpos($out, $callout));
+$t->check(
+    'bundleSoftware renders Link software disabled when locked',
+    1 === preg_match('/<button id="bundle-software-link"[^>]*disabled="disabled"/', $out)
+);
+$stub->outside = false;
+$out = captured(pageWith('BundlePagesPage', $stub), 'bundleSoftware');
+$t->check('bundleSoftware shows no callout when not locked', false === strpos($out, $callout));
+$t->check(
+    'bundleSoftware renders the software grid for the bundle node',
+    false !== strpos($out, 'id="bundle-software-grid"')
+);
+
+// 4. The edit view carries the five tabs, and the post reaches each.
+$src = file_get_contents($root . '/src/Pages/BundleManagement.php');
+foreach (['bundle-general', 'bundle-software', 'bundle-snapin', 'bundle-printer', 'bundle-granted'] as $tab) {
+    $t->check("the edit view has the $tab tab", false !== strpos($src, "'id' => '$tab'"));
+}
+foreach (['bundleGeneralPost', 'bundleSoftwarePost', 'bundleSnapinPost', 'bundlePrinterPost'] as $post) {
+    $t->check("editPost reaches $post", false !== strpos($src, '$this->' . $post . '()'));
+}
+$t->check(
+    'a new item reaches Bundle::addItems() with its type',
+    false !== strpos($src, '$this->obj->addItems($type, $items)')
+    && false !== strpos($src, "_itemsPost('software'")
+    && false !== strpos($src, "_itemsPost('snapin'")
+    && false !== strpos($src, "_itemsPost('printer'")
+);
+$t->check(
+    'the Granted to tab asks Authorization for the boundary of each node',
+    false !== strpos($src, 'Authorization::scopedObjectIDs($node)')
+);
+
+// 5. The group and host Bundles tabs.
+$groupSrc = file_get_contents($root . '/src/Pages/GroupManagement.php');
+$hostSrc = file_get_contents($root . '/src/Pages/HostManagement.php');
+$t->check("the group edit view has the group-bundle tab", false !== strpos($groupSrc, "'id' => 'group-bundle'"));
+$t->check("the host edit view has the host-bundle tab", false !== strpos($hostSrc, "'id' => 'host-bundle'"));
+$t->check(
+    "a new group bundle reaches Group::addBundles()",
+    false !== strpos($groupSrc, "assocPost('addBundles', 'removeBundles')")
+);
+$t->check(
+    "a new host bundle reaches Host::addBundles()",
+    false !== strpos($hostSrc, "assocPost('addBundles', 'removeBundles')")
+);
+$grp = new class {
+    public function get($key)
+    {
+        return 'id' === $key ? 4 : '';
+    }
+};
+$GLOBALS['node'] = 'group';
+$out = captured(pageWith('FOG\\Pages\\GroupManagement', $grp), 'groupBundles');
+$t->check('the group Bundles tab renders its grid', false !== strpos($out, 'group-bundle-table'));
+$t->check('the group Bundles tab renders Add selected', false !== strpos($out, 'id="group-bundle-send"'));
+$t->check('the group Bundles tab renders its order list', false !== strpos($out, 'group-bundle-order-list'));
+$GLOBALS['node'] = 'host';
+$out = captured(pageWith('FOG\\Pages\\HostManagement', $grp), 'hostBundles');
+$t->check('the host Bundles tab renders its grid', false !== strpos($out, 'host-bundle-table'));
+$t->check('the host Bundles tab renders Add selected', false !== strpos($out, 'id="host-bundle-send"'));
+$t->check('the host Bundles tab renders its order list', false !== strpos($out, 'host-bundle-order-list'));
+
+// 6. The menu entry: after Software, only with bundle.view.
+$GLOBALS['node'] = 'home';
+/**
+ * Builds the sidebar for a user holding these permissions.
+ *
+ * @param array $perms the permission names
+ *
+ * @return string
+ */
+function sidebarFor(array $perms)
+{
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $main = [];
+    $hook = [];
+    return (string)\FOG\Base\FOGPage::buildMainMenuItems($main, $hook);
+}
+$withBundle = sidebarFor(['host.view', 'software.view', 'bundle.view']);
+$without = sidebarFor(['host.view', 'software.view']);
+$t->check('the sidebar lists Bundles with bundle.view', false !== strpos($withBundle, 'node=bundle'));
+$t->check('the sidebar hides Bundles without bundle.view', false === strpos($without, 'node=bundle'));
+// Software has sub-links of its own, so its LAST node= is where its entry
+// ends; the next node= after it must be Bundles.
+$swAt = strrpos(substr($withBundle, 0, (int)strpos($withBundle, 'node=bundle')), 'node=software');
+$bAt = strpos($withBundle, 'node=bundle');
+$nextAt = strpos($withBundle, 'node=', (int)$swAt + 1);
+while (false !== $nextAt && 0 === strpos(substr($withBundle, $nextAt), 'node=software')) {
+    $nextAt = strpos($withBundle, 'node=', $nextAt + 1);
+}
+$t->check(
+    'Bundles sits right after Software',
+    false !== $swAt && false !== $bAt && $nextAt === $bAt
+);
+
+$t->finish();

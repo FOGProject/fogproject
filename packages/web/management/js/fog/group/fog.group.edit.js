@@ -325,6 +325,25 @@
         id: Common.id
     });
 
+    // ---------------------------------------------------------------
+    // BUNDLES TAB (#2707)
+    // Association area, then the order list under it. Association goes
+    // through Group::addBundles(), which writes one grant row on the group.
+    var groupBundleOrder = $.registerOrderList({
+        list: '#group-bundle-order-list',
+        save: '#group-bundle-order-save',
+        sub: 'getBundleOrderList',
+        field: 'bundleorder',
+        empty: 'No bundles are granted by this group.'
+    });
+    var groupBundlesTable = $.registerAssociationTab({
+        slug: 'group-bundle',
+        item: 'bundle',
+        sub: 'getBundlesList',
+        afterCommit: groupBundleOrder.load
+    });
+    $.registerCreateAndAssociate('group-bundle', groupBundlesTable);
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB
@@ -663,6 +682,7 @@
         groupHostsTable.search(Common.search).draw();
         groupPrintersTable.search(Common.search).draw();
         groupSnapinsTable.search(Common.search).draw();
+        groupBundlesTable.search(Common.search).draw();
         if (groupSoftwareTable) {
             groupSoftwareTable.search(Common.search).draw();
         }

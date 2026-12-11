@@ -15677,7 +15677,7 @@ $this->schema[] = [
     . "`biType` varchar(10) NOT NULL, "
     . "`biItemID` int(11) NOT NULL, "
     . "`biSequence` int(11) NOT NULL DEFAULT 0, "
-    . "`biState` varchar(10) DEFAULT NULL, "
+    . "`biState` varchar(8) DEFAULT NULL, "
     . "PRIMARY KEY (`biID`), "
     . "UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",

@@ -336,7 +336,7 @@ class SoftwareGrid
         array $byID,
         array $groupNames,
         array $statuses,
-        array $bundleNames = []
+        array $bundleNames
     ) {
         $row = self::_baseRow($entry, $linked, $state);
         $id = $row['id'];
