@@ -88,15 +88,15 @@ fi
 # for the return line cannot tell the two apart -- the text is identical -- so
 # assert the ADJACENCY: the return must be emitted inside the `location / {`
 # opened on the line before it.
-locline=$(src | grep -n 'echo "    location / {"' | head -1 | cut -d: -f1)
-retline=$(src | grep -n 'echo "        return 308 https' | head -1 | cut -d: -f1)
+locline=$(src | grep -n 'echo "    location / {"' | awk 'NR == 1' | cut -d: -f1)
+retline=$(src | grep -n 'echo "        return 308 https' | awk 'NR == 1' | cut -d: -f1)
 if [[ -n $locline && -n $retline && $((retline - locline)) -eq 1 ]]; then
     ok "nginx emits the redirect inside location /, not at server level"
 else
     bad "nginx redirect is not immediately inside a location block (loc=$locline ret=$retline) -- exclusions become dead code"
 fi
 
-if src | grep -q 'RewriteCond %{REQUEST_URI} !\^${webrootre}service/${nbdir}/'; then
+if src | grep 'RewriteCond %{REQUEST_URI} !\^${webrootre}service/${nbdir}/' >/dev/null; then
     ok "Apache exempts each netboot directory with an anchored RewriteCond"
 else
     bad "Apache netboot exemption missing or no longer anchored on \${webrootre}"
@@ -105,7 +105,7 @@ fi
 # The reconstruction in section 3 hardcodes R=308, so pin the installer's own
 # line here; otherwise the emission could drift back to a bare [R] (a 302)
 # with every behavioral check still green.
-if src | grep -q 'RewriteRule ^/?(.\*)\\$ https://%{HTTP_HOST}/\\$1 \[R=308,L\]'; then
+if src | grep 'RewriteRule ^/?(.\*)\\$ https://%{HTTP_HOST}/\\$1 \[R=308,L\]' >/dev/null; then
     ok "Apache redirects with a 308, which keeps a POST's body"
 else
     bad "Apache redirect is not [R=308,L] -- a bare [R] is a 302 and drops FOS's POST body"
@@ -237,8 +237,12 @@ else
     echo "        return 308 https://\$host\$request_uri;" >> "$etcconf"
     echo "    }" >> "$etcconf"
 
-    nport=$(( 20000 + RANDOM % 20000 ))
     mkdir -p "$tmp/nglogs" "$tmp/ngtmp"
+    # A random port can be taken by a test running beside this one, so a
+    # bind failure picks another and retries (nginx cannot listen on port 0
+    # and report the port it got).
+    for _try in 1 2 3 4 5; do
+    nport=$(( 20000 + RANDOM % 20000 ))
     {
         echo "pid $tmp/nginx.pid;"
         echo "error_log $tmp/nglogs/error.log;"
@@ -259,8 +263,12 @@ else
         echo "  }"
         echo "}"
     } > "$tmp/nginx.conf"
+    nginx -c "$tmp/nginx.conf" -p "$tmp" 2>"$tmp/ng.err" && { ngok=1; break; }
+    ngok=0
+    grep 'Address already in use' "$tmp/ng.err" >/dev/null || break
+    done
 
-    if ! nginx -c "$tmp/nginx.conf" -p "$tmp" 2>"$tmp/ng.err"; then
+    if [[ $ngok -ne 1 ]]; then
         bad "nginx would not start on the generated config"
         sed 's/^/        /' "$tmp/ng.err" | head -3
     else
@@ -311,8 +319,10 @@ else
     echo "    RewriteCond %{HTTPS} off" >> "$etcconf"
     echo "    RewriteRule ^/?(.*)\$ https://%{HTTP_HOST}/\$1 [R=308,L]" >> "$etcconf"
 
-    aport=$(( 20000 + RANDOM % 20000 ))
     modline() { [[ -f $modroot/$2 ]] && echo "LoadModule $1 $modroot/$2"; }
+    # Same retry as nginx: a parallel test can hold the random port.
+    for _try in 1 2 3 4 5; do
+    aport=$(( 20000 + RANDOM % 20000 ))
     {
         echo "ServerRoot $tmp"
         echo "PidFile $tmp/httpd.pid"
@@ -337,8 +347,12 @@ else
         cat "$etcconf"
         echo "</VirtualHost>"
     } > "$tmp/httpd.conf"
+    "$httpd_bin" -f "$tmp/httpd.conf" -k start 2>"$tmp/ap.err" && { apok=1; break; }
+    apok=0
+    grep 'Address already in use' "$tmp/ap.err" >/dev/null || break
+    done
 
-    if ! "$httpd_bin" -f "$tmp/httpd.conf" -k start 2>"$tmp/ap.err"; then
+    if [[ $apok -ne 1 ]]; then
         bad "$httpd_bin would not start on the generated vhost"
         sed 's/^/        /' "$tmp/ap.err" "$tmp/httpd-error.log" 2>/dev/null | grep -v '^ *$' | head -5
     else
