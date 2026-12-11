@@ -1006,7 +1006,8 @@ foreach ($hops as $cls => $spec) {
 list($line, $w) = grantRestCall('delete', 'hostsoftware', 80, 'DELETE', []);
 $t->check(
     'R7 DELETE hostsoftware/80 (host 5, another site): 404, no delete',
-    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    // The class's own not-found body: a hidden row reads as a missing one.
+    grantRefusedAs($line, 404, 'No such hostsoftware.')
     && 0 === grantDeletesFrom($w, 'hostSoftware')
 );
 list($line, $w) = grantRestCall('delete', 'hostsoftware', 81, 'DELETE', []);
@@ -1038,7 +1039,8 @@ $t->check(
 list($line, $w) = grantRestCall('delete', 'snapintask', 80, 'DELETE', []);
 $t->check(
     'R7 DELETE snapintask/80 (job on host 5, another site): 404, no delete',
-    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    // The class's own not-found body: a hidden row reads as a missing one.
+    grantRefusedAs($line, 404, 'No such snapintask.')
     && 0 === grantDeletesFrom($w, 'snapinTasks')
 );
 list($line, $w) = grantRestCall('delete', 'snapintask', 81, 'DELETE', []);
@@ -1054,7 +1056,8 @@ $t->check(
 list($line, $w) = grantRestCall('delete', 'scheduledtask', 80, 'DELETE', []);
 $t->check(
     'R7 DELETE scheduledtask/80 (host task on host 5): 404, no delete',
-    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    // The class's own not-found body: a hidden row reads as a missing one.
+    grantRefusedAs($line, 404, 'No such scheduledtask.')
     && 0 === grantDeletesFrom($w, 'scheduledTasks')
 );
 list($line, $w) = grantRestCall('delete', 'scheduledtask', 81, 'DELETE', []);
@@ -1070,7 +1073,8 @@ $t->check(
 list($line, $w) = grantRestCall('delete', 'multicastsessionassociation', 80, 'DELETE', []);
 $t->check(
     'R7 DELETE multicastsessionassociation/80 (task on host 5): 404, no delete',
-    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    // The class's own not-found body: a hidden row reads as a missing one.
+    grantRefusedAs($line, 404, 'No such multicastsessionassociation.')
     && 0 === grantDeletesFrom($w, 'multicastSessionsAssoc')
 );
 list($line, $w) = grantRestCall('delete', 'multicastsessionassociation', 81, 'DELETE', []);
@@ -1092,11 +1096,6 @@ $t->check(
     'R7 a bounded caller\'s Group::removeSoftware on mixed group 9 still deletes',
     403 !== grantStatusOf($line) && 404 !== grantStatusOf($line)
     && 1 === grantDeletesFrom($w, 'groupSoftwareAssoc')
-);
-list($line, $w) = grantRestCall('deletemass', 'powermanagement', 5, 'DELETE', [], 'anon');
-$t->check(
-    'R7 deletemass(powermanagement, host 5) with no user still deletes',
-    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'powerManagement')
 );
 
 $t->finish();

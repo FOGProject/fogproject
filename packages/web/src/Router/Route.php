@@ -10223,7 +10223,9 @@ class Route extends FOGBase
             // instead of a bare row delete that orphaned every association.
             return self::deletemass($class, $whereItems);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            // A 404 answers the class's own not-found body, so a row the
+            // caller cannot see reads the same as a row that is missing.
+            self::_sendCaughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }
