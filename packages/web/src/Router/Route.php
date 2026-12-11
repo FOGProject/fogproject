@@ -152,6 +152,17 @@ class Route extends FOGBase
      */
     const API_V1_SEGMENT = 'api/v1';
     /**
+     * Body keys a model's save() drops or rewrites, so the type check
+     * (#2698) does not judge them as sent. RegProfile::save() never writes
+     * menuID, nor nextNumber on an edit (a bad nextNumber on a create goes
+     * to the database, as before). Setting::save() strips comment
+     * lines from FOG_DEBUG_SSH_KEYS before it stores the value.
+     */
+    const SAVE_REWRITES = [
+        'regprofile' => ['menuID', 'nextNumber'],
+        'setting' => ['value'],
+    ];
+    /**
      * When a column-spelled body key was deprecated: 2026-12-10T00:00:00Z.
      */
     const COLUMN_KEYS_DEPRECATED_SINCE = 1796860800;
@@ -8435,6 +8446,28 @@ class Route extends FOGBase
                     );
                 }
             }
+            // The other types the database refuses (#2698), judged on the
+            // value the model's set() leaves, not the raw body value. A key
+            // the model's save() drops or rewrites is not stored as sent,
+            // so it is not judged here.
+            $problem = in_array(
+                $property,
+                self::SAVE_REWRITES[$classname] ?? [],
+                true
+            ) ? '' : self::_columnValueProblem(
+                $property,
+                $table,
+                (string)$column,
+                self::_valueAfterSet($classname, $property, $value, $stored),
+                $classVars
+            );
+            if ('' !== $problem) {
+                self::setErrorMessage(
+                    $problem,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem($property, 'validation.invalid', $problem)
+                );
+            }
             if (!preg_match(
                 '/^(?:var)?char\((\d+)\)/i',
                 self::columnType($table, (string)$column),
@@ -8458,6 +8491,312 @@ class Route extends FOGBase
             );
         }
     }
+
+    /**
+     * The value the model will store for a body key, or $stored.
+     *
+     * Some models change a value in set(): User hashes a password and Task
+     * turns a 10-digit epoch into a date. The column checks must judge that
+     * result, not the raw body value. A scratch object with no id takes the
+     * set(); a set() that throws leaves the trimmed raw value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param string $property  The body key.
+     * @param mixed  $value     The scalar body value.
+     * @param mixed  $stored    The trimmed body value.
+     *
+     * @return mixed
+     */
+    private static function _valueAfterSet($classname, $property, $value, $stored)
+    {
+        try {
+            $scratch = self::getClass($classname);
+            $scratch->set($property, $value);
+            $after = $scratch->get($property);
+        } catch (\Throwable $e) {
+            // Deliberate: the real set() later in this request throws the
+            // same error and answers it. This check only judges what set()
+            // would leave, so it falls back to the raw value.
+            return $stored;
+        }
+        if (!is_scalar($after) || false === $after) {
+            return $stored;
+        }
+
+        return is_string($after) ? trim($after) : $after;
+    }
+
+    /**
+     * Why the database would refuse this value for its column, or '' (#2698).
+     *
+     * The same manifest question as the length check, for the other types:
+     * an integer out of range or not a number, an enum outside its list, a
+     * date that is not one, a text over its byte limit, and a 4-byte
+     * character in a utf8mb3 column. Strict SQL mode refuses each of these
+     * and the route answered 500 for a bad value. A value the ORM already
+     * turns into a valid one is left alone: '' (save() writes NULL, 0 or the
+     * first enum member for it), and a non-number in a key that ends in "id"
+     * (save() writes NULL or 0 for it).
+     *
+     * @param string $property  The body key.
+     * @param string $table     The database table.
+     * @param string $column    The database column.
+     * @param mixed  $stored    The value the model will store (trimmed).
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string the problem, naming the field, or ''
+     */
+    private static function _columnValueProblem(
+        $property,
+        $table,
+        $column,
+        $stored,
+        $classVars
+    ) {
+        $type = self::columnType($table, $column);
+        // The type name is parsed once: the helpers take its parts.
+        if (!preg_match('/^\w+/', $type, $m)) {
+            return '';
+        }
+        $kind = strtolower($m[0]);
+        $intSizes = ['tinyint' => 'tiny', 'smallint' => 'small', 'mediumint' => 'medium', 'int' => '', 'bigint' => 'big'];
+        if (isset($intSizes[$kind])) {
+            return self::_intProblem(
+                $property,
+                $intSizes[$kind],
+                (bool)preg_match('/\bunsigned\b/i', $type),
+                $stored,
+                (array)($classVars['databaseFieldsNotInt'] ?? [])
+            );
+        }
+        if (in_array($kind, ['date', 'datetime', 'timestamp'], true)) {
+            // createdTime falls back to now() in save() when it is not a date.
+            return 'createdTime' === $property
+                ? ''
+                : self::_dateProblem($property, $kind, $stored);
+        }
+        if (!in_array($kind, ['enum', 'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'], true)) {
+            return '';
+        }
+        if ('enum' === $kind) {
+            $problem = self::_enumProblem($property, $type, $stored);
+        } else {
+            $problem = self::_textBytesProblem($property, $kind, $stored);
+        }
+        if ('' !== $problem) {
+            return $problem;
+        }
+        // A 4-byte character needs utf8mb4. Counted by lead byte, as the
+        // column refuses it, so a body string with one fails here and not as
+        // an incorrect string value (error 1366).
+        if (is_string($stored)
+            && preg_match('/[\xF0-\xF4]/', $stored)
+            && in_array(self::columnCharset($table, $column), ['utf8', 'utf8mb3'], true)
+        ) {
+            return sprintf(
+                _('%s contains a character this field cannot store'),
+                $property
+            );
+        }
+
+        return '';
+    }
+
+    /**
+     * An integer column's problem with a value, or ''.
+     *
+     * @param string $property The body key.
+     * @param string $size     tiny, small, medium, big or ''.
+     * @param bool   $unsigned Whether the column is unsigned.
+     * @param mixed  $stored   The value as save() would store it.
+     * @param array  $notInt   The model's keys that end in "id" and are strings.
+     *
+     * @return string
+     */
+    private static function _intProblem($property, $size, $unsigned, $stored, $notInt)
+    {
+        if (is_bool($stored) || '' === $stored) {
+            return '';
+        }
+        $lower = strtolower($property);
+        if ('id' === $lower) {
+            // save() keeps a positive integer and leaves the column out
+            // for anything else.
+            return '';
+        }
+        if ('id' === substr($lower, -2) && !in_array($property, $notInt, true)) {
+            // save() turns anything but an integer of 1 or more into NULL or
+            // 0, so only an integer can be out of range. Mirrors the "id"
+            // key rule in FOGController::save(); change both together.
+            $whole = filter_var($stored, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $whole) {
+                return '';
+            }
+            $stored = (string)$whole;
+        }
+        // [max, |min|, unsigned max] of each size, as digits: bigint is past
+        // PHP's int.
+        $limits = [
+            'tiny' => ['127', '128', '255'],
+            'small' => ['32767', '32768', '65535'],
+            'medium' => ['8388607', '8388608', '16777215'],
+            '' => ['2147483647', '2147483648', '4294967295'],
+            'big' => ['9223372036854775807', '9223372036854775808', '18446744073709551615'],
+        ][$size];
+        $max = $unsigned ? $limits[2] : $limits[0];
+        // Built only for a refusal: most values fit.
+        $message = function () use ($property, $unsigned, $limits, $max) {
+            return sprintf(
+                _('%1$s must be a whole number from %2$s to %3$s'),
+                $property,
+                $unsigned ? '0' : '-' . $limits[1],
+                $max
+            );
+        };
+        if (is_float($stored) || (is_string($stored) && !preg_match('/^[+-]?\d+$/', $stored))) {
+            // The server rounds a numeric string such as '3.5' or '1e3'
+            // and refuses a non-number.
+            if (!is_numeric($stored) || !is_finite((float)$stored)) {
+                return $message();
+            }
+            $rounded = round((float)$stored);
+            $low = $unsigned ? 0.0 : -(float)$limits[1];
+
+            return $rounded > (float)$max || $rounded < $low ? $message() : '';
+        }
+        $digits = (string)$stored;
+        $negative = '-' === $digits[0];
+        $digits = ltrim($digits, '+-');
+        $digits = ltrim($digits, '0');
+        if ('' === $digits) {
+            $digits = '0';
+            $negative = false;
+        }
+        $bound = $negative ? $limits[1] : $max;
+        $fits = strlen($digits) !== strlen($bound)
+            ? strlen($digits) < strlen($bound)
+            : strcmp($digits, $bound) <= 0;
+        if ($negative && $unsigned) {
+            $fits = false;
+        }
+
+        return $fits ? '' : $message();
+    }
+
+    /**
+     * A date column's problem with a value, or ''.
+     *
+     * Refuses only what strict SQL mode is known to refuse: a value with no
+     * digit, and the canonical Y-m-d[ H:i:s] spelling naming a day or time
+     * that does not exist (or a timestamp before 1970). Every other spelling
+     * goes to the database, which reads many more forms than a pattern here
+     * can list (any punctuation, compact digits, two-digit years). A
+     * spelling the database refuses still answers 500, as before. A zero
+     * date passes: the server stores it. '' passes: save() writes NULL.
+     *
+     * @param string $property The body key.
+     * @param string $kind     date, datetime or timestamp.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _dateProblem($property, $kind, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text) {
+            return '';
+        }
+        $ok = true;
+        if (!preg_match('/\d/', $text)) {
+            $ok = false;
+        } elseif (preg_match(
+            '/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?)?$/',
+            $text,
+            $m
+        )) {
+            $year = (int)$m[1];
+            $month = (int)$m[2];
+            $day = (int)$m[3];
+            $zero = 0 === $year && 0 === $month && 0 === $day;
+            $ok = ($zero || ($month <= 12 && $day <= 31
+                    && (0 === $month || 0 === $day || checkdate($month, $day, $year))))
+                && (int)($m[4] ?? 0) <= 23
+                && (int)($m[5] ?? 0) <= 59
+                && (int)($m[6] ?? 0) <= 59
+                && ('timestamp' !== $kind || $zero || $year >= 1970);
+        }
+        if ($ok) {
+            return '';
+        }
+
+        return sprintf(_('%1$s is not a valid %2$s'), $property, $kind);
+    }
+
+    /**
+     * An enum column's problem with a value, or ''.
+     *
+     * The server matches a member without regard to case or trailing
+     * spaces, and takes a number from 1 to the member count as its position.
+     * '' passes: save() writes the first member for it.
+     *
+     * @param string $property The body key.
+     * @param string $type     The column type from the manifest.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _enumProblem($property, $type, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text
+            || !preg_match("/^enum\\s*\\(\\s*((?:'(?:[^']|'')*'\\s*,?\\s*)+)\\)/i", $type, $list)
+            || !preg_match_all("/'((?:[^']|'')*)'/", $list[1], $members)
+        ) {
+            return '';
+        }
+        $names = [];
+        foreach ($members[1] as $member) {
+            $names[] = mb_strtolower(rtrim(str_replace("''", "'", $member)), 'UTF-8');
+        }
+        if (in_array(mb_strtolower($text, 'UTF-8'), $names, true)
+            || (ctype_digit($text) && (int)$text >= 1 && (int)$text <= count($names))
+        ) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s must be one of: %2$s'),
+            $property,
+            implode(', ', $names)
+        );
+    }
+
+    /**
+     * A text column's problem with a value's length in bytes, or ''.
+     *
+     * Only text, mediumtext and longtext have a byte limit; char and varchar
+     * are counted in characters by the check above.
+     *
+     * @param string $property The body key.
+     * @param string $kind     The lowercased column type name.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _textBytesProblem($property, $kind, $stored)
+    {
+        $limits = ['text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295];
+        if (!isset($limits[$kind]) || strlen((string)$stored) <= $limits[$kind]) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s is longer than %2$d bytes'),
+            $property,
+            $limits[$kind]
+        );
+    }
+
     /**
      * Refuse a task or scheduled task row of a type the user may not start.
      *
