@@ -1916,6 +1916,13 @@ msgstr "Inny obiekt ma już tę nazwę. Klasy, w których nazwy nie muszą być 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Inny rekord nadal odwołuje się do tego obiektu i baza odmówiła usunięcia. Komunikat wskazuje zależność; ponów po jej usunięciu lub zmianie."
 
+#, fuzzy, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr "Odpowiedź przyszła z zapisanego adresu, którego serwer nie może zweryfikować; sprawdzono ponownie według nazwy"
 

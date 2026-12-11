@@ -1901,6 +1901,13 @@ msgstr ""
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "別のレコードがこのレコードを参照しているため、データベースが削除を拒否しました。メッセージに参照元が示されています。参照先を変更するか参照元を削除してから、再試行してください。"
 
+#, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr "このサーバーで検証できない保存済みアドレスから応答があったため、名前で再確認しました"
 
