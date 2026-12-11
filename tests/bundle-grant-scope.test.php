@@ -1344,6 +1344,45 @@ $assocWorld = [
         ]
     ] + worldWith()['t']
 ];
+// #2722: both bundle join classes refuse a non-whole owner or bundle id with
+// a 400 and write nothing. bundleassociation gets it from GRANT_CLASS_FIELDS
+// (_assertGrantIdsWhole); groupbundleassociation already answered 400 from
+// Bundle::assertWholeIds() and the group reference check, and this pins it.
+foreach ([
+    ['groupbundleassociation', 'groupID', 'groupBundleAssoc', []],
+    ['bundleassociation', 'hostID', 'bundleAssoc', $assocWorld]
+] as list($cls, $ownerField, $table, $world)) {
+    foreach (['bundleID', $ownerField] as $field) {
+        $post = ['groupID' => 1, 'hostID' => 1, 'bundleID' => 4];
+        $post[$field] = '5.6';
+        list($line, $writes) = restCall(
+            'create',
+            $cls,
+            0,
+            'POST',
+            $post,
+            $world
+        );
+        $t->check(
+            "POST $cls {{$field}: \"5.6\"}: 400, no row",
+            refusedStatus($line, 400, WHOLE_ID_MSG)
+            && 0 === writesTo($writes, $table)
+        );
+        list($line, $writes) = restCall(
+            'edit',
+            $cls,
+            1,
+            'PUT',
+            [$field => '5.6'],
+            $world
+        );
+        $t->check(
+            "PUT $cls/1 {{$field}: \"5.6\"}: 400, no row",
+            refusedStatus($line, 400, WHOLE_ID_MSG)
+            && 0 === writesTo($writes, $table)
+        );
+    }
+}
 list($line, $writes) = restCall(
     'edit',
     'bundleassociation',
