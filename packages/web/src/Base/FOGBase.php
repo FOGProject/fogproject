@@ -3831,7 +3831,8 @@ abstract class FOGBase
         return FOG_CACHE_DIR . DS . '.settings_cache_flush';
     }
     /**
-     * Current mtime of the cross-process flush signal file (0 if absent).
+     * Current mtime of the cross-process flush signal file (0 if absent, or
+     * if its mtime is in the future).
      *
      * @return int
      */
@@ -3839,7 +3840,12 @@ abstract class FOGBase
     {
         $file = self::_cacheFlushFile();
         clearstatcache(true, $file);
-        return is_file($file) ? (int) filemtime($file) : 0;
+        $mtime = is_file($file) ? (int) filemtime($file) : 0;
+        // FOG only ever raises the signal with touch(), which stamps the
+        // current time. The directory is world-writable, so a future mtime
+        // is a planted file: honoring it would make every process re-read
+        // settings from the database until that time (#2688).
+        return $mtime > time() ? 0 : $mtime;
     }
     /**
      * Raise the cross-process flush signal so other processes re-read on their
@@ -4266,8 +4272,13 @@ abstract class FOGBase
             self::$_settingsCache[$k] = ['value' => $v, 'ts' => $now];
         }
         // We just rebuilt the in-memory cache, so mark the file as consulted,
-        // persist it for sibling requests, and signal other processes.
-        self::$_settingsFileChecked = true;
+        // persist it for sibling requests, and signal other processes. Only
+        // the web tier marks it: getSetting() trusts a marked cache without
+        // TTL or flush checks, and a daemon never re-warms, so a marked
+        // daemon would serve these values until it restarts (#2688).
+        if (self::_useSettingsFileCache()) {
+            self::$_settingsFileChecked = true;
+        }
         self::_writeSettingsCacheFile($data, $now);
         self::_raiseFlushSignal();
 
