@@ -311,6 +311,28 @@ class Group extends FOGController
         $this->assertNoMembersOutsideScope($this->_grantRefusalMessage());
     }
     /**
+     * Refuses a write that names this group when it is outside the user's
+     * group scope (#2727).
+     *
+     * A hidden group is a 404, as it must not be confirmed. Group scope comes
+     * from siteGroupMembers, not from the hosts, so a group can be hidden
+     * while all its hosts are in the user's sites. A '*' holder and an
+     * unscoped install pass.
+     *
+     * @throws \Exception code 404 when the group is out of scope
+     *
+     * @return void
+     */
+    public function assertVisibleInScope()
+    {
+        if (!Authorization::objectInScope('group', (int)$this->get('id'))) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                \FOG\Router\HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
      * Refuses unlinking a bundle from this group when the group is outside
      * the user's group scope or holds a member outside their sites (#2707).
      *
@@ -327,12 +349,7 @@ class Group extends FOGController
      */
     public function assertUnlinkInScope()
     {
-        if (!Authorization::objectInScope('group', (int)$this->get('id'))) {
-            throw new \Exception(
-                _('A referenced object does not exist.'),
-                \FOG\Router\HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
+        $this->assertVisibleInScope();
         $this->assertNoMembersOutsideScope(
             _(
                 'This group has hosts outside your sites. Removing a bundle '
