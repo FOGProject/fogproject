@@ -229,6 +229,30 @@ class Route extends FOGBase
         'taskID' => 'task',
     ];
     /**
+     * The REST classes whose row grants an item to a host or a group (#2708).
+     *
+     * Keyed by the lowercased class name: [the owner's node, the owner
+     * field, the item field]. A group-keyed row reaches every member of its
+     * group, so a new grant is refused when the group has a member outside
+     * the user's sites (#2384, Group::assertNewGrantInScope(); the class
+     * name is the association class it reads). A host-keyed row grants to
+     * one host, so a change to a row whose stored host is outside the
+     * user's sites is refused. Both first need whole-number ids. A class
+     * that is not in Route::$validClasses has no REST route, and is listed
+     * so a plugin that adds it is covered.
+     */
+    const GRANT_CLASS_FIELDS = [
+        'groupsoftwareassociation' => ['group', 'groupID', 'softwareID'],
+        'groupsnapinassociation' => ['group', 'groupID', 'snapinID'],
+        'groupprinterassociation' => ['group', 'groupID', 'printerID'],
+        'groupmoduleassociation' => ['group', 'groupID', 'moduleID'],
+        'softwareassociation' => ['host', 'hostID', 'softwareID'],
+        'snapinassociation' => ['host', 'hostID', 'snapinID'],
+        'printerassociation' => ['host', 'hostID', 'printerID'],
+        'moduleassociation' => ['host', 'hostID', 'moduleID'],
+        'powermanagement' => ['host', 'hostID', null],
+    ];
+    /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
      * The route NAME is what resolveApiPermission() keys on, so an
@@ -7896,6 +7920,8 @@ class Route extends FOGBase
      */
     private static function _assertEditReferences($class, $classname, $classVars, $vars)
     {
+        // A change to a row of a host out of scope is refused (#2708).
+        self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -8654,53 +8680,166 @@ class Route extends FOGBase
         }
     }
     /**
-     * The group and software a groupsoftwareassociation row names.
+     * Whether a class is a group-keyed grant row (GRANT_CLASS_FIELDS).
+     *
+     * @param string $classname the lowercased class name
+     *
+     * @return bool
+     */
+    private static function _isGroupGrantClass($classname)
+    {
+        return 'group' === (self::GRANT_CLASS_FIELDS[$classname][0] ?? null);
+    }
+    /**
+     * The group and item a group-keyed grant row names.
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
      *
-     * @return array [groupID, softwareID], or [] for another class
+     * @return array [groupID, item id], or [] for another class
      */
-    private static function _groupSoftwareKey($class, $classname)
+    private static function _groupGrantKey($class, $classname)
     {
-        if ('groupsoftwareassociation' !== $classname) {
+        if (!self::_isGroupGrantClass($classname)) {
             return [];
         }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
         return [
-            (int)$class->get('groupID'),
-            (int)$class->get('softwareID')
+            (int)$class->get($spec[1]),
+            (int)$class->get($spec[2])
         ];
     }
     /**
-     * Refuse a software grant on a group with a member outside the user's
+     * Refuse a group grant on a group with a member outside the user's
      * sites (#2384).
      *
-     * Only a row that names a group or software it did not name before is a
+     * Only a row that names a group or item it did not name before is a
      * new grant. An edit that keeps both (sequence, state) only orders or
      * flags a grant that exists, and passes. Other classes pass through.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
-     * @param array  $before    _groupSoftwareKey() before the edit, or []
+     * @param array  $before    _groupGrantKey() before the edit, or []
      *
      * @throws \Exception code 403 when a member is outside the user's sites
      *
      * @return void
      */
-    private static function _assertGroupSoftwareGrantInScope(
+    private static function _assertGroupGrantRowInScope(
         $class,
         $classname,
         array $before = []
     ) {
-        $key = self::_groupSoftwareKey($class, $classname);
+        $key = self::_groupGrantKey($class, $classname);
         if ([] === $key || $key === $before) {
             return;
         }
         (new Group($key[0]))->assertNewGrantInScope(
-            'groupsoftwareassociation',
-            'softwareID',
+            $classname,
+            self::GRANT_CLASS_FIELDS[$classname][2],
             [$key[1]]
         );
+    }
+    /**
+     * Refuses a grant row whose owner or item id is not a whole number (#2708).
+     *
+     * The key compare of _assertGroupGrantRowInScope() casts to int, and the
+     * row stores the raw value, which MySQL rounds: "5.6" is checked as item
+     * 5 and stored as item 6. Same rule and message as
+     * _assertReferencesInScope(). A caller with no bound keeps the old
+     * behavior. Runs on the body, before any key compare.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 when an id is not a whole number
+     *
+     * @return void
+     */
+    private static function _assertGrantIdsWhole($classname, $vars)
+    {
+        if (!isset(self::GRANT_CLASS_FIELDS[$classname])) {
+            return;
+        }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
+        if (null === Authorization::scopedObjectIDs($spec[0])) {
+            return;
+        }
+        foreach ([$spec[1], $spec[2]] as $field) {
+            if (null === $field || !property_exists($vars, $field)) {
+                continue;
+            }
+            $id = $vars->$field;
+            if (null === $id || '' === $id
+                || is_int($id)
+                || (is_string($id) && ctype_digit($id))
+            ) {
+                continue;
+            }
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Refuses a change to a row whose stored host is outside the caller's
+     * scope (#2708).
+     *
+     * _assertEditReferences() skips a field the edit leaves unchanged, so a
+     * new softwareID on a row whose hostID stays put was never checked. The
+     * stored host decides: a row of a host the caller cannot open is not
+     * the caller's to change. Every class counts, by what _referenceNode()
+     * says the stored field names; a stored group reference (a group
+     * scheduled task) is left to the old behavior. Same status and message
+     * as a reference to such a host. Re-sending a stored value is not a
+     * change.
+     *
+     * @param object $class     the loaded row
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 404 when the stored host is out of scope
+     *
+     * @return void
+     */
+    private static function _assertStoredHostInScope(
+        $class,
+        $classname,
+        $classVars,
+        $vars
+    ) {
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            // _applyEditFields() skips a null field and never sets the id.
+            if ('id' === $key
+                || !property_exists($vars, $key)
+                || null === $vars->$key
+            ) {
+                continue;
+            }
+            $val = $vars->$key;
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+            ) {
+                continue;
+            }
+            // A change. The stored host decides, not the one the body names.
+            foreach (array_keys($classVars['databaseFields']) as $ref) {
+                if ('host' === self::_referenceNode(
+                    $classname,
+                    $ref,
+                    (object)[],
+                    $class
+                )) {
+                    self::_assertReferencesInScope(
+                        'host',
+                        [(int)$class->get($ref)]
+                    );
+                }
+            }
+            return;
+        }
     }
     /**
      * Refuse a group body that grants a printer, snapin or module when the
@@ -8764,7 +8903,9 @@ class Route extends FOGBase
             }
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
-            $grantBefore = self::_groupSoftwareKey($class, $classname);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
+            $grantBefore = self::_groupGrantKey($class, $classname);
             $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
@@ -8778,7 +8919,7 @@ class Route extends FOGBase
                 $classVars,
                 $schedBefore
             );
-            self::_assertGroupSoftwareGrantInScope(
+            self::_assertGroupGrantRowInScope(
                 $class,
                 $classname,
                 $grantBefore
@@ -9336,11 +9477,13 @@ class Route extends FOGBase
 
             self::_assertCreateName($classname, $vars);
             self::_assertUserPassword($classname, $vars);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
-            self::_assertGroupSoftwareGrantInScope($class, $classname);
+            self::_assertGroupGrantRowInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -13707,6 +13850,7 @@ class Route extends FOGBase
     {
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
+        self::_assertGrantIdsWhole($classname, $vars);
         Route::listem(
             $classname,
             ['id' => $vars->ids]
@@ -13732,11 +13876,9 @@ class Route extends FOGBase
         // The #2384 refusals (a scheduled task, a grant) run here too, for
         // the classes they apply to, so they are not met after the first
         // object is saved.
-        if (in_array(
-            $classname,
-            ['task', 'scheduledtask', 'group', 'groupsoftwareassociation'],
-            true
-        )) {
+        if (in_array($classname, ['task', 'scheduledtask', 'group'], true)
+            || self::_isGroupGrantClass($classname)
+        ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
                 if ('group' === $classname) {
@@ -13748,7 +13890,7 @@ class Route extends FOGBase
                     self::_assertGroupGrantInScope($copy, $vars);
                     continue;
                 }
-                $grantBefore = self::_groupSoftwareKey($copy, $classname);
+                $grantBefore = self::_groupGrantKey($copy, $classname);
                 $schedBefore = self::_scheduledKey(
                     $copy,
                     $classname,
@@ -13765,7 +13907,7 @@ class Route extends FOGBase
                     $classVars,
                     $schedBefore
                 );
-                self::_assertGroupSoftwareGrantInScope(
+                self::_assertGroupGrantRowInScope(
                     $copy,
                     $classname,
                     $grantBefore
