@@ -65,12 +65,16 @@ $parseInChild = static function ($cron, $timeout) {
     $cmd = [PHP_BINARY, __FILE__, '--parse', $cron];
     // PHP 7.4 proc_open() takes a string command; escape each argument.
     $cmd = implode(' ', array_map('escapeshellarg', $cmd));
+    // stderr goes to a file, not a pipe: a child that fills a small stderr
+    // pipe blocks, and nothing here reads it.
+    $errFile = tempnam(sys_get_temp_dir(), 'fcs-err-');
     $proc = proc_open(
         'exec ' . $cmd,
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes
     );
     if (!is_resource($proc)) {
+        @unlink($errFile);
         return ['NOSTART', 0.0];
     }
     stream_set_blocking($pipes[1], false);
@@ -85,14 +89,15 @@ $parseInChild = static function ($cron, $timeout) {
         if (microtime(true) - $start > $timeout) {
             proc_terminate($proc, 9);
             proc_close($proc);
+            @unlink($errFile);
             return ['TIMEOUT', microtime(true) - $start];
         }
         usleep(20000);
     } while (true);
     $out .= (string)stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    @unlink($errFile);
     return [trim($out), microtime(true) - $start];
 };
 

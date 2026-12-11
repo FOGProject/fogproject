@@ -121,12 +121,14 @@ function runCli(array $args)
         escapeshellarg(PHP_BINARY),
         implode(' ', array_map('escapeshellarg', $args))
     );
-    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'ngl-err-');
+    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes);
     $out = stream_get_contents($pipes[1]);
-    stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $status = proc_close($proc);
+    @unlink($errFile);
     return ['out' => $out, 'status' => $status, 'calls' => (string) file_get_contents($calls)];
 }
 

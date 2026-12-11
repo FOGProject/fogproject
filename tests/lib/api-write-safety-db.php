@@ -178,16 +178,19 @@ function wsafeConcurrent($script, $database, array $requests, array $more = [])
         ];
         $log = tempnam(sys_get_temp_dir(), 'fog-wsafe-log-');
         $pipes = [];
+        // stderr goes to a file, not a pipe: nothing here reads it, and a
+        // full pipe would block the child.
+        $errFile = tempnam(sys_get_temp_dir(), 'aws-err-');
         $proc = proc_open(
             [problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
             $pipes,
             null,
             $env
         );
         fwrite($pipes[0], $body);
         fclose($pipes[0]);
-        $children[$i] = ['proc' => $proc, 'pipes' => $pipes, 'log' => $log];
+        $children[$i] = ['proc' => $proc, 'pipes' => $pipes, 'log' => $log, 'err' => $errFile];
     }
     // Wait until every child is at the barrier, then open it.
     $until = microtime(true) + 20;
@@ -199,8 +202,8 @@ function wsafeConcurrent($script, $database, array $requests, array $more = [])
     foreach ($children as $i => $child) {
         $out = stream_get_contents($child['pipes'][1]);
         fclose($child['pipes'][1]);
-        fclose($child['pipes'][2]);
         proc_close($child['proc']);
+        @unlink($child['err']);
         $parts = preg_split("/\r?\n\r?\n/", (string)$out, 2);
         $headers = [];
         $status = 200;

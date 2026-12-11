@@ -114,20 +114,24 @@ function apiSwitchRunChild($case)
 function apiSwitchChild($flag, $uri)
 {
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'aria-err-');
     $proc = proc_open(
         [PHP_BINARY, __FILE__, '--case=' . $flag . ' ' . $uri],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes
     );
     if (!is_resource($proc)) {
+        @unlink($errFile);
         return [0, 'SPAWN FAILED'];
     }
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]);
-    $err = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
     if (preg_match('/^RESULT (\d+) ?(.*)$/m', (string)$out, $m)) {
         return [(int)$m[1], $m[2]];
     }

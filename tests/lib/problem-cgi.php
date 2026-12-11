@@ -52,24 +52,28 @@ function problemCgi($script, $case, array $env = [], $body = '')
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'pcgi-err-');
     $proc = proc_open(
         [problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
     );
     if (!is_resource($proc)) {
         @unlink($log);
+        @unlink($errFile);
         return ['status' => 0, 'headers' => [], 'body' => '', 'log' => '', 'raw' => 'SPAWN FAILED'];
     }
     fwrite($pipes[0], $body);
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]);
-    $err = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
     $logText = (string)@file_get_contents($log);
     @unlink($log);
 

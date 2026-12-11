@@ -75,13 +75,15 @@ $funcs = dirname(__DIR__) . '/lib/common/functions.sh';
 $bash = 'set +e; . ' . escapeshellarg($funcs) . ' >/dev/null 2>&1; '
     . 'while IFS= read -r n; do if _extraServerNameValid "$n"; then echo "1"; else echo "0"; fi; done';
 $list = array_map('strval', array_keys($names));
-$proc = proc_open(['bash', '-c', $bash], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+// stderr goes to a file, not a pipe: nothing here reads it, and a full pipe
+// would block the child.
+$errFile = tempnam(sys_get_temp_dir(), 'nn-err-');
+$proc = proc_open(['bash', '-c', $bash], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes);
 if (is_resource($proc)) {
     fwrite($pipes[0], implode("\n", $list) . "\n");
     fclose($pipes[0]);
     $got = array_map('trim', explode("\n", trim((string)stream_get_contents($pipes[1]))));
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
     $same = true;
     $diff = [];
@@ -124,16 +126,18 @@ $lists = [
 ];
 $bashList = 'set +e; . ' . escapeshellarg($funcs) . ' >/dev/null 2>&1; '
     . 'while IFS= read -r l; do if _extraServerNamesValid "$l"; then echo 1; else echo 0; fi; done';
-$proc = proc_open(['bash', '-c', $bashList], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+@unlink($errFile);
+$errFile = tempnam(sys_get_temp_dir(), 'nn-err-');
+$proc = proc_open(['bash', '-c', $bashList], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes);
 $listKeys = array_map('strval', array_keys($lists));
 if (is_resource($proc)) {
     fwrite($pipes[0], implode("\n", $listKeys) . "\n");
     fclose($pipes[0]);
     $gotL = array_map('trim', explode("\n", trim((string)stream_get_contents($pipes[1]))));
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
 }
+@unlink($errFile);
 foreach ($listKeys as $i => $l) {
     $t->check('A: validList(' . json_encode($l) . ') is ' . json_encode($lists[$l]) . ', in PHP', $lists[$l] === N::validList($l));
     $t->check('A: and the installer agrees on ' . json_encode($l), ($lists[$l] ? '1' : '0') === ($gotL[$i] ?? '?'));

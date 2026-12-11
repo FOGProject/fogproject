@@ -162,19 +162,24 @@ $createFixture = static function ($count, $identityKind = null) use ($pdo, $guid
 $worker = __DIR__ . '/fixtures/agent-directory-claim-race-worker.php';
 $startWorker = static function ($barrierDir, $workerKey, array $input) use ($worker, &$activeWorkers) {
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe. The file's path
+    // travels beside $pipes to $waitWorker, which reads and removes it.
+    $errFile = tempnam(sys_get_temp_dir(), 'adcr-err-');
     $process = proc_open(
         [PHP_BINARY, $worker, $barrierDir, $workerKey,
             json_encode($input, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         dirname(__DIR__)
     );
     if (!is_resource($process)) {
+        @unlink($errFile);
         throw new \RuntimeException('cannot start claim race worker');
     }
     fclose($pipes[0]);
-    $activeWorkers[$workerKey] = [$process, $pipes];
-    return [$process, $pipes];
+    $activeWorkers[$workerKey] = [$process, $pipes, $errFile];
+    return [$process, $pipes, $errFile];
 };
 $waitForReadyJSON = static function ($path, $process, $seconds) {
     $deadline = microtime(true) + $seconds;
@@ -195,7 +200,7 @@ $waitForReadyJSON = static function ($path, $process, $seconds) {
     } while (microtime(true) < $deadline);
     return null;
 };
-$waitWorker = static function ($process, array $pipes, $seconds) {
+$waitWorker = static function ($process, array $pipes, $errFile, $seconds) {
     $deadline = microtime(true) + $seconds;
     do {
         $status = proc_get_status($process);
@@ -206,17 +211,16 @@ $waitWorker = static function ($process, array $pipes, $seconds) {
     } while (microtime(true) < $deadline);
     if (isset($status['running']) && $status['running']) {
         proc_terminate($process, 9);
-        foreach ([1, 2] as $index) {
-            fclose($pipes[$index]);
-        }
+        fclose($pipes[1]);
         proc_close($process);
+        @unlink($errFile);
         return [false, '', 'worker timed out', -1];
     }
     $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $closed = proc_close($process);
+    $stderr = (string)file_get_contents($errFile);
+    @unlink($errFile);
     return [true, trim((string)$stdout), trim((string)$stderr),
         isset($status['exitcode']) && $status['exitcode'] >= 0 ? $status['exitcode'] : $closed];
 };
@@ -246,7 +250,7 @@ $runRace = static function ($fixtures, $scenario) use (
     $workers = [];
     foreach (array_values($fixtures) as $i => $fixture) {
         $key = $scenario . '-' . $i;
-        list($process, $pipes) = $startWorker($barrierDir, $key, [
+        list($process, $pipes, $errFile) = $startWorker($barrierDir, $key, [
             'database' => $database,
             'host_id' => $fixture['host_id'],
             'name' => $fixture['host_name'],
@@ -254,7 +258,7 @@ $runRace = static function ($fixtures, $scenario) use (
             'fingerprint' => $fixture['fingerprint'],
             'body' => $fixture['body']
         ]);
-        $workers[$key] = ['process' => $process, 'pipes' => $pipes, 'fixture' => $fixture];
+        $workers[$key] = ['process' => $process, 'pipes' => $pipes, 'err' => $errFile, 'fixture' => $fixture];
     }
     $readyRows = [];
     $allReady = true;
@@ -270,7 +274,7 @@ $runRace = static function ($fixtures, $scenario) use (
     $results = [];
     foreach ($workers as $key => $workerInfo) {
         list($done, $stdout, $stderr, $exit) = $waitWorker(
-            $workerInfo['process'], $workerInfo['pipes'], 20.0
+            $workerInfo['process'], $workerInfo['pipes'], $workerInfo['err'], 20.0
         );
         unset($activeWorkers[$key]);
         $results[$key] = [
@@ -371,12 +375,11 @@ try {
     }
 } finally {
     foreach ($activeWorkers as $workerInfo) {
+        @unlink($workerInfo[2]);
         if (is_resource($workerInfo[0])) {
             @proc_terminate($workerInfo[0], 9);
-            foreach ([1, 2] as $index) {
-                if (isset($workerInfo[1][$index]) && is_resource($workerInfo[1][$index])) {
-                    fclose($workerInfo[1][$index]);
-                }
+            if (isset($workerInfo[1][1]) && is_resource($workerInfo[1][1])) {
+                fclose($workerInfo[1][1]);
             }
             @proc_close($workerInfo[0]);
         }

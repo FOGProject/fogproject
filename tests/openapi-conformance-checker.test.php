@@ -529,15 +529,22 @@ $t->check('a bare user@ is refused too', null !== oac_url_problem('https://alice
 $t->check('a plain URL passes', null === oac_url_problem('https://lab.example/fog'));
 $t->check('a non-http scheme is refused', null !== oac_url_problem('file://lab.example/etc'));
 $cli = static function (array $args, array $env) {
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'oac-err-');
     $p = proc_open(
         array_merge([PHP_BINARY, __DIR__ . '/../bin/openapi-conformance.php'], $args),
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
     );
-    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-    return [proc_close($p), $out];
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $status = proc_close($p);
+    $out .= (string)file_get_contents($errFile);
+    @unlink($errFile);
+    return [$status, $out];
 };
 // Tokens are set so that, without the refusal, the run would go on and fail
 // at the document fetch, which quotes the URL.

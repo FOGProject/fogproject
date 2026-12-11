@@ -33,28 +33,36 @@ unset($workerTicket['guid']);
 $startAt = microtime(true) + 1.5;
 $running = [];
 for ($i = 0; $i < $workers; $i++) {
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'adidr-err-');
     $process = proc_open(
         [PHP_BINARY, '-d', 'error_reporting=E_ALL & ~E_DEPRECATED', __DIR__ . '/fixtures/agent-directory-intent-dispatch-worker.php',
             json_encode(['ticket' => $workerTicket], JSON_UNESCAPED_SLASHES), sprintf('%.6F', $startAt)],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         dirname(__DIR__)
     );
     if (!is_resource($process)) {
+        @unlink($errFile);
+        // The workers already started leave their err files behind too.
+        foreach ($running as $started) {
+            @unlink($started[2]);
+        }
         throw new \RuntimeException('cannot start a dispatch worker');
     }
-    $running[] = [$process, $pipes];
+    $running[] = [$process, $pipes, $errFile];
 }
 
 $results = [];
 $stderr = '';
-foreach ($running as list($process, $pipes)) {
+foreach ($running as list($process, $pipes, $errFile)) {
     $results[] = json_decode((string)stream_get_contents($pipes[1]), true);
-    // The boot notice about the session directory depends on the machine, not on the code under test.
-    $stderr .= preg_replace('/^FOG: session directory [^\n]*\n?/m', '', (string)stream_get_contents($pipes[2]));
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($process);
+    // The boot notice about the session directory depends on the machine, not on the code under test.
+    $stderr .= preg_replace('/^FOG: session directory [^\n]*\n?/m', '', (string)file_get_contents($errFile));
+    @unlink($errFile);
 }
 
 $won = 0;

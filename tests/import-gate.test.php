@@ -140,23 +140,27 @@ function igRun($case, $csv)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe.
+    $errFile = tempnam(sys_get_temp_dir(), 'ig-err-');
     $proc = proc_open(
         ['php-cgi', '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
     );
     if (!is_resource($proc)) {
+        @unlink($errFile);
         return ['error' => 'SPAWN FAILED', 'code' => 0, 'writes' => null, 'body' => ''];
     }
     fwrite($pipes[0], $raw);
     fclose($pipes[0]);
     $out = (string)stream_get_contents($pipes[1]);
-    $err = (string)stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
     foreach (preg_split('/\r?\n/', $out) as $line) {
         if (0 === strpos(trim($line), 'MARKER ')) {
             return (array)json_decode(substr(trim($line), 7), true);

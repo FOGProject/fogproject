@@ -101,6 +101,7 @@ $hostInserted = false;
 $directoryInserted = false;
 $workerProcess = null;
 $workerPipes = null;
+$workerErrFile = null;
 $barrierDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
     . 'agent-directory-transaction-crash-' . bin2hex(random_bytes(12));
 if (!mkdir($barrierDir, 0700)) {
@@ -135,7 +136,7 @@ $waitForReadyJSON = static function ($path, $process, $seconds) {
     } while (microtime(true) < $deadline);
     return null;
 };
-$waitWorker = static function ($process, array $pipes, $seconds) {
+$waitWorker = static function ($process, array $pipes, $errFile, $seconds) {
     $deadline = microtime(true) + $seconds;
     do {
         $status = proc_get_status($process);
@@ -146,17 +147,16 @@ $waitWorker = static function ($process, array $pipes, $seconds) {
     } while (microtime(true) < $deadline);
     if (isset($status['running']) && $status['running']) {
         proc_terminate($process, 9);
-        foreach ([1, 2] as $index) {
-            fclose($pipes[$index]);
-        }
+        fclose($pipes[1]);
         proc_close($process);
+        @unlink($errFile);
         return [false, '', 'worker timed out', -1];
     }
     $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $closed = proc_close($process);
+    $stderr = (string)file_get_contents($errFile);
+    @unlink($errFile);
     return [true, trim((string)$stdout), trim((string)$stderr),
         isset($status['exitcode']) && $status['exitcode'] >= 0 ? $status['exitcode'] : $closed];
 };
@@ -207,17 +207,23 @@ try {
         && $original['hdRejoinConfig'] === $configRaw && $original['hdRejoinState'] === $stateRaw;
 
     $pipes = [];
+    // stderr goes to a file, not a pipe: reading stdout to the end first
+    // deadlocks once the child's stderr fills a small pipe. $workerErrFile
+    // carries the file's path to $waitWorker, which reads and removes it.
+    $errFile = tempnam(sys_get_temp_dir(), 'adtc-err-');
     $workerProcess = proc_open(
         [PHP_BINARY, $worker, $resolvedDir, (string)$hostID],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         dirname(__DIR__)
     );
     if (!is_resource($workerProcess)) {
+        @unlink($errFile);
         throw new \RuntimeException('cannot start transaction crash worker');
     }
     fclose($pipes[0]);
     $workerPipes = $pipes;
+    $workerErrFile = $errFile;
 
     $readyPath = $resolvedDir . DIRECTORY_SEPARATOR . 'updated-before-commit.json';
     $ready = $waitForReadyJSON($readyPath, $workerProcess, 15.0);
@@ -234,9 +240,10 @@ try {
     $terminated = false;
     if (is_resource($workerProcess)) {
         $terminated = proc_terminate($workerProcess, 9);
-        list($workerDone, $workerOut, $workerErr, $workerExit) = $waitWorker($workerProcess, $workerPipes, 10.0);
+        list($workerDone, $workerOut, $workerErr, $workerExit) = $waitWorker($workerProcess, $workerPipes, $workerErrFile, 10.0);
         $workerProcess = null;
         $workerPipes = null;
+        $workerErrFile = null;
     } else {
         $workerDone = false;
         $workerOut = '';
@@ -304,12 +311,11 @@ try {
 } finally {
     if (is_resource($workerProcess)) {
         @proc_terminate($workerProcess, 9);
-        if (is_array($workerPipes)) {
-            foreach ([1, 2] as $index) {
-                if (isset($workerPipes[$index]) && is_resource($workerPipes[$index])) {
-                    fclose($workerPipes[$index]);
-                }
-            }
+        if (null !== $workerErrFile) {
+            @unlink($workerErrFile);
+        }
+        if (is_array($workerPipes) && isset($workerPipes[1]) && is_resource($workerPipes[1])) {
+            fclose($workerPipes[1]);
         }
         @proc_close($workerProcess);
     }
