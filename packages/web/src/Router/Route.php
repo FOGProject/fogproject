@@ -240,6 +240,42 @@ class Route extends FOGBase
         'taskID' => 'task',
     ];
     /**
+     * The REST classes whose row grants an item to a host or a group (#2708).
+     *
+     * Keyed by the lowercased class name: [the owner's node, the owner
+     * field, the item field]. A group-keyed row reaches every member of its
+     * group, so a new grant is refused when the group has a member outside
+     * the user's sites (#2384, Group::assertNewGrantInScope(); the class
+     * name is the association class it reads). A host-keyed row grants to
+     * one host, so a change to a row whose stored host is outside the
+     * user's sites is refused. Both first need whole-number ids. A class
+     * that is not in Route::$validClasses has no REST route, and is listed
+     * so a plugin that adds it is covered.
+     */
+    const GRANT_CLASS_FIELDS = [
+        'groupsoftwareassociation' => ['group', 'groupID', 'softwareID'],
+        'groupsnapinassociation' => ['group', 'groupID', 'snapinID'],
+        'groupprinterassociation' => ['group', 'groupID', 'printerID'],
+        'groupmoduleassociation' => ['group', 'groupID', 'moduleID'],
+        'softwareassociation' => ['host', 'hostID', 'softwareID'],
+        'snapinassociation' => ['host', 'hostID', 'snapinID'],
+        'printerassociation' => ['host', 'hostID', 'printerID'],
+        'moduleassociation' => ['host', 'hostID', 'moduleID'],
+        'powermanagement' => ['host', 'hostID', null],
+    ];
+    /**
+     * The REST classes whose row stores no host but a job or task that does
+     * (#2708): class => the field that holds the job or task id. A snapin
+     * task names a snapin job (snapinJobs.sjHostID); a multicast session
+     * association names a task (tasks.taskHostID). The edit and delete rules
+     * read the host through it, as they read a stored hostID. Each value is
+     * [the field that holds the id, the class that owns the host].
+     */
+    const HOST_HOP_FIELDS = [
+        'snapintask' => ['jobID', 'SnapinJob'],
+        'multicastsessionassociation' => ['taskID', 'Task'],
+    ];
+    /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
      * The route NAME is what resolveApiPermission() keys on, so an
@@ -7907,6 +7943,8 @@ class Route extends FOGBase
      */
     private static function _assertEditReferences($class, $classname, $classVars, $vars)
     {
+        // A change to a row of a host out of scope is refused (#2708).
+        self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -8993,53 +9031,282 @@ class Route extends FOGBase
         }
     }
     /**
-     * The group and software a groupsoftwareassociation row names.
+     * Whether a class is a group-keyed grant row (GRANT_CLASS_FIELDS).
+     *
+     * @param string $classname the lowercased class name
+     *
+     * @return bool
+     */
+    private static function _isGroupGrantClass($classname)
+    {
+        return 'group' === (self::GRANT_CLASS_FIELDS[$classname][0] ?? null);
+    }
+    /**
+     * The group and item a group-keyed grant row names.
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
      *
-     * @return array [groupID, softwareID], or [] for another class
+     * @return array [groupID, item id], or [] for another class
      */
-    private static function _groupSoftwareKey($class, $classname)
+    private static function _groupGrantKey($class, $classname)
     {
-        if ('groupsoftwareassociation' !== $classname) {
+        if (!self::_isGroupGrantClass($classname)) {
             return [];
         }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
         return [
-            (int)$class->get('groupID'),
-            (int)$class->get('softwareID')
+            (int)$class->get($spec[1]),
+            (int)$class->get($spec[2])
         ];
     }
     /**
-     * Refuse a software grant on a group with a member outside the user's
+     * Refuse a group grant on a group with a member outside the user's
      * sites (#2384).
      *
-     * Only a row that names a group or software it did not name before is a
+     * Only a row that names a group or item it did not name before is a
      * new grant. An edit that keeps both (sequence, state) only orders or
-     * flags a grant that exists, and passes. Other classes pass through.
+     * flags a grant that exists, and passes. A changed key is also refused
+     * when the STORED group has a member outside the sites (#2708). Other
+     * classes pass through.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
-     * @param array  $before    _groupSoftwareKey() before the edit, or []
+     * @param array  $before    _groupGrantKey() before the edit, or []
      *
      * @throws \Exception code 403 when a member is outside the user's sites
      *
      * @return void
      */
-    private static function _assertGroupSoftwareGrantInScope(
+    private static function _assertGroupGrantRowInScope(
         $class,
         $classname,
         array $before = []
     ) {
-        $key = self::_groupSoftwareKey($class, $classname);
+        $key = self::_groupGrantKey($class, $classname);
         if ([] === $key || $key === $before) {
             return;
         }
+        // A changed key also takes the row off its STORED group: moving a
+        // grant off a group with an outside member, or swapping its item,
+        // is refused with the same 403 (#2708).
+        if ([] !== $before && $before[0] > 0) {
+            (new Group($before[0]))->assertGrantInScope();
+        }
         (new Group($key[0]))->assertNewGrantInScope(
-            'groupsoftwareassociation',
-            'softwareID',
+            $classname,
+            self::GRANT_CLASS_FIELDS[$classname][2],
             [$key[1]]
         );
+    }
+    /**
+     * Refuses a grant row whose owner or item id is not a whole number (#2708).
+     *
+     * The key compare of _assertGroupGrantRowInScope() casts to int, so
+     * "5.6" would be checked as item 5. The model's required-id check
+     * already refuses "5.6" at save (500, no row), so this is not an open
+     * path. This 400 is a clean refusal earlier, with the same rule and
+     * message as _assertReferencesInScope(). A caller with no bound keeps
+     * the old behavior. Runs on the body, before any key compare.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 when an id is not a whole number
+     *
+     * @return void
+     */
+    private static function _assertGrantIdsWhole($classname, $vars)
+    {
+        if (!isset(self::GRANT_CLASS_FIELDS[$classname])) {
+            return;
+        }
+        $spec = self::GRANT_CLASS_FIELDS[$classname];
+        if (null === Authorization::scopedObjectIDs($spec[0])) {
+            return;
+        }
+        foreach ([$spec[1], $spec[2]] as $field) {
+            if (null === $field || !property_exists($vars, $field)) {
+                continue;
+            }
+            $id = $vars->$field;
+            if (null === $id || '' === $id
+                || is_int($id)
+                || (is_string($id) && ctype_digit($id))
+            ) {
+                continue;
+            }
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * The whole, positive ids in a list, each once (#2708).
+     *
+     * @param array $ids the raw values
+     *
+     * @return array the ids as ints
+     */
+    private static function _positiveIds(array $ids)
+    {
+        return array_values(
+            array_unique(
+                array_filter(array_map('intval', $ids))
+            )
+        );
+    }
+    /**
+     * The hosts the jobs or tasks of a hop class name (#2708).
+     *
+     * The edit and delete rules share this. The read loads each owner row by
+     * its own id, with no site-scope fragment: a scoped read would drop
+     * another site's job or task, and then nothing would refuse.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param array  $ownerIDs  the stored or sent job or task ids
+     *
+     * @return array the host ids, 0 left out
+     */
+    private static function _hopHostIDs($classname, array $ownerIDs)
+    {
+        $owner = self::HOST_HOP_FIELDS[$classname][1];
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
+            $hosts[] = (int)self::_newEntity($owner, $id)->get('hostID');
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a change to a row whose stored host is outside the caller's
+     * scope (#2708).
+     *
+     * _assertEditReferences() skips a field the edit leaves unchanged, so a
+     * new softwareID on a row whose hostID stays put was never checked. The
+     * stored host decides: a row of a host the caller cannot open is not
+     * the caller's to change. Every class counts, by what _referenceNode()
+     * says the stored field names, and the two classes whose host is one hop
+     * away (HOST_HOP_FIELDS) count through the job or task they store. A
+     * stored group reference (a group scheduled task) is left to the old
+     * behavior. Same status and message
+     * as a reference to such a host. Re-sending a stored value is not a
+     * change.
+     *
+     * @param object $class     the loaded row
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 404 when the stored host is out of scope
+     *
+     * @return void
+     */
+    private static function _assertStoredHostInScope(
+        $class,
+        $classname,
+        $classVars,
+        $vars
+    ) {
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            // _applyEditFields() skips a null field and never sets the id.
+            if ('id' === $key
+                || !property_exists($vars, $key)
+                || null === $vars->$key
+            ) {
+                continue;
+            }
+            $val = $vars->$key;
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+            ) {
+                continue;
+            }
+            // A change. The stored host decides, not the one the body names.
+            foreach (array_keys($classVars['databaseFields']) as $ref) {
+                if ('host' === self::_referenceNode(
+                    $classname,
+                    $ref,
+                    (object)[],
+                    $class
+                )) {
+                    self::_assertReferencesInScope(
+                        'host',
+                        [(int)$class->get($ref)]
+                    );
+                }
+            }
+            // A host one hop away: the row stores a job or a task, and that
+            // one names the host. The stored one decides, and so does the
+            // one a changed field would move the row to.
+            $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+            if (null !== $hop) {
+                $owners = [$class->get($hop)];
+                if (isset($vars->$hop)) {
+                    $owners[] = $vars->$hop;
+                }
+                self::_assertReferencesInScope(
+                    'host',
+                    self::_hopHostIDs($classname, $owners)
+                );
+            }
+            return;
+        }
+    }
+    /**
+     * Refuses a REST delete of a row that references a host or group outside
+     * the caller's scope (#2708).
+     *
+     * A delete is a change, so it follows the edit rules: a row whose stored
+     * host (or, one hop away, the host of its job or task) is out of scope
+     * gives 404, and a group grant row whose stored group has a member
+     * outside the caller's sites gives 403. Called only from delete(), the
+     * REST entry, before anything is written. deletemass() does not call it:
+     * the in-process callers (the legacy client, a model's destroy(), a
+     * group's remove methods) run with no bound user and must not be judged.
+     * The row is loaded by its own id and its stored fields are read, with no
+     * site-scope fragment. A group scheduled task keeps its old behavior. The
+     * host or group object itself is not judged here: its own node is
+     * already scope-gated. A caller with no bound is not changed.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $row       the loaded row the delete takes
+     *
+     * @throws \Exception 404 for an out-of-scope host, 403 for a mixed group
+     *
+     * @return void
+     */
+    private static function _assertDeleteRowInScope(
+        $classname,
+        $classVars,
+        $row
+    ) {
+        $hosts = [];
+        foreach (array_keys($classVars['databaseFields']) as $ref) {
+            // A group task's hostID names a group: _referenceNode() says so.
+            if ('id' !== $ref
+                && 'host' === self::_referenceNode($classname, $ref, (object)[], $row)
+            ) {
+                $hosts[] = $row->get($ref);
+            }
+        }
+        // A host one hop away: the stored job or task names it.
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        $hosts = self::_positiveIds($hosts);
+        if (null !== $hop) {
+            $hosts = array_merge(
+                $hosts,
+                self::_hopHostIDs($classname, [$row->get($hop)])
+            );
+        }
+        self::_assertReferencesInScope('host', $hosts);
+        if (self::_isGroupGrantClass($classname)) {
+            $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
+            if ($groupID > 0) {
+                (new Group($groupID))->assertGrantInScope();
+            }
+        }
     }
     /**
      * Refuse a group body that grants a printer, snapin or module when the
@@ -9103,7 +9370,9 @@ class Route extends FOGBase
             }
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
-            $grantBefore = self::_groupSoftwareKey($class, $classname);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
+            $grantBefore = self::_groupGrantKey($class, $classname);
             $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
@@ -9117,7 +9386,7 @@ class Route extends FOGBase
                 $classVars,
                 $schedBefore
             );
-            self::_assertGroupSoftwareGrantInScope(
+            self::_assertGroupGrantRowInScope(
                 $class,
                 $classname,
                 $grantBefore
@@ -9675,11 +9944,13 @@ class Route extends FOGBase
 
             self::_assertCreateName($classname, $vars);
             self::_assertUserPassword($classname, $vars);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
-            self::_assertGroupSoftwareGrantInScope($class, $classname);
+            self::_assertGroupGrantRowInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -10279,12 +10550,21 @@ class Route extends FOGBase
                     $ifMatch
                 );
             }
+            // A delete is a change: the row's stored host or group (#2708).
+            // Here and not in deletemass(), which in-process callers reach.
+            self::_assertDeleteRowInScope(
+                $classname,
+                $classVars,
+                self::_newEntity($class, $id)
+            );
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
             return self::deletemass($class, $whereItems);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            // A 404 answers the class's own not-found body, so a row the
+            // caller cannot see reads the same as a row that is missing.
+            self::_sendCaughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }
@@ -14067,6 +14347,7 @@ class Route extends FOGBase
     {
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
+        self::_assertGrantIdsWhole($classname, $vars);
         Route::listem(
             $classname,
             ['id' => $vars->ids]
@@ -14092,11 +14373,9 @@ class Route extends FOGBase
         // The #2384 refusals (a scheduled task, a grant) run here too, for
         // the classes they apply to, so they are not met after the first
         // object is saved.
-        if (in_array(
-            $classname,
-            ['task', 'scheduledtask', 'group', 'groupsoftwareassociation'],
-            true
-        )) {
+        if (in_array($classname, ['task', 'scheduledtask', 'group'], true)
+            || self::_isGroupGrantClass($classname)
+        ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
                 if ('group' === $classname) {
@@ -14108,7 +14387,7 @@ class Route extends FOGBase
                     self::_assertGroupGrantInScope($copy, $vars);
                     continue;
                 }
-                $grantBefore = self::_groupSoftwareKey($copy, $classname);
+                $grantBefore = self::_groupGrantKey($copy, $classname);
                 $schedBefore = self::_scheduledKey(
                     $copy,
                     $classname,
@@ -14125,7 +14404,7 @@ class Route extends FOGBase
                     $classVars,
                     $schedBefore
                 );
-                self::_assertGroupSoftwareGrantInScope(
+                self::_assertGroupGrantRowInScope(
                     $copy,
                     $classname,
                     $grantBefore
