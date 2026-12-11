@@ -1185,7 +1185,8 @@ class SoftwareManagement extends FOGPage
     /**
      * The WHERE fragment for the hosts an entry targets, before the host
      * scope: the host has a direct link (softwareAssoc), or is a member of a
-     * group that links the entry (groupSoftwareAssoc). It is the link step
+     * group that links the entry (groupSoftwareAssoc), or it gets the entry
+     * from a bundle granted to the host or to one of its groups. It is the link step
      * of Resolver::resolveSoftwareDetail(), as one statement.
      *
      * @param string $softwareExpr An int, or a quoted column holding the id.
@@ -1202,7 +1203,20 @@ class SoftwareManagement extends FOGPage
             . 'JOIN `groups` ON `groups`.`groupID` = `groupMembers`.`gmGroupID` '
             . 'WHERE `gmGroupID` IN (SELECT `gswaGroupID` FROM '
             . '`groupSoftwareAssoc` WHERE `gswaSoftwareID` = '
-            . $softwareExpr . ')))';
+            . $softwareExpr . '))'
+            // A bundle (#2707) that holds the entry as software, granted to
+            // the host (bundleAssoc) or to one of its groups
+            // (groupBundleAssoc).
+            . 'OR `hosts`.`hostID` IN (SELECT `baHostID` FROM `bundleAssoc` '
+            . 'WHERE `baBundleID` IN (SELECT `biBundleID` FROM '
+            . '`bundleItems` WHERE `biType` = \'software\' '
+            . 'AND `biItemID` = ' . $softwareExpr . ')) '
+            . 'OR `hosts`.`hostID` IN (SELECT `gmHostID` FROM `groupMembers` '
+            . 'JOIN `groups` ON `groups`.`groupID` = `groupMembers`.`gmGroupID` '
+            . 'WHERE `gmGroupID` IN (SELECT `gbaGroupID` FROM '
+            . '`groupBundleAssoc` WHERE `gbaBundleID` IN (SELECT '
+            . '`biBundleID` FROM `bundleItems` WHERE `biType` = \'software\' '
+            . 'AND `biItemID` = ' . $softwareExpr . '))))';
     }
     /**
      * Whether another enabled entry has this entry's backend and package.

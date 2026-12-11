@@ -95,10 +95,12 @@ class SoftwareGrid
      *                          entry here is a stale link and is skipped
      * @param array $resolved   Resolver::resolveSoftwareDetail() for this
      *                          host: [['id', 'state', 'groupID',
-     *                          'effective'], ...]
+     *                          'bundleID', 'effective'], ...]
      * @param array $groupNames groupID => group name
      * @param array $statuses   softwareID => ['status', 'installedVersion',
      *                          'checked'], from softwareStatus
+     * @param array $bundleNames bundleID => bundle name, one lookup per
+     *                          distinct bundleID in $resolved
      *
      * @return array the rows
      */
@@ -107,7 +109,8 @@ class SoftwareGrid
         array $software,
         array $resolved,
         array $groupNames,
-        array $statuses
+        array $statuses,
+        array $bundleNames = []
     ) {
         $byID = [];
         foreach ($resolved as $row) {
@@ -127,7 +130,8 @@ class SoftwareGrid
                 (string)Software::linkState($link['state']),
                 $byID,
                 $groupNames,
-                $statuses
+                $statuses,
+                $bundleNames
             );
         }
         foreach ($resolved as $row) {
@@ -143,7 +147,8 @@ class SoftwareGrid
                 '',
                 $byID,
                 $groupNames,
-                $statuses
+                $statuses,
+                $bundleNames
             );
         }
         return $rows;
@@ -320,6 +325,7 @@ class SoftwareGrid
      * @param array  $byID       softwareID => Resolver row
      * @param array  $groupNames groupID => group name
      * @param array  $statuses   softwareID => status row
+     * @param array  $bundleNames bundleID => bundle name
      *
      * @return array the row
      */
@@ -329,7 +335,8 @@ class SoftwareGrid
         $state,
         array $byID,
         array $groupNames,
-        array $statuses
+        array $statuses,
+        array $bundleNames = []
     ) {
         $row = self::_baseRow($entry, $linked, $state);
         $id = $row['id'];
@@ -359,7 +366,12 @@ class SoftwareGrid
             $row['viaName'] = (string)($groupNames[(int)$res['groupID']] ?? '');
         }
         if (null !== $res && null !== ($res['state'] ?? null)) {
-            if ((int)$res['groupID'] > 0) {
+            if ((int)($res['bundleID'] ?? 0) > 0) {
+                // A bundle set the state: its name is the source, whoever
+                // granted it.
+                $source = 'bundle';
+                $row['sourceName'] = (string)($bundleNames[(int)$res['bundleID']] ?? '');
+            } elseif ((int)$res['groupID'] > 0) {
                 $source = 'group';
                 $row['sourceName'] = (string)($groupNames[(int)$res['groupID']] ?? '');
             } else {

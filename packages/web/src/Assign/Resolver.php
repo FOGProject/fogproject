@@ -56,11 +56,18 @@ use FOG\Items\Software;
  *    that silently omits a host is a printer resolver that strips that host's
  *    printers, so this is not a performance note.
  *
- * ORDER (decision 6). Host-direct first, then group-granted:
+ * ORDER (decision 6). Host-direct first, then group-granted, then bundles
+ * (#2707; snapins, software and printers only):
  *
  *   1. host-direct, by the association's sequence, then by its id.
  *   2. group-granted, groups by `groupOrder`, then `groupName`, then
  *      `groupID`; within a group by the grant's own sequence, then its id.
+ *   3. the host's own bundles, by `baSequence`, then `baID`; within a bundle
+ *      by `biSequence`, then `biID`.
+ *   4. each group's bundles, groups in the order of tier 2; within a group
+ *      by `gbaSequence`, then `gbaID`; within a bundle as in tier 3.
+ *
+ * A bundle printer joins the list but never sets the default printer.
  *
  * The id tiebreaks are not decoration. `saSequence` defaults to 0 and
  * Host::loadSnapins() orders by sequence alone, so any two rows both sitting
@@ -142,6 +149,9 @@ class Resolver extends FOGBase
             }
         }
         $ordered = self::_orderedGroupIDs($groupIDs);
+        // Tiers three and four: the bundles the host and its groups grant.
+        $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
+        $items = self::_bundleItems($grants, 'snapin');
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
@@ -156,6 +166,15 @@ class Resolver extends FOGBase
                     }
                     $seen[$snapinID] = true;
                     $out[] = $snapinID;
+                }
+            }
+            foreach ($grants[$hostID] ?? [] as $grant) {
+                foreach ($items[$grant['bundleID']] ?? [] as $item) {
+                    if (isset($seen[$item['id']])) {
+                        continue;
+                    }
+                    $seen[$item['id']] = true;
+                    $out[] = $item['id'];
                 }
             }
             $resolved[$hostID] = $out;
@@ -190,19 +209,23 @@ class Resolver extends FOGBase
      * and the link it came from (GH-2129).
      *
      * An entry's position is set by its first link: the host's own links
-     * first, then each group's in group order. Its state is the first state
+     * first, then each group's in group order, then the host's bundles, then
+     * each group's bundles (#2707). Its state is the first state
      * SET along that same order: the host's own link if it says 'present'
      * or 'absent', else the first group link that does. A link with no
      * state (NULL, or any value other than those two) has no opinion and
      * does not hide a group's. 'state' is null when no link sets one.
      * 'groupID' is the link that set the state (0 = the host), or the
-     * first link when none did. 'effective' is the state that applies: the
+     * first link when none did. For a bundle link it is the grantor (0 =
+     * the host granted the bundle). 'bundleID' is the bundle of that same
+     * link, 0 for a direct link. 'effective' is the state that applies: the
      * override, else the entry's own swState.
      *
      * @param array $hostIDs the hosts to resolve for
      *
      * @return array hostID => [['id' => softwareID, 'state' => string|null,
-     *               'groupID' => int, 'effective' => string], ...] in run
+     *               'groupID' => int, 'bundleID' => int,
+     *               'effective' => string], ...] in run
      *               order; every host id is a key
      * @throws \RuntimeException on any query failure
      */
@@ -223,7 +246,8 @@ class Resolver extends FOGBase
             $direct[(int)$row['swaHostID']][] = [
                 'id' => (int)$row['swaSoftwareID'],
                 'state' => Software::linkState($row['swaState']),
-                'groupID' => 0
+                'groupID' => 0,
+                'bundleID' => 0
             ];
         }
 
@@ -241,35 +265,55 @@ class Resolver extends FOGBase
                 $byGroup[$groupID][] = [
                     'id' => (int)$row['gswaSoftwareID'],
                     'state' => Software::linkState($row['gswaState']),
-                    'groupID' => $groupID
+                    'groupID' => $groupID,
+                    'bundleID' => 0
                 ];
             }
         }
         $ordered = self::_orderedGroupIDs($groupIDs);
+        // Tiers three and four: the bundles the host and its groups grant.
+        $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
+        $items = self::_bundleItems($grants, 'software');
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
             // softwareID => its position in $out.
             $seen = array_flip(array_column($out, 'id'));
+            $links = [];
             foreach ($ordered as $groupID) {
                 if (!isset($groupsByHost[$hostID][$groupID])) {
                     continue;
                 }
                 foreach ($byGroup[$groupID] ?? [] as $link) {
-                    if (!isset($seen[$link['id']])) {
-                        $seen[$link['id']] = count($out);
-                        $out[] = $link;
-                        continue;
-                    }
-                    // Already placed by an earlier link that set no state:
-                    // a link with no state has no opinion, so this later
-                    // link's state applies, and it is the source. The
-                    // position stays where the first link put it.
-                    $at = $seen[$link['id']];
-                    if (null === $out[$at]['state'] && null !== $link['state']) {
-                        $out[$at]['state'] = $link['state'];
-                        $out[$at]['groupID'] = $link['groupID'];
-                    }
+                    $links[] = $link;
+                }
+            }
+            // The host's bundles, then each group's, as grants are ordered.
+            foreach ($grants[$hostID] ?? [] as $grant) {
+                foreach ($items[$grant['bundleID']] ?? [] as $item) {
+                    $links[] = [
+                        'id' => $item['id'],
+                        'state' => Software::linkState($item['state']),
+                        'groupID' => $grant['groupID'],
+                        'bundleID' => $grant['bundleID']
+                    ];
+                }
+            }
+            foreach ($links as $link) {
+                if (!isset($seen[$link['id']])) {
+                    $seen[$link['id']] = count($out);
+                    $out[] = $link;
+                    continue;
+                }
+                // Already placed by an earlier link that set no state:
+                // a link with no state has no opinion, so this later
+                // link's state applies, and it is the source. The
+                // position stays where the first link put it.
+                $at = $seen[$link['id']];
+                if (null === $out[$at]['state'] && null !== $link['state']) {
+                    $out[$at]['state'] = $link['state'];
+                    $out[$at]['groupID'] = $link['groupID'];
+                    $out[$at]['bundleID'] = $link['bundleID'];
                 }
             }
             $resolved[$hostID] = $out;
@@ -445,6 +489,9 @@ class Resolver extends FOGBase
             }
         }
         $ordered = self::_orderedGroupIDs($groupIDs);
+        // Tiers three and four: the bundles the host and its groups grant.
+        $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
+        $items = self::_bundleItems($grants, 'printer');
 
         foreach ($hostIDs as $hostID) {
             $out = $direct[$hostID] ?? [];
@@ -467,6 +514,16 @@ class Resolver extends FOGBase
                 }
                 if (null === $default && isset($groupDefault[$groupID])) {
                     $default = $groupDefault[$groupID];
+                }
+            }
+            // A bundle printer joins the list and never sets the default.
+            foreach ($grants[$hostID] ?? [] as $grant) {
+                foreach ($items[$grant['bundleID']] ?? [] as $item) {
+                    if (isset($seen[$item['id']])) {
+                        continue;
+                    }
+                    $seen[$item['id']] = true;
+                    $out[] = $item['id'];
                 }
             }
             $resolved[$hostID] = ['printers' => $out, 'default' => $default];
@@ -865,6 +922,121 @@ class Resolver extends FOGBase
         }
 
         return [$byHost, array_keys($groupIDs)];
+    }
+
+    /**
+     * Reads the bundles each host gets, in resolved order (#2707).
+     *
+     * The host's own grants first (`bundleAssoc`, by sequence then id), then
+     * each of its groups' (`groupBundleAssoc`, by sequence then id), groups
+     * in $ordered order. One query per table for the whole host set. A bundle
+     * granted twice to one host keeps its first position.
+     *
+     * @param array $hostIDs     the hosts, already sanitized
+     * @param array $groupsByHost [hostID => [groupID => true]] from
+     *                            _membership()
+     * @param array $ordered      the host's groups, from _orderedGroupIDs()
+     *
+     * @return array hostID => [['bundleID' => int, 'groupID' => int], ...]
+     *               where groupID is the grantor, 0 for the host
+     * @throws \RuntimeException on any query failure
+     */
+    private static function _bundleGrants(
+        array $hostIDs,
+        array $groupsByHost,
+        array $ordered
+    ) {
+        $direct = [];
+        $rows = self::_rows(
+            'SELECT `baHostID`, `baBundleID` FROM `bundleAssoc` '
+            . 'WHERE `baHostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'ORDER BY `baHostID`, `baSequence`, `baID`'
+        );
+        foreach ($rows as $row) {
+            $direct[(int)$row['baHostID']][] = (int)$row['baBundleID'];
+        }
+        $byGroup = [];
+        if (count($ordered) > 0) {
+            $rows = self::_rows(
+                'SELECT `gbaGroupID`, `gbaBundleID` FROM `groupBundleAssoc` '
+                . 'WHERE `gbaGroupID` IN (' . implode(',', $ordered) . ') '
+                . 'ORDER BY `gbaSequence`, `gbaID`'
+            );
+            foreach ($rows as $row) {
+                $byGroup[(int)$row['gbaGroupID']][] = (int)$row['gbaBundleID'];
+            }
+        }
+        $grants = [];
+        foreach ($hostIDs as $hostID) {
+            $seen = [];
+            $list = [];
+            foreach ($direct[$hostID] ?? [] as $bundleID) {
+                if (isset($seen[$bundleID])) {
+                    continue;
+                }
+                $seen[$bundleID] = true;
+                $list[] = ['bundleID' => $bundleID, 'groupID' => 0];
+            }
+            foreach ($ordered as $groupID) {
+                if (!isset($groupsByHost[$hostID][$groupID])) {
+                    continue;
+                }
+                foreach ($byGroup[$groupID] ?? [] as $bundleID) {
+                    if (isset($seen[$bundleID])) {
+                        continue;
+                    }
+                    $seen[$bundleID] = true;
+                    $list[] = [
+                        'bundleID' => $bundleID,
+                        'groupID' => $groupID
+                    ];
+                }
+            }
+            if (count($list) > 0) {
+                $grants[$hostID] = $list;
+            }
+        }
+
+        return $grants;
+    }
+
+    /**
+     * Reads the items of one type for every bundle in a set of grants.
+     *
+     * ONE query for all bundles, ordered by sequence then id.
+     *
+     * @param array  $grants _bundleGrants() result
+     * @param string $type   software, snapin or printer
+     *
+     * @return array bundleID => [['id' => itemID, 'state' => mixed], ...]
+     * @throws \RuntimeException on any query failure
+     */
+    private static function _bundleItems(array $grants, $type)
+    {
+        $bundleIDs = [];
+        foreach ($grants as $list) {
+            foreach ($list as $grant) {
+                $bundleIDs[$grant['bundleID']] = true;
+            }
+        }
+        $items = [];
+        if (count($bundleIDs) < 1) {
+            return $items;
+        }
+        $rows = self::_rows(
+            'SELECT `biBundleID`, `biItemID`, `biState` FROM `bundleItems` '
+            . 'WHERE `biBundleID` IN (' . implode(',', array_keys($bundleIDs)) . ') '
+            . "AND `biType` = '" . $type . "' "
+            . 'ORDER BY `biSequence`, `biID`'
+        );
+        foreach ($rows as $row) {
+            $items[(int)$row['biBundleID']][] = [
+                'id' => (int)$row['biItemID'],
+                'state' => $row['biState']
+            ];
+        }
+
+        return $items;
     }
 
     /**

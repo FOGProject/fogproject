@@ -116,7 +116,9 @@ foreach (
         'groupSnapinAssoc',
         'groupPrinterAssoc',
         'groupModuleAssoc',
-        'groupPowerManagement'
+        'groupPowerManagement',
+        'groupSoftwareAssoc',
+        'groupBundleAssoc'
     ] as $tbl
 ) {
     $t->check(
@@ -131,11 +133,11 @@ $t->check(
 );
 $t->check(
     'it asks only for the ids on the page',
-    5 === substr_count($sql, 'IN (1,2,3)')
+    6 === substr_count($sql, 'IN (1,2,3)')
 );
 $t->check(
     'each arm groups by the assoc row it counts',
-    5 === substr_count($sql, 'GROUP BY')
+    6 === substr_count($sql, 'GROUP BY')
 );
 
 // Invariant 3: fixed display order regardless of the row order above.
@@ -144,6 +146,28 @@ $t->check(
     ['2 snapins', '1 printer', '1 module', '2 power schedules']
     === grantsFor(1)
 );
+// Bundles (#2707) sit after software and before printers; software had no
+// label of its own and read as "N modules".
+$log = primeGrants(
+    $db,
+    [5],
+    [
+        ['kind' => 'printer', 'gid' => 5, 'n' => 1],
+        ['kind' => 'bundle', 'gid' => 5, 'n' => 3],
+        ['kind' => 'software', 'gid' => 5, 'n' => 2],
+        ['kind' => 'snapin', 'gid' => 5, 'n' => 1],
+        ['kind' => 'bundle', 'gid' => 6, 'n' => 1]
+    ]
+);
+$t->check(
+    'group 5 reads snapin, software, bundles, printer in that order',
+    ['1 snapin', '2 software', '3 bundles', '1 printer'] === grantsFor(5)
+);
+$t->check(
+    'a single bundle takes the singular form',
+    ['1 bundle'] === grantsFor(6)
+);
+primeGrants($db, [1, 2, 3], $answer);
 $t->check(
     'a single grant takes the singular form',
     ['1 module'] === array_slice(grantsFor(1), -2, 1)
@@ -175,7 +199,7 @@ $t->check(
 );
 $t->check(
     'a non-numeric id is cast, not dropped',
-    5 === substr_count($sql, 'IN (4,7)')
+    6 === substr_count($sql, 'IN (4,7)')
 );
 $t->check(
     'ids that are not positive are dropped',

@@ -5048,6 +5048,25 @@ class HostManagement extends FOGPage
                 $groupNames[(int)$Group->id] = (string)$Group->name;
             }
         }
+        // The bundle names for the state source label: one lookup for the
+        // distinct bundle ids of the whole grid.
+        $bundleIDs = [];
+        foreach ($resolved as $row) {
+            if ((int)($row['bundleID'] ?? 0) > 0) {
+                $bundleIDs[] = (int)$row['bundleID'];
+            }
+        }
+        $bundleNames = [];
+        if (count($bundleIDs) > 0) {
+            foreach (
+                Route::getList(
+                    'bundle',
+                    ['id' => array_values(array_unique($bundleIDs))]
+                ) as $Bundle
+            ) {
+                $bundleNames[(int)$Bundle->id] = (string)$Bundle->name;
+            }
+        }
         $statuses = [];
         foreach (
             Route::getList('softwarestatus', ['hostID' => $hostID]) as $stat
@@ -5067,7 +5086,8 @@ class HostManagement extends FOGPage
                         $software,
                         $resolved,
                         $groupNames,
-                        $statuses
+                        $statuses,
+                        $bundleNames
                     ),
                     'available' => SoftwareGrid::available(
                         $software,

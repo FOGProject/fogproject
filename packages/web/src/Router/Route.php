@@ -29,6 +29,7 @@ use FOG\Db\DatabaseManager;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
+use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\History;
 use FOG\Items\Host;
@@ -968,6 +969,10 @@ class Route extends FOGBase
         'softwareassociation',
         'groupsoftwareassociation',
         'softwarestatus',
+        'bundle',
+        'bundleitem',
+        'groupbundleassociation',
+        'bundleassociation',
         'storagegroup',
         'storagenode',
         'syncpath',
@@ -8703,6 +8708,101 @@ class Route extends FOGBase
         );
     }
     /**
+     * The bundle, type and item a bundleitem row names (#2707).
+     *
+     * The key is never the row id: an edit that re-points any of the three
+     * is a new item, so it cannot pass as a re-save.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [bundleID, type, itemID], or [] for another class
+     */
+    private static function _bundleItemKey($class, $classname)
+    {
+        if ('bundleitem' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('bundleID'),
+            (string)$class->get('type'),
+            (int)$class->get('itemID')
+        ];
+    }
+    /**
+     * Refuse a new bundle item when a grantor of the bundle reaches a host
+     * outside the user's sites (#2707).
+     *
+     * Only a row whose key differs from the key before the edit is a new
+     * item. A state or sequence change on a held item passes. After a
+     * re-point of bundleID the check runs on the NEW bundle (key[0] after).
+     * Other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _bundleItemKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a grantor is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertBundleItemGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        $key = self::_bundleItemKey($class, $classname);
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        (new Bundle($key[0]))->assertNewItemInScope($key[1], $key[2]);
+    }
+    /**
+     * The group and bundle a groupbundleassociation row names (#2707).
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [groupID, bundleID], or [] for another class
+     */
+    private static function _groupBundleKey($class, $classname)
+    {
+        if ('groupbundleassociation' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('groupID'),
+            (int)$class->get('bundleID')
+        ];
+    }
+    /**
+     * Refuse a bundle grant on a group with a member outside the user's
+     * sites (#2707), as _assertGroupSoftwareGrantInScope() does for software.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _groupBundleKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertGroupBundleGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        $key = self::_groupBundleKey($class, $classname);
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        (new Group($key[0]))->assertNewGrantInScope(
+            'groupbundleassociation',
+            'bundleID',
+            [$key[1]]
+        );
+    }
+    /**
      * Refuse a group body that grants a printer, snapin or module when the
      * group has a member outside the user's sites (#2384).
      *
@@ -8765,6 +8865,8 @@ class Route extends FOGBase
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
             $grantBefore = self::_groupSoftwareKey($class, $classname);
+            $bundleItemBefore = self::_bundleItemKey($class, $classname);
+            $groupBundleBefore = self::_groupBundleKey($class, $classname);
             $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
@@ -8782,6 +8884,16 @@ class Route extends FOGBase
                 $class,
                 $classname,
                 $grantBefore
+            );
+            self::_assertBundleItemGrantInScope(
+                $class,
+                $classname,
+                $bundleItemBefore
+            );
+            self::_assertGroupBundleGrantInScope(
+                $class,
+                $classname,
+                $groupBundleBefore
             );
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
@@ -9341,6 +9453,8 @@ class Route extends FOGBase
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
             self::_assertGroupSoftwareGrantInScope($class, $classname);
+            self::_assertBundleItemGrantInScope($class, $classname);
+            self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -11677,6 +11791,9 @@ class Route extends FOGBase
         $kinds = [
             'snapin' => ['groupSnapinAssoc', 'gsaGroupID'],
             'software' => ['groupSoftwareAssoc', 'gswaGroupID'],
+            // Bundles (#2707), after software: a bundle grants software,
+            // snapins and printers as one unit.
+            'bundle' => ['groupBundleAssoc', 'gbaGroupID'],
             'printer' => ['groupPrinterAssoc', 'gpaGroupID'],
             'module' => ['groupModuleAssoc', 'gmaGroupID'],
             'power' => ['groupPowerManagement', 'gpmGroupID']
@@ -11721,7 +11838,7 @@ class Route extends FOGBase
      * catalog extractor to find them; building the msgid from $kind would
      * leave every one of these untranslated in every language.
      *
-     * @param string $kind One of snapin, printer, module, power.
+     * @param string $kind One of snapin, software, bundle, printer, module, power.
      * @param int    $n    How many, for the plural form.
      *
      * @return string A format string taking one %d.
@@ -11731,6 +11848,12 @@ class Route extends FOGBase
         switch ($kind) {
             case 'snapin':
                 return ngettext('%d snapin', '%d snapins', $n);
+            case 'software':
+                // Had no case and fell through to the module label, so a
+                // group's software count read "N modules".
+                return ngettext('%d software', '%d software', $n);
+            case 'bundle':
+                return ngettext('%d bundle', '%d bundles', $n);
             case 'printer':
                 return ngettext('%d printer', '%d printers', $n);
             case 'power':
@@ -13754,7 +13877,14 @@ class Route extends FOGBase
         // object is saved.
         if (in_array(
             $classname,
-            ['task', 'scheduledtask', 'group', 'groupsoftwareassociation'],
+            [
+                'task',
+                'scheduledtask',
+                'group',
+                'groupsoftwareassociation',
+                'bundleitem',
+                'groupbundleassociation'
+            ],
             true
         )) {
             foreach ($classes->data as $row) {
@@ -13769,6 +13899,8 @@ class Route extends FOGBase
                     continue;
                 }
                 $grantBefore = self::_groupSoftwareKey($copy, $classname);
+                $bundleItemBefore = self::_bundleItemKey($copy, $classname);
+                $groupBundleBefore = self::_groupBundleKey($copy, $classname);
                 $schedBefore = self::_scheduledKey(
                     $copy,
                     $classname,
@@ -13789,6 +13921,16 @@ class Route extends FOGBase
                     $copy,
                     $classname,
                     $grantBefore
+                );
+                self::_assertBundleItemGrantInScope(
+                    $copy,
+                    $classname,
+                    $bundleItemBefore
+                );
+                self::_assertGroupBundleGrantInScope(
+                    $copy,
+                    $classname,
+                    $groupBundleBefore
                 );
             }
         }

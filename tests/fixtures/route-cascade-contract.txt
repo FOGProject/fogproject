@@ -1,10 +1,16 @@
 agentwake	(nothing)	
 architecture	(nothing)	
+bundle	bundleassociation	bundleID
+bundle	bundleitem	bundleID
+bundle	groupbundleassociation	bundleID
+bundleassociation	(nothing)	
+bundleitem	(nothing)	
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID
 group	sitegroupmember	groupID
 groupassociation	(nothing)	
+groupbundleassociation	(nothing)	
 groupsoftwareassociation	(nothing)	
 history	(nothing)	
 hookevent	(nothing)	

@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
 use FOG\Managers\GroupSnapinAssociationManager;
@@ -561,6 +562,107 @@ class Group extends FOGController
                 'groupID' => $this->get('id')
             ]
         );
+        return $this;
+    }
+    /**
+     * Grants bundles to this group (#2707).
+     *
+     * One row on the group, as addSoftware() writes one. A bundle reaches
+     * every member, so a bundle the group does not hold yet is refused when
+     * the group has a member outside the user's sites.
+     *
+     * @param array $addArray the bundle ids to grant
+     *
+     * @throws \Exception code 403 when a member is outside the scope
+     *
+     * @return object
+     */
+    public function addBundles($addArray)
+    {
+        $addArray = self::positiveIntIds($addArray);
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1 || count($addArray) < 1) {
+            return $this;
+        }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupbundleassociation',
+            'bundleID',
+            $addArray
+        );
+        $insert_values = [];
+        foreach ($addArray as $bundleID) {
+            $insert_values[] = [$groupID, $bundleID];
+        }
+        // sequence is not in the field list: insertBatch upserts on the
+        // unique key and would overwrite the order of a held grant.
+        (new GroupBundleAssociationManager())
+            ->insertBatch(
+                ['groupID', 'bundleID'],
+                $insert_values
+            );
+        $this->appendBundleSequence();
+
+        return $this;
+    }
+    /**
+     * Revokes bundles from this group.
+     *
+     * @param array $removeArray the bundle ids to remove
+     *
+     * @return object
+     */
+    public function removeBundles($removeArray)
+    {
+        Route::deletemass(
+            'groupbundleassociation',
+            [
+                'bundleID' => $removeArray,
+                'groupID' => $this->get('id')
+            ]
+        );
+        return $this;
+    }
+    /**
+     * Numbers any of this group's bundle grants that have no sequence yet.
+     *
+     * Mirrors appendSoftwareSequence() over groupBundleAssoc.
+     *
+     * @return object
+     */
+    public function appendBundleSequence()
+    {
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1) {
+            return $this;
+        }
+        $associations = Route::getList(
+            'groupbundleassociation',
+            ['groupID' => $groupID],
+            'AND',
+            'sequence'
+        );
+        $maxSequence = 0;
+        $unsequenced = [];
+        foreach ($associations as $association) {
+            $sequence = (int)$association->sequence;
+            if ($sequence > 0) {
+                $maxSequence = max($maxSequence, $sequence);
+            } else {
+                $unsequenced[] = $association->bundleID;
+            }
+        }
+        foreach ($unsequenced as $bundleID) {
+            (new GroupBundleAssociationManager())
+                ->update(
+                    [
+                        'groupID' => $groupID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => ++$maxSequence]
+                );
+        }
         return $this;
     }
     /**

@@ -173,6 +173,20 @@ $t->check(
     [1, 2, 3] === array_column($hosts, 'id')
         && ['direct', 'by-group', 'shadowed'] === array_column($hosts, 'name')
 );
+// A bundle that holds the entry as software, granted to a host or to a group
+// (#2707), targets the same way. The fake DB cannot run the statement, so
+// the checks read it: both grants reach `bundleItems` by type and entry, and
+// the parentheses balance so the OR chain stays inside the one fragment.
+$t->check(
+    'a bundle granted to the host or to its group targets the host',
+    false !== strpos($db->sql[0], 'SELECT `baHostID` FROM `bundleAssoc`')
+        && false !== strpos($db->sql[0], 'SELECT `gbaGroupID` FROM `groupBundleAssoc`')
+        && 2 === substr_count(
+            $db->sql[0],
+            '`bundleItems` WHERE `biType` = \'software\' AND `biItemID` = 9'
+        )
+        && substr_count($db->sql[0], '(') === substr_count($db->sql[0], ')')
+);
 // Host 3's direct link points at entry 8, which holds the same package as 9
 // and comes first, so the Resolver does not send 9 to it.
 $db->reset();

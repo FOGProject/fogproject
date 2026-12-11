@@ -14,7 +14,9 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Managers\BundleItemManager;
 use FOG\Router\Route;
 
 /**
@@ -55,6 +57,236 @@ class Bundle extends FOGController
     protected $databaseFieldsRequired = [
         'name'
     ];
+    /**
+     * Refuses a NEW item when a grantor of this bundle is outside the scope.
+     *
+     * A bundle item reaches every host of every group that grants the
+     * bundle, and every host that grants it, so a site-bounded user must not
+     * add one when a grantor holds a host outside their sites. The same
+     * rule Group::assertNewGrantInScope() applies to a group grant (#2384).
+     *
+     * The item key is (bundleID, type, itemID), never the row id. A key the
+     * bundle already holds reaches nothing new and passes, so a state or
+     * sequence change on a held item is allowed.
+     *
+     * Only Authorization answers who is bounded. A '*' holder, an install
+     * with no sites and a service context get a null scope, so no group
+     * member is outside it, and objectInScope() passes a '*' holder. Both
+     * apply plugin scope boundaries. SiteScope is never asked directly.
+     *
+     * @param string $type   software, snapin or printer
+     * @param int    $itemID the item id in that table
+     *
+     * @throws \Exception code 403 when a grantor is outside the scope
+     *
+     * @return void
+     */
+    public function assertNewItemInScope($type, $itemID)
+    {
+        $bundleID = (int)$this->get('id');
+        $itemID = (int)$itemID;
+        $type = (string)$type;
+        // Not a key this method can judge: save() refuses a bad type, and a
+        // bundle that does not exist has no grantor.
+        if ($bundleID < 1
+            || $itemID < 1
+            || !in_array($type, BundleItem::TYPES, true)
+        ) {
+            return;
+        }
+        $held = Route::getIds(
+            'bundleitem',
+            [
+                'bundleID' => $bundleID,
+                'type' => $type,
+                'itemID' => $itemID
+            ],
+            'id',
+            'AND',
+            'id'
+        );
+        if (count((array)$held) > 0) {
+            return;
+        }
+        if ($this->_grantorOutsideScope($bundleID)) {
+            throw new \Exception(
+                _(
+                    'A group or host that grants this bundle is outside your '
+                    . 'sites. An item added to a bundle reaches every one that '
+                    . 'grants it, so you cannot add one to this bundle. Ask '
+                    . 'an administrator.'
+                ),
+                \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+    }
+    /**
+     * Whether any group or host that grants the bundle is outside the scope.
+     *
+     * One query per grant table: the group members are read for every
+     * granting group at once, then compared with the scope as one set
+     * difference, as Group::hasMembersOutsideScope() does for one group.
+     *
+     * @param int $bundleID the bundle id
+     *
+     * @return bool
+     */
+    private function _grantorOutsideScope($bundleID)
+    {
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null !== $scope) {
+            $groupIDs = self::positiveIntIds(
+                Route::getIds(
+                    'groupbundleassociation',
+                    ['bundleID' => $bundleID],
+                    'groupID',
+                    'AND',
+                    'id'
+                )
+            );
+            if (count($groupIDs) > 0) {
+                $members = self::positiveIntIds(
+                    Route::getIds(
+                        'groupassociation',
+                        ['groupID' => $groupIDs],
+                        'hostID',
+                        'AND',
+                        'id'
+                    )
+                );
+                if (count(
+                    array_diff(
+                        array_unique($members),
+                        array_map('intval', (array)$scope)
+                    )
+                ) > 0
+                ) {
+                    return true;
+                }
+            }
+        }
+        $hostIDs = self::positiveIntIds(
+            Route::getIds(
+                'bundleassociation',
+                ['bundleID' => $bundleID],
+                'hostID',
+                'AND',
+                'id'
+            )
+        );
+        foreach ($hostIDs as $hostID) {
+            if (!Authorization::objectInScope('host', $hostID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Adds items of one type to the bundle.
+     *
+     * Every key the bundle does not hold is scope-checked before ANY row is
+     * written, so a refusal leaves the bundle unchanged. The insert names no
+     * sequence or state, so a held item keeps its order and its state; the
+     * sweep after it numbers only the new rows.
+     *
+     * @param string $type    software, snapin or printer
+     * @param array  $itemIDs the item ids
+     *
+     * @throws \Exception code 403 when a grantor is outside the scope
+     *
+     * @return object
+     */
+    public function addItems($type, array $itemIDs)
+    {
+        $bundleID = (int)$this->get('id');
+        $itemIDs = array_values(array_unique(self::positiveIntIds($itemIDs)));
+        if ($bundleID < 1
+            || count($itemIDs) < 1
+            || !in_array((string)$type, BundleItem::TYPES, true)
+        ) {
+            return $this;
+        }
+        foreach ($itemIDs as $itemID) {
+            $this->assertNewItemInScope($type, $itemID);
+        }
+        $insert_values = [];
+        foreach ($itemIDs as $itemID) {
+            $insert_values[] = [$bundleID, (string)$type, $itemID];
+        }
+        // sequence and state are deliberately NOT in the field list:
+        // insertBatch upserts on the unique key and would overwrite the
+        // order and the state of an item the bundle already holds.
+        (new BundleItemManager())
+            ->insertBatch(
+                ['bundleID', 'type', 'itemID'],
+                $insert_values
+            );
+        return $this->_appendItemSequence();
+    }
+    /**
+     * Removes items of one type from the bundle.
+     *
+     * Not scope-checked, as Group::removeSoftware() is not: removal reaches
+     * nothing new.
+     *
+     * @param string $type    software, snapin or printer
+     * @param array  $itemIDs the item ids
+     *
+     * @return object
+     */
+    public function removeItems($type, array $itemIDs)
+    {
+        Route::deletemass(
+            'bundleitem',
+            [
+                'bundleID' => $this->get('id'),
+                'type' => (string)$type,
+                'itemID' => $itemIDs
+            ]
+        );
+        return $this;
+    }
+    /**
+     * Numbers the bundle's items that have no sequence yet.
+     *
+     * Mirrors Group::appendSoftwareSequence(): a row inserted without a
+     * sequence sits at 0, ahead of every deliberately ordered item.
+     *
+     * @return object
+     */
+    private function _appendItemSequence()
+    {
+        $bundleID = (int)$this->get('id');
+        $items = Route::getList(
+            'bundleitem',
+            ['bundleID' => $bundleID],
+            'AND',
+            'sequence'
+        );
+        $maxSequence = 0;
+        $unsequenced = [];
+        foreach ($items as $item) {
+            $sequence = (int)$item->sequence;
+            if ($sequence > 0) {
+                $maxSequence = max($maxSequence, $sequence);
+            } else {
+                $unsequenced[] = $item;
+            }
+        }
+        foreach ($unsequenced as $item) {
+            (new BundleItemManager())
+                ->update(
+                    [
+                        'bundleID' => $bundleID,
+                        'type' => $item->type,
+                        'itemID' => $item->itemID
+                    ],
+                    '',
+                    ['sequence' => ++$maxSequence]
+                );
+        }
+        return $this;
+    }
     /**
      * Removes the bundle and everything that hangs off it.
      *

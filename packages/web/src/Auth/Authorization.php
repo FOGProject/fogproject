@@ -674,6 +674,15 @@ class Authorization extends FOGBase
         'softwareassociation' => 'software',
         'groupsoftwareassociation' => 'software',
         'softwarestatus' => 'software',
+        // Bundles (#2707): the four classes share the one `bundle` node, as
+        // the software classes share `software`. A grant row is gated on
+        // bundle.* only, as groupsoftwareassociation is gated on software.*;
+        // the group or host it names is held to its own scope by
+        // Route::REFERENCE_SCOPE_FIELDS and the bundle grant checks.
+        'bundle' => 'bundle',
+        'bundleitem' => 'bundle',
+        'groupbundleassociation' => 'bundle',
+        'bundleassociation' => 'bundle',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The
@@ -838,6 +847,10 @@ class Authorization extends FOGBase
             'image' => ['view', 'create', 'edit', 'delete', 'task'],
             'snapin' => ['view', 'create', 'edit', 'delete'],
             'software' => ['view', 'create', 'edit', 'delete'],
+            // Bundles (#2707): named lists of software, snapins and
+            // printers. No schema step seeds it, as for `software`: only a
+            // holder of '*' has it until an administrator grants it.
+            'bundle' => ['view', 'create', 'edit', 'delete'],
             // Quick Registration Profiles (#2201). A profile decides how a
             // machine that boots with `regprofile=<slug>` is named, imaged
             // and grouped. No schema step seeds it, as for `software`: only a

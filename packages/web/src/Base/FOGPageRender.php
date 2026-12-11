@@ -399,6 +399,7 @@ trait FOGPageRender
             'tplPackage' => _('{action} (package default)'),
             'tplPackageVia' => _('{action} (package default, via group {group})'),
             'tplGroup' => _('{action} (group {group})'),
+            'tplBundle' => _('{action} (bundle {bundle})'),
             'tplHost' => _('{action} (this host)'),
             'statusConverged' => _('Converged'),
             'statusInstalled' => _('Installed'),

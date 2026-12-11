@@ -2973,6 +2973,9 @@ $.registerSoftwareGrid = function(opts) {
     if (r.source === 'group') {
       return '→ ' + fill(i18n.tplGroup, {action: action, group: r.sourceName});
     }
+    if (r.source === 'bundle') {
+      return '→ ' + fill(i18n.tplBundle, {action: action, bundle: r.sourceName});
+    }
     // No link set a state: the package default applies. Name the group that
     // grants the entry, when one does.
     if (r.viaName) {

@@ -182,6 +182,28 @@ $t->check(
         )
     )[3]['sourceName']
 );
+// A state a bundle set: the source is the bundle's name, not the grantor.
+$bundleRows = byId(
+    SoftwareGrid::hostRows(
+        [],
+        $software,
+        [
+            ['id' => 3, 'state' => 'absent', 'groupID' => 10, 'bundleID' => 7, 'effective' => 'absent'],
+            ['id' => 6, 'state' => 'present', 'groupID' => 0, 'bundleID' => 8, 'effective' => 'present']
+        ],
+        $groupNames,
+        [],
+        [7 => 'Lab bundle']
+    )
+);
+$t->check(
+    'a state a bundle set is source bundle, with the bundle name',
+    'bundle' === $bundleRows[3]['source'] && 'Lab bundle' === $bundleRows[3]['sourceName']
+);
+$t->check(
+    'an unknown bundle id leaves the source name empty',
+    'bundle' === $bundleRows[6]['source'] && '' === $bundleRows[6]['sourceName']
+);
 $t->check(
     'effective comes from the resolver',
     'absent' === $by[2]['effective'] && 'present' === $by[1]['effective']
