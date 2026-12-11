@@ -79,7 +79,7 @@
                 return;
             }
             // Hide modal
-            resetEncryptionModal.modal('hide');
+            $.hideModal(resetEncryptionModal);
         });
     });
 
@@ -107,7 +107,7 @@
             '../management/index.php?node=host&sub=removeAgentSeat&id=' + Common.id,
             {os: seatOS},
             function(err) {
-                seatModal.modal('hide');
+                $.hideModal(seatModal);
                 if (err) {
                     seatConfirmBtn.prop('disabled', false);
                     return;
@@ -192,7 +192,7 @@
             }
             newmacField.val('');
             $('#newMacDesc').val('');
-            newMacModal.modal('hide');
+            $.hideModal(newMacModal);
             macsTable.draw(false);
             macsTable.rows({selected: true}).deselect();
         });
@@ -631,7 +631,7 @@
             if (err) {
                 return;
             }
-            macDescModal.modal('hide');
+            $.hideModal(macDescModal);
             macsTable.draw(false);
         });
     });
@@ -747,7 +747,7 @@
                             if (err) {
                                 return;
                             }
-                            taskModal.modal('hide');
+                            $.hideModal(taskModal);
                         });
                     });
                     taskModal.on('hidden.bs.modal', function(e) {
@@ -1701,7 +1701,7 @@
                     if (err) {
                         return;
                     }
-                    scheduleModal.modal('hide');
+                    $.hideModal(scheduleModal);
                     powermanagementTable.draw(false);
                 });
             });

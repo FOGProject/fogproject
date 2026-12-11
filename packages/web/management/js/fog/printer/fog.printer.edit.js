@@ -126,7 +126,7 @@
                 remitems: $.getSelectedIds(printerHostsDefaultTable)
             };
         $.apiCall(method,action,opts,function(err) {
-            $('#unsetHostDefaultModal').modal('hide');
+            $.hideModal('#unsetHostDefaultModal');
             if (err) {
                 return;
             }

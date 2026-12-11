@@ -85,7 +85,7 @@
                 return;
             }
             // Hide modal
-            resetEncryptionModal.modal('hide');
+            $.hideModal(resetEncryptionModal);
         });
     });
 
@@ -465,7 +465,7 @@
                     if (err) {
                         return;
                     }
-                    scheduleModal.modal('hide');
+                    $.hideModal(scheduleModal);
                     powermanagementTable.draw(false);
                 });
             });
@@ -490,7 +490,7 @@
                     if (err) {
                         return;
                     }
-                    ondemandModal.modal('hide');
+                    $.hideModal(ondemandModal);
                 });
             });
         },
@@ -534,7 +534,7 @@
             if (err) {
                 return;
             }
-            powermanagementDeleteModal.modal('hide');
+            $.hideModal(powermanagementDeleteModal);
         });
     });
 

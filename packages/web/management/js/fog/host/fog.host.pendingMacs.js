@@ -108,7 +108,7 @@
         confirmApprove.prop('disabled', true);
         $.apiCall(method,action,opts,function() {
             confirmApprove.prop('disabled', false);
-            approveModal.modal('hide');
+            $.hideModal(approveModal);
             // The draw handler re-enables the button from the new count.
             table.draw(false);
             table.rows({selected: true}).deselect();

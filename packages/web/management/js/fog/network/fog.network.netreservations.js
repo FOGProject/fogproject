@@ -60,7 +60,7 @@
     $.apiCall('post', url, {action: 'delete', id: deleteId}, function(err) {
       btn.prop('disabled', false);
       if (!err) {
-        delModal.modal('hide');
+        $.hideModal(delModal);
         window.location.reload();
       }
     });
@@ -189,7 +189,7 @@
       picks: groupPicks
     }, function(err) {
       if (!err) {
-        groupModal.modal('hide');
+        $.hideModal(groupModal);
         window.location.reload();
         return;
       }
@@ -204,7 +204,7 @@
     $.apiCall('post', url, $('#reservation-form').serialize(), function(err, data) {
       btn.prop('disabled', false);
       if (!err) {
-        modal.modal('hide');
+        $.hideModal(modal);
         window.location.reload();
         return;
       }

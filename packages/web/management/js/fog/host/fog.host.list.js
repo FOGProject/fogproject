@@ -212,7 +212,7 @@
                     return;
                 }
                 groupModalSelect.val(null);
-                groupModal.modal('hide');
+                $.hideModal(groupModal);
                 // The Groups column is on this grid now, so the chips are
                 // stale the moment this returns. Redrawn holding the current
                 // page and selection, because the point of editing labels in
@@ -673,12 +673,18 @@
     });
     createnewSendBtn.on('click', function(e) {
         e.preventDefault();
+        // One request per click, as $.registerListPage (#2723).
+        if (createnewSendBtn.prop('disabled')) {
+            return;
+        }
+        createnewSendBtn.prop('disabled', true);
         createForm.processForm(function(err) {
+            createnewSendBtn.prop('disabled', false);
             if (err) {
                 return;
             }
             table.draw(false);
-            createnewModal.modal('hide');
+            $.hideModal(createnewModal);
         });
     });
     $('#mac').inputmask({mask: Common.masks.mac});
@@ -834,7 +840,7 @@
                 if (err) {
                     return;
                 }
-                queueTaskModal.modal('hide');
+                $.hideModal(queueTaskModal);
                 table.rows({selected: true}).deselect();
             }
         );
@@ -947,7 +953,7 @@
                                         clearSplit();
                                         return;
                                     }
-                                    queueTaskModal.modal('hide');
+                                    $.hideModal(queueTaskModal);
                                     table.rows({selected: true}).deselect();
                                 });
                             };

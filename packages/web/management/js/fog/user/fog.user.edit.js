@@ -241,7 +241,7 @@
                     // rather than retyped.
                     return;
                 }
-                issueModal.modal('hide');
+                $.hideModal(issueModal);
                 // Shown, not stored. Nothing here writes the token anywhere
                 // that survives the page: no localStorage, no data attribute
                 // a later render reuses.

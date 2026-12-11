@@ -81,7 +81,7 @@
     $.apiCall('post', url, $('#vlan-form').serialize(), function(err, data) {
       btn.prop('disabled', false);
       if (!err) {
-        modal.modal('hide');
+        $.hideModal(modal);
         pending = true;
         refresh();
         return;
@@ -127,7 +127,7 @@
       typed: $('#vlan-typed').val()
     }, function(err, data) {
       if (!err) {
-        removeModal.modal('hide');
+        $.hideModal(removeModal);
         pending = true;
         refresh();
         return;

@@ -60,7 +60,7 @@
             });
             sessionsTable.draw(false);
             sessionsTable.rows({selected: true}).deselect();
-            sessionCreateModal.modal('hide');
+            $.hideModal(sessionCreateModal);
         });
     });
 
@@ -155,7 +155,7 @@
             if (err) {
                 return;
             }
-            sessionModal.modal('hide');
+            $.hideModal(sessionModal);
             sessionsTable.draw(false);
             sessionsTable.rows({selected: true}).deselect();
         });

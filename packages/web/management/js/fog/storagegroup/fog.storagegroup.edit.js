@@ -109,7 +109,7 @@
                 remitems: $.getSelectedIds(storagegroupImagesPrimaryTable)
             };
         $.apiCall(method,action,opts,function(err) {
-            $('#unsetImagePrimaryModal').modal('hide');
+            $.hideModal('#unsetImagePrimaryModal');
             if (err) {
                 return;
             }
@@ -250,7 +250,7 @@
                 remitems: $.getSelectedIds(storagegroupSnapinsPrimaryTable)
             };
         $.apiCall(method,action,opts,function(err) {
-            $('#unsetSnapinPrimaryModal').modal('hide');
+            $.hideModal('#unsetSnapinPrimaryModal');
             if (err) {
                 return;
             }

@@ -333,7 +333,7 @@
         var btn = overviewPowerBtn;
         // Taken before the request so a second click has nothing to send.
         overviewPowerBtn = null;
-        $('#group-overview-power-modal').modal('hide');
+        $.hideModal('#group-overview-power-modal');
         if (!btn) {
             return;
         }

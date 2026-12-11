@@ -272,7 +272,7 @@
           // has already shown the server's message by then.
           (function run(i) {
             if (i >= steps.length) {
-              downloadModal.modal('hide');
+              $.hideModal(downloadModal);
               return;
             }
             $.apiCall('post', steps[i].url, steps[i].data, function(err) {

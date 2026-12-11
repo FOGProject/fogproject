@@ -1341,6 +1341,21 @@ $.restoreModalBelow = function(modal) {
     }
   }
 };
+// Hide a Bootstrap modal even when the call lands inside its show fade.
+// Bootstrap 5.3.3 drops a hide() made while _isShown && _isTransitioning
+// (show() sets both; the fade-end callback clears _isTransitioning and then
+// fires shown.bs.modal), so wait for shown.bs.modal in that case. Another
+// Bootstrap version without these members falls through to a plain hide().
+$.hideModal = function(modal) {
+  var $m = $(modal),
+    inst = window.bootstrap && bootstrap.Modal
+      && bootstrap.Modal.getInstance($m[0]);
+  if (inst && inst._isShown && inst._isTransitioning) {
+    $m.one('shown.bs.modal', function() { $m.modal('hide'); });
+    return;
+  }
+  $m.modal('hide');
+};
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.
@@ -1435,15 +1450,15 @@ $.groupTaskConflicts = function(jqXHR, resubmit, onDismiss) {
     .on('click.fogTaskConflict', '#task-conflict-exclude', function() {
       choice = 'exclude';
       resubmit(choice);
-      modal.modal('hide');
+      $.hideModal(modal);
     })
     .on('click.fogTaskConflict', '#task-conflict-replace', function() {
       choice = 'replace';
       resubmit(choice);
-      modal.modal('hide');
+      $.hideModal(modal);
     })
     .on('click.fogTaskConflict', '#task-conflict-stop', function() {
-      modal.modal('hide');
+      $.hideModal(modal);
     });
   modal.modal('show');
   return true;
@@ -1531,10 +1546,10 @@ $.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
     .on('click.fogTaskSplit', '#task-split-start', function() {
       confirmed = true;
       resubmit();
-      modal.modal('hide');
+      $.hideModal(modal);
     })
     .on('click.fogTaskSplit', '#task-split-stop', function() {
-      modal.modal('hide');
+      $.hideModal(modal);
     });
   modal.modal('show');
   return true;
@@ -1678,7 +1693,7 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
     .on('click.fogTaskSpeedSplit', '#task-speed-split-keep', function() {
       answered = true;
       resubmit('keep', []);
-      modal.modal('hide');
+      $.hideModal(modal);
     })
     .on('click.fogTaskSpeedSplit', '#task-speed-split-apply', function() {
       var ids = [];
@@ -1687,7 +1702,7 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
       });
       answered = true;
       resubmit('apply', ids);
-      modal.modal('hide');
+      $.hideModal(modal);
     });
   modal.modal('show');
   return true;
@@ -1858,7 +1873,7 @@ $.openGroupTaskForm = function(taskName, url) {
                 clearAnswers();
                 return;
               }
-              taskModal.modal('hide');
+              $.hideModal(taskModal);
             });
           };
           send();
@@ -2242,12 +2257,18 @@ $.registerListPage = function(opts) {
   });
   createnewSendBtn.on('click', function(e) {
     e.preventDefault();
+    // One request per click; re-enabled when the request completes.
+    if (createnewSendBtn.prop('disabled')) {
+      return;
+    }
+    createnewSendBtn.prop('disabled', true);
     createForm.processForm(function(err) {
+      createnewSendBtn.prop('disabled', false);
       if (err) {
         return;
       }
       table.draw(false);
-      createnewModal.modal('hide');
+      $.hideModal(createnewModal);
     });
   });
   deleteSelected.on('click', function() {
@@ -2350,7 +2371,18 @@ $.registerGeneralTab = function(opts) {
     var action = '../management/index.php?node=' + Common.node
         + '&sub=delete&id=' + Common.id,
       delOpts = (typeof opts.deleteOpts === 'function') ? opts.deleteOpts() : null;
+    // One request per confirm; re-enabled once the modal has hidden, so a
+    // click in the rest of the show fade sends nothing. The callback below
+    // always calls $.hideModal, so hidden always fires.
+    if (deleteConfirm.prop('disabled')) {
+      return;
+    }
+    deleteConfirm.prop('disabled', true);
+    deleteModal.one('hidden.bs.modal', function() {
+      deleteConfirm.prop('disabled', false);
+    });
     $.apiCall('post', action, delOpts, function(err) {
+      $.hideModal(deleteModal);
       if (err) {
         return;
       }
@@ -2660,8 +2692,22 @@ $.registerAssociationTab = function(opts) {
   });
 
   deleteConfirm.on('click', function() {
+    // One request per confirm: a double-click sent the removal twice, and
+    // the second identical refusal toast tripped Bootstrap (#2723).
+    if (deleteConfirm.prop('disabled')) {
+      return;
+    }
+    deleteConfirm.prop('disabled', true);
+    // Re-enable once the modal has HIDDEN, not when the request returns: a
+    // click in the rest of the show fade must not send a second POST. The
+    // callback below always calls $.hideModal, so hidden always fires.
+    deleteModal.one('hidden.bs.modal', function() {
+      deleteConfirm.prop('disabled', false);
+    });
     $.deleteAssociated(table, updateBtn.attr('action'), function(err) {
-      deleteModal.modal('hide');
+      // A refusal can answer before the show fade ends, and Bootstrap 5
+      // drops a hide() inside that fade: $.hideModal waits it out.
+      $.hideModal(deleteModal);
       if (err) {
         return;
       }
@@ -2962,11 +3008,11 @@ function wireCreateModal(slug, opts) {
         if (typeof opts.onSkipped === 'function') {
           opts.onSkipped();
         }
-        modal.modal('hide');
+        $.hideModal(modal);
         return;
       }
       opts.onCreated(obj, function() {
-        modal.modal('hide');
+        $.hideModal(modal);
         // Reset only after a clean run, so the next create starts empty.
         if (form[0]) {
           form[0].reset();
@@ -3606,7 +3652,7 @@ $.registerSoftwareGrid = function(opts) {
         r.sel = false;
       });
       removing = [];
-      removeModal.modal('hide');
+      $.hideModal(removeModal);
       redrawAll();
     }
     $('#' + slug + '-remove-uninstall').on('click', function() {
@@ -3639,7 +3685,7 @@ $.registerSoftwareGrid = function(opts) {
       var ids = linkSelect.val() || [],
         btn = $(this);
       if (ids.length < 1) {
-        linkModal.modal('hide');
+        $.hideModal(linkModal);
         return;
       }
       btn.prop('disabled', true);
@@ -3649,7 +3695,7 @@ $.registerSoftwareGrid = function(opts) {
         additems: ids
       }, function() {
         btn.prop('disabled', false);
-        linkModal.modal('hide');
+        $.hideModal(linkModal);
         reload(true);
       });
     });
@@ -4522,7 +4568,7 @@ $.registerMassEdit = function(opts) {
               if (err) {
                 return;
               }
-              modal.modal('hide');
+              $.hideModal(modal);
               if (opts.onSaved) {
                 opts.onSaved();
               }
@@ -4646,7 +4692,26 @@ $.notify = function(title, body, type) {
     existing.titleEl.textContent = (title || '') + ' (\u00d7' + existing.count + ')';
     // show() clears the pending hide timeout before rescheduling it, so this
     // restarts the countdown exactly as PNotify's queueRemove() did.
-    existing.toast.show();
+    //
+    // But not while the toast is mid-transition. Bootstrap 5.3.3 keeps the
+    // `showing` class for the whole SHOW fade, and hide() adds it again for
+    // the whole HIDE fade (`show` stays on until the hide ends). A second
+    // show() during the show fade queues a second completion callback, and
+    // each one arms its own hide timer while only the last timer handle is
+    // kept. dispose() clears that one; the other fires after dispose() and
+    // hide() -> isShown() reads classList of a null element: "TypeError:
+    // Cannot read properties of null (reading 'classList')" (#2723; two
+    // identical notices inside one fade, as a double-clicked confirm
+    // produces). The pending completion arms the timer once anyway, so
+    // skipping show() loses no countdown.
+    //
+    // The hide fade is the other case: a duplicate merged into a toast that
+    // is closing would be lost with it. So the toast drops its map entry at
+    // hide.bs.toast (below), and a duplicate that arrives during the hide
+    // fade makes a fresh toast. This guard then only ever sees the show fade.
+    if (!existing.el.classList.contains('showing')) {
+      existing.toast.show();
+    }
     return existing.toast;
   }
 
@@ -4716,8 +4781,18 @@ $.notify = function(title, body, type) {
   // map grows without bound on a long-lived AJAX-navigated page. This replaces
   // PNotify's leftover-reference sweep: the element tells us when it is done
   // rather than being polled for it.
+  // hide.bs.toast drops the entry as soon as the hide starts, so a duplicate
+  // during the hide fade makes a fresh toast instead of merging into this one.
+  // The .el check keeps a fresh toast's entry safe from this toast's events.
+  el.addEventListener('hide.bs.toast', function() {
+    if (active[key] && active[key].el === el) {
+      delete active[key];
+    }
+  });
   el.addEventListener('hidden.bs.toast', function() {
-    delete active[key];
+    if (active[key] && active[key].el === el) {
+      delete active[key];
+    }
     bootstrap.Toast.getInstance(el).dispose();
     el.remove();
   });
@@ -4862,7 +4937,7 @@ $.cachedScript = function(url, options) {
   return $.ajax(options);
 };
 $.finishConfirmDelete = function(modal) {
-  $(modal).modal('hide');
+  $.hideModal(modal);
 };
 $.mirror = function(start, selector, regex, replace) {
   $(start).mirror(selector, regex, replace);
@@ -5122,7 +5197,7 @@ $.fn.initPrinterFormUI = function(opts) {
  * Selector required elements.
  */
 $.fn.finishReAuth = function() {
-  $(this).modal('hide');
+  $.hideModal(this);
 };
 $.fn.mirror = function(selector, regex, replace) {
   return this.each(function() {
@@ -7504,7 +7579,7 @@ function setupInfoCardActions() {
       // Taken before the request so a second click during the hide
       // animation has nothing left to commit.
       pending = null;
-      $('#quicktask-confirm-modal').modal('hide');
+      $.hideModal('#quicktask-confirm-modal');
       if (btn) {
         fire(btn);
       }
