@@ -9304,14 +9304,18 @@ class Route extends FOGBase
      * Only a row that names a group or item it did not name before is a
      * new grant. An edit that keeps both (sequence, state) only orders or
      * flags a grant that exists, and passes. A changed key is also refused
-     * when the STORED group has a member outside the sites (#2708). Other
-     * classes pass through.
+     * when the STORED group has a member outside the sites (#2708), and
+     * answers 404 first when the stored group is outside the user's group
+     * scope, so a hidden group is never confirmed (#2727). Other classes
+     * pass through.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
      * @param array  $before    _groupGrantKey() before the edit, or []
      *
-     * @throws \Exception code 403 when a member is outside the user's sites
+     * @throws \Exception code 404 when the stored group is outside the
+     *                    user's group scope, or 403 when a member is
+     *                    outside the user's sites
      *
      * @return void
      */
@@ -9321,14 +9325,27 @@ class Route extends FOGBase
         array $before = []
     ) {
         $key = self::_groupGrantKey($class, $classname);
-        if ([] === $key || $key === $before) {
+        if ([] === $key) {
+            return;
+        }
+        // An edit that keeps the key (sequence, state) still writes a grant
+        // of its stored group, so a group outside the caller's group scope is
+        // a 404 here too (#2727). A mixed group in scope passes, as before.
+        if ($key === $before) {
+            if ($before[0] > 0) {
+                (new Group($before[0]))->assertVisibleInScope();
+            }
             return;
         }
         // A changed key also takes the row off its STORED group: moving a
         // grant off a group with an outside member, or swapping its item,
         // is refused with the same 403 (#2708).
+        // A group outside the caller's group scope is a 404 first, so a
+        // hidden group is not confirmed by the 403 (#2727).
         if ([] !== $before && $before[0] > 0) {
-            (new Group($before[0]))->assertGrantInScope();
+            $stored = new Group($before[0]);
+            $stored->assertVisibleInScope();
+            $stored->assertGrantInScope();
         }
         (new Group($key[0]))->assertNewGrantInScope(
             $classname,
@@ -9710,7 +9727,8 @@ class Route extends FOGBase
      * @param array  $classVars the class's field definitions
      * @param object $row       the loaded row the delete takes
      *
-     * @throws \Exception 404 for an out-of-scope host, 403 for a mixed group
+     * @throws \Exception 404 for an out-of-scope host or group (#2727), 403
+     *                    for a mixed group
      *
      * @return void
      */
@@ -9741,7 +9759,10 @@ class Route extends FOGBase
         if (self::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
-                (new Group($groupID))->assertGrantInScope();
+                // A hidden stored group is a 404 before the 403 (#2727).
+                $stored = new Group($groupID);
+                $stored->assertVisibleInScope();
+                $stored->assertGrantInScope();
             }
         }
     }

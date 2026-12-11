@@ -31,9 +31,10 @@
  *
  * The user is in site 7, which holds hosts 1 and 2 and groups 1, 2, 3, 9 and
  * 10. Group 9 holds hosts 1 to 4 (mixed); group 10 holds hosts 1 and 2. Host
- * 5 is in another site. Each REST call runs in a php-cgi child (Route reads
- * php://input) against a fake database, as group-schedule-grant-refusal
- * does. Only software has a REST route today, so the other group-keyed
+ * 5 is in another site. Group 11 holds hosts 1 and 2 but is outside the
+ * caller's group scope (#2727, R8). Each REST call runs in a php-cgi
+ * child (Route reads php://input) against a fake database, as
+ * group-schedule-grant-refusal does. Only software has a REST route today, so the other group-keyed
  * classes are added to Route::$validClasses in the child, as a plugin's
  * hook may do.
  *
@@ -101,7 +102,7 @@ function grantStoredRows()
         $rows[$s[0]] = 0 === strpos($cls, 'group')
             ? [
                 1 => $row(1, 10), 2 => $row(2, 9), 3 => $row(3, 10),
-                70 => $row(70, 10), 71 => $row(71, 9)
+                70 => $row(70, 10), 71 => $row(71, 9), 72 => $row(72, 11)
             ]
             : [
                 1 => $row(1, 1), 2 => $row(2, 5), 3 => $row(3, 1),
@@ -215,6 +216,18 @@ function grantStoredRows()
 function grantInstallResponder($db, array &$calls)
 {
     $rows = grantStoredRows();
+    // who=hidden: the scoped user, with every group-keyed row a join lists
+    // (ids 1 to 3) stored on hidden group 11 (#2727). The fake database lists
+    // fixed ids for a join, so the rows are moved instead of asked for.
+    if ('hidden' === ($_GET['who'] ?? '')) {
+        foreach (grantSpecs() as $hs) {
+            if ('groupID' === $hs[5]) {
+                foreach ([1, 2, 3] as $hid) {
+                    $rows[$hs[0]][$hid][$hs[2]] = 11;
+                }
+            }
+        }
+    }
     $db->responder = function ($sql, $params) use (&$calls, $rows) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
         // A read of a task or a snapin job that carries the request's site
@@ -337,7 +350,9 @@ function grantInstallResponder($db, array &$calls)
                     break;
                 }
             }
-            $hosts = 10 === $gid ? [1, 2] : [1, 2, 3, 4];
+            // Groups 10 and 11 hold only hosts in the site; 11 is outside
+            // the group scope (#2727).
+            $hosts = in_array($gid, [10, 11], true) ? [1, 2] : [1, 2, 3, 4];
             $out = [];
             foreach ($hosts as $hostID) {
                 $out[] = ['gmHostID' => $hostID, 'gmGroupID' => $gid];
@@ -1101,5 +1116,90 @@ $t->check(
     403 !== grantStatusOf($line) && 404 !== grantStatusOf($line)
     && 1 === grantDeletesFrom($w, 'groupSoftwareAssoc')
 );
+
+// --- R8: a stored group outside the group scope is a 404 (#2727) -----------
+// Row 72 is stored on group 11: outside the caller's group scope, with every
+// host inside the caller's sites, so the members check alone passes it. A
+// re-point or a delete is refused with 404 and writes nothing. A stored
+// group in scope but mixed (row 71, group 9) keeps the 403 grant text.
+foreach (grantSpecs() as $cls => $s) {
+    list($table, , , , $itemField, $ownerField) = $s;
+    if ('groupID' !== $ownerField) {
+        continue;
+    }
+    list($line, $w) = grantRestCall('edit', $cls, 72, 'PUT', [$ownerField => 10]);
+    $t->check(
+        "R8 PUT $cls/72 moved off hidden group 11: 404, no row",
+        grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    list($line, $w) = grantRestCall('edit', $cls, 72, 'PUT', [$ownerField => 10], 'star');
+    $t->check(
+        "R8 a '*' user's PUT $cls/72 moves the row",
+        404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+        && 1 === grantWritesTo($w, $table)
+    );
+    // An edit that keeps the key still writes the hidden group's grant.
+    list($line, $w) = grantRestCall('edit', $cls, 72, 'PUT', [$ownerField => 11]);
+    $t->check(
+        "R8 PUT $cls/72 keeping hidden group 11: 404, no row",
+        grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    // The same edit on an in-scope mixed group passes, as before.
+    list($line, $w) = grantRestCall('edit', $cls, 71, 'PUT', [$ownerField => 9]);
+    $t->check(
+        "R8 PUT $cls/71 keeping in-scope mixed group 9 passes",
+        // The fixture row holds only its key, so an unchanged edit may
+        // write nothing; ALLOWED proves the child saved without a throw.
+        0 === strpos($line, 'ALLOWED')
+    );
+    list($line, $w) = grantRestCall('edit', $cls, 71, 'PUT', [$ownerField => 10]);
+    $t->check(
+        "R8 PUT $cls/71 off in-scope mixed group 9 keeps the 403 grant text",
+        grantRefusedAs($line, 403, GRANT_GROUP_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    list($line, $w) = grantRestCall(
+        'joining',
+        $cls,
+        0,
+        'PUT',
+        ['ids' => [1, 2, 3], $ownerField => 10],
+        'hidden'
+    );
+    $t->check(
+        "R8 PUT $cls/join re-pointing rows of hidden group 11: 404, none saved",
+        grantRefusedAs($line, 404, GRANT_GONE_MSG) && 0 === grantWritesTo($w, $table)
+    );
+    list($line, $w) = grantRestCall(
+        'joining',
+        $cls,
+        0,
+        'PUT',
+        ['ids' => [1, 2, 3], $ownerField => 10],
+        'star'
+    );
+    $t->check(
+        "R8 a '*' user's PUT $cls/join saves the rows",
+        404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+        && grantWritesTo($w, $table) > 0
+    );
+    list($line, $w) = grantRestCall('delete', $cls, 72, 'DELETE', []);
+    $t->check(
+        "R8 DELETE $cls/72 of hidden group 11: 404, no delete",
+        // The class's own not-found body, as for a hidden host's row.
+        grantRefusedAs($line, 404, "No such $cls.")
+        && 0 === grantDeletesFrom($w, $table)
+    );
+    list($line, $w) = grantRestCall('delete', $cls, 72, 'DELETE', [], 'star');
+    $t->check(
+        "R8 a '*' user's DELETE $cls/72 deletes the row",
+        404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+        && 1 === grantDeletesFrom($w, $table)
+    );
+    list($line, $w) = grantRestCall('delete', $cls, 71, 'DELETE', []);
+    $t->check(
+        "R8 DELETE $cls/71 of in-scope mixed group 9 keeps the 403 grant text",
+        grantRefusedAs($line, 403, GRANT_GROUP_MSG) && 0 === grantDeletesFrom($w, $table)
+    );
+}
 
 $t->finish();
