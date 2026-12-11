@@ -2690,7 +2690,8 @@ $.registerAssociationTab = function(opts) {
 // $.registerOrderList(opts) - a run-order list with Move up / Move down and a
 // Save order button, for an association tab whose items carry a sequence (the
 // bundle tabs, #2707). Same markup and behavior as the host and group snapin
-// order cards, written once. No timers: the list loads on registration and
+// order cards, which keep their own copies; the bundle order lists share this
+// helper. No timers: the list loads on registration and
 // after the owning tab commits, through the returned load().
 //
 // opts.list   - the <ol> selector (the server draws it).

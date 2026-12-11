@@ -231,9 +231,9 @@ foreach (['bundleGeneralPost', 'bundleSoftwarePost', 'bundleSnapinPost', 'bundle
 $t->check(
     'a new item reaches Bundle::addItems() with its type',
     false !== strpos($src, '$this->obj->addItems($type, $items)')
-    && false !== strpos($src, "_itemsPost('software'")
-    && false !== strpos($src, "_itemsPost('snapin'")
-    && false !== strpos($src, "_itemsPost('printer'")
+    && false !== strpos($src, '_itemsPost(BundleItem::TYPE_SOFTWARE')
+    && false !== strpos($src, '_itemsPost(BundleItem::TYPE_SNAPIN')
+    && false !== strpos($src, '_itemsPost(BundleItem::TYPE_PRINTER')
 );
 $t->check(
     'the Granted to tab asks Authorization for the boundary of each node',
@@ -247,11 +247,11 @@ $t->check("the group edit view has the group-bundle tab", false !== strpos($grou
 $t->check("the host edit view has the host-bundle tab", false !== strpos($hostSrc, "'id' => 'host-bundle'"));
 $t->check(
     "a new group bundle reaches Group::addBundles()",
-    false !== strpos($groupSrc, "assocPost('addBundles', 'removeBundles')")
+    1 === preg_match("/assocPost\\(\\s*'addBundles',\\s*'removeBundles'/", $groupSrc)
 );
 $t->check(
     "a new host bundle reaches Host::addBundles()",
-    false !== strpos($hostSrc, "assocPost('addBundles', 'removeBundles')")
+    1 === preg_match("/assocPost\\(\\s*'addBundles',\\s*'removeBundles'/", $hostSrc)
 );
 $grp = new class {
     public function get($key)
@@ -302,6 +302,30 @@ while (false !== $nextAt && 0 === strpos(substr($withBundle, $nextAt), 'node=sof
 $t->check(
     'Bundles sits right after Software',
     false !== $swAt && false !== $bAt && $nextAt === $bAt
+);
+
+// The bundle order writes go through setBundleOrder() (via assocPost), as the
+// snapin order does, and each renumbers only the edited owner's rows.
+$t->check(
+    'hostBundlePost and groupBundlePost write the order through setBundleOrder',
+    1 === preg_match("/function hostBundlePost\\(\\).*?'setBundleOrder',\\s*'bundleorder'/s", $hostSrc)
+    && 1 === preg_match("/function groupBundlePost\\(\\).*?'setBundleOrder',\\s*'bundleorder'/s", $groupSrc)
+);
+$db->log = [];
+(new \FOG\Items\Host())->set('id', 7)->setBundleOrder([12, 0, '13']);
+$hostLog = implode("\n", $db->log);
+$t->check(
+    'Host::setBundleOrder updates only host 7 baSequence, skipping a bad id',
+    2 === substr_count($hostLog, 'UPDATE `bundleAssoc`')
+    && false === strpos($hostLog, 'groupBundleAssoc')
+);
+$db->log = [];
+(new \FOG\Items\Group())->set('id', 9)->setBundleOrder([12, 13]);
+$groupLog = implode("\n", $db->log);
+$t->check(
+    'Group::setBundleOrder updates only group 9 gbaSequence',
+    2 === substr_count($groupLog, 'UPDATE `groupBundleAssoc`')
+    && false === strpos($groupLog, 'UPDATE `bundleAssoc`')
 );
 
 $t->finish();

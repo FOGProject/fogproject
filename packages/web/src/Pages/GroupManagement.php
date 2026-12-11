@@ -29,7 +29,6 @@ use FOG\Items\Setting;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
-use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\ImageManager;
@@ -809,32 +808,12 @@ class GroupManagement extends FOGPage
      */
     public function groupBundlePost()
     {
-        $this->assocPost('addBundles', 'removeBundles');
-        if (!isset($_POST['bundleorder'])) {
-            return;
-        }
-        $order = filter_input_array(
-            INPUT_POST,
-            ['bundleorder' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        $this->assocPost(
+            'addBundles',
+            'removeBundles',
+            'setBundleOrder',
+            'bundleorder'
         );
-        $groupID = (int)$this->obj->get('id');
-        $sequence = 0;
-        foreach ((array)($order['bundleorder'] ?? []) as $bundleID) {
-            $bundleID = (int)$bundleID;
-            if ($groupID < 1 || $bundleID < 1) {
-                continue;
-            }
-            ++$sequence;
-            (new GroupBundleAssociationManager())
-                ->update(
-                    [
-                        'groupID' => $groupID,
-                        'bundleID' => $bundleID
-                    ],
-                    '',
-                    ['sequence' => $sequence]
-                );
-        }
     }
     /**
      * Display's the group service stuff

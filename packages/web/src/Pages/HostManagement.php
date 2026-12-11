@@ -45,7 +45,6 @@ use FOG\Items\Software;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
-use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
@@ -4878,32 +4877,12 @@ class HostManagement extends FOGPage
      */
     public function hostBundlePost()
     {
-        $this->assocPost('addBundles', 'removeBundles');
-        if (!isset($_POST['bundleorder'])) {
-            return;
-        }
-        $order = filter_input_array(
-            INPUT_POST,
-            ['bundleorder' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        $this->assocPost(
+            'addBundles',
+            'removeBundles',
+            'setBundleOrder',
+            'bundleorder'
         );
-        $hostID = (int)$this->obj->get('id');
-        $sequence = 0;
-        foreach ((array)($order['bundleorder'] ?? []) as $bundleID) {
-            $bundleID = (int)$bundleID;
-            if ($hostID < 1 || $bundleID < 1) {
-                continue;
-            }
-            ++$sequence;
-            (new BundleAssociationManager())
-                ->update(
-                    [
-                        'hostID' => $hostID,
-                        'bundleID' => $bundleID
-                    ],
-                    '',
-                    ['sequence' => $sequence]
-                );
-        }
     }
     /**
      * Host software.

@@ -56,7 +56,7 @@ class BundleManagement extends FOGPage
      *
      * @var bool|null
      */
-    private $_addLocked = null;
+    private $_addLockedCache = null;
     /**
      * Initializes the bundle page class.
      *
@@ -213,10 +213,10 @@ class BundleManagement extends FOGPage
      */
     private function _addLocked()
     {
-        if (null === $this->_addLocked) {
-            $this->_addLocked = (bool)$this->obj->hasGrantorsOutsideScope();
+        if (null === $this->_addLockedCache) {
+            $this->_addLockedCache = (bool)$this->obj->hasGrantorsOutsideScope();
         }
-        return $this->_addLocked;
+        return $this->_addLockedCache;
     }
     /**
      * Prints the callout that explains a locked add, when it is locked.
@@ -504,7 +504,7 @@ class BundleManagement extends FOGPage
      */
     public function bundleSoftwarePost()
     {
-        $this->_itemsPost('software', 'softwareorder');
+        $this->_itemsPost(BundleItem::TYPE_SOFTWARE, 'softwareorder');
         // The order and the per-item states post together (one request).
         $states = filter_input(
             INPUT_POST,
@@ -559,7 +559,7 @@ class BundleManagement extends FOGPage
      */
     public function bundleSnapinPost()
     {
-        $this->_itemsPost('snapin', 'snapinorder');
+        $this->_itemsPost(BundleItem::TYPE_SNAPIN, 'snapinorder');
     }
     /**
      * The Printers tab.
@@ -599,7 +599,7 @@ class BundleManagement extends FOGPage
      */
     public function bundlePrinterPost()
     {
-        $this->_itemsPost('printer', 'printerorder');
+        $this->_itemsPost(BundleItem::TYPE_PRINTER, 'printerorder');
     }
     /**
      * Reads one posted array.
@@ -712,7 +712,7 @@ class BundleManagement extends FOGPage
                 ->update(
                     [
                         'bundleID' => $bundleID,
-                        'type' => 'software',
+                        'type' => BundleItem::TYPE_SOFTWARE,
                         'itemID' => $softwareID
                     ],
                     '',
@@ -927,7 +927,7 @@ class BundleManagement extends FOGPage
      */
     public function getSnapinsList()
     {
-        $this->_itemsList('snapin');
+        $this->_itemsList(BundleItem::TYPE_SNAPIN);
     }
     /**
      * The printers list, flagged with the ones the bundle holds.
@@ -936,7 +936,7 @@ class BundleManagement extends FOGPage
      */
     public function getPrintersList()
     {
-        $this->_itemsList('printer');
+        $this->_itemsList(BundleItem::TYPE_PRINTER);
     }
     /**
      * Builds the association list for one item type.
@@ -954,7 +954,7 @@ class BundleManagement extends FOGPage
             $type,
             'bundleitem',
             'bundleItems',
-            $type === 'snapin' ? '`snapins`.`sID`' : '`printers`.`pID`',
+            $type === BundleItem::TYPE_SNAPIN ? '`snapins`.`sID`' : '`printers`.`pID`',
             '`bundleItems`.`biItemID`',
             '`bundleItems`.`biBundleID`',
             [
@@ -979,7 +979,7 @@ class BundleManagement extends FOGPage
     public function getSoftwareGrid()
     {
         $links = [];
-        foreach ($this->_heldItems('software') as $item) {
+        foreach ($this->_heldItems(BundleItem::TYPE_SOFTWARE) as $item) {
             $links[] = [
                 'id' => (int)$item->itemID,
                 'state' => $item->state
@@ -1022,7 +1022,7 @@ class BundleManagement extends FOGPage
      */
     public function getSnapinOrderList()
     {
-        $this->_orderList('snapin');
+        $this->_orderList(BundleItem::TYPE_SNAPIN);
     }
     /**
      * The printers this bundle holds, in order.
@@ -1031,7 +1031,7 @@ class BundleManagement extends FOGPage
      */
     public function getPrinterOrderList()
     {
-        $this->_orderList('printer');
+        $this->_orderList(BundleItem::TYPE_PRINTER);
     }
     /**
      * Answers {data: [{id, name}, ...]} for one item type.

@@ -667,6 +667,40 @@ class Group extends FOGController
         return $this;
     }
     /**
+     * Sets the run order of the bundles this group grants.
+     *
+     * Mirrors setSnapinOrder() below over groupBundleAssoc/gbaSequence.
+     *
+     * @param array $bundleIDs the ordered bundle ids (first runs first)
+     *
+     * @return object
+     */
+    public function setBundleOrder($bundleIDs)
+    {
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1) {
+            return $this;
+        }
+        $sequence = 0;
+        foreach ((array)$bundleIDs as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new GroupBundleAssociationManager())
+                ->update(
+                    [
+                        'groupID' => $groupID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
+        }
+        return $this;
+    }
+    /**
      * Numbers any of this group's snapin grants that have no sequence yet.
      *
      * The host-side twin is Host::appendSnapinSequence() and this is the same

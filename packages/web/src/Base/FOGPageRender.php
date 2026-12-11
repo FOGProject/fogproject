@@ -129,8 +129,8 @@ trait FOGPageRender
             )
             . '" ';
 
-        // A locked add carries data-add-locked, which the tab's script reads
-        // so a row selection does not enable the button again.
+        // A locked add carries data-add-locked, which only the assoc tab's
+        // script reads, so a row selection does not enable the button again.
         $buttons = self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
@@ -349,7 +349,7 @@ trait FOGPageRender
                 _('Link software'),
                 'btn btn-primary float-end',
                 $lockAdd
-                    ? ' type="button" disabled="disabled" data-add-locked="1" '
+                    ? ' type="button" disabled="disabled" '
                     : ' type="button" '
             );
             // Appends the Create button after Link, so it lands to its left.

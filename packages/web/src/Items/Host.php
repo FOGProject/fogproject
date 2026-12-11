@@ -2680,6 +2680,41 @@ class Host extends FOGController
         }
     }
     /**
+     * Sets the run order of the host's bundle grants from an ordered list of
+     * bundle ids (first id runs first). Writes only this host's rows.
+     *
+     * Mirrors setSnapinOrder() above over bundleAssoc/baSequence.
+     *
+     * @param array $bundleIDs the ordered bundle ids
+     *
+     * @return object
+     */
+    public function setBundleOrder($bundleIDs)
+    {
+        $hostID = (int)$this->get('id');
+        if ($hostID < 1) {
+            return $this;
+        }
+        $sequence = 0;
+        foreach ((array)$bundleIDs as $bundleID) {
+            $bundleID = (int)$bundleID;
+            if ($bundleID < 1) {
+                continue;
+            }
+            ++$sequence;
+            (new BundleAssociationManager())
+                ->update(
+                    [
+                        'hostID' => $hostID,
+                        'bundleID' => $bundleID
+                    ],
+                    '',
+                    ['sequence' => $sequence]
+                );
+        }
+        return $this;
+    }
+    /**
      * Sets the run order of the host's software from an ordered list of
      * software ids (first id runs first).
      *
