@@ -8411,6 +8411,10 @@ msgstr "Do usunięcia wymagane jest podanie nazwy tabeli"
 msgid "Needs a 256-bit key!"
 msgstr "Wymagany jest klucz 256-bitowy!"
 
+#, fuzzy
+msgid "Needs a login. Generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
+msgstr "Nie wymaga uwierzytelniania; generowane dla każdego żądania z aktualnych tras i metadanych modeli serwera. Udostępniane także jako /swagger.json, gdzie większość narzędzi szuka najpierw."
+
 msgid "Needs operator review"
 msgstr "Wymaga przeglądu przez operatora"
 
@@ -16004,9 +16008,6 @@ msgstr ""
 
 msgid "Unattributed"
 msgstr "Bez wskazania źródła"
-
-msgid "Unauthenticated, and generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
-msgstr "Nie wymaga uwierzytelniania; generowane dla każdego żądania z aktualnych tras i metadanych modeli serwera. Udostępniane także jako /swagger.json, gdzie większość narzędzi szuka najpierw."
 
 msgid "Unauthenticated, because this is how an agent obtains the client certificate it will authenticate with afterward. The agent posts a certificate signing request and its firmware identity; the server resolves the machine the way iPXE registration does and answers issued, pending or denied. Pending is the normal first answer for a machine nobody has approved yet -- the agent polls until an admin decides on /agent/enrollment/{id}/{action}, an enrollment token pre-approves it, or the server itself imaged the host recently (FOG_AGENT_ENROLL_DEPLOY_WINDOW). A pending agent can do nothing else: without a certificate no other agent route accepts it. Protocol 1."
 msgstr "Bez uwierzytelniania, ponieważ tą drogą agent pobiera certyfikat klienta, którego później będzie używać. Agent wysyła CSR i tożsamość sprzętową; serwer identyfikuje komputer jak podczas rejestracji iPXE i odpowiada issued, pending lub denied. Pending to zwykła pierwsza odpowiedź dla niezatwierdzonej maszyny; agent sprawdza status do decyzji administratora na /agent/enrollment/{id}/{action}, zatwierdzenia przez token rejestracyjny albo wcześniejszego obrazowania komputera w okresie FOG_AGENT_ENROLL_DEPLOY_WINDOW. Oczekujący agent nie może zrobić nic więcej: bez certyfikatu pozostałe trasy go odrzucają. Protokół 1."

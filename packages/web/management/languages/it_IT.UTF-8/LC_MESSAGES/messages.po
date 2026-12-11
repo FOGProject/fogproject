@@ -9195,6 +9195,9 @@ msgstr "Necessario il nome tabella da cancellare"
 msgid "Needs a 256-bit key!"
 msgstr ""
 
+msgid "Needs a login. Generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
+msgstr ""
+
 msgid "Needs operator review"
 msgstr ""
 
@@ -17327,9 +17330,6 @@ msgstr ""
 #, fuzzy
 msgid "Unattributed"
 msgstr "Attributo nome utente"
-
-msgid "Unauthenticated, and generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
-msgstr ""
 
 msgid "Unauthenticated, because this is how an agent obtains the client certificate it will authenticate with afterward. The agent posts a certificate signing request and its firmware identity; the server resolves the machine the way iPXE registration does and answers issued, pending or denied. Pending is the normal first answer for a machine nobody has approved yet -- the agent polls until an admin decides on /agent/enrollment/{id}/{action}, an enrollment token pre-approves it, or the server itself imaged the host recently (FOG_AGENT_ENROLL_DEPLOY_WINDOW). A pending agent can do nothing else: without a certificate no other agent route accepts it. Protocol 1."
 msgstr ""
