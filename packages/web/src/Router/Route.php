@@ -1137,6 +1137,170 @@ class Route extends FOGBase
         );
     }
     /**
+     * Memoized API_CLASS_POLICY declarations, class => policy. Null until
+     * first built.
+     *
+     * @var array|null
+     */
+    private static $_classPolicies = null;
+    /**
+     * How many API_CLASS_POLICY listeners $_classPolicies was built with.
+     * See $_sensitiveMapListeners: the first call can come before plugin
+     * hooks load, and a map kept from then would hold no declaration.
+     *
+     * @var int|null
+     */
+    private static $_classPoliciesListeners = null;
+    /**
+     * The policy a plugin declared for one of its REST classes.
+     *
+     * A plugin declares through API_CLASS_POLICY, with the class name as the
+     * key and an array of two optional booleans as the value:
+     *
+     *   adminOnly      every route of the class needs a permission no role
+     *                  can hold, so only a '*' holder passes. Resolved by
+     *                  Authorization::resolveApiPermission() without the
+     *                  "not mapped to a permission node" log line, because
+     *                  the choice is on purpose.
+     *   readDeleteOnly the class has no create, update, join, import or
+     *                  task route: every route of the class that is not a
+     *                  GET or a DELETE. Each answers 405. List, get,
+     *                  search, count, names, ids, export, delete and
+     *                  cancel still work. Import covers core classes only
+     *                  today, so for a plugin class it is a 405 for
+     *                  consistency.
+     *
+     * A class that declares nothing keeps the unmapped fallback: admin-only,
+     * with the log line. A core class (a key of
+     * Authorization::API_CLASS_ENTITIES) cannot be redeclared. The seam is
+     * for a class the plugin adds. An older core never fires the event, so
+     * the declaration is ignored there and the class behaves as if it
+     * declared nothing.
+     *
+     * @param string $class The class name (any case).
+     *
+     * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool]
+     */
+    public static function apiClassPolicy($class)
+    {
+        $listeners = self::$HookManager->listenerCount('API_CLASS_POLICY');
+        if (null === self::$_classPolicies
+            || $listeners !== self::$_classPoliciesListeners
+        ) {
+            self::$_classPoliciesListeners = $listeners;
+            /** @var array $declared */
+            $declared = [];
+            // Pre-set before the event, then again after: see the long note
+            // in sensitiveFieldMap().
+            self::$_classPolicies = [];
+            self::$HookManager->processEvent(
+                'API_CLASS_POLICY',
+                ['policies' => &$declared]
+            );
+            $policies = [];
+            foreach ((array)$declared as $name => $policy) {
+                $name = strtolower(trim((string)$name));
+                if ('' === $name
+                    || !is_array($policy)
+                    || isset(Authorization::API_CLASS_ENTITIES[$name])
+                ) {
+                    continue;
+                }
+                $policies[$name] = [
+                    'adminOnly' => true === ($policy['adminOnly'] ?? false),
+                    'readDeleteOnly' => true === ($policy['readDeleteOnly'] ?? false),
+                ];
+            }
+            self::$_classPolicies = $policies;
+        }
+        $class = strtolower(trim((string)$class));
+        return self::$_classPolicies[$class]
+            ?? ['adminOnly' => false, 'readDeleteOnly' => false];
+    }
+    /**
+     * The classes whose create, update, join and import routes are refused.
+     *
+     * Read from API_CLASS_POLICY. Only a class in $validClasses and not in
+     * $readOnlyClasses counts: the first has no routes to refuse, and the
+     * second is already refused whole.
+     *
+     * @return array
+     */
+    public static function readDeleteOnlyClasses()
+    {
+        $classes = [];
+        foreach (self::writableClasses() as $class) {
+            if (self::apiClassPolicy($class)['readDeleteOnly']) {
+                $classes[] = $class;
+            }
+        }
+        return $classes;
+    }
+    /**
+     * The classes the create, update and join routes answer for:
+     * writableClasses() minus readDeleteOnlyClasses().
+     *
+     * @return array
+     */
+    public static function createEditClasses()
+    {
+        return array_values(
+            array_diff(
+                self::writableClasses(),
+                self::readDeleteOnlyClasses()
+            )
+        );
+    }
+    /**
+     * The verbs a path still routes, found by asking the router.
+     *
+     * Split out of refuseClassWrite() because the CLI keeps no header to
+     * read back. A verb counts when the router answers it with a handler
+     * other than the refusal. So /{class} lists GET and HEAD, and
+     * /{class}/{id} lists GET, HEAD and DELETE. The other refused paths
+     * (/create, /new, /join, /import, /{id}/edit, /{id}/update, /{id}/task)
+     * have no other route: GET reads them as nothing, so the list is empty.
+     *
+     * @param string $path The request path, as the router sees it.
+     *
+     * @return string The value of the Allow header.
+     */
+    public static function refusedWriteAllow($path)
+    {
+        $allowed = [];
+        foreach (['GET', 'HEAD', 'POST', 'PUT', 'DELETE'] as $verb) {
+            $result = self::$router->dispatch($verb, (string)$path);
+            if (\FastRoute\Dispatcher::FOUND === $result[0]
+                && [__CLASS__, 'refuseClassWrite'] !== $result[1]['target']
+            ) {
+                $allowed[] = $verb;
+            }
+        }
+        return implode(', ', $allowed);
+    }
+    /**
+     * Answers 405 for a write verb on a read-and-delete-only class.
+     *
+     * Registered over the paths the create, update, join, import and task
+     * routes would take, so every spelling of them (/update, /edit, /new)
+     * answers 405 and not 404. The route name is the real route's name, so
+     * the permission gate runs first: a caller without the permission is told
+     * 403 and learns nothing about the route.
+     *
+     * The Allow header is what the path really routes: see
+     * refusedWriteAllow().
+     *
+     * @return void
+     */
+    public static function refuseClassWrite()
+    {
+        header('Allow: ' . self::refusedWriteAllow((string)self::_requestPath()));
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(['error' => _('Method not allowed.')])
+        );
+    }
+    /**
      * The version a request path carries and the path without the version.
      *
      * Only <webroot>api/v1 itself, or <webroot>api/v1/..., is versioned.
@@ -2072,6 +2236,36 @@ class Route extends FOGBase
             '/[%s:class]',
             implode('|', self::writableClasses())
         );
+        // Create, update, join and import leave out a class that declared
+        // itself read-and-delete-only (API_CLASS_POLICY). Delete keeps
+        // $expandedw. The refused verbs are registered again at the end, so
+        // they answer 405 and not 404.
+        $expandedc = sprintf(
+            '/[%s:class]',
+            implode('|', self::createEditClasses())
+        );
+        // The task route is a write too, so it leaves out the same classes.
+        // Cancel is a DELETE and keeps $expandedt.
+        $expandedk = sprintf(
+            '/[%s:class]',
+            implode(
+                '|',
+                array_diff(
+                    (array)self::$validTaskingClasses,
+                    self::readDeleteOnlyClasses()
+                )
+            )
+        );
+        $expandedi = sprintf(
+            '/[%s:class]',
+            implode(
+                '|',
+                array_diff(
+                    (array)self::$validClasses,
+                    self::readDeleteOnlyClasses()
+                )
+            )
+        );
         self::_registerRoute($r, 'HEAD|GET', '/system/[status|info]', [__CLASS__, 'status'], 'status');
         self::_registerRoute($r, 'GET', '/system/openapi', [__CLASS__, 'openapi'], 'openapi');
         // fog-agent (protocol v1). The enroll route is public, listed in
@@ -2156,8 +2350,8 @@ class Route extends FOGBase
         // Two names for one handler, so each verb carries its own permission
         // (GH-1950): PUT edits existing objects and needs .edit; POST makes
         // net-new groups and needs .create.
-        self::_registerRoute($r, 'PUT', "{$expandedw}/join", [__CLASS__, 'joining'], 'joinupdate');
-        self::_registerRoute($r, 'POST', "{$expandedw}/join", [__CLASS__, 'joining'], 'join');
+        self::_registerRoute($r, 'PUT', "{$expandedc}/join", [__CLASS__, 'joining'], 'joinupdate');
+        self::_registerRoute($r, 'POST', "{$expandedc}/join", [__CLASS__, 'joining'], 'join');
         self::_registerRoute($r, 'GET', '/availablekernels', [__CLASS__, 'availablekernels'], 'kernelUpdate');
         self::_registerRoute($r, 'GET', '/availableinitrds', [__CLASS__, 'availableinitrds'], 'initrdUpdate');
         self::_registerRoute($r, 'GET', "{$expandeda}/[current|active]", [__CLASS__, 'active'], 'active');
@@ -2171,19 +2365,19 @@ class Route extends FOGBase
         // above, with its own permission. Both expand over every class and
         // answer 404 for one the Import/Export pages do not cover.
         self::_registerRoute($r, 'GET', "{$expanded}/export", [__CLASS__, 'classExport'], 'classexport');
-        self::_registerRoute($r, 'POST', "{$expanded}/import", [__CLASS__, 'classImport'], 'classimport');
+        self::_registerRoute($r, 'POST', "{$expandedi}/import", [__CLASS__, 'classImport'], 'classimport');
         self::_registerRoute($r, 'GET', "{$expanded}/search/[*:item]", [__CLASS__, 'search'], 'search');
         self::_registerRoute($r, 'GET', "{$expanded}/[i:id]", [__CLASS__, 'indiv'], 'indiv');
         self::_registerRoute($r, 'GET', "{$expanded}/[list|all]?/[*:whereItems]?", [__CLASS__, 'listem'], 'list');
         self::_registerRoute($r, 'GET', '/pendingmacs', [__CLASS__, 'pendingmacs'], 'pendingmacs');
         self::_registerRoute($r, 'GET', '/whoami', [__CLASS__, 'whoami'], 'whoami');
         self::_registerRoute($r, 'GET', '/logfiles/[i:id]', [__CLASS__, 'logfiles'], 'logfiles');
-        self::_registerRoute($r, 'PUT', "{$expandedw}/[i:id]/[update|edit]?", [__CLASS__, 'edit'], 'update');
-        self::_registerRoute($r, 'POST', "{$expandedt}/[i:id]/[task]", [__CLASS__, 'task'], 'task');
+        self::_registerRoute($r, 'PUT', "{$expandedc}/[i:id]/[update|edit]?", [__CLASS__, 'edit'], 'update');
+        self::_registerRoute($r, 'POST', "{$expandedk}/[i:id]/[task]", [__CLASS__, 'task'], 'task');
         self::_registerRoute($r, 'POST', '/snapin/createwithfile', [__CLASS__, 'createSnapinWithFile'], 'snapinCreateWithFile');
         self::_registerRoute($r, 'POST', '/storagegroup/[i:id]/uploadsnapinfiles', [__CLASS__, 'uploadSnapinFiles'], 'uploadSnapinFiles');
         self::_registerRoute($r, 'POST', '/plugin/[i:id]/install', [__CLASS__, 'pluginInstall'], 'pluginInstall');
-        self::_registerRoute($r, 'POST', "{$expandedw}/[create|new]?", [__CLASS__, 'create'], 'create');
+        self::_registerRoute($r, 'POST', "{$expandedc}/[create|new]?", [__CLASS__, 'create'], 'create');
         self::_registerRoute($r, 'GET', '/settings/cache', [__CLASS__, 'settingsCacheView'], 'settingsCacheView');
         self::_registerRoute($r, 'POST', '/settings/cache/flush', [__CLASS__, 'settingsCacheFlush'], 'settingsCacheFlush');
         self::_registerRoute($r, 'POST', '/settings/cache/refresh', [__CLASS__, 'settingsCacheRefresh'], 'settingsCacheRefresh');
@@ -2192,6 +2386,24 @@ class Route extends FOGBase
         // an empty body -- and is gone (GH-1949).
         self::_registerRoute($r, 'DELETE', "{$expandedt}/[i:id]/cancel", [__CLASS__, 'cancel'], 'cancel');
         self::_registerRoute($r, 'DELETE', "{$expandedw}/[i:id]/[delete|remove]?", [__CLASS__, 'delete'], 'delete');
+        // The write verbs of a read-and-delete-only class answer 405. The
+        // route names are the real ones, so the permission gate runs first.
+        $refused = self::readDeleteOnlyClasses();
+        if (count($refused) > 0) {
+            $expandedr = sprintf('/[%s:class]', implode('|', $refused));
+            self::_registerRoute($r, 'PUT', "{$expandedr}/join", [__CLASS__, 'refuseClassWrite'], 'joinupdate');
+            self::_registerRoute($r, 'POST', "{$expandedr}/join", [__CLASS__, 'refuseClassWrite'], 'join');
+            self::_registerRoute($r, 'POST', "{$expandedr}/import", [__CLASS__, 'refuseClassWrite'], 'classimport');
+            self::_registerRoute($r, 'PUT', "{$expandedr}/[i:id]/[update|edit]?", [__CLASS__, 'refuseClassWrite'], 'update');
+            self::_registerRoute($r, 'POST', "{$expandedr}/[create|new]?", [__CLASS__, 'refuseClassWrite'], 'create');
+        }
+        $refusedTask = array_values(
+            array_intersect((array)self::$validTaskingClasses, $refused)
+        );
+        if (count($refusedTask) > 0) {
+            $expandedrt = sprintf('/[%s:class]', implode('|', $refusedTask));
+            self::_registerRoute($r, 'POST', "{$expandedrt}/[i:id]/[task]", [__CLASS__, 'refuseClassWrite'], 'task');
+        }
         /**
          * Plugin routes go on LAST, so a core path always matches first --
          * FastRoute's data structure is keyed by method and static/variable
@@ -2373,25 +2585,14 @@ class Route extends FOGBase
      */
     public static function setMatches()
     {
-        // ADR 0050: dispatch exactly the logical path the constructor
-        // computed and authenticated. There is no second derivation here, so
-        // a path is authenticated and dispatched as one thing.
-        $requestUri = self::$_logicalRequestPath;
-        if ('' === $requestUri) {
-            $requestUri = '/';
-        }
-        // Strip the webroot only when the path starts with it. The old blind
-        // length strip (AltoRouter's substr) dispatched a path outside the
-        // webroot, such as /abc/agent/v1/poll, as /agent/v1/poll after the
-        // constructor's path tests had seen no agent route. That skipped the
-        // agent certificate gate. A path outside the webroot is not found.
-        $base = rtrim(self::$_webrootbase, '/');
-        if (0 !== strpos($requestUri, $base . '/')) {
+        // Dispatch exactly the logical path the constructor computed and
+        // authenticated. A path outside the webroot is not found.
+        $requestUri = self::_requestPath();
+        if (null === $requestUri) {
             self::$matches = false;
             self::$_unmatched = [\FastRoute\Dispatcher::NOT_FOUND];
             return;
         }
-        $requestUri = (string)substr($requestUri, strlen($base));
         $requestMethod = (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
         if ('' === $requestMethod) {
             $requestMethod = 'GET';
@@ -2414,6 +2615,29 @@ class Route extends FOGBase
             'params' => $params,
             'name' => $result[1]['name'],
         ];
+    }
+    /**
+     * The path of this request, as the router sees it: the webroot and the
+     * query string are stripped. Null when the path is outside the webroot.
+     *
+     * @return string|null
+     */
+    private static function _requestPath()
+    {
+        // The logical path the constructor stored and tested (no query).
+        // Strip the webroot only when the path starts with it: the old blind
+        // length strip dispatched /abc/agent/v1/poll as /agent/v1/poll after
+        // the constructor's path tests had seen no agent route, which skipped
+        // the agent certificate gate (#2686). Null means outside the webroot.
+        $requestUri = self::$_logicalRequestPath;
+        if ('' === $requestUri) {
+            $requestUri = '/';
+        }
+        $base = rtrim(self::$_webrootbase, '/');
+        if (0 !== strpos($requestUri, $base . '/')) {
+            return null;
+        }
+        return (string)substr($requestUri, strlen($base));
     }
     /**
      * Gets the matches.

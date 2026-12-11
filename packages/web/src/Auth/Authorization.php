@@ -561,6 +561,42 @@ class Authorization extends FOGBase
         'settingsCacheRefresh' => 'settings.edit'
     ];
     /**
+     * The permission prefix of a plugin REST class that declared itself
+     * admin-only (API_CLASS_POLICY). No registry node has this name, so
+     * assertCanGrant() refuses it and no role holds it: only a holder of '*'
+     * passes. Do not register a node by this name.
+     *
+     * @var string
+     */
+    const ADMIN_ONLY_PREFIX = 'adminonly.';
+    /**
+     * The permission prefix of the unmapped fallback ('unmapped.<node>',
+     * 'unmapped.route.<name>'). Like ADMIN_ONLY_PREFIX, no role may hold it.
+     *
+     * @var string
+     */
+    const UNMAPPED_PREFIX = 'unmapped.';
+    /**
+     * Whether a permission name is in a reserved namespace that no role may
+     * hold: 'adminonly' or 'unmapped', bare or as a prefix, any case.
+     *
+     * @param string $name the permission or registry node name
+     *
+     * @return bool
+     */
+    private static function _isReservedName($name)
+    {
+        $name = strtolower((string)$name);
+        foreach ([self::ADMIN_ONLY_PREFIX, self::UNMAPPED_PREFIX] as $prefix) {
+            if ($name === rtrim($prefix, '.')
+                || 0 === strpos($name, $prefix)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * API model class => registry node. Sub-entities check their parent
      * entity's permission (a host's power management schedule is host
      * data, an imaging log is report data, ...). An action absent from
@@ -769,6 +805,19 @@ class Authorization extends FOGBase
             'PERMISSION_REGISTRY_DATA',
             ['registry' => &$registry]
         );
+        // No plugin may register the admin-only prefix as a node: that
+        // would make 'adminonly.<class>' grantable to a role. The same holds
+        // for 'unmapped': resolvePagePermission() and resolveApiPermission()
+        // answer 'unmapped.<node>' and 'unmapped.route.<name>' on purpose
+        // because no role can hold them, and a plugin that registered the
+        // node would make each of them grantable.
+        // Every spelling is dropped: 'unmapped.*' or 'adminonly.x' would be
+        // grantable as a node of that name, and 'UNMAPPED' as a case variant.
+        foreach (array_keys($registry) as $node) {
+            if (self::_isReservedName($node)) {
+                unset($registry[$node]);
+            }
+        }
         return self::$_registry = $registry;
     }
     /**
@@ -1125,7 +1174,12 @@ class Authorization extends FOGBase
         $perms = [];
         foreach ($rows as $row) {
             $name = trim((string)($row['rpName'] ?? ''));
-            if ('' !== $name) {
+            // A reserved name (unmapped / adminonly) is never honored, even
+            // if a row already holds one: it came from a direct DB write or
+            // from a plugin on a release that did not refuse it. Only '*'
+            // satisfies the sentinels, so "no role holds them" is a property
+            // of the resolver, not only of the writers.
+            if ('' !== $name && !self::_isReservedName($name)) {
                 $perms[] = $name;
             }
         }
@@ -1921,6 +1975,21 @@ class Authorization extends FOGBase
             return 'unmapped.route.' . $routeName;
         }
         $class = strtolower(trim((string)$class));
+        // A plugin class that declared itself admin-only through
+        // API_CLASS_POLICY. Same ungrantable-permission rule as the
+        // unmapped branch below, with two differences: the prefix is its
+        // own, so the audit row reads as a decision and not a gap, and
+        // nothing is logged, because the plugin made the choice on purpose.
+        // Route::apiClassPolicy() ignores a core class, so this cannot turn
+        // a core route admin-only. The registry has no 'adminonly' node, so
+        // assertCanGrant() refuses to issue the permission and only a
+        // holder of '*' satisfies it.
+        if ('' !== $class
+            && !isset(self::API_CLASS_ENTITIES[$class])
+            && Route::apiClassPolicy($class)['adminOnly']
+        ) {
+            return self::ADMIN_ONLY_PREFIX . $class;
+        }
         $entity = self::API_CLASS_ENTITIES[$class] ?? self::_pluginEntity($class);
         if ('' === $entity) {
             // A class nothing claims. Previously this returned null, which
@@ -3547,6 +3616,22 @@ class Authorization extends FOGBase
                 );
             }
             return;
+        }
+        // Refused whatever the registry holds: no role may hold a name in
+        // the adminonly or unmapped namespace.
+        if (self::_isReservedName($permName)) {
+            self::_auditRefusal(
+                'guard.grant',
+                'reserved permission: ' . $permName,
+                'rolepermission'
+            );
+            throw new \Exception(
+                sprintf(
+                    '%s: %s',
+                    _('Unknown permission'),
+                    $permName
+                )
+            );
         }
         $valid = ['*'];
         foreach ((array)self::registry() as $node => $actions) {
