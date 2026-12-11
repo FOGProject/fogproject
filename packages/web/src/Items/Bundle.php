@@ -178,11 +178,12 @@ class Bundle extends FOGController
      * the bundle is outside their sites.
      *
      * True when any granting group is outside the user's group scope or has
-     * a member outside their sites, or any granting host is outside them. assertNewItemInScope() uses it, so
-     * a page that warns and the write that refuses cannot disagree. One query
-     * per grant table: the group members are read for every granting group
-     * at once, then compared with the scope as one set difference, as
-     * Group::hasMembersOutsideScope() does for one group.
+     * a member outside their sites, or any granting host is outside them.
+     * assertNewItemInScope() uses it, so a page that warns and the write
+     * that refuses cannot disagree. One query per grant table: the group
+     * members are read for every granting group at once, then compared with
+     * the scope as one set difference, as Group::hasMembersOutsideScope()
+     * does for one group.
      *
      * @return bool
      */

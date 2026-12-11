@@ -2631,19 +2631,33 @@ class Host extends FOGController
      */
     public function removeBundles($removeArray)
     {
-        // Unlinking from an out-of-scope host defeats the bundle lock
-        // (#2707). 404 and the text the reference check uses.
+        $this->assertUnlinkInScope();
+        return $this->addRemItem(
+            'bundles',
+            (array)$removeArray,
+            'diff'
+        );
+    }
+    /**
+     * Refuses unlinking a bundle from this host when it is outside the
+     * user's sites (#2707).
+     *
+     * Unlinking an out-of-scope grantor would defeat the bundle lock. The
+     * answer is a 404, with the text the reference check uses, so a hidden
+     * host is not confirmed.
+     *
+     * @throws \Exception code 404 when the host is out of scope
+     *
+     * @return void
+     */
+    public function assertUnlinkInScope()
+    {
         if (!Authorization::objectInScope('host', (int)$this->get('id'))) {
             throw new \Exception(
                 _('A referenced object does not exist.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        return $this->addRemItem(
-            'bundles',
-            (array)$removeArray,
-            'diff'
-        );
     }
     /**
      * Numbers any of the host's bundle grants that have no sequence yet.

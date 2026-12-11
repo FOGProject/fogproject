@@ -8776,9 +8776,12 @@ class Route extends FOGBase
      * would shed or use the lock on a bundle shared outside the user's
      * sites (#2707).
      *
-     * Runs at the outermost deletemass() only, before any write, so the
-     * single delete, the mass delete and the bundleitem delete all pass it.
-     * A cascade from a bundle delete (depth above 0) never reaches it.
+     * Runs before any write: from the outermost deletemass() for a bundle,
+     * and from delete() for the REST delete of a bundle item or a grant.
+     * deletemass() does not judge those row classes, because
+     * Software::destroy() and Snapin::destroy() delete bundle items there
+     * for a caller whose own delete permission governs. A cascade from a
+     * bundle delete (depth above 0) never reaches it.
      *
      * A bundle or bundleitem delete is refused when a grantor of the bundle
      * is outside the user's sites. A grant delete is judged by the STORED
@@ -8832,11 +8835,8 @@ class Route extends FOGBase
             foreach (array_unique(array_map('intval', $ownerIDs)) as $ownerID) {
                 if ($isGroup) {
                     (new Group($ownerID))->assertUnlinkInScope();
-                } elseif (!Authorization::objectInScope('host', $ownerID)) {
-                    throw new \Exception(
-                        _('A referenced object does not exist.'),
-                        HTTPResponseCodes::HTTP_NOT_FOUND
-                    );
+                } else {
+                    (new Host($ownerID))->assertUnlinkInScope();
                 }
             }
             return;
@@ -8953,13 +8953,8 @@ class Route extends FOGBase
             return;
         }
         // A re-point leaves the STORED host: judge it as an unlink.
-        if ([] !== $before
-            && !Authorization::objectInScope('host', $before[0])
-        ) {
-            throw new \Exception(
-                _('A referenced object does not exist.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
+        if ([] !== $before) {
+            (new Host($before[0]))->assertUnlinkInScope();
         }
         if (!Authorization::objectInScope('host', $key[0])) {
             throw new \Exception(
@@ -10226,6 +10221,15 @@ class Route extends FOGBase
                     $classname,
                     $ifMatch
                 );
+            }
+            // The REST delete of a bundle item or a bundle grant (#2707).
+            // Here and not in deletemass(), which in-process callers reach.
+            if (in_array(
+                $classname,
+                ['bundleitem', 'groupbundleassociation', 'bundleassociation'],
+                true
+            )) {
+                self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
@@ -13394,11 +13398,20 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
-                self::_assertBundleDeleteInScope(
-                    $classname,
-                    $whereItems,
-                    $operator
-                );
+                // Only a bundle delete is judged here. The row classes
+                // (bundleitem and the two grants) are deleted at depth 0 by
+                // Software::destroy() and Snapin::destroy(), which a scoped
+                // caller may run on an item in a shared bundle; their REST
+                // delete is judged in delete(), and the model paths
+                // (Bundle::removeItems(), Group::removeBundles(),
+                // Host::removeBundles()) judge their own.
+                if ('bundle' === $classname) {
+                    self::_assertBundleDeleteInScope(
+                        $classname,
+                        $whereItems,
+                        $operator
+                    );
+                }
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);

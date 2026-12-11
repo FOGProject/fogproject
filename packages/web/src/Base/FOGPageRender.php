@@ -93,8 +93,9 @@ trait FOGPageRender
      *                          offering three answers describes something
      *                          else.
      * @param bool   $locked    whether the tab is locked: "Add selected" and
-     *                          "Remove selected" are shown disabled and the
-     *                          Create New button is left out (#2707). The
+     *                          "Remove selected" are shown disabled, a ticked
+     *                          box is rendered disabled, and the Create New
+     *                          button is left out (#2707). The
      *                          bundle page passes true when a grantor of the
      *                          bundle is outside the user's sites.
      *                          Presentation only: the server refuses the

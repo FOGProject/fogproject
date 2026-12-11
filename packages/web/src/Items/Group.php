@@ -264,10 +264,13 @@ class Group extends FOGController
      * the user's group scope or holds a member outside their sites (#2707).
      *
      * An unlink of an out-of-scope grantor would defeat the bundle lock:
-     * unlink the other site, then edit the items. Same 403 and text as
-     * assertGrantInScope(). A '*' holder and an unscoped install pass.
+     * unlink the other site, then edit the items. A group outside the
+     * user's group scope is a 404, as a hidden group must not be confirmed.
+     * A group in scope with a member outside their sites is a 403 with its
+     * own text. A '*' holder and an unscoped install pass.
      *
-     * @throws \Exception code 403 when the group is not wholly in scope
+     * @throws \Exception code 404 when the group is out of scope, or 403
+     *                    when it holds a member outside the user's sites
      *
      * @return void
      */
@@ -275,11 +278,17 @@ class Group extends FOGController
     {
         if (!Authorization::objectInScope('group', (int)$this->get('id'))) {
             throw new \Exception(
-                $this->_grantRefusalMessage(),
-                \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+                _('A referenced object does not exist.'),
+                \FOG\Router\HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        $this->assertGrantInScope();
+        $this->assertNoMembersOutsideScope(
+            _(
+                'This group has hosts outside your sites. Removing a bundle '
+                . 'from it reaches every member, so you cannot remove one '
+                . 'from this group. Ask an administrator.'
+            )
+        );
     }
     /**
      * The one refusal text for a group grant.
