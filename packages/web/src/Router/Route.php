@@ -8894,6 +8894,126 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a delete of rows that reference a host or group outside the
+     * caller's scope (#2708).
+     *
+     * A delete is a change, so it follows the edit rules: a row whose stored
+     * host (or, one hop away, the host of its job or task) is out of scope
+     * gives 404, and a group grant row whose stored group has a member
+     * outside the caller's sites gives 403. One query per field, over every
+     * row the delete takes, before anything is written. A group scheduled
+     * task keeps its old behavior. The host or group object itself is not
+     * judged here: its own node is already scope-gated. A caller with no
+     * bound is not changed.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param array  $itemIDs   the ids the delete takes
+     *
+     * @throws \Exception 404 for an out-of-scope host, 403 for a mixed group
+     *
+     * @return void
+     */
+    private static function _assertDeleteRowsInScope(
+        $classname,
+        $classVars,
+        array $itemIDs
+    ) {
+        $ids = array_values(
+            array_unique(
+                array_filter(array_map('intval', $itemIDs))
+            )
+        );
+        if (count($ids) < 1) {
+            return;
+        }
+        $where = ['id' => $ids];
+        // A group task keeps its group's id in hostID: left alone.
+        if ('scheduledtask' === $classname) {
+            $where['isGroupTask'] = 0;
+        }
+        $hostScope = Authorization::scopedObjectIDs('host');
+        if (null !== $hostScope) {
+            $hostScope = array_map('intval', (array)$hostScope);
+            $hosts = [];
+            foreach (array_keys($classVars['databaseFields']) as $ref) {
+                if ('id' === $ref
+                    || 'host' !== self::_referenceNode(
+                        $classname,
+                        $ref,
+                        (object)[]
+                    )
+                ) {
+                    continue;
+                }
+                $hosts = array_merge(
+                    $hosts,
+                    (array)self::getIds($classname, $where, $ref, 'AND', 'id')
+                );
+            }
+            // A host one hop away: the stored job or task names it.
+            $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
+            if (null !== $hop) {
+                $owners = array_values(
+                    array_unique(
+                        array_filter(
+                            array_map(
+                                'intval',
+                                (array)self::getIds(
+                                    $classname,
+                                    $where,
+                                    $hop,
+                                    'AND',
+                                    'id'
+                                )
+                            )
+                        )
+                    )
+                );
+                if (count($owners) > 0) {
+                    $hosts = array_merge(
+                        $hosts,
+                        (array)self::getIds(
+                            'snapintask' === $classname
+                                ? 'snapinjob'
+                                : 'task',
+                            ['id' => $owners],
+                            'hostID',
+                            'AND',
+                            'id'
+                        )
+                    );
+                }
+            }
+            $hosts = array_filter(array_map('intval', $hosts));
+            if (count(array_diff($hosts, $hostScope)) > 0) {
+                throw new \Exception(
+                    _('A referenced object does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+        }
+        if (self::_isGroupGrantClass($classname)) {
+            $groups = array_unique(
+                array_filter(
+                    array_map(
+                        'intval',
+                        (array)self::getIds(
+                            $classname,
+                            $where,
+                            self::GRANT_CLASS_FIELDS[$classname][1],
+                            'AND',
+                            'id'
+                        )
+                    )
+                )
+            );
+            foreach ($groups as $groupID) {
+                (new Group($groupID))->assertGrantInScope();
+            }
+        }
+    }
+    /**
      * Refuse a group body that grants a printer, snapin or module when the
      * group has a member outside the user's sites (#2384).
      *
@@ -13273,6 +13393,12 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                // A delete is a change: the rows' stored host or group (#2708).
+                self::_assertDeleteRowsInScope(
+                    $classname,
+                    $classVars,
+                    (array)$itemIDs
+                );
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);

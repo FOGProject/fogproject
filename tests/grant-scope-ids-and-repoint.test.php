@@ -245,6 +245,35 @@ function grantInstallResponder($db, array &$calls)
             }
             return $out;
         }
+        // One column of the stored rows whose own id the statement binds: what
+        // getIds() reads for a delete (#2708).
+        if (1 === preg_match(
+            '/^SELECT `(\w+)` FROM `(\w+)` WHERE `(\w+)` (?:=|IN) /',
+            $sql,
+            $m
+        ) && isset($rows[$m[2]])
+            && $m[3] === array_key_first(reset($rows[$m[2]]))
+        ) {
+            $want = [];
+            foreach ($params as $value) {
+                if (is_numeric($value)) {
+                    $want[] = (int)$value;
+                }
+            }
+            $out = [];
+            foreach ($rows[$m[2]] as $id => $row) {
+                // The host-task filter: a group task is not selected.
+                if (false !== strpos($sql, '`stIsGroup` =')
+                    && !empty($row['stIsGroup'])
+                ) {
+                    continue;
+                }
+                if (in_array($id, $want, true) && isset($row[$m[1]])) {
+                    $out[] = [$m[1] => $row[$m[1]]];
+                }
+            }
+            return $out;
+        }
         // A stored grant row: the ones whose id the statement binds.
         foreach ($rows as $table => $byId) {
             if (0 !== strpos($sql, 'SELECT `' . $table . '`.*')
@@ -335,6 +364,8 @@ if (isset($_GET['case'])) {
                     Route::create($cls);
                 } elseif ('edit' === $call) {
                     Route::edit($cls, $rid);
+                } elseif ('delete' === $call) {
+                    Route::delete($cls, $rid);
                 } else {
                     Route::joining($cls);
                 }
@@ -426,6 +457,25 @@ function grantWritesTo(array $writes, $table)
         if (false !== strpos($w, 'INTO `' . $table . '`')
             || false !== strpos($w, 'UPDATE `' . $table . '` SET')
         ) {
+            ++$n;
+        }
+    }
+    return $n;
+}
+
+/**
+ * How many DELETE statements hit a table.
+ *
+ * @param array  $writes grantRestCall()'s write lines
+ * @param string $table  the table
+ *
+ * @return int
+ */
+function grantDeletesFrom(array $writes, $table)
+{
+    $n = 0;
+    foreach ($writes as $w) {
+        if (0 === strpos($w, 'DELETE FROM `' . $table . '`')) {
             ++$n;
         }
     }
@@ -917,5 +967,68 @@ foreach ($hops as $cls => $spec) {
         404 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
     );
 }
+
+// --- R7: a delete is a change -----------------------------------------------
+// A row of a host outside the sites is refused with 404; a row of a group
+// with a member outside the sites, 403. Nothing is deleted on a refusal.
+list($line, $w) = grantRestCall('delete', 'hostsoftware', 80, 'DELETE', []);
+$t->check(
+    'R7 DELETE hostsoftware/80 (host 5, another site): 404, no delete',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    && 0 === grantDeletesFrom($w, 'hostSoftware')
+);
+list($line, $w) = grantRestCall('delete', 'hostsoftware', 81, 'DELETE', []);
+$t->check(
+    'R7 DELETE hostsoftware/81 (host 1, in site) deletes the row',
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'hostSoftware')
+);
+list($line, $w) = grantRestCall('delete', 'hostsoftware', 80, 'DELETE', [], 'star');
+$t->check(
+    "R7 a '*' user's DELETE hostsoftware/80 deletes the row",
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'hostSoftware')
+);
+list($line, $w) = grantRestCall('delete', 'groupsoftwareassociation', 71, 'DELETE', []);
+$t->check(
+    'R7 DELETE groupsoftwareassociation/71 (mixed group 9): 403, no delete',
+    grantRefusedAs($line, 403, GRANT_GROUP_MSG)
+    && 0 === grantDeletesFrom($w, 'groupSoftwareAssoc')
+);
+list($line, $w) = grantRestCall('delete', 'groupsoftwareassociation', 70, 'DELETE', []);
+$t->check(
+    'R7 DELETE groupsoftwareassociation/70 (in-site group 10) deletes the row',
+    403 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'groupSoftwareAssoc')
+);
+list($line, $w) = grantRestCall('delete', 'groupsoftwareassociation', 71, 'DELETE', [], 'star');
+$t->check(
+    "R7 a '*' user's DELETE groupsoftwareassociation/71 deletes the row",
+    403 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'groupSoftwareAssoc')
+);
+list($line, $w) = grantRestCall('delete', 'snapintask', 80, 'DELETE', []);
+$t->check(
+    'R7 DELETE snapintask/80 (job on host 5, another site): 404, no delete',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    && 0 === grantDeletesFrom($w, 'snapinTasks')
+);
+list($line, $w) = grantRestCall('delete', 'snapintask', 81, 'DELETE', []);
+$t->check(
+    'R7 DELETE snapintask/81 (job on host 1, in site) deletes the row',
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'snapinTasks')
+);
+list($line, $w) = grantRestCall('delete', 'snapintask', 80, 'DELETE', [], 'star');
+$t->check(
+    "R7 a '*' user's DELETE snapintask/80 deletes the row",
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'snapinTasks')
+);
+list($line, $w) = grantRestCall('delete', 'scheduledtask', 80, 'DELETE', []);
+$t->check(
+    'R7 DELETE scheduledtask/80 (host task on host 5): 404, no delete',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    && 0 === grantDeletesFrom($w, 'scheduledTasks')
+);
+list($line, $w) = grantRestCall('delete', 'scheduledtask', 81, 'DELETE', []);
+$t->check(
+    'R7 DELETE scheduledtask/81 (group task) keeps today\'s behavior',
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'scheduledTasks')
+);
 
 $t->finish();
