@@ -6804,6 +6804,27 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // #2693: what this page showed, as keyed hashes, for the edit POST
+        // to send back. Never a value: the fields include tokens and
+        // passwords. fog.common.js adds it to a sub=edit POST for this node
+        // and id. JSON_HEX_* keep the data out of the markup.
+        if ($obj instanceof FOGController
+            && (int)$obj->get('id') > 0
+            && $obj->wasFound()
+        ) {
+            $data = $obj->editBaselineData();
+            if (count($data['fields']) || count($data['lists'] ?? [])) {
+                echo '<script type="application/json" id="fog-edit-base"'
+                    . ' data-node="' . \Initiator::e($node) . '"'
+                    . ' data-id="' . (int)$obj->get('id') . '">'
+                    . json_encode(
+                        $data,
+                        JSON_HEX_TAG | JSON_HEX_AMP
+                        | JSON_HEX_APOS | JSON_HEX_QUOT
+                    )
+                    . '</script>';
+            }
+        }
         return ob_get_clean();
     }
     /**

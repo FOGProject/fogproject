@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Exception\EditConflict;
 use FOG\Managers\RolePermissionManager;
 use FOG\Router\Route;
 
@@ -82,6 +83,12 @@ class Role extends FOGController
         'usergroups',
         'permissions'
     ];
+    /**
+     * The permission list the last save() posted, as the tabs now show it.
+     *
+     * @var array|null
+     */
+    private $_permissionsSaved = null;
     /**
      * Add users to this role.
      *
@@ -392,6 +399,313 @@ class Role extends FOGController
         $this->set('permissions', (array)$permissions);
     }
     /**
+     * Normalize a permission list: trim, drop '' and duplicates.
+     *
+     * The one normalizer for the list a save stores, the baseline the edit
+     * page sends back, and the last-admin check on the result. Two of them
+     * judged different lists once, when one dropped '' and one kept it.
+     *
+     * @param mixed $list the list
+     *
+     * @return array
+     */
+    public static function normalizePermissions($list)
+    {
+        return array_values(
+            array_unique(
+                array_filter(
+                    array_map(
+                        'trim',
+                        array_filter((array)$list, 'is_scalar')
+                    ),
+                    function ($permission) {
+                        return '' !== $permission;
+                    }
+                )
+            )
+        );
+    }
+    /**
+     * What a save of the current permission list would remove and add.
+     *
+     * What THIS object changed, not what the table holds now. A permission
+     * another writer revoked after the lazy read is in the baseline and the
+     * list but not in the table: diffing the whole list would add it back.
+     * Same delta as assocSetter(), taken on EXPANDED action sets: a '<node>.*'
+     * row is every action of that node, so narrowing 'host.*' to 'host.view'
+     * elsewhere and unticking 'host.delete' here keeps the narrowing. No
+     * baseline (a new object, or one built from an array) keeps the
+     * whole-list diff.
+     *
+     * @return array ['posted' => the posted list, 'rem' => rows to delete,
+     *                'add' => rows to add, 'result' => the list a save
+     *                leaves stored]
+     */
+    private function _permissionDelta()
+    {
+        $permissions = self::normalizePermissions($this->get('permissions'));
+        $cur = (array)Route::getIds(
+            'rolepermission',
+            ['roleID' => $this->get('id')],
+            'name'
+        );
+        $base = $this->permissionBaseline();
+        if (null === $base) {
+            $result = $permissions;
+        } else {
+            $registry = Authorization::registry();
+            $eCur = self::_expandPermissions($cur, $registry);
+            $eBase = self::_expandPermissions($base, $registry);
+            $ePosted = self::_expandPermissions($permissions, $registry);
+            $result = array_merge(
+                array_diff($eCur, array_diff($eBase, $ePosted)),
+                array_diff($ePosted, $eBase)
+            );
+            if (!count(array_diff($result, $eCur))
+                && !count(array_diff($eCur, $result))
+            ) {
+                // No change in effect: keep the rows as stored, so a save
+                // that changes nothing grants nothing.
+                $result = $cur;
+            } elseif (in_array('*', $permissions, true)
+                && !in_array('*', $base, true)
+            ) {
+                // Granting full access stores '*' alone, as a whole-list
+                // save did: every other row is inside it.
+                $result = ['*'];
+            } else {
+                $removed = array_diff($eBase, $ePosted);
+                if (in_array('tasktype.*', $eCur, true)
+                    && !in_array('tasktype.*', $eBase, true)
+                    && in_array('tasktype.*', $result, true)
+                    && count(preg_grep('/^tasktype\.\d+$/', $removed))
+                ) {
+                    // Another admin granted every task type while this tab
+                    // unticked one. 'Every type but this one' has no stored
+                    // form: refuse, and write nothing.
+                    throw new EditConflict(
+                        _('Another user changed the task type permissions since you opened this page. Reload to see the change.')
+                    );
+                }
+                $result = self::_keepUntouchedNodes(
+                    self::_collapsePermissions($result, $registry),
+                    $cur,
+                    array_merge($removed, array_diff($ePosted, $eBase))
+                );
+            }
+        }
+
+        return [
+            'posted' => $permissions,
+            'rem' => array_values(array_diff($cur, $result)),
+            'add' => array_values(array_diff($result, $cur)),
+            'result' => array_values($result)
+        ];
+    }
+    /**
+     * A permission list with every '<node>.*' spelled out as its actions.
+     *
+     * The actions come from the registry the Permissions tab renders from.
+     * '*' and a name the registry does not know (a plugin that is gone, a
+     * node with no action yet) stay as they are.
+     *
+     * 'tasktype.*' keeps itself beside the ids it expands to. Its actions are
+     * the task type ids on this server today, and 'every type, including
+     * types added later' is more than those ids: unticking it must remove
+     * it, and a full set of explicit ids must not become it.
+     *
+     * @param array $list     the list
+     * @param array $registry node => actions
+     *
+     * @return array
+     */
+    private static function _expandPermissions(array $list, array $registry)
+    {
+        $out = [];
+        foreach ($list as $perm) {
+            $perm = (string)$perm;
+            $pos = strrpos($perm, '.');
+            $node = false === $pos ? '' : substr($perm, 0, $pos);
+            if (false !== $pos
+                && '*' === substr($perm, $pos + 1)
+                && isset($registry[$node])
+                && count((array)$registry[$node])
+            ) {
+                foreach ((array)$registry[$node] as $action) {
+                    $out[] = "{$node}.{$action}";
+                }
+                if ('tasktype' === $node) {
+                    $out[] = $perm;
+                }
+                continue;
+            }
+            $out[] = $perm;
+        }
+
+        return array_values(array_unique($out));
+    }
+    /**
+     * Fold a node with every registered action back into '<node>.*'.
+     *
+     * The shape the Permissions tab stores. The task types never fold: their
+     * explicit ids are not 'tasktype.*' (see _expandPermissions()). When
+     * 'tasktype.*' itself is in the list, it is stored alone, as the tab
+     * stores it.
+     *
+     * @param array $list     an expanded list
+     * @param array $registry node => actions
+     *
+     * @return array
+     */
+    private static function _collapsePermissions(array $list, array $registry)
+    {
+        foreach ($registry as $node => $actions) {
+            $actions = (array)$actions;
+            if ('tasktype' === $node || !count($actions)) {
+                continue;
+            }
+            $names = [];
+            foreach ($actions as $action) {
+                $names[] = "{$node}.{$action}";
+            }
+            if (count(array_diff($names, $list))) {
+                continue;
+            }
+            $list = array_merge(array_diff($list, $names), ["{$node}.*"]);
+        }
+        if (in_array('tasktype.*', $list, true)) {
+            $list = array_filter(
+                $list,
+                function ($perm) {
+                    return 'tasktype.*' === $perm
+                        || 0 !== strpos((string)$perm, 'tasktype.');
+                }
+            );
+        }
+
+        return array_values(array_unique($list));
+    }
+    /**
+     * Keep the stored rows of every node this save did not change.
+     *
+     * The collapse would otherwise rewrite a node another admin stored as
+     * explicit actions into '<node>.*' (a new grant the guard may refuse,
+     * and one that covers actions a plugin adds later). A node is touched
+     * when one of its names is in the user's removals or additions.
+     *
+     * @param array $result  the collapsed result
+     * @param array $cur     the rows stored now
+     * @param array $changed the expanded names the user removed or added
+     *
+     * @return array
+     */
+    private static function _keepUntouchedNodes(
+        array $result,
+        array $cur,
+        array $changed
+    ) {
+        $nodeOf = function ($perm) {
+            $pos = strrpos((string)$perm, '.');
+
+            return false === $pos ? (string)$perm : substr((string)$perm, 0, $pos);
+        };
+        $touched = array_unique(array_map($nodeOf, $changed));
+        $out = [];
+        foreach ($result as $perm) {
+            if (in_array($nodeOf($perm), $touched, true)) {
+                $out[] = $perm;
+            }
+        }
+        foreach ($cur as $perm) {
+            if (!in_array($nodeOf($perm), $touched, true)) {
+                $out[] = $perm;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+    /**
+     * The permission list a save would leave stored.
+     *
+     * The one source for it: the last-admin check in RoleManagement judges
+     * this list, and _syncPermissions() stores exactly the rows it implies.
+     *
+     * @return array
+     */
+    public function resultingPermissions()
+    {
+        return $this->_permissionDelta()['result'];
+    }
+    /**
+     * The permission list as it stood when this object first read it, or as
+     * the edit page's baseline set it.
+     *
+     * @return array|null null when there is none
+     */
+    public function permissionBaseline()
+    {
+        return array_key_exists('permissions', $this->assocBaseline)
+            ? self::normalizePermissions($this->assocBaseline['permissions'])
+            : null;
+    }
+    /**
+     * The edit page's baseline, plus the list the Permissions and Task Types
+     * tabs each post a half of (#2693).
+     *
+     * @return array
+     */
+    public function editBaselineData()
+    {
+        $data = parent::editBaselineData();
+        if ($this->found) {
+            $data['lists']['permissions']
+                = self::normalizePermissions($this->get('permissions'));
+        }
+
+        return $data;
+    }
+    /**
+     * Load the baseline a POST carried, and its permission list.
+     *
+     * @param array $fields key => hash
+     * @param array $lists  key => list; only 'permissions' is kept
+     *
+     * @return self
+     */
+    public function setEditBaseline(array $fields, array $lists = [])
+    {
+        parent::setEditBaseline($fields);
+        if ($this->found && is_array($lists['permissions'] ?? null)) {
+            $this->assocBaseline['permissions']
+                = self::normalizePermissions($lists['permissions']);
+        }
+
+        return $this;
+    }
+    /**
+     * Apply the baseline an edit POST carried, list included.
+     *
+     * The permission list is plain names, so it applies under any key: an
+     * old tab after a re-login still saves its delta, not the whole list.
+     * A forged list grants nothing a whole-list post would not, since the
+     * grant guard runs on every row a save adds.
+     *
+     * @param array $base  the decoded baseline
+     * @param bool  $keyOk the baseline's key id is this session's
+     *
+     * @return bool whether any part of the baseline was applied
+     */
+    public function applyEditBase(array $base, $keyOk)
+    {
+        $lists = (array)($base['lists'] ?? []);
+        $this->setEditBaseline(
+            $keyOk ? (array)($base['fields'] ?? []) : [],
+            $lists
+        );
+
+        return $keyOk || is_array($lists['permissions'] ?? null);
+    }
+    /**
      * Sync the rolePermissions rows to the in-memory permission list.
      *
      * Permission rows carry payload strings ('host.edit', 'image.*', '*'),
@@ -413,42 +727,22 @@ class Role extends FOGController
         if (!$this->isDirty('permissions')) {
             return $this;
         }
-        $permissions = array_values(
-            array_unique(
-                array_filter(
-                    array_map(
-                        'trim',
-                        (array)$this->get('permissions')
-                    )
-                )
-            )
-        );
-        $cur = Route::getIds(
-            'rolepermission',
-            ['roleID' => $this->get('id')],
-            'name'
-        );
-        // What THIS object changed, not what the table holds now. A
-        // permission another writer revoked after the lazy read is in the
-        // baseline and the list but not in $cur: diffing the whole list
-        // would add it back. Same delta as assocSetter(). No baseline (a
-        // new object, or one built from an array) keeps the whole-list diff.
-        $base = null;
-        if (array_key_exists('permissions', $this->assocBaseline)) {
-            $base = array_values(
-                array_unique(
-                    array_filter(
-                        array_map(
-                            'trim',
-                            (array)$this->assocBaseline['permissions']
-                        )
-                    )
-                )
-            );
+        $delta = $this->_permissionDelta();
+        $permissions = $delta['posted'];
+        $rem = $delta['rem'];
+        $add = $delta['add'];
+        // Rows are written with insertBatch rather than through
+        // RolePermission::save(), so the guard there does not see them --
+        // this is the path PUT /fog/role/<id> takes. Only newly added
+        // strings are checked: a role may legitimately still hold a
+        // permission whose plugin has since been uninstalled, and re-saving
+        // it should not fail. Every add is checked BEFORE any row is
+        // deleted, so a refused grant changes nothing. It used to run after
+        // the deletes, and a refused '*' left the role with its removals
+        // applied and nothing added.
+        foreach ($add as $permission) {
+            Authorization::assertCanGrant($permission);
         }
-        $rem = null === $base
-            ? array_diff((array)$cur, $permissions)
-            : array_intersect(array_diff($base, $permissions), (array)$cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 'rolepermission',
@@ -458,20 +752,9 @@ class Role extends FOGController
                 ]
             );
         }
-        $add = array_diff(
-            null === $base ? $permissions : array_diff($permissions, $base),
-            (array)$cur
-        );
         if (count($add ?: [])) {
             $insert_values = [];
             foreach ($add as $permission) {
-                // Rows are written with insertBatch rather than through
-                // RolePermission::save(), so the guard there does not see
-                // them -- this is the path PUT /fog/role/<id> takes. Only
-                // newly added strings are checked: a role may legitimately
-                // still hold a permission whose plugin has since been
-                // uninstalled, and re-saving it should not fail.
-                Authorization::assertCanGrant($permission);
                 $insert_values[] = [
                     $this->get('id'),
                     $permission
@@ -487,7 +770,25 @@ class Role extends FOGController
         // baseline alone and a retry runs the guard again instead of
         // seeing nothing to add.
         $this->assocBaseline['permissions'] = $permissions;
+        $this->_permissionsSaved = $permissions;
         return $this;
+    }
+    /**
+     * What the last save() wrote, for the edit page's baseline.
+     *
+     * Adds the permission list when this save stored one: it is the list the
+     * Permissions tab now shows.
+     *
+     * @return array
+     */
+    public function editBaselineWritten()
+    {
+        $written = parent::editBaselineWritten();
+        if (null !== $this->_permissionsSaved) {
+            $written['lists']['permissions'] = $this->_permissionsSaved;
+        }
+
+        return $written;
     }
     /**
      * Destroy this role.

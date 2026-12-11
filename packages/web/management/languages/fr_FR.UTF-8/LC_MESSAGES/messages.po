@@ -1918,6 +1918,13 @@ msgstr "Un autre objet porte déjà ce nom. Les classes dont le nom n'a pas beso
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Un autre enregistrement fait toujours référence à celui-ci et la base de données a refusé la suppression. Le message indique l'élément qui le bloque ; veuillez réessayer une fois qu'il aura été réattribué ou supprimé."
 
+#, fuzzy, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr "Réponse envoyée à une adresse enregistrée que ce serveur ne peut pas vérifier ; revérification par nom"
 

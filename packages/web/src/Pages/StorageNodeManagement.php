@@ -1883,72 +1883,36 @@ class StorageNodeManagement extends FOGPage
      */
     public function editPost()
     {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-        self::$HookManager
-            ->processEvent(
-                'STORAGENODE_EDIT_POST',
-                ['StorageNode' => &$this->obj]
-            );
-        $serverFault = false;
-        try {
-            global $tab;
-            // Only the General tab returns a warning.
-            $warning = '';
-            switch ($tab) {
-                case 'storagenode-general':
-                    $warning = $this->storagenodeGeneralPost();
-                    break;
-                case 'storagenode-addresses':
-                    $this->storagenodeAddressesPost();
-            }
-            if (!$this->obj->save()) {
-                $serverFault = true;
-                throw new \Exception(_('Storage Node Update Failed'));
-            }
-            $code = HTTPResponseCodes::HTTP_ACCEPTED;
-            $hook = 'STORAGENODE_EDIT_SUCCESS';
-            $msg = json_encode(
-                [
-                    'msg' => _('Storage Node updated!'),
-                    'title' => _('Storage Node Update Success')
-                ]
-            );
-            if ($warning) {
-                $warning .= '<br/><br/>';
-                $warning .= _('Storage Node updated successfully');
-                $title = _('Storage Node Update Warning');
-                $msg = json_encode(
-                    [
-                        'warning' => $warning,
-                        'title' => $title
-                    ]
-                );
-            }
-        } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-            $hook = 'STORAGENODE_EDIT_FAIL';
-            $msg = json_encode(
-                [
-                    'error' => $e->getMessage(),
-                    'title' => _('Storage Node Update Fail')
-                ]
-            );
-        }
-
-        $this->jsonHookResponse(
-            [
-                'StorageNode' => &$this->obj,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
+        // On handleEditPost() (#2693), so the edit baseline and the 409 for
+        // a conflicting edit reach this page too. Hook names and messages
+        // are the ones this method always used.
+        $this->handleEditPost(
+            'StorageNode',
+            'STORAGENODE_EDIT',
+            _('Storage Node updated!'),
+            _('Storage Node Update Success'),
+            _('Storage Node Update Fail'),
+            function (&$serverFault) {
+                global $tab;
+                switch ($tab) {
+                    case 'storagenode-general':
+                        // Only the General tab returns a warning.
+                        $warning = $this->storagenodeGeneralPost();
+                        if ($warning) {
+                            $warning .= '<br/><br/>';
+                            $warning .= _('Storage Node updated successfully');
+                            $this->editPostWarning = $warning;
+                        }
+                        break;
+                    case 'storagenode-addresses':
+                        $this->storagenodeAddressesPost();
+                }
+                if (!$this->obj->save()) {
+                    $serverFault = true;
+                    throw new \Exception(_('Storage Node Update Failed'));
+                }
+            },
+            _('Storage Node Update Warning')
         );
     }
 

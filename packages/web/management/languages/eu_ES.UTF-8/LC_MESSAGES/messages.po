@@ -2064,6 +2064,13 @@ msgstr ""
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
 
+#, php-format
+msgid "Another user changed %s since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr ""
 
