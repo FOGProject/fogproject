@@ -78,9 +78,12 @@
   // The striped progress bar for the Active Tasks column. The percent text
   // wins; the numeric pct is the fallback when it is empty. The multicast
   // session page (fog.task.multicastSession.js) keeps its own copy.
+  // fog-task-progress puts the bar inline, ahead of the transfer text.
+  // The grid clips each row to one line (.fog-table-clip).
+  // A bar on a second line lost its percentage (forum 18357).
   function taskProgressBar(percentText, pct) {
     var value = percentText ? parseInt(percentText) : parseInt(pct);
-    return '<div class="progress progress-md active">'
+    return '<div class="progress progress-md active fog-task-progress">'
       + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
       + value
       + '" aria-valuemin="0" aria-valuemax="100" style="width:'
@@ -125,6 +128,10 @@
         {data: 'percent'}
       ].concat(forceCfg.length ? [{data: 'id', orderable: false}] : []),
       rowId: 'id',
+      // Responsive hides the column with the highest responsivePriority first.
+      // A column with no value gets 10000. So every column sets one here.
+      // The kept order: Host, Progress, Force Start (when present), Status,
+      // Image, Type, then the rest (forum 18357).
       columnDefs: [
         {
           responsivePriority: -1,
@@ -140,41 +147,42 @@
           targets: 0
         },
         {
-          responsivePriority: 0,
+          responsivePriority: 2,
           render: function(data, type, row) {
             return '<a href="../management/index.php?node=image&sub=edit&id=' + row.imageid + '">' + $.escapeHtml(data) + '</a>';
           },
           targets: 1
         },
         {
-          responsivePriority: 1,
+          responsivePriority: 5,
           render: function(data, type, row) {
             return '<a href="../management/index.php?node=storagenode&sub=edit&id=' + row.storagenodeid + '">' + $.escapeHtml(data) + '</a>';
           },
           targets: 2
         },
         {
-          responsivePriority: 2,
+          responsivePriority: 4,
           render: function(data, type, row) {
             return '<a href="../management/index.php?node=user&sub=edit&id=' + row.userid + '">' + $.escapeHtml(data) + '</a>';
           },
           targets: 3
         },
         {
-          responsivePriority: 3,
+          responsivePriority: 6,
           render: function(data, type, row) {
             return data;
           },
           targets: 4
         },
         {
-          responsivePriority: 4,
+          responsivePriority: 7,
           render: function(data, type, row) {
             return data;
           },
           targets: 5
         },
         {
+          responsivePriority: 3,
           render: function(data, type, row) {
             // taskTypes is a LEFT JOIN: a deleted type is null, not ''
             // (GH-1953), and null would print as the word "null".
@@ -184,6 +192,7 @@
           targets: 6
         },
         {
+          responsivePriority: 1,
           render: function(data, type, row) {
             return row.taskstatename
               + ' <i class="fas fa-' + row.taskstateicon + '"></i> '
@@ -191,6 +200,8 @@
           targets: 7
         },
         {
+          // Progress is what an admin watches on this page (forum 18357).
+          responsivePriority: 0,
           render: function(data, type, row) {
             // A task with no transfer data (queued, a snapin task, any
             // non-imaging task) has nothing to show here -- rendering the
@@ -198,7 +209,9 @@
             if (!row.dataTotal) {
               return '';
             }
-            return $.escapeHtml(row.timeElapsed)
+            // The bar comes first, so the ellipsis cuts the text, not it.
+            return taskProgressBar(data, row.pct)
+              + $.escapeHtml(row.timeElapsed)
               + ' / '
               + $.escapeHtml(row.timeRemaining)
               + ' '
@@ -207,8 +220,7 @@
               + $.escapeHtml(row.dataTotal)
               + ' ('
               + $.escapeHtml(row.bpm)
-              + '/min)'
-              + taskProgressBar(data, row.pct);
+              + '/min)';
           },
           targets: 8
         }

@@ -1709,6 +1709,17 @@ table.dataTable {
   }
 }
 
+// The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
+// The bar sits inline, ahead of the transfer text.
+// So the one-line clip above cuts the text, not the bar (forum 18357).
+// 5rem holds the "100%" label.
+.fog-task-progress {
+  display: inline-flex;
+  width: 5rem;
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+
 // The drag strip $.fn.makeColumnsResizable() puts on each header. Sits on the
 // column's trailing edge, and stays invisible until pointed at so it does not
 // add furniture to a table nobody is resizing.

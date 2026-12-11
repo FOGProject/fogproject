@@ -53,7 +53,8 @@
   // The striped progress bar. A copy of taskProgressBar() in
   // fog.task.list.js, kept here so this file depends on no other page's
   // script. The percent text wins; the numeric pct is the fallback when it
-  // is empty.
+  // is empty. This copy has no fog-task-progress class: its cell holds the
+  // bar alone, so the bar keeps the full cell width.
   function taskProgressBar(percentText, pct) {
     var value = percentText ? parseInt(percentText) : parseInt(pct);
     return '<div class="progress progress-md active">'
