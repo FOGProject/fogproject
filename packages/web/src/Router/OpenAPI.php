@@ -1027,24 +1027,18 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * A route class name in the casing its own PHP class declares.
+     * The schema and tag name of a route class.
      *
-     * Route class names are lowercase -- `tasklog`, `storagegroup`,
-     * `usergroupmember` -- because that is what a URL carries. ucfirst()
-     * on one of those gives `Tasklog`, and every generated client then
-     * calls it that: a Tasklog type, a Get-Tasklog command, a
-     * New-Usergroupmember. Nobody writing those by hand would.
+     * A core class is ucfirst() of its route name: `tasklog` is `Tasklog`,
+     * `usergroupmember` is `Usergroupmember`. That is what every released
+     * 1.6 and 1.7 server publishes, because the reflection meant to give the
+     * declared casing (`TaskLog`) stopped resolving core names when the
+     * global aliases went (ADR 0013). Generated clients are built on the
+     * published names, so they stay; a rename is a contract change (#2691).
      *
-     * The correct spelling is not a judgment call and does not need a
-     * hand-kept list: the model declares it. PHP class names are
-     * case-insensitive to lookup but ReflectionClass::getShortName()
-     * returns the name as DECLARED, so `tasklog` resolves to the class and
-     * answers `TaskLog`. Same reflection pass the rest of this file already
-     * relies on, same reason -- the server knows, so do not ask anyone to
-     * repeat it.
-     *
-     * Falls back to ucfirst() for a class that will not reflect, which is
-     * the same shape _classVars() already tolerates for a broken plugin.
+     * A plugin class still reflects and gets its declared casing. A class
+     * that will not reflect falls back to ucfirst(), the same shape
+     * _classVars() tolerates for a broken plugin.
      *
      * @param string $class The lowercase route class name.
      *

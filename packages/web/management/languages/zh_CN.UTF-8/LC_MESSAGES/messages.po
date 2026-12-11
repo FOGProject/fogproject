@@ -137,6 +137,10 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s cannot be set on a role here. Use the %2$s route."
+msgstr ""
+
+#, php-format
 msgid "%1$s h"
 msgstr ""
 
