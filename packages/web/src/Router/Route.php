@@ -256,12 +256,13 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit rule reads the
-     * host through it, as it reads a stored hostID.
+     * association names a task (tasks.taskHostID). The edit and delete rules
+     * read the host through it, as they read a stored hostID. Each value is
+     * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
-        'snapintask' => 'jobID',
-        'multicastsessionassociation' => 'taskID',
+        'snapintask' => ['jobID', 'SnapinJob'],
+        'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
      * Prefix stamped on a plugin route's name before it is registered.
@@ -8803,23 +8804,40 @@ class Route extends FOGBase
         }
     }
     /**
-     * The host a job or task id names, for a class that stores no host of
-     * its own (#2708): one query.
+     * The whole, positive ids in a list, each once (#2708).
+     *
+     * @param array $ids the raw values
+     *
+     * @return array the ids as ints
+     */
+    private static function _positiveIds(array $ids)
+    {
+        return array_values(
+            array_unique(
+                array_filter(array_map('intval', $ids))
+            )
+        );
+    }
+    /**
+     * The hosts the jobs or tasks of a hop class name (#2708).
+     *
+     * The edit and delete rules share this. The read loads each owner row by
+     * its own id, with no site-scope fragment: a scoped read would drop
+     * another site's job or task, and then nothing would refuse.
      *
      * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
-     * @param mixed  $id        the stored or sent job or task id
+     * @param array  $ownerIDs  the stored or sent job or task ids
      *
-     * @return int the host id, or 0 when there is none
+     * @return array the host ids, 0 left out
      */
-    private static function _hopHostID($classname, $id)
+    private static function _hopHostIDs($classname, array $ownerIDs)
     {
-        if (!is_scalar($id) || (int)$id < 1) {
-            return 0;
+        $owner = self::HOST_HOP_FIELDS[$classname][1];
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
+            $hosts[] = (int)self::_newEntity($owner, $id)->get('hostID');
         }
-        $owner = 'snapintask' === $classname
-            ? new SnapinJob((int)$id)
-            : new Task((int)$id);
-        return (int)$owner->get('hostID');
+        return self::_positiveIds($hosts);
     }
     /**
      * Refuses a change to a row whose stored host is outside the caller's
@@ -8882,133 +8900,71 @@ class Route extends FOGBase
             // A host one hop away: the row stores a job or a task, and that
             // one names the host. The stored one decides, and so does the
             // one a changed field would move the row to.
-            $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
+            $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
             if (null !== $hop) {
-                $hosts = [self::_hopHostID($classname, $class->get($hop))];
+                $owners = [$class->get($hop)];
                 if (isset($vars->$hop)) {
-                    $hosts[] = self::_hopHostID($classname, $vars->$hop);
+                    $owners[] = $vars->$hop;
                 }
-                self::_assertReferencesInScope('host', $hosts);
+                self::_assertReferencesInScope(
+                    'host',
+                    self::_hopHostIDs($classname, $owners)
+                );
             }
             return;
         }
     }
     /**
-     * Refuses a delete of rows that reference a host or group outside the
-     * caller's scope (#2708).
+     * Refuses a REST delete of a row that references a host or group outside
+     * the caller's scope (#2708).
      *
      * A delete is a change, so it follows the edit rules: a row whose stored
      * host (or, one hop away, the host of its job or task) is out of scope
      * gives 404, and a group grant row whose stored group has a member
-     * outside the caller's sites gives 403. One query per field, over every
-     * row the delete takes, before anything is written. A group scheduled
-     * task keeps its old behavior. The host or group object itself is not
-     * judged here: its own node is already scope-gated. A caller with no
-     * bound is not changed.
+     * outside the caller's sites gives 403. Called only from delete(), the
+     * REST entry, before anything is written. deletemass() does not call it:
+     * the in-process callers (the legacy client, a model's destroy(), a
+     * group's remove methods) run with no bound user and must not be judged.
+     * The row is loaded by its own id and its stored fields are read, with no
+     * site-scope fragment. A group scheduled task keeps its old behavior. The
+     * host or group object itself is not judged here: its own node is
+     * already scope-gated. A caller with no bound is not changed.
      *
      * @param string $classname the lowercased class name
      * @param array  $classVars the class's field definitions
-     * @param array  $itemIDs   the ids the delete takes
+     * @param object $row       the loaded row the delete takes
      *
      * @throws \Exception 404 for an out-of-scope host, 403 for a mixed group
      *
      * @return void
      */
-    private static function _assertDeleteRowsInScope(
+    private static function _assertDeleteRowInScope(
         $classname,
         $classVars,
-        array $itemIDs
+        $row
     ) {
-        $ids = array_values(
-            array_unique(
-                array_filter(array_map('intval', $itemIDs))
-            )
-        );
-        if (count($ids) < 1) {
-            return;
-        }
-        $where = ['id' => $ids];
-        // A group task keeps its group's id in hostID: left alone.
-        if ('scheduledtask' === $classname) {
-            $where['isGroupTask'] = 0;
-        }
-        $hostScope = Authorization::scopedObjectIDs('host');
-        if (null !== $hostScope) {
-            $hostScope = array_map('intval', (array)$hostScope);
-            $hosts = [];
-            foreach (array_keys($classVars['databaseFields']) as $ref) {
-                if ('id' === $ref
-                    || 'host' !== self::_referenceNode(
-                        $classname,
-                        $ref,
-                        (object)[]
-                    )
-                ) {
-                    continue;
-                }
-                $hosts = array_merge(
-                    $hosts,
-                    (array)self::getIds($classname, $where, $ref, 'AND', 'id')
-                );
-            }
-            // A host one hop away: the stored job or task names it.
-            $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
-            if (null !== $hop) {
-                $owners = array_values(
-                    array_unique(
-                        array_filter(
-                            array_map(
-                                'intval',
-                                (array)self::getIds(
-                                    $classname,
-                                    $where,
-                                    $hop,
-                                    'AND',
-                                    'id'
-                                )
-                            )
-                        )
-                    )
-                );
-                if (count($owners) > 0) {
-                    $hosts = array_merge(
-                        $hosts,
-                        (array)self::getIds(
-                            'snapintask' === $classname
-                                ? 'snapinjob'
-                                : 'task',
-                            ['id' => $owners],
-                            'hostID',
-                            'AND',
-                            'id'
-                        )
-                    );
-                }
-            }
-            $hosts = array_filter(array_map('intval', $hosts));
-            if (count(array_diff($hosts, $hostScope)) > 0) {
-                throw new \Exception(
-                    _('A referenced object does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
+        $hosts = [];
+        foreach (array_keys($classVars['databaseFields']) as $ref) {
+            // A group task's hostID names a group: _referenceNode() says so.
+            if ('id' !== $ref
+                && 'host' === self::_referenceNode($classname, $ref, (object)[], $row)
+            ) {
+                $hosts[] = $row->get($ref);
             }
         }
-        if (self::_isGroupGrantClass($classname)) {
-            $groups = array_unique(
-                array_filter(
-                    array_map(
-                        'intval',
-                        (array)self::getIds(
-                            $classname,
-                            $where,
-                            self::GRANT_CLASS_FIELDS[$classname][1],
-                            'AND',
-                            'id'
-                        )
-                    )
-                )
+        // A host one hop away: the stored job or task names it.
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        $hosts = self::_positiveIds($hosts);
+        if (null !== $hop) {
+            $hosts = array_merge(
+                $hosts,
+                self::_hopHostIDs($classname, [$row->get($hop)])
             );
-            foreach ($groups as $groupID) {
+        }
+        self::_assertReferencesInScope('host', $hosts);
+        if (self::_isGroupGrantClass($classname)) {
+            $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
+            if ($groupID > 0) {
                 (new Group($groupID))->assertGrantInScope();
             }
         }
@@ -10255,6 +10211,13 @@ class Route extends FOGBase
                     $ifMatch
                 );
             }
+            // A delete is a change: the row's stored host or group (#2708).
+            // Here and not in deletemass(), which in-process callers reach.
+            self::_assertDeleteRowInScope(
+                $classname,
+                $classVars,
+                self::_newEntity($class, $id)
+            );
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -13393,12 +13356,6 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
-                // A delete is a change: the rows' stored host or group (#2708).
-                self::_assertDeleteRowsInScope(
-                    $classname,
-                    $classVars,
-                    (array)$itemIDs
-                );
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);

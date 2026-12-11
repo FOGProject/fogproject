@@ -3,7 +3,8 @@
  * A grant row cannot reach a host outside the user's sites by a fractional id
  * or by a re-point (#2708).
  *
- * Two paths went around the #2384 grant check:
+ * Two paths went around the #2384 grant check, and the rules below close
+ * them and the paths that followed:
  *
  *   - R1. The group grant key is cast with (int) in the compare. The model's
  *     required-id check already refuses "5.6" at save (500, no row), so this
@@ -17,6 +18,16 @@
  *     printer, module, power management) whose STORED hostID is outside the
  *     caller's sites is refused with 404 when it changes any field, even
  *     when hostID itself stays put.
+ *   - R4. A changed group key also checks the group the row is stored on.
+ *   - R5. Any class whose stored row names a host (hostsoftware, a host MAC,
+ *     a group membership, a scheduled host task) follows R3.
+ *   - R6. A snapin task and a multicast session association reach their
+ *     host through the job or task they store; the stored one and the one
+ *     a change moves the row to both count.
+ *   - R7. A REST DELETE of such a row follows the same rules (404 for another
+ *     site's host, 403 for a grant on a mixed group). The host read of a hop
+ *     row is unscoped. Only Route::delete() judges: in-process callers of
+ *     deletemass() (Group::removeSoftware, the legacy client) are untouched.
  *
  * The user is in site 7, which holds hosts 1 and 2 and groups 1, 2, 3, 9 and
  * 10. Group 9 holds hosts 1 to 4 (mixed); group 10 holds hosts 1 and 2. Host
@@ -206,6 +217,18 @@ function grantInstallResponder($db, array &$calls)
     $rows = grantStoredRows();
     $db->responder = function ($sql, $params) use (&$calls, $rows) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // A read of a task or a snapin job that carries the request's site
+        // scope fragment finds nothing, as the real database does for another
+        // site's row: the hop read must carry none (#2708).
+        if (false !== strpos($sql, 'siteHostMembers')
+            && 1 === preg_match('/FROM `(tasks|snapinJobs)`/', $sql)
+        ) {
+            return [];
+        }
+        // Group 9's software grant row, which Group::removeSoftware(9) takes.
+        if (0 === strpos($sql, 'SELECT `gswaID` FROM `groupSoftwareAssoc`')) {
+            return [['gswaID' => 71]];
+        }
         if (0 === strpos($sql, 'SELECT `groupID`,`groupName` FROM `groups`')) {
             return [['groupID' => 9, 'groupName' => 'lab']];
         }
@@ -337,7 +360,10 @@ if (isset($_GET['case'])) {
     $db = FogTestHarness::fakeDb();
     $calls = [];
     grantInstallResponder($db, $calls);
-    $user = (new User())->set('id', 3)->set('name', 'scoped');
+    // 'anon' is the legacy client: no user, so no bound and no principal.
+    $user = 'anon' === ($_GET['who'] ?? '')
+        ? new User()
+        : (new User())->set('id', 3)->set('name', 'scoped');
     foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
         FogTestHarness::setStatic($cls, 'FOGUser', $user);
     }
@@ -366,6 +392,12 @@ if (isset($_GET['case'])) {
                     Route::edit($cls, $rid);
                 } elseif ('delete' === $call) {
                     Route::delete($cls, $rid);
+                } elseif ('removesoftware' === $call) {
+                    // In process, as a page or a plugin calls it (#2708).
+                    (new FOG\Items\Group($rid))->removeSoftware([5]);
+                } elseif ('deletemass' === $call) {
+                    // In process, as the legacy client's check-in calls it.
+                    Route::deletemass($cls, ['hostID' => $rid]);
                 } else {
                     Route::joining($cls);
                 }
@@ -1029,6 +1061,42 @@ list($line, $w) = grantRestCall('delete', 'scheduledtask', 81, 'DELETE', []);
 $t->check(
     'R7 DELETE scheduledtask/81 (group task) keeps today\'s behavior',
     404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'scheduledTasks')
+);
+
+// A multicast session association reaches its host through the task it
+// stores. The task read must carry no scope fragment: the fake database
+// returns nothing for a scoped read of a task, so a scoped read would let 80
+// through.
+list($line, $w) = grantRestCall('delete', 'multicastsessionassociation', 80, 'DELETE', []);
+$t->check(
+    'R7 DELETE multicastsessionassociation/80 (task on host 5): 404, no delete',
+    grantRefusedAs($line, 404, GRANT_GONE_MSG)
+    && 0 === grantDeletesFrom($w, 'multicastSessionsAssoc')
+);
+list($line, $w) = grantRestCall('delete', 'multicastsessionassociation', 81, 'DELETE', []);
+$t->check(
+    'R7 DELETE multicastsessionassociation/81 (task on host 1) deletes the row',
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'multicastSessionsAssoc')
+);
+list($line, $w) = grantRestCall('delete', 'multicastsessionassociation', 80, 'DELETE', [], 'star');
+$t->check(
+    "R7 a '*' user's DELETE multicastsessionassociation/80 deletes the row",
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'multicastSessionsAssoc')
+);
+
+// --- R7: callers in process are not judged ----------------------------------
+// Only the REST DELETE is gated. A page or a plugin removing a grant, and the
+// legacy client's check-in, call deletemass() as they did before.
+list($line, $w) = grantRestCall('removesoftware', 'groupsoftwareassociation', 9, 'DELETE', []);
+$t->check(
+    'R7 a bounded caller\'s Group::removeSoftware on mixed group 9 still deletes',
+    403 !== grantStatusOf($line) && 404 !== grantStatusOf($line)
+    && 1 === grantDeletesFrom($w, 'groupSoftwareAssoc')
+);
+list($line, $w) = grantRestCall('deletemass', 'powermanagement', 5, 'DELETE', [], 'anon');
+$t->check(
+    'R7 deletemass(powermanagement, host 5) with no user still deletes',
+    404 !== grantStatusOf($line) && 1 === grantDeletesFrom($w, 'powerManagement')
 );
 
 $t->finish();
