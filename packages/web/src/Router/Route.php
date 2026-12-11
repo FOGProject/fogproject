@@ -12522,13 +12522,17 @@ class Route extends FOGBase
                     // Network Discovery rows (#2546). Neither table has a
                     // foreign key in effect, so they outlived the host.
                     'hostnetworkneighbor' => $findWhere,
-                    'hostnetworkconnection' => $findWhere
+                    'hostnetworkconnection' => $findWhere,
+                    // The bundles the host grants (#2707).
+                    'bundleassociation' => $findWhere
                 ];
                 break;
             case 'group':
                 $findWhere = ['groupID' => $itemIDs];
                 $removeItems = [
-                    'groupassociation' => $findWhere
+                    'groupassociation' => $findWhere,
+                    // The bundles the group grants (#2707).
+                    'groupbundleassociation' => $findWhere
                 ];
                 break;
             case 'image':
@@ -12594,7 +12598,10 @@ class Route extends FOGBase
             case 'printer':
                 $findWhere = ['printerID' => $itemIDs];
                 $removeItems = [
-                    'printerassociation' => $findWhere
+                    'printerassociation' => $findWhere,
+                    // Its items in bundles (#2707). The type filter keeps
+                    // software 5 and snapin 5 apart: biItemID has no FK.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => 'printer']
                 ];
                 break;
             case 'software':
@@ -12605,7 +12612,18 @@ class Route extends FOGBase
                 $removeItems = [
                     'softwareassociation' => $findWhere,
                     'groupsoftwareassociation' => $findWhere,
-                    'softwarestatus' => $findWhere
+                    'softwarestatus' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => 'software']
+                ];
+                break;
+            case 'bundle':
+                // A bundle's items and every grant of it (#2707).
+                $findWhere = ['bundleID' => $itemIDs];
+                $removeItems = [
+                    'bundleitem' => $findWhere,
+                    'groupbundleassociation' => $findWhere,
+                    'bundleassociation' => $findWhere
                 ];
                 break;
             case 'regprofile':
@@ -12639,7 +12657,9 @@ class Route extends FOGBase
                 );
                 $removeItems = [
                     'snapinassociation' => $findWhere,
-                    'snapingroupassociation' => $findWhere
+                    'snapingroupassociation' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => 'snapin']
                 ];
                 // Drop this snapin's tasks HERE, inline, and not by adding
                 // 'snapintask' to $removeItems above.

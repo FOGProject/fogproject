@@ -15,17 +15,19 @@ windowskey 2, ldap 6, oidc 8, capone 2, subnetgroup 1 -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**164 of the map's 195 relationships are declared.** The other 31 are not
+**169 of the map's 201 relationships are declared.** The other 32 are not
 pending work: they carry action `none`, which the map's docblock defines as a
 decision rather than an omission. Twenty-two are audit rows, which MUST NOT
-constrain the thing they record (ADR 0021, `schema.php` step 341); nine are
+constrain the thing they record (ADR 0021, `schema.php` step 341); ten are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a
 future step. (There were seven polymorphic rows until GH-328 removed the
 ClamAV scan and with it `virus.vHostMAC -> hostMAC.hmMAC`; `bootPins.bpTargetID`
 made it seven again, and `deletedObjects.doObjectID`, the Recently Deleted
 archive of #2445, makes it eight, and `syncStates.ssItemID`, which names a
-sync item or a snapin by its `ssKind` column, makes it nine. The same
+sync item or a snapin by its `ssKind` column, makes it nine, and
+`bundleItems.biItemID`, which names software, a snapin or a printer by its
+`biType` column, makes it ten. The same
 archive's `doDeletedBy` is the
 eighteenth audit row. The imaging speed history of #2391 adds one declared
 relationship, `hostImagingRates.hirHostID -> hosts` CASCADE, and three audit

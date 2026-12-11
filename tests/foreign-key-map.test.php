@@ -423,6 +423,13 @@ $expected = [
     // The Storage Sync state of an item on a node (schema 533). satellite,
     // CASCADE: a row belongs to its node.
     'syncStates.ssNodeID',
+    // Bundles (schema 554, #2707). junction, CASCADE: a row belongs to its
+    // bundle and to the group or host that grants it.
+    'bundleItems.biBundleID',
+    'groupBundleAssoc.gbaGroupID',
+    'groupBundleAssoc.gbaBundleID',
+    'bundleAssoc.baHostID',
+    'bundleAssoc.baBundleID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

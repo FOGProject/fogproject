@@ -328,6 +328,36 @@ return [
                 'bpUnattended' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
+        'bundleAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `bundleAssoc` ( `baID` int(11) NOT NULL AUTO_INCREMENT, `baHostID` int(11) NOT NULL, `baBundleID` int(11) NOT NULL, `baSequence` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`baID`), UNIQUE KEY `baHostBundle` (`baHostID`,`baBundleID`), KEY `baBundleID` (`baBundleID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'baID' => 'int(11) NOT NULL',
+                'baHostID' => 'int(11) NOT NULL',
+                'baBundleID' => 'int(11) NOT NULL',
+                'baSequence' => 'int(11) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'bundleItems' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `bundleItems` ( `biID` int(11) NOT NULL AUTO_INCREMENT, `biBundleID` int(11) NOT NULL, `biType` varchar(10) NOT NULL, `biItemID` int(11) NOT NULL, `biSequence` int(11) NOT NULL DEFAULT 0, `biState` varchar(10) DEFAULT NULL, PRIMARY KEY (`biID`), UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'biID' => 'int(11) NOT NULL',
+                'biBundleID' => 'int(11) NOT NULL',
+                'biType' => 'varchar(10) NOT NULL',
+                'biItemID' => 'int(11) NOT NULL',
+                'biSequence' => 'int(11) NOT NULL DEFAULT 0',
+                'biState' => 'varchar(10) DEFAULT NULL',
+            ],
+        ],
+        'bundles' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `bundles` ( `bID` int(11) NOT NULL AUTO_INCREMENT, `bName` varchar(250) NOT NULL, `bDescription` longtext DEFAULT NULL, `bCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `bCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`bID`), UNIQUE KEY `bName` (`bName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'bID' => 'int(11) NOT NULL',
+                'bName' => 'varchar(250) NOT NULL',
+                'bDescription' => 'longtext DEFAULT NULL',
+                'bCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+                'bCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'deletedObjects' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `deletedObjects` ( `doID` int(10) unsigned NOT NULL AUTO_INCREMENT, `doType` varchar(40) NOT NULL, `doObjectID` int(10) unsigned NOT NULL, `doName` varchar(255) NOT NULL, `doSnapshot` mediumtext NOT NULL, `doDeletedBy` int(11) DEFAULT NULL, `doDeletedAt` datetime NOT NULL, PRIMARY KEY (`doID`), KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -438,6 +468,15 @@ return [
                 'settingDesc' => 'longtext NOT NULL DEFAULT \'\'',
                 'settingValue' => 'longtext NOT NULL DEFAULT \'\'',
                 'settingCategory' => 'longtext NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'groupBundleAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `groupBundleAssoc` ( `gbaID` int(11) NOT NULL AUTO_INCREMENT, `gbaGroupID` int(11) NOT NULL, `gbaBundleID` int(11) NOT NULL, `gbaSequence` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`gbaID`), UNIQUE KEY `gbaGroupBundle` (`gbaGroupID`,`gbaBundleID`), KEY `gbaBundleID` (`gbaBundleID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'gbaID' => 'int(11) NOT NULL',
+                'gbaGroupID' => 'int(11) NOT NULL',
+                'gbaBundleID' => 'int(11) NOT NULL',
+                'gbaSequence' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'groupMembers' => [

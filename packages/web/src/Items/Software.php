@@ -156,6 +156,11 @@ class Software extends FOGController
         Route::deletemass('softwareassociation', $find);
         Route::deletemass('groupsoftwareassociation', $find);
         Route::deletemass('softwarestatus', $find);
+        // Its items in bundles (#2707), by type: biItemID has no FK.
+        Route::deletemass(
+            'bundleitem',
+            ['itemID' => $this->get('id'), 'type' => 'software']
+        );
         return parent::destroy($key);
     }
     /**

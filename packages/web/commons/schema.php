@@ -15644,3 +15644,61 @@ $this->schema[] = [
     . "FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the "
     . "window is at least 1 second. (Default 300)','300','API System')",
 ];
+// 554
+$this->schema[] = [
+    // Bundles (#2707): a named list of software entries, snapins and printers
+    // that a group or a host grants as one unit. The foreign keys are declared
+    // in commons/schema-constraints.php (group 16, junction, CASCADE): a
+    // deleted bundle, group or host takes its rows with it. The tables are
+    // new, so there is nothing to sweep. The id columns match hosts.hostID
+    // and groups.groupID (int(11) signed), so the keys are accepted. Each
+    // foreign key column that does not lead a unique key has its own key, so
+    // the foreign keys add no index the manifest does not list.
+    //
+    // A bundle is global, as a software entry is. bName is unique.
+    "CREATE TABLE IF NOT EXISTS `bundles` ( "
+    . "`bID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`bName` varchar(250) NOT NULL, "
+    . "`bDescription` longtext DEFAULT NULL, "
+    . "`bCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+    . "`bCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`bID`), "
+    . "UNIQUE KEY `bName` (`bName`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // One item of a bundle. biType is software, snapin or printer, and
+    // biItemID is the id in that table, so biItemID has no foreign key (class
+    // poly in commons/schema-constraints.php). The delete path of Software,
+    // Snapin and Printer removes the rows. biState is NULL, present or
+    // absent, and is set for software only. It is a varchar, not an enum (an
+    // enum stores an index, and an ALTER can invert it).
+    "CREATE TABLE IF NOT EXISTS `bundleItems` ( "
+    . "`biID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`biBundleID` int(11) NOT NULL, "
+    . "`biType` varchar(10) NOT NULL, "
+    . "`biItemID` int(11) NOT NULL, "
+    . "`biSequence` int(11) NOT NULL DEFAULT 0, "
+    . "`biState` varchar(10) DEFAULT NULL, "
+    . "PRIMARY KEY (`biID`), "
+    . "UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The bundles a group grants.
+    "CREATE TABLE IF NOT EXISTS `groupBundleAssoc` ( "
+    . "`gbaID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`gbaGroupID` int(11) NOT NULL, "
+    . "`gbaBundleID` int(11) NOT NULL, "
+    . "`gbaSequence` int(11) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`gbaID`), "
+    . "UNIQUE KEY `gbaGroupBundle` (`gbaGroupID`,`gbaBundleID`), "
+    . "KEY `gbaBundleID` (`gbaBundleID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The bundles a host grants.
+    "CREATE TABLE IF NOT EXISTS `bundleAssoc` ( "
+    . "`baID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`baHostID` int(11) NOT NULL, "
+    . "`baBundleID` int(11) NOT NULL, "
+    . "`baSequence` int(11) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`baID`), "
+    . "UNIQUE KEY `baHostBundle` (`baHostID`,`baBundleID`), "
+    . "KEY `baBundleID` (`baBundleID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
