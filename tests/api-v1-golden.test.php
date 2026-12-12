@@ -1,0 +1,290 @@
+<?php
+/**
+ * The /api/v1 data-layer shapes, per class family, against the real Route
+ * (ADR 0050 section 9, Phase 3).
+ *
+ * Every case builds the REAL Route in a php-cgi child (tests/lib/api-route-cgi.php)
+ * on the fake database. tests/lib/api-v1-rig.php shapes what the fake answers:
+ * a list returns rows, and a single GET returns one row, whose columns carry
+ * a date, a zero date, an empty value in a nullable column and a boolean.
+ *
+ * WHAT IS PINNED:
+ *
+ *  - The unversioned body of every case is byte-identical to its golden in
+ *    tests/fixtures/api-v1-golden/. The goldens were captured with `--capture`
+ *    on the tree BEFORE the shaping change, so they prove the unversioned
+ *    contract did not move.
+ *  - The v1 list body is {data, page, links} and nothing else: no DT_RowId,
+ *    no _lang, no recordsTotal. The v1 single body keeps its keys.
+ *  - On v1 a timestamp or datetime is RFC 3339 with Z, a zero date and an
+ *    empty nullable value are null, and a tinyint(1) is true or false.
+ *  - The v1 page links keep the /api/v1 prefix; the Link header is kept.
+ *  - With the UTC storage boundary recorded (Asia/Tokyo, east of UTC) a
+ *    DATETIME before the boundary is converted from Tokyo, one inside the
+ *    window is null, one after it is read as UTC, and a TIMESTAMP is UTC. The
+ *    unversioned answer under the same boundary does not move.
+ *
+ * Usage: php tests/api-v1-golden.test.php
+ *        php tests/api-v1-golden.test.php --capture   (rewrites the goldens)
+ *        php tests/api-v1-golden.test.php --show <case> [v1]
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/api-v1-rig.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+
+$fixtureDir = __DIR__ . '/fixtures/api-v1-golden';
+
+/**
+ * The cases: name => [class, path after the webroot, query].
+ *
+ * @return array
+ */
+function v1GoldenCases()
+{
+    $cases = [];
+    foreach (['host', 'image', 'snapin', 'group', 'storagenode', 'task', 'user', 'setting'] as $class) {
+        $cases["list-$class"] = [$class, $class, ''];
+    }
+    // No single storage node: its load probes the node over the network.
+    foreach (['host', 'image', 'snapin', 'group', 'task', 'setting'] as $class) {
+        $cases["one-$class"] = [$class, "$class/1", ''];
+    }
+    $cases['list-image-paged'] = ['image', 'image', 'length=1'];
+    $cases['list-image-fields'] = ['image', 'image', 'fields=name,createdTime,isEnabled'];
+
+    return $cases;
+}
+
+/**
+ * Runs one case on one prefix.
+ *
+ * @param string $name   The case name.
+ * @param string $prefix '' or 'api/v1/'.
+ * @param array  $env    More child environment.
+ *
+ * @return array status, type, body, headers, log.
+ */
+function v1GoldenRun($name, $prefix, array $env = [])
+{
+    list($class, $path, $query) = v1GoldenCases()[$name];
+    $env['SNAP_V1_CLASS'] = $class;
+    $env['SNAP_V1_SQL'] = (string)getenv('SNAP_V1_SQL');
+    if (false !== strpos($name, '-paged')) {
+        $env['SNAP_V1_ROWS'] = '1';
+    }
+    $r = apiRouteRun(
+        __FILE__,
+        'GET',
+        '/fog/' . $prefix . $path . ('' === $query ? '' : '?' . $query),
+        '',
+        true,
+        $env
+    );
+
+    return [
+        'status' => $r['status'],
+        'type' => $r['type'],
+        'body' => $r['body'],
+        'headers' => $r['headers'],
+        'log' => $r['log'],
+    ];
+}
+
+if ('--capture' === ($argv[1] ?? '')) {
+    @mkdir($fixtureDir, 0775, true);
+    foreach (array_keys(v1GoldenCases()) as $name) {
+        $a = v1GoldenRun($name, '');
+        file_put_contents(
+            $fixtureDir . '/' . $name . '.json',
+            json_encode(
+                ['status' => $a['status'], 'type' => $a['type'], 'body' => $a['body']],
+                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+            ) . "\n"
+        );
+        echo sprintf("%-20s %d %s\n", $name, $a['status'], $a['type']);
+    }
+    exit(0);
+}
+
+// --show <case> [v1]: prints one answer and the child's error log.
+if ('--show' === ($argv[1] ?? '')) {
+    $a = v1GoldenRun((string)($argv[2] ?? ''), isset($argv[3]) ? 'api/v1/' : '');
+    echo $a['status'] . ' ' . $a['body'] . "\n" . $a['log'] . "\n";
+    exit(0);
+}
+
+$t = new FogChecks();
+
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the v1 golden cases did not run');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
+
+$isDate = function ($v) {
+    return is_string($v)
+        && 1 === preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $v);
+};
+$envelopeKeys = ['draw', 'recordsTotal', 'recordsFiltered', 'truncated', '_searchtypes', '_unadjustednote', '_lang', 'recordsReturned', 'firstUrl', 'prevUrl', 'nextUrl', 'lastUrl'];
+
+foreach (v1GoldenCases() as $name => $case) {
+    $goldenFile = $fixtureDir . '/' . $name . '.json';
+    $golden = is_readable($goldenFile)
+        ? json_decode((string)file_get_contents($goldenFile), true)
+        : null;
+    $t->check("$name: a golden exists", is_array($golden));
+    if (!is_array($golden)) {
+        continue;
+    }
+    $plain = v1GoldenRun($name, '');
+    $same = ['status' => $plain['status'], 'type' => $plain['type'], 'body' => $plain['body']] === $golden;
+    $t->check("$name: the unversioned answer is byte-identical to its golden", $same);
+
+    $v1 = v1GoldenRun($name, 'api/v1/');
+    $t->check("$name: v1 answers 200 (got {$v1['status']} {$v1['log']})", 200 === $v1['status']);
+    $body = json_decode($v1['body'], true);
+    $t->check("$name: v1 body is JSON", is_array($body));
+    if (!is_array($body)) {
+        continue;
+    }
+    $isList = 0 === strpos($name, 'list-');
+    if ($isList) {
+        $t->check("$name: v1 list is exactly data, page, links", ['data', 'page', 'links'] === array_keys($body));
+        foreach ($envelopeKeys as $gone) {
+            $t->check("$name: v1 list has no $gone", !array_key_exists($gone, $body));
+        }
+        $rows = $body['data'] ?? [];
+        $t->check("$name: v1 list has rows", is_array($rows) && count($rows) > 0);
+        foreach ((array)$rows as $row) {
+            $t->check("$name: v1 row has no DT_RowId", !array_key_exists('DT_RowId', (array)$row));
+        }
+        $page = (array)($body['page'] ?? []);
+        $t->check("$name: page names start, length, returned", ['start', 'length', 'returned'] === array_keys($page));
+        $t->check("$name: page.returned is the row count", count((array)$rows) === ($page['returned'] ?? -1));
+        $t->check("$name: links names next and prev", ['next', 'prev'] === array_keys((array)($body['links'] ?? [])));
+    } else {
+        $row = $body;
+        $t->check("$name: v1 single keeps its keys (id present)", array_key_exists('id', $row));
+        $t->check("$name: v1 single carries no envelope keys", [] === array_intersect($envelopeKeys, array_keys($row)));
+    }
+    $first = $isList ? (array)(($body['data'] ?? [[]])[0] ?? []) : $body;
+    $class = $case[0];
+    $want = [
+        'host' => ['createdTime' => 'date', 'deployed' => null, 'lastping' => 'date', 'lastcheckin' => null, 'pending' => true, 'enforce' => false, 'imageID' => null],
+        'image' => ['createdTime' => 'date', 'deployed' => null, 'isEnabled' => true, 'toReplicate' => false],
+        'snapin' => ['createdTime' => 'date', 'isEnabled' => true, 'shutdown' => false, 'hide' => true, 'packtype' => false, 'returnCodes' => null],
+        'group' => ['createdTime' => 'date'],
+        'storagenode' => ['isGraphEnabled' => true, 'serveHttps' => false, 'pullHttps' => true, 'graphcolor' => null],
+        'task' => ['createdTime' => 'date', 'checkInTime' => null, 'scheduledStartTime' => 'date', 'stateChangedTime' => null, 'wol' => true, 'firmwareFirst' => false],
+        'user' => ['createdTime' => 'date', 'api' => true],
+        'setting' => [],
+    ][$class];
+    // A ?fields= row holds only the keys it names.
+    if (false !== strpos($name, '-fields')) {
+        $want = [];
+    }
+    foreach ($want as $key => $expect) {
+        $got = array_key_exists($key, $first) ? $first[$key] : 'MISSING';
+        if ('date' === $expect) {
+            $t->check("$name: $key is RFC 3339 with Z (got " . json_encode($got) . ')', $isDate($got));
+        } else {
+            $t->check("$name: $key is " . json_encode($expect) . ' (got ' . json_encode($got) . ')', $expect === $got);
+        }
+    }
+}
+
+// Exact values, so a shift of the zone is caught and not only the shape.
+$one = json_decode(v1GoldenRun('one-image', 'api/v1/')['body'], true);
+$t->check('image createdTime is the stored 09:15:30 read as UTC', '2026-11-01T09:15:30Z' === ($one['createdTime'] ?? ''));
+$t->check('image deployed (empty, nullable) is null', array_key_exists('deployed', $one) && null === $one['deployed']);
+$list = json_decode(v1GoldenRun('list-host', 'api/v1/')['body'], true);
+$t->check('host list createdTime is the stored value read as UTC', '2026-12-12T14:03:00Z' === ($list['data'][0]['createdTime'] ?? ''));
+$t->check('host list deployed (zero date) is null', array_key_exists('deployed', $list['data'][0]) && null === $list['data'][0]['deployed']);
+$t->check('host list lastping is the stored value read as UTC', '2026-12-10T08:00:00Z' === ($list['data'][0]['lastping'] ?? ''));
+$group = json_decode(v1GoldenRun('one-group', 'api/v1/')['body'], true);
+$t->check('group single autoSpeedSplit "1" is true', true === ($group['autoSpeedSplit'] ?? null));
+
+// Paging: the links are v1 URLs and the page block says where the page is.
+$paged = json_decode(v1GoldenRun('list-image-paged', 'api/v1/')['body'], true);
+$t->check('paged: page.length is 1', 1 === ($paged['page']['length'] ?? null));
+$t->check('paged: page.start is 0', 0 === ($paged['page']['start'] ?? null));
+$t->check('paged: page.returned is 1', 1 === ($paged['page']['returned'] ?? null));
+$next = (string)($paged['links']['next'] ?? '');
+$t->check("paged: links.next keeps the v1 prefix (got '$next')", 0 === strpos($next, '/fog/api/v1/image?'));
+$t->check('paged: links.next asks for the second row', false !== strpos($next, 'start=1'));
+$t->check('paged: links.prev is null on the first page', array_key_exists('prev', $paged['links']) && null === $paged['links']['prev']);
+$pagedPlain = json_decode(v1GoldenRun('list-image-paged', '')['body'], true);
+$t->check('paged: unversioned nextUrl has no v1 prefix', 0 === strpos((string)($pagedPlain['nextUrl'] ?? ''), '/fog/image?'));
+$linkHeader = v1GoldenRun('list-image-paged', 'api/v1/')['headers']['link'] ?? '';
+$t->check("paged: the Link header is kept on v1 (got '$linkHeader')", false !== strpos($linkHeader, '/fog/api/v1/image?') && false !== strpos($linkHeader, 'rel="next"'));
+
+// Cursor paging: no offset, the links carry the cursor.
+$cursorCase = apiRouteRun(
+    __FILE__,
+    'GET',
+    '/fog/api/v1/image?cursor=&length=1',
+    '',
+    true,
+    ['SNAP_V1_CLASS' => 'image', 'SNAP_V1_ROWS' => '2']
+);
+$cursor = json_decode($cursorCase['body'], true);
+$t->check('cursor: answers 200 (got ' . $cursorCase['status'] . ' ' . substr($cursorCase['body'], 0, 200) . ')', 200 === $cursorCase['status']);
+$t->check('cursor: the body is data, page, links', is_array($cursor) && ['data', 'page', 'links'] === array_keys($cursor));
+$t->check('cursor: page.start is null', is_array($cursor) && array_key_exists('start', $cursor['page']) && null === $cursor['page']['start']);
+$t->check('cursor: page.length is 1', 1 === ($cursor['page']['length'] ?? null));
+$t->check('cursor: links.next carries the cursor and the v1 prefix', false !== strpos((string)($cursor['links']['next'] ?? ''), '/fog/api/v1/image?') && false !== strpos((string)($cursor['links']['next'] ?? ''), 'cursor='));
+$t->check('cursor: no nextCursor key in the body', is_array($cursor) && !array_key_exists('nextCursor', $cursor));
+
+// ?fields= still trims, and v1 shapes what is left.
+$fields = json_decode(v1GoldenRun('list-image-fields', 'api/v1/')['body'], true);
+$t->check('fields: a row has id, name, createdTime, isEnabled only', [] === array_diff(array_keys((array)($fields['data'][0] ?? [])), ['id', 'name', 'createdTime', 'isEnabled']) && isset($fields['data'][0]['createdTime']));
+$t->check('fields: isEnabled is true', true === ($fields['data'][0]['isEnabled'] ?? null));
+
+// The UTC storage boundary, east of UTC. Boundary 2026-12-01 00:00:00 UTC,
+// prior zone Asia/Tokyo (+09:00): the window is 9 hours.
+$tokyo = ['SNAP_EPOCH' => 'Asia/Tokyo|2026-12-01 00:00:00'];
+$ctxCases = [
+    // DATETIME columns (host.deployed is datetime; the list serves the value).
+    'before the boundary: read in Tokyo' => ['2026-11-30 12:00:00', '2026-11-30T03:00:00Z'],
+    'inside the window: unknown, null' => ['2026-12-01 05:00:00', null],
+    'at the end of the window: UTC' => ['2026-12-01 09:00:00', '2026-12-01T09:00:00Z'],
+    'long after: UTC' => ['2026-12-12 14:03:00', '2026-12-12T14:03:00Z'],
+];
+foreach ($ctxCases as $label => $pair) {
+    $env = $tokyo + ['SNAP_V1_CLASS' => 'host', 'SNAP_V1_DEPLOYED' => $pair[0]];
+    $r = apiRouteRun(__FILE__, 'GET', '/fog/api/v1/host/1', '', true, $env);
+    $b = json_decode($r['body'], true);
+    $got = is_array($b) && array_key_exists('deployed', $b) ? $b['deployed'] : 'MISSING';
+    $t->check("epoch Tokyo, datetime $label (got " . json_encode($got) . ')', $pair[1] === $got);
+    // The same request on the unversioned route is not reshaped.
+    $u = apiRouteRun(__FILE__, 'GET', '/fog/host/1', '', true, $env);
+    $ub = json_decode($u['body'], true);
+    $t->check('epoch Tokyo, unversioned deployed is the stored text ' . json_encode($pair[0]), is_array($ub) && $pair[0] === ($ub['deployed'] ?? null));
+}
+// The TIMESTAMP column is UTC whatever the value: the stored default, then
+// one before the boundary and one inside the DATETIME window (not null).
+$tsEnv = $tokyo + ['SNAP_V1_CLASS' => 'host'];
+$r = apiRouteRun(__FILE__, 'GET', '/fog/api/v1/host/1', '', true, $tsEnv);
+$b = json_decode($r['body'], true);
+$ts = is_array($b) ? ($b['createdTime'] ?? 'MISSING') : 'MISSING';
+$t->check('epoch Tokyo, timestamp createdTime is UTC (got ' . json_encode($ts) . ')', '2026-12-12T14:03:00Z' === $ts);
+foreach (['2026-11-30 12:00:00' => '2026-11-30T12:00:00Z', '2026-12-01 05:00:00' => '2026-12-01T05:00:00Z'] as $stored => $wire) {
+    $r = apiRouteRun(__FILE__, 'GET', '/fog/api/v1/host/1', '', true, $tsEnv + ['SNAP_V1_CREATED' => $stored]);
+    $b = json_decode($r['body'], true);
+    $t->check("epoch Tokyo, timestamp $stored is never pre-boundary or null (got " . json_encode($b['createdTime'] ?? 'MISSING') . ')', $wire === ($b['createdTime'] ?? 'MISSING'));
+}
+
+$t->finish();

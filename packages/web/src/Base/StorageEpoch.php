@@ -187,6 +187,28 @@ class StorageEpoch extends FOGBase
         }
     }
     /**
+     * Whether the prior zone is really known: seZone is set and names a zone
+     * this PHP knows. priorZone() answers UTC otherwise; a caller that must
+     * not guess (the v1 date shaping) asks this first.
+     *
+     * @return bool
+     */
+    public static function priorZoneKnown()
+    {
+        $row = self::_row();
+        $name = null === $row ? '' : trim((string)$row['seZone']);
+        if ('' === $name) {
+            return false;
+        }
+        try {
+            new \DateTimeZone($name);
+        } catch (\Exception $e) {
+            return false;
+        }
+
+        return true;
+    }
+    /**
      * The one-line explanation shown wherever a value is marked unadjusted.
      *
      * Built here rather than at each of the three display sites -- the info

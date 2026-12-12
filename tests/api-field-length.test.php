@@ -352,11 +352,15 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     }
     // A trailing Z, an offset and any number of fraction digits are the
     // database's to judge, so they reach it.
-    foreach (['2026-12-11 10:11:12', '2026-12-11', '2026-12-11T10:11:12', '20261211', '', '0000-00-00 00:00:00', '2026-12-11T10:11:12Z', '2026-12-11T10:11:12+00:00', '2026-12-11 10:11:12-05:00', '2026-12-11 10:11:12.1234567'] as $good) {
-        $passedCase('PUT', $img, ['deployed' => $good], 'deployed');
-    }
-    foreach (['2026-12-11T10:11:12+00:00', '2026-12-11 10:11:12.1234567'] as $good) {
-        $wroteCase('PUT', $img, ['deployed' => $good], 'deployed');
+    // Unversioned only: on /api/v1 a datetime must be RFC 3339 with a zone
+    // and every other spelling is 422 (ADR 0050 section 9, api-v1-write).
+    if (!$ver) {
+        foreach (['2026-12-11 10:11:12', '2026-12-11', '2026-12-11T10:11:12', '20261211', '', '0000-00-00 00:00:00', '2026-12-11T10:11:12Z', '2026-12-11T10:11:12+00:00', '2026-12-11 10:11:12-05:00', '2026-12-11 10:11:12.1234567'] as $good) {
+            $passedCase('PUT', $img, ['deployed' => $good], 'deployed');
+        }
+        foreach (['2026-12-11T10:11:12+00:00', '2026-12-11 10:11:12.1234567'] as $good) {
+            $wroteCase('PUT', $img, ['deployed' => $good], 'deployed');
+        }
     }
 
     // enum: architectures.archIsAccess is both, host or image.
@@ -377,10 +381,14 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     $wroteCase('POST', $prefix . 'user', ['name' => 'newuser', 'password' => "p\u{1F600}ssword1"], 'password');
     // Task::set() reads 10 digits as an epoch and formats a date from it
     // (niceDate() takes only the ones PHP parses as a date, such as this).
-    foreach (['scheduledStartTime', 'checkInTime'] as $key) {
-        $wroteCase('PUT', $prefix . 'task/1', [$key => '1234567890'], $key);
+    // Unversioned only: a naive datetime is 422 on /api/v1 (ADR 0050
+    // section 9).
+    if (!$ver) {
+        foreach (['scheduledStartTime', 'checkInTime'] as $key) {
+            $wroteCase('PUT', $prefix . 'task/1', [$key => '1234567890'], $key);
+        }
+        $wroteCase('PUT', $prefix . 'task/1', ['scheduledStartTime' => '2026-12-11 10:00:00'], 'scheduledStartTime');
     }
-    $wroteCase('PUT', $prefix . 'task/1', ['scheduledStartTime' => '2026-12-11 10:00:00'], 'scheduledStartTime');
     // 10 digits that PHP cannot read as a date make set() throw, as on
     // dev-branch (#2711); the type check does not answer for them.
     // save() turns a truthy submenu into 1; the integer check sees that.
@@ -388,15 +396,21 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
         $wroteCase('POST', $prefix . 'pxemenuoptions', ['name' => 'm', 'submenu' => $on], 'submenu');
     }
     // MySQL's other date spellings: any punctuation, and YYMMDD[hhmmss].
-    foreach (['261211101112', '261211', '2026_12_11', '2026^12^11 10:11:12', '2612111011', '2026:12:11', '12:00:00', '2026-12-11 10.11.12', '20261211T101112', '999-01-01'] as $good) {
-        $passedCase('PUT', $img, ['deployed' => $good], 'deployed');
+    // (Unversioned only, as above: /api/v1 takes RFC 3339 with a zone.)
+    if (!$ver) {
+        foreach (['261211101112', '261211', '2026_12_11', '2026^12^11 10:11:12', '2612111011', '2026:12:11', '12:00:00', '2026-12-11 10.11.12', '20261211T101112', '999-01-01'] as $good) {
+            $passedCase('PUT', $img, ['deployed' => $good], 'deployed');
+        }
     }
     // A key save() drops or rewrites is not judged as sent: RegProfile never
     // writes menuID (nor nextNumber on an edit). A create: the fake database
     // has no row to edit.
     $passedCase('POST', $prefix . 'regprofile', ['name' => 'r', 'menuID' => '99999999'], 'menuID');
     // save() replaces createdTime, so a bad one is not refused.
-    $wroteCase('PUT', $img, ['createdTime' => 'not a date'], 'createdTime');
+    // (Unversioned only: /api/v1 refuses a datetime with no zone, 422.)
+    if (!$ver) {
+        $wroteCase('PUT', $img, ['createdTime' => 'not a date'], 'createdTime');
+    }
 
     // A table the manifest does not carry (a plugin table): the character
     // set comes from information_schema, with the column's definition.

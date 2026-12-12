@@ -24,6 +24,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
+use FOG\Base\StorageEpoch;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
@@ -542,6 +543,24 @@ class Route extends FOGBase
      * @var array|null
      */
     private static $_emitFields = null;
+    /**
+     * The /api/v1 data-layer shaping armed for the emitter, or null (ADR 0050
+     * section 9). Keys: kind ('list' or 'single'), class (lowercased), table
+     * and columns (a list's output key => database column). Only the
+     * dispatched list and single GET arm it, and the body after a create or
+     * an update; printer() applies it and clears it.
+     *
+     * @var array|null
+     */
+    private static $_v1Arm = null;
+    /**
+     * Where the list page the emitter is about to send starts and how long
+     * it is, for the v1 `page` block. Written by paginate() and
+     * _cursorEnvelope(); read only when $_v1Arm is armed.
+     *
+     * @var array
+     */
+    private static $_v1Page = ['start' => null, 'length' => null];
     /**
      * Fields stripped from any host/user object serialized as a related or
      * list item, so decrypted secrets are never exposed outside a direct
@@ -1964,6 +1983,8 @@ class Route extends FOGBase
             ? $routeName
             : null;
         self::$_emitFields = null;
+        self::$_v1Arm = null;
+        self::$_v1Page = ['start' => null, 'length' => null];
         // active and search answer through listem() too.
         if (in_array(
             $routeName,
@@ -2313,7 +2334,15 @@ class Route extends FOGBase
                     $whereItems[$key] = explode(',', $val);
                 }
             }
+            // v1: a plain or IN filter on a date column follows the operator
+            // rule (zone required, converted to the storage zone). Taken out
+            // before the wildcard expansion, which would turn the `+` of a
+            // zone into `%`, and put back after it.
+            $v1Dates = $class ? self::_v1PlainDateFilters($whereItems, $class) : [];
             $whereItems = self::expandSearchWildcards($whereItems);
+            foreach ($v1Dates as $key => $converted) {
+                $whereItems[$key] = $converted;
+            }
             if ($class) {
                 self::_assertFilterKeys($whereItems, $class);
             }
@@ -2415,12 +2444,14 @@ class Route extends FOGBase
                 continue;
             }
             $dateColumn = false;
+            $definition = '';
             if ($class) {
                 $classVars = self::_classVars($class);
                 $column = $classVars['databaseFields'][$key] ?? '';
+                $definition = self::columnType($classVars['databaseTable'], $column);
                 $dateColumn = 1 === preg_match(
                     '/^(datetime|timestamp|date)\b/i',
-                    self::columnType($classVars['databaseTable'], $column)
+                    $definition
                 );
             }
             foreach ($value as $op => $operand) {
@@ -2437,6 +2468,27 @@ class Route extends FOGBase
                         $op,
                         $key
                     );
+                } elseif ($dateColumn && Problem::$strict) {
+                    // v1 (ADR 0050 section 9): a date and time takes RFC 3339
+                    // with a zone, a date column takes Y-m-d.
+                    list($accepted) = V1Shape::operandIn(
+                        $operand,
+                        $definition,
+                        self::_v1Context()
+                    );
+                    if (!$accepted) {
+                        $problem = V1Shape::DATE === V1Shape::kind($definition)
+                            ? sprintf(
+                                _('The %s operator on %s needs a date as Y-m-d.'),
+                                $op,
+                                $key
+                            )
+                            : sprintf(
+                                _('The %s operator on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z.'),
+                                $op,
+                                $key
+                            );
+                    }
                 } elseif ($dateColumn && !self::_validFilterDate($operand)) {
                     $problem = sprintf(
                         _('The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s.'),
@@ -2449,6 +2501,60 @@ class Route extends FOGBase
                 }
             }
         }
+    }
+    /**
+     * Checks and converts the plain and IN filters on date columns (v1 only).
+     *
+     * A datetime or timestamp operand needs a zone and is converted to the
+     * column's storage zone; a date column takes Y-m-d. A bad operand is 422
+     * validation.invalid, as for the operator maps. Off v1 it does nothing,
+     * so the unversioned filter is unchanged.
+     *
+     * @param array  $whereItems The parsed request filters.
+     * @param string $class      The class being queried.
+     *
+     * @return array The converted values by key, for the date columns only.
+     */
+    private static function _v1PlainDateFilters($whereItems, $class)
+    {
+        $converted = [];
+        if (!Problem::$strict) {
+            return $converted;
+        }
+        $classVars = self::_classVars($class);
+        foreach ((array)$whereItems as $key => $value) {
+            if (self::_isOperatorMap($value)) {
+                continue;
+            }
+            $column = $classVars['databaseFields'][$key] ?? '';
+            $definition = self::columnType($classVars['databaseTable'], $column);
+            if (1 !== preg_match('/^(datetime|timestamp|date)\b/i', $definition)) {
+                continue;
+            }
+            $operands = is_array($value) ? $value : [$value];
+            $out = [];
+            foreach ($operands as $idx => $operand) {
+                list($accepted, $stored) = is_string($operand)
+                    ? V1Shape::operandIn($operand, $definition, self::_v1Context())
+                    : [false, $operand];
+                if (!$accepted) {
+                    self::_sendInvalid(
+                        V1Shape::DATE === V1Shape::kind($definition)
+                            ? sprintf(
+                                _('The filter on %s needs a date as Y-m-d.'),
+                                $key
+                            )
+                            : sprintf(
+                                _('The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z.'),
+                                $key
+                            )
+                    );
+                }
+                $out[$idx] = $stored;
+            }
+            $converted[$key] = is_array($value) ? $out : $out[0];
+        }
+        return $converted;
     }
     /**
      * Whether a value is exactly Y-m-d or Y-m-d H:i:s, and a real date.
@@ -2520,6 +2626,15 @@ class Route extends FOGBase
             foreach ($map as $op => $operand) {
                 if ('like' === $op) {
                     $operand = str_replace('*', '%', $operand);
+                }
+                // v1: a date and time was checked to be RFC 3339 with a zone
+                // (_assertFilterOperators()); it is compared as stored.
+                if (Problem::$strict) {
+                    list(, $operand) = V1Shape::operandIn(
+                        $operand,
+                        self::columnType($classVars['databaseTable'], $column),
+                        self::_v1Context()
+                    );
                 }
                 $parts[] = sprintf(
                     '`%s`.`%s` %s %s',
@@ -3156,6 +3271,8 @@ class Route extends FOGBase
             $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
             $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
         }
+        // Cursor paging has no offset, so the v1 `page.start` is null.
+        self::$_v1Page = ['start' => null, 'length' => (int)$plan['len']];
         self::$data['recordsReturned'] = $rowCount;
         self::$data['nextCursor'] = $next;
         self::$data['prevCursor'] = $prev;
@@ -3204,6 +3321,177 @@ class Route extends FOGBase
             'class' => strtolower((string)$class),
             'keys' => array_column($items, 'key')
         ];
+    }
+    /**
+     * Arms the /api/v1 data-layer shaping for the emitter (ADR 0050
+     * section 9). A request that is not on the v1 prefix arms nothing, so
+     * every unversioned body is untouched.
+     *
+     * @param string $kind      'list' or 'single'.
+     * @param string $classname The class being read.
+     * @param array  $columns   A list's output key => database column.
+     * @param string $table     A list's table.
+     *
+     * @return void
+     */
+    private static function _armV1($kind, $classname, array $columns = [], $table = '')
+    {
+        self::$_v1Arm = null;
+        if (!Problem::$strict) {
+            return;
+        }
+        self::$_v1Arm = [
+            'kind' => $kind,
+            'class' => strtolower((string)$classname),
+            'table' => (string)$table,
+            'columns' => $columns
+        ];
+    }
+    /**
+     * The output key => database column map of a list's grid columns.
+     *
+     * A column with no `db` (a computed one) has no stored type and is left
+     * out, so its value is never reshaped.
+     *
+     * @param array $columns The grid columns after the CUSTOMIZE_DT_COLUMNS
+     *                       hook.
+     *
+     * @return array
+     */
+    private static function _v1ColumnMap($columns)
+    {
+        $map = [];
+        foreach ((array)$columns as $column) {
+            if (isset($column['dt'], $column['db'])
+                && is_string($column['dt'])
+                && is_string($column['db'])
+            ) {
+                $map[$column['dt']] = $column['db'];
+            }
+        }
+        return $map;
+    }
+    /**
+     * The zone context V1Shape reads, from the storage boundary.
+     *
+     * @return array
+     */
+    private static function _v1Context()
+    {
+        $active = StorageEpoch::active();
+        // An active epoch with no usable boundary or prior zone cannot say
+        // what a DATETIME meant: V1Shape fails closed (null), rather than
+        // reading priorZone()'s UTC fallback.
+        return V1Shape::context(
+            $active,
+            $active ? StorageEpoch::boundary() : null,
+            $active && StorageEpoch::priorZoneKnown()
+                ? StorageEpoch::priorZone()
+                : null,
+            self::storageTimeZone()
+        );
+    }
+    /**
+     * Shapes one entity of a known class, and the entities nested in it.
+     *
+     * The nesting comes from $nestedClasses, as in stripEntity(): embed()
+     * and expandRelations() record the class of every nested object, so an
+     * expanded relation is shaped by its own class's table (P3-4). The keys
+     * of a single object are property names, so the map is the class's
+     * databaseFields.
+     *
+     * @param string $classname The class this data is.
+     * @param mixed  $data      The serialized entity.
+     * @param array  $ctx       V1Shape::context().
+     * @param int    $depth     Recursion guard.
+     * @param array|null $columns key => column; the class's own when null.
+     * @param string     $table   The table of $columns; the class's own when ''.
+     *
+     * @return mixed
+     */
+    private static function _v1Entity(
+        $classname,
+        $data,
+        array $ctx,
+        $depth = 0,
+        $columns = null,
+        $table = ''
+    ) {
+        return self::_walkNested(
+            $classname,
+            $data,
+            static function ($class, $entity, $top) use ($ctx, $columns, $table) {
+                // The caller's columns are for the top-level entity only;
+                // a nested entity is shaped by its own class's table.
+                if (!$top || null === $columns || '' === $table) {
+                    $vars = self::_classVars($class);
+                    $columns = (array)($vars['databaseFields'] ?? []);
+                    $table = (string)($vars['databaseTable'] ?? '');
+                }
+                return V1Shape::entity(
+                    $entity,
+                    $columns,
+                    static function ($column) use ($table) {
+                        return self::columnType($table, $column);
+                    },
+                    $ctx
+                );
+            },
+            $depth
+        );
+    }
+    /**
+     * Applies the armed /api/v1 shaping to a payload on its way out.
+     *
+     * Runs in printer() after the secret strip, ?fields= and the Link header,
+     * so those see the stored shapes. Only for a v1 request, a status under
+     * 400 and a route that armed it (P3-1). A list becomes
+     * {data, page, links} with `DT_RowId` gone; a single object keeps its
+     * keys. Consumed on use.
+     *
+     * @param mixed    $data The payload after the secret strip and the trim.
+     * @param bool|int $code The status the caller will send.
+     *
+     * @return mixed
+     */
+    private static function _v1Shape($data, $code)
+    {
+        $arm = self::$_v1Arm;
+        if (null === $arm || !Problem::$strict || !is_array($data)
+            || (false !== $code && (int)$code >= 400)
+        ) {
+            return $data;
+        }
+        self::$_v1Arm = null;
+        $ctx = self::_v1Context();
+        if ('single' === $arm['kind']) {
+            return self::_v1Entity($arm['class'], $data, $ctx);
+        }
+        if (!isset($data['data']) || !is_array($data['data'])) {
+            return $data;
+        }
+        $rows = [];
+        foreach ($data['data'] as $row) {
+            if (is_array($row)) {
+                unset($row['DT_RowId']);
+                $row = self::_v1Entity(
+                    $arm['class'],
+                    $row,
+                    $ctx,
+                    0,
+                    $arm['columns'],
+                    $arm['table']
+                );
+            }
+            $rows[] = $row;
+        }
+        return V1Shape::envelope(
+            $rows,
+            self::$_v1Page['start'],
+            self::$_v1Page['length'],
+            $data['nextUrl'] ?? null,
+            $data['prevUrl'] ?? null
+        );
     }
     /**
      * The keys an ?expand= request names, with their companions.
@@ -7092,6 +7380,18 @@ class Route extends FOGBase
             if ('setting' === $classname) {
                 $columns = self::_hideSensitiveValueSearch($columns, $classVars);
             }
+            // The v1 shaping of the dispatched list only, as ?fields= above.
+            if ($ownerScope
+                && 'list' === self::$_queryRoute
+                && !self::$countOnly
+            ) {
+                self::_armV1(
+                    'list',
+                    $classname,
+                    self::_v1ColumnMap($columns),
+                    (string)$table
+                );
+            }
 
             // ?cursor= : keyset paging. Plans the ORDER BY, the keyset clause
             // and the page size, and checks the cursor, before any query.
@@ -8524,6 +8824,12 @@ class Route extends FOGBase
         if ($length <= 0 && !empty(self::$data['truncated'])) {
             $length = FOGManagerController::MAX_ROWS;
         }
+        // For the v1 `page` block: where this page starts, and its size when
+        // one applies (an unpaginated, uncapped list has none).
+        self::$_v1Page = [
+            'start' => max(0, $start),
+            'length' => $length > 0 ? $length : null
+        ];
         if ($length <= 0 || $filtered <= 0) {
             self::$data['firstUrl'] = null;
             self::$data['prevUrl'] = null;
@@ -9073,6 +9379,8 @@ class Route extends FOGBase
             // entity is loaded, so an unknown key never reaches the database.
             if ($ownerScope && 'indiv' === self::$_queryRoute) {
                 self::_armFields($classname, 'single');
+                // And the v1 shaping of the same dispatched read.
+                self::_armV1('single', $classname);
             }
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
@@ -9136,10 +9444,22 @@ class Route extends FOGBase
         if (!self::$apiRequest) {
             return;
         }
+        // v1 only: the collection URL of the logical path's class, which
+        // marks the fingerprint and rebuilds Location on a replayed 201.
+        $v1Base = null;
+        if (Problem::$strict) {
+            $rest = (string)substr(
+                self::$_logicalRequestPath,
+                strlen(self::$_webrootbase)
+            );
+            $v1Base = self::$_webrootbase . self::API_V1_SEGMENT . '/'
+                . rawurlencode((string)strtok($rest, '/'));
+        }
         Idempotency::begin(
             'POST',
             self::$_logicalRequestPath,
-            self::_rawRequestBody()
+            self::_rawRequestBody(),
+            $v1Base
         );
     }
     /**
@@ -9530,6 +9850,9 @@ class Route extends FOGBase
         // The bulk edit (_joiningUpdate()) reaches here too, so one call
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
+        // v1: dates need a zone and booleans arrive as JSON booleans. Before
+        // the checks below, which judge what is stored.
+        $vars = self::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
@@ -9546,6 +9869,9 @@ class Route extends FOGBase
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = self::serverOwnedFields($classname);
+        // The loop below rewrites the column names in $classVars into keys;
+        // the datetime check needs the columns as declared.
+        $columnVars = $classVars;
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);
             if ($key == 'id') {
@@ -9565,7 +9891,7 @@ class Route extends FOGBase
                 continue;
             }
             if (in_array($key, $serverOwned, true)) {
-                self::_refuseServerOwned($class, $key, $vars->$key);
+                self::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
                 unset($key);
                 continue;
             }
@@ -11117,6 +11443,8 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // The body of an update is the saved object, shaped as a v1 read.
+            self::_armV1('single', $classname);
             self::indiv($classname, $id);
         } catch (\Exception $e) {
             self::_sendCaught($e);
@@ -11401,6 +11729,9 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        // v1: dates need a zone and booleans arrive as JSON booleans. Before
+        // the checks below, which judge what is stored.
+        $vars = self::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
@@ -11487,6 +11818,54 @@ class Route extends FOGBase
             null,
             self::COLUMN_KEYS_DOCS
         );
+    }
+    /**
+     * Turns the v1 spellings in a create or update body into what is stored
+     * (ADR 0050 section 9). Only on the v1 prefix.
+     *
+     * A datetime or timestamp field must carry `Z` or `+hh:mm`; it is stored
+     * in the storage zone. A naive value is 422 validation.invalid naming the
+     * field. A JSON true or false in a boolean column is stored as 1 or 0.
+     * Runs before the length and type checks, which judge the stored form.
+     * Returns a clone: the bulk edit applies one shared body to many
+     * objects, and a second pass over a converted value would refuse it.
+     *
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @return object The body to use: the same object off v1, a clone on v1.
+     */
+    private static function _v1NormalizeBody($classVars, $vars)
+    {
+        if (!Problem::$strict) {
+            return $vars;
+        }
+        $vars = clone $vars;
+        $table = (string)($classVars['databaseTable'] ?? '');
+        $ctx = self::_v1Context();
+        foreach ((array)($classVars['databaseFields'] ?? []) as $property => $column) {
+            if (!property_exists($vars, $property)) {
+                continue;
+            }
+            list($ok, $stored) = V1Shape::valueIn(
+                $vars->$property,
+                self::columnType($table, (string)$column),
+                $ctx
+            );
+            if (!$ok) {
+                $message = sprintf(
+                    _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
+                    $property
+                );
+                self::setErrorMessage(
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem((string)$property, 'validation.invalid', $message)
+                );
+            }
+            $vars->$property = $stored;
+        }
+        return $vars;
     }
     /**
      * Applies the join-table changes a create body asks for.
@@ -11697,10 +12076,43 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // The body of a create is the new object, shaped as a v1 read.
+            self::_armV1('single', $classname);
             self::indiv($classname, $id);
+            // v1 only: 201 and where the new object lives. Printed here,
+            // which ends the request, because the dispatcher's own print
+            // sends 200 (see createSnapinWithFile()).
+            if (Problem::$strict) {
+                // The id the read just loaded, so the Location names the
+                // object the body describes.
+                $newId = is_array(self::$data) ? (string)(self::$data['id'] ?? '') : '';
+                self::_v1Location($classname, $newId);
+                self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
+    }
+    /**
+     * Sends the Location header of a v1 create (ADR 0050 section 9).
+     *
+     * `<webroot>api/v1/<class>/<id>`, from the same webroot the router
+     * anchors its paths to.
+     *
+     * @param string $classname The lowercased class.
+     * @param mixed  $id        The new object's id.
+     *
+     * @return void
+     */
+    private static function _v1Location($classname, $id)
+    {
+        if (headers_sent()) {
+            return;
+        }
+        header(
+            'Location: ' . self::$_webrootbase . self::API_V1_SEGMENT . '/'
+            . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id)
+        );
     }
     /**
      * Creates a Snapin from a multipart/form-data POST that includes
@@ -11734,7 +12146,11 @@ class Route extends FOGBase
             // an http_response_code(201) set here, so the documented 201
             // never reached the client. Print it here with the code, which
             // ends the request.
+            self::_armV1('single', 'snapin');
             self::indiv('Snapin', $Snapin->get('id'));
+            if (Problem::$strict) {
+                self::_v1Location('snapin', $Snapin->get('id'));
+            }
             self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
         } catch (\InvalidArgumentException $e) {
             // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
@@ -12384,6 +12800,9 @@ class Route extends FOGBase
         // ?fields=, after the strip so it can only remove, never add back.
         $data = self::_trimFields($data, $code);
         self::emitLinkHeader($data);
+        // /api/v1 only: the data-layer shapes of ADR 0050 section 9. After
+        // the Link header, which is built from the unversioned list keys.
+        $data = self::_v1Shape($data, $code);
         $message = json_encode(
             $data,
             JSON_UNESCAPED_UNICODE
@@ -12501,10 +12920,36 @@ class Route extends FOGBase
         $alwaysOnly = false,
         $depth = 0
     ) {
+        return self::_walkNested(
+            $classname,
+            $data,
+            static function ($class, $entity, $top) use ($alwaysOnly) {
+                // Tier 2 only for the top-level object, never nested.
+                return self::stripSensitive($class, $entity, $top && $alwaysOnly);
+            },
+            $depth
+        );
+    }
+    /**
+     * Applies one per-entity step to an entity and to the entities nested in
+     * it, as $nestedClasses records them.
+     *
+     * The one walk behind stripEntity() and _v1Entity(): the registry lookup,
+     * the list test and the depth cap live here only.
+     *
+     * @param string   $classname The class this data is.
+     * @param mixed    $data      The serialized entity.
+     * @param callable $each      (class, entity, isTop) => the entity.
+     * @param int      $depth     Recursion guard.
+     *
+     * @return mixed
+     */
+    private static function _walkNested($classname, $data, $each, $depth = 0)
+    {
         if (!is_array($data) || $depth > self::STRIP_MAX_DEPTH) {
             return $data;
         }
-        $data = self::stripSensitive($classname, $data, $alwaysOnly);
+        $data = $each($classname, $data, 0 === $depth);
         $nested = (array)(self::$nestedClasses[strtolower((string)$classname)]
             ?? self::$nestedClasses[$classname]
             ?? []);
@@ -12520,17 +12965,17 @@ class Route extends FOGBase
                 || array_keys($value) === range(0, count($value) - 1);
             if ($isList) {
                 foreach ($value as $j => $item) {
-                    $value[$j] = self::stripEntity(
+                    $value[$j] = self::_walkNested(
                         $child,
                         $item,
-                        false,
+                        $each,
                         $depth + 1
                     );
                 }
                 $data[$key] = $value;
                 continue;
             }
-            $data[$key] = self::stripEntity($child, $value, false, $depth + 1);
+            $data[$key] = self::_walkNested($child, $value, $each, $depth + 1);
         }
         return $data;
     }
@@ -13269,13 +13714,46 @@ class Route extends FOGBase
      * @param object $class The loaded object, or null on create.
      * @param string $key   The friendly key being written.
      * @param mixed  $value The value the body supplied.
+     * @param array  $classVars The class's reflected variables (edit only).
      *
      * @return void
      */
-    private static function _refuseServerOwned($class, $key, $value)
+    private static function _refuseServerOwned($class, $key, $value, $classVars = null)
     {
         if (null !== $class) {
             $stored = $class->get($key);
+            // v1: a datetime is judged by instant. The body value was
+            // converted to the storage form; the stored value is shaped the
+            // way a GET showed it, so a GET then PUT round trip is unchanged
+            // even for a value written in the prior zone before the epoch.
+            if (Problem::$strict && null !== $classVars) {
+                $definition = self::columnType(
+                    (string)($classVars['databaseTable'] ?? ''),
+                    (string)($classVars['databaseFields'][$key] ?? '')
+                );
+                $kind = V1Shape::kind($definition);
+                if (V1Shape::DATETIME === $kind || V1Shape::TIMESTAMP === $kind) {
+                    if (null === $value
+                        || V1Shape::sameInstant(
+                            $value,
+                            $stored,
+                            $definition,
+                            self::_v1Context()
+                        )
+                    ) {
+                        return;
+                    }
+                    $message = sprintf(
+                        _('%s is maintained by the server and cannot be set'),
+                        $key
+                    );
+                    self::setErrorMessage(
+                        $message,
+                        HTTPResponseCodes::HTTP_BAD_REQUEST,
+                        self::_fieldProblem((string)$key, 'validation.invalid', $message)
+                    );
+                }
+            }
             // Scalars only: a non-scalar can never equal a column value,
             // and casting an array to string is a fatal.
             if (is_scalar($value) || null === $value) {

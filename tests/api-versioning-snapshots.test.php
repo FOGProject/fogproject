@@ -14,7 +14,8 @@
  *    `instance` is normalized) to the golden in tests/fixtures/api-snapshots/.
  *    The goldens were captured with `--capture` on the Phase 2 tree BEFORE the
  *    versioning change, so they prove the unversioned contract did not move.
- *  - Every `/api/v1` success body equals the unversioned body.
+ *  - Every `/api/v1` success body equals the unversioned body, except a list,
+ *    which has the v1 envelope (ADR 0050 section 9).
  *  - Every `/api/v1` error is application/problem+json, with the strict
  *    status where ADR 0049 rule 7 gives a different one.
  *
@@ -124,6 +125,19 @@ foreach (snapshotCases() as $name => $case) {
     $v1 = snapshotRun($name, 'api/v1/');
     if ($golden['status'] < 300) {
         $t->check("$name: the v1 status is {$golden['status']} (got {$v1['status']})", $golden['status'] === $v1['status']);
+        if ('list-success' === $name) {
+            // The one v1 success body that differs: a list has the v1
+            // envelope (ADR 0050 section 9, pinned in api-v1-golden.test.php).
+            $plainRows = json_decode($golden['body'], true)['data'] ?? [];
+            $v1Body = json_decode($v1['body'], true);
+            $t->check(
+                "$name: the v1 list is data, page, links with the unversioned rows",
+                is_array($v1Body)
+                    && ['data', 'page', 'links'] === array_keys($v1Body)
+                    && array_column($plainRows, 'name') === array_column($v1Body['data'], 'name')
+            );
+            continue;
+        }
         $t->check("$name: the v1 success body equals the unversioned body", $golden['body'] === $v1['body']);
         continue;
     }

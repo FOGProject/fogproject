@@ -128,10 +128,15 @@ class Idempotency extends FOGBase
      * @param string $path   The logical request path (ADR 0050), so the
      *                       versioned and unversioned spellings are one.
      * @param string $body   The raw request body.
+     * @param string $v1Base For a v1 request, the URL of its class
+     *                       collection (no trailing slash); null otherwise.
+     *                       It marks the request as v1 in the fingerprint, so
+     *                       a key reused across the prefixes is a mismatch,
+     *                       and it rebuilds Location when a 201 is replayed.
      *
      * @return void
      */
-    public static function begin($method, $path, $body)
+    public static function begin($method, $path, $body, $v1Base = null)
     {
         $key = self::_key();
         if (null === $key) {
@@ -148,7 +153,12 @@ class Idempotency extends FOGBase
             );
         }
         $user = (int)self::$FOGUser->get('id');
-        $hash = hash('sha256', $method . "\n" . $path . "\n" . $body);
+        // Only a v1 request carries its version in the fingerprint, so the
+        // unversioned fingerprints are the ones stored before v1 existed.
+        $hash = hash(
+            'sha256',
+            (null === $v1Base ? '' : "v1\n") . $method . "\n" . $path . "\n" . $body
+        );
         $existing = null;
         try {
             $existing = self::_claim($user, $key, $hash);
@@ -183,6 +193,15 @@ class Idempotency extends FOGBase
         // sendResponse(), so the answer is not stored a second time.
         if (!headers_sent()) {
             header('Idempotent-Replayed: true');
+            // The stored answer holds no headers: a v1 create answered 201
+            // with a Location, so the replay rebuilds it from the stored id.
+            if (null !== $v1Base && 201 === (int)$existing['ikStatus']) {
+                $stored = json_decode((string)$existing['ikBody'], true);
+                $newId = is_array($stored) ? ($stored['id'] ?? null) : null;
+                if (is_int($newId)) {
+                    header('Location: ' . $v1Base . '/' . $newId);
+                }
+            }
         }
         HTTPResponseCodes::breakHead(
             (int)$existing['ikStatus'],
