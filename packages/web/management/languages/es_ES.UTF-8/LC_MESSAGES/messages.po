@@ -1760,6 +1760,10 @@ msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them wit
 msgstr ""
 
 #, php-format
+msgid "Added: %s"
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Adición de FOGPage: %s , Node: %s"
 
@@ -2189,6 +2193,9 @@ msgid "Another user changed %s since you opened this page. Reload to see the cha
 msgstr ""
 
 msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed these fields since you opened this page. Choose what to keep for each one."
 msgstr ""
 
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
@@ -3129,6 +3136,14 @@ msgstr "Guardar cambios"
 
 #, fuzzy
 msgid "Changed by"
+msgstr "Guardar cambios"
+
+#, fuzzy, php-format
+msgid "Changed by %1$s at %2$s"
+msgstr "creado por el usuario"
+
+#, fuzzy, php-format
+msgid "Changed by %s"
 msgstr "Guardar cambios"
 
 #, fuzzy, php-format
@@ -5003,6 +5018,10 @@ msgid "Edit a webhook endpoint"
 msgstr ""
 
 #, fuzzy
+msgid "Edit conflict"
+msgstr "tarea no válido"
+
+#, fuzzy
 msgid "Edit groups"
 msgstr "modificar Grupo"
 
@@ -5946,6 +5965,9 @@ msgstr "No se pudo crear Complemento de empleo"
 msgid "Family"
 msgstr ""
 
+msgid "Field"
+msgstr ""
+
 #, fuzzy
 msgid "Fields and types must have equal count"
 msgstr "El campo y los valores no tienen parámetros iguales."
@@ -6715,6 +6737,9 @@ msgstr "el usuario actualiza"
 #, fuzzy
 msgid "Help and Guides"
 msgstr "Ayuda y Guía"
+
+msgid "Hidden"
+msgstr ""
 
 #, fuzzy
 msgid "History"
@@ -8325,6 +8350,12 @@ msgid "Kbps"
 msgstr ""
 
 msgid "Keep"
+msgstr ""
+
+msgid "Keep mine"
+msgstr ""
+
+msgid "Keep mine (overwrite)"
 msgstr ""
 
 #, fuzzy
@@ -12610,6 +12641,10 @@ msgstr ""
 msgid "Removed."
 msgstr "retirar"
 
+#, fuzzy, php-format
+msgid "Removed: %s"
+msgstr "retirar"
+
 #, fuzzy
 msgid "Removing"
 msgstr "Configuración Tecla"
@@ -15210,6 +15245,15 @@ msgstr "No se ha podido destruir"
 msgid "Tag Name"
 msgstr "Nombre de la tarea"
 
+msgid "Take all theirs"
+msgstr ""
+
+msgid "Take theirs"
+msgstr ""
+
+msgid "Take theirs (discard my change)"
+msgstr ""
+
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr ""
 
@@ -16256,6 +16300,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "No se pudo leer el archivo temporal"
+
+msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
+msgstr ""
 
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
@@ -17381,6 +17428,9 @@ msgid "The webhook signing key is not available on this server."
 msgstr "No hay grupos en este servidor."
 
 msgid "The winget source has no version"
+msgstr ""
+
+msgid "Their value"
 msgstr ""
 
 msgid "Theme"
@@ -19693,6 +19743,9 @@ msgstr ""
 msgid "Your stored preferences"
 msgstr ""
 
+msgid "Your value"
+msgstr ""
+
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr ""
 
@@ -19738,6 +19791,10 @@ msgstr ""
 
 msgid "another machine holds this address; clearing it"
 msgstr ""
+
+#, fuzzy
+msgid "another user"
+msgstr "Nombre de sesión"
 
 msgid "answering \"does not exist\" for a read that never ran"
 msgstr ""

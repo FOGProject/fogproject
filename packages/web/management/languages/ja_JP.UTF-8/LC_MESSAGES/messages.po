@@ -1623,6 +1623,10 @@ msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them wit
 msgstr ""
 
 #, php-format
+msgid "Added: %s"
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "FOGPage を追加中: %s、ノード: %s"
 
@@ -2017,6 +2021,9 @@ msgid "Another user changed %s since you opened this page. Reload to see the cha
 msgstr ""
 
 msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
+msgstr ""
+
+msgid "Another user changed these fields since you opened this page. Choose what to keep for each one."
 msgstr ""
 
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
@@ -2863,6 +2870,14 @@ msgstr "チャンネル"
 
 #, fuzzy
 msgid "Changed by"
+msgstr "チャンネル"
+
+#, fuzzy, php-format
+msgid "Changed by %1$s at %2$s"
+msgstr "%2$s に対して %1$s タスクを作成しますか？"
+
+#, fuzzy, php-format
+msgid "Changed by %s"
 msgstr "チャンネル"
 
 #, fuzzy, php-format
@@ -4569,6 +4584,10 @@ msgstr ""
 msgid "Edit a webhook endpoint"
 msgstr ""
 
+#, fuzzy
+msgid "Edit conflict"
+msgstr "確認"
+
 msgid "Edit groups"
 msgstr "グループを編集"
 
@@ -5433,6 +5452,10 @@ msgstr "スナップイン別の失敗件数"
 msgid "Family"
 msgstr ""
 
+#, fuzzy
+msgid "Field"
+msgstr "DMI フィールド"
+
 msgid "Fields and types must have equal count"
 msgstr "フィールドとタイプの数は一致している必要があります"
 
@@ -6111,6 +6134,9 @@ msgstr "Hello World を更新しました！"
 
 msgid "Help and Guides"
 msgstr "ヘルプとガイド"
+
+msgid "Hidden"
+msgstr ""
 
 #, fuzzy
 msgid "History"
@@ -7519,6 +7545,13 @@ msgstr "Kbps"
 
 msgid "Keep"
 msgstr "保持"
+
+#, fuzzy
+msgid "Keep mine"
+msgstr "保持"
+
+msgid "Keep mine (overwrite)"
+msgstr ""
 
 #, fuzzy
 msgid "Keep one session"
@@ -11408,6 +11441,10 @@ msgstr "ウイルススキャン用のタスクタイプを削除しました。
 msgid "Removed."
 msgstr "削除済み"
 
+#, fuzzy, php-format
+msgid "Removed: %s"
+msgstr "削除済み"
+
 #, fuzzy
 msgid "Removing"
 msgstr "キーを削除しています"
@@ -13751,6 +13788,16 @@ msgstr "テーブルの削除に失敗しました"
 msgid "Tag Name"
 msgstr "タグ名"
 
+msgid "Take all theirs"
+msgstr ""
+
+#, fuzzy
+msgid "Take theirs"
+msgstr "変更を適用"
+
+msgid "Take theirs (discard my change)"
+msgstr ""
+
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "名前の一覧を受け取り、それぞれの ID を返します。同じ名前のオブジェクトが既に存在する場合はその ID を、存在しない場合は新規作成したオブジェクトの ID を返します。この処理は一般にアップサート（更新または挿入）と呼ばれます。対象がまだ存在しない場合があるため、ID ではなく名前で照合します。同じ名前を繰り返し送信しても同じ ID が返され、重複したオブジェクトは作成されません。グループにのみ対応し、ほかのクラスでは 400 を返します。"
 
@@ -14740,6 +14787,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "ファイルを読み取れません"
+
+msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
+msgstr ""
 
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
@@ -15851,6 +15901,10 @@ msgstr "このサーバーでは署名ヘルパーを利用できません。"
 
 msgid "The winget source has no version"
 msgstr ""
+
+#, fuzzy
+msgid "Their value"
+msgstr "ルール値"
 
 msgid "Theme"
 msgstr "テーマ"
@@ -18033,6 +18087,10 @@ msgstr "セッションが終了しました。再度サインインしてくだ
 msgid "Your stored preferences"
 msgstr "保存済みの個人設定"
 
+#, fuzzy
+msgid "Your value"
+msgstr "ルール値"
+
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "自分が所有するフィルターはいつでも削除できます。全体共有フィルターの削除には savedfilter.delete 権限が必要です。削除すると、外部キー制約によりすべての共有設定も一緒に削除されます。"
 
@@ -18075,6 +18133,10 @@ msgstr "および FOG クライアント。"
 
 msgid "another machine holds this address; clearing it"
 msgstr "別のマシンがこのアドレスを使用しているため、クリアします"
+
+#, fuzzy
+msgid "another user"
+msgstr "ユーザーに対して"
 
 msgid "answering \"does not exist\" for a read that never ran"
 msgstr "実行されなかった読み取りに対して「存在しない」と回答すること"
@@ -20452,9 +20514,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Main fallback pairings"
 #~ msgstr "メインのフォールバック関連付け"
 
-#~ msgid "Make Changes"
-#~ msgstr "変更を適用"
-
 #~ msgid "Make Changes?"
 #~ msgstr "変更を適用しますか？"
 
@@ -21718,9 +21777,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "for the menu background"
 #~ msgstr "メニュー背景用"
-
-#~ msgid "for user"
-#~ msgstr "ユーザーに対して"
 
 #~ msgid "has been started on port"
 #~ msgstr "次のポートで開始されました"

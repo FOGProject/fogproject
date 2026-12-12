@@ -68,6 +68,7 @@ Ranked by how soon a real integration hits them.
 | 12 | Token management over REST (list, self-revoke, rotation): UI-only by decision 2026-12-12; needs its own ADR. | An integration cannot rotate its own token | A new credential path; open | Its own ADR first |
 | 13 | v1 shaping covers entity lists and bodies only (list, search, current, pendingmacs and single GETs); count, names, ids, unisearch and system/* keep 1.x bodies | A client sees typed values on a list and raw values on a unisearch hit | Additive on v1 until frozen; breaking after | One arm per route in `Route.php`; no schema |
 | 14 | pluginItems on v1 keeps raw 1.x values | A plugin object has `"0"` and zone-less times beside a typed host | Needs a plugin-side column type; additive until v1 is frozen | `Route.php` plus the plugin manifest |
+| 15 | The v1 412 problem document names no fields. The web UI's edit 409 lists each field, both values and who changed it (#2749) | A client that gets 412 re-reads the object and diffs it by hand | Additive on v1. `If-Match` is one ETag for the whole object, so the server cannot tell the client's changes from the other writer's. The client must also send what it loaded, per field | `Route.php` 412 arm, `Router/Problem.php`, and a per-field base in the request; no schema |
 
 Items 1, 3 (fire points), 4, 7 and 9 can ship in 1.7.x without breaking
 anyone. Items 2, 5, 6 and 8 need `/api/v1/` (while it has no consumers) or a v2.

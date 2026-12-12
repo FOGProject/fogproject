@@ -7930,6 +7930,385 @@ $.ajaxSetup({
 });
 
 /**
+ * Resolvable edit conflicts.
+ *
+ * An edit save whose changed fields another writer also changed answers
+ * 409 with `conflicts`: per field its label, both values (none for a
+ * secret), and two hashes. The modal asks Keep mine or Take theirs per
+ * field and posts the same request again with the baseline moved:
+ *
+ *   Keep mine    the field's baseline becomes theirsHash. The re-post
+ *                reads as a change from what is stored, and overwrites it.
+ *   Take theirs  the field's baseline becomes yoursHash. The re-post reads
+ *                as untouched, so the server skips the column. Once it
+ *                succeeds the baseline becomes theirsHash and the input
+ *                shows their value.
+ *
+ * A list (a role's permissions) moves its baseline list the same way,
+ * rebuilt from the page's own list and the added/removed sets.
+ *
+ * A third writer in between answers another 409 and the modal opens again.
+ * A 409 without `conflicts` (an older server) is not this, and goes to the
+ * caller as before.
+ */
+// Call a jQuery callback option, which is a function or an array of them.
+function fogCallAll(fns, ctx, args) {
+  [].concat(fns || []).forEach(function(fn) {
+    if (typeof fn === 'function') {
+      fn.apply(ctx, args);
+    }
+  });
+}
+// A list with a {added, removed} change applied.
+function fogEditConflictList(start, delta) {
+  var removed = (delta && delta.removed) || [],
+    out = (start || []).filter(function(n) {
+      return removed.indexOf(n) < 0;
+    });
+  ((delta && delta.added) || []).forEach(function(n) {
+    if (out.indexOf(n) < 0) {
+      out.push(n);
+    }
+  });
+  return out;
+}
+// Move the baseline for the re-post, one choice ('mine' or 'theirs') per
+// conflict. Returns what to do once the re-post succeeds.
+function fogEditConflictApply(conflicts, choices, base) {
+  var after = [];
+  conflicts.forEach(function(c, i) {
+    var mine = choices[i] === 'mine';
+    if (c.list) {
+      var theirs = fogEditConflictList(base.lists[c.field], c.theirs);
+      base.lists[c.field] = mine
+        ? theirs
+        : fogEditConflictList(base.lists[c.field], c.yours);
+      return;
+    }
+    base.fields[c.field] = mine ? c.theirsHash : c.yoursHash;
+    if (!mine) {
+      after.push({conflict: c});
+    }
+  });
+  return after;
+}
+// The re-post succeeded: a Take theirs field now matches what is stored.
+// A field the response says it wrote keeps that hash instead (a later
+// round chose Keep mine for it).
+function fogEditConflictAfter(after, base, res) {
+  var written = (res && res.base && res.base.fields) || {};
+  after.forEach(function(a) {
+    var c = a.conflict;
+    // A list, a secret, or an input the server could not match keeps
+    // showing the user's value. Its baseline stays at yoursHash (the
+    // posted list for a list), so saving that stale value again is "no
+    // change" and is skipped. Moving it to theirs would make the next
+    // save write the value the user chose to discard. (A list never gets
+    // here: fogEditConflictApply records no move for one.)
+    if (Object.prototype.hasOwnProperty.call(written, c.field)) {
+      return;
+    }
+    var input = fogEditConflictInput(c);
+    if (c.secret || !fogEditConflictSettable(input)) {
+      return;
+    }
+    if (input.is(':checkbox')) {
+      input.prop('checked', c.theirs === '1').trigger('change');
+      base.fields[c.field] = c.theirsHash;
+      return;
+    }
+    // Only when the input can really hold their value: a select needs the
+    // option (a deleted image has none), and a one-line or typed input
+    // can drop or refuse what it is given. Read it back, trimmed the way
+    // the server compares values. Otherwise put the user's value back and
+    // keep the safe fallback: the next save would post what the input
+    // shows, which matches nothing and would be written.
+    var old = input.val(),
+      want = String(c.theirs == null ? '' : c.theirs);
+    input.val(want);
+    if (String(input.val() == null ? '' : input.val()).trim() !== want.trim()) {
+      input.val(old);
+      return;
+    }
+    input.trigger('change');
+    base.fields[c.field] = c.theirsHash;
+  });
+}
+// Has the user changed this input from what the page loaded?
+function fogEditConflictChanged(el) {
+  if (el.type === 'checkbox' || el.type === 'radio') {
+    return el.checked !== el.defaultChecked;
+  }
+  if (el.tagName === 'SELECT') {
+    var some = Array.prototype.some,
+      hasDefault = some.call(el.options, function(o) {
+        return o.defaultSelected;
+      });
+    // No option marked selected (FOG's select builder emits a bare
+    // <option value=""> first): the browser shows the first option, so
+    // only a move off it is a change.
+    if (!hasDefault && !el.multiple) {
+      return el.selectedIndex > 0;
+    }
+    return some.call(el.options, function(o) {
+      return o.selected !== o.defaultSelected;
+    });
+  }
+  return el.value !== el.defaultValue;
+}
+// The form input of a conflict, or an empty set. The server sends every
+// posted name whose value hashes to the user's value. A conflict is on a
+// field the user changed, so only changed inputs count, and only exactly
+// one of them is an answer: an untouched input that holds the same value
+// is never taken for it. Zero or several: no input, and the safe fallback.
+// A guess from a value; #2748 replaces it with a declared data-fog-field.
+// Compared by name, not built into a selector, so no name needs escaping.
+function fogEditConflictInput(c) {
+  var names = (c && Array.isArray(c.inputs)) ? c.inputs : [];
+  if (!names.length) {
+    return $();
+  }
+  var found = $(document.getElementById('ajaxPageWrapper') || document)
+    .find(':input')
+    .filter(function() {
+      return names.indexOf(this.name) >= 0 && fogEditConflictChanged(this);
+    });
+  return found.length === 1 ? found : $();
+}
+// Can Take theirs show their value in this input?
+function fogEditConflictSettable(input) {
+  return input.length > 0
+    && !input.is(':radio, :file, [type="password"]');
+}
+// A value as the form shows it: a select's option text, else the value.
+function fogEditConflictShow(input, value) {
+  if (input.is('select')) {
+    var opt = input.find('option').filter(function() {
+      return this.value === value;
+    }).first();
+    if (opt.length) {
+      return opt.text();
+    }
+  }
+  return value;
+}
+// Fill %s, or %1$s and %2$s, in a translated label. One pass with a
+// function replacer: a name holding '$&' or '%2$s' stays as typed.
+function fogEditConflictFormat(str, a, b) {
+  return String(str || '').replace(/%(?:([12])\$)?s/g, function(m, n) {
+    return String(n === '2' ? b : a);
+  });
+}
+// The 409 of an edit save, resolved in place. Returns false when jqXHR is
+// not that 409, so the caller handles it as any other error.
+//
+// base    the page's baseline, which the re-post carries
+// orig    the options of the request that failed; it is posted again
+// giveUp  runs the caller's own error handler, for a cancel
+$.editConflicts = function(jqXHR, base, orig, giveUp) {
+  var res = jqXHR && jqXHR.status === 409 ? jqXHR.responseJSON : null;
+  if (!res || !Array.isArray(res.conflicts) || !res.conflicts.length
+    || !res.conflicts.every(function(c) {
+      return c && typeof c.field === 'string';
+    })) {
+    return false;
+  }
+  $.editConflictModal(res, function(choices) {
+    var after = fogEditConflictApply(res.conflicts, choices, base),
+      retry = $.extend({}, orig),
+      success = orig.success;
+    // After the caller's own success, so the last round's moves win.
+    retry.success = function(data) {
+      fogCallAll(success, this, arguments);
+      fogEditConflictAfter(after, base, data);
+    };
+    // The prefilter appended fog_base to this same FormData; it appends
+    // the moved baseline again on the re-post.
+    if (window.FormData && retry.data instanceof FormData) {
+      retry.data.delete('fog_base');
+    }
+    $.ajax(retry);
+  }, function() {
+    res.conflicts.forEach(function(c) {
+      fogEditConflictInput(c)
+        .addClass('is-invalid')
+        .one('input change', function() {
+          $(this).removeClass('is-invalid');
+        });
+    });
+    giveUp();
+  });
+  return true;
+};
+// The modal: one row per field, Keep mine or Take theirs on each. Save is
+// off until every row has a choice. onApply gets the choices in conflict
+// order; closing it any other way calls onCancel.
+//
+// Stacking is as for the task conflict modal. Labels, values and names are
+// admin data: they only ever go in with .text().
+$.editConflictModal = function(res, onApply, onCancel) {
+  var labels = res.labels || {},
+    modal = $('#edit-conflict-modal'),
+    applied = false,
+    choices = [];
+  if (!modal.length) {
+    modal = $(
+      '<div class="modal fade" id="edit-conflict-modal" tabindex="-1" '
+      + 'role="dialog" aria-hidden="true">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title"></h4></div>'
+      + '<div class="modal-body"><p class="edit-conflict-heading"></p>'
+      + '<table class="table table-sm mb-0"><thead><tr><th></th><th></th>'
+      + '<th></th><th></th></tr></thead><tbody></tbody></table></div>'
+      + '<div class="modal-footer">'
+      + '<button type="button" id="edit-conflict-cancel" '
+      + 'class="btn btn-outline-secondary float-start"></button>'
+      + '<button type="button" id="edit-conflict-take-all" '
+      + 'class="btn btn-secondary"></button>'
+      + '<button type="button" id="edit-conflict-apply" '
+      + 'class="btn btn-primary"></button>'
+      + '</div></div></div></div>'
+    ).appendTo('body');
+  }
+  modal.find('.modal-title').text(labels.title || res.title || '');
+  modal.find('.edit-conflict-heading').text(labels.heading || '');
+  var th = modal.find('thead th');
+  th.eq(0).text(labels.field || '');
+  th.eq(1).text(labels.yours || '');
+  th.eq(2).text(labels.theirs || '');
+  var tbody = modal.find('tbody').empty();
+  res.conflicts.forEach(function(c, i) {
+    var input = fogEditConflictInput(c),
+      // The form's own label names the field as the user sees it.
+      label = input.length && input[0].id
+        ? $('label').filter(function() {
+          return this.htmlFor === input[0].id;
+        }).first().text().trim()
+        : '',
+      who = '',
+      show = function(side) {
+        if (c.secret) {
+          return $('<em>').text(labels.hidden || '');
+        }
+        if (c.list) {
+          var d = c[side] || {},
+            out = $('<div>');
+          if ((d.added || []).length) {
+            out.append($('<div>').text(
+              fogEditConflictFormat(labels.added, d.added.join(', '))
+            ));
+          }
+          if ((d.removed || []).length) {
+            out.append($('<div>').text(
+              fogEditConflictFormat(labels.removed, d.removed.join(', '))
+            ));
+          }
+          return out;
+        }
+        return $('<span>').text(
+          fogEditConflictShow(input, String(c[side] == null ? '' : c[side]))
+        );
+      },
+      choice = function(value, text) {
+        var id = 'edit-conflict-' + i + '-' + value;
+        // text-nowrap: a choice label reads as one phrase, not two lines.
+        return $('<div class="form-check text-nowrap">').append(
+          $('<input type="radio" class="form-check-input">')
+            .attr({name: 'edit-conflict-' + i, id: id, value: value}),
+          $('<label class="form-check-label">').attr('for', id).text(text)
+        );
+      },
+      stale = !c.list && (c.secret || !fogEditConflictSettable(input));
+    if (c.by && c.when) {
+      who = fogEditConflictFormat(labels.changedBy, c.by, c.when);
+    } else if (c.by) {
+      who = fogEditConflictFormat(labels.changedByNoTime, c.by);
+    }
+    var cell = $('<td>').append(
+      choice('mine', c.secret ? labels.keepMineSecret : labels.keepMine),
+      choice('theirs', c.secret ? labels.takeTheirsSecret : labels.takeTheirs)
+    );
+    // No yoursHash (a value the server cannot hash) means no baseline
+    // that makes the server skip the column: Take theirs would overwrite.
+    if (!c.list && !c.yoursHash) {
+      cell.find('input[value="theirs"]').prop('disabled', true);
+    }
+    // Take theirs cannot change an input it cannot find or set (or a
+    // permission list): say so where the choice is made.
+    if (stale || c.list) {
+      cell.append(
+        $('<small class="text-muted d-none edit-conflict-stale">')
+          .text(labels.stale || '')
+      );
+    }
+    tbody.append(
+      $('<tr>').append(
+        $('<td>').append(
+          $('<div>').text(label || c.label || c.field),
+          who ? $('<small class="text-muted">').text(who) : null
+        ),
+        $('<td>').append(show('yours')),
+        $('<td>').append(show('theirs')),
+        cell
+      )
+    );
+  });
+  var apply = $('#edit-conflict-apply'),
+    sync = function() {
+      var all = true;
+      tbody.find('tr').each(function() {
+        var picked = $(this).find('input[type="radio"]:checked').val();
+        all = all && !!picked;
+        $(this).find('.edit-conflict-stale')
+          .toggleClass('d-none', picked !== 'theirs');
+      });
+      apply.prop('disabled', !all);
+    };
+  $('#edit-conflict-cancel').text(labels.cancel || '');
+  $('#edit-conflict-take-all').text(labels.takeAll || '');
+  apply.text(labels.apply || '');
+  sync();
+  // Namespaced .off().on(): a repeat open must not stack handlers.
+  modal
+    .off('.fogEditConflict')
+    .on('show.bs.modal.fogEditConflict', function() {
+      modal.css('z-index', 1065);
+    })
+    .on('shown.bs.modal.fogEditConflict', function() {
+      $('.modal-backdrop').last().css('z-index', 1060);
+    })
+    // The re-post starts only once the modal is fully hidden. A 409 that
+    // answered inside the fade would reopen a modal Bootstrap is still
+    // hiding: the show is dropped and this hide reads as a cancel.
+    .on('hidden.bs.modal.fogEditConflict', function() {
+      $.restoreModalBelow(modal);
+      if (applied) {
+        onApply(choices);
+      } else {
+        onCancel();
+      }
+    })
+    .on('change.fogEditConflict', 'input[type="radio"]', sync);
+  modal.find('.modal-footer').off('.fogEditConflict')
+    .on('click.fogEditConflict', '#edit-conflict-take-all', function() {
+      tbody.find('input[value="theirs"]:not(:disabled)').prop('checked', true);
+      sync();
+    })
+    .on('click.fogEditConflict', '#edit-conflict-apply', function() {
+      choices = [];
+      tbody.find('tr').each(function() {
+        choices.push($(this).find('input[type="radio"]:checked').val());
+      });
+      applied = true;
+      $.hideModal(modal);
+    })
+    .on('click.fogEditConflict', '#edit-conflict-cancel', function() {
+      $.hideModal(modal);
+    });
+  modal.modal('show');
+};
+
+/**
  * Edit baseline (#2693).
  *
  * An edit page emits <script id="fog-edit-base"> with a keyed hash of each
@@ -7990,6 +8369,21 @@ $.ajaxPrefilter(function(opts, orig, jqXHR) {
     $.extend(base.fields, res.base.fields || {});
     $.extend(base.lists, res.base.lists || {});
   });
+  // A 409 that lists its conflicts is resolved in place
+  // ($.editConflicts); any other error goes to the caller as before.
+  // Replaced here, before $.ajax attaches it, so the caller's handler
+  // (its toast, its button reset) runs only if the admin cancels.
+  var origError = opts.error;
+  opts.error = function(xhr) {
+    var ctx = this,
+      args = arguments,
+      giveUp = function() {
+        fogCallAll(origError, ctx, args);
+      };
+    if (!$.editConflicts(xhr, base, orig, giveUp)) {
+      giveUp();
+    }
+  };
 });
 
 /**

@@ -1646,6 +1646,10 @@ msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them wit
 msgstr ""
 
 #, php-format
+msgid "Added: %s"
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Ajout de FOGPage : %s ; nœud : %s"
 
@@ -2037,6 +2041,10 @@ msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veui
 
 msgid "Another user changed the task type permissions since you opened this page. Reload to see the change."
 msgstr ""
+
+#, fuzzy
+msgid "Another user changed these fields since you opened this page. Choose what to keep for each one."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
 msgid "Answered at a stored address this server cannot verify; rechecked by name"
 msgstr "Réponse envoyée à une adresse enregistrée que ce serveur ne peut pas vérifier ; revérification par nom"
@@ -2880,6 +2888,14 @@ msgstr "Canal"
 
 #, fuzzy
 msgid "Changed by"
+msgstr "Canal"
+
+#, fuzzy, php-format
+msgid "Changed by %1$s at %2$s"
+msgstr "Créer une tâche %1$s pour %2$s ?"
+
+#, fuzzy, php-format
+msgid "Changed by %s"
 msgstr "Canal"
 
 #, fuzzy, php-format
@@ -4583,6 +4599,10 @@ msgstr ""
 msgid "Edit a webhook endpoint"
 msgstr ""
 
+#, fuzzy
+msgid "Edit conflict"
+msgstr "Confirmer"
+
 msgid "Edit groups"
 msgstr "Modifier les groupes"
 
@@ -5443,6 +5463,10 @@ msgstr "Échecs par snapin"
 msgid "Family"
 msgstr ""
 
+#, fuzzy
+msgid "Field"
+msgstr "Champ DMI"
+
 msgid "Fields and types must have equal count"
 msgstr "Les champs et les types doivent avoir un nombre égal."
 
@@ -6119,6 +6143,9 @@ msgstr "Élément « Hello World » mis à jour !"
 
 msgid "Help and Guides"
 msgstr "Aide et documentation"
+
+msgid "Hidden"
+msgstr ""
 
 #, fuzzy
 msgid "History"
@@ -7526,6 +7553,13 @@ msgstr "Kbps"
 
 msgid "Keep"
 msgstr "Garder"
+
+#, fuzzy
+msgid "Keep mine"
+msgstr "Garder"
+
+msgid "Keep mine (overwrite)"
+msgstr ""
 
 #, fuzzy
 msgid "Keep one session"
@@ -11401,6 +11435,10 @@ msgstr "Les types de tâches d'analyse antivirus ont été supprimés. %1$d tâc
 msgid "Removed."
 msgstr "Supprimé"
 
+#, fuzzy, php-format
+msgid "Removed: %s"
+msgstr "Supprimé"
+
 #, fuzzy
 msgid "Removing"
 msgstr "Retirer la clé"
@@ -13739,6 +13777,15 @@ msgstr "La désinstallation de la table a échoué"
 msgid "Tag Name"
 msgstr "Nom de l'étiquette"
 
+msgid "Take all theirs"
+msgstr ""
+
+msgid "Take theirs"
+msgstr ""
+
+msgid "Take theirs (discard my change)"
+msgstr ""
+
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "Prend une liste de noms et renvoie un identifiant pour chacun : l’objet existant si le nom est déjà pris, ou un nouvel objet créé sinon. Ce type d’opération est souvent appelé « upsert » (mise à jour ou insertion). Comme l’objet peut ne pas encore exister, la correspondance se fait sur le nom plutôt que sur l’identifiant. L’envoi répété est sans risque : les mêmes noms renvoient les mêmes identifiants et aucun doublon n’est créé. Fonctionne uniquement avec les groupes ; une classe sur deux renvoie une erreur 400."
 
@@ -14727,6 +14774,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "Le fichier est illisible."
+
+msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
+msgstr ""
 
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
@@ -15842,6 +15892,9 @@ msgid "The webhook signing key is not available on this server."
 msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 
 msgid "The winget source has no version"
+msgstr ""
+
+msgid "Their value"
 msgstr ""
 
 msgid "Theme"
@@ -18016,6 +18069,9 @@ msgstr "Votre session est terminée. Veuillez vous reconnecter."
 msgid "Your stored preferences"
 msgstr "Vos préférences enregistrées"
 
+msgid "Your value"
+msgstr ""
+
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "Uniquement les filtres qui vous appartiennent. La suppression d’un filtre global exige l’autorisation savedfilter.delete. Tous ses partages sont supprimés avec lui grâce aux clés étrangères."
 
@@ -18058,6 +18114,10 @@ msgstr "et le client FOG."
 
 msgid "another machine holds this address; clearing it"
 msgstr "Une autre machine détient cette adresse ; la supprimer"
+
+#, fuzzy
+msgid "another user"
+msgstr "pour l'utilisateur"
 
 msgid "answering \"does not exist\" for a read that never ran"
 msgstr "Répondre « n'existe pas » à une lecture qui n'a jamais été exécutée"
@@ -20380,9 +20440,6 @@ msgstr[1] "Problème"
 
 #~ msgid "either because you have updated"
 #~ msgstr "soit parce que vous avez mis à jour"
-
-#~ msgid "for user"
-#~ msgstr "pour l'utilisateur"
 
 #, fuzzy
 #~ msgid "has been successfully destroyed"

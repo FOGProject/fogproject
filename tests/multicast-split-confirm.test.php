@@ -133,8 +133,9 @@ $t->check('confirming resubmits, stopping does not', 1 === preg_match('/#task-sp
 $t->check('the commit button is primary and floats end, as the dismiss floats start', 1 === preg_match('/id="task-split-start" \'\s+\+ \'class="btn btn-primary float-end"/', $common) && 1 === preg_match('/id="task-split-stop" \'\s+\+ \'class="btn btn-outline-secondary float-start"/', $common));
 $t->check('no start label hides the start button and the question', 1 === preg_match('/\.text\(labels\.start \|\| \'\'\)\.toggle\(!!labels\.start\)/', $common) && 1 === preg_match('/task-split-question\'\)\.toggle\(!!labels\.question\)/', $common));
 $t->check('a close with no confirmation calls onDismiss', 1 === preg_match('/if \(!confirmed && typeof onDismiss === \'function\'\) \{\s+onDismiss\(\);/', $common));
-// Three since the speed split modal (#2391).
-$t->check('every task modal restores the modal below through one helper', 3 === substr_count($common, '$.restoreModalBelow(modal);') && 1 === substr_count($common, '$.restoreModalBelow = function(modal)'));
+// Three since the speed split modal (#2391); four with the edit conflict
+// modal, which stacks the same way.
+$t->check('every stacked modal restores the modal below through one helper', 4 === substr_count($common, '$.restoreModalBelow(modal);') && 1 === substr_count($common, '$.restoreModalBelow = function(modal)'));
 
 // The group task modal asks both questions and keeps both answers.
 $t->check('the group modal re-posts a split confirmation as a hidden field', 1 === preg_match('/\$\.groupTaskSplit\(err, function\(\) \{\s+answer\(\'splitByStorageGroup\', \'1\'\);\s+send\(\);/', $edit));
