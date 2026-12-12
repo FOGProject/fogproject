@@ -662,12 +662,38 @@ abstract class FOGManagerController extends FOGBase
      * @param array $request Data sent to server by DataTables
      * @param array $columns Column information array
      * @param string $orderby set order value
+     * @param array  $sort    The REST ?sort= keys: a list of
+     *                        ['table', 'column', 'dir'] that Route built from
+     *                        the class's own databaseTable and databaseFields.
+     *                        When it is present it replaces the DataTables
+     *                        order, and the id still ends the clause.
      *
      * @return string SQL order by clause
      */
-    public static function order($request, $columns, $orderby = 'name')
+    public static function order($request, $columns, $orderby = 'name', $sort = null)
     {
         $order = '';
+        if (is_array($sort) && count($sort) > 0) {
+            $orderBy = [];
+            $orderCols = [];
+            foreach ($sort as $key) {
+                // Identifiers come from the class definition, but this is the
+                // last stop before the SQL text, so refuse anything that is
+                // not a plain identifier.
+                if (!preg_match('/^[A-Za-z0-9_]+$/', (string)$key['table'])
+                    || !preg_match('/^[A-Za-z0-9_]+$/', (string)$key['column'])
+                ) {
+                    continue;
+                }
+                $orderBy[] = '`' . $key['table'] . '`.`' . $key['column'] . '` '
+                    . ('DESC' === $key['dir'] ? 'DESC' : 'ASC');
+                $orderCols[] = $key['column'];
+            }
+            if (count($orderBy) > 0) {
+                return 'ORDER BY ' . implode(', ', $orderBy)
+                    . self::orderTieBreaker($columns, $orderCols);
+            }
+        }
         $dtColumns = self::pluck($columns, 'dt');
         if (!isset($request['order']) || count($request['order'] ?: []) <= 0) {
             // GH-956: the branch this replaced had no arm for the case that
@@ -1683,6 +1709,7 @@ abstract class FOGManagerController extends FOGBase
      * @param string $orderby     How to order the query
      * @param bool   $countOnly   Only the record counts are wanted, so skip
      *                            the row query and the formatters entirely.
+     * @param array  $sort        The REST ?sort= keys, or null. See order().
      *
      * @return array          Server-side processing response array
      */
@@ -1697,7 +1724,8 @@ abstract class FOGManagerController extends FOGBase
         $whereResult = null,
         $whereAll = null,
         $orderby = 'name',
-        $countOnly = false
+        $countOnly = false,
+        $sort = null
     ) {
         $bindings = [];
         $db = DatabaseManager::getLink();
@@ -1714,7 +1742,7 @@ abstract class FOGManagerController extends FOGBase
         }
         // Build the SQL query string from the request
         $limit = self::limit($request, $columns);
-        $order = self::order($request, $columns, $orderby);
+        $order = self::order($request, $columns, $orderby, $sort);
         $where = self::filter($request, $columns, $bindings, $table);
         $whereResult = self::_flatten($whereResult);
         $whereAll = self::_flatten($whereAll);

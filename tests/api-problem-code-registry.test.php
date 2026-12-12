@@ -40,7 +40,7 @@ $t->check('the core table lists the brief\'s codes', [] === array_diff(
         'request.method_not_allowed', 'request.refused', 'request.conflict', 'request.too_large',
         'validation.failed', 'server.internal', 'server.not_implemented', 'server.unavailable',
         'auth.token_invalid', 'auth.token_revoked', 'auth.csrf_invalid', 'auth.out_of_scope',
-        'auth.network_denied', 'validation.required', 'validation.invalid',
+        'auth.network_denied', 'validation.required', 'validation.invalid', 'validation.unknown_field',
         'request.body_not_object', 'request.unknown_filter', 'server.database',
         // Write safety (phase 4)
         'request.precondition_failed', 'idempotency.key_invalid', 'idempotency.key_reused',

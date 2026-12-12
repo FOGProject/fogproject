@@ -516,6 +516,28 @@ class Route extends FOGBase
      */
     const EXPAND_MAX_ITEMS = 2500;
     /**
+     * The most keys ?sort= may name. More answers 400 validation.invalid.
+     */
+    const SORT_MAX_KEYS = 5;
+    /**
+     * The route being dispatched, when it is one that takes ?sort= and
+     * ?fields=: 'list' or 'indiv'. Null for every other route, so a nested
+     * in-process read never picks the request's sort or fields up. Set by
+     * captureOwnerScopeRead(), and only honored together with the
+     * $ownerScope answer of _takeOwnerScopeRead().
+     *
+     * @var string|null
+     */
+    private static $_queryRoute = null;
+    /**
+     * The ?fields= trim armed for the emitter, or null. Keys: kind
+     * ('list' or 'single'), keys (friendly names asked for) and expand
+     * (the keys expand= added). Consumed by printer().
+     *
+     * @var array|null
+     */
+    private static $_emitFields = null;
+    /**
      * Fields stripped from any host/user object serialized as a related or
      * list item, so decrypted secrets are never exposed outside a direct
      * single-entity GET.
@@ -1933,6 +1955,10 @@ class Route extends FOGBase
     public static function captureOwnerScopeRead($routeName, $class)
     {
         self::$_ownerScopeClass = null;
+        self::$_queryRoute = in_array($routeName, ['list', 'indiv'], true)
+            ? $routeName
+            : null;
+        self::$_emitFields = null;
         // active and search answer through listem() too.
         if (in_array(
             $routeName,
@@ -2286,17 +2312,7 @@ class Route extends FOGBase
             return;
         }
         self::_assertNoSensitiveFilter($whereItems, $class);
-        $classVars = self::_classVars($class);
-        // Blocked fields are dropped from the advertised list as well as
-        // refused above -- an error that names them as valid alternatives
-        // would be telling the caller to retry with the one thing this
-        // refuses.
-        $valid = array_values(
-            array_diff(
-                array_keys((array)$classVars['databaseFields']),
-                self::unfilterableFields($class)
-            )
-        );
+        $valid = self::_queryableKeys($class);
         $unknown = array_diff(array_keys($whereItems), $valid);
         if (count($unknown) < 1) {
             return;
@@ -2315,6 +2331,221 @@ class Route extends FOGBase
                 ]
             )
         );
+    }
+    /**
+     * The friendly field names a request may name in filter, sort and fields.
+     *
+     * Blocked fields are dropped from the advertised list as well as
+     * refused -- an error that names them as valid alternatives would be
+     * telling the caller to retry with the one thing this refuses. One
+     * function for all three, so a secret field is equally unknown to each.
+     *
+     * @param string $class The class being queried.
+     *
+     * @return array friendly field names
+     */
+    private static function _queryableKeys($class)
+    {
+        $classVars = self::_classVars($class);
+        return array_values(
+            array_diff(
+                array_keys((array)$classVars['databaseFields']),
+                self::unfilterableFields($class)
+            )
+        );
+    }
+    /**
+     * Validates a comma list of field names from the request.
+     *
+     * Used by ?sort= (signed, a leading '-' means descending) and ?fields=
+     * (unsigned). An unknown name answers 400 validation.unknown_field with
+     * the valid list, which the versioned prefix turns into 422. Empty items
+     * are ignored. Nothing is read from the database before this runs.
+     *
+     * @param string $raw    The raw parameter value.
+     * @param string $class  The class being queried.
+     * @param bool   $signed Whether a leading '-' is a direction.
+     *
+     * @return array list of ['key' => friendly name, 'desc' => bool]
+     */
+    private static function _checkedKeyList($raw, $class, $signed)
+    {
+        $valid = self::_queryableKeys($class);
+        $items = [];
+        $unknown = [];
+        foreach (explode(',', (string)$raw) as $item) {
+            $item = trim($item);
+            if ('' === $item) {
+                continue;
+            }
+            $desc = false;
+            if ($signed && '-' === $item[0]) {
+                $desc = true;
+                $item = trim(substr($item, 1));
+            }
+            if (!in_array($item, $valid, true)) {
+                $unknown[] = $item;
+                continue;
+            }
+            $items[] = ['key' => $item, 'desc' => $desc];
+        }
+        if (count($unknown) > 0) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => sprintf(
+                            _('Unknown field(s) for %s: %s'),
+                            strtolower($class),
+                            implode(', ', $unknown)
+                        ),
+                        'code' => 'validation.unknown_field',
+                        'valid' => $valid
+                    ]
+                )
+            );
+        }
+        return $items;
+    }
+    /**
+     * The ORDER BY keys of ?sort=, as table, column and direction.
+     *
+     * Table and column come from the class's own databaseTable and
+     * databaseFields, never from the request text. At most SORT_MAX_KEYS
+     * keys, and no key twice (a and -a count as twice).
+     *
+     * @param string $class The class being listed.
+     *
+     * @return array|null list of ['table', 'column', 'dir'], or null if the
+     *                    request has no sort
+     */
+    private static function _requestSort($class)
+    {
+        $raw = self::queryParam('sort');
+        if (null === $raw || '' === trim($raw)) {
+            return null;
+        }
+        $items = self::_checkedKeyList($raw, $class, true);
+        if (count($items) < 1) {
+            return null;
+        }
+        $keys = array_column($items, 'key');
+        if (count($items) > self::SORT_MAX_KEYS
+            || count(array_unique($keys)) !== count($keys)
+        ) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => sprintf(
+                            _('sort takes at most %d different fields'),
+                            self::SORT_MAX_KEYS
+                        ),
+                        'code' => 'validation.invalid'
+                    ]
+                )
+            );
+        }
+        $classVars = self::_classVars($class);
+        $sort = [];
+        foreach ($items as $item) {
+            $sort[] = [
+                'table' => $classVars['databaseTable'],
+                'column' => $classVars['databaseFields'][$item['key']],
+                'dir' => $item['desc'] ? 'DESC' : 'ASC'
+            ];
+        }
+        return $sort;
+    }
+    /**
+     * Reads ?fields= for the emitter, once the keys are known to be valid.
+     *
+     * Records the trim for printer() to apply after the secret strip. The
+     * trim is only ever armed for the dispatched list or single GET; see
+     * $_queryRoute.
+     *
+     * @param string $class The class being read.
+     * @param string $kind  'list' or 'single'.
+     *
+     * @return void
+     */
+    private static function _armFields($class, $kind)
+    {
+        self::$_emitFields = null;
+        $raw = self::queryParam('fields');
+        if (null === $raw || '' === trim($raw)) {
+            return;
+        }
+        $items = self::_checkedKeyList($raw, $class, false);
+        if (count($items) < 1) {
+            return;
+        }
+        self::$_emitFields = [
+            'kind' => $kind,
+            'keys' => array_column($items, 'key'),
+            'expand' => []
+        ];
+    }
+    /**
+     * Notes the keys expand= added to a row, so ?fields= keeps them.
+     *
+     * @param array $before The row before expansion.
+     * @param array $after  The row after expansion.
+     *
+     * @return void
+     */
+    private static function _noteExpandKeys($before, $after)
+    {
+        if (null === self::$_emitFields) {
+            return;
+        }
+        self::$_emitFields['expand'] = array_values(
+            array_unique(
+                array_merge(
+                    self::$_emitFields['expand'],
+                    array_keys(array_diff_key($after, $before))
+                )
+            )
+        );
+    }
+    /**
+     * Applies ?fields= to a payload that has been through the secret strip.
+     *
+     * Keeps the requested keys, 'id', and any key expand= added. Everything
+     * else goes, grid-only keys such as DT_RowId and mainlink included. The
+     * list envelope (recordsTotal and the rest) is not touched. Consumed on
+     * use, so a later emit in the same process is never trimmed.
+     *
+     * @param mixed    $data The payload after stripSensitivePayload().
+     * @param bool|int $code The status the caller will send.
+     *
+     * @return mixed
+     */
+    private static function _trimFields($data, $code)
+    {
+        $spec = self::$_emitFields;
+        if (null === $spec || !is_array($data)
+            || (false !== $code && (int)$code >= 400)
+        ) {
+            return $data;
+        }
+        $keep = array_flip(
+            array_merge($spec['keys'], $spec['expand'], ['id'])
+        );
+        if ('list' === $spec['kind']) {
+            if (!isset($data['data']) || !is_array($data['data'])) {
+                return $data;
+            }
+            self::$_emitFields = null;
+            foreach ($data['data'] as $i => $row) {
+                if (is_array($row)) {
+                    $data['data'][$i] = array_intersect_key($row, $keep);
+                }
+            }
+            return $data;
+        }
+        self::$_emitFields = null;
+        return array_intersect_key($data, $keep);
     }
     /**
      * Fields a REQUEST may never filter or search on.
@@ -5998,6 +6229,8 @@ class Route extends FOGBase
             // That was already how a PLAIN list behaved; stripping
             // here as well meant an ?expand= caller inside the server
             // got a redacted row where a plain one did not.
+            // ?fields= keeps whatever expand= added to the row.
+            self::_noteExpandKeys($row, $exp);
             $rows[$i] = $exp;
         }
         $listData['data'] = $rows;
@@ -6056,6 +6289,17 @@ class Route extends FOGBase
             $tmpcolumns = $classman->getColumns();
 
             $classVars = self::_classVars($class);
+
+            // ?sort= and ?fields= of the dispatched list route only, and
+            // checked here, before the first query is built or run.
+            $querySort = null;
+            if ($ownerScope
+                && 'list' === self::$_queryRoute
+                && !self::$countOnly
+            ) {
+                $querySort = self::_requestSort($class);
+                self::_armFields($class, 'list');
+            }
 
             $where = self::_buildSql(
                 '',
@@ -6117,7 +6361,8 @@ class Route extends FOGBase
                 $where,
                 $scopeWhere,
                 $orderby,
-                self::$countOnly
+                self::$countOnly,
+                $querySort
             );
             self::$HookManager->processEvent(
                 'API_MASSDATA_MAPPING',
@@ -8003,6 +8248,11 @@ class Route extends FOGBase
             // Recorded for printer(): a single-entity payload is flat and does
             // not name its own class.
             self::$emitClassname = $classname;
+            // ?fields= of the dispatched single GET only. Checked before the
+            // entity is loaded, so an unknown key never reaches the database.
+            if ($ownerScope && 'indiv' === self::$_queryRoute) {
+                self::_armFields($classname, 'single');
+            }
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
             // A row on another site's host or group reads as missing (#2719).
@@ -8025,6 +8275,7 @@ class Route extends FOGBase
                 $classname,
                 $class
             );
+            $beforeExpand = self::$data;
             self::$data = self::expandRelations(
                 $classname,
                 $class,
@@ -8035,6 +8286,8 @@ class Route extends FOGBase
                 $class,
                 self::$data
             );
+            // ?fields= keeps whatever expand= added.
+            self::_noteExpandKeys($beforeExpand, self::$data);
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',
                 [
@@ -11310,6 +11563,8 @@ class Route extends FOGBase
         // would leave $val empty, defeat the short-circuit and fall through to
         // writing. See fogconfigurationpage.page.php.
         $data = self::stripSensitivePayload($data);
+        // ?fields=, after the strip so it can only remove, never add back.
+        $data = self::_trimFields($data, $code);
         self::emitLinkHeader($data);
         $message = json_encode(
             $data,
