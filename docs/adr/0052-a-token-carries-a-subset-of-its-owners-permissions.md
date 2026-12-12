@@ -2,7 +2,13 @@
 
 ## Status
 
-proposed, 2026-12-10
+accepted, 2026-12-12 (proposed 2026-12-10)
+
+Accepted as written, for 1.7.2. The 1.x build carries every part tagged
+`1.x-additive`: D1 scopes, D2 the NULL grandfather, D3 the read-only
+shorthand, D4 the optional expiry `atExpires` with the
+`FOG_API_TOKEN_MAX_DAYS` setting, D6 and D7. D8 shipped in 1.7.1. D9 is
+documentation. The parts tagged `2.0` stay deferred.
 
 ## Context
 

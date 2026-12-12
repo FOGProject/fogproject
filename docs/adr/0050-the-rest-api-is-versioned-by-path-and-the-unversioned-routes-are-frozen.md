@@ -5,6 +5,9 @@
 proposed, 2026-12-10. Implemented on `feat/api-versioning`. The decisions
 marked **provisional** wait for review.
 
+Amended 2026-12-12 (section 9): v1 also carries the data-layer corrections,
+in 1.7.2. v1 is frozen from 1.7.2 on.
+
 ## Context
 
 The REST API has no version (`docs/reviews/api-review-2026-12-10.md`,
@@ -77,6 +80,9 @@ version and does not nest.
 
 The difference is deliberately small. v1 is the 1.x contract with its
 error semantics corrected. It is not a redesign.
+
+This table describes v1 as 1.7.1 shipped it. Section 9 (amended
+2026-12-12) widens the "Everything else" row for 1.7.2.
 
 ### 4. Signaling
 
@@ -159,6 +165,55 @@ OpenAPI document's operations against 2.0 (a conformance suite like
 `tests/openapi-conformance-checker.test.php`). Plugin classes and the
 `system/*` internals are excluded. **Provisional;** the cost of the layer
 must be sized against the 2.0 model before it is accepted.
+
+### 9. v1 also carries the data-layer corrections, then freezes (amended 2026-12-12)
+
+**Decision.** 1.7.2 changes the v1 response and request shapes listed
+below. The unversioned routes do not change. From 1.7.2 on, v1 is frozen
+under the section 5 rules, the same as the unversioned routes.
+
+| Item | v1 from 1.7.2 | Unversioned |
+|---|---|---|
+| Timestamp out | RFC 3339 in UTC with `Z`, for example `2026-12-12T14:03:00Z` | `Y-m-d H:i:s`, no zone |
+| Timestamp stored before the UTC boundary | Converted from the install zone through `StorageEpoch`. A value whose zone is not known is never guessed | unchanged |
+| Timestamp in | Must carry a zone (`Z` or `+hh:mm`). A naive value is 422, with the field named in `errors[]` | unchanged |
+| Boolean | JSON `true` or `false`, chosen by the column type: `tinyint(1)` and `enum('0','1')` | `"0"`, `"1"`, `0` or `1`, as today |
+| Absent value | `null` for a missing date, id or optional string. Never `""` and never `0000-00-00 00:00:00` | unchanged |
+| List envelope | `{"data": [...], "page": {"start", "length", "returned"}, "links": {"next", "prev"}}` | unchanged, with `DT_RowId`, `_lang` and `recordsTotal` |
+| Create | `201 Created` with `Location: <webroot>api/v1/<class>/<id>` | `200`, no `Location` |
+| OpenAPI | Its own v1 schemas for these shapes | Its current schemas |
+
+**Why now, and why on v1.**
+
+- Each item is a breaking change under the section 5 table: a value
+  changes type, or a key is removed. The only other home for it is `v2`.
+- v1 shipped in 1.7.1 on 2026-12-11. No consumer is known.
+  fog-sdk was last generated on 2026-08-29, before v1 existed. FogApi
+  calls the unversioned routes. The cost of the change grows with each
+  consumer, and the count is zero today.
+- Without this change, a client written against v1 in 1.x must convert
+  every timestamp, boolean and empty string itself, and must strip the
+  DataTables keys. A generated client fails first: the document declares
+  `format: date-time`, and a value with no zone is not valid RFC 3339.
+- Section 8 commits 2.0 to serve v1. The corrected shapes are the ones a
+  new server emits with no extra work. The translation layer then maps
+  less. (Judgment, not measured: the 2.0 model is not sized yet.)
+
+**The cost.** A client that a person wrote against v1 between 1.7.1 and
+1.7.2 breaks. The 1.7.2 release notes carry a table of every changed
+shape. This is the only time v1 changes in a breaking way.
+
+**What does not change.**
+
+- The unversioned routes keep every status code, value type and key
+  (section 2).
+- `/agent/v1/*` is not part of this. It has its own contract.
+- The web UI does not call v1. A UI change is not part of this.
+- `info.version` stays `1.0.0`. v1 had no consumer to signal to. From
+  1.7.2 on, an additive change moves the minor part, as section 7 says.
+
+**Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
+`v2`. The section 5 table governs both prefixes from that release.
 
 ## Consequences
 
