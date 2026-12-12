@@ -244,6 +244,17 @@ if (!preg_match("/->notify\\(\\s*'HOST_IMAGE_FAIL'/", $src)) {
     $fails[] = 'the endpoint no longer notifies HOST_IMAGE_FAIL, which is the'
         . ' whole reason it exists';
 }
+// A failed task that is not imaging gets its own event, TASK_FAILED (ADR 0051
+// section 6), so HOST_IMAGE_FAIL keeps meaning an imaging failure. It sits in
+// the non-imaging branch, ahead of its return.
+if (!preg_match(
+    "/if \\(!\\\$Task->isImagingTask\\(\\)\\) \\{\\s*(?:\\/\\/[^\\n]*\\s*)*"
+    . "self::\\\$EventManager->notify\\(\\s*'TASK_FAILED'.*?return;/s",
+    $src
+)) {
+    $fails[] = 'a failed task that is not imaging notifies no TASK_FAILED, so'
+        . ' nothing can tell a listener that a wipe or inventory task failed';
+}
 // A notification fires for a hostless task too (forum 18086), the same as
 // TaskQueue::checkout() sends it, so it must not sit behind a hostless guard.
 if (preg_match(

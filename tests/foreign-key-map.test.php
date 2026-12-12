@@ -430,6 +430,13 @@ $expected = [
     'groupBundleAssoc.gbaBundleID',
     'bundleAssoc.baHostID',
     'bundleAssoc.baBundleID',
+    // Outbound webhooks (schema 557, ADR 0051 section 6). An endpoint goes
+    // with its owner (satellite, CASCADE); a delivery goes with its event or
+    // its endpoint, and an attempt with its delivery.
+    'webhookEndpoints.wepOwnerID',
+    'webhookDeliveries.wdlEventID',
+    'webhookDeliveries.wdlEndpointID',
+    'webhookAttempts.watDeliveryID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

@@ -541,4 +541,16 @@ return [
     ['child' => 'groupBundleAssoc', 'column' => 'gbaBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
     ['child' => 'bundleAssoc', 'column' => 'baHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
     ['child' => 'bundleAssoc', 'column' => 'baBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 16],
+    // Outbound webhooks (schema 557, ADR 0051 section 6). An endpoint belongs
+    // to its owner and goes with the account (`satellite`, CASCADE, the call
+    // apiTokens makes). A delivery links an event to an endpoint and an
+    // attempt belongs to its delivery, so each goes with either end
+    // (`junction` and `satellite`, CASCADE). The tables are new, so there is
+    // nothing to sweep. webhookEvents.wevTaskID has no foreign key: the event
+    // outlives the task row.
+    ['child' => 'webhookEndpoints', 'column' => 'wepOwnerID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'webhookDeliveries', 'column' => 'wdlEventID', 'parent' => 'webhookEvents', 'pcolumn' => 'wevID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'webhookDeliveries', 'column' => 'wdlEndpointID', 'parent' => 'webhookEndpoints', 'pcolumn' => 'wepID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'webhookAttempts', 'column' => 'watDeliveryID', 'parent' => 'webhookDeliveries', 'pcolumn' => 'wdlID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'webhookEvents', 'column' => 'wevTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
 ];

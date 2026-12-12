@@ -3504,6 +3504,18 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller -- see the note
     # on the plugins directory above.
     setSELinuxContext "$servicelogs/agentreleasesync" httpd_sys_rw_content_t
+    # FOGWebhookSender is the fourth non-root daemon and needs the same thing
+    # for the same reason -- rotation renames and unlinks, so it needs write
+    # on the DIRECTORY, and $servicelogs itself is root's. Its own directory,
+    # as for the other three: an endpoint URL and a response status are not a
+    # plugin, retention or release sync concern.
+    dots "Creating FOG webhook sender log directory"
+    mkdir -p $servicelogs/webhooksender >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $servicelogs/webhooksender >>$error_log 2>&1
+    errorStat $?
+    # Outside the dots/errorStat pair, like every other caller -- see the note
+    # on the plugins directory above.
+    setSELinuxContext "$servicelogs/webhooksender" httpd_sys_rw_content_t
     # Where the web tier records what FOS told it (fogproject#1206). Its own
     # subdirectory for the same reason the plugin runner's is: the writer is
     # the web user, rotation renames and unlinks, and $servicelogs itself is
@@ -7296,11 +7308,13 @@ installInitScript() {
                 "$initdpath/$(basename $unitfile)" >>$error_log 2>&1
         done
     fi
-    # ADR 0010: FOGPluginRunner, FOGRetentionRunner and FOGAgentReleaseSync are
-    # the three daemons that do NOT run as root. The plugin runner executes
-    # third-party plugin code, which runs as the web user everywhere else; the
-    # retention runner needs a database connection and nothing else; the
-    # release sync runner downloads into a directory the web tier serves.
+    # ADR 0010: FOGPluginRunner, FOGRetentionRunner, FOGAgentReleaseSync and
+    # FOGWebhookSender are the four daemons that do NOT run as root. The plugin
+    # runner executes third-party plugin code, which runs as the web user
+    # everywhere else; the retention runner needs a database connection and
+    # nothing else; the release sync runner downloads into a directory the web
+    # tier serves; the webhook sender reads the webhook key file, which is
+    # group-readable by the web user.
     # Their shipped unit/init scripts carry the literal FOGWEBUSER, rewritten
     # here to the real account in the INSTALLED copy only, on the same "cp -f
     # restores the source every run" reasoning as the path substitution above.
@@ -13050,6 +13064,32 @@ _ensureBootPinKey() {
     chmod 0640 "$key" >>$error_log 2>&1
     return 0
 }
+# The key that encrypts an outbound webhook endpoint's signing secret
+# (webhookEndpoints.wepSecretEnc, ADR 0051 section 6).
+#
+# Same shape as _ensureBootPinKey, for the same reasons: 64 hex characters in
+# secrets/ under _pkiRootDir, never overwritten (replacing it makes every
+# stored endpoint secret unusable, and the administrator would have to rotate
+# each one), 0640 root:${apacheuser} in the 0710 directory. Two readers use
+# it: the web tier (SecretBox, to create and rotate) and FOGWebhookSender (to
+# sign), and both run as ${apacheuser}.
+_ensureWebhookKey() {
+    local dir key
+    dir="$(_pkiRootDir)/secrets"
+    key="${dir}/webhook.key"
+    mkdir -p "$dir" >>$error_log 2>&1 || return 1
+    chown root:${apacheuser} "$dir" >>$error_log 2>&1
+    chmod 0710 "$dir" >>$error_log 2>&1
+    if [[ ! -e $key ]]; then
+        if ! (umask 077; openssl rand -hex 32 > "$key") 2>>$error_log; then
+            rm -f "$key" >>$error_log 2>&1
+            return 1
+        fi
+    fi
+    chown root:${apacheuser} "$key" >>$error_log 2>&1
+    chmod 0640 "$key" >>$error_log 2>&1
+    return 0
+}
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
 #
@@ -16373,6 +16413,9 @@ createSSLCA() {
     # The Reveal PIN key. Not fatal: with no key a PIN is issued as before and
     # is simply not recoverable.
     _ensureBootPinKey
+    # The webhook signing-secret key. Not fatal: with no key an endpoint
+    # cannot be created or rotated, and the sender skips what it cannot sign.
+    _ensureWebhookKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths
@@ -18281,8 +18324,9 @@ class Config
  * defines and nothing else.
  */
 define('FOG_BASE_DIR', '${fogprogramdir%/}');
-// The PKI root, read by PHP for secrets/bootpin.key only. PKI_root_dir and
-// not _pkiRootDir: that accessor also runs the PKI migration.
+// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
+// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
+// migration.
 define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "${webdirdest}/commons/fogpaths.php"
     errorStat $?
     dots "Creating redirection index file"
@@ -18504,7 +18548,7 @@ _repairHardenedUmaskModes() {
     [[ $(dirname "$pki") == "${fogprogramdir%/}" ]] || pkiparent=("$(dirname "$pki")")
     for d in "${pkiparent[@]}" "$pki"/{agent,client,root,web} \
         "${snapindir}/ssl" "${snapindir}/ssl/CA" \
-        "${servicelogs}"/{agentreleasesync,fos,plugins,retention} \
+        "${servicelogs}"/{agentreleasesync,fos,plugins,retention,webhooksender} \
         /etc/exports.d /etc/nfs.conf.d /usr/etc/nfs.conf.d \
         "/home/${SVC_user}" "/home/${SVC_user}/.config" \
         "/home/${SVC_user}/.config/autostart"; do

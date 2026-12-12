@@ -158,6 +158,7 @@ class LogViewerManagement extends FOGPage
                     $servicelogname,
                     $snapinhashlogname,
                     $syncreplicatorlogname,
+                    $webhooksenderlogname,
                 ) = self::getSetting([
                     'AGENTRELEASESYNCLOGFILENAME',
                     'FILEDELETEQUEUELOGFILENAME',
@@ -172,6 +173,7 @@ class LogViewerManagement extends FOGPage
                     'SERVICEMASTERLOGFILENAME',
                     'SNAPINHASHLOGFILENAME',
                     'SYNCREPLICATORLOGFILENAME',
+                    'WEBHOOKSENDERLOGFILENAME',
                 ]);
                 $multicastlog = preg_grep(
                     '#('.$multicastlogname.'$)#i',
@@ -233,6 +235,11 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $agentreleasesynclog = array_shift($agentreleasesynclog);
+                $webhooksenderlog = preg_grep(
+                    '#('.$webhooksenderlogname.'$)#i',
+                    $fogfiles
+                );
+                $webhooksenderlog = array_shift($webhooksenderlog);
                 $svcmasterlog = preg_grep(
                     '#('.$servicelogname.'$)#i',
                     $fogfiles
@@ -364,6 +371,15 @@ class LogViewerManagement extends FOGPage
                     ) => (
                         $agentreleasesynclog ?
                         $agentreleasesynclog :
+                        null
+                    ),
+                    (
+                        $webhooksenderlog ?
+                        _('Webhook Sender') :
+                        null
+                    ) => (
+                        $webhooksenderlog ?
+                        $webhooksenderlog :
                         null
                     ),
                 ];

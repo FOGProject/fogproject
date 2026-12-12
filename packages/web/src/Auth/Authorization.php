@@ -402,6 +402,21 @@ class Authorization extends FOGBase
         'apitokenenable' => 'apitoken.edit',
         'apitokendelete' => 'apitoken.delete',
         'issueapitokenfor' => 'apitoken.create',
+        // The Webhooks pane lives under the About page for where an
+        // administrator looks, not for who may see it: it is gated on
+        // webhook.*, not on settings. Each sub is its own permission so one
+        // POST endpoint never decides internally which grant it needs.
+        // Rotate, test and redeliver change or use the signing secret or
+        // send a request from the server, so they need edit.
+        'webhooks' => 'webhook.view',
+        'webhooklist' => 'webhook.view',
+        'webhookdeliveries' => 'webhook.view',
+        'webhookcreate' => 'webhook.create',
+        'webhookedit' => 'webhook.edit',
+        'webhookrotate' => 'webhook.edit',
+        'webhooktest' => 'webhook.edit',
+        'webhookredeliver' => 'webhook.edit',
+        'webhookdelete' => 'webhook.delete',
         // The Boot PINs list lives under FOG Configuration for where an
         // administrator looks, not for who may see it, the same as the API
         // token pane above: it names who requested a PIN for which session,
@@ -884,6 +899,11 @@ class Authorization extends FOGBase
             // to the issuer rather than the owner, which is why it is not
             // folded into edit.
             'apitoken' => ['view', 'create', 'edit', 'delete'],
+            // Outbound webhooks (ADR 0051 section 6). An endpoint is a URL
+            // that FOG sends task outcomes to, signed with a secret. No
+            // schema step seeds it, as for `software`: only a holder of '*'
+            // has it until an administrator grants it to a role.
+            'webhook' => ['view', 'create', 'edit', 'delete'],
             // Reveal PIN (#2213): read an image boot PIN again. Requesting,
             // listing and revoking stay on task.task; showing a credential
             // that was already issued is a different power, so it has its

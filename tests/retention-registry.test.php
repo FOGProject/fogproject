@@ -93,9 +93,9 @@ if (!class_exists(\FOG\Audit\Retention::class, true)) {
 
 $core = Retention::coreRegistry();
 check(
-    'coreRegistry() lists the nine tables ADR 0021, 0022, 0023, design '
-    . '0008, #2322, #2354, #2445 and #2477 name',
-    count($core) === 9,
+    'coreRegistry() lists the eleven tables ADR 0021, 0022, 0023, 0051, '
+    . 'design 0008, #2322, #2354, #2445 and #2477 name',
+    count($core) === 11,
     $failures,
     $checks
 );
@@ -109,6 +109,21 @@ check(
             === $core['hostNetworkConnection']['setting']
         && 'hncLastSeen' === $core['hostNetworkConnection']['date']
         && 'hncID' === $core['hostNetworkConnection']['id'],
+    $failures,
+    $checks
+);
+// The webhook event table and the attempt log share one window (schema 557,
+// ADR 0051 section 6): the registry keeps one window per table, and a dead
+// delivery keeps its 90 days. An event takes its delivery rows with it.
+check(
+    'webhookEvents and webhookAttempts are registered on one setting',
+    isset($core['webhookEvents'], $core['webhookAttempts'])
+        && 'FOG_WEBHOOK_RETENTION_DAYS' === $core['webhookEvents']['setting']
+        && 'FOG_WEBHOOK_RETENTION_DAYS' === $core['webhookAttempts']['setting']
+        && 'wevOccurredAt' === $core['webhookEvents']['date']
+        && 'watTime' === $core['webhookAttempts']['date']
+        && [['table' => 'webhookDeliveries', 'key' => 'wdlEventID']]
+            === $core['webhookEvents']['children'],
     $failures,
     $checks
 );

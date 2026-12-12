@@ -33,6 +33,7 @@ use FOG\Service\MulticastManager;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareHold;
 use FOG\Util\Mailer;
+use FOG\Webhook\Outbox;
 
 /**
  * The queue handling system for FOG's checkin/checkout processes.
@@ -1096,7 +1097,17 @@ class TaskQueue extends TaskingElement
                     throw new \Exception(_('Failed to update host'));
                 }
             }
-            if (!$this->Task->save()) {
+            // The task save and the task.completed webhook event are one
+            // transaction (ADR 0051 section 6): a crash cannot lose the
+            // event or announce a save that did not happen. A refused event
+            // insert is logged and never fails the task.
+            if (!Outbox::transition(
+                $this->Task,
+                Outbox::TASK_COMPLETED,
+                function () {
+                    return $this->Task->save();
+                }
+            )) {
                 throw new \Exception(_('Failed to update Task'));
             }
             // A capture moves its upload only now: the move cannot be run
@@ -1120,6 +1131,14 @@ class TaskQueue extends TaskingElement
                         }
                     } catch (\Throwable $saveError) {
                         $restoreError = $saveError->getMessage();
+                    }
+                    if ('' === $restoreError) {
+                        // The task is not Complete after all, so the event
+                        // written with the save above must not stand.
+                        Outbox::retract(
+                            $this->Task,
+                            Outbox::TASK_COMPLETED
+                        );
                     }
                     if ('' !== $restoreError) {
                         // The task stays Complete, so the next try of FOS

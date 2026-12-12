@@ -732,6 +732,18 @@ class Route extends FOGBase
         'fossecret' => [
             'secretValue',
         ],
+        // A webhook endpoint's signing secret, as a hash and as ciphertext
+        // (ADR 0051 section 6). webhookendpoint is not in $validClasses
+        // (the webhook routes are a fixed set that shows a secret once, on
+        // create and rotate), so no generic route emits it. The entry is
+        // here because the audit trail reads this registry too, and a
+        // credential column that no route happens to expose is still a
+        // credential column.
+        'webhookendpoint' => [
+            'secretHash',
+            'secretEnc',
+            'prevSecretEnc',
+        ],
     ];
     /**
      * Memoized union of the core tiers above and what plugins declare

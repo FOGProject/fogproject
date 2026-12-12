@@ -86,6 +86,7 @@ class RoleManagement extends FOGPage
             'settings' => _('FOG Settings'),
             'report' => _('Reports'),
             'plugin' => _('Plugins'),
+            'webhook' => _('Webhooks'),
             // Adding system.export puts a new row and a new one-checkbox
             // column in this matrix. Labeled so neither reads as the
             // ucfirst() fallback -- `install` and `manage` already rely on

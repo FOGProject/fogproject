@@ -171,6 +171,25 @@ class Retention extends FOGBase
                 'date' => 'hncLastSeen',
                 'id' => 'hncID',
             ],
+            // Outbound webhooks (schema 557, ADR 0051 section 6). The
+            // registry keeps one window per table, so both tables share one
+            // setting, FOG_WEBHOOK_RETENTION_DAYS (default 90, so a dead
+            // delivery keeps its evidence for 90 days). An event is aged by
+            // when it happened and takes its delivery rows with it. The
+            // attempt log is aged by the time of each attempt.
+            'webhookEvents' => [
+                'setting' => 'FOG_WEBHOOK_RETENTION_DAYS',
+                'date' => 'wevOccurredAt',
+                'id' => 'wevID',
+                'children' => [
+                    ['table' => 'webhookDeliveries', 'key' => 'wdlEventID'],
+                ],
+            ],
+            'webhookAttempts' => [
+                'setting' => 'FOG_WEBHOOK_RETENTION_DAYS',
+                'date' => 'watTime',
+                'id' => 'watID',
+            ],
         ];
     }
     /**

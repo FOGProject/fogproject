@@ -157,6 +157,12 @@ class Redaction extends FOGBase
         'regprofile' => [
             'productkey',
         ],
+        // When the previous webhook signing secret stops working after a
+        // rotation: a datetime. It matches only because it is named for the
+        // secret it limits. The secret itself is in Route's tier 2.
+        'webhookendpoint' => [
+            'prevsecretexpires',
+        ],
     ];
     /**
      * Cached per-class union of both Route tiers.
