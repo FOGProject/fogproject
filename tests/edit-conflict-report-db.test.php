@@ -495,7 +495,8 @@ try {
     $thrower->runThrow();
 } catch (ECRSent $sent) {
 }
-$t->check('premise: the same conflict with a UTF-8 value names its input', ['description'] === ((array)ecrEntry($sent, 'description'))['inputs'] ?? null);
+$pe = null === $sent ? [] : (array)ecrEntry($sent, 'description');
+$t->check('premise: the same conflict with a UTF-8 value names its input', ['description'] === ($pe['inputs'] ?? null));
 $_POST = [];
 
 // ---------------------------------------------------------------------------

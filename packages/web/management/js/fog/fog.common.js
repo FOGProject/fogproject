@@ -8211,7 +8211,8 @@ $.editConflictModal = function(res, onApply, onCancel) {
       },
       choice = function(value, text) {
         var id = 'edit-conflict-' + i + '-' + value;
-        return $('<div class="form-check">').append(
+        // text-nowrap: a choice label reads as one phrase, not two lines.
+        return $('<div class="form-check text-nowrap">').append(
           $('<input type="radio" class="form-check-input">')
             .attr({name: 'edit-conflict-' + i, id: id, value: value}),
           $('<label class="form-check-label">').attr('for', id).text(text)
