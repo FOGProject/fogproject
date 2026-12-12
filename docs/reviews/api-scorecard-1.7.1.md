@@ -1,0 +1,70 @@
+# FOG 1.7.1 REST API scorecard, 2026-12-12
+
+Base: the `1.7.1` tag (schema 554). Checked against `packages/web/src/Router/*`,
+the `apiTokens` schema, ADRs 0049-0052 and
+`docs/reviews/api-review-2026-12-10.md`. No live server was called.
+
+The benchmark is common practice across large commercial REST APIs plus the
+relevant IETF documents, not any one vendor.
+
+## Summary
+
+1.7.1 closed the gaps that make the API unsafe to automate against: error
+shape, versioning, lost updates, duplicate creates, unbounded credential
+guessing and unstable paging. The 2026-12-10 review upheld 9 of its 11 claims;
+1.7.1 fixed 7 of those 9. The protocol layer is close to commercial practice.
+The data layer is not: timestamps carry no zone, booleans and empty values are
+mixed, creates answer 200 without `Location`, and lists have no sort, field
+selection or cursor. Tokens cannot be scoped or expired, and there is no push
+channel.
+
+## Scorecard
+
+| Standard | 1.7.0 | 1.7.1 | Evidence in 1.7.1 |
+| --- | --- | --- | --- |
+| Error format (RFC 9457) | Eight shapes, empty 401/404/500 bodies, SQL in a 200 | Met. Problem document plus a stable `code`, `errors[]`, legacy `error` kept | `Router/Problem.php`, `Router/ProblemCode.php` |
+| No internals in errors | PDO text, SQL, node IPs leaked | Met. 5xx carries a request reference only | ADR 0049 rule 5 |
+| Request correlation | None | Met. `FOG-Request-Id` on every response | #2666 |
+| Versioning | None on REST | Met. `/api/v1/` path prefix; unversioned routes frozen | ADR 0050 |
+| Deprecation signaling (RFC 9745, 8594) | None | Met. `Deprecation`, `Sunset`, `Link` helper; column-spelled keys flagged instead of silently dropped | `Router/Deprecation.php` |
+| Correct status codes | 406 for refusals, 501 for misses, no 422 | Met on v1. 422 for field errors, 412, 409, 429, 403 for unviewable classes. Unversioned keeps 400 by design | 1.7.1 release notes, API table |
+| Optimistic concurrency | Last writer wins silently | Met. `ETag` on GET and PUT, `If-Match` gives 412, opt-in | `Router/ETag.php` |
+| Idempotent POST | None | Met. `Idempotency-Key`, 24 h, replay header, 422 on key reuse, 409 in flight | `Router/Idempotency.php` |
+| Rate limiting | None | Met. Per principal, per IP, failed-auth limit; `Retry-After`, `RateLimit-Policy` | `Router/RateLimit.php` |
+| Stable pagination order | No tie-breaker | Met. Falls back to `id` | #2678 |
+| Spec published, auth-gated | Public, leaks plugin inventory | Met. Login required | #2705 |
+| Spec version | OpenAPI 3.0.3 | Partial. Still 3.0.3 | `OpenAPI::OAS_VERSION` |
+| Token auth | Hashed Bearer tokens | Partial. No scopes, no expiry | `apiTokens` has no scope or expiry column |
+| Machine credentials (OAuth2 client credentials) | No | Missing | No OAuth code under `src/Router`, `src/Auth` |
+| Events or webhooks | Polling only | Missing. Catalog designed, deferred to 2.0 | ADR 0051 |
+| Async job handle | No | Missing. Task create returns success; the task is found by polling the list | ADR 0051 context |
+| Create returns 201 and `Location` | 200, no `Location` | Missing, except `POST /snapin/createwithfile` | `Route::create()` |
+| PATCH for partial update | No route | Missing. PUT already means partial update, which is non-standard | No PATCH route registered; only `Auth/CSRF.php` lists the verb |
+| Timestamps (RFC 3339 with zone) | `Y-m-d H:i:s`, no zone, declared `date-time` | Missing. Unchanged | `OpenAPI.php` SQL-type map; `Base/StorageEpoch.php` for the zone boundary |
+| Consistent booleans and nulls | `"0"`/`0`, `''`/`null` mixed | Missing. Unchanged | Review, "Other things an integrator trips on" |
+| Consistent casing, clean envelope | camelCase plus `DT_RowId`, `_lang`, `recordsTotal` | Missing. DataTables fields still in the API envelope | `OpenAPI.php` list schema |
+| Resource-style paths | Verbs optional (`/create`, `/edit`, `/delete`) | Mostly met. `POST /host`, `PUT /host/1`, `DELETE /host/1` work; `/join`, `/cancel`, `/count`, `/names`, `/ids` stay RPC-style | Route table in `Route.php` |
+| Pagination style | Offset | Partial. Offset with `nextUrl`; no cursor | `start`, `length`; `FOGManagerController::MAX_ROWS` |
+| Sorting, field selection | `expand` only | Missing. No `sort` or `fields` parameter | Documented query parameters |
+| Filtering | Equality, comma for OR | Partial. No ranges, no comparison operators, no date windows | `filter` parameter in `OpenAPI.php` |
+
+## Open gaps, ranked
+
+Ranked by how soon a real integration hits them.
+
+| # | Gap | Why it matters | Fix type | Size |
+| --- | --- | --- | --- | --- |
+| 1 | Token scopes and expiry | A read-only CI job holds a token that can delete hosts, forever | Additive (ADR 0052; NULL means full scope) | 4-6 files; schema yes; reversible; lab run |
+| 2 | Timestamps without a zone | A `date-time` value that is not RFC 3339 breaks generated clients | Doc fix additive; value change v1 or v2 | Doc: 1 file. Value: emitter-wide |
+| 3 | No push for task outcomes | Every integration polls; cancel and non-imaging failure fire nothing in-process | Fire points additive; delivery per ADR 0051 | Fire points: 3-4 files, no schema |
+| 4 | No job handle for tasks | Starting a deploy gives no handle to watch it | Additive: return the task id and a `Location` | 2-3 files, no schema |
+| 5 | Create answers 200 without `Location` | Codegen and HTTP libraries expect 201 | Breaking on unversioned; fine on v1 | 1-2 files |
+| 6 | Mixed booleans and `''` vs `null` | Typed clients need per-field coercion | Breaking; v1 or v2 | Emitter-wide |
+| 7 | No `sort` or `fields`, equality-only filters | Over-fetching; "changed since" queries impossible | Additive | 2-3 files, no schema |
+| 8 | DataTables fields in the API envelope | UI concerns in the contract | Breaking; v1 or v2 | Moderate |
+| 9 | No PATCH; PUT is partial | Surprises clients sending a full PUT | Additive: PATCH as the partial alias, document PUT | 1-2 files |
+| 10 | No OAuth2 client credentials | Enterprise tooling expects it | Additive, larger | Several files; schema yes |
+| 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change |
+
+Items 1, 3 (fire points), 4, 7 and 9 can ship in 1.7.x without breaking
+anyone. Items 2, 5, 6 and 8 need `/api/v1/` (while it has no consumers) or a v2.
