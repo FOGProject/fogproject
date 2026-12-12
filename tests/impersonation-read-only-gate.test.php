@@ -274,6 +274,20 @@ check(
     $fails,
     $checks
 );
+// PATCH is the same route as PUT (ADR 0050 section 9): the route name and the
+// permission are the same, and no allowlist entry names PATCH.
+check(
+    'a generic update route is not open to a span on PATCH, as on PUT',
+    !apiPermits('host.edit', 'update', 'PATCH'),
+    $fails,
+    $checks
+);
+check(
+    'userpref PATCH is not open to a span (the allowlist names no PATCH)',
+    !apiPermits(null, 'userpref', 'PATCH'),
+    $fails,
+    $checks
+);
 check(
     'a generic delete route is permitted to a span',
     !apiPermits('host.delete', 'delete', 'DELETE'),

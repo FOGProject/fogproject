@@ -1963,23 +1963,31 @@ class OpenAPI extends FOGBase
         ];
         if ($writable) {
             if ($createEdit) {
-                $paths['/' . $class . '/{id}']['put'] = self::_op(
-                    $class,
-                    'update',
-                    sprintf(_('Update a %s'), $class),
-                    _('Also reachable as /update and /edit. Send only the fields '
-                        . 'being changed.'),
-                    self::_withHeaders(
-                        self::_withDeprecationHeaders(self::_entityResponse($ref)),
-                        '200',
-                        ['ETag']
-                    )
-                    + self::_errorResponse('400', self::_editBadRequest($class))
-                    + self::_errorResponse('409', self::_nameTaken())
-                    + self::_preconditionResponses(),
-                    [['$ref' => '#/components/parameters/IfMatch']],
-                    self::_entityBody(self::updateRef($ref))
-                );
+                // PATCH and PUT are one route on one handler (ADR 0050
+                // section 9): the same permission, schemas and responses.
+                // Only the operationId differs. PUT keeps the route's own, Update.
+                foreach (['put' => '', 'patch' => 'Patch'] as $verb => $action) {
+                    $paths['/' . $class . '/{id}'][$verb] = self::_op(
+                        $class,
+                        'update',
+                        sprintf(_('Update a %s'), $class),
+                        _('Also reachable as /update and /edit. Send only the fields '
+                            . 'being changed. On 1.x PUT is also a partial update. '
+                            . 'That is a known deviation from RFC 9110, and PATCH '
+                            . 'is the verb to use for it.'),
+                        self::_withHeaders(
+                            self::_withDeprecationHeaders(self::_entityResponse($ref)),
+                            '200',
+                            ['ETag']
+                        )
+                        + self::_errorResponse('400', self::_editBadRequest($class))
+                        + self::_errorResponse('409', self::_nameTaken())
+                        + self::_preconditionResponses(),
+                        [['$ref' => '#/components/parameters/IfMatch']],
+                        self::_entityBody(self::updateRef($ref)),
+                        $action
+                    );
+                }
             }
             $paths['/' . $class . '/{id}']['delete'] = self::_op(
                 $class,
@@ -2252,39 +2260,78 @@ class OpenAPI extends FOGBase
                 true
             )
         ) {
+            // One whole msgid for each document. The unversioned text is the
+            // msgid it always had, so its translations stay.
+            if (self::$_v1) {
+                $taskDescription = _('Body accepts taskTypeID (required), taskName, shutdown, '
+                    . 'debug, deploySnapins, snapinAbortOnFailure, '
+                    . 'cancelSnapins (capture only), '
+                    . 'passreset, sessionjoin, wol, firmwareFirst (Deploy '
+                    . 'only), imageID (group only) '
+                    . 'and conflicts (group only: "replace" cancels the '
+                    . 'queued tasks of members that already have one; '
+                    . 'exclude or omitted skips them; any other value '
+                    . 'answers 400) '
+                    . 'and splitByStorageGroup (group only, Multi-Cast: '
+                    . 'true starts one session for each storage group '
+                    . 'the hosts resolve to). Without it, hosts in two '
+                    . 'or more storage groups create nothing and answer '
+                    . '400 with the groups and their host counts in the '
+                    . 'error. '
+                    . 'A success answers 201 with `tasks`, one '
+                    . '`{id, url}` entry for each task made. A '
+                    . 'group deploy lists every task, and a '
+                    . 'multicast lists the task of every host in '
+                    . 'every session. `Location` names the task '
+                    . 'only when exactly one was made. A snapin task on a '
+                    . 'host that already holds a task converts it: that '
+                    . 'answers 200 with the held task, and no `Location`, '
+                    . 'because nothing was created. A request '
+                    . 'that makes no task, such as a group '
+                    . 'wake-up, answers 200 with an empty '
+                    . '`tasks`. '
+                    . 'Wake-on-lan is this route with wol set, not a route '
+                    . 'of its own. The caller also needs '
+                    . 'tasktype.{taskTypeID} (or tasktype.*); without it '
+                    . 'the answer is 403. The generic create and update '
+                    . 'routes for task and scheduledtask check the same '
+                    . 'permission against the row\'s type.');
+            } else {
+                $taskDescription = _('Body accepts taskTypeID (required), taskName, shutdown, '
+                    . 'debug, deploySnapins, snapinAbortOnFailure, '
+                    . 'cancelSnapins (capture only), '
+                    . 'passreset, sessionjoin, wol, firmwareFirst (Deploy '
+                    . 'only), imageID (group only) '
+                    . 'and conflicts (group only: "replace" cancels the '
+                    . 'queued tasks of members that already have one; '
+                    . 'exclude or omitted skips them; any other value '
+                    . 'answers 400) '
+                    . 'and splitByStorageGroup (group only, Multi-Cast: '
+                    . 'true starts one session for each storage group '
+                    . 'the hosts resolve to). Without it, hosts in two '
+                    . 'or more storage groups create nothing and answer '
+                    . '400 with the groups and their host counts in the '
+                    . 'error. '
+                    . 'A success answers '
+                    . '200 with no body content, so read the queued task '
+                    . 'from the task list. '
+                    . 'Wake-on-lan is this route with wol set, not a route '
+                    . 'of its own. The caller also needs '
+                    . 'tasktype.{taskTypeID} (or tasktype.*); without it '
+                    . 'the answer is 403. The generic create and update '
+                    . 'routes for task and scheduledtask check the same '
+                    . 'permission against the row\'s type.');
+            }
             $paths['/' . $class . '/{id}/task'] = [
                 'parameters' => [self::_idParameter()],
                 'post' => self::_op(
                     $class,
                     'task',
                     sprintf(_('Queue a task against a %s'), $class),
-                    _('Body accepts taskTypeID (required), taskName, shutdown, '
-                        . 'debug, deploySnapins, snapinAbortOnFailure, '
-                        . 'cancelSnapins (capture only), '
-                        . 'passreset, sessionjoin, wol, firmwareFirst (Deploy '
-                        . 'only), imageID (group only) '
-                        . 'and conflicts (group only: "replace" cancels the '
-                        . 'queued tasks of members that already have one; '
-                        . 'exclude or omitted skips them; any other value '
-                        . 'answers 400) '
-                        . 'and splitByStorageGroup (group only, Multi-Cast: '
-                        . 'true starts one session for each storage group '
-                        . 'the hosts resolve to). Without it, hosts in two '
-                        . 'or more storage groups create nothing and answer '
-                        . '400 with the groups and their host counts in the '
-                        . 'error. '
-                        . 'A success answers '
-                        . '200 with no body content, so read the queued task '
-                        . 'from the task list. '
-                        . 'Wake-on-lan is this route with wol set, not a route '
-                        . 'of its own. The caller also needs '
-                        . 'tasktype.{taskTypeID} (or tasktype.*); without it '
-                        . 'the answer is 403. The generic create and update '
-                        . 'routes for task and scheduledtask check the same '
-                        . 'permission against the row\'s type.'),
+                    $taskDescription,
                     self::_withHeaders(
-                        self::_emptyResponse(),
-                        '200',
+                        self::_taskCreatedResponse(),
+                        self::$_v1 ? '201' : '200',
                         ['Idempotent-Replayed']
                     )
                     + self::_errorResponse(
@@ -2938,6 +2985,66 @@ class OpenAPI extends FOGBase
         ];
 
         return ['201' => $created];
+    }
+
+    /**
+     * The success response of a task create.
+     *
+     * The unversioned route answers 200 and a placeholder body, as before. On
+     * v1 it answers 201 with the tasks it made and a Location when it made
+     * one. A request that makes no task still succeeds, with an empty list.
+     *
+     * @return array
+     */
+    private static function _taskCreatedResponse()
+    {
+        if (!self::$_v1) {
+            return self::_emptyResponse();
+        }
+        $content = [
+            'application/json' => [
+                'schema' => [
+                    'type' => 'object',
+                    'required' => ['tasks'],
+                    'properties' => [
+                        'tasks' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'required' => ['id', 'url'],
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'url' => [
+                                        'type' => 'string',
+                                        'description' => _('The v1 URL of the task, for example /api/v1/task/12.')
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ];
+
+        return [
+            '201' => [
+                'description' => _('The tasks made, one entry each. Location names '
+                    . 'the task when exactly one was made.'),
+                'content' => $content,
+                'headers' => [
+                    'Location' => ['$ref' => '#/components/headers/Location']
+                ]
+            ],
+            '200' => [
+                'description' => _('Success, but no task was made, so `tasks` is empty.'),
+                'content' => $content,
+                'headers' => [
+                    'Idempotent-Replayed' => [
+                        '$ref' => '#/components/headers/Idempotent-Replayed'
+                    ]
+                ]
+            ]
+        ];
     }
 
     /**

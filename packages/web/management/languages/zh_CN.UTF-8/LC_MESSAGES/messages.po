@@ -2012,7 +2012,7 @@ msgstr ""
 msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent trailing path segment; both take field=value pairs joined with &."
 msgstr ""
 
-msgid "Also reachable as /update and /edit. Send only the fields being changed."
+msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
@@ -2510,6 +2510,9 @@ msgid "Blocked"
 msgstr ""
 
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgstr ""
+
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
 #, fuzzy
@@ -14782,6 +14785,9 @@ msgstr "成功"
 msgid "Success"
 msgstr "访问"
 
+msgid "Success, but no task was made, so `tasks` is empty."
+msgstr ""
+
 #, fuzzy
 msgid "Success."
 msgstr "访问"
@@ -16817,6 +16823,9 @@ msgstr ""
 msgid "The task type ids that need an init image."
 msgstr ""
 
+msgid "The tasks made, one entry each. Location names the task when exactly one was made."
+msgstr ""
+
 msgid "The term goes in q. limit caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Within a class, names that start with the term sort first. Both fields may also be sent as POST body fields. Also reachable as /search."
 msgstr ""
 
@@ -16869,6 +16878,9 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
+
+msgid "The v1 URL of the task, for example /api/v1/task/12."
+msgstr ""
 
 #, fuzzy
 msgid "The value is never shown again"

@@ -458,9 +458,14 @@ class MulticastSession extends FOGController
                 $sessionID,
             ];
         }
-        list($first_id, $affected_rows) = (new TaskManager())
-            ->insertBatch($batchFields, $batchTask);
-        $ids = range($first_id, ($first_id + $affected_rows - 1));
+        // The exact id of every task row, not range(first, first + rows - 1):
+        // that is wrong across insert chunks and when
+        // auto_increment_increment is above 1.
+        $ids = (new TaskManager())
+            ->insertBatch($batchFields, $batchTask)['ids'];
+        if (count($ids) !== count($batchTask)) {
+            throw new \Exception(_('Failed to create multicast task'));
+        }
         $multicastsessionassocs = [];
         foreach ($batchTask as $index => $val) {
             $multicastsessionassocs[] = [

@@ -1875,8 +1875,8 @@ msgstr "Dostępne również jako /delete i /remove. Sukces zwraca 200 bez obiekt
 msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent trailing path segment; both take field=value pairs joined with &."
 msgstr "Dostępne również jako /list i /all. Filtrowanie przez ?filter= lub równoważny końcowy segment ścieżki; oba przyjmują pary pole=wartość połączone znakiem &."
 
-msgid "Also reachable as /update and /edit. Send only the fields being changed."
-msgstr "Dostępne również jako /update i /edit. Wysyłaj tylko zmieniane pola."
+msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
 msgstr ""
@@ -2333,6 +2333,10 @@ msgstr "Zablokowane"
 
 #, fuzzy
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgstr "Treść żądania przyjmuje taskTypeID (wymagane), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (tylko przechwytywanie), passreset, sessionjoin, wol, imageID (tylko grupa) oraz conflicts (tylko grupa: „replace” anuluje zadania w kolejce komputerów, które już mają zadanie; „exclude” lub pominięcie parametru wyklucza te komputery; każda inna wartość powoduje odpowiedź 400). Powodzenie zwraca kod 200 bez treści odpowiedzi, dlatego odczytaj zadanie z listy zadań. Wake-on-LAN korzysta z tego samego punktu końcowego z ustawionym wol, a nie z osobnego punktu końcowego. Wywołujący musi również mieć uprawnienie tasktype.{taskTypeID} (lub tasktype.*); bez niego odpowiedź ma kod 403. Ogólne punkty końcowe tworzenia i aktualizacji task oraz scheduledtask sprawdzają to samo uprawnienie dla typu rekordu."
+
+#, fuzzy
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "Treść żądania przyjmuje taskTypeID (wymagane), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (tylko przechwytywanie), passreset, sessionjoin, wol, imageID (tylko grupa) oraz conflicts (tylko grupa: „replace” anuluje zadania w kolejce komputerów, które już mają zadanie; „exclude” lub pominięcie parametru wyklucza te komputery; każda inna wartość powoduje odpowiedź 400). Powodzenie zwraca kod 200 bez treści odpowiedzi, dlatego odczytaj zadanie z listy zadań. Wake-on-LAN korzysta z tego samego punktu końcowego z ustawionym wol, a nie z osobnego punktu końcowego. Wywołujący musi również mieć uprawnienie tasktype.{taskTypeID} (lub tasktype.*); bez niego odpowiedź ma kod 403. Ogólne punkty końcowe tworzenia i aktualizacji task oraz scheduledtask sprawdzają to samo uprawnienie dla typu rekordu."
 
 msgid "Boot File Deleted"
@@ -13338,6 +13342,9 @@ msgstr "Powodzenie"
 msgid "Success"
 msgstr "Operacja zakończona powodzeniem."
 
+msgid "Success, but no task was made, so `tasks` is empty."
+msgstr ""
+
 msgid "Success."
 msgstr "Operacja zakończona powodzeniem."
 
@@ -15282,6 +15289,9 @@ msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 msgid "The task type ids that need an init image."
 msgstr "Identyfikatory typów zadań wymagających obrazu init."
 
+msgid "The tasks made, one entry each. Location names the task when exactly one was made."
+msgstr ""
+
 msgid "The term goes in q. limit caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Within a class, names that start with the term sort first. Both fields may also be sent as POST body fields. Also reachable as /search."
 msgstr "Wyszukiwany termin jest w parametrze q. limit ogranicza wyniki DLA KAŻDEJ KLASY, nie łącznie, a ta trasa nie obsługuje stronicowania — nie ma nextUrl. W obrębie klasy najpierw są nazwy zaczynające się od terminu. Oba pola można też wysłać w treści POST. Dostępna również jako /search."
 
@@ -15331,6 +15341,9 @@ msgstr "Przesłany plik przekracza upload_max_filesize"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Przesłano tylko część pliku"
+
+msgid "The v1 URL of the task, for example /api/v1/task/12."
+msgstr ""
 
 #, fuzzy
 msgid "The value is never shown again"
@@ -18638,6 +18651,9 @@ msgstr "{node}"
 
 #~ msgid "Also confirm that the database is indeed running"
 #~ msgstr "Sprawdź również, czy baza danych działa"
+
+#~ msgid "Also reachable as /update and /edit. Send only the fields being changed."
+#~ msgstr "Dostępne również jako /update i /edit. Wysyłaj tylko zmieniane pola."
 
 #~ msgid "Applications"
 #~ msgstr "Aplikacje"

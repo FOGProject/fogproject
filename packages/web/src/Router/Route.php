@@ -1381,7 +1381,7 @@ class Route extends FOGBase
      * have no other route: GET reads them as nothing, so the list is empty.
      *
      * @param string $path The request path, as the router sees it.
-     * @param array|null $verbs The verbs to test. Null tests the usual five.
+     * @param array|null $verbs The verbs to test. Null tests the usual six.
      *                          The unmatched-405 branch passes the verbs
      *                          FastRoute listed, so no verb is added to them.
      *
@@ -1391,7 +1391,7 @@ class Route extends FOGBase
     {
         $allowed = [];
         if (null === $verbs) {
-            $verbs = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'];
+            $verbs = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
         }
         foreach ($verbs as $verb) {
             $result = self::$router->dispatch($verb, (string)$path);
@@ -4042,7 +4042,12 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/pendingmacs', [__CLASS__, 'pendingmacs'], 'pendingmacs');
         self::_registerRoute($r, 'GET', '/whoami', [__CLASS__, 'whoami'], 'whoami');
         self::_registerRoute($r, 'GET', '/logfiles/[i:id]', [__CLASS__, 'logfiles'], 'logfiles');
-        self::_registerRoute($r, 'PUT', "{$expandedc}/[i:id]/[update|edit]?", [__CLASS__, 'edit'], 'update');
+        // PATCH is the same route as PUT (ADR 0050 section 9): one handler and
+        // one route name, so the permission, the token scope, If-Match and the
+        // impersonation gate are the ones PUT has. A PUT here is already a
+        // partial update, which RFC 9110 does not allow; PATCH is the verb
+        // that says so.
+        self::_registerRoute($r, 'PUT|PATCH', "{$expandedc}/[i:id]/[update|edit]?", [__CLASS__, 'edit'], 'update');
         self::_registerRoute($r, 'POST', "{$expandedk}/[i:id]/[task]", [__CLASS__, 'task'], 'task');
         self::_registerRoute($r, 'POST', '/snapin/createwithfile', [__CLASS__, 'createSnapinWithFile'], 'snapinCreateWithFile');
         self::_registerRoute($r, 'POST', '/storagegroup/[i:id]/uploadsnapinfiles', [__CLASS__, 'uploadSnapinFiles'], 'uploadSnapinFiles');
@@ -4064,7 +4069,7 @@ class Route extends FOGBase
             self::_registerRoute($r, 'PUT', "{$expandedr}/join", [__CLASS__, 'refuseClassWrite'], 'joinupdate');
             self::_registerRoute($r, 'POST', "{$expandedr}/join", [__CLASS__, 'refuseClassWrite'], 'join');
             self::_registerRoute($r, 'POST', "{$expandedr}/import", [__CLASS__, 'refuseClassWrite'], 'classimport');
-            self::_registerRoute($r, 'PUT', "{$expandedr}/[i:id]/[update|edit]?", [__CLASS__, 'refuseClassWrite'], 'update');
+            self::_registerRoute($r, 'PUT|PATCH', "{$expandedr}/[i:id]/[update|edit]?", [__CLASS__, 'refuseClassWrite'], 'update');
             self::_registerRoute($r, 'POST', "{$expandedr}/[create|new]?", [__CLASS__, 'refuseClassWrite'], 'create');
         }
         $refusedTask = array_values(
@@ -11653,7 +11658,19 @@ class Route extends FOGBase
                 $packageArgs[] = [];
                 $packageArgs[] = $firmwareFirst;
             }
-            $class->createImagePackage(...$packageArgs);
+            // A host may already hold a task, and a snapin task converts it
+            // and makes none. Read its id before the call to tell the two.
+            $had = self::heldTaskID($class);
+            $made = $class->createImagePackage(...$packageArgs);
+            // v1 only (ADR 0050 section 9): the answer names the tasks. The
+            // unversioned route keeps its 200 and the placeholder body.
+            if (Problem::$strict) {
+                $ids = self::createdTaskIDs($class, $made);
+                self::_sendTasksCreated(
+                    $ids,
+                    self::tasksWereCreated($ids, $had)
+                );
+            }
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
             // Nothing was created. A 400 that names the groups, so an API
@@ -11677,6 +11694,113 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
+    }
+    /**
+     * The ids of the tasks a task create made, from what it returned.
+     *
+     * A Host keeps the task it holds after the call in its `task` relation: a
+     * new one, or the one it had when the call converted it (see
+     * tasksWereCreated()). A Group returns `sessions` for a multicast deploy,
+     * each with the `taskIDs` of its session. Any other group task returns
+     * the batch insert's exact `ids`, read from the server for every chunk,
+     * so a concurrent insert or an auto_increment_increment above 1 cannot
+     * skew them. A task type that makes no task, such as a group wake-up,
+     * gives no id.
+     *
+     * @param object $class The Host or Group the task was made for.
+     * @param mixed  $made  What createImagePackage() returned.
+     *
+     * @return array<int> The task ids, in the order made.
+     */
+    public static function createdTaskIDs($class, $made)
+    {
+        $ids = [];
+        if ($class instanceof Host) {
+            $ids[] = self::heldTaskID($class);
+        } elseif (is_array($made) && isset($made['sessions'])) {
+            foreach ((array)$made['sessions'] as $session) {
+                foreach ((array)($session['taskIDs'] ?? []) as $taskID) {
+                    $ids[] = (int)$taskID;
+                }
+            }
+        } elseif (is_array($made)) {
+            foreach ((array)($made['ids'] ?? []) as $taskID) {
+                $ids[] = (int)$taskID;
+            }
+        }
+
+        return array_values(array_filter($ids, static function ($id) {
+            return $id > 0;
+        }));
+    }
+    /**
+     * The id of the valid task a Host holds, or 0 for none (or a Group).
+     *
+     * @param object $class The Host or Group.
+     *
+     * @return int
+     */
+    public static function heldTaskID($class)
+    {
+        if (!($class instanceof Host)) {
+            return 0;
+        }
+        $task = $class->get('task');
+
+        return ($task instanceof Task && $task->isValid())
+            ? (int)$task->get('id')
+            : 0;
+    }
+    /**
+     * Did a task create make its tasks, or only reuse one?
+     *
+     * A snapin task on a host that already holds a task converts that task
+     * and keeps its id. The id after the call is then the id before it, and
+     * nothing was created.
+     *
+     * @param array<int> $ids The ids from createdTaskIDs().
+     * @param int        $had The id heldTaskID() read before the call.
+     *
+     * @return bool
+     */
+    public static function tasksWereCreated(array $ids, $had)
+    {
+        if (count($ids) < 1) {
+            return false;
+        }
+
+        return !(1 === count($ids) && (int)$had > 0 && $ids[0] === (int)$had);
+    }
+    /**
+     * Ends a v1 task create (ADR 0050 section 9).
+     *
+     * 201 with `{"tasks": [{"id", "url"}, ...]}`, one entry for each task
+     * made. `Location` names the task only when exactly one was made. When no
+     * task was made the request still succeeded, as it does unversioned, so
+     * the answer is 200 with an empty `tasks`. When the call only reused a
+     * task the host held, the answer is 200 with that task, and no Location:
+     * the handle is useful, but nothing was created.
+     *
+     * @param array<int> $ids     The ids from createdTaskIDs().
+     * @param bool       $created False when the call reused a held task.
+     *
+     * @return void
+     */
+    private static function _sendTasksCreated(array $ids, $created = true)
+    {
+        $tasks = [];
+        foreach ($ids as $id) {
+            $tasks[] = ['id' => $id, 'url' => self::_v1Url('task', $id)];
+        }
+        if ($created && 1 === count($ids)) {
+            self::_v1Location('task', $ids[0]);
+        }
+        self::sendResponse(
+            ($created && count($ids) > 0)
+                ? HTTPResponseCodes::HTTP_CREATED
+                : HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['tasks' => $tasks], JSON_UNESCAPED_SLASHES)
+        );
     }
     /**
      * Refuses a create whose `name` is already taken.
@@ -12135,10 +12259,20 @@ class Route extends FOGBase
         if (headers_sent()) {
             return;
         }
-        header(
-            'Location: ' . self::$_webrootbase . self::API_V1_SEGMENT . '/'
-            . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id)
-        );
+        header('Location: ' . self::_v1Url($classname, $id));
+    }
+    /**
+     * The v1 URL of one object: `<webroot>api/v1/<class>/<id>`.
+     *
+     * @param string $classname The lowercased class.
+     * @param mixed  $id        The object's id.
+     *
+     * @return string
+     */
+    private static function _v1Url($classname, $id)
+    {
+        return self::$_webrootbase . self::API_V1_SEGMENT . '/'
+            . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id);
     }
     /**
      * Creates a Snapin from a multipart/form-data POST that includes

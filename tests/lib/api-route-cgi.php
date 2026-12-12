@@ -70,6 +70,13 @@ function apiRouteBindRealDb($database)
         false === $pass ? '' : $pass,
         [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
     );
+    // An auto_increment step for this child's connection only. SESSION, not
+    // GLOBAL: a global change reaches every other client of the server and
+    // needs a privilege a test user may not hold.
+    $step = (int)getenv('SNAP_AI_STEP');
+    if ($step > 1) {
+        $pdo->exec('SET SESSION auto_increment_increment = ' . $step);
+    }
     directoryTestBindPdodb($pdo);
 }
 
@@ -176,7 +183,9 @@ function apiRouteChild()
         FogTestHarness::setStatic('FOGBase', $property, $value);
     }
     // User 2 exists only in the real-database seed (a second principal).
-    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['*']]);
+    // SNAP_PERMS=<a,b>: user 1 holds only these permissions, not '*'.
+    $perms = '' !== (string)getenv('SNAP_PERMS') ? explode(',', (string)getenv('SNAP_PERMS')) : ['*'];
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms, 2 => ['*']]);
     // SNAP_SESSION=1: the request arrives with a valid session, so the
     // router sees an already-authenticated user before any credential test.
     if ($realDb && '1' === (string)getenv('SNAP_SESSION')) {

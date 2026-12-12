@@ -44,6 +44,7 @@ $issue = $pdo->prepare(
 );
 $tokens = [
     'fog_scope_view' => ['view', '["host.view"]', null],
+    'fog_scope_edit' => ['edit', '["host.view","host.edit"]', null],
     'fog_scope_none' => ['none', '[]', null],
     'fog_scope_future' => ['future', '["host.view"]', $future],
     'fog_scope_expired' => ['expired', null, $past],
@@ -52,13 +53,13 @@ foreach ($tokens as $plain => $cols) {
     $issue->execute([$cols[0], hash('sha256', $plain), $cols[1], $cols[2]]);
 }
 
-$as = static function ($token, $method, $uri) use ($db) {
+$as = static function ($token, $method, $uri, $body = '') use ($db) {
     return wsafeRequest(
         __FILE__,
         $db,
         $method,
         $uri,
-        '',
+        $body,
         ['HTTP_AUTHORIZATION' => 'Bearer ' . $token],
         false
     );
@@ -83,6 +84,19 @@ $t->check(
 );
 $r = $as('fog_scope_view', 'GET', '/fog/image/1');
 $t->check('scoped host.view: GET image is 403, got ' . $r['status'], 403 === $r['status']);
+
+// PATCH is the same route as PUT, so a scope narrows it the same way (ADR 0050
+// section 9): host.view cannot write by either verb; host.edit can by both.
+foreach (['PUT', 'PATCH'] as $verb) {
+    foreach (['/fog/host/1', '/fog/api/v1/host/1'] as $uri) {
+        $r = $as('fog_scope_view', $verb, $uri, '{"description":"scoped"}');
+        $t->check("scoped host.view: $verb $uri is 403, got " . $r['status'], 403 === $r['status']);
+        $r = $as('fog_scope_edit', $verb, $uri, '{"description":"scoped"}');
+        $t->check("scoped host.edit: $verb $uri is 200, got " . $r['status'], 200 === $r['status']);
+        $r = $as('fog_scope_none', $verb, $uri, '{"description":"scoped"}');
+        $t->check("scope []: $verb $uri is 403, got " . $r['status'], 403 === $r['status']);
+    }
+}
 
 // An empty list denies everything.
 $r = $as('fog_scope_none', 'GET', '/fog/host/1');

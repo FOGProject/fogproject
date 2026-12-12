@@ -94,6 +94,9 @@ $t->check('list whereItems=somefilter', 'somefilter' === ($vars['whereItems'] ??
 // (optional).
 assertFound($t, 'PUT /host/5 (no suffix)', 'PUT', '/host/5');
 assertFound($t, 'PUT /host/5/update', 'PUT', '/host/5/update');
+assertFound($t, 'PATCH /host/5 (no suffix)', 'PATCH', '/host/5');
+assertFound($t, 'PATCH /host/5/update', 'PATCH', '/host/5/update');
+assertFound($t, 'PATCH /host/5/edit', 'PATCH', '/host/5/edit');
 
 // create: mandatory class prefix + trailing no-colon literal (optional).
 assertFound($t, 'POST /host (bare)', 'POST', '/host');
