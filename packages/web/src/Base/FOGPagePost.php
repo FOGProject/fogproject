@@ -70,7 +70,8 @@ trait FOGPagePost
      * (FOGController::applyEditBase()).
      *
      * @return array ['applied' => whether any part was applied,
-     *                'keyOk' => whether the key id matched]
+     *                'keyOk' => whether the key id matched,
+     *                'at' => when the page loaded, or absent]
      */
     private function _applyEditBaseline()
     {
@@ -95,9 +96,251 @@ trait FOGPagePost
             && is_string($base['keyId'] ?? null)
             && hash_equals($current, $base['keyId']);
 
+        $at = $base['at'] ?? '';
+
         return [
             'applied' => $this->obj->applyEditBase($base, $keyOk),
-            'keyOk' => $keyOk
+            'keyOk' => $keyOk,
+            // When the page loaded, for the who-changed-it lookup of a 409.
+            // Only a well-formed time; anything else means no lookup.
+            'at' => is_string($at)
+                && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $at)
+                ? $at : ''
+        ];
+    }
+
+    /**
+     * The `conflicts` of an edit save's 409, one entry per field.
+     *
+     * A scalar field: field, label, yours, theirs, yoursHash, theirsHash,
+     * and inputs: every posted field that holds the user's value. A secret
+     * field: the same without yours and theirs, plus changed and secret. A
+     * list: field, label, list, and yours and theirs as added/removed sets.
+     * Each may add base (the value the page loaded), by and when; see
+     * _editConflictHistory(). The modal shows by and when. base is in the
+     * shape the feature's spec set for the 409 and has no reader in the
+     * page yet.
+     *
+     * The label is the column key. The page reads the form's own label for
+     * the input, which is translated and names the field the way the user
+     * sees it.
+     *
+     * @param array  $conflicts EditConflict::conflicts()
+     * @param string $at        when the page loaded, or ''
+     *
+     * @return array
+     */
+    private function _editConflictReport(array $conflicts, $at)
+    {
+        $canAudit = Authorization::can('audit.view');
+        // The subject type exactly as Audit::changes() writes it. If that
+        // writer changes its form, the who-changed-it lookup finds nothing.
+        $type = strtolower(self::shortName($this->obj));
+        $id = (int)$this->obj->get('id');
+        $out = [];
+        foreach ($conflicts as $c) {
+            $field = (string)($c['field'] ?? '');
+            $entry = ['field' => $field, 'label' => $field];
+            $baseHash = '';
+            if (!empty($c['list'])) {
+                $entry['list'] = true;
+                $entry['yours'] = $c['yours'];
+                $entry['theirs'] = $c['theirs'];
+            } else {
+                if (!empty($c['secret'])) {
+                    $entry['secret'] = true;
+                    $entry['changed'] = true;
+                } else {
+                    $entry['yours'] = $c['yours'];
+                    $entry['theirs'] = $c['theirs'];
+                    $baseHash = (string)($c['baseHash'] ?? '');
+                }
+                $entry['yoursHash'] = $c['yoursHash'];
+                $entry['theirsHash'] = $c['theirsHash'];
+                $inputs = self::_editConflictInputs((string)$c['yoursHash']);
+                if (count($inputs)) {
+                    $entry['inputs'] = $inputs;
+                }
+            }
+            $out[] = $entry + $this->_editConflictHistory(
+                $type,
+                $id,
+                $field,
+                $at,
+                $canAudit,
+                $baseHash
+            );
+        }
+
+        return $out;
+    }
+
+    /**
+     * The posted fields that may have carried the user's value, by hash.
+     *
+     * The POST names form inputs, not columns, and nothing maps one to the
+     * other in general. The value does: a posted field whose value hashes
+     * to what the save was about to write may be that column's input. All
+     * of them go back. The page picks one only when exactly one of them is
+     * an input the user changed from what it loaded: a conflict is always
+     * on a field the user changed, so an untouched input that happens to
+     * hold the same value is never taken for it. Hashes, so a secret field
+     * is found without its value.
+     *
+     * @param string $hash the conflict's yoursHash
+     *
+     * @return array the input names, possibly none
+     */
+    private static function _editConflictInputs($hash)
+    {
+        if ('' === $hash) {
+            return [];
+        }
+        $found = [];
+        // Only the KEYS come from $_POST: there is no other way to list
+        // them. Each value is read the sanctioned way, and the page matches
+        // the name it gets back by comparison, never inside a selector.
+        foreach (array_keys($_POST) as $name) {
+            $name = (string)$name;
+            if ('fog_base' === $name) {
+                continue;
+            }
+            $val = self::requestParam($name);
+            if (is_scalar($val)
+                && FOGController::editHashMatches($val, $hash)
+            ) {
+                $found[] = $name;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Who changed a conflicting field and when, and what the page loaded.
+     *
+     * Reads the audit change rows for this object and field written since
+     * the page loaded. Only for a user who may read the audit trail
+     * (`audit.view`); anyone else gets "another user" and nothing else, and
+     * the trail is not read. The newest row names the writer and the time.
+     * base is the old value of the row whose old value hashes to the posted
+     * baseline, so it is exactly what the page showed, or absent; never for
+     * a secret or a list.
+     *
+     * A failed lookup is not a failed 409: the entry goes without these.
+     *
+     * @param string $type     the audit subject type
+     * @param int    $id       the object id
+     * @param string $field    the column key
+     * @param string $at       when the page loaded, or ''
+     * @param bool   $canAudit the user holds audit.view
+     * @param string $baseHash the posted baseline hash, or '' for none
+     *
+     * @return array by, when and base, each only when known
+     */
+    private function _editConflictHistory(
+        $type,
+        $id,
+        $field,
+        $at,
+        $canAudit,
+        $baseHash
+    ) {
+        $out = [];
+        // Everything below reads the audit trail, base included: `at` and
+        // the baseline hash come from the browser, so without this gate a
+        // user could ask "was this field ever X since T" of the history.
+        if (!$canAudit) {
+            return ['by' => _('another user')];
+        }
+        if ('' === $at || $id < 1) {
+            return $out;
+        }
+        try {
+            // Newest first. LIMIT is a literal; every request value is
+            // bound. More than 50 writes to one field while a page was
+            // open only loses base, never the newest writer.
+            $rows = self::$DB->query(
+                'SELECT `ac`.`acOldValue`, `ac`.`acRedacted`, '
+                . '`al`.`alCreatedBy`, `al`.`alCreatedTime`, `u`.`uDisplay` '
+                . 'FROM `auditChange` `ac` '
+                . 'JOIN `auditLog` `al` ON `al`.`alID` = `ac`.`acAuditID` '
+                . 'LEFT JOIN `users` `u` ON `u`.`uName` = `al`.`alCreatedBy` '
+                . 'WHERE `ac`.`acSubjectType` = :type '
+                . 'AND `ac`.`acSubjectID` = :id '
+                . 'AND `ac`.`acField` = :field '
+                . 'AND `al`.`alCreatedTime` >= :at '
+                . 'ORDER BY `ac`.`acID` DESC LIMIT 50',
+                [],
+                [
+                    ':type' => $type,
+                    ':id' => $id,
+                    ':field' => $field,
+                    ':at' => $at
+                ]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return $out;
+        }
+        if (!is_array($rows) || !count($rows)) {
+            return $out;
+        }
+        $newest = $rows[0];
+        $display = trim((string)($newest['uDisplay'] ?? ''));
+        $out['by'] = '' !== $display
+            ? $display
+            : (string)($newest['alCreatedBy'] ?? '');
+        $out['when'] = (string)self::formatTime(
+            (string)$newest['alCreatedTime'],
+            'Y-m-d H:i:s'
+        );
+        if ('' !== $baseHash) {
+            // Oldest match wins: the first write since the page loaded is
+            // the one that moved the field off what the page showed.
+            foreach (array_reverse($rows) as $row) {
+                if (empty($row['acRedacted'])
+                    && null !== $row['acOldValue']
+                    && FOGController::editHashMatches(
+                        $row['acOldValue'],
+                        $baseHash
+                    )
+                ) {
+                    $out['base'] = (string)$row['acOldValue'];
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The words of the edit conflict modal, translated here as the task
+     * conflict modal's are. %1$s and %2$s are filled in by the page.
+     *
+     * @return array
+     */
+    private static function _editConflictLabels()
+    {
+        return [
+            'title' => _('Edit conflict'),
+            'heading' => _('Another user changed these fields since you opened this page. Choose what to keep for each one.'),
+            'field' => _('Field'),
+            'yours' => _('Your value'),
+            'theirs' => _('Their value'),
+            'keepMine' => _('Keep mine'),
+            'takeTheirs' => _('Take theirs'),
+            'keepMineSecret' => _('Keep mine (overwrite)'),
+            'takeTheirsSecret' => _('Take theirs (discard my change)'),
+            'takeAll' => _('Take all theirs'),
+            'apply' => _('Save'),
+            'cancel' => _('Cancel'),
+            'hidden' => _('Hidden'),
+            'changedBy' => _('Changed by %1$s at %2$s'),
+            'changedByNoTime' => _('Changed by %s'),
+            'added' => _('Added: %s'),
+            'removed' => _('Removed: %s'),
+            'stale' => _('The form still shows your value, but it is not saved again. Reload the page to see their value.')
         ];
     }
 
@@ -420,12 +663,23 @@ trait FOGPagePost
                 )
             );
             $hook = $hookBase . '_FAIL';
-            $msg = json_encode(
-                [
-                    'error' => $e->getMessage(),
-                    'title' => $failTitle
-                ]
-            );
+            $body = [
+                'error' => $e->getMessage(),
+                'title' => $failTitle
+            ];
+            // `error` and `title` stay for an old cached script, which shows
+            // them as today. A current page resolves `conflicts` in place.
+            if ($e instanceof EditConflict && count($e->conflicts())) {
+                $body['conflicts'] = $this->_editConflictReport(
+                    $e->conflicts(),
+                    (string)($baseline['at'] ?? '')
+                );
+                $body['labels'] = self::_editConflictLabels();
+            }
+            // The conflict values are raw column data. One byte sequence
+            // that is not UTF-8 would make json_encode() return false and
+            // send an empty 409, so it is replaced, not refused.
+            $msg = json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE);
         }
         $this->jsonHookResponse(
             [

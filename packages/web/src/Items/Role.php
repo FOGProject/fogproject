@@ -483,8 +483,26 @@ class Role extends FOGController
                     // Another admin granted every task type while this tab
                     // unticked one. 'Every type but this one' has no stored
                     // form: refuse, and write nothing.
+                    // Each side as a change from the list the page showed,
+                    // so the page can rebuild either list from its own
+                    // baseline and resolve the conflict in place.
+                    $theirs = self::normalizePermissions($cur);
                     throw new EditConflict(
-                        _('Another user changed the task type permissions since you opened this page. Reload to see the change.')
+                        _('Another user changed the task type permissions since you opened this page. Reload to see the change.'),
+                        [
+                            [
+                                'field' => 'permissions',
+                                'list' => true,
+                                'yours' => [
+                                    'added' => array_values(array_diff($permissions, $base)),
+                                    'removed' => array_values(array_diff($base, $permissions))
+                                ],
+                                'theirs' => [
+                                    'added' => array_values(array_diff($theirs, $base)),
+                                    'removed' => array_values(array_diff($base, $theirs))
+                                ]
+                            ]
+                        ]
                     );
                 }
                 $result = self::_keepUntouchedNodes(

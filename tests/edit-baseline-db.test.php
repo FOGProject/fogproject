@@ -188,7 +188,7 @@ $u = new User(1);
 $json = json_encode($u->editBaselineData());
 $t->check('premise: the user row has a password field', '' !== (string)$u->get('password'));
 $t->check('a secret is never in the emitted baseline', false === strpos($json, $secret));
-$t->check('and no plain value is: only 64-hex hashes', 1 === preg_match('/^\{"fields":\{("[a-zA-Z]+":"[0-9a-f]{64}",?)+\},"keyId":"[0-9a-f]{16}"\}$/', $json));
+$t->check('and no plain value is: only 64-hex hashes', 1 === preg_match('/^\{"fields":\{("[a-zA-Z]+":"[0-9a-f]{64}",?)+\},"keyId":"[0-9a-f]{16}","at":"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"\}$/', $json));
 // The key is per session: a new session key hashes the same value differently.
 $one = FOGController::editHash('x');
 $_SESSION = [];

@@ -18,6 +18,7 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\Redaction;
 use FOG\Db\ConstraintViolation;
 use FOG\Exception\EditConflict;
 use FOG\Items\AuditChange;
@@ -1042,6 +1043,55 @@ abstract class FOGController extends FOGBase
         return false !== $hash && hash_equals((string)$base, $hash);
     }
     /**
+     * One conflicting column, for EditConflict (resolvable conflicts).
+     *
+     * The two hashes let the page resolve it: Keep mine sends theirsHash
+     * as the baseline, so the re-post overwrites on purpose; Take theirs
+     * sends yoursHash, so save() reads the column as untouched and skips
+     * it. baseHash is the posted baseline, which the edit handler uses to
+     * find the loaded value in the audit trail. A secret column carries
+     * no value: it is stripped here, so a value never sits in the
+     * exception or reaches a log that prints one.
+     *
+     * @param string $key the friendly key
+     * @param mixed  $val the value the save was about to bind
+     *
+     * @return array
+     */
+    private function _editConflictEntry($key, $val)
+    {
+        $theirs = $this->original[$key] ?? null;
+        $entry = [
+            'field' => $key,
+            'yoursHash' => (string)self::editHash($val),
+            'theirsHash' => (string)self::editHash($theirs),
+            'baseHash' => (string)$this->editBaseline[$key]
+        ];
+        if (1 === Redaction::values($this, $key, null, null)['redacted']) {
+            $entry['secret'] = true;
+
+            return $entry;
+        }
+        $entry['yours'] = (string)self::_editText($val);
+        $entry['theirs'] = (string)self::_editText($theirs);
+
+        return $entry;
+    }
+    /**
+     * Is this an edit baseline hash of this value? For the edit handler,
+     * which finds the loaded value of a conflicting column in the audit
+     * trail and keeps only the one that matches what the page showed.
+     *
+     * @param mixed  $val  the value
+     * @param string $hash the baseline hash
+     *
+     * @return bool
+     */
+    public static function editHashMatches($val, $hash)
+    {
+        return self::_editSame($val, $hash);
+    }
+    /**
      * What the edit page emits as this row's baseline.
      *
      * Hashes of the row as loaded, and the id of the key they are made
@@ -1072,7 +1122,13 @@ abstract class FOGController extends FOGBase
 
         return [
             'fields' => $fields,
-            'keyId' => self::editKeyId()
+            'keyId' => self::editKeyId(),
+            // When the page loaded, in the zone auditLog.alCreatedTime is
+            // written in. A 409 reads the audit trail from here on to say
+            // who changed a field. Display only, and only to a user who
+            // holds audit.view and could read the trail anyway: a forged
+            // time changes the name shown, never what is written.
+            'at' => self::storageNow()
         ];
     }
     /**
@@ -1356,7 +1412,7 @@ abstract class FOGController extends FOGBase
                             $this->editBaseline[$key]
                         )
                     ) {
-                        $conflicts[] = $key;
+                        $conflicts[] = $this->_editConflictEntry($key, $val);
                         continue;
                     }
                 }
@@ -1392,8 +1448,9 @@ abstract class FOGController extends FOGBase
                 throw new EditConflict(
                     sprintf(
                         _('Another user changed %s since you opened this page. Reload to see the change.'),
-                        implode(', ', $conflicts)
-                    )
+                        implode(', ', array_column($conflicts, 'field'))
+                    ),
+                    $conflicts
                 );
             }
             if ($isExisting) {

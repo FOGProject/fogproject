@@ -32,4 +32,38 @@ namespace FOG\Exception;
  */
 class EditConflict extends \Exception
 {
+    /**
+     * One entry per conflicting field, as the thrower built it.
+     *
+     * A scalar entry: field, yours, theirs, yoursHash, theirsHash,
+     * baseHash. A secret entry has no yours or theirs: the thrower strips
+     * them, so a value never sits in the exception. A list entry: field,
+     * list => true, yours and theirs as ['added' => [], 'removed' => []].
+     * FOGPagePost::handleEditPost() turns these into the 409 body.
+     *
+     * @var array
+     */
+    private $conflicts = [];
+
+    /**
+     * Construct.
+     *
+     * @param string $message   the sentence for an old page's toast
+     * @param array  $conflicts the conflicting fields
+     */
+    public function __construct($message = '', array $conflicts = [])
+    {
+        parent::__construct((string)$message);
+        $this->conflicts = $conflicts;
+    }
+
+    /**
+     * The conflicting fields.
+     *
+     * @return array
+     */
+    public function conflicts()
+    {
+        return $this->conflicts;
+    }
 }
