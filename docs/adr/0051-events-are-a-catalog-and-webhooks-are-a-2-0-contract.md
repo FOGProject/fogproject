@@ -207,40 +207,80 @@ Two facts in the code shape the mapping:
 
 - An imaging task with a host fires both `HOST_TASKING_COMPLETE` and
   `HOST_IMAGE_COMPLETE`. A hostless imaging task fires only the second.
-  So the outbox writes **one event per task per outcome**. A second source
-  for the same task and wire name adds no row.
+  So the outbox records **one event per task per outcome**. A unique key on
+  `webhookEvents (taskID, wireName)` enforces it in the database. A second
+  source for the same task and wire name adds no row.
 - The four existing events fire in `_afterCommit()`, after the transaction
-  that closes the task. The outbox row is written **inside** that
+  that closes the task. The `webhookEvents` row is written **inside** that
   transaction where one exists, beside the state change, not in an
   after-commit listener. A crash between the commit and a listener then
   cannot lose the event. Where no transaction exists (`Task::cancel()`),
   the row is written immediately after the successful save, as Decision 2
   allows.
 
-The send never happens inside the request. A failed or slow endpoint never
-fails or delays the transition.
+The task transition writes only the `webhookEvents` row. It never reads the
+endpoint list and never writes a delivery row. `FOGWebhookSender` fans each
+event out to one `webhookDeliveries` row per matching endpoint. The send never
+happens inside the request. A failed or slow endpoint never fails or delays
+the transition.
 
 **Parts of Decision 5 that stay.** The task-created and storage-sync fire
 points stay 1.x-additive internal events. They are not built in 1.7.2 and
 are not wire events in 1.x.
 
-**Storage.** Three tables, not one:
+**Storage.** Four tables:
 
 | Table | One row per | Holds |
 |---|---|---|
+| `webhookEvents` | event | event id (UUID), task id, wire name, payload, `occurredAt`, fanned-out flag. `UNIQUE (taskID, wireName)` |
 | `webhookEndpoints` | endpoint | URL, owner, event list, enabled, paused, consecutive dead count, the secret hash, the secret encrypted for signing, the previous secret and its expiry during a rotation |
-| `webhookDeliveries` | event and endpoint | event id (UUID), endpoint, payload, state, attempt count, next attempt time |
-| `webhookAttempts` | attempt | delivery, time, response status, duration, the first 1 KiB of the response body |
+| `webhookDeliveries` | event and endpoint | event, endpoint, state, attempt count, next attempt time. `UNIQUE (event, endpoint)` |
+| `webhookAttempts` | attempt | delivery, time, response status, duration, and the first 1 KiB of the response body on a non-2xx answer only |
 
+The event carries the payload once. Every delivery of it signs the same bytes.
 Decision 2 keeps one log row per attempt. A delivery row alone keeps only the
-last attempt, so the attempt log is its own table. The signing secret must be
-recoverable, so it is stored encrypted, and the hash serves the
-"shown once" display check. Each table registers with the retention registry
-(ADR 0023). The provisional 30 and 90 days in the open questions become the
-defaults.
+last attempt, so the attempt log is its own table. Each table registers with
+the retention registry (ADR 0023). The provisional 30 and 90 days in the open
+questions become the defaults. An event row is removed only after it has no
+delivery row left.
+
+**The signing-secret key.** The sender must sign with the endpoint secret, so
+the secret is stored encrypted, not only hashed. The hash serves the "shown
+once" check. The encryption key lives in its own file under `/etc/fog/pki`.
+The file is owned by root and is readable only by root and the group that the
+web user and `FOGWebhookSender` share (mode `0640`). The key is never stored in
+the database or in `.fogsettings`. A database dump or backup therefore holds
+no usable endpoint secret. The installer creates the key once and never
+rotates it on an update. Losing the file makes every stored secret unusable;
+the admin then rotates each endpoint secret.
+
+**Endpoint URL guard (server-side request forgery).** This resolves the open
+question for 1.x. The sender and the create and edit paths apply the same
+check.
+
+- **Always refused**, in every spelling: loopback `127.0.0.0/8` and `::1`;
+  link-local `169.254.0.0/16` and `fe80::/10`; unspecified `0.0.0.0` and
+  `::`. An IPv4-mapped IPv6 address (`::ffff:0:0/96`) is checked by its
+  embedded IPv4 address.
+- **This server's own addresses are refused by default**: the address that
+  `FOG_WEB_HOST` names, the server's configured IPs, and every
+  `--extra-server-ip` value. The setting `FOG_WEBHOOK_ALLOW_SELF=1` allows
+  them. The default is `0`.
+- **Private ranges are allowed by default**, because FOG integrations run on
+  the LAN. `FOG_WEBHOOK_ALLOW_PRIVATE=0` refuses them.
+- **Every resolved address must pass**, not only the first. The sender then
+  connects to the address it checked, pinned for that connection. A second
+  DNS answer cannot move the request (DNS rebinding).
+- **Redirects are not followed** (Decision 2), so a 3xx cannot move the
+  request to a refused address.
+- **The response body is not a read channel.** The first 1 KiB is stored only
+  for a non-2xx answer. Only a holder of `webhook.edit` sees it. A 2xx answer
+  stores the status and the duration only.
 
 **Sender.** A new daemon, `FOGWebhookSender`, named for its job as ADR 0026
-names `FOGRetentionRunner`. It drains due rows from `webhookDeliveries`. Its
+names `FOGRetentionRunner`. It fans new `webhookEvents` rows out to
+`webhookDeliveries`, then drains the due deliveries. It runs as the web user,
+not root (ADR 0010). Its
 loop interval must be shorter than the first 30-second retry, so the
 schedule is not rounded up. That is why `FOGPluginRunner`, with its 60-second
 floor, is not the host.
@@ -278,8 +318,7 @@ prefix (`task.*`) works, because all three events share the prefix.
   2026-12-12: from 1.7.2, Decision 6 pushes the three task outcomes. Every
   other event still needs a poll.)
 - (Amended 2026-12-12) The endpoint-URL guard against server-side request
-  forgery, in the open questions, must be decided before the 1.x sender
-  ships. It is no longer a 2.0-only question.
+  forgery is decided for 1.x in Decision 6.
 - The four 1.x fire points ship small and reversible. A cancel, a non-imaging
   failure, a task creation and a sync pass become visible to every plugin.
 - The `task.progress` and `node.offline` events wait for 2.0. Neither has a
@@ -334,4 +373,6 @@ Each item has a provisional call. A later ADR or the 2.0 design may change it.
 - **What guards the endpoint URL against server-side request forgery?**
   Provisional: the sender refuses loopback, link-local and private ranges unless
   an admin setting allows them. A lab uses private ranges, so the default needs
-  a decision in the 2.0 design.
+  a decision in the 2.0 design. **Resolved for 1.x on 2026-12-12 (Decision 6):**
+  private ranges are allowed by default; loopback, link-local, unspecified and
+  this server's own addresses are refused.

@@ -8,7 +8,8 @@ Accepted as written, for 1.7.2. The 1.x build carries every part tagged
 `1.x-additive`: D1 scopes, D2 the NULL grandfather, D3 the read-only
 shorthand, D4 the optional expiry `atExpires` with the
 `FOG_API_TOKEN_MAX_DAYS` setting, D6 and D7. D8 shipped in 1.7.1. D9 is
-documentation. The parts tagged `2.0` stay deferred.
+documentation. The parts tagged `2.0` stay deferred. D4 is amended for
+the expired-token response (see D4).
 
 ## Context
 
@@ -142,9 +143,19 @@ Reversal is easy: clear the column and the token is unrestricted again.
 - A new setting `FOG_API_TOKEN_MAX_DAYS` (default 0 = no limit) lets an admin
   cap the lifetime of new tokens. It never changes an existing token. The
   default install behaves as today.
-- The refusal response is the same 401 as any other bad token. The response
+- ~~The refusal response is the same 401 as any other bad token. The response
   does not say "expired". An expiry message would tell a caller that the token
-  was once valid, which is an oracle (see the comment in `_testBearer()`).
+  was once valid, which is an oracle (see the comment in `_testBearer()`).~~
+- **Amended 2026-12-12 (maintainer).** An expired token answers 401 with the
+  problem code `auth.token_expired` and the header
+  `WWW-Authenticate: Bearer error="invalid_token", error_description="The access token expired"`
+  (RFC 6750 section 3). A disabled token and an unknown token keep
+  `auth.token_invalid`, unchanged. The overrule covers expiry only.
+- Why: expiry is a planned event that the integrator must act on. RFC 6750
+  names this response, and a generated OAuth-aware client recognizes it. The
+  oracle is narrow: the caller already holds the token, and an expired token
+  grants nothing. A disabled or unknown token still says nothing about its
+  history.
 
 ### D5. Last-used tracking stays as it is (1.x-additive, no change)
 
