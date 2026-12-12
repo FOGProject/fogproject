@@ -847,7 +847,7 @@ $t->check(
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
     1 === preg_match(
-        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}\s*\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
+        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}[^}]*?\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
         $routeSrc
     )
     && 1 === count($packageArgCounts['Route.php'] ?? [])

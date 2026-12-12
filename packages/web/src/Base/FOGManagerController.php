@@ -2184,7 +2184,15 @@ abstract class FOGManagerController extends FOGBase
      *                        manager's table); lets callers stage a bulk
      *                        load into a side table for an atomic swap
      *
-     * @return array
+     * @return array [first insert id, rows written, 'ids' => the id of every
+     *               row, in the order given]. The first chunk's insert id and
+     *               the total are what list($first, $rows) reads. 'ids' is
+     *               exact: each chunk's rows are one multi-row INSERT, which
+     *               InnoDB numbers first + k * auto_increment_increment, and
+     *               it is read for every chunk, not only the first. It is
+     *               empty when a chunk wrote a different number of rows than
+     *               it was given (an ON DUPLICATE KEY UPDATE hit), as the ids
+     *               are then not known.
      */
     public function insertBatch($fields, $values, $table = null)
     {
@@ -2262,6 +2270,18 @@ abstract class FOGManagerController extends FOGBase
         }
         $affectedRows = 0;
         $vals = [];
+        // The step between the ids of one multi-row INSERT, read once from
+        // this connection. It is 1 unless the server is a Galera node or a
+        // replica pair, which set it higher.
+        $step = (int) self::$DB
+            ->query('SELECT @@SESSION.auto_increment_increment AS `step`')
+            ->fetch()
+            ->get('step');
+        if ($step < 1) {
+            $step = 1;
+        }
+        $rowIDs = [];
+        $idsKnown = true;
         $values = array_chunk($values, 500);
         foreach ((array) $values as $ind => &$v) {
             $insertVals = [];
@@ -2320,15 +2340,27 @@ abstract class FOGManagerController extends FOGBase
             if (self::$DB->error) {
                 throw new \Exception(self::stripQueryDebug((string) self::$DB->error));
             }
+            $chunkFirst = (int) self::$DB->insertId();
             if ($ind === 0) {
-                $insertID = (int) self::$DB->insertId();
+                $insertID = $chunkFirst;
             }
-            $affectedRows += (int) self::$DB->affectedRows();
+            $chunkRows = (int) self::$DB->affectedRows();
+            $affectedRows += $chunkRows;
+            // This chunk's ids: one id for each row it was given, and only
+            // when the server wrote exactly that many rows.
+            if ($chunkRows === count($v) && $chunkFirst > 0) {
+                for ($k = 0; $k < $chunkRows; ++$k) {
+                    $rowIDs[] = $chunkFirst + $k * $step;
+                }
+            } else {
+                $idsKnown = false;
+            }
             unset($v, $vals, $insertVals);
         }
         return [
             $insertID,
             $affectedRows,
+            'ids' => $idsKnown ? $rowIDs : [],
         ];
     }
     /**

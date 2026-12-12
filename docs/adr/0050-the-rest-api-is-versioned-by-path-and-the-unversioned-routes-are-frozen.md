@@ -181,7 +181,9 @@ under the section 5 rules, the same as the unversioned routes.
 | Absent value | `null` for a missing date, id or optional string. Never `""` and never `0000-00-00 00:00:00` | unchanged |
 | List envelope | `{"data": [...], "page": {"start", "length", "returned"}, "links": {"next", "prev"}}` | unchanged, with `DT_RowId`, `_lang` and `recordsTotal` |
 | Create | `201 Created` with `Location: <webroot>api/v1/<class>/<id>` | `200`, no `Location` |
-| OpenAPI | Its own v1 schemas for these shapes | Its current schemas |
+| Task create handle (`POST /{class}/{id}/task`) | `201` with `{"tasks": [{"id", "url"}]}` and `Location: <webroot>api/v1/task/<id>` when it made one task. No task made: `200` and `{"tasks": []}` | `200` and the placeholder body, as before. A client reads the ids from the task list |
+| PATCH (`/{class}/{id}`, `/update`, `/edit`) | The same route as PUT: one handler, one route name, one permission | The same. It is an addition, so no existing request changes |
+| OpenAPI | Its own v1 schemas for these shapes | Its current schemas, plus the `patch` operation and the task note below |
 
 **Why now, and why on v1.**
 
@@ -254,6 +256,55 @@ shapes. The build fixed these points.
   `Location`. The unversioned document has the bare base as its only server.
   Its paths and schemas do not change. One generator builds both, with one
   v1 flag.
+
+**Decisions taken in the build, phase 4 (2026-12-12).**
+
+- **PATCH (P4-1, P4-2).** PATCH is registered on the same paths as PUT, with
+  the same handler (`Route::edit()`) and the same route name (`update`).
+  Authorization keys on the route name, so PATCH needs the `edit` permission
+  and the token scope that PUT needs. One check covers both verbs. A class
+  that is read-and-delete-only answers 405 to PATCH, as to PUT. `Allow` lists
+  PATCH where it lists PUT. `If-Match`, `412` and the object lock are the same
+  code path. PUT does not read `Idempotency-Key`, so PATCH does not either.
+  The impersonation gate keys on the route name, so a span refuses PATCH where
+  it refuses PUT. PATCH is not added to `/join`.
+- **PUT stays partial (P4-3).** On 1.x a PUT is also a partial update. That is
+  a known deviation from RFC 9110. PATCH is the verb to use for it. PUT keeps
+  its behavior, because a change would break every client that sends one.
+  The OpenAPI document says so on both operations.
+- **Task create handle (P4-5).** On v1 the answer is `201` and
+  `{"tasks": [{"id": N, "url": "<webroot>api/v1/task/N"}, ...]}`, one entry
+  for each task made. `Location` names the task only when exactly one was made.
+  A group deploy lists every task. A multicast lists the task of every host in
+  every session. A request that makes no task still succeeds, as it does
+  unversioned. A group Wake-up is the case. The answer is `200` and an empty
+  `tasks`, because no other status exists for it today. A snapin task on a
+  host that already holds a task converts that task and makes none. The
+  server reads the host's task id before the call. When the id after the call
+  is the same, the answer is `200` with that task in `tasks` and no
+  `Location`: the handle stays useful, but nothing was created. A new id is a
+  `201`. The ids come from `Host`'s `task` relation, the `sessions` of a
+  multicast group deploy, or the exact `ids` of the batch insert.
+- **Exact batch ids (P4-5).** `insertBatch()` returns an `ids` key beside the
+  first id and the row count, so `list($first, $rows)` callers still work.
+  Each chunk's rows are one multi-row INSERT, which InnoDB numbers
+  `first + k * auto_increment_increment`. The step is read once from the same
+  connection, and every chunk's ids are kept. `Group::_createSnapinTasking()`
+  and `MulticastSession::createForHosts()` used `range(first, first + rows)`.
+  That was wrong across chunks and with a step above 1, so they use `ids`
+  now. This fixes a released bug: a snapin job id or a multicast task id could
+  point at the wrong row.
+- **Task create, unversioned (P4-4).** The answer stays `200` and the
+  placeholder body. Ids in that body change its type from a placeholder to an
+  object. That is a breaking change under section 5, so it needs v2. A client
+  on the unversioned prefix reads the id from the task list, as before.
+- **Replay (P4-6).** A replay of a v1 task create with the same
+  `Idempotency-Key` sends the stored body and rebuilds `Location` when the body
+  holds exactly one task.
+- **Polling (P4-7).** `GET /task/{id}` returns `stateID`, `state` (with its
+  name), `pct`, `percent`, `bpm`, `timeElapsed`, `timeRemaining`,
+  `dataCopied` and `dataTotal`, on both prefixes. No field was missing, so none
+  was added.
 
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
 `v2`. The section 5 table governs both prefixes from that release.

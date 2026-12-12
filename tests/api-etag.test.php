@@ -83,6 +83,23 @@ $t->check('the answer carries a new ETag', 1 === preg_match('/^"[0-9a-f]{32}"$/'
 $t->check('the new tag is what a GET now sends', $newTag === ($get()['headers']['etag'] ?? ''));
 $t->check('the old tag no longer matches', 412 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"B"}', ['HTTP_IF_MATCH' => $tag])['status'] && 'A' === $name());
 
+// PATCH is the same handler as PUT (ADR 0050 section 9): the same If-Match rule,
+// on both prefixes and every spelling.
+$patchFrom = (string)($get()['headers']['etag'] ?? '');
+$patchBefore = $name();
+foreach (['/fog/os/1', '/fog/os/1/update', '/fog/os/1/edit', '/fog/api/v1/os/1'] as $uri) {
+    $r = wsafeRequest(__FILE__, $db, 'PATCH', $uri, '{"name":"P"}', ['HTTP_IF_MATCH' => '"0123456789abcdef0123456789abcdef"']);
+    $body = json_decode($r['body'], true);
+    $t->check("PATCH $uri with a wrong If-Match answers 412", 412 === $r['status'] && 'request.precondition_failed' === ($body['code'] ?? ''));
+    $t->check("PATCH $uri 412 carries the current ETag and changed nothing", $patchFrom === ($r['headers']['etag'] ?? '') && $patchBefore === $name());
+}
+$r = wsafeRequest(__FILE__, $db, 'PATCH', '/fog/os/1', '{"name":"P"}', ['HTTP_IF_MATCH' => $patchFrom]);
+$patchTag = (string)($r['headers']['etag'] ?? '');
+$t->check('PATCH with the matching If-Match answers 200 and makes the change', 200 === $r['status'] && 'P' === $name());
+$t->check('PATCH answers a new ETag', 1 === preg_match('/^"[0-9a-f]{32}"$/', $patchTag) && $patchTag !== $patchFrom);
+$t->check('the old tag no longer matches on PATCH', 412 === wsafeRequest(__FILE__, $db, 'PATCH', '/fog/os/1', '{"name":"Q"}', ['HTTP_IF_MATCH' => $patchFrom])['status'] && 'P' === $name());
+$t->check('PATCH with no If-Match is unconditional', 200 === wsafeRequest(__FILE__, $db, 'PATCH', '/fog/os/1', '{"name":"A"}')['status'] && 'A' === $name());
+
 // A list, and `*`.
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"C"}', ['HTTP_IF_MATCH' => $tag . ', ' . $newTag]);
 $t->check('If-Match with a list that holds the tag answers 200', 200 === $r['status'] && 'C' === $name());

@@ -2482,20 +2482,19 @@ class Group extends FOGController
             ];
         }
         if (count($snapinJobs ?: []) > 0) {
-            list(
-                $first_id,
-                $affected_rows
-            ) = (new SnapinJobManager())
-            ->insertBatch(
-                [
-                    'hostID',
-                    'stateID',
-                    'abortOnFail',
-                    'createdTime',
-                ],
-                $snapinJobs
-            );
-            $ids = range($first_id, $first_id + $affected_rows - 1);
+            // The exact id of every job, from the batch insert. Not
+            // range(first, first + rows - 1): that is wrong across insert
+            // chunks and when auto_increment_increment is above 1.
+            $ids = (new SnapinJobManager())
+                ->insertBatch(
+                    [
+                        'hostID',
+                        'stateID',
+                        'abortOnFail',
+                        'createdTime',
+                    ],
+                    $snapinJobs
+                )['ids'];
             $snapinTasks = [];
             foreach (array_keys($snapins) as $i => $hostID) {
                 // Only insert against a job id we actually got back.

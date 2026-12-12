@@ -200,6 +200,19 @@ class Idempotency extends FOGBase
                 $newId = is_array($stored) ? ($stored['id'] ?? null) : null;
                 if (is_int($newId)) {
                     header('Location: ' . $v1Base . '/' . $newId);
+                } elseif (is_array($stored)
+                    && is_array($stored['tasks'] ?? null)
+                    && 1 === count($stored['tasks'])
+                    && is_int($stored['tasks'][0]['id'] ?? null)
+                ) {
+                    // A task create answers {"tasks": [...]}, and its
+                    // Location is the url the stored body already holds for
+                    // the one task. Only a 201 gets here: a 200 (a reused
+                    // task, or no task) never sent a Location.
+                    $url = $stored['tasks'][0]['url'] ?? null;
+                    if (is_string($url)) {
+                        header('Location: ' . $url);
+                    }
                 }
             }
         }

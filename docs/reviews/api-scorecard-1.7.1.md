@@ -37,9 +37,9 @@ channel.
 | Token auth | Hashed Bearer tokens | Partial. No scopes, no expiry | `apiTokens` has no scope or expiry column |
 | Machine credentials (OAuth2 client credentials) | No | Missing | No OAuth code under `src/Router`, `src/Auth` |
 | Events or webhooks | Polling only | Missing. Catalog designed, deferred to 2.0 | ADR 0051 |
-| Async job handle | No | Missing. Task create returns success; the task is found by polling the list | ADR 0051 context |
-| Create returns 201 and `Location` | 200, no `Location` | Missing, except `POST /snapin/createwithfile` | `Route::create()` |
-| PATCH for partial update | No route | Missing. PUT already means partial update, which is non-standard | No PATCH route registered; only `Auth/CSRF.php` lists the verb |
+| Async job handle | No | Missing. Task create returns success; the task is found by polling the list. Closed in 1.7.2 on v1 (#P4): the answer names the tasks | ADR 0051 context; ADR 0050 section 9 |
+| Create returns 201 and `Location` | 200, no `Location` | Missing, except `POST /snapin/createwithfile`. Closed in 1.7.2 on v1 (#2743) | `Route::create()` |
+| PATCH for partial update | No route | Missing. PUT already means partial update, which is non-standard. Closed in 1.7.2 (#P4): PATCH is the same route as PUT | No PATCH route registered; only `Auth/CSRF.php` lists the verb. ADR 0050 section 9 |
 | Timestamps (RFC 3339 with zone) | `Y-m-d H:i:s`, no zone, declared `date-time` | Missing. Unchanged | `OpenAPI.php` SQL-type map; `Base/StorageEpoch.php` for the zone boundary |
 | Consistent booleans and nulls | `"0"`/`0`, `''`/`null` mixed | Missing. Unchanged | Review, "Other things an integrator trips on" |
 | Consistent casing, clean envelope | camelCase plus `DT_RowId`, `_lang`, `recordsTotal` | Missing. DataTables fields still in the API envelope | `OpenAPI.php` list schema |
@@ -57,12 +57,12 @@ Ranked by how soon a real integration hits them.
 | 1 | Token scopes and expiry | A read-only CI job holds a token that can delete hosts, forever | Additive (ADR 0052; NULL means full scope) | 4-6 files; schema yes; reversible; lab run |
 | 2 | Timestamps without a zone | A `date-time` value that is not RFC 3339 breaks generated clients | Doc fix additive; value change v1 or v2 | Doc: 1 file. Value: emitter-wide |
 | 3 | No push for task outcomes | Every integration polls; cancel and non-imaging failure fire nothing in-process | Fire points additive; delivery per ADR 0051 | Fire points: 3-4 files, no schema |
-| 4 | No job handle for tasks | Starting a deploy gives no handle to watch it | Additive: return the task id and a `Location` | 2-3 files, no schema |
+| 4 | No job handle for tasks | Starting a deploy gives no handle to watch it | Additive: return the task id and a `Location`. Closed in 1.7.2 on v1 (#P4); the unversioned body stays a placeholder | 2-3 files, no schema |
 | 5 | Create answers 200 without `Location` | Codegen and HTTP libraries expect 201 | Breaking on unversioned; fine on v1 | 1-2 files |
 | 6 | Mixed booleans and `''` vs `null` | Typed clients need per-field coercion | Breaking; v1 or v2 | Emitter-wide |
 | 7 | No `sort` or `fields`, equality-only filters | Over-fetching; "changed since" queries impossible | Additive | 2-3 files, no schema |
 | 8 | DataTables fields in the API envelope | UI concerns in the contract | Breaking; v1 or v2 | Moderate |
-| 9 | No PATCH; PUT is partial | Surprises clients sending a full PUT | Additive: PATCH as the partial alias, document PUT | 1-2 files |
+| 9 | No PATCH; PUT is partial | Surprises clients sending a full PUT | Additive: PATCH as the partial alias, document PUT. Closed in 1.7.2 (#P4) | 1-2 files |
 | 10 | No OAuth2 client credentials | Enterprise tooling expects it | Additive, larger | Several files; schema yes |
 | 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change |
 | 12 | Token management over REST (list, self-revoke, rotation): UI-only by decision 2026-12-12; needs its own ADR. | An integration cannot rotate its own token | A new credential path; open | Its own ADR first |
