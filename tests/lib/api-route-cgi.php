@@ -70,6 +70,13 @@ function apiRouteBindRealDb($database)
         false === $pass ? '' : $pass,
         [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
     );
+    // An auto_increment step for this child's connection only. SESSION, not
+    // GLOBAL: a global change reaches every other client of the server and
+    // needs a privilege a test user may not hold.
+    $step = (int)getenv('SNAP_AI_STEP');
+    if ($step > 1) {
+        $pdo->exec('SET SESSION auto_increment_increment = ' . $step);
+    }
     directoryTestBindPdodb($pdo);
 }
 

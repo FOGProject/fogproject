@@ -2186,13 +2186,16 @@ abstract class FOGManagerController extends FOGBase
      *
      * @return array [first insert id, rows written, 'ids' => the id of every
      *               row, in the order given]. The first chunk's insert id and
-     *               the total are what list($first, $rows) reads. 'ids' is
-     *               exact: each chunk's rows are one multi-row INSERT, which
-     *               InnoDB numbers first + k * auto_increment_increment, and
-     *               it is read for every chunk, not only the first. It is
-     *               empty when a chunk wrote a different number of rows than
-     *               it was given (an ON DUPLICATE KEY UPDATE hit), as the ids
-     *               are then not known.
+     *               the total are what list($first, $rows) reads. Each
+     *               chunk's rows are one multi-row INSERT, which InnoDB
+     *               numbers first + k * auto_increment_increment, and 'ids'
+     *               is read for every chunk, not only the first. It is empty
+     *               when a chunk wrote a different number of rows than it was
+     *               given. 'ids' is exact only for a table whose sole unique
+     *               key is the primary key: there ON DUPLICATE KEY UPDATE
+     *               never fires. On a table with another unique key, a mix
+     *               of inserts and updates can match the row count and give
+     *               wrong ids, so do not read 'ids' there.
      */
     public function insertBatch($fields, $values, $table = null)
     {

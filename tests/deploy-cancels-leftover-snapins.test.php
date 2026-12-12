@@ -597,7 +597,11 @@ $GLOBALS['activeTasks'] = [];
 $multicast = taskTypeObject(8);
 check('fixture: tasktype 8 is a multicast', $multicast && $multicast->isMulticast, $fails, $checks);
 $GLOBALS['leftoverOn'] = true;
+// The session's task insert reports the row it wrote: insertBatch() returns
+// no ids when the count differs, and the multicast path refuses then.
+$db->affected = 1;
 $error = taskSelection([1], $multicast);
+$db->affected = 0;
 check('group multicast deploy throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
 check('group multicast deploy cancels the leftover snapin job', count(updatesTo('snapinJobs')) >= 1, $fails, $checks);
 check('group multicast deploy still inserts its task row', 1 === count(taskRows($inserts)), $fails, $checks);

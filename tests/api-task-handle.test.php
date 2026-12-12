@@ -62,8 +62,14 @@ $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`, `tsDescription`, `tsOrde
 $count = static function ($sql) use ($pdo) {
     return (int)$pdo->query($sql)->fetchColumn();
 };
-$post = static function ($uri, $body, $key = null) use ($db) {
+// The auto_increment step the request's child connection uses (0: the
+// server's own). See SNAP_AI_STEP in tests/lib/api-route-cgi.php.
+$aiStep = 0;
+$post = static function ($uri, $body, $key = null) use ($db, &$aiStep) {
     $headers = [];
+    if ($aiStep > 1) {
+        $headers['SNAP_AI_STEP'] = (string)$aiStep;
+    }
     if (null !== $key) {
         $headers['HTTP_IDEMPOTENCY_KEY'] = $key;
     }
@@ -199,16 +205,8 @@ $pdo->exec('DELETE FROM `snapinTasks`');
 $pdo->exec('DELETE FROM `snapinJobs`');
 
 // ---- exact ids: a step above 1 and more than one insert chunk (500 rows).
-// The router's own connections read the server's global step, so set it for
-// the cases below and put it back after.
-$pdo->exec('SET GLOBAL auto_increment_increment = 2');
-register_shutdown_function(static function () {
-    try {
-        wsafePdo('mysql')->exec('SET GLOBAL auto_increment_increment = 1');
-    } catch (\Throwable $e) {
-        fwrite(STDERR, 'cannot restore auto_increment_increment: ' . $e->getMessage() . "\n");
-    }
-});
+// The router's connection in each child sets the step for its own session.
+$aiStep = 2;
 $r = $post("/fog/api/v1/group/$g2/task", '{"taskTypeID":4,"wol":0}');
 $rows = array_map('intval', $pdo->query("SELECT `taskID` FROM `tasks` WHERE `taskHostID` IN ($h2, $h3) ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
 $got = (array)$ids($r);
@@ -242,7 +240,7 @@ $t->check("501 hosts: the group task is 201 (got {$r['status']})", 201 === $r['s
 $t->check('501 hosts: 501 task rows were made, over two chunks', 501 === count($rows));
 $t->check('501 hosts, step 2: every chunk\'s ids are reported, and they are the rows\' ids', $rows === $got);
 $t->check('501 hosts: no Location for many tasks', !isset($r['headers']['location']));
-$pdo->exec('SET GLOBAL auto_increment_increment = 1');
+$aiStep = 0;
 $pdo->exec('DELETE FROM `tasks`');
 
 // ---- the polling fields.
