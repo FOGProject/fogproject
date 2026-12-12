@@ -383,6 +383,11 @@ msgid "%d token(s) revoked."
 msgstr "%d 件のトークンを失効させました。"
 
 #, fuzzy, php-format
+msgid "%d webhook deleted."
+msgid_plural "%d webhooks deleted."
+msgstr[0] "%s を削除しました。"
+
+#, fuzzy, php-format
 msgid "%d week"
 msgid_plural "%d weeks"
 msgstr[0] "曜日"
@@ -826,6 +831,9 @@ msgstr ""
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
+msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -992,11 +1000,17 @@ msgstr "指定した名前のグループがまだ存在しない場合は、追
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
 msgstr ""
 
+msgid "A new secret is made and shown once. The old secret keeps working for 24 hours, so the receiver can switch over."
+msgstr ""
+
 msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 msgid "A page of results."
 msgstr "結果の 1 ページ分。"
+
+msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
 
 #, fuzzy
 msgid "A password is set."
@@ -1214,6 +1228,9 @@ msgstr "この名前のタスク状態は既に存在します！"
 
 msgid "A task type already exists with this name!"
 msgstr "この名前のタスクタイプは既に存在します！"
+
+msgid "A test message is queued. The sender sends it on its next pass."
+msgstr ""
 
 msgid "A tooltip for the web UI. Always \"\" on an API request; ignore it."
 msgstr ""
@@ -1776,6 +1793,10 @@ msgstr "すべてのタイプ"
 msgid "All are structural (column type or nullability), not orphan rows -- bin/fk-orphan-scan.php will report none."
 msgstr "いずれも列の型や NULL 許容設定に関する構造上の問題であり、孤立した行ではありません。bin/fk-orphan-scan.php では孤立した行は検出されません。"
 
+#, fuzzy
+msgid "All events"
+msgstr "保留中のすべてのエージェント"
+
 msgid "All files synced for this item"
 msgstr "この項目のすべてのファイルが同期されました"
 
@@ -1835,6 +1856,10 @@ msgstr "既に作成されています"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
+
+#, fuzzy
+msgid "Also deletes its deliveries and attempts."
+msgstr "/delete および /remove からもアクセスできます。"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -1914,6 +1939,9 @@ msgstr "この名前のイメージは既に存在します！"
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An empty list is every event."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "インストーラーに登録トークンが渡されている場合は、そのトークン。"
 
@@ -1922,6 +1950,9 @@ msgstr "この名前の項目は既に存在します！"
 
 msgid "An expiry is required. The token approves enrollments until it is spent or expires; revoke it here at any time."
 msgstr "有効期限の指定は必須です。トークンは使用回数を使い切るか有効期限が切れるまで登録を承認できます。必要に応じて、ここからいつでも失効させられます。"
+
+msgid "An http or https URL. It must pass the URL guard."
+msgstr ""
 
 msgid "An image already exists with this name!"
 msgstr "この名前のイメージは既に存在します！"
@@ -2180,6 +2211,10 @@ msgstr "実行を試行しています"
 
 msgid "Attempting to ping"
 msgstr "Ping を試行しています"
+
+#, fuzzy
+msgid "Attempts"
+msgstr "最終アクティビティ"
 
 msgid "Audit Log"
 msgstr "監査ログ"
@@ -3289,6 +3324,9 @@ msgstr "確認"
 msgid "Connection history"
 msgstr "実行履歴"
 
+msgid "Consecutive Dead"
+msgstr ""
+
 msgid "Converged"
 msgstr "収束済み"
 
@@ -3322,6 +3360,10 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "開始しました"
+
+#, fuzzy
+msgid "Copy this secret now"
+msgstr "このトークンを今すぐコピー"
 
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
@@ -3659,6 +3701,10 @@ msgstr "タスクを作成しました"
 msgid "Create Users On First Login"
 msgstr "初回ログイン時にユーザーを作成"
 
+#, fuzzy
+msgid "Create Webhook"
+msgstr "新しいホストを作成"
+
 #, php-format
 msgid "Create a %1$s task for %2$s?"
 msgstr "%2$s に対して %1$s タスクを作成しますか？"
@@ -3669,6 +3715,14 @@ msgstr "%s を作成"
 
 msgid "Create a snapin and upload its file"
 msgstr "スナップインを作成し、ファイルをアップロード"
+
+#, fuzzy
+msgid "Create a webhook"
+msgstr "%s を作成"
+
+#, fuzzy
+msgid "Create a webhook endpoint"
+msgstr "新しいスナップインを作成"
 
 #, fuzzy
 msgid "Create host"
@@ -4039,6 +4093,9 @@ msgstr "%s を削除"
 msgid "Delete a saved filter"
 msgstr "保存済みフィルターを削除"
 
+msgid "Delete a webhook endpoint"
+msgstr ""
+
 #, fuzzy
 msgid "Delete all history"
 msgstr "すべての履歴をクリア"
@@ -4107,6 +4164,9 @@ msgstr ""
 
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
+
+msgid "Deliveries"
+msgstr ""
 
 msgid "Denied by an admin. The agent backs off to hourly."
 msgstr "管理者によって拒否されました。エージェントは再試行間隔を 1 時間に延長します。"
@@ -4464,6 +4524,10 @@ msgstr "プラグイン名が重複しています。後から読み込まれた
 msgid "Duration"
 msgstr "所要時間"
 
+#, fuzzy
+msgid "Duration (ms)"
+msgstr "所要時間"
+
 msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
 
@@ -4498,6 +4562,12 @@ msgstr "Capone ID を編集"
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC アドレス"
+
+msgid "Edit a webhook"
+msgstr ""
+
+msgid "Edit a webhook endpoint"
+msgstr ""
 
 msgid "Edit groups"
 msgstr "グループを編集"
@@ -4573,6 +4643,9 @@ msgstr "代理ログインを終了"
 
 msgid "Endpoint logins"
 msgstr "エンドポイントへのログイン"
+
+msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
+msgstr ""
 
 msgid "Enforce - firmware identity wins"
 msgstr "強制適用（ファームウェアの識別情報を優先）"
@@ -4701,6 +4774,9 @@ msgid "Every API token on this server. Tokens are stored hashed &mdash; a token 
 msgstr "このサーバー上のすべての API トークンを表示します。トークンはハッシュ化して保存されるため、発行後に再表示することはできません。このページからトークンを失効させることはできますが、元の値を復元することはできません。"
 
 msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
+msgstr ""
+
+msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -5092,6 +5168,9 @@ msgid "FOG removes only the names that were added on this page. It never removes
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgstr ""
+
+msgid "FOG sends a signed message to this URL when a task ends. The next window shows the signing secret once."
 msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
@@ -5713,6 +5792,9 @@ msgstr "生成"
 msgid "Generic LDAP"
 msgstr "汎用 LDAP"
 
+msgid "Get a webhook endpoint"
+msgstr ""
+
 #, php-format
 msgid "Get one %s by id"
 msgstr "ID を指定して %s を 1 件取得"
@@ -5738,6 +5820,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give the endpoint a URL."
 msgstr ""
 
 msgid "Give the token a name saying what it is for."
@@ -6465,6 +6550,9 @@ msgstr "%s の ID と名前の組み合わせ"
 msgid "Id of the storage group whose master receives the file."
 msgstr "ファイルの受信先となるマスターノードが所属するストレージグループの ID。"
 
+msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
+msgstr ""
+
 msgid "Identity"
 msgstr "識別情報"
 
@@ -6483,6 +6571,9 @@ msgstr ""
 
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "無効にすると、すべてのユーザーがログオフするまでクライアントは変更を適用しません"
+
+msgid "If none is ticked, every event is sent."
+msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
@@ -7637,6 +7728,10 @@ msgid "Last Deployed"
 msgstr "最終展開"
 
 #, fuzzy
+msgid "Last Duration (ms)"
+msgstr "所要時間"
+
+#, fuzzy
 msgid "Last Full Read"
 msgstr "すべてのロールを一覧表示"
 
@@ -7644,11 +7739,19 @@ msgid "Last Ping"
 msgstr "最終 Ping 実行日時"
 
 #, fuzzy
+msgid "Last Response"
+msgstr "最終展開"
+
+#, fuzzy
 msgid "Last Run"
 msgstr "最終 Ping 実行日時"
 
 msgid "Last Seen"
 msgstr "最終確認日時"
+
+#, fuzzy
+msgid "Last Status"
+msgstr "タスク状態"
 
 #, fuzzy
 msgid "Last Success"
@@ -7988,6 +8091,12 @@ msgid "List of MACs"
 msgstr "MAC アドレス一覧"
 
 msgid "List rows only; absent from a single GET."
+msgstr ""
+
+msgid "List the deliveries of a webhook endpoint"
+msgstr ""
+
+msgid "List webhook endpoints"
 msgstr ""
 
 msgid "Listener must be [class,function] or a closure"
@@ -8759,6 +8868,9 @@ msgstr "報告履歴なし"
 msgid "Never returned by the API."
 msgstr "API から返されることはありません。"
 
+msgid "Never the secret, its hash or its ciphertext."
+msgstr ""
+
 #, fuzzy
 msgid "New Address"
 msgstr "アドレス"
@@ -8770,12 +8882,19 @@ msgstr "新しいキーは文字列である必要があります"
 msgid "New script"
 msgstr "説明"
 
+msgid "Newest first. `attempts` lists every attempt of a delivery, newest first, and `attemptCount` is their number. `lastResponse` and the `response` of an attempt, the first 1 KiB of an answer of the endpoint, and the `error` of an attempt, which can name an internal address, are in a row only for a caller that holds webhook.edit."
+msgstr ""
+
 #, php-format
 msgid "Newest: %s"
 msgstr ""
 
 msgid "News"
 msgstr "ニュース"
+
+#, fuzzy
+msgid "Next Attempt"
+msgstr "最終アクティビティ"
 
 #, fuzzy
 msgid "Next Number"
@@ -8859,6 +8978,10 @@ msgstr "このグループにはまだホストが関連付けられていませ
 
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
+
+#, fuzzy
+msgid "No attempts were made yet."
+msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -9320,6 +9443,13 @@ msgid "No such user."
 msgstr "該当するユーザーが存在しません。"
 
 #, fuzzy
+msgid "No such webhook."
+msgstr "該当するユーザーが存在しません。"
+
+msgid "No such webhook. An endpoint that another user owns answers the same, so an id does not show whether it exists. A holder of `*` sees every endpoint."
+msgstr ""
+
+#, fuzzy
 msgid "No sync item or snapin matches."
 msgstr "グループ別の一致結果。"
 
@@ -9671,6 +9801,10 @@ msgstr "指定されたストレージノードで実行する処理はありま
 msgid "Nothing to save."
 msgstr "期限切れによる削除対象はありません"
 
+#, fuzzy
+msgid "Nothing to send"
+msgstr "期限切れによる削除対象はありません"
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
@@ -9844,6 +9978,10 @@ msgstr "1 つ以上のファイルを指定します。送信時のフィール�
 msgid "One or more macs are associated with a host"
 msgstr "1 つ以上の MAC アドレスがホストに関連付けられています"
 
+#, fuzzy
+msgid "One page, in the shape of every list."
+msgstr "指定した名前ごとに 1 つの ID を、指定順に返します。"
+
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは success（成功）、reboot（インストール済みで完了には再起動が必要）、retry（次回の確認時に再試行）、failed（失敗）です。空欄の場合は表示されている既定値を使用します。一覧にない終了コードはすべて failed として扱います。既定値は Windows の終了コードです。Linux と macOS では終了ステータスの下位 8 ビットしか保持されないため、プログラムが実際に返せるコードを指定してください。"
 
@@ -9892,6 +10030,9 @@ msgstr "使用できるのは次のみです"
 msgid "Only an administrator may grant full access."
 msgstr "すべての権限を付与できるのは管理者だけです。"
 
+msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
+msgstr ""
+
 msgid "Only for a peer running its own FOG database. On that peer run bin/fog-node-key.php --set with this same value, or it cannot verify requests this server signs."
 msgstr "独立した FOG データベースを使用するピアにのみ必要です。そのピアで同じ値を指定して bin/fog-node-key.php --set を実行してください。設定しないと、このサーバーが署名した要求を検証できません。"
 
@@ -9906,6 +10047,9 @@ msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "プライベート CA を使用した HTTPS ネットワークブートにのみ必要で、インストールのたびにビルドに 10～25 分かかります。また、Secure Boot を簡単にするどころか複雑にします。プライベート CA を含むバイナリは upstream が署名したものではないため、MOK で署名した FOG ビルドにブートチェーンを引き継ぐ必要があり、その前に MOK を登録しなければなりません。"
+
+msgid "Only the sender can pause an endpoint."
+msgstr ""
 
 msgid "Open VNC Connection To"
 msgstr "次への VNC 接続を開く"
@@ -10035,6 +10179,9 @@ msgstr "その他タグ #1"
 
 msgid "Other Tag #2"
 msgstr "その他タグ #2"
+
+msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
+msgstr ""
 
 msgid "Outcome"
 msgstr "結果"
@@ -10193,6 +10340,10 @@ msgstr "パスは許可されていません"
 
 msgid "Pause Reload"
 msgstr "再読み込みを一時停止"
+
+#, fuzzy
+msgid "Paused"
+msgstr "一時停止"
 
 msgid "Pending"
 msgstr "保留中"
@@ -10881,6 +11032,12 @@ msgstr "キューに登録されたパスの削除"
 msgid "Queued deletion is not active and cannot be canceled"
 msgstr "キューに登録された削除処理が有効ではないため、キャンセルできません"
 
+msgid "Queued. `id` is the delivery id."
+msgstr ""
+
+msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
 msgid "Quick tasks"
 msgstr "クイックタスク"
 
@@ -11029,6 +11186,9 @@ msgstr "記録しました。項目レポート用の結果が含まれていま
 
 msgid "Records"
 msgstr "レコード"
+
+msgid "Redeliver"
+msgstr ""
 
 msgid "Redirect HTTP to HTTPS"
 msgstr "HTTP から HTTPS へリダイレクト"
@@ -11430,6 +11590,9 @@ msgstr "トークンをリセット"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "暗号化データのリセットは、FOG クライアントを再インストールした場合、またはデバッガーを使用している場合にのみ行ってください"
 
+msgid "Response"
+msgstr ""
+
 #. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
@@ -11482,6 +11645,9 @@ msgstr "結果"
 
 msgid "Resume Reload"
 msgstr "再読み込みを再開"
+
+msgid "Resume this paused endpoint"
+msgstr ""
 
 msgid "Retention Runner"
 msgstr "保持期間処理サービス"
@@ -11558,6 +11724,10 @@ msgstr "エージェント登録トークンを失効させる"
 
 msgid "Revoke selected"
 msgstr "選択した項目を失効させる"
+
+#, fuzzy
+msgid "Revoke {0} {node}"
+msgstr "選択項目を削除"
 
 #, fuzzy
 msgid "Revoked"
@@ -11644,6 +11814,21 @@ msgstr "ルート CA 証明書をインポートしました"
 
 msgid "Root removed"
 msgstr "ルート CA 証明書を削除しました"
+
+#, fuzzy
+msgid "Rotate"
+msgstr "状態"
+
+#, fuzzy
+msgid "Rotate secret"
+msgstr "フィルターを保存"
+
+#, fuzzy
+msgid "Rotate the signing secret"
+msgstr "証明書署名要求を生成"
+
+msgid "Rotate the signing secret of a webhook endpoint"
+msgstr ""
 
 msgid "Router"
 msgstr ""
@@ -12099,6 +12284,10 @@ msgid "Secret added!"
 msgstr "サイトを追加しました！"
 
 #, fuzzy
+msgid "Secret copied."
+msgstr "サイトを更新しました！"
+
+#, fuzzy
 msgid "Secret deleted!"
 msgstr "サイトを更新しました！"
 
@@ -12209,6 +12398,9 @@ msgstr "有効なイメージを選択してください"
 msgid "Select at least one item to restore."
 msgstr ""
 
+msgid "Select the secret and copy it by hand."
+msgstr ""
+
 msgid "Selectable on"
 msgstr "次の環境で選択可能:"
 
@@ -12223,6 +12415,12 @@ msgid "Self-test"
 msgstr "最新版"
 
 msgid "Send a test email to"
+msgstr ""
+
+msgid "Send a test event to a webhook endpoint"
+msgstr ""
+
+msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
@@ -12406,6 +12604,9 @@ msgstr "次の値として設定"
 #, fuzzy
 msgid "Set by the installer"
 msgstr "インストール後に再起動"
+
+msgid "Set by the sender after 50 dead deliveries in a row."
+msgstr ""
 
 msgid "Set by the server when the object is created. Returned by the API but not settable."
 msgstr ""
@@ -13663,6 +13864,14 @@ msgstr "タスクのアクティビティ"
 msgid "Task can never run and was marked failed"
 msgstr "このタスクは実行できないため、失敗として記録しました"
 
+#, fuzzy
+msgid "Task canceled"
+msgstr "タスクに失敗しました"
+
+#, fuzzy
+msgid "Task completed"
+msgstr "次の対象で完了しました"
+
 msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
 msgstr ""
 
@@ -13764,6 +13973,10 @@ msgstr ""
 
 msgid "Test Email Sent"
 msgstr ""
+
+#, fuzzy
+msgid "Test send"
+msgstr "最終確認日時"
 
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
 msgstr "ID と名前に対して照合する文字列です。一部のクラスでは追加の項目も検索対象になります。host は MAC アドレス、storagenode はノードのホスト名、setting は値も照合します。"
@@ -14014,6 +14227,9 @@ msgstr ""
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
 msgstr ""
 
+msgid "The HTTP status, or 0 when no answer came."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The HTTPS certificate expires in %d day"
 msgid_plural "The HTTPS certificate expires in %d days"
@@ -14094,8 +14310,51 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
+#, fuzzy
+msgid "The URL holds an address that is not valid"
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "The URL is not a valid web address"
+msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "The URL is too long."
+msgstr "発行者 URL が長すぎます"
+
+#, fuzzy
+msgid "The URL must be a non-empty string."
+msgstr "タイトルは文字列で指定してください"
+
+msgid "The URL must start with http:// or https://"
+msgstr ""
+
+#, fuzzy
+msgid "The URL name does not resolve"
+msgstr "ファイルが存在しません"
+
 msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
 msgstr ""
+
+#, php-format
+msgid "The URL points at a link-local address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a loopback address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a private network address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at an unspecified address (%s)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The URL points at this server (%s)"
+msgstr "また、サーバーへの負荷も大幅に軽減されます"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
@@ -14127,6 +14386,9 @@ msgstr "このエージェントは、サーバーが対応していない通信
 #, fuzzy, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+msgid "The answer carries `secret`, the plaintext signing secret, once. Only its hash and its ciphertext are stored, so no later answer can show it again."
+msgstr ""
 
 #, fuzzy
 msgid "The approval could not be saved."
@@ -14177,6 +14439,9 @@ msgid "The body is empty, is not readable, or is a document for another class. T
 msgstr ""
 
 msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr ""
+
+msgid "The body is not a JSON object, a field is unknown or not valid, or the URL is refused by the URL guard. The refused field is in `errors`. On /api/v1 the validation.* codes answer 422 instead."
 msgstr ""
 
 #, php-format
@@ -14270,6 +14535,10 @@ msgstr ""
 msgid "The count."
 msgstr "件数。"
 
+#, fuzzy
+msgid "The created endpoint, with its secret."
+msgstr "このサーバーには %s がありません"
+
 msgid "The created object."
 msgstr "作成されたオブジェクト。"
 
@@ -14318,6 +14587,14 @@ msgstr ""
 msgid "The delete was not confirmed"
 msgstr "個人設定を保存しました。"
 
+#, fuzzy
+msgid "The delivery is queued again."
+msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "The delivery is still pending."
+msgstr "保存済みフィルター。"
+
 msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
 msgstr ""
 
@@ -14347,8 +14624,31 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "The end of the range is before the start."
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
 
+#, fuzzy
+msgid "The endpoint, its deliveries and their attempts are deleted. This cannot be undone."
+msgstr "この操作は元に戻せません。"
+
+msgid "The endpoint, with its new secret."
+msgstr ""
+
+#, fuzzy
+msgid "The endpoint."
+msgstr "件数。"
+
+msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The page size is 100 unless `length` says otherwise, and 500 at most."
+msgstr ""
+
 msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
+
+msgid "The event id, as in `X-FOG-Delivery`."
+msgstr ""
+
+msgid "The events must be a list of task.completed, task.failed, task.canceled or task.*."
+msgstr ""
+
+msgid "The events to send. An empty list is every event."
+msgstr ""
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
 msgstr ""
@@ -14426,6 +14726,12 @@ msgid "The filters visible to the caller."
 msgstr "呼び出し元から参照可能なフィルター。"
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
+msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
+msgstr ""
+
+msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
 msgid "The fog-export document."
@@ -14763,6 +15069,10 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
 
+#, fuzzy
+msgid "The name must be text of 255 characters or fewer."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 msgid "The name must start with a capital letter and hold only capital letters, digits and underscores, up to 64 characters."
 msgstr ""
 
@@ -14844,6 +15154,9 @@ msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
 msgid "The old name of Problem. Use Problem."
+msgstr ""
+
+msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -14968,6 +15281,9 @@ msgstr "要求されたパスは既に別のイメージで使用されていま
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
+
+msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
+msgstr ""
 
 msgid "The plan is no longer ready or its host, identity, configuration or directory records changed. The reason codes include these: an OU placement request that may have run still holds the same computer object (directory_placement_target_protected)."
 msgstr ""
@@ -15147,6 +15463,10 @@ msgstr ""
 msgid "The saved copy of %s cannot be read."
 msgstr "ファイルまたはパスにアクセスできません"
 
+#, fuzzy
+msgid "The saved endpoint."
+msgstr "保存済みフィルター。"
+
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
 
@@ -15216,12 +15536,21 @@ msgstr ""
 msgid "The secret could not be saved."
 msgstr "%s を削除できませんでした。"
 
+msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "この操作は元に戻せません。"
 
 msgid "The selected site no longer exists"
 msgstr "選択したサイトは既に存在しません"
+
+msgid "The sender last ran at:"
+msgstr ""
+
+msgid "The sender paused it after many failed deliveries. Resuming sets the count to 0."
+msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr ""
@@ -15281,6 +15610,9 @@ msgstr "署名サービスを利用できないため、変更はありません
 
 msgid "The signing helper is not available on this server."
 msgstr "このサーバーでは署名ヘルパーを利用できません。"
+
+msgid "The signing key file of this server is missing or bad, so no secret can be stored. Nothing was saved. The problem code is `webhook.key_unavailable`."
+msgstr ""
 
 msgid "The signing request could not be generated"
 msgstr "証明書署名要求を生成できませんでした"
@@ -15455,6 +15787,10 @@ msgstr "月の値が無効です"
 msgid "The value must be 1 to %d bytes."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
+#, fuzzy
+msgid "The value must be true or false."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -15493,6 +15829,25 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The web server cannot read the directory \"%s\"."
 msgstr "Web サーバーがこのファイルを読み取れない可能性があります"
+
+#, fuzzy
+msgid "The webhook could not be saved."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The webhook sender is globally disabled"
+msgstr " * タスクスケジューラは全体設定で無効になっています"
+
+msgid "The webhook sender pass failed"
+msgstr ""
+
+#, fuzzy
+msgid "The webhook signing key is not available"
+msgstr "このサーバーでは署名ヘルパーを利用できません。"
+
+#, fuzzy
+msgid "The webhook signing key is not available on this server."
+msgstr "このサーバーでは署名ヘルパーを利用できません。"
 
 msgid "The winget source has no version"
 msgstr ""
@@ -15669,6 +16024,10 @@ msgstr ""
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
+
+#, fuzzy
+msgid "This field is not known or cannot be set."
+msgstr "ファイルを読み取れません"
 
 msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
 msgstr ""
@@ -15903,6 +16262,10 @@ msgstr "トークンが表示されるのは今回限りです。FOG が保存�
 
 msgid "This is the only time it will be shown. Hand it to the person or service it was issued for &mdash; you are seeing a credential that belongs to another account."
 msgstr "この認証情報が表示されるのは今回限りです。発行先の本人またはサービスへ安全に渡してください &mdash; 現在表示されているのは別のアカウントに属する認証情報です。"
+
+#, fuzzy
+msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
 msgstr "これは PXE メニューから登録した後、MokManager の「View key」画面に表示される値です。この登録方法では上記のスクリプトを実行しないため、代わりにこの値と照合してください。"
@@ -16360,6 +16723,9 @@ msgstr "U-Boot の TFTP 同期: %s が %s 内にないため、TFTP で起動す
 
 msgid "UEFI, state unreadable"
 msgstr "UEFI（状態を読み取れません）"
+
+msgid "URL"
+msgstr ""
 
 msgid "Unable to connect to SSH"
 msgstr "SSH に接続できません"
@@ -17174,6 +17540,62 @@ msgstr "Web サーバー証明書"
 msgid "Web trust chain"
 msgstr "Web の信頼チェーン"
 
+msgid "Webhook"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Created"
+msgstr "作成済み"
+
+#, fuzzy
+msgid "Webhook Delivery Queued"
+msgstr "ファイル削除キュー"
+
+#, fuzzy
+msgid "Webhook Failed"
+msgstr "設定に失敗しました"
+
+msgid "Webhook Secret Rotated"
+msgstr ""
+
+msgid "Webhook Sender"
+msgstr ""
+
+msgid "Webhook Test Queued"
+msgstr ""
+
+msgid "Webhook URL guard: these server names do not resolve and are not checked"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Updated"
+msgstr "ブートファイルを更新しました"
+
+#, fuzzy
+msgid "Webhook created."
+msgstr "セッションを作成しました！"
+
+msgid "Webhook delivery failed to run for delivery"
+msgstr ""
+
+msgid "Webhook endpoint paused after 50 dead deliveries"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook secret cannot be read for endpoint"
+msgstr "ブートディレクトリを読み取れません。"
+
+#, fuzzy
+msgid "Webhook updated."
+msgstr "ホストを更新しました！"
+
+msgid "Webhooks"
+msgstr ""
+
+#, fuzzy
+msgid "Webhooks Deleted"
+msgstr "削除済み"
+
 msgid "Weekly"
 msgstr "毎週"
 
@@ -17254,6 +17676,9 @@ msgstr "各アーキテクチャをホスト側とイメージ側のどちらで
 msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
 msgstr "どちらの登録方法でも、青い登録画面の MokManager には FOG から変更できない独自のタイムアウトがあります。画面表示から約 10 秒以内に操作しないと登録を中止して通常起動し、途中の操作を数分間放置すると再起動します。開始前に端末のコンソールで操作できる状態にしてください。"
 
+msgid "While the old secret still works after a rotation. Null otherwise."
+msgstr ""
+
 msgid "Who"
 msgstr "対象者"
 
@@ -17263,6 +17688,9 @@ msgstr "フィルターの共有先として指定できる相手"
 #, fuzzy
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr "保留理由: unknown-host、known-host-no-agent、rebind、identity-conflict、reissue。"
+
+msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
+msgstr ""
 
 msgid "Why the caller can see it, most specific grant first. A filter reachable several ways is still returned once and reports only the most specific reason."
 msgstr "呼び出し元がこのフィルターを参照できる理由を、最も具体的なアクセス許可から順に示します。複数の経路で参照できるフィルターも 1 件だけ返され、最も具体的な理由のみが報告されます。"
@@ -17452,6 +17880,10 @@ msgid "You do not have permission to delete iPXE menu items."
 msgstr "この項目にアクセスする権限がありません。"
 
 #, fuzzy
+msgid "You do not have permission to do this to webhooks."
+msgstr "この項目にアクセスする権限がありません。"
+
+#, fuzzy
 msgid "You do not have permission to edit an existing group"
 msgstr "グループを作成する権限がありません。"
 
@@ -17534,6 +17966,10 @@ msgstr "API トークンを表示する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to view deleted iPXE menu items."
+msgstr "API トークンを表示する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to view webhooks."
 msgstr "API トークンを表示する権限がありません。"
 
 #, fuzzy
@@ -17763,6 +18199,10 @@ msgstr[0] "日"
 msgid "days"
 msgstr "日"
 
+#, fuzzy
+msgid "delivered"
+msgstr "登録済み"
+
 msgid "deploy task occurs for it"
 msgstr "展開タスクが実行されたとき"
 
@@ -17969,6 +18409,9 @@ msgstr "時間"
 msgid "hr"
 msgid_plural "hrs"
 msgstr[0] "時間"
+
+msgid "https://example.com/hook"
+msgstr ""
 
 msgid "iPXE Config Update Fail"
 msgstr "iPXE 構成の更新に失敗しました"
@@ -18340,6 +18783,9 @@ msgstr "%s は必須です"
 msgid "os is required, as a string"
 msgstr "ロケーションにはグループが必要です"
 
+msgid "owner may no longer receive this event"
+msgstr ""
+
 msgid "per host"
 msgstr "ホストごと"
 
@@ -18693,8 +19139,15 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 msgid "was retired in FOG 1.6. A group now grants its snapins, printers, modules and power schedules to every member, hosts added later included, which is what this plugin copied rows to imitate. Its database trigger was removed by the upgrade and must not come back."
 msgstr "は FOG 1.6 で廃止されました。現在はグループがスナップイン、プリンター、モジュール、電源管理スケジュールをすべての所属ホストに付与し、後から追加されたホストにも適用されます。このプラグインは以前、その動作を模倣するためにレコードをコピーしていました。プラグインのデータベーストリガーはアップグレード時に削除されており、再作成してはいけません。"
 
+msgid "webhook attempt"
+msgstr ""
+
 msgid "weekday"
 msgstr "曜日"
+
+#, fuzzy
+msgid "what this endpoint is for"
+msgstr "このトークンの用途"
 
 msgid "what this token is for"
 msgstr "このトークンの用途"
@@ -18727,9 +19180,6 @@ msgstr ""
 msgid "{count} problem"
 msgid_plural "{count} problems"
 msgstr[0] "数値ではありません"
-
-msgid "{node}"
-msgstr "{node}"
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * スナップインレプリケーションは全体設定で無効になっています"
@@ -18918,9 +19368,6 @@ msgstr "{node}"
 
 #~ msgid "Also confirm that the database is indeed running"
 #~ msgstr "データベースが実際に稼働していることも確認してください"
-
-#~ msgid "Also reachable as /delete and /remove."
-#~ msgstr "/delete および /remove からもアクセスできます。"
 
 #~ msgid "Also reachable as /update and /edit. Send only the fields being changed."
 #~ msgstr "/update および /edit からもアクセスできます。変更するフィールドだけを送信してください。"
@@ -20266,9 +20713,6 @@ msgstr "{node}"
 #~ msgid "Old clients are the clients that came with FOG"
 #~ msgstr "旧クライアントは、従来の FOG に同梱されていたクライアントです"
 
-#~ msgid "One id per name, in the order given."
-#~ msgstr "指定した名前ごとに 1 つの ID を、指定順に返します。"
-
 #, fuzzy
 #~ msgid "Online State"
 #~ msgstr "スナップイン状態"
@@ -20341,9 +20785,6 @@ msgstr "{node}"
 
 #~ msgid "Partclone Compressed 200MiB split"
 #~ msgstr "Partclone 圧縮（200 MiB ごとに分割）"
-
-#~ msgid "Pause"
-#~ msgstr "一時停止"
 
 #~ msgid "Pending Host List"
 #~ msgstr "保留中のホスト一覧"
@@ -20988,9 +21429,6 @@ msgstr "{node}"
 #~ msgid "Time Already Exists"
 #~ msgstr "この時刻は既に存在します"
 
-#~ msgid "Title must be a string"
-#~ msgstr "タイトルは文字列で指定してください"
-
 #~ msgid "To be released only by"
 #~ msgstr "貸出を行えるのは次の担当者のみ"
 
@@ -21510,3 +21948,6 @@ msgstr "{node}"
 
 #~ msgid "you set the bandwidth field on that node to 1000"
 #~ msgstr "そのノードの帯域幅フィールドを 1000 に設定します"
+
+#~ msgid "{node}"
+#~ msgstr "{node}"

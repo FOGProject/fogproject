@@ -102,6 +102,9 @@ class SubMenuData extends Hook
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.
                     'apitokens' => _('API Tokens'),
+                    // Outbound webhooks (ADR 0051). In FOGPage too, which is
+                    // the copy that runs.
+                    'webhooks' => _('Webhooks'),
                     'bootpins' => _('Boot PINs'),
                     // Deleted iPXE menu items, which can be restored (#2445).
                     // In FOGPage too, which is the copy that runs.

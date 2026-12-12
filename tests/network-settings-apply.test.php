@@ -195,6 +195,9 @@ $netCfg = [
     'NET_interface' => 'eth0', 'NET_fog_server_ip' => '192.0.2.10', 'NET_subnet_mask' => '255.255.255.0',
     'NET_boot_bios' => 'undionly.kkpxe', 'NET_boot_uefi32' => 'i386-efi/snponly.efi',
     'NET_boot_uefi64' => 'snponly.efi', 'NET_boot_arm64' => 'arm64-efi/snponly.efi',
+    // Written by the installer from PKI_extra_ip_addresses, which this run does
+    // not set: both writers must emit it empty, in the same place.
+    'NET_extra_server_ips' => '',
 ];
 $full = [
     'DHCP_enabled' => 'yes', 'DHCP_engine' => 'dnsmasq', 'DHCP_service_name' => 'fog-dnsmasq.service',
@@ -220,8 +223,8 @@ $t->check(
     }) === $expect
 );
 $t->check(
-    'and every one of the 20 keys, and the twelve NET_/PKI_ copies, is a line of the file',
-    20 + 12 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
+    'and every one of the 20 keys, and the thirteen NET_/PKI_ copies, is a line of the file',
+    20 + 13 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
 );
 
 // The installer's writer, run for real in a bash subprocess against a
@@ -259,12 +262,22 @@ $settingLines = function ($text) {
 $theirs = (string)@file_get_contents($par . '/opt/fog/.fognetwork');
 $mine = $settingLines($text);
 $t->check(
-    'parity: the installer writer ran, and wrote the 12 copies and the 20 settings',
-    32 === count($settingLines($theirs))
+    'parity: the installer writer ran, and wrote the 13 copies and the 20 settings',
+    33 === count($settingLines($theirs))
 );
 $t->check(
     'parity: the daemon writer\'s setting lines are the installer writer\'s, in the same order and quoting',
     $mine === $settingLines($theirs)
+);
+// The daemon's rewrite keeps NET_extra_server_ips (the webhook URL guard reads
+// it): it comes back through config() and out through the writer unchanged.
+$ipsFile = $work . '/ips-roundtrip';
+file_put_contents($ipsFile, "NET_extra_server_ips='198.51.100.7 203.0.113.9'\n");
+$ipsCfg = (new NetworkServices('/nonexistent', '/nonexistent', $ipsFile))->config();
+$t->check(
+    'the daemon writer preserves NET_extra_server_ips through a save',
+    '198.51.100.7 203.0.113.9' === ($ipsCfg['NET_extra_server_ips'] ?? null)
+    && false !== strpos(R::networkFileText($ipsCfg, $full, '2026-11-30 12:00:00 UTC', 7), "NET_extra_server_ips='198.51.100.7 203.0.113.9'\n")
 );
 $t->check(
     'the daemon writer says who wrote the file, and keeps the rest of the header',

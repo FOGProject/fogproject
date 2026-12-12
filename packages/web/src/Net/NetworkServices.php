@@ -78,6 +78,10 @@ class NetworkServices
         // entry, so the page uses the same rule (NetworkNames::validList()),
         // not the looser 'hostlist' of the installer's own copies.
         'NET_extra_server_names' => 'extranames',
+        // The --extra-server-ip addresses, the installer's copy of
+        // PKI_extra_ip_addresses, for the webhook URL guard. Read only: the
+        // web never writes it, and no page offers it for editing.
+        'NET_extra_server_ips' => 'iplist',
         'DHCP_enabled' => 'yesno',
         'DHCP_engine' => 'engine',
         'DHCP_service_name' => 'service',
@@ -147,6 +151,34 @@ class NetworkServices
      */
     public function config(): array
     {
+        $out = [];
+        foreach ($this->_pairs() as list($key, $value)) {
+            // Only a listed key with a value of its type, as the installer's
+            // loadNetworkSettings() accepts. Anything else is skipped.
+            if (!isset(self::TYPES[$key])
+                || !$this->_valid(self::TYPES[$key], $value)
+            ) {
+                continue;
+            }
+            $out[$key] = $value;
+        }
+        return $out;
+    }
+    /**
+     * Every KEY='value' line of the file, in order, as [key, value].
+     *
+     * The one place the line shape lives, for config() and rawConfig(). An
+     * unreadable file gives an empty list.
+     *
+     * @param bool $escaped Also accept the installer's quote form: settingLine
+     *                      writes a quote inside a value as '\'' and the value
+     *                      comes back with the quote. Only rawConfig() asks
+     *                      for it; config() keeps the strict shape.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function _pairs(bool $escaped = false): array
+    {
         if (!is_readable($this->_netFile)) {
             return [];
         }
@@ -154,19 +186,36 @@ class NetworkServices
         if (!is_array($lines)) {
             return [];
         }
-        $out = [];
+        $pairs = [];
         foreach ($lines as $line) {
-            if (1 !== preg_match("/^([A-Za-z0-9_]+)='([^']*)'\$/", $line, $m)) {
-                continue;
+            if ($escaped) {
+                if (1 === preg_match("/^([A-Za-z0-9_]+)='((?:[^']|'\\\\'')*)'\$/", $line, $m)) {
+                    $pairs[] = [$m[1], str_replace("'\\''", "'", $m[2])];
+                }
+            } elseif (1 === preg_match("/^([A-Za-z0-9_]+)='([^']*)'\$/", $line, $m)) {
+                $pairs[] = [$m[1], $m[2]];
             }
-            // Only a listed key with a value of its type, as the installer's
-            // loadNetworkSettings() accepts. Anything else is skipped.
-            if (!isset(self::TYPES[$m[1]])
-                || !$this->_valid(self::TYPES[$m[1]], $m[2])
-            ) {
-                continue;
-            }
-            $out[$m[1]] = $m[2];
+        }
+        return $pairs;
+    }
+    /**
+     * The KEY='value' lines of the file with NO type check.
+     *
+     * config() drops a whole key when one entry of its list is bad, which is
+     * right for the pages that edit it. A reader that only needs the good
+     * entries (the webhook URL guard) reads the raw text here and checks each
+     * entry itself. The line shape of config(), plus the installer's quote
+     * form: '\'' inside a value is read back as a quote, so one quote typed
+     * at a prompt spoils its own entry and not the whole line. Do not use it
+     * to edit.
+     *
+     * @return array key => the raw value, [] when the file is unreadable
+     */
+    public function rawConfig(): array
+    {
+        $out = [];
+        foreach ($this->_pairs(true) as list($key, $value)) {
+            $out[$key] = $value;
         }
         return $out;
     }

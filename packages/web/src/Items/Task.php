@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Boot\UbootTftpSync;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Router\Route;
+use FOG\Webhook\Outbox;
 
 /**
  * Task handler class.
@@ -518,12 +519,30 @@ class Task extends TaskType
         // wrote nothing to taskLog at all: the row for the In-Progress
         // transition stayed the last word on the task, and Task Management's
         // log pane showed a canceled task as still running.
-        if ($this->set('stateID', self::getCancelledState())->save()) {
+        // The save and the task.canceled webhook event are one transaction
+        // (ADR 0051 section 6), so the event row is written with the state.
+        $this->set('stateID', self::getCancelledState());
+        if (Outbox::transition(
+            $this,
+            Outbox::TASK_CANCELED,
+            function () {
+                return $this->save();
+            }
+        )) {
             TaskLog::recordState($this);
-            // No existing event fires on cancel (unlike completion, which
-            // goes through HOST_TASKING_COMPLETE), so this is a direct call
-            // rather than a listener -- same reasoning as the materialize()
-            // call at task creation.
+            // TASK_CANCELED is the internal event for the same fact (ADR
+            // 0051 section 6); nothing in core listens, a plugin can.
+            self::$EventManager->notify(
+                'TASK_CANCELED',
+                [
+                    'Task' => $this,
+                    'Host' => $this->getHost()
+                ]
+            );
+            // A direct call, not a listener: TASK_CANCELED above is for
+            // plugins, and the PXE file of a canceled task must go either
+            // way -- same reasoning as the materialize() call at task
+            // creation.
             UbootTftpSync::remove($this->getHost());
         }
 

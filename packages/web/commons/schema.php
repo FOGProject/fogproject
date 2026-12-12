@@ -15744,3 +15744,119 @@ $this->schema[] = [
     . "token. 0 means no limit. It never changes a token that exists. "
     . "(Default 0)','0','API System')",
 ];
+// 557
+$this->schema[] = [
+    // Outbound webhooks (ADR 0051 section 6). Four new tables and the
+    // settings the sender reads. Nothing here alters an existing table. The
+    // foreign keys are declared in commons/schema-constraints.php (group 17).
+    // Each foreign key column that does not lead a unique key has its own
+    // key, so the foreign keys add no index the manifest does not list.
+    //
+    // One row per task outcome. wevUuid is the event id a consumer sees.
+    // UNIQUE (wevTaskID, wevWireName) is the "one event per task per
+    // outcome" rule: a second source for the same task and wire name adds no
+    // row. wevTaskID has no foreign key: the event outlives the task row, as
+    // an audit row does. wevOccurredAt is the retention date column and is
+    // always a real datetime, never ''. wevFannedOut is 0 until the sender
+    // has written the delivery rows for the event.
+    "CREATE TABLE IF NOT EXISTS `webhookEvents` ( "
+    . "`wevID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`wevUuid` char(36) NOT NULL, "
+    . "`wevTaskID` int(11) NOT NULL, "
+    . "`wevWireName` varchar(32) NOT NULL, "
+    . "`wevPayload` longtext NOT NULL, "
+    . "`wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`wevID`), "
+    . "UNIQUE KEY `wevUuid` (`wevUuid`), "
+    . "UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), "
+    . "KEY `wevOccurredAt` (`wevOccurredAt`), "
+    . "KEY `wevFannedOut` (`wevFannedOut`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // One row per endpoint. The secret is kept twice: wepSecretHash (sha256
+    // hex) answers the shown-once check and wepSecretEnc (aes-256-cbc under
+    // the key file, never in the database) is what the sender signs with.
+    // wepPrevSecretEnc and wepPrevSecretExpires hold the old secret for the
+    // 24 hours after a rotation. wepEvents is a JSON list of wire names or
+    // prefixes. wepPaused is set after 50 consecutive dead deliveries.
+    "CREATE TABLE IF NOT EXISTS `webhookEndpoints` ( "
+    . "`wepID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`wepOwnerID` int(11) NOT NULL, "
+    . "`wepName` varchar(255) NOT NULL DEFAULT '', "
+    . "`wepURL` varchar(2048) NOT NULL, "
+    . "`wepEvents` text NOT NULL, "
+    . "`wepEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`wepPaused` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`wepDeadCount` int(11) NOT NULL DEFAULT 0, "
+    . "`wepSecretHash` char(64) NOT NULL DEFAULT '', "
+    . "`wepSecretEnc` text NOT NULL, "
+    . "`wepPrevSecretEnc` text DEFAULT NULL, "
+    . "`wepPrevSecretExpires` datetime DEFAULT NULL, "
+    . "`wepCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`wepCreatedBy` varchar(255) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`wepID`), "
+    . "KEY `wepOwnerID` (`wepOwnerID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // One row per event and endpoint. wdlState is pending, delivered or dead.
+    // wdlNextAttempt is NULL once the delivery is not pending.
+    "CREATE TABLE IF NOT EXISTS `webhookDeliveries` ( "
+    . "`wdlID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`wdlEventID` int(11) NOT NULL, "
+    . "`wdlEndpointID` int(11) NOT NULL, "
+    . "`wdlState` varchar(10) NOT NULL DEFAULT 'pending', "
+    . "`wdlAttempts` int(11) NOT NULL DEFAULT 0, "
+    . "`wdlNextAttempt` datetime DEFAULT NULL, "
+    . "`wdlCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`wdlID`), "
+    . "UNIQUE KEY `wdlEventEndpoint` (`wdlEventID`,`wdlEndpointID`), "
+    . "KEY `wdlEndpointID` (`wdlEndpointID`), "
+    . "KEY `wdlDue` (`wdlState`,`wdlNextAttempt`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // One row per attempt. watResponse holds the first 1 KiB of the answer
+    // body on a non-2xx answer only. watStatus is NULL when no answer came.
+    "CREATE TABLE IF NOT EXISTS `webhookAttempts` ( "
+    . "`watID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`watDeliveryID` int(11) NOT NULL, "
+    . "`watTime` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`watStatus` int(11) DEFAULT NULL, "
+    . "`watDurationMs` int(11) NOT NULL DEFAULT 0, "
+    . "`watResponse` text DEFAULT NULL, "
+    . "`watError` varchar(255) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`watID`), "
+    . "KEY `watDeliveryID` (`watDeliveryID`), "
+    . "KEY `watTime` (`watTime`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The settings. FOG_WEBHOOK_RETENTION_DAYS is one window for the event
+    // and attempt tables (the registry keeps one window per table, and a
+    // dead delivery keeps its 90 days). The sender sleep must stay under the
+    // 30 second first retry. INSERT IGNORE keeps an administrator's value if
+    // the step runs again. The descriptions hold no apostrophe: each value is
+    // a single-quoted SQL literal. Columns are named, per the note on step
+    // 346.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_WEBHOOK_RETENTION_DAYS','How many days of webhook events and "
+    . "delivery attempts to keep. 0 keeps everything forever. (Default 90)',"
+    . "'90','Logging Settings'),"
+    . "('FOG_WEBHOOK_ALLOW_SELF','Allow a webhook endpoint URL that points "
+    . "at this FOG server. (Default off)','0','API System'),"
+    . "('FOG_WEBHOOK_ALLOW_PRIVATE','Allow a webhook endpoint URL on a "
+    . "private network address. Turn this off to refuse them. (Default on)',"
+    . "'1','API System'),"
+    . "('WEBHOOKSENDERGLOBALENABLED','This setting defines if the webhook "
+    . "sender should be enabled or not. When it is off, events and "
+    . "deliveries queue and nothing is sent. (Default is enabled)',"
+    . "'1','FOG Linux Service Enabled'),"
+    . "('WEBHOOKSENDERSLEEPTIME','The amount of time between webhook sender "
+    . "passes. Keep it under 30 seconds, the first retry delay. Value is in "
+    . "seconds. (Default 10)','10','FOG Linux Service Sleep Times'),"
+    . "('WEBHOOKSENDERLOGFILENAME','Filename to store the webhook sender log "
+    . "file to. It is written to a webhooksender/ subdirectory of the "
+    . "service log path, because this service runs as the web user rather "
+    . "than root. (Default fogwebhooksender.log)','fogwebhooksender.log',"
+    . "'FOG Linux Service Logs'),"
+    . "('WEBHOOKSENDERDEVICEOUTPUT','The tty to output to for the webhook "
+    . "sender service. (Default /dev/tty3)','/dev/tty3',"
+    . "'FOG Linux Service TTY Output')",
+];

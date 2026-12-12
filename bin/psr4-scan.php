@@ -174,6 +174,10 @@ const TABLE = [
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
+    // webhook keys). Static, no parent, so no RULES ancestry rule places it.
+    // Util: BootPin and SecretBox both read through it, and neither owns it.
+    'PkiSecret' => 'Util',
     // Reads a file only when the process's own user owns it (#2595). Static,
     // no parent, so no RULES ancestry rule can place it. Util: the settings
     // cache in Base and the certificate cache in Net both call it, and
@@ -520,6 +524,27 @@ const TABLE = [
     // The 409 an edit POST answers when two writers changed one column
     // (#2693). It extends \Exception, which RULES does not place.
     'EditConflict' => 'Exception',
+    // Outbound webhooks (ADR 0051 section 6). Both are static. The outbox
+    // extends FOGBase only for the database handle and the fault log, and
+    // the box extends nothing (it calls FOGBase::aesencrypt()), so no RULES
+    // ancestry rule places either. Their own bucket, Webhook, because the
+    // sender's classes join them.
+    'Outbox' => 'Webhook',
+    'SecretBox' => 'Webhook',
+    // The sender's classes (ADR 0051 section 6): the endpoint URL guard, the
+    // signature, the retry schedule, the HTTP send and the owner filter.
+    // All static and none extends anything, so no ancestry rule places them.
+    'UrlGuard' => 'Webhook',
+    'Signer' => 'Webhook',
+    'RetrySchedule' => 'Webhook',
+    'Transport' => 'Webhook',
+    'Matcher' => 'Webhook',
+    // The endpoint service the REST routes and the Webhooks page share
+    // (ADR 0051 section 6), and the refusal it throws. Endpoints extends
+    // FOGBase for the database handle and the clock; WebhookProblem extends
+    // \Exception, which RULES does not place.
+    'Endpoints' => 'Webhook',
+    'WebhookProblem' => 'Exception',
 ];
 
 /**

@@ -29,6 +29,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Bundle;
@@ -68,6 +69,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Webhook\Endpoints;
 
 class Route extends FOGBase
 {
@@ -731,6 +733,18 @@ class Route extends FOGBase
         // no route happens to expose is still a credential column.
         'fossecret' => [
             'secretValue',
+        ],
+        // A webhook endpoint's signing secret, as a hash and as ciphertext
+        // (ADR 0051 section 6). webhookendpoint is not in $validClasses
+        // (the webhook routes are a fixed set that shows a secret once, on
+        // create and rotate), so no generic route emits it. The entry is
+        // here because the audit trail reads this registry too, and a
+        // credential column that no route happens to expose is still a
+        // credential column.
+        'webhookendpoint' => [
+            'secretHash',
+            'secretEnc',
+            'prevSecretEnc',
         ],
     ];
     /**
@@ -3966,6 +3980,22 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/multicastsession/[i:id]/pin', [__CLASS__, 'multicastSessionPin'], 'multicastsessionpin');
         self::_registerRoute($r, 'POST', '/image/[i:id]/pin', [__CLASS__, 'imagePin'], 'imagepin');
         self::_registerRoute($r, 'DELETE', '/bootpin/[i:id]', [__CLASS__, 'bootPinRevoke'], 'bootpinrevoke');
+        // Outbound webhooks (ADR 0051 section 6). A fixed set of routes on
+        // one class, not generic CRUD, and `webhook` is not in
+        // $validClasses: create and rotate return a signing secret once, and
+        // the generic routes would expose the stored hash fields. A caller
+        // sees and acts on only the endpoints it owns (a '*' holder sees all),
+        // and another owner's endpoint answers 404. PUT and PATCH are one
+        // route, as for the generic update (ADR 0050 section 9).
+        self::_registerRoute($r, 'GET', '/webhook', [__CLASS__, 'webhookList'], 'webhooklist');
+        self::_registerRoute($r, 'POST', '/webhook', [__CLASS__, 'webhookCreate'], 'webhookcreate');
+        self::_registerRoute($r, 'GET', '/webhook/[i:id]', [__CLASS__, 'webhookGet'], 'webhookget');
+        self::_registerRoute($r, 'PUT|PATCH', '/webhook/[i:id]', [__CLASS__, 'webhookUpdate'], 'webhookupdate');
+        self::_registerRoute($r, 'DELETE', '/webhook/[i:id]', [__CLASS__, 'webhookDelete'], 'webhookdelete');
+        self::_registerRoute($r, 'POST', '/webhook/[i:id]/rotate', [__CLASS__, 'webhookRotate'], 'webhookrotate');
+        self::_registerRoute($r, 'POST', '/webhook/[i:id]/test', [__CLASS__, 'webhookTest'], 'webhooktest');
+        self::_registerRoute($r, 'GET', '/webhook/[i:id]/deliveries', [__CLASS__, 'webhookDeliveries'], 'webhookdeliveries');
+        self::_registerRoute($r, 'POST', '/webhook/delivery/[i:id]/redeliver', [__CLASS__, 'webhookRedeliver'], 'webhookredeliver');
         // Image integrity (#2429). The per-node results of the FOGImageVerify
         // service, and the request that makes every node check the image
         // again. Neither route writes a result: the service does.
@@ -6620,6 +6650,271 @@ class Route extends FOGBase
             return;
         }
         self::$data = ['id' => (int)$id, 'msg' => _('success')];
+    }
+    /**
+     * Answers a webhook refusal and ends the request.
+     *
+     * The caller cannot tell another owner's endpoint from a missing one: both
+     * are 404 with the body of a real miss. Every other refusal carries its
+     * stable problem code, and a field refusal also names the field.
+     *
+     * @param WebhookProblem $e The refusal.
+     *
+     * @return void
+     */
+    private static function _sendWebhookProblem(WebhookProblem $e)
+    {
+        if (HTTPResponseCodes::HTTP_NOT_FOUND === $e->status) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('webhook')
+            );
+            return;
+        }
+        $extra = '' !== $e->field
+            ? self::_fieldProblem($e->field, $e->problemCode, $e->getMessage())
+            : ['code' => $e->problemCode];
+        self::setErrorMessage($e->getMessage(), $e->status, $extra);
+    }
+    /**
+     * Prints one webhook endpoint, or a delivery, as a single object.
+     *
+     * Through printer(), so the secret strip and the v1 shaping run. The
+     * endpoint class is stamped for the strip: the row is built without the
+     * stored secret fields, and the strip is the second guard. A `secret` key
+     * is the plaintext of create and rotate, and is not a stored field.
+     *
+     * @param array $row  The response object.
+     * @param int   $code The status.
+     *
+     * @return void
+     */
+    private static function _webhookPrintOne(array $row, $code)
+    {
+        self::_armV1('single', 'webhookendpoint');
+        self::$emitClassname = 'webhookendpoint';
+        self::printer($row, $code);
+    }
+    /**
+     * Prints one page of webhook rows in the list shape.
+     *
+     * @param array  $rows      The response rows.
+     * @param int    $total     The count over every page.
+     * @param int    $start     The first row of this page.
+     * @param int    $length    The page size.
+     * @param string $classname The class that shapes the rows' columns.
+     *
+     * @return void
+     */
+    private static function _webhookPrintList(array $rows, $total, $start, $length, $classname)
+    {
+        self::$data = [
+            'data' => $rows,
+            'recordsTotal' => (int)$total,
+            'recordsFiltered' => (int)$total
+        ];
+        self::paginate(['start' => $start, 'length' => $length]);
+        $vars = self::_classVars($classname);
+        self::_armV1(
+            'list',
+            $classname,
+            (array)$vars['databaseFields'],
+            (string)$vars['databaseTable']
+        );
+        self::$emitClassname = $classname;
+        self::printer(self::$data, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * Lists the webhook endpoints the caller owns, or all for a '*' holder.
+     *
+     * @return void
+     */
+    public static function webhookList()
+    {
+        list($start, $length) = Endpoints::page(
+            self::queryParam('start'),
+            self::queryParam('length')
+        );
+        list($rows, $total) = Endpoints::rows($start, $length);
+        self::_webhookPrintList($rows, $total, $start, $length, 'webhookendpoint');
+    }
+    /**
+     * Creates a webhook endpoint. The signing secret is in this answer and
+     * nowhere else, ever: only its hash and its ciphertext are stored.
+     *
+     * Idempotency-Key is not read here, on purpose. The replay store keeps
+     * the body of the first answer for 24 hours, and that body holds the
+     * plaintext secret. A client that must not create twice lists the
+     * endpoints first.
+     *
+     * @return void
+     */
+    public static function webhookCreate()
+    {
+        $vars = self::_requestObject();
+        try {
+            list($endpoint, $secret) = Endpoints::create(get_object_vars($vars));
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        $row = Endpoints::present($endpoint) + ['secret' => $secret];
+        // v1 only: 201 and where the new object lives, as for a generic
+        // create (ADR 0050 section 9). Unversioned answers 200.
+        if (Problem::$strict) {
+            self::_v1Location('webhook', $row['id']);
+        }
+        self::_webhookPrintOne(
+            $row,
+            Problem::$strict
+                ? HTTPResponseCodes::HTTP_CREATED
+                : HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Reads one webhook endpoint.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookGet($id)
+    {
+        try {
+            $endpoint = Endpoints::findOrFail($id);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::_webhookPrintOne(
+            Endpoints::present($endpoint),
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Edits a webhook endpoint. PUT and PATCH are this one route.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookUpdate($id)
+    {
+        $vars = self::_requestObject();
+        try {
+            $endpoint = Endpoints::update($id, get_object_vars($vars));
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::_webhookPrintOne(
+            Endpoints::present($endpoint),
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Deletes a webhook endpoint with its deliveries and attempts.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookDelete($id)
+    {
+        try {
+            Endpoints::delete($id);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::printer(
+            ['id' => (int)$id, 'msg' => _('success')],
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Rotates the signing secret. The new secret is in this answer and
+     * nowhere else, ever. The old one keeps working for 24 hours.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookRotate($id)
+    {
+        try {
+            list($endpoint, $secret) = Endpoints::rotate($id);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::_webhookPrintOne(
+            Endpoints::present($endpoint) + ['secret' => $secret],
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Queues one test delivery for one endpoint. The sender sends it on its
+     * next pass, so the answer is 202 and the delivery is pending.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookTest($id)
+    {
+        try {
+            $deliveryID = Endpoints::testSend($id);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::printer(
+            ['id' => $deliveryID, 'state' => 'pending'],
+            HTTPResponseCodes::HTTP_ACCEPTED
+        );
+    }
+    /**
+     * One page of an endpoint's deliveries, newest first.
+     *
+     * @param int $id The endpoint.
+     *
+     * @return void
+     */
+    public static function webhookDeliveries($id)
+    {
+        list($start, $length) = Endpoints::page(
+            self::queryParam('start'),
+            self::queryParam('length')
+        );
+        try {
+            list($rows, $total) = Endpoints::deliveries($id, $start, $length);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::_webhookPrintList($rows, $total, $start, $length, 'webhookdelivery');
+    }
+    /**
+     * Puts a dead or delivered delivery back to pending. The sender sends it
+     * on its next pass, so the answer is 202.
+     *
+     * @param int $id The delivery.
+     *
+     * @return void
+     */
+    public static function webhookRedeliver($id)
+    {
+        try {
+            Endpoints::redeliver($id);
+        } catch (WebhookProblem $e) {
+            self::_sendWebhookProblem($e);
+            return;
+        }
+        self::printer(
+            ['id' => (int)$id, 'state' => 'pending'],
+            HTTPResponseCodes::HTTP_ACCEPTED
+        );
     }
     /**
      * Serves an OpenAPI description of this server's API.

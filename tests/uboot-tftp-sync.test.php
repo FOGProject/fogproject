@@ -609,7 +609,11 @@ $callSites = [
     ],
     'packages/web/src/Items/Task.php' => [
         'cancel() removes the file once the cancel is saved' =>
-            '#stateID., self::getCancelledState\(\)\)->save\(\)\)\s*\{'
+            // The save runs inside Outbox::transition() since ADR 0051
+            // section 6; its truth is still the condition of the removal.
+            '#stateID., self::getCancelledState\(\)\);\s*'
+            . 'if \(Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
+            . '\s*function \(\) \{\s*return \$this->save\(\);\s*\}\s*\)\)\s*\{'
             . '.{0,800}?UbootTftpSync::remove\(\$this->getHost\(\)\);#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
@@ -625,7 +629,12 @@ $callSites = [
         '_markFailed() removes the file once the task is marked failed' =>
             // The save is the condition of the state-row write, and the
             // removal follows that block unconditionally.
-            '#if \(\$Task->set\(.stateID., \$failed\)->save\(\)\) \{'
+            // The save runs inside Outbox::transition() since ADR 0051
+            // section 6; its truth is still the condition of the state row.
+            '#if \(Outbox::transition\(\s*\$Task,\s*Outbox::TASK_FAILED,'
+            . '\s*function \(\) use \(\$Task, \$failed\) \{'
+            . '\s*return \$Task->set\(.stateID., \$failed\)->save\(\);'
+            . '\s*\}\s*\)\) \{'
             . '\s*TaskLog::recordState\(\$Task\);\s*\}\s*'
             . 'UbootTftpSync::remove\(\$Task->getHost\(\)\);#',
     ],

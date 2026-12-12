@@ -21,6 +21,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\Webhook\Outbox;
 
 /**
  * Task manager class.
@@ -153,13 +154,24 @@ class TaskManager extends FOGManagerController
             'task',
             $findWhere
         );
-        $updated = $this->update(
-            $findWhere,
-            '',
-            [
-                'stateID' => $canceled,
-                'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
+        // One transaction with one task.canceled event row per task moved
+        // (ADR 0051 section 6), as Task::cancel() writes for one task.
+        $updated = Outbox::transitionMany(
+            (array)$canceledIDs,
+            Outbox::TASK_CANCELED,
+            function () use ($findWhere, $canceled) {
+                return $this->update(
+                    $findWhere,
+                    '',
+                    [
+                        'stateID' => $canceled,
+                        'stateChangedTime' => self::niceDate()->format(
+                            'Y-m-d H:i:s'
+                        )
+                    ]
+                );
+            },
+            (int)$canceled
         );
         if ($updated) {
             // Read back from `tasks` after the update, so each row records the
@@ -442,13 +454,22 @@ class TaskManager extends FOGManagerController
             ];
         }
 
-        $updated = $this->update(
-            ['id' => array_keys($reasons)],
-            '',
-            [
-                'stateID' => $failed,
-                'stateChangedTime' => $now
-            ]
+        // One transaction with one task.failed event row per task moved
+        // (ADR 0051 section 6).
+        $updated = Outbox::transitionMany(
+            array_keys($reasons),
+            Outbox::TASK_FAILED,
+            function () use ($reasons, $failed, $now) {
+                return $this->update(
+                    ['id' => array_keys($reasons)],
+                    '',
+                    [
+                        'stateID' => $failed,
+                        'stateChangedTime' => $now
+                    ]
+                );
+            },
+            (int)$failed
         );
         if (!$updated) {
             return [];
@@ -570,16 +591,26 @@ class TaskManager extends FOGManagerController
         }
         // Found on Queued as well as the id: a task that checked in between
         // the SELECT and this UPDATE is active, and is left alone.
-        $updated = $this->update(
-            [
-                'id' => array_keys($reasons),
-                'stateID' => (int)self::getQueuedState()
-            ],
-            '',
-            [
-                'stateID' => $noReport,
-                'stateChangedTime' => $now
-            ]
+        // One transaction with one task.failed event row per task moved
+        // (ADR 0051 section 6). Only a task now in No Report gets one: a
+        // task that checked in after the SELECT kept its state.
+        $updated = Outbox::transitionMany(
+            array_keys($reasons),
+            Outbox::TASK_FAILED,
+            function () use ($reasons, $noReport, $now) {
+                return $this->update(
+                    [
+                        'id' => array_keys($reasons),
+                        'stateID' => (int)self::getQueuedState()
+                    ],
+                    '',
+                    [
+                        'stateID' => $noReport,
+                        'stateChangedTime' => $now
+                    ]
+                );
+            },
+            (int)$noReport
         );
         if (!$updated) {
             return [];

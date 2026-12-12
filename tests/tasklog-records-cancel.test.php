@@ -134,7 +134,11 @@ if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
     $t->check(
         'Task::cancel() records it only if the save succeeded',
         (bool)preg_match(
-            '#if\s*\(\s*\$this->set\(\s*.stateID.*?->save\(\)\s*\)#s',
+            // The save is inside Outbox::transition() since ADR 0051
+            // section 6, so the row is conditioned on its answer.
+            '#if\s*\(\s*(?:\$this->set\(\s*.stateID.*?->save\(\)'
+            . '|Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\))'
+            . '\s*\)#s',
             $cancelBody
         )
     );
@@ -409,7 +413,8 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
     $t->check(
         'it records only if the update succeeded',
         (bool)preg_match(
-            '#(\$\w+)\s*=\s*\$this->update\(.*?if\s*\(\s*\1\s*\)#s',
+            '#(\$\w+)\s*=\s*(?:\$this->update|Outbox::transitionMany)\('
+            . '.*?if\s*\(\s*\1\s*\)#s',
             $bulkBody
         )
     );

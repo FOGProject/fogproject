@@ -482,6 +482,41 @@ function mailsSent()
         : 0;
 }
 
+/**
+ * The webhook-relevant statements of a slice of the database log, in order:
+ * the transaction brackets and every write to webhookEvents. A checkout runs
+ * one transaction around the task save, so the brackets say where the event
+ * insert sat.
+ *
+ * @param string[] $log the statements
+ *
+ * @return string[]
+ */
+function webhookStatements(array $log)
+{
+    $out = [];
+    $open = false;
+    foreach ($log as $sql) {
+        $sql = trim((string)$sql);
+        if (0 === strpos($sql, 'START TRANSACTION')) {
+            $out[] = 'START TRANSACTION';
+            $open = true;
+        } elseif (0 === strpos($sql, 'COMMIT') || 0 === strpos($sql, 'ROLLBACK')) {
+            $out[] = strtok($sql, ' ');
+            $open = false;
+        } elseif (0 === strpos($sql, 'INSERT IGNORE INTO `webhookEvents`')) {
+            $out[] = 'INSERT webhookEvents';
+        } elseif (0 === strpos($sql, 'DELETE FROM `webhookEvents`')) {
+            $out[] = 'DELETE webhookEvents';
+        }
+    }
+    // A transaction with nothing about webhooks in it is not interesting.
+    return in_array('INSERT webhookEvents', $out, true)
+        || in_array('DELETE webhookEvents', $out, true)
+        ? $out
+        : [];
+}
+
 $hooks = new RetryHooks();
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
 
@@ -715,10 +750,17 @@ $t->check(
 resetWorld(TaskType::MULTICAST);
 $refuse['tasks'] = true;
 $mailsBefore = mailsSent();
+$logAt = count($db->log);
 $out = runCheckout(new RetryHost());
 $t->check(
     "a. a failed Task save answers its error, not '##' (got: $out)",
     'Failed to update Task' === $out
+);
+// ADR 0051 section 6: the task.completed event is written with the save, in
+// one transaction, and not at all when the save fails.
+$t->check(
+    'a. a failed Task save writes no webhook event',
+    [] === webhookStatements(array_slice($db->log, $logAt))
 );
 $t->check(
     'a. a failed Task save leaves the multicast client count at 4 (writes: '
@@ -735,8 +777,20 @@ $t->check(
     $progress === (int)$tasks[7]['taskStateID']
 );
 $refuse['tasks'] = false;
+$logAt = count($db->log);
 $out = runCheckout(new RetryHost());
 $t->check("a. the retry answers '##' (got: $out)", '##' === $out);
+$trace = webhookStatements(array_slice($db->log, $logAt));
+$t->check(
+    'a. the retry writes one task.completed event, inside the save\'s '
+    . 'transaction (' . json_encode($trace) . ')',
+    ['START TRANSACTION', 'INSERT webhookEvents', 'COMMIT'] === $trace
+    && 1 === preg_match(
+        '/START TRANSACTION.*UPDATE `tasks`.*INSERT IGNORE INTO `webhookEvents`'
+        . '.*COMMIT/s',
+        implode("\n", array_slice($db->log, $logAt))
+    )
+);
 $t->check(
     'a. the retry decrements the client count exactly once (writes: '
     . json_encode($sessionWrites) . ')',
@@ -808,10 +862,20 @@ $t->check(
 // b. The commit works and the move fails.
 resetWorld(TaskType::CAPTURE);
 $fs->reset([$dev], true);
+$logAt = count($db->log);
 $out = runCheckout(new RetryHost());
 $t->check(
     "b. a capture whose move fails answers the error, not '##' (got: $out)",
     0 === strpos($out, 'Unable to move the captured image into place')
+);
+// The task went back to its state, so the event written with the Complete
+// save must not stand: the retry would announce a completion twice.
+$trace = webhookStatements(array_slice($db->log, $logAt));
+$t->check(
+    'b. the task.completed event is retracted when the task is put back ('
+    . json_encode($trace) . ')',
+    ['START TRANSACTION', 'INSERT webhookEvents', 'COMMIT', 'DELETE webhookEvents']
+    === $trace
 );
 $t->check(
     'b. the task is put back to its state (stored: '

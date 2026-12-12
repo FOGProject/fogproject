@@ -3504,6 +3504,18 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller -- see the note
     # on the plugins directory above.
     setSELinuxContext "$servicelogs/agentreleasesync" httpd_sys_rw_content_t
+    # FOGWebhookSender is the fourth non-root daemon and needs the same thing
+    # for the same reason -- rotation renames and unlinks, so it needs write
+    # on the DIRECTORY, and $servicelogs itself is root's. Its own directory,
+    # as for the other three: an endpoint URL and a response status are not a
+    # plugin, retention or release sync concern.
+    dots "Creating FOG webhook sender log directory"
+    mkdir -p $servicelogs/webhooksender >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $servicelogs/webhooksender >>$error_log 2>&1
+    errorStat $?
+    # Outside the dots/errorStat pair, like every other caller -- see the note
+    # on the plugins directory above.
+    setSELinuxContext "$servicelogs/webhooksender" httpd_sys_rw_content_t
     # Where the web tier records what FOS told it (fogproject#1206). Its own
     # subdirectory for the same reason the plugin runner's is: the writer is
     # the web user, rotation renames and unlinks, and $servicelogs itself is
@@ -7296,11 +7308,13 @@ installInitScript() {
                 "$initdpath/$(basename $unitfile)" >>$error_log 2>&1
         done
     fi
-    # ADR 0010: FOGPluginRunner, FOGRetentionRunner and FOGAgentReleaseSync are
-    # the three daemons that do NOT run as root. The plugin runner executes
-    # third-party plugin code, which runs as the web user everywhere else; the
-    # retention runner needs a database connection and nothing else; the
-    # release sync runner downloads into a directory the web tier serves.
+    # ADR 0010: FOGPluginRunner, FOGRetentionRunner, FOGAgentReleaseSync and
+    # FOGWebhookSender are the four daemons that do NOT run as root. The plugin
+    # runner executes third-party plugin code, which runs as the web user
+    # everywhere else; the retention runner needs a database connection and
+    # nothing else; the release sync runner downloads into a directory the web
+    # tier serves; the webhook sender reads the webhook key file, which is
+    # group-readable by the web user.
     # Their shipped unit/init scripts carry the literal FOGWEBUSER, rewritten
     # here to the real account in the INSTALLED copy only, on the same "cp -f
     # restores the source every run" reasoning as the path substitution above.
@@ -10351,6 +10365,10 @@ loadNetworkSettings() {
             # The resolved boot file names (#2267), published for the PXE Health
             # page. writeUpdateFile recomputes them from BOOT_ on every run.
             NET_boot_bios|NET_boot_uefi32|NET_boot_uefi64|NET_boot_arm64) continue ;;
+            # The --extra-server-ip copy, for the webhook URL guard (see
+            # writeUpdateFile). PKI_extra_ip_addresses in .fogsettings is the
+            # only source, so this line is ignored.
+            NET_extra_server_ips) continue ;;
             # The names the Network -> DNS Names page added (#2313). Unlike the
             # copies above, .fognetwork OWNS this key: FOGNetworkServices
             # writes it, and the installer reads it here so a later install or
@@ -11886,6 +11904,31 @@ writeUpdateFile() {
     for nkey in NET_boot_bios NET_boot_uefi32 NET_boot_uefi64 NET_boot_arm64; do
         _bootPathValid "${!nkey}" || printf -v "$nkey" '%s' ""
     done
+    # The --extra-server-ip addresses (PKI_extra_ip_addresses), published for
+    # the webhook URL guard: a NAT-only address is on no interface, so the web
+    # cannot learn it from the kernel, and .fogsettings is not readable by the
+    # web. A copy: derived here on every write, and the loader ignores the
+    # line. Only IPv4 addresses that pass validip are kept, single-spaced, so
+    # the line holds no quote and no line break.
+    # Each octet loses its leading zeros (010.000.0.1 is written 10.0.0.1; 0
+    # stays 0): a leading zero reads as octal in some parsers, so the web
+    # would otherwise compare a different address from the one the installer
+    # means. 10# forces base 10 in the arithmetic. The strip comes BEFORE
+    # validip: validip compares with -le, which reads 08 and 09 as bad octal.
+    # Each octet must be 1 to 3 digits first, so nothing else reaches $((..)).
+    local NET_extra_server_ips="" xip xo xn
+    local -a xoct
+    for xip in ${PKI_extra_ip_addresses}; do
+        IFS=. read -ra xoct <<< "$xip"
+        [[ ${#xoct[@]} -eq 4 ]] || continue
+        xn=""
+        for xo in "${xoct[@]}"; do
+            [[ $xo =~ ^[0-9]{1,3}$ ]] || { xn=""; break; }
+            xn="${xn:+$xn.}$((10#$xo))"
+        done
+        [[ -n $xn && $(validip "$xn" 2>/dev/null) -eq 0 ]] || continue
+        NET_extra_server_ips="${NET_extra_server_ips:+$NET_extra_server_ips }${xn}"
+    done
     {
         echo "## Written by the FOG installer."
         echo "## The DHCP, DNS and router advertisement settings."
@@ -11919,6 +11962,8 @@ writeUpdateFile() {
         # the DNS Names page added. loadNetworkSettings read it into this
         # variable before this write, so the rewrite keeps it.
         settingLine NET_extra_server_names
+        # The --extra-server-ip addresses, a copy for the webhook URL guard.
+        settingLine NET_extra_server_ips
         # The resolved boot file names, for the PXE Health page (#2267). A copy:
         # derived above on every write, and the loader ignores the lines.
         settingLine NET_boot_bios
@@ -13021,27 +13066,30 @@ _pkiZoneDir() {
 _pkiConfDir() {
     echo "$(_pkiRootDir)/conf"
 }
-# The key that encrypts an image boot PIN's "Reveal PIN" copy (bpSecret).
+# One random 256-bit secret key as 64 hex characters, in secrets/ under
+# _pkiRootDir. Usage: _ensureSecretKey <filename> <label>
 #
-# One random 256-bit key as 64 hex characters, in secrets/ under _pkiRootDir.
 # A plain file and not a certificate: a certificate expires, and a reissue
-# would strand every encrypted PIN. It is not a zone either, so it does not
-# get the ca/+leaf/ shape (see _pkiConfDir).
+# would strand everything encrypted with the old key. It is not a zone either,
+# so it does not get the ca/+leaf/ shape (see _pkiConfDir).
 #
-# NEVER OVERWRITES. Replacing the key makes every stored bpSecret unreadable,
-# so an existing file is left as it is and only its owner and mode are set
-# again. Created under umask 077, then handed to the web user: PHP reads it
-# (BootPin::revealKey), so it is 0640 root:${apacheuser} in a 0710 directory,
-# the same shape as the client leaf directory (_resolveClientLeafPaths).
-_ensureBootPinKey() {
-    local dir key
+# NEVER OVERWRITES. Replacing the key makes every stored ciphertext
+# unreadable, so an existing file is left as it is and only its owner and mode
+# are set again. Created under umask 077, then handed to the web user: PHP
+# reads it, so it is 0640 root:${apacheuser} in a 0710 directory, the same
+# shape as the client leaf directory (_resolveClientLeafPaths). <label> names
+# the key in the error log.
+_ensureSecretKey() {
+    local dir key label
     dir="$(_pkiRootDir)/secrets"
-    key="${dir}/bootpin.key"
+    key="${dir}/$1"
+    label="$2"
     mkdir -p "$dir" >>$error_log 2>&1 || return 1
     chown root:${apacheuser} "$dir" >>$error_log 2>&1
     chmod 0710 "$dir" >>$error_log 2>&1
     if [[ ! -e $key ]]; then
         if ! (umask 077; openssl rand -hex 32 > "$key") 2>>$error_log; then
+            echo "Could not create the ${label} key ${key}" >>$error_log
             rm -f "$key" >>$error_log 2>&1
             return 1
         fi
@@ -13049,6 +13097,18 @@ _ensureBootPinKey() {
     chown root:${apacheuser} "$key" >>$error_log 2>&1
     chmod 0640 "$key" >>$error_log 2>&1
     return 0
+}
+# The key that encrypts an image boot PIN's "Reveal PIN" copy (bpSecret).
+# PHP reads it in BootPin::revealKey().
+_ensureBootPinKey() {
+    _ensureSecretKey bootpin.key "Reveal PIN"
+}
+# The key that encrypts an outbound webhook endpoint's signing secret
+# (webhookEndpoints.wepSecretEnc, ADR 0051 section 6). Two readers use it:
+# the web tier (SecretBox, to create and rotate) and FOGWebhookSender (to
+# sign), and both run as ${apacheuser}.
+_ensureWebhookKey() {
+    _ensureSecretKey webhook.key "webhook signing"
 }
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
@@ -16373,6 +16433,9 @@ createSSLCA() {
     # The Reveal PIN key. Not fatal: with no key a PIN is issued as before and
     # is simply not recoverable.
     _ensureBootPinKey
+    # The webhook signing-secret key. Not fatal: with no key an endpoint
+    # cannot be created or rotated, and the sender skips what it cannot sign.
+    _ensureWebhookKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths
@@ -18281,8 +18344,9 @@ class Config
  * defines and nothing else.
  */
 define('FOG_BASE_DIR', '${fogprogramdir%/}');
-// The PKI root, read by PHP for secrets/bootpin.key only. PKI_root_dir and
-// not _pkiRootDir: that accessor also runs the PKI migration.
+// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
+// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
+// migration.
 define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "${webdirdest}/commons/fogpaths.php"
     errorStat $?
     dots "Creating redirection index file"
@@ -18504,7 +18568,7 @@ _repairHardenedUmaskModes() {
     [[ $(dirname "$pki") == "${fogprogramdir%/}" ]] || pkiparent=("$(dirname "$pki")")
     for d in "${pkiparent[@]}" "$pki"/{agent,client,root,web} \
         "${snapindir}/ssl" "${snapindir}/ssl/CA" \
-        "${servicelogs}"/{agentreleasesync,fos,plugins,retention} \
+        "${servicelogs}"/{agentreleasesync,fos,plugins,retention,webhooksender} \
         /etc/exports.d /etc/nfs.conf.d /usr/etc/nfs.conf.d \
         "/home/${SVC_user}" "/home/${SVC_user}/.config" \
         "/home/${SVC_user}/.config/autostart"; do

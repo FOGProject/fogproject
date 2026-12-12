@@ -408,6 +408,12 @@ msgstr "图片未启用"
 msgid "%d token(s) revoked."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d webhook deleted."
+msgid_plural "%d webhooks deleted."
+msgstr[0] "已删除"
+msgstr[1] "已删除"
+
 #, php-format
 msgid "%d week"
 msgid_plural "%d weeks"
@@ -863,6 +869,9 @@ msgstr ""
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
+msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -1042,12 +1051,18 @@ msgstr ""
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
 msgstr ""
 
+msgid "A new secret is made and shown once. The old secret keeps working for 24 hours, so the receiver can switch over."
+msgstr ""
+
 msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 #, fuzzy
 msgid "A page of results."
 msgstr "列表中的所有%s"
+
+msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
 
 msgid "A password is set."
 msgstr ""
@@ -1282,6 +1297,9 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A task type already exists with this name!"
 msgstr "图像已经存在具有此名称！"
+
+msgid "A test message is queued. The sender sends it on its next pass."
+msgstr ""
 
 msgid "A tooltip for the web UI. Always \"\" on an API request; ignore it."
 msgstr ""
@@ -1929,6 +1947,10 @@ msgstr "模块类型"
 msgid "All are structural (column type or nullability), not orphan rows -- bin/fk-orphan-scan.php will report none."
 msgstr ""
 
+#, fuzzy
+msgid "All events"
+msgstr "待定的MAC"
+
 msgid "All files synced for this item"
 msgstr ""
 
@@ -1992,6 +2014,9 @@ msgid "Already reserved"
 msgstr "已注册为"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
+
+msgid "Also deletes its deliveries and attempts."
 msgstr ""
 
 msgid "Also download the matching initrd from this release"
@@ -2074,6 +2099,9 @@ msgstr "使用此名称的主机名已经存在。"
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An empty list is every event."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
@@ -2082,6 +2110,9 @@ msgid "An entry already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
 msgid "An expiry is required. The token approves enrollments until it is spent or expires; revoke it here at any time."
+msgstr ""
+
+msgid "An http or https URL. It must pass the URL guard."
 msgstr ""
 
 msgid "An image already exists with this name!"
@@ -2365,6 +2396,10 @@ msgstr "尝试ping"
 
 msgid "Attempting to ping"
 msgstr "尝试ping"
+
+#, fuzzy
+msgid "Attempts"
+msgstr "活性"
 
 msgid "Audit Log"
 msgstr ""
@@ -3565,6 +3600,9 @@ msgstr "任务无效"
 msgid "Connection history"
 msgstr "登录历史记录"
 
+msgid "Consecutive Dead"
+msgstr ""
+
 msgid "Converged"
 msgstr ""
 
@@ -3599,6 +3637,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "任务开始"
+
+#, fuzzy
+msgid "Copy this secret now"
+msgstr "有此服务器上没有组。"
 
 msgid "Copy this token now"
 msgstr ""
@@ -3990,6 +4032,10 @@ msgstr "用户创建"
 msgid "Create Users On First Login"
 msgstr ""
 
+#, fuzzy
+msgid "Create Webhook"
+msgstr "新建主办"
+
 #, fuzzy, php-format
 msgid "Create a %1$s task for %2$s?"
 msgstr "用户创建"
@@ -4000,6 +4046,14 @@ msgstr "新建%s"
 
 msgid "Create a snapin and upload its file"
 msgstr ""
+
+#, fuzzy
+msgid "Create a webhook"
+msgstr "新建%s"
+
+#, fuzzy
+msgid "Create a webhook endpoint"
+msgstr "新建管理单元"
 
 #, fuzzy
 msgid "Create host"
@@ -4406,6 +4460,9 @@ msgstr "删除的文件数据"
 msgid "Delete a saved filter"
 msgstr "删除所选"
 
+msgid "Delete a webhook endpoint"
+msgstr ""
+
 #, fuzzy
 msgid "Delete all history"
 msgstr "删除的文件数据"
@@ -4477,6 +4534,9 @@ msgstr ""
 #, fuzzy
 msgid "Deleting remote file"
 msgstr "菜单创建失败"
+
+msgid "Deliveries"
+msgstr ""
 
 msgid "Denied by an admin. The agent backs off to hourly."
 msgstr ""
@@ -4879,6 +4939,10 @@ msgstr ""
 msgid "Duration"
 msgstr "为期"
 
+#, fuzzy
+msgid "Duration (ms)"
+msgstr "为期"
+
 msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
 
@@ -4915,6 +4979,12 @@ msgstr "出口Snapins"
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC地址列表"
+
+msgid "Edit a webhook"
+msgstr ""
+
+msgid "Edit a webhook endpoint"
+msgstr ""
 
 #, fuzzy
 msgid "Edit groups"
@@ -4997,6 +5067,9 @@ msgid "End impersonation"
 msgstr ""
 
 msgid "Endpoint logins"
+msgstr ""
+
+msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
 msgstr ""
 
 msgid "Enforce - firmware identity wins"
@@ -5136,6 +5209,9 @@ msgid "Every API token on this server. Tokens are stored hashed &mdash; a token 
 msgstr ""
 
 msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
+msgstr ""
+
+msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -5553,6 +5629,9 @@ msgid "FOG removes only the names that were added on this page. It never removes
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgstr ""
+
+msgid "FOG sends a signed message to this URL when a task ends. The next window shows the signing secret once."
 msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
@@ -6235,6 +6314,9 @@ msgstr "主机注册"
 msgid "Generic LDAP"
 msgstr ""
 
+msgid "Get a webhook endpoint"
+msgstr ""
+
 #, php-format
 msgid "Get one %s by id"
 msgstr ""
@@ -6259,6 +6341,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give the endpoint a URL."
 msgstr ""
 
 msgid "Give the token a name saying what it is for."
@@ -7091,6 +7176,9 @@ msgstr ""
 msgid "Id of the storage group whose master receives the file."
 msgstr ""
 
+msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
+msgstr ""
+
 #, fuzzy
 msgid "Identity"
 msgstr "服务器外壳"
@@ -7109,6 +7197,9 @@ msgid "If FOG cannot be reached on its own address after the change, do nothing:
 msgstr ""
 
 msgid "If disabled, the client will not make changes until all users are logged off"
+msgstr ""
+
+msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
@@ -8429,11 +8520,19 @@ msgid "Last Deployed"
 msgstr "最后部署"
 
 #, fuzzy
+msgid "Last Duration (ms)"
+msgstr "为期"
+
+#, fuzzy
 msgid "Last Full Read"
 msgstr "列表中的所有模块名称s"
 
 msgid "Last Ping"
 msgstr ""
+
+#, fuzzy
+msgid "Last Response"
+msgstr "最后部署"
 
 #, fuzzy
 msgid "Last Run"
@@ -8442,6 +8541,10 @@ msgstr "主机创建"
 #, fuzzy
 msgid "Last Seen"
 msgstr "主机创建"
+
+#, fuzzy
+msgid "Last Status"
+msgstr "任务的国家"
 
 #, fuzzy
 msgid "Last Success"
@@ -8800,6 +8903,12 @@ msgid "List of MACs"
 msgstr "列表中的所有%s"
 
 msgid "List rows only; absent from a single GET."
+msgstr ""
+
+msgid "List the deliveries of a webhook endpoint"
+msgstr ""
+
+msgid "List webhook endpoints"
 msgstr ""
 
 msgid "Listener must be [class,function] or a closure"
@@ -9669,6 +9778,9 @@ msgstr "库存"
 msgid "Never returned by the API."
 msgstr ""
 
+msgid "Never the secret, its hash or its ciphertext."
+msgstr ""
+
 #, fuzzy
 msgid "New Address"
 msgstr "IP地址"
@@ -9681,12 +9793,19 @@ msgstr "事件必须是字符串"
 msgid "New script"
 msgstr "描述"
 
+msgid "Newest first. `attempts` lists every attempt of a delivery, newest first, and `attemptCount` is their number. `lastResponse` and the `response` of an attempt, the first 1 KiB of an answer of the endpoint, and the `error` of an attempt, which can name an internal address, are in a row only for a caller that holds webhook.edit."
+msgstr ""
+
 #, php-format
 msgid "Newest: %s"
 msgstr ""
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Attempt"
+msgstr "活性"
 
 #, fuzzy
 msgid "Next Number"
@@ -9776,6 +9895,10 @@ msgstr "没有与此主机关联snapins"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "No attempts were made yet."
+msgstr "没有与此主机关联snapins"
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -10262,6 +10385,13 @@ msgid "No such user."
 msgstr ""
 
 #, fuzzy
+msgid "No such webhook."
+msgstr "图片"
+
+msgid "No such webhook. An endpoint that another user owns answers the same, so an id does not show whether it exists. A holder of `*` sees every endpoint."
+msgstr ""
+
+#, fuzzy
 msgid "No sync item or snapin matches."
 msgstr "主机位置"
 
@@ -10630,6 +10760,10 @@ msgstr "存储节点名称"
 msgid "Nothing to save."
 msgstr "存储节点名称"
 
+#, fuzzy
+msgid "Nothing to send"
+msgstr "存储节点名称"
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
@@ -10821,6 +10955,9 @@ msgstr ""
 msgid "One or more macs are associated with a host"
 msgstr "错误，与此主机关联的图像"
 
+msgid "One page, in the shape of every list."
+msgstr ""
+
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr ""
 
@@ -10871,6 +11008,9 @@ msgstr "您只能分配"
 msgid "Only an administrator may grant full access."
 msgstr "修改组"
 
+msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
+msgstr ""
+
 msgid "Only for a peer running its own FOG database. On that peer run bin/fog-node-key.php --set with this same value, or it cannot verify requests this server signs."
 msgstr ""
 
@@ -10884,6 +11024,9 @@ msgid "Only leases with no FOG host"
 msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
+msgstr ""
+
+msgid "Only the sender can pause an endpoint."
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -11024,6 +11167,9 @@ msgstr "其他标签＃1"
 
 msgid "Other Tag #2"
 msgstr "其他标签＃2"
+
+msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
+msgstr ""
 
 msgid "Outcome"
 msgstr ""
@@ -11187,6 +11333,10 @@ msgstr "这里不允许"
 
 msgid "Pause Reload"
 msgstr ""
+
+#, fuzzy
+msgid "Paused"
+msgstr "用户"
 
 #, fuzzy
 msgid "Pending"
@@ -11980,6 +12130,12 @@ msgstr ""
 msgid "Queued deletion is not active and cannot be canceled"
 msgstr "管理单元被保护，不能被删除"
 
+msgid "Queued. `id` is the delivery id."
+msgstr ""
+
+msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
 #, fuzzy
 msgid "Quick tasks"
 msgstr "活动组播任务"
@@ -12135,6 +12291,9 @@ msgstr ""
 #, fuzzy
 msgid "Records"
 msgstr "当前记录"
+
+msgid "Redeliver"
+msgstr ""
 
 msgid "Redirect HTTP to HTTPS"
 msgstr ""
@@ -12557,6 +12716,9 @@ msgstr "访问令牌"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr ""
 
+msgid "Response"
+msgstr ""
+
 #. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
@@ -12607,6 +12769,9 @@ msgid "Result"
 msgstr "结果"
 
 msgid "Resume Reload"
+msgstr ""
+
+msgid "Resume this paused endpoint"
 msgstr ""
 
 #, fuzzy
@@ -12690,6 +12855,10 @@ msgstr "待注册主机"
 #, fuzzy
 msgid "Revoke selected"
 msgstr "删除选定snapins"
+
+#, fuzzy
+msgid "Revoke {0} {node}"
+msgstr "删除所选"
 
 #, fuzzy
 msgid "Revoked"
@@ -12794,6 +12963,21 @@ msgstr "库存"
 #, fuzzy
 msgid "Root removed"
 msgstr "去除"
+
+#, fuzzy
+msgid "Rotate"
+msgstr "州"
+
+#, fuzzy
+msgid "Rotate secret"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Rotate the signing secret"
+msgstr "没有文件被上传"
+
+msgid "Rotate the signing secret of a webhook endpoint"
+msgstr ""
 
 msgid "Router"
 msgstr ""
@@ -13273,6 +13457,10 @@ msgid "Secret added!"
 msgstr "打印机名称"
 
 #, fuzzy
+msgid "Secret copied."
+msgstr "打印机更新！"
+
+#, fuzzy
 msgid "Secret deleted!"
 msgstr "打印机更新！"
 
@@ -13388,6 +13576,9 @@ msgstr "选择一个有效的图像"
 msgid "Select at least one item to restore."
 msgstr ""
 
+msgid "Select the secret and copy it by hand."
+msgstr ""
+
 #, fuzzy
 msgid "Selectable on"
 msgstr "选择一个cron类型"
@@ -13404,6 +13595,12 @@ msgid "Self-test"
 msgstr "复制？"
 
 msgid "Send a test email to"
+msgstr ""
+
+msgid "Send a test event to a webhook endpoint"
+msgstr ""
+
+msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
@@ -13609,6 +13806,9 @@ msgstr "服务更新失败"
 #, fuzzy
 msgid "Set by the installer"
 msgstr "智能安装（推荐）"
+
+msgid "Set by the sender after 50 dead deliveries in a row."
+msgstr ""
 
 msgid "Set by the server when the object is created. Returned by the API but not settable."
 msgstr ""
@@ -15051,6 +15251,14 @@ msgstr "活性"
 msgid "Task can never run and was marked failed"
 msgstr ""
 
+#, fuzzy
+msgid "Task canceled"
+msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "Task completed"
+msgstr "已被破坏"
+
 msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
 msgstr ""
 
@@ -15165,6 +15373,10 @@ msgstr ""
 
 msgid "Test Email Sent"
 msgstr ""
+
+#, fuzzy
+msgid "Test send"
+msgstr "主机创建"
 
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
 msgstr ""
@@ -15430,6 +15642,9 @@ msgstr ""
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
 msgstr ""
 
+msgid "The HTTP status, or 0 when no answer came."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The HTTPS certificate expires in %d day"
 msgid_plural "The HTTPS certificate expires in %d days"
@@ -15511,8 +15726,51 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "方法不存在"
 
+#, fuzzy
+msgid "The URL holds an address that is not valid"
+msgstr "图片未启用"
+
+#, fuzzy
+msgid "The URL is not a valid web address"
+msgstr "一个月值无效"
+
+#, fuzzy
+msgid "The URL is too long."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The URL must be a non-empty string."
+msgstr "事件必须是字符串"
+
+msgid "The URL must start with http:// or https://"
+msgstr ""
+
+#, fuzzy
+msgid "The URL name does not resolve"
+msgstr "方法不存在"
+
 msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
 msgstr ""
+
+#, php-format
+msgid "The URL points at a link-local address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a loopback address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a private network address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at an unspecified address (%s)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The URL points at this server (%s)"
+msgstr "有此服务器上没有组。"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
@@ -15542,6 +15800,9 @@ msgstr ""
 
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
+msgstr ""
+
+msgid "The answer carries `secret`, the plaintext signing secret, once. Only its hash and its ciphertext are stored, so no later answer can show it again."
 msgstr ""
 
 #, fuzzy
@@ -15594,6 +15855,9 @@ msgid "The body is empty, is not readable, or is a document for another class. T
 msgstr ""
 
 msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
+msgstr ""
+
+msgid "The body is not a JSON object, a field is unknown or not valid, or the URL is refused by the URL guard. The refused field is in `errors`. On /api/v1 the validation.* codes answer 422 instead."
 msgstr ""
 
 #, php-format
@@ -15689,6 +15953,10 @@ msgstr ""
 msgid "The count."
 msgstr "CPU计数"
 
+#, fuzzy
+msgid "The created endpoint, with its secret."
+msgstr "有此服务器上没有组。"
+
 msgid "The created object."
 msgstr ""
 
@@ -15737,6 +16005,14 @@ msgstr ""
 msgid "The delete was not confirmed"
 msgstr "不复存在"
 
+#, fuzzy
+msgid "The delivery is queued again."
+msgstr "一个月值无效"
+
+#, fuzzy
+msgid "The delivery is still pending."
+msgstr "打印机更新失败！"
+
 msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
 msgstr ""
 
@@ -15766,8 +16042,31 @@ msgid "The end of the range is before the start."
 msgstr ""
 
 #, fuzzy
+msgid "The endpoint, its deliveries and their attempts are deleted. This cannot be undone."
+msgstr "无法读取临时文件"
+
+msgid "The endpoint, with its new secret."
+msgstr ""
+
+#, fuzzy
+msgid "The endpoint."
+msgstr "CPU计数"
+
+msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The page size is 100 unless `length` says otherwise, and 500 at most."
+msgstr ""
+
+#, fuzzy
 msgid "The enrollment is no longer pending."
 msgstr "不复存在"
+
+msgid "The event id, as in `X-FOG-Delivery`."
+msgstr ""
+
+msgid "The events must be a list of task.completed, task.failed, task.canceled or task.*."
+msgstr ""
+
+msgid "The events to send. An empty list is every event."
+msgstr ""
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
 msgstr ""
@@ -15846,6 +16145,12 @@ msgid "The filters visible to the caller."
 msgstr ""
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
+msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
+msgstr ""
+
+msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
 msgid "The fog-export document."
@@ -16187,6 +16492,9 @@ msgstr "方法不存在"
 msgid "The name is blank."
 msgstr "用户名"
 
+msgid "The name must be text of 255 characters or fewer."
+msgstr ""
+
 msgid "The name must start with a capital letter and hold only capital letters, digits and underscores, up to 64 characters."
 msgstr ""
 
@@ -16267,6 +16575,9 @@ msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
 msgid "The old name of Problem. Use Problem."
+msgstr ""
+
+msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -16387,6 +16698,9 @@ msgid "The path requested is already in use by another image!"
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
 msgid "The plan is no longer ready or its host, identity, configuration or directory records changed. The reason codes include these: an OU placement request that may have run still holds the same computer object (directory_placement_target_protected)."
@@ -16574,6 +16888,10 @@ msgid "The saved copy of %s cannot be read."
 msgstr "|文件或无法达成通道"
 
 #, fuzzy
+msgid "The saved endpoint."
+msgstr "打印机更新失败！"
+
+#, fuzzy
 msgid "The saved filter."
 msgstr "打印机更新失败！"
 
@@ -16644,6 +16962,9 @@ msgstr ""
 msgid "The secret could not be saved."
 msgstr "已成功更新"
 
+msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "无法读取临时文件"
@@ -16651,6 +16972,12 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "The selected site no longer exists"
 msgstr "不复存在"
+
+msgid "The sender last ran at:"
+msgstr ""
+
+msgid "The sender paused it after many failed deliveries. Resuming sets the count to 0."
+msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr ""
@@ -16712,6 +17039,9 @@ msgstr ""
 #, fuzzy
 msgid "The signing helper is not available on this server."
 msgstr "有此服务器上没有组。"
+
+msgid "The signing key file of this server is missing or bad, so no secret can be stored. Nothing was saved. The problem code is `webhook.key_unavailable`."
+msgstr ""
 
 #, fuzzy
 msgid "The signing request could not be generated"
@@ -16890,6 +17220,10 @@ msgstr "一个月值无效"
 msgid "The value must be 1 to %d bytes."
 msgstr "未能保存"
 
+#, fuzzy
+msgid "The value must be true or false."
+msgstr "未能保存"
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -16928,6 +17262,25 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The web server cannot read the directory \"%s\"."
 msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "The webhook could not be saved."
+msgstr "已成功更新"
+
+#, fuzzy
+msgid "The webhook sender is globally disabled"
+msgstr "管理单元与该名称已经存在"
+
+msgid "The webhook sender pass failed"
+msgstr ""
+
+#, fuzzy
+msgid "The webhook signing key is not available"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The webhook signing key is not available on this server."
+msgstr "有此服务器上没有组。"
 
 msgid "The winget source has no version"
 msgstr ""
@@ -17111,6 +17464,10 @@ msgstr ""
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
+
+#, fuzzy
+msgid "This field is not known or cannot be set."
+msgstr "|文件或无法达成通道"
 
 msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
 msgstr ""
@@ -17341,6 +17698,9 @@ msgid "This is the only time it will be shown. FOG stores only a hash of it and 
 msgstr ""
 
 msgid "This is the only time it will be shown. Hand it to the person or service it was issued for &mdash; you are seeing a credential that belongs to another account."
+msgstr ""
+
+msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
 msgstr ""
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
@@ -17811,6 +18171,9 @@ msgid "U-Boot TFTP sync: %s is not in %s, so a board booting over TFTP cannot fe
 msgstr ""
 
 msgid "UEFI, state unreadable"
+msgstr ""
+
+msgid "URL"
 msgstr ""
 
 #, fuzzy
@@ -18721,6 +19084,62 @@ msgstr ""
 msgid "Web trust chain"
 msgstr ""
 
+msgid "Webhook"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Created"
+msgstr "创建"
+
+#, fuzzy
+msgid "Webhook Delivery Queued"
+msgstr "无法删除文件"
+
+#, fuzzy
+msgid "Webhook Failed"
+msgstr "摧毁失败： %s"
+
+msgid "Webhook Secret Rotated"
+msgstr ""
+
+msgid "Webhook Sender"
+msgstr ""
+
+msgid "Webhook Test Queued"
+msgstr ""
+
+msgid "Webhook URL guard: these server names do not resolve and are not checked"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Updated"
+msgstr "服务更新！"
+
+#, fuzzy
+msgid "Webhook created."
+msgstr "会话名称"
+
+msgid "Webhook delivery failed to run for delivery"
+msgstr ""
+
+msgid "Webhook endpoint paused after 50 dead deliveries"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook secret cannot be read for endpoint"
+msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "Webhook updated."
+msgstr "用户更新"
+
+msgid "Webhooks"
+msgstr ""
+
+#, fuzzy
+msgid "Webhooks Deleted"
+msgstr "已删除"
+
 msgid "Weekly"
 msgstr "每周"
 
@@ -18803,6 +19222,9 @@ msgstr ""
 msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
 msgstr ""
 
+msgid "While the old secret still works after a rotation. Null otherwise."
+msgstr ""
+
 msgid "Who"
 msgstr ""
 
@@ -18810,6 +19232,9 @@ msgid "Who a filter can be shared with"
 msgstr ""
 
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
+msgstr ""
+
+msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
 
 msgid "Why the caller can see it, most specific grant first. A filter reachable several ways is still returned once and reports only the most specific reason."
@@ -19016,6 +19441,10 @@ msgid "You do not have permission to delete iPXE menu items."
 msgstr "没有连接到数据库"
 
 #, fuzzy
+msgid "You do not have permission to do this to webhooks."
+msgstr "没有连接到数据库"
+
+#, fuzzy
 msgid "You do not have permission to edit an existing group"
 msgstr "没有连接到数据库"
 
@@ -19100,6 +19529,10 @@ msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to view deleted iPXE menu items."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to view webhooks."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -19349,6 +19782,10 @@ msgstr[1] ""
 msgid "days"
 msgstr ""
 
+#, fuzzy
+msgid "delivered"
+msgstr "注册"
+
 msgid "deploy task occurs for it"
 msgstr ""
 
@@ -19582,6 +20019,9 @@ msgid "hr"
 msgid_plural "hrs"
 msgstr[0] "这里"
 msgstr[1] "这里"
+
+msgid "https://example.com/hook"
+msgstr ""
 
 #, fuzzy
 msgid "iPXE Config Update Fail"
@@ -19993,6 +20433,9 @@ msgstr "%s是必需的"
 msgid "os is required, as a string"
 msgstr "%s是必需的"
 
+msgid "owner may no longer receive this event"
+msgstr ""
+
 #, fuzzy
 msgid "per host"
 msgstr "每个主机管理单元"
@@ -20373,7 +20816,13 @@ msgstr "方法不存在"
 msgid "was retired in FOG 1.6. A group now grants its snapins, printers, modules and power schedules to every member, hosts added later included, which is what this plugin copied rows to imitate. Its database trigger was removed by the upgrade and must not come back."
 msgstr ""
 
+msgid "webhook attempt"
+msgstr ""
+
 msgid "weekday"
+msgstr ""
+
+msgid "what this endpoint is for"
 msgstr ""
 
 msgid "what this token is for"
@@ -20410,9 +20859,6 @@ msgid "{count} problem"
 msgid_plural "{count} problems"
 msgstr[0] "不是一个数字"
 msgstr[1] "不是一个数字"
-
-msgid "{node}"
-msgstr ""
 
 #, fuzzy
 #~ msgid " to login"
@@ -21181,10 +21627,6 @@ msgstr ""
 
 #~ msgid "Open Source Computer Cloning Solution"
 #~ msgstr "开源计算机克隆解决方案"
-
-#, fuzzy
-#~ msgid "Pause"
-#~ msgstr "用户"
 
 #, fuzzy
 #~ msgid "Pending MACs."

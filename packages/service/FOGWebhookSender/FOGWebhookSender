@@ -1,0 +1,36 @@
+#!/usr/bin/php -q
+<?php
+/**
+ * FOGWebhookSender service to send the signed webhook requests
+ *
+ * PHP version 5
+ *
+ * @category FOGWebhookSender
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+/**
+ * FOGWebhookSender service to send the signed webhook requests
+ *
+ * It fans each new webhook event out to one delivery per matching endpoint,
+ * then sends the deliveries that are due (ADR 0051 section 6). It has its own
+ * unit so that "is the sender running" is a question `systemctl status` can
+ * answer. When it is stopped, events and deliveries queue and nothing is sent.
+ *
+ * Like FOGPluginRunner and FOGRetentionRunner, and unlike the other root
+ * daemons, this runs as the web user, not root. The User=/Group= lines in the
+ * unit file are what enforce that, and installInitScript() fills them in.
+ *
+ * @category FOGWebhookSender
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+require dirname(realpath(__FILE__)).'/../etc/config.php';
+require dirname(realpath(__FILE__)).'/../lib/service_lib.php';
+service_persist('FOGWebhookSender');
+\FOG\Base\FOGCore::getClass('WebhookSender')->run();

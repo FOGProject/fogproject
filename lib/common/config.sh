@@ -116,6 +116,7 @@ if [[ $systemctl == yes ]]; then
     initdPRfullname="FOGPluginRunner.service"
     initdRTfullname="FOGRetentionRunner.service"
     initdARfullname="FOGAgentReleaseSync.service"
+    initdWSfullname="FOGWebhookSender.service"
     initdNSfullname="FOGNetworkServices.service"
     # Services that no longer ship. retireInitScript() removes them on update.
     # FOGSnapinReplicator, FOGImageReplicator: FOGSyncReplicator replicates
@@ -161,6 +162,7 @@ else
     initdPRfullname="FOGPluginRunner"
     initdRTfullname="FOGRetentionRunner"
     initdARfullname="FOGAgentReleaseSync"
+    initdWSfullname="FOGWebhookSender"
     initdNSfullname="FOGNetworkServices"
     # Services that no longer ship. retireInitScript() removes them on update.
     # FOGSnapinReplicator, FOGImageReplicator: FOGSyncReplicator replicates
@@ -178,7 +180,7 @@ else
             ;;
     esac
 fi
-serviceList="$initdMCfullname $initdSYfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdIVfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdNSfullname"
+serviceList="$initdMCfullname $initdSYfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdIVfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdWSfullname $initdNSfullname"
 # GH-964 sibling: port windows the installer both configures a service to use
 # and opens in the firewall. They live here, together, because the two have to
 # agree -- a passive range pinned in vsftpd.conf but not opened, or opened but

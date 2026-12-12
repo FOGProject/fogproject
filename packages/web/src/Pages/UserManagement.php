@@ -1145,7 +1145,7 @@ class UserManagement extends FOGPage
                 )
                 . self::makeButton(
                     'confirmAPITokenDelete',
-                    _('Delete') . ' {0} ' . _('{node}'),
+                    _('Delete {0} {node}'),
                     'btn btn-outline-secondary float-end'
                 ),
                 '',

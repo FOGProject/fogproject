@@ -22,6 +22,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
 use FOG\Db\Mysqldump;
 use FOG\Exception\UploadException;
+use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
@@ -42,6 +43,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\TokenIssueForm;
+use FOG\Webhook\Endpoints;
 
 /**
  * The FOG Configuration Page display.
@@ -3911,7 +3913,9 @@ class FOGConfigurationPage extends FOGPage
                 )
                 . self::makeButton(
                     'confirmAPITokenDelete',
-                    _('Delete') . ' {0} ' . _('{node}'),
+                    // One msgid: $.confirmDelete() fills {0} with the count
+                    // and {node} with the noun.
+                    _('Delete {0} {node}'),
                     'btn btn-outline-secondary float-end'
                 ),
                 '',
@@ -4822,7 +4826,8 @@ class FOGConfigurationPage extends FOGPage
             )
             . self::makeButton(
                 'confirmBootPinRevoke',
-                _('Revoke') . ' {0} ' . _('{node}'),
+                // One msgid: $.confirmDelete() fills {0} and {node}.
+                _('Revoke {0} {node}'),
                 'btn btn-outline-secondary float-end'
             ),
             '',
@@ -5093,6 +5098,755 @@ class FOGConfigurationPage extends FOGPage
                 'msg' => _('Boot PIN shown.'),
                 'title' => _('Boot PIN'),
                 'pin' => $pin
+            ]
+        );
+    }
+    /**
+     * The form fields shared by the create and the edit modal of a webhook.
+     *
+     * One copy, so the two forms cannot drift apart. The ids carry the prefix.
+     * No event ticked means every event: the server stores an empty list,
+     * which the sender reads as all (Matcher).
+     *
+     * @param string $prefix The id prefix: webhook-create or webhook-edit.
+     *
+     * @return string
+     */
+    private static function _webhookFields($prefix)
+    {
+        $body = '<div class="row mb-3">'
+            . self::makeLabel(
+                'col-sm-3 col-form-label',
+                $prefix . '-url',
+                _('URL')
+            )
+            . '<div class="col-sm-9">'
+            . self::makeInput(
+                'form-control',
+                'url',
+                _('https://example.com/hook'),
+                'url',
+                $prefix . '-url',
+                '',
+                true,
+                false,
+                1,
+                Endpoints::MAX_URL
+            )
+            . '</div></div>';
+        $body .= '<div class="row mb-3">'
+            . self::makeLabel(
+                'col-sm-3 col-form-label',
+                $prefix . '-name',
+                _('Name')
+            )
+            . '<div class="col-sm-9">'
+            . self::makeInput(
+                'form-control',
+                'name',
+                _('what this endpoint is for'),
+                'text',
+                $prefix . '-name',
+                '',
+                false,
+                false,
+                0,
+                Endpoints::MAX_NAME
+            )
+            . '</div></div>';
+        $body .= '<div class="row mb-3">'
+            . self::makeLabel(
+                'col-sm-3 col-form-label',
+                $prefix . '-events',
+                _('Events')
+            )
+            . '<div class="col-sm-9" id="' . $prefix . '-events">';
+        foreach (
+            [
+                'task.completed' => _('Task completed'),
+                'task.failed' => _('Task failed'),
+                'task.canceled' => _('Task canceled')
+            ] as $wire => $label
+        ) {
+            $id = $prefix . '-event-' . substr($wire, 5);
+            $body .= '<div class="form-check">'
+                . '<input class="form-check-input webhook-event" '
+                . 'type="checkbox" value="' . $wire . '" id="' . $id . '"/>'
+                . '<label class="form-check-label" for="' . $id . '">'
+                . \Initiator::e($label) . '</label></div>';
+        }
+        $body .= '<small class="form-text text-muted">'
+            . _('If none is ticked, every event is sent.')
+            . '</small></div></div>';
+        $body .= '<div class="row mb-3"><div class="col-sm-9 offset-sm-3">'
+            . '<div class="form-check">'
+            . '<input class="form-check-input" type="checkbox" id="'
+            . $prefix . '-enabled" checked/>'
+            . '<label class="form-check-label" for="' . $prefix
+            . '-enabled">' . _('Enabled') . '</label></div></div></div>';
+        return $body;
+    }
+    /**
+     * Outbound webhooks (ADR 0051 section 6).
+     *
+     * Same shape as apitokens(): a registerTable() grid fed by ajax, with
+     * client-side paging, because the number of endpoints is small. The page
+     * and the REST routes share one service (Endpoints), so the rules are
+     * written once. The grid lists the endpoints the viewer owns. A holder of
+     * `*` sees all of them.
+     *
+     * The secret of an endpoint is shown once, in its own modal, when the
+     * endpoint is created or its secret is rotated. It is not in the grid and
+     * not in any other answer.
+     *
+     * @return void
+     */
+    public function webhooks()
+    {
+        $this->title = _('Webhooks');
+
+        if (!Authorization::can('webhook.view')) {
+            echo $this->_box(
+                _('Webhooks'),
+                '<p>' . _('You do not have permission to view webhooks.')
+                . '</p>',
+                ['color' => 'warning']
+            );
+            return;
+        }
+
+        $mayCreate = Authorization::can('webhook.create');
+        $mayDelete = Authorization::can('webhook.delete');
+        $mayEdit = Authorization::can('webhook.edit');
+
+        $this->headerData = [
+            _('Name'),
+            _('URL'),
+            _('Events'),
+            _('Enabled'),
+            _('Paused'),
+            _('Consecutive Dead'),
+            _('Actions')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            ['width' => 22],
+            ['width' => 22],
+            ['width' => 22],
+            []
+        ];
+
+        // Destructive left, commit right, the primary is the rightmost.
+        $buttons = '';
+        if ($mayDelete) {
+            $buttons .= self::makeButton(
+                'deleteSelected',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
+        if ($mayCreate) {
+            $buttons .= self::makeButton(
+                'webhookCreate',
+                _('Create Webhook'),
+                'btn btn-primary float-end'
+            );
+        }
+
+        $modals = '';
+        if ($mayDelete) {
+            // The confirm dialog $.deleteSelected opens before every delete,
+            // named for this grid as the API token pane names its own.
+            $modals .= self::makeModal(
+                'webhookDeleteModal',
+                _('Confirm delete'),
+                '<p>' . _('The endpoint, its deliveries and their attempts '
+                    . 'are deleted. This cannot be undone.') . '</p>',
+                self::makeButton(
+                    'closeWebhookDeleteModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmWebhookDelete',
+                    // One msgid: $.confirmDelete() fills {0} and {node}.
+                    _('Delete {0} {node}'),
+                    'btn btn-outline-secondary float-end'
+                ),
+                '',
+                'danger'
+            );
+        }
+        if ($mayCreate) {
+            $modals .= self::makeModal(
+                'webhookCreateModal',
+                _('Create a webhook'),
+                '<p>'
+                . _('FOG sends a signed message to this URL when a task '
+                    . 'ends. The next window shows the signing secret once.')
+                . '</p>'
+                . self::_webhookFields('webhook-create'),
+                self::makeButton(
+                    'closeWebhookCreateModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmWebhookCreate',
+                    _('Create'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'primary'
+            );
+        }
+        if ($mayEdit) {
+            $modals .= self::makeModal(
+                'webhookEditModal',
+                _('Edit a webhook'),
+                self::_webhookFields('webhook-edit')
+                . '<div class="row mb-3 d-none" id="webhook-edit-resume-row">'
+                . '<div class="col-sm-9 offset-sm-3"><div class="form-check">'
+                . '<input class="form-check-input" type="checkbox" '
+                . 'id="webhook-edit-resume"/>'
+                . '<label class="form-check-label" for="webhook-edit-resume">'
+                . _('Resume this paused endpoint') . '</label></div>'
+                . '<small class="form-text text-muted">'
+                . _('The sender paused it after many failed deliveries. '
+                    . 'Resuming sets the count to 0.')
+                . '</small></div></div>',
+                self::makeButton(
+                    'closeWebhookEditModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmWebhookEdit',
+                    _('Update'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'primary'
+            );
+            $modals .= self::makeModal(
+                'webhookRotateModal',
+                _('Rotate the signing secret'),
+                '<p>' . _('A new secret is made and shown once. The old '
+                    . 'secret keeps working for 24 hours, so the receiver can '
+                    . 'switch over.') . '</p>',
+                self::makeButton(
+                    'closeWebhookRotateModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmWebhookRotate',
+                    _('Rotate'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'primary'
+            );
+        }
+        // The deliveries log of one endpoint. Redeliver needs webhook.edit.
+        $modals .= self::makeModal(
+            'webhookDeliveriesModal',
+            _('Deliveries'),
+            '<table class="table table-bordered table-striped" '
+            . 'id="webhookDeliveriesTable"><thead><tr>'
+            . '<th>' . _('Event') . '</th>'
+            . '<th>' . _('Type') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . '<th>' . _('Attempts') . '</th>'
+            . '<th>' . _('Next Attempt') . '</th>'
+            . '<th>' . _('Last Status') . '</th>'
+            . '<th>' . _('Last Duration (ms)') . '</th>'
+            . ($mayEdit ? '<th>' . _('Last Response') . '</th>' : '')
+            . '<th>' . _('Actions') . '</th>'
+            . '</tr></thead><tbody></tbody></table>',
+            self::makeButton(
+                'closeWebhookDeliveriesModal',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ),
+            '',
+            'default',
+            'modal-xl'
+        );
+        // The secret lands here and nowhere else. It is its own modal so it
+        // has to be dismissed, and dismissing clears it.
+        $modals .= self::makeModal(
+            'webhookSecretModal',
+            _('Copy this secret now'),
+            '<p>'
+            . _('This is the only time the secret is shown. FOG stores it '
+                . 'encrypted and cannot show it again.')
+            . '</p>'
+            . '<input type="text" class="form-control" readonly '
+            . 'id="webhook-secret-value"/>',
+            self::makeButton(
+                'webhookCopySecret',
+                _('Copy'),
+                'btn btn-secondary float-start'
+            )
+            . self::makeButton(
+                'closeWebhookSecret',
+                _('Done'),
+                'btn btn-primary float-end',
+                'data-bs-dismiss="modal"'
+            ),
+            '',
+            'success'
+        );
+
+        // The texts the JS shows, so it carries no English.
+        $texts = '<span id="webhook-texts" class="d-none"'
+            . self::dataAttributes(
+                [
+                    'deliveries' => _('Deliveries'),
+                    'edit' => _('Edit'),
+                    'rotate' => _('Rotate secret'),
+                    'test' => _('Test send'),
+                    'redeliver' => _('Redeliver'),
+                    'paused' => _('Paused'),
+                    'webhook' => _('Webhook'),
+                    'webhookfailed' => _('Webhook Failed'),
+                    'timecol' => _('Time'),
+                    'statuscol' => _('Status'),
+                    'durationcol' => _('Duration (ms)'),
+                    'errorcol' => _('Error'),
+                    'responsecol' => _('Response'),
+                    'noattempts' => _('No attempts were made yet.'),
+                    'copied' => _('Secret copied.'),
+                    'copyfailed' => _('Select the secret and copy it by hand.'),
+                    'urlrequired' => _('Give the endpoint a URL.')
+                ]
+            )
+            . '></span>';
+
+        $lastRun = Endpoints::senderLastRun();
+        echo $this->_box(
+            _('Webhooks'),
+            '<p>'
+            . _('Endpoints that FOG sends a signed message to when a task '
+                . 'completes, fails or is canceled. A secret is shown once, '
+                . 'when it is made, and cannot be shown again.')
+            . '</p><p>'
+            . _('The sender last ran at:') . ' '
+            . \Initiator::e(null === $lastRun ? _('unknown') : $lastRun)
+            . '</p>'
+            . $texts
+            . $this->process(
+                12,
+                'dataTable',
+                $buttons,
+                'display table table-bordered table-striped'
+            ),
+            ['footer' => $modals]
+        );
+    }
+    /**
+     * Answers a webhook refusal as the JSON the grid's toast reads.
+     *
+     * @param \Exception $e The refusal.
+     *
+     * @return never
+     */
+    private function _webhookFail(\Exception $e)
+    {
+        $status = $e instanceof WebhookProblem ? (int)$e->status : 500;
+        if ($status < 400 || $status > 599) {
+            $status = HTTPResponseCodes::HTTP_BAD_REQUEST;
+        }
+        $this->_jsonExit(
+            $status,
+            [
+                'error' => $e->getMessage(),
+                'title' => _('Webhook Failed')
+            ]
+        );
+    }
+    /**
+     * Refuses a webhook sub that needs a permission the viewer lacks.
+     *
+     * @param string $permission The permission, such as webhook.edit.
+     *
+     * @return void
+     */
+    private function _webhookRequire($permission)
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (Authorization::refuses($permission)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to do this to '
+                        . 'webhooks.'),
+                    'title' => _('Webhook Failed')
+                ]
+            );
+        }
+    }
+    /**
+     * The endpoint id of a webhook request. "webhookid", not "id": the page
+     * constructor reads id as its own object.
+     *
+     * @return int
+     */
+    private static function _webhookID()
+    {
+        return (int)filter_input(INPUT_POST, 'webhookid', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The endpoint fields of a create or an edit request.
+     *
+     * Only a field that was sent is put in the body, so an edit changes only
+     * what the form carried.
+     *
+     * @return array
+     */
+    private static function _webhookBody()
+    {
+        $body = [];
+        foreach (['url', 'name'] as $field) {
+            $value = filter_input(INPUT_POST, $field);
+            if (null !== $value && false !== $value) {
+                $body[$field] = $value;
+            }
+        }
+        $events = filter_input_array(
+            INPUT_POST,
+            ['events' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        if (is_array($events['events'] ?? null)) {
+            $body['events'] = array_values($events['events']);
+        } elseif (null !== filter_input(INPUT_POST, 'eventsSent')) {
+            // A form with no event ticked posts no events[] at all. It sends
+            // eventsSent, so "none ticked" reads as an empty list (all).
+            $body['events'] = [];
+        }
+        $enabled = filter_input(INPUT_POST, 'enabled');
+        if (null !== $enabled && false !== $enabled) {
+            $body['enabled'] = $enabled;
+        }
+        return $body;
+    }
+    /**
+     * Refuses a GET on a webhook endpoint that only acts on POST.
+     *
+     * @return void
+     */
+    private function _webhookPostOnly()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('Webhook Failed')
+            ]
+        );
+    }
+    /**
+     * Dispatch anchor for sub=webhooklist. A read, so a GET gets the rows.
+     *
+     * @return void
+     */
+    public function webhooklist()
+    {
+        $this->webhooklistPost();
+    }
+    /**
+     * Dispatch anchor for sub=webhookdeliveries. A read, as webhooklist().
+     *
+     * @return void
+     */
+    public function webhookdeliveries()
+    {
+        $this->webhookdeliveriesPost();
+    }
+    /**
+     * Dispatch anchor for sub=webhookcreate. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhookcreate()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * Dispatch anchor for sub=webhookedit. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhookedit()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * Dispatch anchor for sub=webhookrotate. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhookrotate()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * Dispatch anchor for sub=webhooktest. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhooktest()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * Dispatch anchor for sub=webhookredeliver. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhookredeliver()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * Dispatch anchor for sub=webhookdelete. See _postOnly().
+     *
+     * @return void
+     */
+    public function webhookdelete()
+    {
+        $this->_webhookPostOnly();
+    }
+    /**
+     * The grid's rows, as DataTables JSON.
+     *
+     * @return void
+     */
+    public function webhooklistPost()
+    {
+        $this->_webhookRequire('webhook.view');
+        $mayEdit = Authorization::can('webhook.edit');
+        list($found) = Endpoints::rows(0, Endpoints::MAX_PAGE);
+        $rows = [];
+        foreach ($found as $endpoint) {
+            $all = [] === $endpoint['events']
+                || in_array(Endpoints::WIRE_PREFIX, $endpoint['events'], true);
+            $rows[] = [
+                'id' => $endpoint['id'],
+                'name' => $endpoint['name'],
+                'url' => $endpoint['url'],
+                // The grid escapes both: the viewer did not type them.
+                'events' => $all
+                    ? _('All events')
+                    : implode(', ', $endpoint['events']),
+                'eventList' => $all ? [] : $endpoint['events'],
+                'enabled' => $endpoint['enabled'],
+                'paused' => $endpoint['paused'],
+                'deadCount' => $endpoint['deadCount'],
+                'canEdit' => $mayEdit
+            ];
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
+                    'recordsTotal' => count($rows),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows
+                ]
+            )
+        );
+    }
+    /**
+     * The deliveries of one endpoint, as DataTables JSON.
+     *
+     * The response snippet is in a row only for a viewer who holds
+     * webhook.edit: Endpoints::deliveries() decides.
+     *
+     * @return void
+     */
+    public function webhookdeliveriesPost()
+    {
+        $this->_webhookRequire('webhook.view');
+        try {
+            list($rows) = Endpoints::deliveries(
+                self::_webhookID(),
+                0,
+                Endpoints::MAX_PAGE
+            );
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
+                    'recordsTotal' => count($rows),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows,
+                    'canRedeliver' => Authorization::can('webhook.edit')
+                ]
+            )
+        );
+    }
+    /**
+     * Creates an endpoint and returns its secret once.
+     *
+     * @return void
+     */
+    public function webhookcreatePost()
+    {
+        $this->_webhookRequire('webhook.create');
+        try {
+            list($endpoint, $secret) = Endpoints::create(self::_webhookBody());
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_CREATED,
+            [
+                'msg' => _('Webhook created.'),
+                'title' => _('Webhook Created'),
+                'id' => (int)$endpoint->get('id'),
+                'secret' => $secret
+            ]
+        );
+    }
+    /**
+     * Edits an endpoint. "resume" puts a paused endpoint back to work.
+     *
+     * @return void
+     */
+    public function webhookeditPost()
+    {
+        $this->_webhookRequire('webhook.edit');
+        $body = self::_webhookBody();
+        if ('1' === (string)filter_input(INPUT_POST, 'resume')) {
+            $body['paused'] = 0;
+        }
+        try {
+            Endpoints::update(self::_webhookID(), $body);
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => _('Webhook updated.'),
+                'title' => _('Webhook Updated')
+            ]
+        );
+    }
+    /**
+     * Rotates the secret of an endpoint and returns the new one once.
+     *
+     * @return void
+     */
+    public function webhookrotatePost()
+    {
+        $this->_webhookRequire('webhook.edit');
+        try {
+            list(, $secret) = Endpoints::rotate(self::_webhookID());
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => _('The secret was rotated. The old one works for 24 hours.'),
+                'title' => _('Webhook Secret Rotated'),
+                'secret' => $secret
+            ]
+        );
+    }
+    /**
+     * Queues one test delivery for one endpoint.
+     *
+     * @return void
+     */
+    public function webhooktestPost()
+    {
+        $this->_webhookRequire('webhook.edit');
+        try {
+            Endpoints::testSend(self::_webhookID());
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            [
+                'msg' => _('A test message is queued. The sender sends it on its next pass.'),
+                'title' => _('Webhook Test Queued')
+            ]
+        );
+    }
+    /**
+     * Sends a dead or delivered delivery again.
+     *
+     * @return void
+     */
+    public function webhookredeliverPost()
+    {
+        $this->_webhookRequire('webhook.edit');
+        try {
+            Endpoints::redeliver(
+                (int)filter_input(INPUT_POST, 'deliveryid', FILTER_VALIDATE_INT)
+            );
+        } catch (\Exception $e) {
+            $this->_webhookFail($e);
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            [
+                'msg' => _('The delivery is queued again.'),
+                'title' => _('Webhook Delivery Queued')
+            ]
+        );
+    }
+    /**
+     * Deletes every selected endpoint the viewer may see.
+     *
+     * Shaped as remitems[] so the shared $.deleteSelected can drive it.
+     *
+     * @return void
+     */
+    public function webhookdeletePost()
+    {
+        $this->_webhookRequire('webhook.delete');
+        $deleted = 0;
+        foreach (self::_postedRemItems() as $id) {
+            try {
+                Endpoints::delete($id);
+                ++$deleted;
+            } catch (WebhookProblem $e) {
+                // Not found or not the viewer's: skipped, as a miss is.
+                continue;
+            }
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    ngettext(
+                        '%d webhook deleted.',
+                        '%d webhooks deleted.',
+                        $deleted
+                    ),
+                    $deleted
+                ),
+                'title' => _('Webhooks Deleted')
             ]
         );
     }

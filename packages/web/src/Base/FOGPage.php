@@ -1431,6 +1431,9 @@ abstract class FOGPage extends FOGBase
                     // kept in step so the dead one does not become a
                     // different menu that somebody later revives.
                     'apitokens' => _('API Tokens'),
+                    // Outbound webhooks (ADR 0051). In SubMenuData::subMenu()
+                    // too, for the reason above.
+                    'webhooks' => _('Webhooks'),
                     'bootpins' => _('Boot PINs'),
                     // Deleted iPXE menu items, which can be restored (#2445).
                     // In SubMenuData::subMenu() too, for the reason above.
@@ -2508,9 +2511,7 @@ abstract class FOGPage extends FOGBase
                         )
                         . self::makeButton(
                             'confirmDeleteModal',
-                            _('Delete')
-                            . ' {0} '
-                            . _('{node}'),
+                            _('Delete {0} {node}'),
                             'btn btn-outline-secondary float-end'
                         ),
                         '',

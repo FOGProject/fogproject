@@ -103,6 +103,9 @@ $netCopies = [
     // Its own PHP type, 'extranames': the installer refuses the whole list on
     // an uppercase or wildcard entry, so the page uses NetworkNames::validList().
     'NET_extra_server_names' => 'extranames',
+    // The --extra-server-ip copy, for the webhook URL guard. Read only, and
+    // typed only on the PHP side: the loader ignores it.
+    'NET_extra_server_ips' => 'iplist',
 ];
 if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
     $fails[] = 'could not find NetworkServices::TYPES';
@@ -247,6 +250,23 @@ if (!preg_match('/\n\s+NET_extra_server_names\)\n\s+if ! _extraServerNamesValid 
 }
 if (!preg_match('/settingLine NET_extra_server_names\n.*?_networkSettingKeys\)/s', $funcs)) {
     $fails[] = 'writeUpdateFile no longer writes NET_extra_server_names back into .fognetwork';
+}
+// NET_extra_server_ips (the webhook URL guard's copy of --extra-server-ip):
+// the installer writes it from PKI_extra_ip_addresses and the loader ignores
+// it; the daemon's writer keeps it through a save; the web never writes it.
+if (!preg_match('/\n\s+NET_extra_server_ips\) continue ;;/', $funcs)) {
+    $fails[] = 'loadNetworkSettings no longer ignores the NET_extra_server_ips copy';
+}
+if (!preg_match('/settingLine NET_extra_server_ips\n.*?_networkSettingKeys\)/s', $funcs)
+    || !preg_match('/for xip in \$\{PKI_extra_ip_addresses\}/', $funcs)
+) {
+    $fails[] = 'writeUpdateFile no longer writes NET_extra_server_ips from PKI_extra_ip_addresses into .fognetwork';
+}
+if (!preg_match("/const NET_COPIES = \[.*?'NET_extra_server_ips'.*?\];/s", $runner)) {
+    $fails[] = 'NetworkServiceRunner::NET_COPIES drops NET_extra_server_ips, so a save would erase it';
+}
+if (false !== strpos($settingsSrc, "'NET_extra_server_ips'")) {
+    $fails[] = "'NET_extra_server_ips' is named in NetworkSettings, which is the web's write path";
 }
 $settingsText = (string)file_get_contents($repo . '/packages/web/src/Net/NetworkSettings.php');
 foreach (['NET_hostname', 'PKI_san_dns_names', 'PKI_san_ip_addresses'] as $k) {

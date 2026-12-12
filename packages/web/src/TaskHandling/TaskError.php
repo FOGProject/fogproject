@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Webhook\Outbox;
 
 /**
  * Records that FOS could not finish a task, and tells anyone listening.
@@ -224,11 +225,29 @@ class TaskError extends FOGBase
             // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
             // is an imaging event, and this endpoint is reachable from a wipe
             // or an inventory task too. Firing it for one of those would be
-            // the defect #1202 just removed, in the other direction. There is
-            // no event for a non-imaging task failing; noted on #1206. The row
+            // the defect #1202 just removed, in the other direction. The row
             // and the log line above are written either way, so the report is
             // not lost by falling through here.
+            //
+            // A failed task that is not imaging fires TASK_FAILED instead
+            // (ADR 0051 section 6), so HOST_IMAGE_FAIL keeps meaning an
+            // imaging failure. It carries no Image, and a listener of it must
+            // not assume a host (a task can be hostless).
             if (!$Task->isImagingTask()) {
+                self::$EventManager->notify(
+                    'TASK_FAILED',
+                    [
+                        'HostName' => $label,
+                        'Host' => self::$Host,
+                        'Task' => $Task,
+                        'TaskType' => $Task->getTaskTypeText(),
+                        'Reason' => mb_substr(
+                            self::_flatten($text),
+                            0,
+                            self::MAX_REASON
+                        )
+                    ]
+                );
                 return;
             }
             $Image = $Task->getImage();
@@ -342,7 +361,16 @@ class TaskError extends FOGBase
         // was In-Progress, and the host's Task History showed it running.
         // Recorded only if the save happened, so the log cannot claim a
         // transition the database never took.
-        if ($Task->set('stateID', $failed)->save()) {
+        // The save and the task.failed webhook event are one transaction
+        // (ADR 0051 section 6), for every task type: the event is the task
+        // outcome, not the imaging notification.
+        if (Outbox::transition(
+            $Task,
+            Outbox::TASK_FAILED,
+            function () use ($Task, $failed) {
+                return $Task->set('stateID', $failed)->save();
+            }
+        )) {
             TaskLog::recordState($Task);
         }
         UbootTftpSync::remove($Task->getHost());
