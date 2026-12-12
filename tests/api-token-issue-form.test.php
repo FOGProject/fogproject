@@ -1,0 +1,313 @@
+<?php
+/**
+ * The access fields of the API token issue forms (ADR 0052, slice S2).
+ *
+ * WHAT IS PINNED, and the failure each one catches:
+ *
+ *  1. The three modes map to the arguments the handlers hand to
+ *     APIToken::generate(): full is $scopes null, read-only is
+ *     readOnlyScopes() of the OWNER, custom is the picked list. A mode that
+ *     mapped full to [] would issue a token that can do nothing; one that
+ *     mapped read-only to null would issue a token that can do everything.
+ *  2. An empty read-only list and an empty custom list are 400s with their
+ *     own sentences, and never reach generate().
+ *  3. The expiry date becomes 23:59:59 of that day, a date that is today or
+ *     earlier is refused, and an empty date is no expiry.
+ *  4. Each refusal constant of generate() has its sentence, and the three
+ *     refusals are not mistaken for DUPLICATE_NAME or a token.
+ *  5. Both handlers read the form through TokenIssueForm, answer 400 on its
+ *     error and on a refusal, and pass the ACTING user as the issuer.
+ *  6. Both forms carry the same controls, and both grids carry the Scope and
+ *     Expires columns.
+ *
+ * Usage: php tests/api-token-issue-form.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Auth\TokenScope;
+use FOG\Items\APIToken;
+use FOG\Util\TokenIssueForm;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('api-token-issue-form');
+
+$t = new FogChecks();
+
+/** @var array<int, array<int, string>> $PERMS */
+$PERMS = [1 => ['host.*', 'image.view']];
+
+$db = FogTestHarness::fakeDb();
+$db->responder = function ($sql, $params) use (&$PERMS) {
+    if (false !== strpos($sql, 'FROM `roleUserAssoc`')
+        && false !== strpos($sql, '`rpName`')
+    ) {
+        $rows = [];
+        foreach ((array)($PERMS[(int)($params['userid'] ?? 0)] ?? []) as $p) {
+            $rows[] = ['rpName' => $p];
+        }
+        return $rows;
+    }
+    return null;
+};
+Authorization::resetCache();
+TokenScope::clear();
+
+// ---------------------------------------------------------------------------
+// 1. Modes.
+// ---------------------------------------------------------------------------
+$full = TokenIssueForm::resolve(1, 'full', ['host.view'], '');
+$t->check(
+    'full: scopes null even when a list was posted, no expiry',
+    [] === array_diff_key($full, ['scopes' => 1, 'expires' => 1])
+    && null === $full['scopes'] && null === $full['expires']
+);
+$t->check(
+    'an empty mode reads as full',
+    null === TokenIssueForm::resolve(1, '', [], '')['scopes']
+);
+$ro = TokenIssueForm::resolve(1, 'readonly', [], '');
+$t->check(
+    'readonly: the owner\'s readOnlyScopes()',
+    APIToken::readOnlyScopes(1) === $ro['scopes']
+    && in_array('host.view', $ro['scopes'], true)
+    && in_array('image.view', $ro['scopes'], true)
+    && !in_array('host.edit', $ro['scopes'], true)
+);
+$custom = TokenIssueForm::resolve(1, 'custom', [' host.edit ', '', 'image.view'], '');
+$t->check(
+    'custom: the picked list, trimmed, blanks dropped',
+    ['host.edit', 'image.view'] === $custom['scopes']
+);
+
+// ---------------------------------------------------------------------------
+// 2. Empty lists are 400s.
+// ---------------------------------------------------------------------------
+$PERMS = [1 => []];
+Authorization::resetCache();
+$none = TokenIssueForm::resolve(1, 'readonly', [], '');
+$t->check(
+    'readonly for an owner who cannot view anything is refused',
+    [
+        'error' => 'This user cannot view anything that you can also view, '
+            . 'so a read-only token would grant nothing.'
+    ] === $none
+);
+$t->check(
+    'custom with nothing picked is refused',
+    ['error' => 'Pick at least one permission.']
+        === TokenIssueForm::resolve(1, 'custom', ['', ' '], '')
+);
+$t->check(
+    'an unknown mode is refused',
+    isset(TokenIssueForm::resolve(1, 'admin', [], '')['error'])
+);
+
+// ---------------------------------------------------------------------------
+// 3. Expiry.
+// ---------------------------------------------------------------------------
+$future = TokenIssueForm::resolve(1, 'full', [], '2099-06-15');
+$t->check(
+    'a future date is 23:59:59 of that day (storage zone)',
+    is_string($future['expires'])
+    && 1 === preg_match('/^2099-06-1[56] \d\d:\d\d:59$/', $future['expires'])
+    && FOG\Base\FOGBase::displayToStorage('2099-06-15 23:59:59') === $future['expires']
+);
+$t->check(
+    'a past date is refused',
+    isset(TokenIssueForm::resolve(1, 'full', [], '2001-01-01')['error'])
+);
+$today = FOG\Base\FOGBase::toDisplay('now')->format('Y-m-d');
+$t->check(
+    'today is refused',
+    isset(TokenIssueForm::resolve(1, 'full', [], $today)['error'])
+);
+$t->check(
+    'a malformed date is refused',
+    isset(TokenIssueForm::resolve(1, 'full', [], '2099-02-31')['error'])
+    && isset(TokenIssueForm::resolve(1, 'full', [], 'soon')['error'])
+);
+
+// ---------------------------------------------------------------------------
+// 4. Refusals.
+// ---------------------------------------------------------------------------
+$t->check(
+    'INVALID_SCOPE sentence',
+    'A permission in the list does not exist.'
+        === TokenIssueForm::refusal(APIToken::INVALID_SCOPE)
+);
+$t->check(
+    'SCOPE_NOT_HELD sentence',
+    'The token cannot carry a permission that its owner, or you, do not hold.'
+        === TokenIssueForm::refusal(APIToken::SCOPE_NOT_HELD)
+);
+$t->check(
+    'INVALID_EXPIRY sentence',
+    'The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows.'
+        === TokenIssueForm::refusal(APIToken::INVALID_EXPIRY)
+);
+$t->check(
+    'DUPLICATE_NAME, false and a token are not scope refusals',
+    null === TokenIssueForm::refusal(APIToken::DUPLICATE_NAME)
+    && null === TokenIssueForm::refusal(false)
+    && null === TokenIssueForm::refusal('fog_abc')
+);
+
+// ---------------------------------------------------------------------------
+// 5. The handlers, by source.
+// ---------------------------------------------------------------------------
+$web = dirname(__DIR__) . '/packages/web';
+$strip = function ($src) {
+    $src = preg_replace('#/\*.*?\*/#s', '', $src);
+    return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
+};
+$usr = $strip(file_get_contents($web . '/src/Pages/UserManagement.php'));
+$cfg = $strip(file_get_contents($web . '/src/Pages/FOGConfigurationPage.php'));
+$handlers = [
+    'UserManagement::issueAPIToken' => [
+        $usr,
+        'public function issueAPIToken()',
+        '$uid'
+    ],
+    'issueAPITokenForPost' => [
+        $cfg,
+        'public function issueAPITokenForPost()',
+        '$forUserID'
+    ]
+];
+foreach ($handlers as $label => $h) {
+    list($src, $sig, $ownerVar) = $h;
+    $start = strpos($src, $sig);
+    $end = false === $start ? false : strpos($src, 'public function ', $start + 10);
+    $body = false === $start
+        ? ''
+        : substr($src, $start, (false === $end ? strlen($src) : $end) - $start);
+    $t->check(
+        "$label reads the form for the owner, with the acting user as issuer",
+        (bool)preg_match(
+            '/TokenIssueForm::fromPost\(\s*' . preg_quote($ownerVar, '/')
+                . '\s*,\s*\(int\)self::\$FOGUser->get\(\'id\'\)\s*\)/',
+            $body
+        )
+    );
+    $t->check(
+        "$label answers 400 on the form's error",
+        (bool)preg_match(
+            '/isset\(\$access\[\'error\'\]\)\)\s*\{.*?HTTP_BAD_REQUEST.*?\$access\[\'error\'\]/s',
+            $body
+        )
+    );
+    $t->check(
+        "$label passes the mode's scopes and expiry, and the acting user as issuer",
+        (bool)preg_match(
+            '/APIToken::generate\(\s*' . preg_quote($ownerVar, '/')
+            . ',\s*\$name,\s*\$access\[\'scopes\'\],\s*\$access\[\'expires\'\],'
+            . '\s*\(int\)self::\$FOGUser->get\(\'id\'\)\s*\)/',
+            $body
+        )
+    );
+    $t->check(
+        "$label maps a scope refusal to 400 before the duplicate check",
+        (bool)preg_match(
+            '/TokenIssueForm::refusal\(\$token\);\s*if \(null !== \$refusal\)\s*\{.*?HTTP_BAD_REQUEST.*?\'error\' => \$refusal.*?DUPLICATE_NAME/s',
+            $body
+        )
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 6. Controls and columns.
+// ---------------------------------------------------------------------------
+$fields = TokenIssueForm::fields();
+foreach ([
+    'name="newtokenmode" id="newtokenmode-full" value="full" checked',
+    'name="newtokenmode" id="newtokenmode-readonly" value="readonly"',
+    'name="newtokenmode" id="newtokenmode-custom" value="custom"',
+    'name="newtokenscopes[]" id="newtokenscopes"',
+    'id="newtokenscopes-row"',
+    'name="newtokenexpires"',
+    'type="date"',
+    '<option value="*">*</option>',
+    '<option value="host.*">host.*</option>',
+    '<option value="host.view">host.view</option>'
+] as $needle) {
+    $t->check(
+        "the fields carry: $needle",
+        false !== strpos($fields, $needle)
+    );
+}
+$t->check(
+    'the list is a select2 multi-select',
+    false !== strpos($fields, 'multiple="multiple" class="form-control fog-select2"')
+);
+$choices = TokenIssueForm::scopeChoices();
+$sorted = $choices;
+sort($sorted, SORT_STRING);
+$t->check(
+    'every registry string is offered, sorted, once',
+    $sorted === $choices
+    && count($choices) === count(array_unique($choices))
+    && '*' === $choices[0]
+);
+$t->check(
+    'both pages draw the fields',
+    false !== strpos($usr, 'TokenIssueForm::fields()')
+    && false !== strpos($cfg, 'TokenIssueForm::fields()')
+);
+foreach ([
+    'user grid' => [$usr, "'<th>' . _('Scope') . '</th>'"],
+    'config grid' => [$cfg, "_('Scope'),"]
+] as $label => $c) {
+    $t->check(
+        "$label has the Scope and Expires headers",
+        false !== strpos($c[0], $c[1])
+        && false !== strpos($c[0], "_('Expires')")
+        && false !== strpos($c[0], 'TokenIssueForm::gridFields($token)')
+    );
+}
+foreach ([
+    '/management/js/fog/user/fog.user.edit.js',
+    '/management/js/fog/about/fog.about.apitokens.js'
+] as $js) {
+    $src = file_get_contents($web . $js);
+    $t->check(
+        "$js posts the three fields and shows the Full access badge",
+        false !== strpos($src, 'newtokenmode:')
+        && false !== strpos($src, 'newtokenscopes:')
+        && false !== strpos($src, 'newtokenexpires:')
+        && false !== strpos($src, 'badge text-bg-warning')
+        && false !== strpos($src, '#newtokenscopes-row')
+    );
+}
+
+// #2738: every free-text column of both grids is escaped on display. A raw
+// {data: 'x'} column writes the stored value into the page as HTML.
+foreach ([
+    '/management/js/fog/user/fog.user.edit.js',
+    '/management/js/fog/about/fog.about.apitokens.js'
+] as $js) {
+    $src = file_get_contents($web . $js);
+    $ok = true;
+    foreach (['name', 'createdTime', 'createdBy', 'lastUsed', 'expires'] as $col) {
+        $ok = $ok
+            && false !== strpos($src, "\$.escapedColumn('$col')")
+            && 1 !== preg_match("/\\{\\s*data:\\s*'$col'\\s*\\}/", $src);
+    }
+    $t->check("$js escapes name, createdTime, createdBy, lastUsed and expires", $ok);
+}
+
+// gridFields(): NULL is full access and never expires.
+$g = TokenIssueForm::gridFields(['scopes' => null, 'expires' => '']);
+$t->check(
+    'gridFields: NULL scopes stay null, empty expiry is Never',
+    null === $g['scopes'] && 'Never' === $g['expires']
+);
+$g = TokenIssueForm::gridFields(['scopes' => ['host.view'], 'expires' => '2099-06-15 23:59:59']);
+$t->check(
+    'gridFields: a list stays a list, an expiry is a display date',
+    ['host.view'] === $g['scopes']
+    && 1 === preg_match('/^2099-06-1[56] \d\d:\d\d$/', $g['expires'])
+);
+
+$t->finish();

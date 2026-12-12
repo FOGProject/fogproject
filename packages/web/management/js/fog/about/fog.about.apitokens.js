@@ -47,9 +47,29 @@
       $.escapedColumn('createdTime'),
       $.escapedColumn('createdBy'),
       $.escapedColumn('lastUsed'),
+      {data: 'scopes'},
+      $.escapedColumn('expires'),
       {data: 'enabled'}
     ],
     columnDefs: [
+      {
+        // null is a full-access token: a warning badge, so an
+        // administrator can pick the unrestricted ones out of the list.
+        // Anything else is the permission list, escaped.
+        // scopesLabel is the server's translated text.
+        render: function(data, type, row) {
+          var label = row.scopesLabel;
+          if (type !== 'display') {
+            return label;
+          }
+          if (data === null) {
+            return '<span class="badge text-bg-warning">'
+              + $.escapeHtml(label) + '</span>';
+          }
+          return $.escapeHtml(label);
+        },
+        targets: 5
+      },
       {
         // The same check/cross badge pair the user list uses for API?, for
         // the same reason: one of these two values is a thing somebody may
@@ -68,7 +88,7 @@
           return '<span class="badge text-bg-danger">'
             + '<i class="fas fa-circle-xmark"></i></span>';
         },
-        targets: 5
+        targets: 7
       }
     ]
   });
@@ -120,9 +140,25 @@
     });
   });
 
+  // The Custom permission list shows only for the Custom access mode.
+  function syncScopeRow() {
+    $('#newtokenscopes-row').toggleClass(
+      'd-none',
+      $('input[name="newtokenmode"]:checked').val() !== 'custom'
+    );
+  }
+  $('input[name="newtokenmode"]').on('change', syncScopeRow);
+  // Click-to-select on the one-time token field. It was an inline onclick,
+  // which the page's Content-Security-Policy blocks.
+  $('#fresh-token-value').on('click', function() { this.select(); });
+
   issueBtn.on('click', function(e) {
     e.preventDefault();
     $('#fresh-token-value').val('');
+    $('#newtokenmode-full').prop('checked', true);
+    $('#newtokenscopes').val(null).trigger('change');
+    $('#newtokenexpires').val('');
+    syncScopeRow();
     issueModal.modal('show');
   });
 
@@ -150,7 +186,13 @@
     $.apiCall(
       'post',
       '../management/index.php?node=about&sub=issueAPITokenFor',
-      {issuefor: forUser, newtokenname: name},
+      {
+        issuefor: forUser,
+        newtokenname: name,
+        newtokenmode: $('input[name="newtokenmode"]:checked').val(),
+        newtokenscopes: $('#newtokenscopes').val() || [],
+        newtokenexpires: $('#newtokenexpires').val() || ''
+      },
       function(err, data) {
         confirmIssue.prop('disabled', false);
         if (err || !data || !data.token) {

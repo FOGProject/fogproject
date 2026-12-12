@@ -110,13 +110,33 @@
             rowId: 'id',
             ajax: {url: tokenBase + 'userAPITokenList' + tokenId, type: 'post'},
             columns: [
-                {data: 'name'},
-                {data: 'createdTime'},
-                {data: 'createdBy'},
-                {data: 'lastUsed'},
+                $.escapedColumn('name'),
+                $.escapedColumn('createdTime'),
+                $.escapedColumn('createdBy'),
+                $.escapedColumn('lastUsed'),
+                {data: 'scopes'},
+                $.escapedColumn('expires'),
                 {data: 'enabled'}
             ],
             columnDefs: [
+                {
+                    // null is a full-access token: a warning badge, so an
+                    // administrator can pick the unrestricted ones out of
+                    // the list. Anything else is the permission list.
+                    // scopesLabel is the server's translated text.
+                    render: function(data, type, row) {
+                        var label = row.scopesLabel;
+                        if (type !== 'display') {
+                            return label;
+                        }
+                        if (data === null) {
+                            return '<span class="badge text-bg-warning">'
+                                + $.escapeHtml(label) + '</span>';
+                        }
+                        return $.escapeHtml(label);
+                    },
+                    targets: 4
+                },
                 {
                     render: function(data, type) {
                         if (type !== 'display') {
@@ -132,7 +152,7 @@
                         return '<span class="badge text-bg-danger">'
                             + '<i class="fas fa-circle-xmark"></i></span>';
                     },
-                    targets: 4
+                    targets: 6
                 }
             ]
         });
@@ -197,9 +217,22 @@
         });
     });
 
+    // The Custom permission list shows only for the Custom access mode.
+    function syncScopeRow() {
+        $('#newtokenscopes-row').toggleClass(
+            'd-none',
+            $('input[name="newtokenmode"]:checked').val() !== 'custom'
+        );
+    }
+    $('input[name="newtokenmode"]').on('change', syncScopeRow);
+
     issueTokenBtn.on('click', function(e) {
         e.preventDefault();
         $('#newtokenname').val('');
+        $('#newtokenmode-full').prop('checked', true);
+        $('#newtokenscopes').val(null).trigger('change');
+        $('#newtokenexpires').val('');
+        syncScopeRow();
         issueModal.modal('show');
     });
 
@@ -232,7 +265,12 @@
         $.apiCall(
             'post',
             tokenBase + 'issueAPIToken' + tokenId,
-            {newtokenname: name},
+            {
+                newtokenname: name,
+                newtokenmode: $('input[name="newtokenmode"]:checked').val(),
+                newtokenscopes: $('#newtokenscopes').val() || [],
+                newtokenexpires: $('#newtokenexpires').val() || ''
+            },
             function(err, data) {
                 confirmIssue.prop('disabled', false);
                 if (err || !data || !data.token) {
@@ -255,6 +293,9 @@
     freshModal.on('shown.bs.modal', function() {
         $('#apitoken-fresh-value').trigger('focus').trigger('select');
     });
+    // Click-to-select on the one-time token field. It was an inline onclick,
+    // which the page's Content-Security-Policy blocks.
+    $('#apitoken-fresh-value').on('click', function() { this.select(); });
 
     // The grid reloads when the token is DISMISSED, not when it is issued.
     // Reloading at issue time would redraw the table underneath a modal

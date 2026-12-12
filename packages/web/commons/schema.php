@@ -15702,3 +15702,45 @@ $this->schema[] = [
     . "KEY `baBundleID` (`baBundleID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 555
+// Token scopes and expiry (ADR 0052). Each column is guarded on its own, for
+// the reason steps 312, 314 and 360 are: an install that crossed between
+// branches may already carry one.
+$columnatScopes = array_filter(
+    (array)DatabaseManager::getColumns('apiTokens', 'atScopes')
+);
+$columnatExpires = array_filter(
+    (array)DatabaseManager::getColumns('apiTokens', 'atExpires')
+);
+$this->schema[] = array_values(
+    array_filter(
+        [
+            // The scope list, a JSON array of permission strings such as
+            // ["host.view","image.*"]. NULL is a token with no list: full
+            // access, so every token issued before this step is unchanged.
+            // Never '': a write is NULL or a value.
+            count($columnatScopes ?: []) ? null
+                : "ALTER TABLE `apiTokens` "
+                . "ADD COLUMN `atScopes` TEXT NULL DEFAULT NULL",
+            // When the token stops working, in the storage zone. NULL never
+            // expires. Never '': a DATETIME holding '' is the 0000-00-00
+            // defect class.
+            count($columnatExpires ?: []) ? null
+                : "ALTER TABLE `apiTokens` "
+                . "ADD COLUMN `atExpires` DATETIME NULL DEFAULT NULL"
+        ]
+    )
+);
+// 556
+$this->schema[] = [
+    // The longest lifetime, in days, of a NEW API token (ADR 0052). 0 means
+    // no limit. It never changes a token that exists. INSERT IGNORE keeps an
+    // administrator's value if the step runs again. The description holds no
+    // apostrophe: the value is a single-quoted SQL literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_API_TOKEN_MAX_DAYS','Longest lifetime in days of a new API "
+    . "token. 0 means no limit. It never changes a token that exists. "
+    . "(Default 0)','0','API System')",
+];

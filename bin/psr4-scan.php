@@ -170,6 +170,10 @@ const TABLE = [
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
     'ImageChunker' => 'Util',
+    // The access fields of the two API token issue forms (ADR 0052). Static,
+    // no parent, so no RULES ancestry rule places it. Util: both
+    // UserManagement and FOGConfigurationPage draw it, and neither owns it.
+    'TokenIssueForm' => 'Util',
     // Reads a file only when the process's own user owns it (#2595). Static,
     // no parent, so no RULES ancestry rule can place it. Util: the settings
     // cache in Base and the certificate cache in Net both call it, and
@@ -210,6 +214,10 @@ const TABLE = [
     // that identity's reach. The audit is a reader of the answer, not its
     // owner. See ADR 0033.
     'Identity' => 'Auth',
+    // Auth: it holds the scope list of the Bearer token a request came in
+    // on, and Authorization::getPermissions() reads it to narrow the owner's
+    // permissions (ADR 0052).
+    'TokenScope' => 'Auth',
     // Assign, not Items: it is policy, not a row. Resolver decides WHAT A
     // HOST IS ASSIGNED out of its own associations plus what its groups
     // grant, and putting it next to the ORM models in Items would say it

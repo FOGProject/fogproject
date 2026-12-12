@@ -1124,6 +1124,12 @@ class Authorization extends FOGBase
      *
      * @param int $userID the user id (defaults to the current user)
      *
+     * When the request authenticated with an API token that carries a scope
+     * list (ADR 0052), the owner's permissions are narrowed to that list.
+     * The narrowing happens here, after the cache is read and written, so
+     * $_permCache holds the owner's UNNARROWED list. It applies only to the
+     * token's owner; a question about any other user is not narrowed.
+     *
      * @return array permission strings; empty = no access.
      */
     public static function getPermissions($userID = null)
@@ -1135,6 +1141,126 @@ class Authorization extends FOGBase
                 0
             );
         }
+        $userID = (int)$userID;
+        $perms = self::ownerPermissions($userID);
+        $scopes = TokenScope::scopesFor($userID);
+        return null === $scopes ? $perms : self::narrow($perms, $scopes);
+    }
+    /**
+     * Narrows an owner's permission list to a token's scope list.
+     *
+     * Pure. A scope never grants what the owner does not hold, so a role
+     * change that removes a permission narrows the token too, and one that
+     * adds a permission never widens it.
+     *
+     * @param array $owner  the owner's permission strings
+     * @param array $scopes the token's scope strings; [] denies everything
+     *
+     * @return array permission strings
+     */
+    public static function narrow(array $owner, array $scopes)
+    {
+        $out = [];
+        $ownerAll = in_array('*', $owner, true);
+        foreach ($scopes as $scope) {
+            $scope = (string)$scope;
+            // Scope '*': the token may do whatever the owner may, so it
+            // keeps the owner's list whole, wildcards included.
+            if ('*' === $scope) {
+                foreach ($owner as $p) {
+                    $out[] = $p;
+                }
+                continue;
+            }
+            $parts = self::splitPermission($scope);
+            // Not 'node.action' and not '*': it grants nothing.
+            if (null === $parts) {
+                continue;
+            }
+            list($node, $action) = $parts;
+            if ('*' === $action) {
+                // 'node.*' is kept whole when the owner holds '*' or
+                // 'node.*': the token then follows the owner's own grant,
+                // including an action added to the node later.
+                if ($ownerAll || in_array($scope, $owner, true)) {
+                    $out[] = $scope;
+                    continue;
+                }
+                // The owner holds only some actions on the node, so the
+                // token gets exactly those and never the wildcard.
+                foreach ($owner as $p) {
+                    $held = self::splitPermission((string)$p);
+                    if (null !== $held && $held[0] === $node) {
+                        $out[] = $p;
+                    }
+                }
+                continue;
+            }
+            // 'node.action': kept only when the owner holds it, by '*',
+            // by 'node.*' or by name. A scope never adds to the owner.
+            if ($ownerAll
+                || in_array("{$node}.*", $owner, true)
+                || in_array($scope, $owner, true)
+            ) {
+                $out[] = $scope;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+    /**
+     * Splits a 'node.action' permission string.
+     *
+     * @param string $perm the permission string
+     *
+     * @return array|null [node, action], or null when there is no '.'
+     */
+    public static function splitPermission($perm)
+    {
+        $perm = (string)$perm;
+        $node = strstr($perm, '.', true);
+        if (false === $node) {
+            return null;
+        }
+        return [$node, substr($perm, strlen($node) + 1)];
+    }
+    /**
+     * Does a permission list hold a permission?
+     *
+     * The same grammar as can()'s match: '*' covers everything, an exact
+     * string covers itself, 'node.*' covers 'node.action'. A 'node.*' query
+     * is covered by '*' or 'node.*'; a '*' query only by '*'.
+     *
+     * @param array  $perms the permission strings held
+     * @param string $perm  the permission asked about
+     *
+     * @return bool
+     */
+    public static function covers(array $perms, $perm)
+    {
+        $perm = (string)$perm;
+        if (in_array('*', $perms, true)) {
+            return true;
+        }
+        if ('*' === $perm) {
+            return false;
+        }
+        if (in_array($perm, $perms, true)) {
+            return true;
+        }
+        $parts = self::splitPermission($perm);
+        return null !== $parts
+            && '*' !== $parts[1]
+            && in_array("{$parts[0]}.*", $perms, true);
+    }
+    /**
+     * The owner's permissions, never narrowed by an API token's scope list.
+     *
+     * @param int $userID the user id
+     *
+     * @return array permission strings; empty = no access.
+     */
+    public static function ownerPermissions($userID)
+    {
         $userID = (int)$userID;
         if ($userID < 1) {
             // No identity: grant nothing. Authentication gates should have

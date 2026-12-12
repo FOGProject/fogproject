@@ -14,6 +14,9 @@
 namespace FOG\Items;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGController;
 
 /**
@@ -84,6 +87,30 @@ class APIToken extends FOGController
     const DUPLICATE_NAME = 'duplicate-name';
 
     /**
+     * generate()'s answer when a requested scope is empty or does not parse.
+     *
+     * @var string
+     */
+    const INVALID_SCOPE = 'invalid-scope';
+
+    /**
+     * generate()'s answer when a requested scope is wider than the owner,
+     * the bound token or the issuer holds. A token never gets more than the
+     * party that creates it.
+     *
+     * @var string
+     */
+    const SCOPE_NOT_HELD = 'scope-not-held';
+
+    /**
+     * generate()'s answer when the expiry is not a future storage-zone
+     * datetime, or is later than FOG_API_TOKEN_MAX_DAYS allows.
+     *
+     * @var string
+     */
+    const INVALID_EXPIRY = 'invalid-expiry';
+
+    /**
      * The table.
      *
      * @var string
@@ -106,7 +133,9 @@ class APIToken extends FOGController
         'enabled' => 'atEnabled',
         'createdTime' => 'atCreatedTime',
         'createdBy' => 'atCreatedBy',
-        'lastUsed' => 'atLastUsed'
+        'lastUsed' => 'atLastUsed',
+        'scopes' => 'atScopes',
+        'expires' => 'atExpires'
     ];
 
     /**
@@ -159,15 +188,28 @@ class APIToken extends FOGController
      * caller shows it once; nothing -- not this class, not the UI, not the
      * database -- can produce it again.
      *
-     * @param int    $userID The owner.
-     * @param string $name   What the token is for.
+     * ADR 0052: a token may carry a scope list and an expiry. A token never
+     * gets more than the owner holds, more than the token this request came
+     * in on holds, or more than the issuer holds (#2737).
+     *
+     * @param int         $userID   The owner.
+     * @param string      $name     What the token is for.
+     * @param array|null  $scopes   The scope list; null for full access.
+     * @param string|null $expires  Storage-zone 'Y-m-d H:i:s', or null.
+     * @param int|null    $issuerID The user who issues it, when not the owner.
      *
      * @return string|false The plaintext token, false if it did not store,
      *                      or self::DUPLICATE_NAME if the owner already has
-     *                      one by that name.
+     *                      one by that name, or INVALID_SCOPE,
+     *                      SCOPE_NOT_HELD or INVALID_EXPIRY.
      */
-    public static function generate($userID, $name = '')
-    {
+    public static function generate(
+        $userID,
+        $name = '',
+        $scopes = null,
+        $expires = null,
+        $issuerID = null
+    ) {
         $userID = (int)$userID;
         if ($userID < 1) {
             return false;
@@ -190,6 +232,14 @@ class APIToken extends FOGController
         if (self::nameTaken($userID, $name)) {
             return self::DUPLICATE_NAME;
         }
+        $refusal = self::_checkScopes($userID, $scopes, $issuerID);
+        if (null !== $refusal) {
+            return $refusal;
+        }
+        $expires = self::_checkExpiry($expires);
+        if (self::INVALID_EXPIRY === $expires) {
+            return self::INVALID_EXPIRY;
+        }
         // 512 bits, the same generator users.uAPIToken uses. The prefix is
         // part of the token and therefore part of what gets hashed.
         $token = self::PREFIX . bin2hex(random_bytes(64));
@@ -198,6 +248,14 @@ class APIToken extends FOGController
             ->set('name', $name)
             ->set('hash', self::hashToken($token))
             ->set('enabled', '1');
+        // Written only with a value. A column left unset takes its NULL
+        // default, so '' never reaches either column.
+        if (null !== $scopes) {
+            $row->set('scopes', json_encode(self::_normalizeScopes($scopes)));
+        }
+        if (null !== $expires) {
+            $row->set('expires', $expires);
+        }
         if (!$row->save()) {
             // save() has a history of returning $this over a swallowed SQL
             // error, so a token whose hash did not store must not be handed
@@ -345,14 +403,316 @@ class APIToken extends FOGController
     }
 
     /**
-     * Resolves a presented token to the user it authenticates as.
+     * Normalizes a scope list: trimmed, lowercase, unique, sorted.
      *
-     * @param string $token The presented token, exactly as sent.
+     * @param array $scopes The requested scopes.
      *
-     * @return User|null The owner, or null when the token is unusable.
+     * @return array
      */
-    public static function resolve($token)
+    private static function _normalizeScopes(array $scopes)
     {
+        $out = [];
+        foreach ($scopes as $scope) {
+            $out[] = strtolower(trim((string)$scope));
+        }
+        $out = array_values(array_unique($out));
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * Does the scope parse against the permission registry?
+     *
+     * '*', 'node.*' with a registered node, or 'node.action' with an action
+     * the node declares.
+     *
+     * @param string $scope A normalized scope.
+     *
+     * @return bool
+     */
+    private static function _scopeParses($scope)
+    {
+        if ('*' === $scope) {
+            return true;
+        }
+        $registry = Authorization::registry();
+        $parts = Authorization::splitPermission($scope);
+        if (null === $parts || !isset($registry[$parts[0]])) {
+            return false;
+        }
+        list($node, $action) = $parts;
+        if ('*' === $action) {
+            return true;
+        }
+        return in_array($action, array_map('strval', (array)$registry[$node]), true);
+    }
+
+    /**
+     * The effective permissions of the scoped token this request came in on.
+     *
+     * @return array|null Null when no scoped token is bound (no token, or a
+     *                    full-access one), so nothing narrows.
+     */
+    private static function _boundPermissions()
+    {
+        if (!TokenScope::bound() || null === TokenScope::boundScopes()) {
+            return null;
+        }
+        return Authorization::narrow(
+            Authorization::ownerPermissions(TokenScope::boundOwner()),
+            TokenScope::boundScopes()
+        );
+    }
+
+    /**
+     * Applies the scope rules of generate(), in order.
+     *
+     * @param int        $userID   The owner.
+     * @param mixed      $scopes   The requested scopes; an array or null.
+     * @param int|null   $issuerID The issuer, when not the owner.
+     *
+     * @return string|null A refusal constant, or null when allowed.
+     */
+    private static function _checkScopes($userID, $scopes, $issuerID)
+    {
+        // 1 and 2: an empty list is not "no scope", it is a token that can
+        // do nothing, and every entry has to parse.
+        if (null !== $scopes) {
+            if (!is_array($scopes) || [] === $scopes) {
+                return self::INVALID_SCOPE;
+            }
+            $scopes = self::_normalizeScopes($scopes);
+            foreach ($scopes as $scope) {
+                if ('' === $scope || !self::_scopeParses($scope)) {
+                    return self::INVALID_SCOPE;
+                }
+            }
+        }
+        $ownerPerms = Authorization::ownerPermissions($userID);
+        // 3: the owner has to hold every scope.
+        if (null !== $scopes) {
+            foreach ($scopes as $scope) {
+                if (!Authorization::covers($ownerPerms, $scope)) {
+                    return self::SCOPE_NOT_HELD;
+                }
+            }
+        }
+        // 4: a token issued on a scoped token cannot widen past it, and
+        // cannot be a full-access token.
+        if (TokenScope::bound() && null !== TokenScope::boundScopes()) {
+            if (null === $scopes) {
+                return self::SCOPE_NOT_HELD;
+            }
+            $boundPerms = self::_boundPermissions();
+            foreach ($scopes as $scope) {
+                if (!Authorization::covers($boundPerms, $scope)) {
+                    return self::SCOPE_NOT_HELD;
+                }
+            }
+        }
+        // 5: #2737, an issuer cannot hand over more than they hold.
+        if (null !== $issuerID && (int)$issuerID !== (int)$userID) {
+            $issuerPerms = Authorization::getPermissions((int)$issuerID);
+            if (null === $scopes) {
+                // A full token hands over everything the owner holds, so
+                // the owner has to nest inside the issuer by the rule
+                // impersonation uses: '*' needs '*', and each of the
+                // owner's wildcards is expanded to the node's declared
+                // actions (Identity::expandPermissions) before comparing.
+                // Issuer actions held one by one therefore cover a 'node.*'.
+                if (in_array('*', $ownerPerms, true)) {
+                    if (!in_array('*', $issuerPerms, true)) {
+                        return self::SCOPE_NOT_HELD;
+                    }
+                } else {
+                    $held = Identity::expandPermissions($issuerPerms);
+                    $needs = array_keys(
+                        Identity::expandPermissions($ownerPerms)
+                    );
+                    foreach ($needs as $need) {
+                        if (!isset($held[$need])
+                            && !Authorization::covers($issuerPerms, $need)
+                        ) {
+                            return self::SCOPE_NOT_HELD;
+                        }
+                    }
+                }
+            } else {
+                foreach ($scopes as $scope) {
+                    if (!Authorization::covers($issuerPerms, $scope)) {
+                        return self::SCOPE_NOT_HELD;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The latest expiry FOG_API_TOKEN_MAX_DAYS allows. The web form clamps
+     * its last day to this value, so both read it from here.
+     *
+     * @return string|null Storage-zone 'Y-m-d H:i:s', or null for no cap.
+     */
+    public static function expiryLimit()
+    {
+        $days = (int)self::getSetting('FOG_API_TOKEN_MAX_DAYS');
+        if ($days < 1) {
+            return null;
+        }
+        return self::niceDate('now')
+            ->modify('+' . $days . ' days')
+            ->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Validates the requested expiry against now and the maximum lifetime.
+     *
+     * @param string|null $expires Storage-zone 'Y-m-d H:i:s', or null.
+     *
+     * @return string|null The value to store, or INVALID_EXPIRY.
+     */
+    private static function _checkExpiry($expires)
+    {
+        $now = strtotime(self::storageNow());
+        if (null !== $expires) {
+            $expires = trim((string)$expires);
+            if (1 !== preg_match(
+                '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/',
+                $expires
+            )) {
+                return self::INVALID_EXPIRY;
+            }
+            $at = strtotime($expires);
+            if (false === $at || $at <= $now) {
+                return self::INVALID_EXPIRY;
+            }
+        }
+        $limit = self::expiryLimit();
+        if (null !== $limit) {
+            if (null === $expires) {
+                return $limit;
+            }
+            if (strtotime($expires) > strtotime($limit)) {
+                return self::INVALID_EXPIRY;
+            }
+        }
+        return $expires;
+    }
+
+    /**
+     * The read-only scope list for an owner: 'node.view' for every node that
+     * declares 'view' and that the owner holds, narrowed to what the token
+     * this request came in on allows.
+     *
+     * @param int      $userID   The owner.
+     * @param int|null $issuerID Who issues it. When it is another user, a
+     *                           view permission the issuer lacks is left
+     *                           out, so generate()'s issuer rule (#2737)
+     *                           trims the list instead of refusing it.
+     *
+     * @return array Empty when nothing qualifies; the caller reports
+     *               SCOPE_NOT_HELD.
+     */
+    public static function readOnlyScopes($userID, $issuerID = null)
+    {
+        $ownerPerms = Authorization::ownerPermissions((int)$userID);
+        $boundPerms = self::_boundPermissions();
+        $issuerPerms = (null !== $issuerID && (int)$issuerID !== (int)$userID)
+            ? Authorization::getPermissions((int)$issuerID)
+            : null;
+        $out = [];
+        foreach (Authorization::registry() as $node => $actions) {
+            if (!in_array('view', array_map('strval', (array)$actions), true)) {
+                continue;
+            }
+            $perm = $node . '.view';
+            if (!Authorization::covers($ownerPerms, $perm)) {
+                continue;
+            }
+            if (null !== $boundPerms
+                && !Authorization::covers($boundPerms, $perm)
+            ) {
+                continue;
+            }
+            if (null !== $issuerPerms
+                && !Authorization::covers($issuerPerms, $perm)
+            ) {
+                continue;
+            }
+            $out[] = $perm;
+        }
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * This token's scope list.
+     *
+     * @return array|null Null for a token with no list (full access). An
+     *                    unreadable list is [] -- deny all -- so a damaged
+     *                    value fails closed.
+     */
+    public function scopes()
+    {
+        return self::decodeScopes($this->get('scopes'));
+    }
+
+    /**
+     * Decodes a stored atScopes value. scopes() reads through this, and so
+     * does the token grid, which holds raw rows and not models.
+     *
+     * @param mixed $value The column value.
+     *
+     * @return array|null As scopes().
+     */
+    public static function decodeScopes($value)
+    {
+        $raw = trim((string)$value);
+        if ('' === $raw) {
+            return null;
+        }
+        $list = json_decode($raw, true);
+        if (!is_array($list)) {
+            return [];
+        }
+        $out = [];
+        foreach ($list as $scope) {
+            if (!is_string($scope)) {
+                return [];
+            }
+            $out[] = $scope;
+        }
+        return $out;
+    }
+
+    /**
+     * This token's expiry.
+     *
+     * @return string|null Storage-zone datetime, or null for none.
+     */
+    public function expires()
+    {
+        $raw = trim((string)$this->get('expires'));
+        return '' === $raw ? null : $raw;
+    }
+
+    /**
+     * Finds the token row for a presented token and checks it is usable.
+     *
+     * The order is the point. An unknown hash, a disabled token and a token
+     * whose owner is gone all answer 'invalid'. Expiry is checked LAST, so a
+     * token that is both disabled and expired says 'invalid' and the expiry
+     * reason is only given for a token that would otherwise work.
+     *
+     * @param string      $token  The presented token, exactly as sent.
+     * @param string|null $reason Set to 'invalid' or 'expired' on a refusal.
+     *
+     * @return APIToken|null The row, or null when the token is unusable.
+     */
+    public static function lookup($token, &$reason = null)
+    {
+        $reason = 'invalid';
         $token = trim((string)$token);
         if ('' === $token) {
             return null;
@@ -376,8 +736,16 @@ class APIToken extends FOGController
             // a working ownerless credential.
             return null;
         }
+        $expires = $row->expires();
+        if (null !== $expires
+            && strtotime($expires) <= strtotime(self::storageNow())
+        ) {
+            $reason = 'expired';
+            return null;
+        }
+        $reason = null;
         $row->touch();
-        return $user;
+        return $row;
     }
 
     /**

@@ -130,6 +130,19 @@ Reversal is easy: clear the column and the token is unrestricted again.
 - `*.view` is not a grant syntax. The vocabulary has no wildcard on the action
   side, because a `*.view` string would give a future plugin action named
   `view` meaning that no role author chose.
+- **Amended 2026-12-12 (build).** The expansion names only the `<node>.view`
+  scopes that the owner holds. A literal "every node" list would contradict
+  D1: the create path refuses a scope the owner lacks. So a read-only token
+  for any owner without `*` would always be refused. The 1.x build has no
+  create API: tokens are issued only from the web UI
+  (`FOGConfigurationPage::issueAPITokenForPost()` and the user API tab).
+  Every rule in D1, D3 and D4 is applied in `APIToken::generate()`, the one
+  function both forms call. A future REST create route inherits it.
+- **Amended 2026-12-12 (#2737).** When an administrator issues a token for
+  another user, every scope must also be held by the issuer. A full-access
+  token (NULL scopes) for another user needs the owner's permissions to nest
+  inside the issuer's, the same rule as impersonation (ADR 0033). Before this,
+  a holder of `apitoken.create` could issue a full token for a `*` account.
 
 ### D4. Expiry is a nullable timestamp (1.x-additive)
 
@@ -142,7 +155,12 @@ Reversal is easy: clear the column and the token is unrestricted again.
   records.
 - A new setting `FOG_API_TOKEN_MAX_DAYS` (default 0 = no limit) lets an admin
   cap the lifetime of new tokens. It never changes an existing token. The
-  default install behaves as today.
+  default install behaves as today. (Build, 2026-12-12: with a cap set, a new
+  token with no expiry gets now plus the cap. A requested expiry past the cap
+  is refused. The web form takes a date and stores 23:59:59 of that day in
+  the viewer's display zone, the same zone the token list shows it in. On the
+  last day the cap allows, the form stores now plus the cap instead, so the
+  picker's last day is accepted.)
 - ~~The refusal response is the same 401 as any other bad token. The response
   does not say "expired". An expiry message would tell a caller that the token
   was once valid, which is an oracle (see the comment in `_testBearer()`).~~
