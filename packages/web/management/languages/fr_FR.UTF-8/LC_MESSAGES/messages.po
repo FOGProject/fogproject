@@ -888,6 +888,9 @@ msgstr "Un filtre doit comporter une grille et un nom."
 msgid "A filter needs a name"
 msgstr "Un filtre doit comporter un nom."
 
+msgid "A filter, sort, fields, cursor or operator the server refuses. An unknown filter field answers `request.unknown_filter`. An unknown or masked sort or fields name answers `validation.unknown_field`. A bad operator, date, sort list, cursor, or start sent with cursor answers `validation.invalid`. On /api/v1 the two validation.* codes answer 422 instead."
+msgstr ""
+
 #, php-format
 msgid "A folder in the path %s is a symlink."
 msgstr ""
@@ -2659,6 +2662,22 @@ msgstr ""
 
 msgid "Cannot notify from the hook manager"
 msgstr "Impossible d'envoyer de notification depuis le gestionnaire de hooks"
+
+#, php-format
+msgid "Cannot page by %s with a cursor."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column can be NULL."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is a text or blob type."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot read routes"
@@ -5440,6 +5459,10 @@ msgstr "Taille du fichier"
 msgid "Filter"
 msgstr "Filtre"
 
+#, php-format
+msgid "Filter operators on %s are not supported on this route. Use the list or count route."
+msgstr ""
+
 #, fuzzy
 msgid "Filters"
 msgstr "Filtre"
@@ -7403,6 +7426,9 @@ msgstr "Garder"
 msgid "Keep one session"
 msgstr "Créer une nouvelle tâche de session"
 
+msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
+msgstr ""
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -7456,6 +7482,9 @@ msgstr "Clé de correspondance"
 
 msgid "Keys cached"
 msgstr "Clés mises en cache"
+
+msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
+msgstr ""
 
 msgid "Kind"
 msgstr ""
@@ -9745,6 +9774,9 @@ msgstr "Omis dans les réponses de la liste ; renvoyé uniquement lors d'une se
 msgid "On"
 msgstr "Activé"
 
+msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
+msgstr ""
+
 msgid "On Dashboard"
 msgstr "Sur le tableau de bord"
 
@@ -9938,6 +9970,9 @@ msgid "Order"
 msgstr "Ordre"
 
 msgid "Order Boot Menu"
+msgstr ""
+
+msgid "Order of the rows, as field names joined with commas. Put - before a name for descending order: a,-b. At most 5 different fields. The id is always the last key, so the order is stable. A field the class does not declare, or one that is masked, answers 400 `validation.unknown_field`. A repeated or surplus field answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 msgid "Organization (O)"
@@ -10565,6 +10600,12 @@ msgstr "La valeur « Présent » inclut cet élément dans la réplication."
 #, fuzzy
 msgid "Present means the snapin runs before the host's software."
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
+
+msgid "Present only when the request sent cursor. The cursor of the next page, or null on the last page."
+msgstr ""
+
+msgid "Present only when the request sent cursor. The cursor of the previous page, or null on the first page."
+msgstr ""
 
 #, fuzzy
 msgid "Preview"
@@ -11613,11 +11654,17 @@ msgstr "Une limite de lignes est appliquée à une requête de liste qui omet le
 msgid "Row offset. Only honored when length is also sent -- the server reads start from inside the length branch."
 msgstr "Décalage de ligne. Pris en compte uniquement si la longueur est également envoyée ; la lecture côté serveur commence à l’intérieur de la branche de longueur."
 
+msgid "Rows created in January 2026"
+msgstr ""
+
 msgid "Rows in this page."
 msgstr "Lignes de cette page."
 
 msgid "Rows matching the filter, within what the caller may see. A real total, including for site-restricted users."
 msgstr "Nombre de lignes correspondant au filtre, visibles par l'appelant. Total réel, y compris pour les utilisateurs ayant un accès restreint au site."
+
+msgid "Rows whose name is exactly one value"
+msgstr ""
 
 msgid "Run History"
 msgstr "Historique des exécutions"
@@ -12215,7 +12262,8 @@ msgstr "État du serveur, exportation et métadonnées."
 msgid "Server version and paging bounds"
 msgstr "Version du serveur et limites de pagination"
 
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent."
+#, fuzzy
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr "Filtre de colonnes côté serveur, exprimé sous forme de chaîne de requête encodée en URL : champ=valeur, séparé par & pour plusieurs éléments, puis combiné par un ET logique. Une valeur séparée par des virgules correspond à n'importe lequel de ses éléments. Seuls les champs déclarés par la classe sont acceptés ; tout autre champ renvoie une erreur 400 et indique la clé en cause. Les champs d'authentification sont systématiquement refusés. Ce filtre est également accepté comme segment de chemin final (/{class}/liste/champ=valeur), auquel cas il est prioritaire si les deux sont envoyés."
 
 msgid "Service"
@@ -13805,6 +13853,14 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
 #, php-format
+msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs one non-empty value."
+msgstr ""
+
+#, php-format
 msgid "The %s package is not installed and could not be built from source."
 msgstr "Le paquet %s n'est pas installé et n'a pas pu être compilé à partir des sources."
 
@@ -14162,6 +14218,14 @@ msgstr "L'objet créé."
 
 msgid "The current user is invalid."
 msgstr "L'utilisateur actuel n'est pas valide."
+
+#, fuzzy
+msgid "The cursor is not valid for this request."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy
+msgid "The cursor parameter cannot be used with start."
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -15214,6 +15278,9 @@ msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
+
+msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
 msgid "The stable machine key, such as host.not_found or validation.required."
@@ -16421,8 +16488,16 @@ msgstr "Action inconnue"
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr "Capacité ou statut inconnu, ou élément relatif à une capacité sans rapport d'élément. Dans le cas d'un résultat de réintégration d'annuaire (l'élément contient attempt_id), un statut d'élément autre que awaiting_reboot, verified, failed ou unknown."
 
+#, fuzzy
+msgid "Unknown field"
+msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
+
 #, php-format
 msgid "Unknown field for %s: %s"
+msgstr "Champ inconnu pour %s : %s"
+
+#, fuzzy, php-format
+msgid "Unknown field(s) for %s: %s"
 msgstr "Champ inconnu pour %s : %s"
 
 #, fuzzy
@@ -16432,6 +16507,10 @@ msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
+
+#, php-format
+msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
+msgstr ""
 
 msgid "Unknown identity provider"
 msgstr "Fournisseur d'identité inconnu"
@@ -18309,6 +18388,10 @@ msgstr "Si le processus semble bloqué, veuillez patienter."
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "Si vous ne parvenez pas à démarrer un client, vous pouvez souhaiter"
+
+#, php-format
+msgid "sort takes at most %d different fields"
+msgstr ""
 
 msgid "source is the name of this FOG server, one of its storage nodes, or its DHCP server"
 msgstr ""

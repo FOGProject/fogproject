@@ -863,6 +863,9 @@ msgstr "フィルターにはグリッドと名前が必要です"
 msgid "A filter needs a name"
 msgstr "フィルターには名前が必要です"
 
+msgid "A filter, sort, fields, cursor or operator the server refuses. An unknown filter field answers `request.unknown_filter`. An unknown or masked sort or fields name answers `validation.unknown_field`. A bad operator, date, sort list, cursor, or start sent with cursor answers `validation.invalid`. On /api/v1 the two validation.* codes answer 422 instead."
+msgstr ""
+
 #, php-format
 msgid "A folder in the path %s is a symlink."
 msgstr ""
@@ -2642,6 +2645,22 @@ msgstr ""
 
 msgid "Cannot notify from the hook manager"
 msgstr "フックマネージャーから通知できません"
+
+#, php-format
+msgid "Cannot page by %s with a cursor."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column can be NULL."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is a text or blob type."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot read routes"
@@ -5430,6 +5449,10 @@ msgstr "ファイルサイズ"
 msgid "Filter"
 msgstr "フィルター"
 
+#, php-format
+msgid "Filter operators on %s are not supported on this route. Use the list or count route."
+msgstr ""
+
 #, fuzzy
 msgid "Filters"
 msgstr "フィルター"
@@ -7396,6 +7419,9 @@ msgstr "保持"
 msgid "Keep one session"
 msgstr "新しいセッションタスクを作成"
 
+msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
+msgstr ""
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -7449,6 +7475,9 @@ msgstr "照合するキー"
 
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
+
+msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
+msgstr ""
 
 msgid "Kind"
 msgstr ""
@@ -9748,6 +9777,9 @@ msgstr "一覧の応答では省略され、ID を指定した単一の GET リ�
 msgid "On"
 msgstr "オン"
 
+msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
+msgstr ""
+
 msgid "On Dashboard"
 msgstr "ダッシュボードに表示"
 
@@ -9941,6 +9973,9 @@ msgid "Order"
 msgstr "順序"
 
 msgid "Order Boot Menu"
+msgstr ""
+
+msgid "Order of the rows, as field names joined with commas. Put - before a name for descending order: a,-b. At most 5 different fields. The id is always the last key, so the order is stable. A field the class does not declare, or one that is masked, answers 400 `validation.unknown_field`. A repeated or surplus field answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 msgid "Organization (O)"
@@ -10571,6 +10606,12 @@ msgstr "「あり」の場合はレプリケーション対象に含めます。
 #, fuzzy
 msgid "Present means the snapin runs before the host's software."
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
+
+msgid "Present only when the request sent cursor. The cursor of the next page, or null on the last page."
+msgstr ""
+
+msgid "Present only when the request sent cursor. The cursor of the previous page, or null on the first page."
+msgstr ""
 
 #, fuzzy
 msgid "Preview"
@@ -11618,11 +11659,17 @@ msgstr "一覧取得で start を省略した場合、length=-1 を指定した�
 msgid "Row offset. Only honored when length is also sent -- the server reads start from inside the length branch."
 msgstr "行のオフセットです。length も指定された場合にのみ有効です。サーバーは length を処理する分岐内で start を読み取ります。"
 
+msgid "Rows created in January 2026"
+msgstr ""
+
 msgid "Rows in this page."
 msgstr "このページの行数。"
 
 msgid "Rows matching the filter, within what the caller may see. A real total, including for site-restricted users."
 msgstr "閲覧権限の範囲内でフィルターに一致する行数です。サイト単位でアクセスが制限されているユーザーについても、実際の合計件数を返します。"
+
+msgid "Rows whose name is exactly one value"
+msgstr ""
 
 msgid "Run History"
 msgstr "実行履歴"
@@ -12223,7 +12270,8 @@ msgstr "サーバーの状態、エクスポート、メタデータ。"
 msgid "Server version and paging bounds"
 msgstr "サーバーバージョンとページング上限"
 
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent."
+#, fuzzy
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr "サーバー側の列フィルターです。URL エンコードされたクエリ文字列として field=value 形式で指定し、複数の条件は & で結合して AND 条件として扱います。値をカンマで区切った場合は、そのいずれかに一致すれば対象になります。指定できるのはクラスで宣言されたフィールドだけです。それ以外は不正なキー名を示す 400 エラーを返し、認証情報のフィールドは無条件に拒否されます。末尾のパス部分（/{class}/list/field=value）としても指定でき、両方が指定された場合はパス形式が優先されます。"
 
 msgid "Service"
@@ -13817,6 +13865,14 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "現在のユーザーが無効です。"
 
 #, php-format
+msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs one non-empty value."
+msgstr ""
+
+#, php-format
 msgid "The %s package is not installed and could not be built from source."
 msgstr "%s パッケージはインストールされておらず、ソースからのビルドにも失敗しました。"
 
@@ -14174,6 +14230,14 @@ msgstr "作成されたオブジェクト。"
 
 msgid "The current user is invalid."
 msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The cursor is not valid for this request."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy
+msgid "The cursor parameter cannot be used with start."
+msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -15221,6 +15285,9 @@ msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
+
+msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
 msgid "The stable machine key, such as host.not_found or validation.required."
@@ -16434,8 +16501,16 @@ msgstr "不明な操作"
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
+#, fuzzy
+msgid "Unknown field"
+msgstr "%s の不明なフィルターフィールド: %s"
+
 #, php-format
 msgid "Unknown field for %s: %s"
+msgstr "%s の不明なフィールド: %s"
+
+#, fuzzy, php-format
+msgid "Unknown field(s) for %s: %s"
 msgstr "%s の不明なフィールド: %s"
 
 #, fuzzy
@@ -16445,6 +16520,10 @@ msgstr "%s の不明なフィルターフィールド: %s"
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
 msgstr "%s の不明なフィルターフィールド: %s"
+
+#, php-format
+msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
+msgstr ""
 
 msgid "Unknown identity provider"
 msgstr "不明な ID プロバイダー"
@@ -18324,6 +18403,10 @@ msgstr "処理が停止しているように見えても、しばらくお待ち
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "クライアントを起動できない場合は、次を試してください"
+
+#, php-format
+msgid "sort takes at most %d different fields"
+msgstr ""
 
 msgid "source is the name of this FOG server, one of its storage nodes, or its DHCP server"
 msgstr ""

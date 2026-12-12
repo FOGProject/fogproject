@@ -900,6 +900,9 @@ msgstr ""
 msgid "A filter needs a name"
 msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 
+msgid "A filter, sort, fields, cursor or operator the server refuses. An unknown filter field answers `request.unknown_filter`. An unknown or masked sort or fields name answers `validation.unknown_field`. A bad operator, date, sort list, cursor, or start sent with cursor answers `validation.invalid`. On /api/v1 the two validation.* codes answer 422 instead."
+msgstr ""
+
 #, php-format
 msgid "A folder in the path %s is a symlink."
 msgstr ""
@@ -2868,6 +2871,22 @@ msgstr ""
 #, fuzzy
 msgid "Cannot notify from the hook manager"
 msgstr "Prüfe, ob ich der Gruppenmanager bin"
+
+#, php-format
+msgid "Cannot page by %s with a cursor."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column can be NULL."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is a text or blob type."
+msgstr ""
+
+#, php-format
+msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot read routes"
@@ -5938,6 +5957,10 @@ msgstr "Dateigröße"
 msgid "Filter"
 msgstr "Filter"
 
+#, php-format
+msgid "Filter operators on %s are not supported on this route. Use the list or count route."
+msgstr ""
+
 #, fuzzy
 msgid "Filters"
 msgstr "Filter"
@@ -8158,6 +8181,9 @@ msgstr ""
 msgid "Keep one session"
 msgstr "Neues Snapin erstellen"
 
+msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
+msgstr ""
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -8218,6 +8244,9 @@ msgid "Key to match"
 msgstr "Dateien stimmen nicht überein"
 
 msgid "Keys cached"
+msgstr ""
+
+msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
 msgstr ""
 
 msgid "Kind"
@@ -10735,6 +10764,9 @@ msgstr ""
 msgid "On"
 msgstr ""
 
+msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
+msgstr ""
+
 msgid "On Dashboard"
 msgstr "auf dem Dashboard"
 
@@ -10938,6 +10970,9 @@ msgid "Order"
 msgstr ""
 
 msgid "Order Boot Menu"
+msgstr ""
+
+msgid "Order of the rows, as field names joined with commas. Put - before a name for descending order: a,-b. At most 5 different fields. The id is always the last key, so the order is stable. A field the class does not declare, or one that is masked, answers 400 `validation.unknown_field`. A repeated or surplus field answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 #, fuzzy
@@ -11645,6 +11680,12 @@ msgid "Present means include in replication."
 msgstr "Snapin-Replikation"
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Present only when the request sent cursor. The cursor of the next page, or null on the last page."
+msgstr ""
+
+msgid "Present only when the request sent cursor. The cursor of the previous page, or null on the first page."
 msgstr ""
 
 #, fuzzy
@@ -12784,11 +12825,17 @@ msgstr ""
 msgid "Row offset. Only honored when length is also sent -- the server reads start from inside the length branch."
 msgstr ""
 
+msgid "Rows created in January 2026"
+msgstr ""
+
 #, fuzzy
 msgid "Rows in this page."
 msgstr "Knoten enthalten dieses Image"
 
 msgid "Rows matching the filter, within what the caller may see. A real total, including for site-restricted users."
+msgstr ""
+
+msgid "Rows whose name is exactly one value"
 msgstr ""
 
 #, fuzzy
@@ -13427,7 +13474,7 @@ msgstr ""
 msgid "Server version and paging bounds"
 msgstr "Kernel-Versionen"
 
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent."
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 msgid "Service"
@@ -15248,6 +15295,14 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "Task-Typ ist nicht gültig"
 
 #, php-format
+msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs one non-empty value."
+msgstr ""
+
+#, php-format
 msgid "The %s package is not installed and could not be built from source."
 msgstr ""
 
@@ -15614,6 +15669,14 @@ msgstr ""
 #, fuzzy
 msgid "The current user is invalid."
 msgstr "Task-Typ ist nicht gültig"
+
+#, fuzzy
+msgid "The cursor is not valid for this request."
+msgstr "Keinen aktiven Task gefunden für Host"
+
+#, fuzzy
+msgid "The cursor parameter cannot be used with start."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -16673,6 +16736,9 @@ msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
+
+msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
 msgid "The stable machine key, such as host.not_found or validation.required."
@@ -17935,8 +18001,16 @@ msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
+#, fuzzy
+msgid "Unknown field"
+msgstr "Host Moduleinstellungen"
+
 #, php-format
 msgid "Unknown field for %s: %s"
+msgstr ""
+
+#, php-format
+msgid "Unknown field(s) for %s: %s"
 msgstr ""
 
 #, fuzzy
@@ -17945,6 +18019,10 @@ msgstr "Host Moduleinstellungen"
 
 #, php-format
 msgid "Unknown filter field(s) for %s: %s"
+msgstr ""
+
+#, php-format
+msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
 msgstr ""
 
 msgid "Unknown identity provider"
@@ -20011,6 +20089,10 @@ msgstr "Wenn es den Anschein hat, der Prozess hängt, haben Sie bitte Geduld."
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "Wenn Sie also nicht in der Lage sind, einen Client zu booten, können Sie"
+
+#, php-format
+msgid "sort takes at most %d different fields"
+msgstr ""
 
 msgid "source is the name of this FOG server, one of its storage nodes, or its DHCP server"
 msgstr ""
