@@ -100,14 +100,19 @@ $t->check('/fog/api/v1 alone is versioned (problem+json 404)', 404 === $bare['st
 $list = $run('GET', '/fog/os', '', true);
 $vlist = $run('GET', '/fog/api/v1/os', '', true);
 $t->check('v1 list answers 200', 200 === $vlist['status']);
-$t->check('v1 list body equals the unversioned body', $list['body'] === $vlist['body']);
+// The v1 list has the v1 shape (ADR 0050 section 9): the same rows, and an
+// envelope of data, page and links. The rows are pinned in api-v1-golden.
+$plainRows = json_decode($list['body'], true)['data'] ?? [];
+$v1Body = json_decode($vlist['body'], true);
+$t->check('v1 list body is data, page, links', is_array($v1Body) && ['data', 'page', 'links'] === array_keys($v1Body));
+$t->check('v1 list has the unversioned rows', is_array($v1Body) && count($plainRows) === count($v1Body['data'] ?? []) && array_column($plainRows, 'name') === array_column($v1Body['data'] ?? [], 'name'));
 $t->check('v1 is strict: a missing object is a problem+json 404', 0 === strpos($run('GET', '/fog/api/v1/os/99999', '', true)['type'], 'application/problem+json'));
 
 // Pagination links keep the prefix the request arrived on.
 $page = $run('GET', '/fog/api/v1/os?start=0&length=2', '', true);
 $j = json_decode($page['body'], true);
-$t->check('a v1 page has a nextUrl', is_array($j) && !empty($j['nextUrl']));
-$t->check('nextUrl keeps /api/v1', is_array($j) && 0 === strpos((string)$j['nextUrl'], '/fog/api/v1/os?'));
+$t->check('a v1 page has links.next', is_array($j) && !empty($j['links']['next']));
+$t->check('links.next keeps /api/v1', is_array($j) && 0 === strpos((string)$j['links']['next'], '/fog/api/v1/os?'));
 $t->check('the Link header keeps /api/v1', false !== strpos((string)($page['headers']['link'] ?? ''), '</fog/api/v1/os?'));
 $plainPage = json_decode($run('GET', '/fog/os?start=0&length=2', '', true)['body'], true);
 $t->check('an unversioned page keeps no prefix', is_array($plainPage) && 0 === strpos((string)$plainPage['nextUrl'], '/fog/os?'));

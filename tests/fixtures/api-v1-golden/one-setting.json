@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"id\":1,\"name\":\"one\",\"description\":\"description-1\",\"value\":\"plain\",\"category\":\"category-1\"}"
+}

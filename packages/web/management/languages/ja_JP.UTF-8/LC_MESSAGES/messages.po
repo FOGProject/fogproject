@@ -542,6 +542,10 @@ msgstr ""
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
 
+#, php-format
+msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "0～100 の整数で指定してください"
@@ -817,6 +821,9 @@ msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgstr ""
+
+msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
 msgid "A deleted version has no content to restore."
@@ -1883,6 +1890,9 @@ msgstr "この名前の OU は既に存在します！"
 
 msgid "An OpenAPI document."
 msgstr "OpenAPI ドキュメント。"
+
+msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
 
 msgid "An SQL error occurred"
 msgstr "SQL エラーが発生しました"
@@ -7476,6 +7486,9 @@ msgstr "照合するキー"
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
+msgid "Keyset paging. Send an empty value for the first page. Follow `links.next` until it is null for the next pages, and `links.prev` to go back. The cursor is in those links and the value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 422 `validation.invalid`. A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
+msgstr ""
+
 msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
 msgstr ""
 
@@ -9663,6 +9676,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Null when this is the first page."
+msgstr "最終ページの場合は null になります。"
+
 msgid "Null when this is the last page."
 msgstr "最終ページの場合は null になります。"
 
@@ -9776,6 +9793,9 @@ msgstr "一覧の応答では省略され、ID を指定した単一の GET リ�
 
 msgid "On"
 msgstr "オン"
+
+msgid "On /api/v1 a date-time operand must carry a zone, for example `2026-01-01T00:00:00Z`, with =, IN and the operators alike. A value with no zone answers 422 `validation.invalid`. An empty date-time operand answers 422 too."
+msgstr ""
 
 msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
 msgstr ""
@@ -10062,11 +10082,18 @@ msgstr "ページノードが権限ノードとして登録されていません
 msgid "Page size cap applied to an expand request even when a larger length was asked for, so a page can be smaller than requested. Advance by the rows returned, not the length requested."
 msgstr "展開要求では、より大きな件数を指定してもページサイズの上限が適用されるため、返される件数が要求より少なくなる場合があります。次ページの開始位置は、要求した件数ではなく実際に返された行数に基づいて進めてください。"
 
+#, fuzzy
+msgid "Page size. Send it, together with start, on every list call. A request with no start is capped at MAX_ROWS, and `links.next` leads to the rest. Follow `links.next` until it is null."
+msgstr "ページサイズです。すべての一覧取得で start とともに指定してください。start がない要求は MAX_ROWS に制限され、truncated が設定された部分的な結果が返されます。"
+
 msgid "Page size. Send it, together with start, on every list call: a request with no start is capped at MAX_ROWS and returns a partial result with truncated set."
 msgstr "ページサイズです。すべての一覧取得で start とともに指定してください。start がない要求は MAX_ROWS に制限され、truncated が設定された部分的な結果が返されます。"
 
 msgid "Paged"
 msgstr "ページ分割あり"
+
+msgid "Paged list envelope. Follow links.next until it is null to read every row."
+msgstr ""
 
 #, fuzzy
 msgid "Pages"
@@ -13865,7 +13892,15 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "現在のユーザーが無効です。"
 
 #, php-format
+msgid "The %s operator on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
 msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs a date as Y-m-d."
 msgstr ""
 
 #, php-format
@@ -14051,6 +14086,9 @@ msgstr ""
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "ファイルまたはパスが存在しません"
+
+msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
+msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
@@ -14356,6 +14394,14 @@ msgstr ""
 
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
+
+#, php-format
+msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The filter on %s needs a date as Y-m-d."
+msgstr "フィルターにはグリッドと名前が必要です"
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "フィルターの状態を表す不透明なデータです。DataTables SearchBuilder 独自のシリアライズ形式であり、サーバーでは内容を解釈しません。"
@@ -14786,6 +14832,9 @@ msgstr "オブジェクト。"
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
+
+msgid "The offset of the first row. Null in cursor mode."
+msgstr ""
 
 msgid "The old name of Problem. Use Problem."
 msgstr ""

@@ -93,8 +93,20 @@ $t->check('the repeat answers the same body', $first['body'] === $again['body'])
 $t->check('the repeat answers the same Content-Type', $first['type'] === $again['type']);
 $t->check('the repeat carries Idempotent-Replayed: true', 'true' === ($again['headers']['idempotent-replayed'] ?? ''));
 $t->check('the repeat created nothing', 1 === $count("SELECT COUNT(*) FROM `os` WHERE `osName` = 'idemos'"));
+// The version is part of the fingerprint: a key used on one prefix and
+// reused on the other is a mismatch, never a replay of the other's answer.
 $v1 = $post('/fog/api/v1/os', '{"name":"idemos"}', 'k-os');
-$t->check('the v1 spelling of the path is the same request', 'true' === ($v1['headers']['idempotent-replayed'] ?? '') && $first['body'] === $v1['body']);
+$t->check('the v1 spelling with an unversioned key answers 422 idempotency.key_reused', 422 === $v1['status'] && 'idempotency.key_reused' === $code($v1) && !isset($v1['headers']['idempotent-replayed']));
+$v1a = $post('/fog/api/v1/os', '{"name":"idemv1"}', 'k-v1');
+$v1b = $post('/fog/api/v1/os', '{"name":"idemv1"}', 'k-v1');
+$v1Id = (int)(json_decode($v1a['body'], true)['id'] ?? 0);
+$t->check('a v1 create answers 201 with a Location', 201 === $v1a['status'] && $v1Id > 0 && "/fog/api/v1/os/$v1Id" === ($v1a['headers']['location'] ?? ''));
+$t->check('its repeat is replayed with the same status and body', 201 === $v1b['status'] && 'true' === ($v1b['headers']['idempotent-replayed'] ?? '') && $v1a['body'] === $v1b['body']);
+$t->check('the replayed 201 carries the rebuilt Location', "/fog/api/v1/os/$v1Id" === ($v1b['headers']['location'] ?? ''));
+$plain = $post('/fog/os', '{"name":"idemv1"}', 'k-v1');
+$t->check('an unversioned retry of a v1 key does not replay the v1 body', 422 === $plain['status'] && 'idempotency.key_reused' === $code($plain) && !isset($plain['headers']['idempotent-replayed']) && $v1a['body'] !== $plain['body']);
+$t->check('the v1 create ran once', 1 === $count("SELECT COUNT(*) FROM `os` WHERE `osName` = 'idemv1'"));
+$t->check('an unversioned replay has no Location', !isset($again['headers']['location']));
 
 // The same key with another request.
 $r = $post('/fog/os', '{"name":"other"}', 'k-os');

@@ -153,6 +153,11 @@ function apiRouteChild()
 
         return null;
     };
+    // A test file may shape the rows the fake answers with: it defines
+    // apiRouteRigHook($db) and the child calls it before the request runs.
+    if (function_exists('apiRouteRigHook')) {
+        apiRouteRigHook($db);
+    }
     $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
     foreach (
         [

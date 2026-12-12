@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"id\":1,\"name\":\"one\",\"description\":\"description-1\",\"order\":\"order-1\",\"expectedHosts\":\"expectedHosts-1\",\"createdBy\":\"createdBy-1\",\"createdTime\":\"2026-09-09 01:02:03\",\"building\":\"building-1\",\"kernel\":\"kernel-1\",\"kernelArgs\":\"kernelArgs-1\",\"kernelDevice\":\"kernelDevice-1\",\"init\":\"init-1\",\"autoSpeedSplit\":\"1\",\"hostcount\":3}"
+}
