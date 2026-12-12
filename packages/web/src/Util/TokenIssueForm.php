@@ -135,10 +135,7 @@ final class TokenIssueForm
         $html .= FOGPage::makeLabel(
             'col-sm-3 col-form-label',
             'newtokenexpires',
-            _('Expires')
-            . '<br/>('
-            . _('optional')
-            . ')'
+            _('Expires (optional)')
         );
         $html .= '<div class="col-sm-9">'
             . FOGPage::makeInput(
@@ -160,11 +157,12 @@ final class TokenIssueForm
     /**
      * Reads the three POST fields and resolves them for generate().
      *
-     * @param int $ownerID The user the token is for.
+     * @param int      $ownerID  The user the token is for.
+     * @param int|null $issuerID Who issues it. See resolve().
      *
      * @return array See resolve().
      */
-    public static function fromPost($ownerID)
+    public static function fromPost($ownerID, $issuerID = null)
     {
         $scopes = filter_input(
             INPUT_POST,
@@ -176,32 +174,36 @@ final class TokenIssueForm
             (int)$ownerID,
             trim((string)filter_input(INPUT_POST, 'newtokenmode')),
             is_array($scopes) ? $scopes : [],
-            trim((string)filter_input(INPUT_POST, 'newtokenexpires'))
+            trim((string)filter_input(INPUT_POST, 'newtokenexpires')),
+            $issuerID
         );
     }
 
     /**
      * Turns the posted values into generate()'s $scopes and $expires.
      *
-     * @param int    $ownerID The user the token is for.
-     * @param string $mode    full, readonly or custom. Empty means full.
-     * @param array  $picked  The Custom selection.
-     * @param string $date    YYYY-MM-DD in the display zone, or ''.
+     * @param int      $ownerID  The user the token is for.
+     * @param string   $mode     full, readonly or custom. Empty means full.
+     * @param array    $picked   The Custom selection.
+     * @param string   $date     YYYY-MM-DD in the display zone, or ''.
+     * @param int|null $issuerID Who issues it. Read-only keeps only the
+     *                           view permissions the issuer also holds.
      *
      * @return array ['scopes' => array|null, 'expires' => string|null] to
      *               go on, or ['error' => string] for a 400.
      */
-    public static function resolve($ownerID, $mode, array $picked, $date)
+    public static function resolve($ownerID, $mode, array $picked, $date, $issuerID = null)
     {
         $scopes = null;
         if ('' === $mode || self::MODE_FULL === $mode) {
             $scopes = null;
         } elseif (self::MODE_READONLY === $mode) {
-            $scopes = APIToken::readOnlyScopes((int)$ownerID);
+            $scopes = APIToken::readOnlyScopes((int)$ownerID, $issuerID);
             if (count($scopes) < 1) {
                 return [
-                    'error' => _('This user cannot view anything, so a '
-                        . 'read-only token would grant nothing.')
+                    'error' => _('This user cannot view anything that you '
+                        . 'can also view, so a read-only token would grant '
+                        . 'nothing.')
                 ];
             }
         } elseif (self::MODE_CUSTOM === $mode) {
@@ -249,7 +251,21 @@ final class TokenIssueForm
         if ($date <= FOGBase::toDisplay('now')->format('Y-m-d')) {
             return null;
         }
-        return FOGBase::displayToStorage($date . ' 23:59:59');
+        $expires = FOGBase::displayToStorage($date . ' 23:59:59');
+        // With FOG_API_TOKEN_MAX_DAYS set, the last allowed day ends at now
+        // plus the cap, not at 23:59:59. Clamp that one day to the cap, so
+        // the picker's last day is accepted. A later day stays later than
+        // the cap, and generate() refuses it.
+        $limit = APIToken::expiryLimit();
+        if (null !== $limit) {
+            // The day is taken from the limit itself, so a DST change in the
+            // display zone cannot put the clamp on a different day.
+            $lastDay = FOGBase::toDisplay($limit)->format('Y-m-d');
+            if ($date === $lastDay && strtotime($expires) > strtotime($limit)) {
+                $expires = $limit;
+            }
+        }
+        return $expires;
     }
 
     /**
@@ -289,6 +305,11 @@ final class TokenIssueForm
         $expires = (string)$row['expires'];
         return [
             'scopes' => $row['scopes'],
+            // The grid shows this text, so a translated UI shows one
+            // language for "Full access" in the form and in the list.
+            'scopesLabel' => null === $row['scopes']
+                ? _('Full access')
+                : implode(', ', (array)$row['scopes']),
             'expires' => '' === $expires
                 ? _('Never')
                 : FOGBase::formatTime($expires, 'Y-m-d H:i')

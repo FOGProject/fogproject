@@ -123,16 +123,17 @@
                     // null is a full-access token: a warning badge, so an
                     // administrator can pick the unrestricted ones out of
                     // the list. Anything else is the permission list.
-                    render: function(data, type) {
-                        var full = data === null;
+                    // scopesLabel is the server's translated text.
+                    render: function(data, type, row) {
+                        var label = row.scopesLabel;
                         if (type !== 'display') {
-                            return full ? 'Full access' : data.join(', ');
+                            return label;
                         }
-                        if (full) {
+                        if (data === null) {
                             return '<span class="badge text-bg-warning">'
-                                + 'Full access</span>';
+                                + $.escapeHtml(label) + '</span>';
                         }
-                        return $.escapeHtml(data.join(', '));
+                        return $.escapeHtml(label);
                     },
                     targets: 4
                 },
@@ -292,6 +293,9 @@
     freshModal.on('shown.bs.modal', function() {
         $('#apitoken-fresh-value').trigger('focus').trigger('select');
     });
+    // Click-to-select on the one-time token field. It was an inline onclick,
+    // which the page's Content-Security-Policy blocks.
+    $('#apitoken-fresh-value').on('click', function() { this.select(); });
 
     // The grid reloads when the token is DISMISSED, not when it is issued.
     // Reloading at issue time would redraw the table underneath a modal

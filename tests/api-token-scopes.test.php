@@ -334,6 +334,18 @@ $t->check(
     'readOnlyScopes under a bound token is limited to what the token allows',
     ['host.view'] === APIToken::readOnlyScopes(1)
 );
+// Issued by another user: the list keeps only what the issuer also holds,
+// so generate()'s issuer rule (#2737) trims it instead of refusing it.
+$reset();
+$PERMS = [1 => ['*'], 2 => ['host.view', 'apitoken.create']];
+$t->check(
+    'readOnlyScopes for an owner with * issued by a host.view holder => [host.view]',
+    ['host.view'] === APIToken::readOnlyScopes(1, 2)
+);
+$t->check(
+    'readOnlyScopes issued by the owner is not trimmed',
+    count(APIToken::readOnlyScopes(1, 1)) > 1
+);
 
 // ---------------------------------------------------------------------------
 // 6. Expiry through lookup().
@@ -388,6 +400,19 @@ $t->check(
 );
 $far = date('Y-m-d H:i:s', time() + 30 * 86400);
 $t->check('an expiry past the maximum => INVALID_EXPIRY', APIToken::INVALID_EXPIRY === $exp->invoke(null, $far));
+// The form's last allowed day: 23:59:59 of today + 7 is later than now + 7
+// days, so the form clamps that one day to the cap and generate() keeps it.
+$lastDay = \FOG\Base\FOGBase::toDisplay('now')->modify('+7 days')->format('Y-m-d');
+$dayAfter = \FOG\Base\FOGBase::toDisplay('now')->modify('+8 days')->format('Y-m-d');
+$lastExpiry = \FOG\Util\TokenIssueForm::expiryOf($lastDay);
+$t->check(
+    'the form accepts the last day the maximum allows',
+    null !== $lastExpiry && $lastExpiry === $exp->invoke(null, $lastExpiry)
+);
+$t->check(
+    'the day after the maximum is still refused',
+    APIToken::INVALID_EXPIRY === $exp->invoke(null, \FOG\Util\TokenIssueForm::expiryOf($dayAfter))
+);
 $MAXDAYS = '0';
 $forgetSettings();
 

@@ -90,8 +90,8 @@ $none = TokenIssueForm::resolve(1, 'readonly', [], '');
 $t->check(
     'readonly for an owner who cannot view anything is refused',
     [
-        'error' => 'This user cannot view anything, so a read-only token '
-            . 'would grant nothing.'
+        'error' => 'This user cannot view anything that you can also view, '
+            . 'so a read-only token would grant nothing.'
     ] === $none
 );
 $t->check(
@@ -184,8 +184,12 @@ foreach ($handlers as $label => $h) {
         ? ''
         : substr($src, $start, (false === $end ? strlen($src) : $end) - $start);
     $t->check(
-        "$label reads the form for the owner",
-        false !== strpos($body, 'TokenIssueForm::fromPost(' . $ownerVar . ')')
+        "$label reads the form for the owner, with the acting user as issuer",
+        (bool)preg_match(
+            '/TokenIssueForm::fromPost\(\s*' . preg_quote($ownerVar, '/')
+                . '\s*,\s*\(int\)self::\$FOGUser->get\(\'id\'\)\s*\)/',
+            $body
+        )
     );
     $t->check(
         "$label answers 400 on the form's error",

@@ -1103,7 +1103,7 @@ class UserManagement extends FOGPage
                     . 'delete this token and issue another.')
                 . '</p>'
                 . '<input type="text" class="form-control" readonly '
-                . 'onclick="this.select();" id="apitoken-fresh-value"/>'
+                . 'id="apitoken-fresh-value"/>'
                 . '<p class="mt-2 mb-0"><code>Authorization: Bearer '
                 . '<span id="apitoken-fresh-header"></span></code></p>';
             $modals .= self::makeModal(
@@ -1452,7 +1452,10 @@ class UserManagement extends FOGPage
 
         // Access mode, permission list and expiry. A refusal here is the
         // administrator's input, so it is a 400 and not a server fault.
-        $access = TokenIssueForm::fromPost($uid);
+        $access = TokenIssueForm::fromPost(
+            $uid,
+            (int)self::$FOGUser->get('id')
+        );
         if (isset($access['error'])) {
             self::jsonSend(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

@@ -3992,7 +3992,7 @@ class FOGConfigurationPage extends FOGPage
                     . 'seeing a credential that belongs to another account.')
                 . '</p>'
                 . '<input type="text" class="form-control" readonly '
-                . 'onclick="this.select();" id="fresh-token-value"/>';
+                . 'id="fresh-token-value"/>';
             $modals .= self::makeModal(
                 'freshTokenModal',
                 _('Copy this token now'),
@@ -4334,7 +4334,10 @@ class FOGConfigurationPage extends FOGPage
 
         // Access mode, permission list and expiry. A refusal here is the
         // administrator's input, so it is a 400 and not a server fault.
-        $access = TokenIssueForm::fromPost($forUserID);
+        $access = TokenIssueForm::fromPost(
+            $forUserID,
+            (int)self::$FOGUser->get('id')
+        );
         if (isset($access['error'])) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

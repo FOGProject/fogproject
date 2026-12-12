@@ -56,15 +56,17 @@
         // null is a full-access token: a warning badge, so an
         // administrator can pick the unrestricted ones out of the list.
         // Anything else is the permission list, escaped.
-        render: function(data, type) {
-          var full = data === null;
+        // scopesLabel is the server's translated text.
+        render: function(data, type, row) {
+          var label = row.scopesLabel;
           if (type !== 'display') {
-            return full ? 'Full access' : data.join(', ');
+            return label;
           }
-          if (full) {
-            return '<span class="badge text-bg-warning">Full access</span>';
+          if (data === null) {
+            return '<span class="badge text-bg-warning">'
+              + $.escapeHtml(label) + '</span>';
           }
-          return $.escapeHtml(data.join(', '));
+          return $.escapeHtml(label);
         },
         targets: 5
       },
@@ -146,6 +148,9 @@
     );
   }
   $('input[name="newtokenmode"]').on('change', syncScopeRow);
+  // Click-to-select on the one-time token field. It was an inline onclick,
+  // which the page's Content-Security-Policy blocks.
+  $('#fresh-token-value').on('click', function() { this.select(); });
 
   issueBtn.on('click', function(e) {
     e.preventDefault();

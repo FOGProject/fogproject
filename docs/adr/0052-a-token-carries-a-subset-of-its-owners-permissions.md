@@ -157,7 +157,10 @@ Reversal is easy: clear the column and the token is unrestricted again.
   cap the lifetime of new tokens. It never changes an existing token. The
   default install behaves as today. (Build, 2026-12-12: with a cap set, a new
   token with no expiry gets now plus the cap. A requested expiry past the cap
-  is refused.)
+  is refused. The web form takes a date and stores 23:59:59 of that day in
+  the viewer's display zone, the same zone the token list shows it in. On the
+  last day the cap allows, the form stores now plus the cap instead, so the
+  picker's last day is accepted.)
 - ~~The refusal response is the same 401 as any other bad token. The response
   does not say "expired". An expiry message would tell a caller that the token
   was once valid, which is an oracle (see the comment in `_testBearer()`).~~

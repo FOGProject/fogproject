@@ -549,6 +549,23 @@ class APIToken extends FOGController
     }
 
     /**
+     * The latest expiry FOG_API_TOKEN_MAX_DAYS allows. The web form clamps
+     * its last day to this value, so both read it from here.
+     *
+     * @return string|null Storage-zone 'Y-m-d H:i:s', or null for no cap.
+     */
+    public static function expiryLimit()
+    {
+        $days = (int)self::getSetting('FOG_API_TOKEN_MAX_DAYS');
+        if ($days < 1) {
+            return null;
+        }
+        return self::niceDate('now')
+            ->modify('+' . $days . ' days')
+            ->format('Y-m-d H:i:s');
+    }
+
+    /**
      * Validates the requested expiry against now and the maximum lifetime.
      *
      * @param string|null $expires Storage-zone 'Y-m-d H:i:s', or null.
@@ -558,7 +575,6 @@ class APIToken extends FOGController
     private static function _checkExpiry($expires)
     {
         $now = strtotime(self::storageNow());
-        $days = (int)self::getSetting('FOG_API_TOKEN_MAX_DAYS');
         if (null !== $expires) {
             $expires = trim((string)$expires);
             if (1 !== preg_match(
@@ -572,10 +588,8 @@ class APIToken extends FOGController
                 return self::INVALID_EXPIRY;
             }
         }
-        if ($days > 0) {
-            $limit = self::niceDate('now')
-                ->modify('+' . $days . ' days')
-                ->format('Y-m-d H:i:s');
+        $limit = self::expiryLimit();
+        if (null !== $limit) {
             if (null === $expires) {
                 return $limit;
             }
@@ -591,15 +605,22 @@ class APIToken extends FOGController
      * declares 'view' and that the owner holds, narrowed to what the token
      * this request came in on allows.
      *
-     * @param int $userID The owner.
+     * @param int      $userID   The owner.
+     * @param int|null $issuerID Who issues it. When it is another user, a
+     *                           view permission the issuer lacks is left
+     *                           out, so generate()'s issuer rule (#2737)
+     *                           trims the list instead of refusing it.
      *
      * @return array Empty when nothing qualifies; the caller reports
      *               SCOPE_NOT_HELD.
      */
-    public static function readOnlyScopes($userID)
+    public static function readOnlyScopes($userID, $issuerID = null)
     {
         $ownerPerms = Authorization::ownerPermissions((int)$userID);
         $boundPerms = self::_boundPermissions();
+        $issuerPerms = (null !== $issuerID && (int)$issuerID !== (int)$userID)
+            ? Authorization::getPermissions((int)$issuerID)
+            : null;
         $out = [];
         foreach (Authorization::registry() as $node => $actions) {
             if (!in_array('view', array_map('strval', (array)$actions), true)) {
@@ -611,6 +632,11 @@ class APIToken extends FOGController
             }
             if (null !== $boundPerms
                 && !Authorization::covers($boundPerms, $perm)
+            ) {
+                continue;
+            }
+            if (null !== $issuerPerms
+                && !Authorization::covers($issuerPerms, $perm)
             ) {
                 continue;
             }
