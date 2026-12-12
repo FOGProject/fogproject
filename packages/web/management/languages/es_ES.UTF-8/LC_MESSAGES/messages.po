@@ -567,6 +567,10 @@ msgstr ""
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
 
+#, php-format
+msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "Evento debe ser una cadena"
@@ -852,6 +856,9 @@ msgid "A client ID is required"
 msgstr "Se requiere un nombre de imagen!"
 
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgstr ""
+
+msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
 msgid "A deleted version has no content to restore."
@@ -2049,6 +2056,9 @@ msgid "An OU already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 msgid "An OpenAPI document."
+msgstr ""
+
+msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
 msgstr ""
 
 #, fuzzy
@@ -8295,6 +8305,9 @@ msgstr ""
 msgid "Keys cached"
 msgstr ""
 
+msgid "Keyset paging. Send an empty value for the first page. Follow `links.next` until it is null for the next pages, and `links.prev` to go back. The cursor is in those links and the value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 422 `validation.invalid`. A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
+msgstr ""
+
 msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
 msgstr ""
 
@@ -10696,6 +10709,9 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+msgid "Null when this is the first page."
+msgstr ""
+
 msgid "Null when this is the last page."
 msgstr ""
 
@@ -10823,6 +10839,9 @@ msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr ""
 
 msgid "On"
+msgstr ""
+
+msgid "On /api/v1 a date-time operand must carry a zone, for example `2026-01-01T00:00:00Z`, with =, IN and the operators alike. A value with no zone answers 422 `validation.invalid`. An empty date-time operand answers 422 too."
 msgstr ""
 
 msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
@@ -11122,12 +11141,18 @@ msgstr ""
 msgid "Page size cap applied to an expand request even when a larger length was asked for, so a page can be smaller than requested. Advance by the rows returned, not the length requested."
 msgstr ""
 
+msgid "Page size. Send it, together with start, on every list call. A request with no start is capped at MAX_ROWS, and `links.next` leads to the rest. Follow `links.next` until it is null."
+msgstr ""
+
 msgid "Page size. Send it, together with start, on every list call: a request with no start is capped at MAX_ROWS and returns a partial result with truncated set."
 msgstr ""
 
 #, fuzzy
 msgid "Paged"
 msgstr "Imagen"
+
+msgid "Paged list envelope. Follow links.next until it is null to read every row."
+msgstr ""
 
 #, fuzzy
 msgid "Pages"
@@ -15379,7 +15404,15 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "tipo de tarea no es válida"
 
 #, php-format
+msgid "The %s operator on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
 msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs a date as Y-m-d."
 msgstr ""
 
 #, php-format
@@ -15570,6 +15603,9 @@ msgstr ""
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Método no existe"
+
+msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
+msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
@@ -15874,6 +15910,14 @@ msgstr ""
 
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
+
+#, php-format
+msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The filter on %s needs a date as Y-m-d."
+msgstr "Ningún archivo fue subido"
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr ""
@@ -16309,6 +16353,9 @@ msgid "The object."
 msgstr "Objeto"
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+msgstr ""
+
+msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
 msgid "The old name of Problem. Use Problem."

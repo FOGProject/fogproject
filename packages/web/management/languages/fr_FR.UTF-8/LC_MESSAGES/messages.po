@@ -566,6 +566,10 @@ msgstr "%s est défini par le serveur ; la valeur importée a été ignorée"
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
 
+#, php-format
+msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "doit être un nombre entier compris entre 0 et 100"
@@ -842,6 +846,9 @@ msgid "A client ID is required"
 msgstr "Un identifiant client est requis."
 
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgstr ""
+
+msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
 msgid "A deleted version has no content to restore."
@@ -1902,6 +1909,9 @@ msgstr "Une unité organisationnelle (OU) porte déjà ce nom !"
 
 msgid "An OpenAPI document."
 msgstr "Un document OpenAPI."
+
+msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
 
 msgid "An SQL error occurred"
 msgstr "Une erreur SQL s'est produite."
@@ -7483,6 +7493,9 @@ msgstr "Clé de correspondance"
 msgid "Keys cached"
 msgstr "Clés mises en cache"
 
+msgid "Keyset paging. Send an empty value for the first page. Follow `links.next` until it is null for the next pages, and `links.prev` to go back. The cursor is in those links and the value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 422 `validation.invalid`. A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
+msgstr ""
+
 msgid "Keyset paging. Send an empty value for the first page. Send the nextCursor or prevCursor of an earlier response for another page. The value is opaque. Do not send it with start. Every sort key must be NOT NULL, and not an enum, text or blob column, or the answer is 400 `validation.invalid` (422 on /api/v1). A cursor is at most 4096 bytes. Use the same sort and filter as the request that made the cursor."
 msgstr ""
 
@@ -9659,6 +9672,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Null when this is the first page."
+msgstr "Valeur nulle pour la dernière page."
+
 msgid "Null when this is the last page."
 msgstr "Valeur nulle pour la dernière page."
 
@@ -9773,6 +9790,9 @@ msgstr "Omis dans les réponses de la liste ; renvoyé uniquement lors d'une se
 
 msgid "On"
 msgstr "Activé"
+
+msgid "On /api/v1 a date-time operand must carry a zone, for example `2026-01-01T00:00:00Z`, with =, IN and the operators alike. A value with no zone answers 422 `validation.invalid`. An empty date-time operand answers 422 too."
+msgstr ""
 
 msgid "On /api/v1 only: the `validation.unknown_field` and `validation.invalid` errors of sort, fields, cursor and filter operators. The unversioned routes answer 400 for them."
 msgstr ""
@@ -10059,11 +10079,18 @@ msgstr "Le nœud de page n'est pas enregistré comme nœud d'autorisation"
 msgid "Page size cap applied to an expand request even when a larger length was asked for, so a page can be smaller than requested. Advance by the rows returned, not the length requested."
 msgstr "Une limite de taille de page est appliquée à une requête d'extension, même si une longueur supérieure a été demandée. Par conséquent, une page peut être plus courte que prévu. Avancez en fonction du nombre de lignes renvoyées, et non de la longueur demandée."
 
+#, fuzzy
+msgid "Page size. Send it, together with start, on every list call. A request with no start is capped at MAX_ROWS, and `links.next` leads to the rest. Follow `links.next` until it is null."
+msgstr "Taille de la page. Veuillez l'envoyer, avec le paramètre start, à chaque appel de liste : une requête sans paramètre start est limitée à MAX_ROWS et renvoie un résultat partiel avec un ensemble tronqué."
+
 msgid "Page size. Send it, together with start, on every list call: a request with no start is capped at MAX_ROWS and returns a partial result with truncated set."
 msgstr "Taille de la page. Veuillez l'envoyer, avec le paramètre start, à chaque appel de liste : une requête sans paramètre start est limitée à MAX_ROWS et renvoie un résultat partiel avec un ensemble tronqué."
 
 msgid "Paged"
 msgstr "Paginé"
+
+msgid "Paged list envelope. Follow links.next until it is null to read every row."
+msgstr ""
 
 #, fuzzy
 msgid "Pages"
@@ -13853,7 +13880,15 @@ msgid "The \"type\" field of this file is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
 #, php-format
+msgid "The %s operator on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
 msgid "The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s."
+msgstr ""
+
+#, php-format
+msgid "The %s operator on %s needs a date as Y-m-d."
 msgstr ""
 
 #, php-format
@@ -14039,6 +14074,9 @@ msgstr ""
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
+
+msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
+msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
@@ -14344,6 +14382,14 @@ msgstr ""
 
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
+
+#, php-format
+msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The filter on %s needs a date as Y-m-d."
+msgstr "Un filtre doit comporter une grille et un nom."
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "L'état du filtre est opaque. Il s'agit de la sérialisation propre à DataTables SearchBuilder et le serveur ne l'interprète pas."
@@ -14777,6 +14823,9 @@ msgstr "L'objet."
 
 msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 msgstr "Les objets auxquels appliquer ces valeurs. Une liste vide ou absente ne correspond à rien et ne modifie rien."
+
+msgid "The offset of the first row. Null in cursor mode."
+msgstr ""
 
 msgid "The old name of Problem. Use Problem."
 msgstr ""
