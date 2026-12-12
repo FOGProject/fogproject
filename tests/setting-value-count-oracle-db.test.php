@@ -122,6 +122,45 @@ $t->check('and /count counts it (got ' . json_encode($count['total'] ?? null) . 
 $cursor = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting?cursor=', $keySearch)['body'], true);
 $t->check('and cursor recordsFiltered agrees', ($cursor['recordsFiltered'] ?? null) === ($count['total'] ?? -1));
 
+// SearchBuilder on value, on a real server. '!=', 'null', '!null' and
+// '!contains' write the column expression twice. The expression must hold no
+// placeholder, or the prepare fails with HY093 (emulation off) and the
+// request answers 500. 'contains' on the sensitive value must match nothing.
+$sb = static function ($condition, array $values) {
+    return http_build_query([
+        'columns' => [['data' => 'value', 'searchable' => 'true', 'search' => ['value' => '']]],
+        'searchBuilder' => [
+            'logic' => 'AND',
+            'criteria' => [[
+                'condition' => $condition,
+                'data' => 'value',
+                'origData' => 'value',
+                'type' => 'string',
+                'value' => $values
+            ]]
+        ]
+    ]);
+};
+foreach (['!=' => ['x'], 'null' => [], '!null' => [], '!contains' => ['zzz']] as $cond => $vals) {
+    $res = wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $sb($cond, $vals));
+    $body = json_decode($res['body'], true);
+    $t->check(
+        "SearchBuilder '$cond' on value prepares on a real server (got " . substr((string)$res['body'], 0, 120) . ')',
+        is_array($body) && isset($body['total'])
+    );
+}
+$count = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $sb('contains', ['guess-secret']))['body'], true);
+$t->check('SearchBuilder contains the sensitive value counts nothing (got ' . json_encode($count['total'] ?? null) . ')', 0 === ($count['total'] ?? null));
+// '!=' reads a sensitive row's value as NULL, so the row matches whatever
+// the guess is. What must hold: the count does not depend on the guess.
+$right = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $sb('!=', ['guess-secret-1']))['body'], true);
+$wrong = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $sb('!=', ['not-the-secret']))['body'], true);
+$t->check(
+    "SearchBuilder != on value gives the same count for a right and a wrong guess (got "
+        . json_encode($right['total'] ?? null) . ' and ' . json_encode($wrong['total'] ?? null) . ')',
+    is_int($right['total'] ?? null) && ($right['total'] ?? null) === ($wrong['total'] ?? -1)
+);
+
 // An ordinary setting is still found by a body search on its value.
 $form = http_build_query([
     'columns' => [['data' => 'value', 'searchable' => 'true', 'search' => ['value' => 'guess-ordinary']]],
