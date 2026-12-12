@@ -152,6 +152,7 @@ UrlGuard::$settings = [
 $dns = [
     'fog.lan' => ['10.9.8.7'],
     'good.example' => ['93.184.216.34'],
+    'b.example' => ['93.184.216.34'],
     'two.example' => ['93.184.216.34', '127.0.0.1'],
     'two-first.example' => ['127.0.0.1', '93.184.216.34'],
     'two6.example' => ['93.184.216.34', '::1'],
@@ -161,6 +162,13 @@ $dns = [
     'self.example' => ['192.168.1.50']
 ];
 UrlGuard::$resolver = static function ($host) use ($dns) {
+    // S2: a host spelled in a way only the guard's own name check can
+    // refuse still "resolves" to a public address here. Otherwise the fake
+    // resolver would refuse it for a different reason and the test would
+    // pass with the name check removed.
+    if (1 === preg_match('/[%@ _\x80-\xff]|^-|-\.|-$|\.\.|[a-z0-9]{64}|^(?:[^.]+\.){50}/i', $host)) {
+        return ['93.184.216.34'];
+    }
     return $dns[$host] ?? [];
 };
 UrlGuard::$interfaces = static function () {
@@ -201,7 +209,21 @@ $refused = [
     'a scheme that is not http(s): file' => 'file:///etc/passwd',
     'no host' => 'http:///path',
     'not a URL' => 'just text',
-    'a bad numeric host' => 'http://0x/'
+    'a bad numeric host' => 'http://0x/',
+    // S2: spellings curl reads differently from the resolver.
+    'a percent-encoded host (%6clocalhost)' => 'http://%6clocalhost:9/',
+    'a percent sign after an address (127.0.0.1%2f)' => 'http://127.0.0.1%2f/',
+    'userinfo' => 'http://a@b.example/',
+    'userinfo with a password' => 'http://a:b@good.example/',
+    'a space in the host' => 'http://bad host.example/',
+    'a space in the path' => 'http://good.example/a b',
+    'an IDN that is not punycode' => "http://b\xc3\xbccher.example/",
+    'a label with a leading hyphen' => 'http://-a.example/',
+    'a label with a trailing hyphen' => 'http://a-.example/',
+    'an empty label' => 'http://a..example/',
+    'a label of 64 characters' => 'http://' . str_repeat('a', 64) . '.example/',
+    'a name over 253 characters' => 'http://' . implode('.', array_fill(0, 60, 'abcd')) . '/',
+    'an underscore in the host' => 'http://a_b.example/'
 ];
 foreach ($refused as $label => $url) {
     $r = UrlGuard::check($url);
@@ -213,6 +235,9 @@ $t->check(
 );
 
 $t->check('a public name is allowed', $ok('https://good.example/hook'));
+$t->check('a punycode IDN is a valid name (it then resolves or not)', 'The URL name does not resolve' === UrlGuard::check('http://xn--bcher-kva.example/')['reason']);
+$t->check('a trailing dot on a name is valid (the fake resolver has no such key, so it reaches the lookup)', 'The URL name does not resolve' === UrlGuard::check('https://good.example./hook')['reason']);
+$t->check('a bracketed IPv6 literal still parses', 'The URL holds an address that is not valid' !== UrlGuard::check('http://[2001:db8::1]:8080/')['reason']);
 $t->check(
     'and the checked addresses are returned',
     ['93.184.216.34'] === UrlGuard::check('https://good.example/hook')['addresses']
@@ -334,6 +359,12 @@ $t->check('the connection is pinned to the checked address', ['hook.example:8443
 $t->check(
     'an IPv6 address is bracketed in the pin',
     ['hook.example:80:[2001:db8::1]'] === Transport::options('http://hook.example/', '', [], '2001:db8::1')[CURLOPT_RESOLVE]
+);
+// S2: CONNECT_TO pins by address for whatever name curl parses from the URL.
+$t->check('CONNECT_TO pins any host and the URL port to the checked address', ['::93.184.216.34:8443'] === $opts[CURLOPT_CONNECT_TO]);
+$t->check(
+    'an IPv6 address is bracketed in CONNECT_TO',
+    ['::[2001:db8::1]:80'] === Transport::options('http://hook.example/', '', [], '2001:db8::1')[CURLOPT_CONNECT_TO]
 );
 $t->check('redirects are not followed', false === $opts[CURLOPT_FOLLOWLOCATION] && 0 === $opts[CURLOPT_MAXREDIRS]);
 $t->check('only http and https', (CURLPROTO_HTTP | CURLPROTO_HTTPS) === $opts[CURLOPT_PROTOCOLS]);
@@ -468,6 +499,13 @@ if (1 === preg_match('/^127\.0\.0\.1:(\d+)$/', $name, $m)) {
     $t->check('and the redirect is not followed: one more request, not two', $before + 1 === count($requests()));
     $paths = array_column(array_values($requests()), 'path');
     $t->check('and nothing asked for /after', !in_array('/after', $paths, true));
+
+    // S2: the URL host is percent-encoded, so the RESOLVE key ("%68ook...")
+    // does not match the name curl decodes ("hook.invalid"). Only CONNECT_TO
+    // can carry the request to the pinned address.
+    $before = count($requests());
+    $r = Transport::send('http://%68ook.invalid:' . $port . '/enc', $body, $headers, '127.0.0.1');
+    $t->check('a URL host that differs from the pin still reaches the pinned address (CONNECT_TO)', 204 === $r['status'] && '' === $r['error'] && $before + 1 === count($requests()));
 
     $r = Transport::send($base . '/fail', $body, $headers, '127.0.0.1');
     $t->check('a 500 answer is status 500 with no transport error', 500 === $r['status'] && '' === $r['error']);

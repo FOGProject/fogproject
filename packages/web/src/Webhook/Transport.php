@@ -90,6 +90,10 @@ class Transport
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => array_merge($headers, ['Expect:']),
             CURLOPT_RESOLVE => [sprintf('%s:%d:%s', $host, $port, $ip)],
+            // CONNECT_TO pins by address whatever host name curl parses
+            // from the URL (it URL-decodes the host, so RESOLVE alone can
+            // miss). An empty host and an empty port match any.
+            CURLOPT_CONNECT_TO => [sprintf('::%s:%d', $ip, $port)],
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,

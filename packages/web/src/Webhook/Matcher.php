@@ -115,6 +115,28 @@ class Matcher
     }
 
     /**
+     * May this owner receive a webhook.test delivery. That event has no host,
+     * so only the owner's existence and webhook.view matter. The sender
+     * checks it at send time, as ownerMayReceive() does for a real event.
+     *
+     * @param int $ownerID The endpoint owner.
+     *
+     * @return bool
+     */
+    public static function ownerMayReceiveTest($ownerID)
+    {
+        $ownerID = (int)$ownerID;
+        if ($ownerID < 1) {
+            return false;
+        }
+        $p = self::_policy();
+        return (bool)(
+            call_user_func($p['exists'], $ownerID)
+            && call_user_func($p['can'], 'webhook.view', $ownerID)
+        );
+    }
+
+    /**
      * The policy callables.
      *
      * @return array

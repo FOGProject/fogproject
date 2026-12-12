@@ -95,9 +95,33 @@ class UrlGuard
     public static function check($url)
     {
         $url = (string)$url;
+        // Whitespace and control characters never belong in a URL. curl
+        // would trim or reinterpret them, so the checked text and the
+        // connected text could differ.
+        if (1 === preg_match('/[\x00-\x20\x7f]/', $url)) {
+            return self::_refuse(_('The URL is not a valid web address'));
+        }
         $parts = parse_url($url);
         if (false === $parts || !isset($parts['scheme'], $parts['host'])) {
             return self::_refuse(_('The URL is not a valid web address'));
+        }
+        // The authority is the text between "//" and the first of / ? #.
+        // curl URL-decodes the host ("%6cocalhost" is localhost), so a
+        // percent sign here would send the request to a name this guard
+        // never resolved. Userinfo ("a@b") is refused outright: a webhook
+        // URL needs none, and a parser disagreement over "@" is the classic
+        // way to point the check and the connect at different hosts.
+        $authority = (string)preg_replace(
+            '~^[^:/?#]*://([^/?#]*).*$~s',
+            '$1',
+            $url
+        );
+        if (false !== strpos($authority, '@')
+            || false !== strpos($authority, '%')
+            || isset($parts['user'])
+            || isset($parts['pass'])
+        ) {
+            return self::_refuse(_('The URL holds an address that is not valid'));
         }
         $scheme = strtolower((string)$parts['scheme']);
         if ('http' !== $scheme && 'https' !== $scheme) {
@@ -114,6 +138,12 @@ class UrlGuard
         if (null !== $literal) {
             $found = [$literal];
         } else {
+            // A name must be a plain DNS name. Anything else (an IDN that
+            // is not in punycode, a stray character) is a spelling curl
+            // might read differently from the resolver.
+            if (!self::_validName($host)) {
+                return self::_refuse(_('The URL holds an address that is not valid'));
+            }
             $found = self::_lookup($host);
             if ([] === $found) {
                 return self::_refuse(_('The URL name does not resolve'));
@@ -284,6 +314,34 @@ class UrlGuard
     }
 
     /**
+     * Is this a valid DNS name: labels of 1 to 63 characters from
+     * [A-Za-z0-9-], no leading or trailing hyphen, at most 253 characters,
+     * and one optional trailing dot. An IDN passes only as punycode (xn--).
+     *
+     * @param string $host The host, brackets removed.
+     *
+     * @return bool
+     */
+    private static function _validName($host)
+    {
+        if ('.' === substr($host, -1)) {
+            $host = substr($host, 0, -1);
+        }
+        if ('' === $host || strlen($host) > 253) {
+            return false;
+        }
+        foreach (explode('.', $host) as $label) {
+            if (1 !== preg_match(
+                '/^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$/',
+                $label
+            )) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Every A and AAAA address of a name.
      *
      * @param string $host The name.
@@ -302,7 +360,7 @@ class UrlGuard
         foreach ((array)$v4 as $ip) {
             $found[] = $ip;
         }
-        $v6 = @dns_get_record($host . '.', DNS_AAAA);
+        $v6 = @dns_get_record(rtrim($host, '.') . '.', DNS_AAAA);
         foreach ((array)$v6 as $rec) {
             if (isset($rec['ipv6'])) {
                 $found[] = $rec['ipv6'];

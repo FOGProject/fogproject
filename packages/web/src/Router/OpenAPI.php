@@ -6072,9 +6072,12 @@ class OpenAPI extends FOGBase
                     '',
                     'webhookdeliveries',
                     _('List the deliveries of a webhook endpoint'),
-                    _('Newest first. `lastResponse`, the first 1 KiB of the '
-                        . 'last answer of the endpoint, is in a row only for '
-                        . 'a caller that holds webhook.edit.'),
+                    _('Newest first. `attempts` lists every attempt of a '
+                        . 'delivery, newest first, and `attemptCount` is '
+                        . 'their number. `lastResponse` and the `response` '
+                        . 'of an attempt, the first 1 KiB of an answer of '
+                        . 'the endpoint, are in a row only for a caller that '
+                        . 'holds webhook.edit.'),
                     ['200' => $page('#/components/schemas/WebhookDeliveryPage')]
                     + self::_errorResponse('404', $notOwned),
                     $pageParams
@@ -6149,7 +6152,25 @@ class OpenAPI extends FOGBase
                 'eventId' => ['type' => 'string', 'description' => _('The event id, as in `X-FOG-Delivery`.')],
                 'type' => ['type' => 'string'],
                 'state' => ['type' => 'string', 'enum' => ['pending', 'delivered', 'dead']],
-                'attempts' => ['type' => 'integer'],
+                'attemptCount' => ['type' => 'integer'],
+                'attempts' => [
+                    'type' => 'array',
+                    'description' => _('Every attempt, newest first.'),
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'time' => ['type' => 'string'],
+                            'status' => ['type' => 'integer', 'description' => _('The HTTP status, or 0 when no answer came.')],
+                            'durationMs' => ['type' => 'integer'],
+                            'error' => ['type' => 'string'],
+                            'response' => [
+                                'type' => 'string',
+                                'nullable' => true,
+                                'description' => _('The first 1 KiB of the answer. Only for a caller that holds webhook.edit.')
+                            ]
+                        ]
+                    ]
+                ],
                 'nextAttempt' => ['type' => 'string', 'nullable' => true],
                 'lastStatus' => ['type' => 'integer', 'nullable' => true],
                 'lastDurationMs' => ['type' => 'integer', 'nullable' => true],

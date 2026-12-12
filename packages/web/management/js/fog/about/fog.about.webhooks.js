@@ -164,7 +164,7 @@
     // Checked here as well as on the server, which is the check that counts.
     if ('' === data.url) {
       $.notifyFromAPI(
-        {error: String(texts.urlrequired || ''), title: 'Webhook Failed'},
+        {error: String(texts.urlrequired || ''), title: String(texts.webhookfailed || '')},
         false
       );
       return;
@@ -259,14 +259,14 @@
       secretField.trigger('focus');
       secretField[0].select();
       $.notifyFromAPI(
-        {msg: String(texts.copyfailed || ''), title: 'Webhook'},
+        {msg: String(texts.copyfailed || ''), title: String(texts.webhook || '')},
         false
       );
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(value).then(function() {
         $.notifyFromAPI(
-          {msg: String(texts.copied || ''), title: 'Webhook'},
+          {msg: String(texts.copied || ''), title: String(texts.webhook || '')},
           false
         );
       }, byHand);
@@ -288,7 +288,7 @@
       $.escapedColumn('eventId'),
       $.escapedColumn('type'),
       $.escapedColumn('state'),
-      {data: 'attempts'},
+      {data: 'attemptCount'},
       $.escapedColumn('nextAttempt'),
       $.escapedColumn('lastStatus'),
       $.escapedColumn('lastDurationMs')
@@ -300,9 +300,15 @@
     columns.push({
       data: 'id',
       orderable: false,
-      // Redeliver is offered for a dead or a delivered delivery.
+      // Redeliver is offered for a dead or a delivered delivery, and only
+      // when the server says this viewer may (canRedeliver, webhook.edit).
+      // A missing flag means no button: the server refuses it anyway.
       render: function(data, type, row) {
+        var json = deliveries ? deliveries.ajax.json() : null;
         if (type !== 'display') {
+          return '';
+        }
+        if (!json || !json.canRedeliver) {
           return '';
         }
         if ('dead' !== row.state && 'delivered' !== row.state) {
@@ -330,6 +336,52 @@
       $('#webhookDeliveriesTable tbody').empty();
       deliveries = null;
     }
+  });
+  // Every attempt of one delivery, as the child row of the delivery log
+  // (ADR 0051 Decision 2). Every value comes from the endpoint or the
+  // sender, so each one is escaped. The response column exists only when the
+  // server sent a response key, which it does for webhook.edit alone.
+  function attemptsHtml(row) {
+    var list = row.attempts || [],
+      withResponse = list.length > 0 && list[0].hasOwnProperty('response'),
+      html = '<table class="table table-sm mb-0"><thead><tr><th>'
+        + $.escapeHtml(String(texts.timecol || '')) + '</th><th>'
+        + $.escapeHtml(String(texts.statuscol || '')) + '</th><th>'
+        + $.escapeHtml(String(texts.durationcol || '')) + '</th><th>'
+        + $.escapeHtml(String(texts.errorcol || '')) + '</th>'
+        + (withResponse ? '<th>' + $.escapeHtml(String(texts.responsecol || '')) + '</th>' : '')
+        + '</tr></thead><tbody>';
+    if (list.length < 1) {
+      return '<p class="mb-0">' + $.escapeHtml(String(texts.noattempts || '')) + '</p>';
+    }
+    $.each(list, function(i, a) {
+      html += '<tr><td>' + $.escapeHtml(String(a.time)) + '</td><td>'
+        + $.escapeHtml(String(a.status)) + '</td><td>'
+        + $.escapeHtml(String(a.durationMs)) + '</td><td>'
+        + $.escapeHtml(String(a.error)) + '</td>'
+        + (withResponse ? '<td>' + $.escapeHtml(String(a.response === null ? '' : a.response)) + '</td>' : '')
+        + '</tr>';
+    });
+    return html + '</tbody></table>';
+  }
+  $('#webhookDeliveriesTable tbody').on('click', 'tr', function(e) {
+    var tr = $(this),
+      row;
+    // The Redeliver button is its own action.
+    if (!deliveries || $(e.target).closest('button').length > 0) {
+      return;
+    }
+    row = deliveries.row(tr);
+    if (!row.data()) {
+      return;
+    }
+    if (row.child.isShown()) {
+      row.child.hide();
+      tr.removeClass('shown');
+      return;
+    }
+    row.child(attemptsHtml(row.data())).show();
+    tr.addClass('shown');
   });
   $('#webhookDeliveriesTable').on('click', '.webhook-redeliver', function(e) {
     e.preventDefault();

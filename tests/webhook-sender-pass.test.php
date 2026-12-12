@@ -429,6 +429,112 @@ $t->check(
     && 'pending' === $scalar('SELECT wdlState FROM webhookDeliveries') && 1 === (int)$scalar('SELECT wdlAttempts FROM webhookDeliveries')
 );
 
+// ----------------------- S1: a pass drops the permission caches
+
+$pdo->exec('DELETE FROM webhookDeliveries');
+$pdo->exec('DELETE FROM webhookEvents');
+$pdo->exec('DELETE FROM webhookEndpoints');
+$pdo->exec('DELETE FROM webhookAttempts');
+// Real roles for owner 1, read by the real Authorization::can(). Only the
+// owner policy's webhook.view check is real here; the rest is the table.
+$fakePolicy = Matcher::$policy;
+Matcher::$policy = [
+    'exists' => $fakePolicy['exists'],
+    'can' => static function ($perm, $o) {
+        return \FOG\Auth\Authorization::can($perm, $o);
+    },
+    'inScope' => static function ($h, $o) {
+        return true;
+    },
+    'unrestricted' => static function ($o) {
+        return true;
+    },
+    'unscoped' => static function ($o) {
+        return true;
+    }
+];
+$pdo->exec("INSERT INTO roleUserAssoc (ruaName, ruaRoleID, ruaUserID) VALUES ('r', 1, 1)");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (1, '*')");
+$endpoint(20, 1, []);
+$event(60, 'task.completed', 7);
+WebhookSender::runPass();
+$t->check('pass 1: the owner holds webhook.view, so the event is fanned out', 1 === (int)$scalar('SELECT COUNT(*) FROM webhookDeliveries WHERE wdlEventID = 60'));
+// The owner loses the permission between two passes. The cache that pass 1
+// filled still says '*'; only the start of pass 2 can drop it.
+$pdo->exec('DELETE FROM rolePermissions');
+$event(61, 'task.completed', 7);
+WebhookSender::runPass();
+$t->check('pass 2: the owner lost webhook.view, so the second event gets no row', 0 === (int)$scalar('SELECT COUNT(*) FROM webhookDeliveries WHERE wdlEventID = 61'));
+$t->check('and the event is still marked fanned out', 1 === (int)$scalar('SELECT wevFannedOut FROM webhookEvents WHERE wevID = 61'));
+$siteCache = new \ReflectionProperty(\FOG\Auth\SiteScope::class, '_userSites');
+$siteCache->setAccessible(true);
+$siteCache->setValue(null, [1 => ['stale']]);
+WebhookSender::runPass();
+$t->check('a pass also drops the site scope cache', [] === $siteCache->getValue());
+Matcher::$policy = $fakePolicy;
+$pdo->exec('DELETE FROM roleUserAssoc');
+
+// --------------------- S4: a pause stops the rest of the same pass
+
+$pdo->exec('DELETE FROM webhookDeliveries');
+$pdo->exec('DELETE FROM webhookEvents');
+$pdo->exec('DELETE FROM webhookEndpoints');
+$pdo->exec('DELETE FROM webhookAttempts');
+$endpoint(21, 1, []);
+foreach ([70, 71, 72] as $id) {
+    $event($id, 'task.completed', 7);
+}
+WebhookSender::fanOut();
+// The next failure is the 6th attempt (dead) and the 50th dead delivery.
+$pdo->exec('UPDATE webhookDeliveries SET wdlAttempts = 5');
+$pdo->exec('UPDATE webhookEndpoints SET wepDeadCount = 49 WHERE wepID = 21');
+$rec->forget();
+$rec->answer = ['status' => 500, 'durationMs' => 2, 'body' => 'no', 'error' => ''];
+WebhookSender::drain();
+$t->check('the endpoint is paused by the first dead delivery', 1 === (int)$scalar('SELECT wepPaused FROM webhookEndpoints WHERE wepID = 21'));
+$t->check('and only that one delivery was sent in the pass', 1 === count($rec->calls));
+$t->check('the other two stay pending with no new attempt', 2 === (int)$scalar("SELECT COUNT(*) FROM webhookDeliveries WHERE wdlState = 'pending' AND wdlAttempts = 5") && 1 === (int)$scalar("SELECT COUNT(*) FROM webhookDeliveries WHERE wdlState = 'dead'"));
+
+// ----------- S5: the owner is checked again at send time (fail closed)
+
+$pdo->exec('DELETE FROM webhookDeliveries');
+$pdo->exec('DELETE FROM webhookEvents');
+$pdo->exec('DELETE FROM webhookEndpoints');
+$pdo->exec('DELETE FROM webhookAttempts');
+$endpoint(22, 1, []);
+$endpoint(23, 2, []);
+$event(80, 'task.completed', 7);
+$event(81, 'task.completed', null);
+WebhookSender::fanOut();
+$queued = (int)$scalar('SELECT COUNT(*) FROM webhookDeliveries');
+// A webhook.test delivery, as Endpoints::testSend() writes it.
+$event(82, 'webhook.test', null);
+$pdo->exec("INSERT INTO webhookDeliveries (wdlEventID, wdlEndpointID, wdlState, wdlAttempts, wdlNextAttempt) VALUES (82, 22, 'pending', 0, '2000-01-01 00:00:00')");
+$pdo->exec("INSERT INTO webhookDeliveries (wdlEventID, wdlEndpointID, wdlState, wdlAttempts, wdlNextAttempt) VALUES (82, 23, 'pending', 0, '2000-01-01 00:00:00')");
+$pdo->exec("UPDATE webhookDeliveries SET wdlNextAttempt = '2000-01-01 00:00:00'");
+$t->check('S5 fixture: the fan-out queued 3 (owner 1: 80, 81; owner 2: 80), then 2 test deliveries', 3 === $queued && 5 === (int)$scalar('SELECT COUNT(*) FROM webhookDeliveries'));
+// Owner 1 loses webhook.view after the fan-out. Owner 2 keeps it.
+$view = [1 => false, 2 => true];
+$stored = Matcher::$policy;
+Matcher::$policy['can'] = static function ($perm, $o) use (&$view) {
+    return 'webhook.view' === $perm && !empty($view[$o]);
+};
+$rec->forget();
+$rec->answer = ['status' => 204, 'durationMs' => 1, 'body' => '', 'error' => ''];
+WebhookSender::drain();
+$deadFor = function ($ep) use ($scalar) {
+    return (int)$scalar("SELECT COUNT(*) FROM webhookDeliveries WHERE wdlEndpointID = $ep AND wdlState = 'dead'");
+};
+$t->check('owner 1 lost webhook.view: its 3 deliveries are dead', 3 === $deadFor(22));
+$t->check('and the attempt row says why, status 0', 3 === (int)$scalar("SELECT COUNT(*) FROM webhookAttempts WHERE watStatus = 0 AND watError = 'owner may no longer receive this event'"));
+$t->check('and that does not count toward the pause', 0 === (int)$scalar('SELECT wepDeadCount FROM webhookEndpoints WHERE wepID = 22') && 0 === (int)$scalar('SELECT wepPaused FROM webhookEndpoints WHERE wepID = 22'));
+$t->check('owner 2 (restricted) still gets the host 7 event', 'delivered' === $scalar('SELECT wdlState FROM webhookDeliveries WHERE wdlEventID = 80 AND wdlEndpointID = 23'));
+$t->check('the webhook.test delivery of the owner who lost view is dead', 'dead' === $scalar('SELECT wdlState FROM webhookDeliveries WHERE wdlEventID = 82 AND wdlEndpointID = 22'));
+$t->check('the webhook.test delivery of an owner who holds view is sent (hostless, no scope rule)', 'delivered' === $scalar('SELECT wdlState FROM webhookDeliveries WHERE wdlEventID = 82 AND wdlEndpointID = 23'));
+$t->check('only the two deliveries of owner 2 were sent', 2 === count($rec->calls));
+$pdo->exec('DELETE FROM webhookAttempts');
+Matcher::$policy = $stored;
+
 // ------------------------------------------------------ no key file
 
 $pdo->exec('DELETE FROM webhookDeliveries');

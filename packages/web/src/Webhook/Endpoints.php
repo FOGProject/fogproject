@@ -561,6 +561,21 @@ class Endpoints extends FOGBase
             ->set('deadCount', 0)
             ->set('secretHash', SecretBox::hash($secret))
             ->set('secretEnc', $sealed);
+        self::_saveOrThrow($endpoint);
+        return [new WebhookEndpoint((int)$endpoint->get('id')), $secret];
+    }
+
+    /**
+     * Saves an endpoint, or refuses with a 500.
+     *
+     * @param WebhookEndpoint $endpoint The endpoint.
+     *
+     * @throws WebhookProblem 500 server.internal.
+     *
+     * @return void
+     */
+    private static function _saveOrThrow(WebhookEndpoint $endpoint)
+    {
         if (!$endpoint->save()) {
             throw new WebhookProblem(
                 _('The webhook could not be saved.'),
@@ -568,7 +583,6 @@ class Endpoints extends FOGBase
                 'server.internal'
             );
         }
-        return [new WebhookEndpoint((int)$endpoint->get('id')), $secret];
     }
 
     /**
@@ -605,13 +619,7 @@ class Endpoints extends FOGBase
         ) {
             $endpoint->set('paused', 0)->set('deadCount', 0);
         }
-        if (!$endpoint->save()) {
-            throw new WebhookProblem(
-                _('The webhook could not be saved.'),
-                500,
-                'server.internal'
-            );
-        }
+        self::_saveOrThrow($endpoint);
         return new WebhookEndpoint((int)$endpoint->get('id'));
     }
 
@@ -640,13 +648,7 @@ class Endpoints extends FOGBase
             ->set('prevSecretExpires', $until)
             ->set('secretHash', SecretBox::hash($secret))
             ->set('secretEnc', $sealed);
-        if (!$endpoint->save()) {
-            throw new WebhookProblem(
-                _('The webhook could not be saved.'),
-                500,
-                'server.internal'
-            );
-        }
+        self::_saveOrThrow($endpoint);
         return [new WebhookEndpoint((int)$endpoint->get('id')), $secret];
     }
 
@@ -762,8 +764,9 @@ class Endpoints extends FOGBase
     /**
      * One page of an endpoint's deliveries, newest first.
      *
-     * Each row is the delivery with its event and its last attempt. The
-     * response snippet of the last attempt is in the row only when the
+     * Each row is the delivery with its event, its last attempt, and
+     * `attempts`, every attempt newest first (`attemptCount` is the count).
+     * The response snippet of an attempt is in the row only when the
      * caller holds webhook.edit; without it the key is absent.
      *
      * @param int $id     The endpoint id.
@@ -787,7 +790,7 @@ class Endpoints extends FOGBase
         $found = self::$DB->query(
             'SELECT `wdlID` AS `id`, `wevUuid` AS `eventId`, '
             . '`wevWireName` AS `type`, `wdlState` AS `state`, '
-            . '`wdlAttempts` AS `attempts`, '
+            . '`wdlAttempts` AS `attemptCount`, '
             . '`wdlNextAttempt` AS `nextAttempt`, '
             . '`watStatus` AS `lastStatus`, '
             . '`watDurationMs` AS `lastDurationMs`, '
@@ -803,14 +806,49 @@ class Endpoints extends FOGBase
             $bind
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $snippet = self::maySeeSnippet();
+        $found = is_array($found) ? $found : [];
+        // Every attempt of the deliveries on this page, newest first: the
+        // delivery log shows the whole history (ADR 0051 Decision 2), not
+        // only the last answer. One query for the page, not one per row.
+        $history = [];
+        $ids = array_map('intval', array_column($found, 'id'));
+        if ([] !== $ids) {
+            $all = self::$DB->query(
+                'SELECT `watDeliveryID` AS `delivery`, `watTime` AS `time`, '
+                . '`watStatus` AS `status`, `watDurationMs` AS `durationMs`, '
+                . '`watError` AS `error`, `watResponse` AS `response` '
+                . 'FROM `webhookAttempts` WHERE `watDeliveryID` IN ('
+                . implode(',', $ids) . ') ORDER BY `watID` DESC'
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            foreach ((is_array($all) ? $all : []) as $a) {
+                $item = [
+                    'time' => (string)$a['time'],
+                    'status' => (int)$a['status'],
+                    'durationMs' => (int)$a['durationMs'],
+                    'error' => (string)$a['error']
+                ];
+                if ($snippet) {
+                    // Same rule as the last answer below: webhook.edit
+                    // only, and made valid UTF-8 for the JSON encoder.
+                    $item['response'] = null === $a['response']
+                        ? null
+                        : (string)iconv(
+                            'UTF-8',
+                            'UTF-8//IGNORE',
+                            (string)$a['response']
+                        );
+                }
+                $history[(int)$a['delivery']][] = $item;
+            }
+        }
         $rows = [];
-        foreach ((is_array($found) ? $found : []) as $row) {
+        foreach ($found as $row) {
             $out = [
                 'id' => (int)$row['id'],
                 'eventId' => (string)$row['eventId'],
                 'type' => (string)$row['type'],
                 'state' => (string)$row['state'],
-                'attempts' => (int)$row['attempts'],
+                'attemptCount' => (int)$row['attemptCount'],
                 'nextAttempt' => null === $row['nextAttempt']
                     ? null
                     : (string)$row['nextAttempt'],
@@ -819,7 +857,8 @@ class Endpoints extends FOGBase
                     : (int)$row['lastStatus'],
                 'lastDurationMs' => null === $row['lastDurationMs']
                     ? null
-                    : (int)$row['lastDurationMs']
+                    : (int)$row['lastDurationMs'],
+                'attempts' => $history[(int)$row['id']] ?? []
             ];
             if ($snippet) {
                 // The answer body is the endpoint's, not ours: it may not be

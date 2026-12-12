@@ -3913,7 +3913,9 @@ class FOGConfigurationPage extends FOGPage
                 )
                 . self::makeButton(
                     'confirmAPITokenDelete',
-                    _('Delete') . ' {0} ' . _('{node}'),
+                    // One msgid: $.confirmDelete() fills {0} with the count
+                    // and {node} with the noun.
+                    _('Delete {0} {node}'),
                     'btn btn-outline-secondary float-end'
                 ),
                 '',
@@ -4824,7 +4826,8 @@ class FOGConfigurationPage extends FOGPage
             )
             . self::makeButton(
                 'confirmBootPinRevoke',
-                _('Revoke') . ' {0} ' . _('{node}'),
+                // One msgid: $.confirmDelete() fills {0} and {node}.
+                _('Revoke {0} {node}'),
                 'btn btn-outline-secondary float-end'
             ),
             '',
@@ -5269,7 +5272,8 @@ class FOGConfigurationPage extends FOGPage
                 )
                 . self::makeButton(
                     'confirmWebhookDelete',
-                    _('Delete') . ' {0} ' . _('{node}'),
+                    // One msgid: $.confirmDelete() fills {0} and {node}.
+                    _('Delete {0} {node}'),
                     'btn btn-outline-secondary float-end'
                 ),
                 '',
@@ -5413,6 +5417,14 @@ class FOGConfigurationPage extends FOGPage
                     'test' => _('Test send'),
                     'redeliver' => _('Redeliver'),
                     'paused' => _('Paused'),
+                    'webhook' => _('Webhook'),
+                    'webhookfailed' => _('Webhook Failed'),
+                    'timecol' => _('Time'),
+                    'statuscol' => _('Status'),
+                    'durationcol' => _('Duration (ms)'),
+                    'errorcol' => _('Error'),
+                    'responsecol' => _('Response'),
+                    'noattempts' => _('No attempts were made yet.'),
                     'copied' => _('Secret copied.'),
                     'copyfailed' => _('Select the secret and copy it by hand.'),
                     'urlrequired' => _('Give the endpoint a URL.')
@@ -5827,7 +5839,14 @@ class FOGConfigurationPage extends FOGPage
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
-                'msg' => sprintf(_('%d webhook(s) deleted.'), $deleted),
+                'msg' => sprintf(
+                    ngettext(
+                        '%d webhook deleted.',
+                        '%d webhooks deleted.',
+                        $deleted
+                    ),
+                    $deleted
+                ),
                 'title' => _('Webhooks Deleted')
             ]
         );

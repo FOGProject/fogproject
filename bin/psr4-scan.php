@@ -174,6 +174,10 @@ const TABLE = [
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
+    // webhook keys). Static, no parent, so no RULES ancestry rule places it.
+    // Util: BootPin and SecretBox both read through it, and neither owns it.
+    'PkiSecret' => 'Util',
     // Reads a file only when the process's own user owns it (#2595). Static,
     // no parent, so no RULES ancestry rule can place it. Util: the settings
     // cache in Base and the certificate cache in Net both call it, and

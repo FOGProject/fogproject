@@ -321,29 +321,33 @@ $pdo->exec('DELETE FROM `webhookDeliveries`');
 $pdo->exec('DELETE FROM `webhookEvents`');
 $ev = $pdo->prepare("INSERT INTO `webhookEvents` (`wevUuid`, `wevTaskID`, `wevWireName`, `wevPayload`, `wevOccurredAt`, `wevFannedOut`) VALUES (?, ?, 'task.failed', '{}', NOW(), 1)");
 $dl = $pdo->prepare('INSERT INTO `webhookDeliveries` (`wdlEventID`, `wdlEndpointID`, `wdlState`, `wdlAttempts`, `wdlNextAttempt`) VALUES (?, ?, ?, ?, NULL)');
-$at = $pdo->prepare('INSERT INTO `webhookAttempts` (`watDeliveryID`, `watTime`, `watStatus`, `watDurationMs`, `watResponse`) VALUES (?, NOW(), ?, ?, ?)');
+$at = $pdo->prepare('INSERT INTO `webhookAttempts` (`watDeliveryID`, `watTime`, `watStatus`, `watDurationMs`, `watResponse`, `watError`) VALUES (?, NOW(), ?, ?, ?, ?)');
 $delivery = [];
 foreach ([['dead', 6], ['delivered', 1], ['pending', 0]] as $i => $s) {
     $ev->execute(['00000000-0000-4000-8000-00000000000' . $i, 100 + $i]);
     $dl->execute([(int)$pdo->lastInsertId(), $id1, $s[0], $s[1]]);
     $delivery[$s[0]] = (int)$pdo->lastInsertId();
 }
-$at->execute([$delivery['dead'], 500, 120, 'first answer']);
-$at->execute([$delivery['dead'], 503, 250, 'upstream said: <b>down</b>']);
-$at->execute([$delivery['delivered'], 200, 30, null]);
+$at->execute([$delivery['dead'], 500, 120, 'first answer', '']);
+$at->execute([$delivery['dead'], 503, 250, 'upstream said: <b>down</b>', 'late failure']);
+$at->execute([$delivery['delivered'], 200, 30, null, '']);
 foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
     $r = $req('GET', $prefix . "webhook/$id1/deliveries");
     $b = $json($r);
     $rows = $b['data'] ?? [];
     $t->check("{$prefix} deliveries is 200 with three rows, newest first (got {$r['status']})", 200 === $r['status'] && [$delivery['pending'], $delivery['delivered'], $delivery['dead']] === array_column($rows, 'id'));
     $deadRow = $rows[2] ?? [];
-    $t->check("{$prefix} a row has the delivery id, event id, type, state, attempts, next attempt, last status and duration", ['id', 'eventId', 'type', 'state', 'attempts', 'nextAttempt', 'lastStatus', 'lastDurationMs'] === array_slice(array_keys($deadRow), 0, 8) && 'dead' === $deadRow['state'] && 6 === $deadRow['attempts'] && 'task.failed' === $deadRow['type'] && 503 === $deadRow['lastStatus'] && 250 === $deadRow['lastDurationMs'] && null === $deadRow['nextAttempt']);
+    $t->check("{$prefix} a row has the delivery id, event id, type, state, attempts, next attempt, last status and duration", ['id', 'eventId', 'type', 'state', 'attemptCount', 'nextAttempt', 'lastStatus', 'lastDurationMs', 'attempts'] === array_slice(array_keys($deadRow), 0, 9) && 'dead' === $deadRow['state'] && 6 === $deadRow['attemptCount'] && 'task.failed' === $deadRow['type'] && 503 === $deadRow['lastStatus'] && 250 === $deadRow['lastDurationMs'] && null === $deadRow['nextAttempt']);
     $t->check("{$prefix} the caller with edit sees the last response snippet", 'upstream said: <b>down</b>' === ($deadRow['lastResponse'] ?? null));
+    $list = $deadRow['attempts'] ?? [];
+    $t->check("{$prefix} attempts lists every attempt, newest first, with time, status, duration, error and response", 2 === count($list) && [503, 500] === array_column($list, 'status') && [250, 120] === array_column($list, 'durationMs') && ['late failure', ''] === array_column($list, 'error') && 'upstream said: <b>down</b>' === ($list[0]['response'] ?? null) && 'first answer' === ($list[1]['response'] ?? null) && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)($list[0]['time'] ?? '')));
+    $t->check("{$prefix} a delivery with no attempt has an empty attempts list", [] === ($rows[0]['attempts'] ?? null));
     $t->check("{$prefix} a delivery with no attempt has null last status and duration", array_key_exists('lastStatus', $rows[0] ?? []) && null === $rows[0]['lastStatus'] && null === $rows[0]['lastDurationMs']);
 }
 $b = $json($req('GET', "/fog/api/v1/webhook/$id1/deliveries?start=1&length=1"));
 $t->check('the page parameters page the list', 1 === count($b['data'] ?? []) && $delivery['delivered'] === ($b['data'][0]['id'] ?? 0) && 1 === ($b['page']['start'] ?? -1) && is_string($b['links']['next'] ?? null));
 $view = $json($req('GET', "/fog/api/v1/webhook/$id1/deliveries", null, 1, 'webhook.view'));
+$t->check('a caller with view only has no response key in any attempt, but sees the error', 2 === count($view['data'][2]['attempts'] ?? []) && !array_key_exists('response', $view['data'][2]['attempts'][0] ?? ['response' => 1]) && !array_key_exists('response', $view['data'][2]['attempts'][1] ?? ['response' => 1]) && 'late failure' === ($view['data'][2]['attempts'][0]['error'] ?? ''));
 $t->check('a caller with view only has no lastResponse key at all', 3 === count($view['data'] ?? []) && !array_key_exists('lastResponse', $view['data'][2] ?? ['lastResponse' => 1]) && false === strpos(json_encode($view), 'upstream said'));
 $edit = $json($req('GET', "/fog/webhook/$id1/deliveries", null, 1, 'webhook.view,webhook.edit'));
 $t->check('and one that holds edit has it', 'upstream said: <b>down</b>' === ($edit['data'][2]['lastResponse'] ?? null));
@@ -503,6 +507,8 @@ foreach (['/fog/system/openapi' => false, '/fog/api/v1/system/openapi' => true] 
     $t->check("the $label create and rotate say the secret is shown once", false !== strpos((string)($doc['paths']['/webhook']['post']['description'] ?? ''), 'once') && false !== strpos((string)($doc['paths']['/webhook/{id}/rotate']['post']['description'] ?? ''), 'once'));
     $schemas = $doc['components']['schemas'] ?? [];
     $t->check("the $label document has the webhook schemas", isset($schemas['Webhook'], $schemas['WebhookCreated'], $schemas['WebhookDelivery'], $schemas['WebhookQueued'], $schemas['WebhookPage'], $schemas['WebhookDeliveryPage']));
+    $attemptProps = $schemas['WebhookDelivery']['properties']['attempts']['items']['properties'] ?? [];
+    $t->check("the $label WebhookDelivery schema has attemptCount and an attempts array of time, status, durationMs, error and response", 'integer' === ($schemas['WebhookDelivery']['properties']['attemptCount']['type'] ?? '') && 'array' === ($schemas['WebhookDelivery']['properties']['attempts']['type'] ?? '') && ['time', 'status', 'durationMs', 'error', 'response'] === array_keys($attemptProps));
     $t->check("the $label Webhook schema has no stored secret field and only WebhookCreated has `secret`", !isset($schemas['Webhook']['properties']['secret'], $schemas['Webhook']['properties']['secretHash'], $schemas['Webhook']['properties']['secretEnc'], $schemas['Webhook']['properties']['prevSecretEnc']) && isset($schemas['WebhookCreated']['properties']['secret']));
     $t->check("the $label document types the flags for its prefix", ($v1 ? 'boolean' : 'integer') === ($schemas['Webhook']['properties']['enabled']['type'] ?? ''));
 }

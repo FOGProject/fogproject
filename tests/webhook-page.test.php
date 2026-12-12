@@ -117,6 +117,18 @@ $t->check('the one primary is the rightmost create button', (bool)preg_match("/'
 $t->check('the secret modal says it is the only time', false !== strpos((string)$body('webhooks'), 'You will not see this'));
 $t->check('the delivery log shows the response snippet column only with edit', false !== strpos((string)$body('webhooks'), "(\$mayEdit ? '<th>' . _('Last Response')"));
 
+// The delivery log: one msgid for each confirm label, the redeliver flag the
+// server sends, toast titles from the texts block, and the attempt history.
+$t->check('the delete and revoke confirm labels are one msgid each', 3 <= substr_count($page, "_('Delete {0} {node}')") + substr_count($page, "_('Revoke {0} {node}')") && !preg_match("/_\('(?:Delete|Revoke)'\) \. ' \{0\} '/", $page));
+$t->check('the deleted count uses ngettext', false !== strpos($page, "'%d webhook deleted.'") && false !== strpos($page, "'%d webhooks deleted.'") && false === strpos($page, 'webhook(s)'));
+$t->check('the script reads canRedeliver before it draws Redeliver', false !== strpos($js, 'canRedeliver'));
+$t->check('no toast title is English in the script', !preg_match("/title:\s*'/", $js));
+foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'errorcol', 'responsecol', 'noattempts'] as $text) {
+    $t->check("the texts block carries $text, and the script reads it", false !== strpos($page, "'$text' => _(") && false !== strpos($js, "texts.$text"));
+}
+$t->check('the delivery log expands a row into its attempts, all escaped', false !== strpos($js, 'row.child(attemptsHtml(') && false !== strpos($js, 'a.error') && false === strpos($js, "+ a.error") && false !== strpos($js, '$.escapeHtml(String(a.error))'));
+$t->check('the grid column is the attempt count, not the attempts array', false !== strpos($js, "{data: 'attemptCount'}") && false === strpos($js, "{data: 'attempts'}"));
+
 // The menu.
 $t->check('the live About menu lists Webhooks', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $menu));
 $t->check('and so does the dead copy, so they do not drift', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $dead));

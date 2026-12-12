@@ -13,6 +13,8 @@
 
 namespace FOG\Service;
 
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Webhook\Matcher;
 use FOG\Webhook\RetrySchedule;
 use FOG\Webhook\SecretBox;
@@ -253,8 +255,7 @@ class WebhookSender extends FOGService
             return;
         }
         try {
-            $fanned = self::fanOut();
-            $sent = self::drain();
+            list($fanned, $sent) = self::runPass();
         } catch (\Throwable $e) {
             self::outall(
                 sprintf(
@@ -271,6 +272,27 @@ class WebhookSender extends FOGService
             return;
         }
         $this->_logIdle(_('Nothing to send'));
+    }
+
+    /**
+     * One pass: the fan-out, then the drain. serviceRun() calls it after its
+     * gates, and a test calls it without them.
+     *
+     * This process lives for days. Role, permission and site edits made in
+     * the UI must reach the owner checks, so the caches that Authorization
+     * and SiteScope keep are dropped at the start of every pass
+     * (SiteScope::forgetCaches() says daemons must). Without this a revoked
+     * webhook.view keeps delivering.
+     *
+     * @return int[] [events fanned out, deliveries attempted]
+     */
+    public static function runPass()
+    {
+        Authorization::resetCache();
+        SiteScope::forgetCaches();
+        $fanned = self::fanOut();
+        $sent = self::drain();
+        return [$fanned, $sent];
     }
 
     /**
@@ -358,7 +380,7 @@ class WebhookSender extends FOGService
         $due = self::$DB->query(
             'SELECT d.`wdlID`,d.`wdlAttempts`,d.`wdlEndpointID`,'
             . 'e.`wevUuid`,e.`wevWireName`,e.`wevPayload`,'
-            . 'p.`wepURL`,p.`wepSecretEnc`,p.`wepPrevSecretEnc`,'
+            . 'p.`wepOwnerID`,p.`wepURL`,p.`wepSecretEnc`,p.`wepPrevSecretEnc`,'
             . 'p.`wepPrevSecretExpires`'
             . ' FROM `webhookDeliveries` d'
             . ' JOIN `webhookEvents` e ON e.`wevID` = d.`wdlEventID`'
@@ -379,15 +401,36 @@ class WebhookSender extends FOGService
         // answer (not tried again this pass).
         $logged = [];
         $skip = [];
+        // Endpoints paused during this pass (the due list was read before
+        // the pause) and the owner answers, one per owner and host.
+        $paused = [];
+        $may = [];
         foreach ($due as $row) {
             $endpointID = (int)$row['wdlEndpointID'];
             if (isset($skip[$endpointID])) {
+                continue;
+            }
+            // A pause in this pass stops the sends that were already
+            // queued. The delivery stays pending for a resume.
+            if (isset($paused[$endpointID])) {
                 continue;
             }
             if (time() - $started >= self::PASS_BUDGET) {
                 break;
             }
             try {
+                // Fail closed: the owner is checked again at send time,
+                // because the fan-out may be minutes or retries old.
+                $key = (int)$row['wepOwnerID'] . ':' . $row['wevWireName']
+                    . ':' . self::_hostOf($row);
+                if (!isset($may[$key])) {
+                    $may[$key] = self::_ownerMay($row);
+                }
+                if (!$may[$key]) {
+                    self::_refuseOwner($row);
+                    $attempted++;
+                    continue;
+                }
                 $result = self::_deliver($row, $logged);
             } catch (\Throwable $e) {
                 self::outall(
@@ -409,8 +452,74 @@ class WebhookSender extends FOGService
             if ($result['transportFailed']) {
                 $skip[$endpointID] = true;
             }
+            if ($result['paused']) {
+                $paused[$endpointID] = true;
+            }
         }
         return $attempted;
+    }
+
+    /**
+     * The host id in a delivery row's event payload, as text.
+     *
+     * @param array $row The delivery row from drain().
+     *
+     * @return string The host id, or '' for a hostless event.
+     */
+    private static function _hostOf(array $row)
+    {
+        $payload = json_decode((string)$row['wevPayload'], true);
+        $host = is_array($payload) ? ($payload['data']['hostID'] ?? null) : null;
+        return null === $host ? '' : (string)(int)$host;
+    }
+
+    /**
+     * May the endpoint's owner still receive this delivery's event.
+     *
+     * @param array $row The delivery row from drain().
+     *
+     * @return bool
+     */
+    private static function _ownerMay(array $row)
+    {
+        if ('webhook.test' === (string)$row['wevWireName']) {
+            return Matcher::ownerMayReceiveTest((int)$row['wepOwnerID']);
+        }
+        $host = self::_hostOf($row);
+        return Matcher::ownerMayReceive(
+            (int)$row['wepOwnerID'],
+            '' === $host ? null : (int)$host
+        );
+    }
+
+    /**
+     * Ends a delivery whose owner may no longer receive it. It is recorded
+     * as an attempt with a reason, set dead, and is not counted toward the
+     * endpoint's pause: the endpoint did nothing wrong.
+     *
+     * @param array $row The delivery row from drain().
+     *
+     * @return void
+     */
+    private static function _refuseOwner(array $row)
+    {
+        self::$DB->query(
+            'INSERT INTO `webhookAttempts` (`watDeliveryID`,`watTime`,'
+            . '`watStatus`,`watDurationMs`,`watResponse`,`watError`)'
+            . ' VALUES (:d, :t, 0, 0, NULL, :e)',
+            [],
+            [
+                ':d' => (int)$row['wdlID'],
+                ':t' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':e' => _('owner may no longer receive this event')
+            ]
+        );
+        self::_setDelivery(
+            (int)$row['wdlID'],
+            'dead',
+            (int)$row['wdlAttempts'] + 1,
+            null
+        );
     }
 
     /**
@@ -505,6 +614,7 @@ class WebhookSender extends FOGService
         }
         $status = (int)$out['status'];
         $ok = $status >= 200 && $status < 300;
+        $paused = false;
         // The answer body is kept for a non-2xx answer only (ADR 0051).
         $snippet = null;
         if (!$ok && '' !== (string)$out['body']) {
@@ -538,7 +648,7 @@ class WebhookSender extends FOGService
             $delay = RetrySchedule::delayAfter($attempts);
             if (null === $delay) {
                 self::_setDelivery((int)$row['wdlID'], 'dead', $attempts, null);
-                self::_countDead($endpointID);
+                $paused = self::_countDead($endpointID);
             } else {
                 $at = clone $when;
                 $at->modify('+' . $delay . ' seconds');
@@ -561,7 +671,7 @@ class WebhookSender extends FOGService
                 $ok ? _('delivered') : _('failed')
             )
         );
-        return ['transportFailed' => 0 === $status];
+        return ['transportFailed' => 0 === $status, 'paused' => $paused];
     }
 
     /**
@@ -591,7 +701,7 @@ class WebhookSender extends FOGService
      *
      * @param int $endpointID The endpoint.
      *
-     * @return void
+     * @return bool True when this call paused the endpoint.
      */
     private static function _countDead($endpointID)
     {
@@ -621,7 +731,9 @@ class WebhookSender extends FOGService
                     $endpointID
                 )
             );
+            return true;
         }
+        return false;
     }
 
     /**
