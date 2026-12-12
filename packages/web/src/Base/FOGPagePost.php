@@ -163,7 +163,7 @@ trait FOGPagePost
                 // the real bytes next time; with no input, Take theirs
                 // keeps the safe fallback instead.
                 if (empty($c['secret'])
-                    && 1 !== preg_match('//u', (string)($c['theirs'] ?? ''))
+                    && !mb_check_encoding((string)($c['theirs'] ?? ''), 'UTF-8')
                 ) {
                     $inputs = [];
                 }
