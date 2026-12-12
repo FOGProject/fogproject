@@ -56,7 +56,9 @@ $t->check('createSnapinWithFile() is found', '' !== $body);
 $t->check(
     'createSnapinWithFile() prints the new snapin with HTTP_CREATED',
     (bool)preg_match(
+        // The v1 Location header (ADR 0050 section 9) may sit between them.
         "/self::indiv\('Snapin',[^;]*\);\s*"
+        . "(?:if \(Problem::\\\$strict\) \{[^}]*\}\s*)?"
         . "self::printer\(self::\\\$data,\s*HTTPResponseCodes::HTTP_CREATED\)/",
         $body
     )

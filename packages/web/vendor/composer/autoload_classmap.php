@@ -452,6 +452,7 @@ return array(
     'FOG\\Router\\ProblemCode' => $baseDir . '/src/Router/ProblemCode.php',
     'FOG\\Router\\RateLimit' => $baseDir . '/src/Router/RateLimit.php',
     'FOG\\Router\\Route' => $baseDir . '/src/Router/Route.php',
+    'FOG\\Router\\V1Shape' => $baseDir . '/src/Router/V1Shape.php',
     'FOG\\Service\\AgentReleaseSync' => $baseDir . '/src/Service/AgentReleaseSync.php',
     'FOG\\Service\\FOGItemScanner' => $baseDir . '/src/Service/FOGItemScanner.php',
     'FOG\\Service\\FOGReplicator' => $baseDir . '/src/Service/FOGReplicator.php',

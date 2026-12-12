@@ -127,7 +127,7 @@ $t->check('unversioned filter does not', false === strpos($of, 'must carry a zon
 
 // The document follows the shaping rule on every documented column: what
 // V1Shape sends for a column kind is what the schema says (decision P3-9).
-$columnType = new ReflectionMethod(\FOG\Router\OpenAPI::class, 'columnType');
+$columnType = new \ReflectionMethod(\FOG\Router\OpenAPI::class, 'columnType');
 $columnType->setAccessible(true);
 $seen = ['bool' => 0, 'time' => 0, 'bad' => []];
 foreach ($v1['components']['schemas'] as $name => $schema) {

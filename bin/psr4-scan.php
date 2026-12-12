@@ -197,6 +197,9 @@ const TABLE = [
     // router, beside the response helpers they extend.
     'Problem' => 'Router',
     'ProblemCode' => 'Router',
+    // ADR 0050 section 9: the v1 response and request shapes, applied by
+    // Route::printer() and the write paths. A pure REST helper.
+    'V1Shape' => 'Router',
     // Write safety of the REST API (phase 4): the entity tag and object lock,
     // the Idempotency-Key store and the rate limits. Each extends FOGBase for
     // the database link and the settings, which no RULES ancestry rule

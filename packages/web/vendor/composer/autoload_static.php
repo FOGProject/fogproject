@@ -489,6 +489,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\ProblemCode' => __DIR__ . '/../..' . '/src/Router/ProblemCode.php',
         'FOG\\Router\\RateLimit' => __DIR__ . '/../..' . '/src/Router/RateLimit.php',
         'FOG\\Router\\Route' => __DIR__ . '/../..' . '/src/Router/Route.php',
+        'FOG\\Router\\V1Shape' => __DIR__ . '/../..' . '/src/Router/V1Shape.php',
         'FOG\\Service\\AgentReleaseSync' => __DIR__ . '/../..' . '/src/Service/AgentReleaseSync.php',
         'FOG\\Service\\FOGItemScanner' => __DIR__ . '/../..' . '/src/Service/FOGItemScanner.php',
         'FOG\\Service\\FOGReplicator' => __DIR__ . '/../..' . '/src/Service/FOGReplicator.php',
