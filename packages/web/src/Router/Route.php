@@ -14037,7 +14037,7 @@ class Route extends FOGBase
                     // an orphaned API token is a live way in belonging to
                     // an account that no longer exists.
                     //
-                    // APIToken::resolve() also refuses a token whose
+                    // APIToken::lookup() also refuses a token whose
                     // owner will not load, so a future miss here fails
                     // closed rather than authenticating as nobody. Both,
                     // deliberately: this is the fix and that is the net.

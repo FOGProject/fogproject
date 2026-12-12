@@ -3558,7 +3558,10 @@ class OpenAPI extends FOGBase
                 'content' => self::_problemContent()
             ],
             '401' => [
-                'description' => _('Authentication missing or invalid.'),
+                'description' => _('Authentication missing or invalid. A '
+                    . 'Bearer token that expired answers with the problem '
+                    . 'code auth.token_expired and a WWW-Authenticate: '
+                    . 'Bearer error="invalid_token" header.'),
                 'content' => self::_problemContent()
             ],
             '403' => [

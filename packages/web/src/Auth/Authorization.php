@@ -1164,28 +1164,40 @@ class Authorization extends FOGBase
         $ownerAll = in_array('*', $owner, true);
         foreach ($scopes as $scope) {
             $scope = (string)$scope;
+            // Scope '*': the token may do whatever the owner may, so it
+            // keeps the owner's list whole, wildcards included.
             if ('*' === $scope) {
                 foreach ($owner as $p) {
                     $out[] = $p;
                 }
                 continue;
             }
-            $node = strstr($scope, '.', true);
-            if (false === $node) {
+            $parts = self::splitPermission($scope);
+            // Not 'node.action' and not '*': it grants nothing.
+            if (null === $parts) {
                 continue;
             }
-            if ('*' === substr($scope, strlen($node) + 1)) {
+            list($node, $action) = $parts;
+            if ('*' === $action) {
+                // 'node.*' is kept whole when the owner holds '*' or
+                // 'node.*': the token then follows the owner's own grant,
+                // including an action added to the node later.
                 if ($ownerAll || in_array($scope, $owner, true)) {
                     $out[] = $scope;
                     continue;
                 }
+                // The owner holds only some actions on the node, so the
+                // token gets exactly those and never the wildcard.
                 foreach ($owner as $p) {
-                    if (strstr((string)$p, '.', true) === $node) {
+                    $held = self::splitPermission((string)$p);
+                    if (null !== $held && $held[0] === $node) {
                         $out[] = $p;
                     }
                 }
                 continue;
             }
+            // 'node.action': kept only when the owner holds it, by '*',
+            // by 'node.*' or by name. A scope never adds to the owner.
             if ($ownerAll
                 || in_array("{$node}.*", $owner, true)
                 || in_array($scope, $owner, true)
@@ -1194,6 +1206,22 @@ class Authorization extends FOGBase
             }
         }
         return array_values(array_unique($out));
+    }
+    /**
+     * Splits a 'node.action' permission string.
+     *
+     * @param string $perm the permission string
+     *
+     * @return array|null [node, action], or null when there is no '.'
+     */
+    public static function splitPermission($perm)
+    {
+        $perm = (string)$perm;
+        $node = strstr($perm, '.', true);
+        if (false === $node) {
+            return null;
+        }
+        return [$node, substr($perm, strlen($node) + 1)];
     }
     /**
      * Does a permission list hold a permission?
@@ -1219,10 +1247,10 @@ class Authorization extends FOGBase
         if (in_array($perm, $perms, true)) {
             return true;
         }
-        $node = strstr($perm, '.', true);
-        return false !== $node
-            && '*' !== substr($perm, strlen($node) + 1)
-            && in_array("{$node}.*", $perms, true);
+        $parts = self::splitPermission($perm);
+        return null !== $parts
+            && '*' !== $parts[1]
+            && in_array("{$parts[0]}.*", $perms, true);
     }
     /**
      * The owner's permissions, never narrowed by an API token's scope list.

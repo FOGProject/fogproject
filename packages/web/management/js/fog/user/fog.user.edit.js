@@ -110,10 +110,10 @@
             rowId: 'id',
             ajax: {url: tokenBase + 'userAPITokenList' + tokenId, type: 'post'},
             columns: [
-                {data: 'name'},
-                {data: 'createdTime'},
-                {data: 'createdBy'},
-                {data: 'lastUsed'},
+                $.escapedColumn('name'),
+                $.escapedColumn('createdTime'),
+                $.escapedColumn('createdBy'),
+                $.escapedColumn('lastUsed'),
                 {data: 'scopes'},
                 $.escapedColumn('expires'),
                 {data: 'enabled'}

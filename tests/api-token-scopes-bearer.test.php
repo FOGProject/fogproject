@@ -98,6 +98,14 @@ $t->check(
     'the expired answer carries WWW-Authenticate: Bearer error="invalid_token"',
     false !== strpos((string)($r['headers']['www-authenticate'] ?? ''), 'error="invalid_token"')
 );
+// The same under /api/v1/, where the refusal is the versioned envelope.
+$r = $as('fog_scope_expired', 'GET', '/fog/api/v1/host/1');
+$t->check('v1: an expired token answers 401, got ' . $r['status'], 401 === $r['status']);
+$t->check('v1: the expired code is auth.token_expired, got ' . $code($r), 'auth.token_expired' === $code($r));
+$t->check(
+    'v1: the expired answer carries WWW-Authenticate: Bearer error="invalid_token"',
+    false !== strpos((string)($r['headers']['www-authenticate'] ?? ''), 'error="invalid_token"')
+);
 $r = $as('fog_scope_unknown', 'GET', '/fog/host/1');
 $t->check('an unknown token is still auth.token_invalid, got ' . $code($r), 401 === $r['status'] && 'auth.token_invalid' === $code($r));
 $t->check('the invalid answer has no WWW-Authenticate header', !isset($r['headers']['www-authenticate']));

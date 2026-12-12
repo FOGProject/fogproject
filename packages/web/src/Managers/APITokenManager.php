@@ -138,7 +138,7 @@ class APITokenManager extends FOGManagerController
         }
 
         // LEFT JOIN, not INNER: a token whose owner has gone is exactly the
-        // row an administrator most needs to see. resolve() already refuses
+        // row an administrator most needs to see. lookup() already refuses
         // such a token, but refusing it silently and never showing it would
         // leave a credential nobody can find in order to delete it.
         $sql = 'SELECT `t`.`atID`, `t`.`atUserID`, `t`.`atName`,'

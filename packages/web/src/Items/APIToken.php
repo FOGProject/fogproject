@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGController;
 
@@ -435,15 +436,32 @@ class APIToken extends FOGController
             return true;
         }
         $registry = Authorization::registry();
-        $node = strstr($scope, '.', true);
-        if (false === $node || !isset($registry[$node])) {
+        $parts = Authorization::splitPermission($scope);
+        if (null === $parts || !isset($registry[$parts[0]])) {
             return false;
         }
-        $action = substr($scope, strlen($node) + 1);
+        list($node, $action) = $parts;
         if ('*' === $action) {
             return true;
         }
         return in_array($action, array_map('strval', (array)$registry[$node]), true);
+    }
+
+    /**
+     * The effective permissions of the scoped token this request came in on.
+     *
+     * @return array|null Null when no scoped token is bound (no token, or a
+     *                    full-access one), so nothing narrows.
+     */
+    private static function _boundPermissions()
+    {
+        if (!TokenScope::bound() || null === TokenScope::boundScopes()) {
+            return null;
+        }
+        return Authorization::narrow(
+            Authorization::ownerPermissions(TokenScope::boundOwner()),
+            TokenScope::boundScopes()
+        );
     }
 
     /**
@@ -485,10 +503,7 @@ class APIToken extends FOGController
             if (null === $scopes) {
                 return self::SCOPE_NOT_HELD;
             }
-            $boundPerms = Authorization::narrow(
-                Authorization::ownerPermissions(TokenScope::boundOwner()),
-                TokenScope::boundScopes()
-            );
+            $boundPerms = self::_boundPermissions();
             foreach ($scopes as $scope) {
                 if (!Authorization::covers($boundPerms, $scope)) {
                     return self::SCOPE_NOT_HELD;
@@ -498,10 +513,35 @@ class APIToken extends FOGController
         // 5: #2737, an issuer cannot hand over more than they hold.
         if (null !== $issuerID && (int)$issuerID !== (int)$userID) {
             $issuerPerms = Authorization::getPermissions((int)$issuerID);
-            $needs = null === $scopes ? $ownerPerms : $scopes;
-            foreach ($needs as $need) {
-                if (!Authorization::covers($issuerPerms, $need)) {
-                    return self::SCOPE_NOT_HELD;
+            if (null === $scopes) {
+                // A full token hands over everything the owner holds, so
+                // the owner has to nest inside the issuer by the rule
+                // impersonation uses: '*' needs '*', and each of the
+                // owner's wildcards is expanded to the node's declared
+                // actions (Identity::expandPermissions) before comparing.
+                // Issuer actions held one by one therefore cover a 'node.*'.
+                if (in_array('*', $ownerPerms, true)) {
+                    if (!in_array('*', $issuerPerms, true)) {
+                        return self::SCOPE_NOT_HELD;
+                    }
+                } else {
+                    $held = Identity::expandPermissions($issuerPerms);
+                    $needs = array_keys(
+                        Identity::expandPermissions($ownerPerms)
+                    );
+                    foreach ($needs as $need) {
+                        if (!isset($held[$need])
+                            && !Authorization::covers($issuerPerms, $need)
+                        ) {
+                            return self::SCOPE_NOT_HELD;
+                        }
+                    }
+                }
+            } else {
+                foreach ($scopes as $scope) {
+                    if (!Authorization::covers($issuerPerms, $scope)) {
+                        return self::SCOPE_NOT_HELD;
+                    }
                 }
             }
         }
@@ -559,13 +599,7 @@ class APIToken extends FOGController
     public static function readOnlyScopes($userID)
     {
         $ownerPerms = Authorization::ownerPermissions((int)$userID);
-        $boundPerms = null;
-        if (TokenScope::bound() && null !== TokenScope::boundScopes()) {
-            $boundPerms = Authorization::narrow(
-                Authorization::ownerPermissions(TokenScope::boundOwner()),
-                TokenScope::boundScopes()
-            );
-        }
+        $boundPerms = self::_boundPermissions();
         $out = [];
         foreach (Authorization::registry() as $node => $actions) {
             if (!in_array('view', array_map('strval', (array)$actions), true)) {
@@ -686,19 +720,6 @@ class APIToken extends FOGController
         $reason = null;
         $row->touch();
         return $row;
-    }
-
-    /**
-     * Resolves a presented token to the user it authenticates as.
-     *
-     * @param string $token The presented token, exactly as sent.
-     *
-     * @return User|null The owner, or null when the token is unusable.
-     */
-    public static function resolve($token)
-    {
-        $row = self::lookup($token);
-        return null === $row ? null : new User((int)$row->get('userID'));
     }
 
     /**

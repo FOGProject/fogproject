@@ -37,7 +37,7 @@
  *     decision NOT to salt rests on; shortening the token or making it
  *     user-choosable voids that reasoning, and this is where that gets
  *     noticed.
- *  6. Deleting a user deletes its tokens, AND resolve() fails closed on an
+ *  6. Deleting a user deletes its tokens, AND lookup() fails closed on an
  *     ownerless token. Both, because the second is what makes a mistake in
  *     the first survivable.
  *  7. APIToken is not a REST class. A token-management API surface lets one
@@ -233,14 +233,14 @@ $t->check(
     (bool)preg_match('/[\'"]apitoken[\'"]\s*=>/i', $userCase)
 );
 $t->check(
-    'resolve() refuses a token whose owner is gone',
+    'lookup() refuses a token whose owner is gone',
     (bool)preg_match(
         '/\$user\s*=\s*new User\(.*?if\s*\(!\$user->isValid\(\)\)\s*\{(.*?)return null;/s',
         $modelSrc
     )
 );
 $t->check(
-    'resolve() consults the per-token enabled flag',
+    'lookup() consults the per-token enabled flag',
     (bool)preg_match("/\\\$row->get\('enabled'\)/", $modelSrc)
 );
 

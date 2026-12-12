@@ -299,6 +299,28 @@ $t->check(
     null === $check->invoke(null, 1, ['host.view'], 6)
 );
 
+// A full token for an owner holding 'host.*' nests the way impersonation
+// does: an issuer holding every declared host action one by one covers it.
+$hostActions = array_map('strval', (array)Authorization::registry()['host']);
+$PERMS[7] = ['host.*'];
+$PERMS[8] = array_map(function ($a) {
+    return 'host.' . $a;
+}, $hostActions);
+$PERMS[9] = ['host.view'];
+$reset();
+$t->check(
+    'the registry declares more than one host action',
+    count($hostActions) > 1
+);
+$t->check(
+    "issuer holding every declared host action issuing null for owner 'host.*' is allowed",
+    null === $check->invoke(null, 7, null, 8)
+);
+$t->check(
+    "issuer holding only host.view issuing null for owner 'host.*' => SCOPE_NOT_HELD",
+    APIToken::SCOPE_NOT_HELD === $check->invoke(null, 7, null, 9)
+);
+
 // readOnlyScopes(): only view actions the owner holds.
 $reset();
 $PERMS = [1 => ['host.*', 'image.edit']];

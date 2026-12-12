@@ -277,6 +277,22 @@ foreach ([
     );
 }
 
+// #2738: every free-text column of both grids is escaped on display. A raw
+// {data: 'x'} column writes the stored value into the page as HTML.
+foreach ([
+    '/management/js/fog/user/fog.user.edit.js',
+    '/management/js/fog/about/fog.about.apitokens.js'
+] as $js) {
+    $src = file_get_contents($web . $js);
+    $ok = true;
+    foreach (['name', 'createdTime', 'createdBy', 'lastUsed', 'expires'] as $col) {
+        $ok = $ok
+            && false !== strpos($src, "\$.escapedColumn('$col')")
+            && 1 !== preg_match("/\\{\\s*data:\\s*'$col'\\s*\\}/", $src);
+    }
+    $t->check("$js escapes name, createdTime, createdBy, lastUsed and expires", $ok);
+}
+
 // gridFields(): NULL is full access and never expires.
 $g = TokenIssueForm::gridFields(['scopes' => null, 'expires' => '']);
 $t->check(
