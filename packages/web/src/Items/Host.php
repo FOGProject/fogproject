@@ -1711,6 +1711,16 @@ class Host extends FOGController
                 throw new \Exception(_('Host is not valid'));
             }
             $Task = $this->get('task');
+            // A Wake-up (type 14) only sends Wake-on-LAN and logs itself as a
+            // completed row. It must never adopt the host's live task: the
+            // code below would mark that task in progress and complete, and a
+            // queued snapin task would end without running (#2744). Give it
+            // its own empty task, and put the host's task back afterward.
+            $liveTask = null;
+            if (14 == $TaskType->id && $Task->isValid()) {
+                $liveTask = $Task;
+                $Task = new Task();
+            }
             // A capture must not silently cancel queued snapins (forum 18325).
             // Refuse before the cancel block below, which would cancel them.
             // The refusal writes nothing, so it can stay this early; the
@@ -2178,6 +2188,10 @@ class Host extends FOGController
                 $Task
                     ->set('stateID', self::getCompleteState())
                     ->save();
+                // The host still holds its own live task, not the log row.
+                if ($liveTask) {
+                    $this->set('task', $liveTask);
+                }
             }
         } catch (\Exception $e) {
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
