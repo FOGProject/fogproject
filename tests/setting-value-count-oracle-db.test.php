@@ -1,0 +1,85 @@
+<?php
+/**
+ * A filter on a setting's value must not count a sensitive setting.
+ *
+ * maskSensitiveSetting() removes the value of FOG_TFTP_FTP_PASSWORD and its
+ * kin from a response, and _applySettingValueScope() drops those rows from a
+ * list a value filter matched. But /setting/count asks the database for a
+ * count and never builds rows, and a list's recordsFiltered comes from the
+ * database too. So `value=<guess>` or `value[gte]=m` still changed a number the
+ * caller could read: a yes/no answer about a value the response hides.
+ *
+ * The exclusion is in the SQL now (listem(), _sensitiveSettingExclusion()), so
+ * the rows, recordsFiltered and the count agree. This needs a real database
+ * to prove it, because a count only means something there.
+ *
+ * Needs FOG_TEST_DSN (SKIP without it). Creates its own database per process
+ * (tests/lib/api-write-safety-db.php) and drops it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/setting-value-count-oracle-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP setting value count oracle: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+$insert = $pdo->prepare(
+    "INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES (?, '', ?, 'Test')"
+);
+$insert->execute(['FOG_TFTP_FTP_PASSWORD', 'guess-secret-1']);
+$insert->execute(['FOG_ORDINARY_TEST_SETTING', 'guess-ordinary-1']);
+
+/**
+ * The count and the list's recordsFiltered for one filter.
+ *
+ * @param string $filter The filter text.
+ *
+ * @return array [count total, list recordsFiltered, list names]
+ */
+$ask = static function ($filter) use ($db) {
+    $q = '?filter=' . rawurlencode($filter);
+    $count = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count' . $q)['body'], true);
+    $list = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting' . $q)['body'], true);
+    $names = array_map(static function ($row) {
+        return $row['name'] ?? '';
+    }, (array)($list['data'] ?? []));
+    return [$count['total'] ?? null, $list['recordsFiltered'] ?? null, $names];
+};
+
+$forms = [
+    'equality' => 'value=guess-secret-1',
+    'a wildcard' => 'value=guess-secret*',
+    'a list' => 'value=nope,guess-secret-1',
+    'gte' => 'value[gte]=guess-secret',
+    'lte' => 'value[lte]=guess-secret-1',
+    'gt' => 'value[gt]=guess-secre',
+    'like' => 'value[like]=guess-secret*',
+    'ne' => 'value[ne]=zzz',
+];
+foreach ($forms as $label => $filter) {
+    list($count, $filtered, $names) = $ask($filter);
+    // lte and ne also match the settings the seed made, so for them the
+    // count must equal the rows listed, which exclude the sensitive ones. The
+    // other forms match only the sensitive setting, so the answer is 0.
+    $expected = in_array($label, ['lte', 'ne'], true) ? count($names) : 0;
+    $t->check("$label: the list does not hold it", !in_array('FOG_TFTP_FTP_PASSWORD', $names, true));
+    $t->check("$label: /count agrees with the rows (got " . json_encode($count) . ", want $expected)", $count === $expected);
+    $t->check("$label: recordsFiltered agrees with the rows (got " . json_encode($filtered) . ")", $filtered === $expected);
+}
+list($count, $filtered, $names) = $ask('value=guess-ordinary-1');
+$t->check('an ordinary setting is still counted by value', 1 === $count && 1 === $filtered && ['FOG_ORDINARY_TEST_SETTING'] === $names);
+list($count, $filtered, $names) = $ask('value[gte]=guess-ordinary');
+$t->check('an ordinary setting is still found by an operator', 1 === $count && 1 === $filtered);
+
+$t->finish();

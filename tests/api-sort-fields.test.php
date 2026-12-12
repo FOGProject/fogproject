@@ -346,6 +346,29 @@ FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
 $t->check('an error body keeps its members when fields is armed', 'request.invalid' === ($emitted['code'] ?? null) && isset($emitted['valid']));
 $_SERVER['QUERY_STRING'] = '';
 
+// pluginItems is a fields key (the plugin envelope), never a sort or filter key.
+$r = $run('/fog/os?fields=name,pluginItems');
+$t->check('fields=pluginItems is accepted (got ' . $r['status'] . ')', 200 === $r['status']);
+$r = $run('/fog/os?sort=pluginItems');
+$t->check('sort=pluginItems is unknown', 400 === $r['status'] && 'validation.unknown_field' === ($r['json']['code'] ?? null));
+$r = $run('/fog/os?filter=' . rawurlencode('pluginItems=x'));
+$t->check('filter=pluginItems is unknown', 400 === $r['status'] && 'request.unknown_filter' === ($r['json']['code'] ?? null));
+FogTestHarness::fakeDb();
+$_SERVER['QUERY_STRING'] = 'fields=name,pluginItems';
+FogTestHarness::callStatic('Route', '_armFields', ['host', 'list']);
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+$emitted = null;
+try {
+    Route::printer(['_lang' => 'host', 'data' => [['id' => 1, 'name' => 'h', 'ip' => 'x', 'pluginItems' => ['p' => 1]]]]);
+} catch (\RuntimeException $e) {
+    $emitted = json_decode($e->getMessage(), true);
+}
+FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
+$_SERVER['QUERY_STRING'] = '';
+$keys = array_keys((array)($emitted['data'][0] ?? []));
+sort($keys);
+$t->check('fields=name,pluginItems keeps the plugin envelope and drops the rest', ['id', 'name', 'pluginItems'] === $keys);
+
 // fields on a single GET.
 $r = $run('/fog/os/1?fields=name', ['SNAP_OS_ROW' => '1']);
 $keys = array_keys((array)$r['json']);

@@ -1720,6 +1720,13 @@ abstract class FOGManagerController extends FOGBase
      * @param array|null $seedBindings Bindings made with bind() for clauses the
      *                            caller put in $whereResult (never $whereAll:
      *                            the total query takes no bindings), or null.
+     *                            An entry marked 'rowOnly' is bound for the
+     *                            row query and left out of the filtered count.
+     * @param array|null $keyset  The REST cursor: ['where' => the keyset
+     *                            clause, ANDed to the row query only,
+     *                            'columns' => the database columns whose
+     *                            raw values to return as `_cursorKeys`], or
+     *                            null.
      *
      * @return array          Server-side processing response array
      */
@@ -1736,7 +1743,8 @@ abstract class FOGManagerController extends FOGBase
         $orderby = 'name',
         $countOnly = false,
         $sort = null,
-        $seedBindings = null
+        $seedBindings = null,
+        $keyset = null
     ) {
         // Bindings the caller already made with bind() for its own clauses in
         // $whereResult. filter() keeps numbering from here, so keys never
@@ -1771,12 +1779,21 @@ abstract class FOGManagerController extends FOGBase
                 'WHERE '.$whereAll;
             $whereAllSql = 'WHERE '.$whereAll;
         }
+        // The cursor's keyset clause narrows the ROW query only. $where stays
+        // what the filtered count and recordsFiltered are built from, so
+        // recordsFiltered counts the whole filter, not the rest of the walk.
+        $rowWhere = $where;
+        if (is_array($keyset) && !empty($keyset['where'])) {
+            $rowWhere = $where
+                ? $where . ' AND (' . $keyset['where'] . ')'
+                : 'WHERE (' . $keyset['where'] . ')';
+        }
         // Build the actual string itself.
         $sql_query = sprintf(
             $sqlstr,
             implode('`,`', self::pluck($columns, 'db')),
             $table,
-            $where,
+            $rowWhere,
             $order,
             $limit
         );
@@ -1797,7 +1814,18 @@ abstract class FOGManagerController extends FOGBase
             $table,
             $where
         );
-        $resFilterLength = self::sqlexec($db, $bindings, $filter_query);
+        // The keyset values are bound for the row query alone: a named
+        // parameter the statement does not contain is an error on a real
+        // server.
+        $filterBindings = array_values(
+            array_filter(
+                $bindings,
+                static function ($binding) {
+                    return empty($binding['rowOnly']);
+                }
+            )
+        );
+        $resFilterLength = self::sqlexec($db, $filterBindings, $filter_query);
         $recordsFiltered = $resFilterLength[0][0];
         // Total data set length
         $total_query = sprintf(
@@ -1808,10 +1836,23 @@ abstract class FOGManagerController extends FOGBase
         // Total data set length
         $resTotalLength = self::sqlexec($db, $total_query);
         $recordsTotal = $resTotalLength[0][0];
+        // The raw values of the cursor's sort columns, row for row. The rows
+        // below are formatted (dates are converted), and a cursor must carry
+        // what the database compares.
+        $cursorKeys = [];
+        if (is_array($keyset) && !$countOnly) {
+            foreach ($data as $rawRow) {
+                $values = [];
+                foreach ((array)($keyset['columns'] ?? []) as $keyColumn) {
+                    $values[] = $rawRow[$keyColumn] ?? null;
+                }
+                $cursorKeys[] = $values;
+            }
+        }
         /*
          * Output
          */
-        return [
+        $output = [
             'draw' => (
                 isset($request['draw']) ?
                 intval($request['draw']) :
@@ -1853,6 +1894,10 @@ abstract class FOGManagerController extends FOGBase
             //'columns' => $columns,
             //'order' => $order
         ];
+        if (is_array($keyset)) {
+            $output['_cursorKeys'] = $cursorKeys;
+        }
+        return $output;
     }
     /**
      * Execute an SQL query on the database

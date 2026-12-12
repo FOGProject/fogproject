@@ -2250,8 +2250,12 @@ class Route extends FOGBase
             }
         }
     }
-    public static function handleWhereItems($whereItems, $class = null)
+    public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
+        // $resolved: the caller has already taken and validated the request's
+        // filter, and this is a second pass over what it produced (_buildSql()
+        // does that). Such a pass must never take the captured ?filter= --
+        // it has no class to check the keys against.
         // ?filter= from the dispatched route, consumed once. Only when
         // there is NO filter already -- false from listem()'s default, or an
         // empty array from names()/ids(); a NON-EMPTY array is a filter built
@@ -2267,7 +2271,9 @@ class Route extends FOGBase
         // before any route has been dispatched, so ?filter=hostID=1 turned
         // the whole API into a 500 at boot. Taking it once means the
         // dispatched handler gets it and every nested call sees null.
-        if (false === $whereItems || (is_array($whereItems) && count($whereItems) < 1)) {
+        if (!$resolved
+            && (false === $whereItems || (is_array($whereItems) && count($whereItems) < 1))
+        ) {
             $filter = self::takeRequestFilter();
             if (null !== $filter && '' !== $filter) {
                 $whereItems = $filter;
@@ -2416,12 +2422,7 @@ class Route extends FOGBase
                     );
                 }
                 if ('' !== $problem) {
-                    self::sendResponse(
-                        HTTPResponseCodes::HTTP_BAD_REQUEST,
-                        json_encode(
-                            ['error' => $problem, 'code' => 'validation.invalid']
-                        )
-                    );
+                    self::_sendInvalid($problem);
                 }
             }
         }
@@ -2483,6 +2484,9 @@ class Route extends FOGBase
      */
     private static function _operatorWhere($classVars, $ops, &$bindings)
     {
+        // Made on a copy and committed only with the clause that uses them: a
+        // binding with no placeholder in the SQL is HY093 on a real server.
+        $local = $bindings;
         $parts = [];
         foreach ($ops as $key => $map) {
             $column = $classVars['databaseFields'][$key] ?? '';
@@ -2499,11 +2503,49 @@ class Route extends FOGBase
                     $classVars['databaseTable'],
                     $column,
                     self::$_filterOps[$op],
-                    FOGManagerController::bind($bindings, $operand, \PDO::PARAM_STR)
+                    FOGManagerController::bind($local, $operand, \PDO::PARAM_STR)
                 );
             }
         }
+        $bindings = $local;
         return implode(' AND ', $parts);
+    }
+    /**
+     * `key` NOT IN (the sensitive settings), values bound.
+     *
+     * The sensitive keys are those isSensitiveSetting() says, read from the
+     * table, so there is one rule. A guess about a sensitive setting's value
+     * must not change a count, a list or a recordsFiltered.
+     *
+     * @param array $classVars The setting class's reflected variables.
+     * @param array $bindings  The bindings; the keys are added.
+     *
+     * @return string the clause, or '' when no setting is sensitive
+     */
+    private static function _sensitiveSettingExclusion($classVars, &$bindings)
+    {
+        $keyColumn = (string)$classVars['databaseFields']['name'];
+        $rows = self::$DB->query(
+            'SELECT `' . $keyColumn . '` FROM `' . $classVars['databaseTable'] . '`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        $local = $bindings;
+        $marks = [];
+        foreach ((array)$rows as $row) {
+            $key = (string)((array)$row)[$keyColumn];
+            if (self::isSensitiveSetting($key)) {
+                $marks[] = FOGManagerController::bind($local, $key, \PDO::PARAM_STR);
+            }
+        }
+        if (count($marks) < 1) {
+            return '';
+        }
+        $bindings = $local;
+        return sprintf(
+            '`%s`.`%s` NOT IN (%s)',
+            $classVars['databaseTable'],
+            $keyColumn,
+            implode(',', $marks)
+        );
     }
     /**
      * Refuses an operator map on a route that cannot bind it.
@@ -2520,16 +2562,10 @@ class Route extends FOGBase
     {
         foreach ((array)$whereItems as $key => $value) {
             if (self::_isOperatorMap($value)) {
-                self::sendResponse(
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    json_encode(
-                        [
-                            'error' => sprintf(
-                                _('Filter operators on %s are not supported on this route. Use the list or count route.'),
-                                $key
-                            ),
-                            'code' => 'validation.invalid'
-                        ]
+                self::_sendInvalid(
+                    sprintf(
+                        _('Filter operators on %s are not supported on this route. Use the list or count route.'),
+                        $key
                     )
                 );
             }
@@ -2580,6 +2616,10 @@ class Route extends FOGBase
             $valid = array_values(
                 array_diff($valid, self::_hiddenValueFields($class))
             );
+        } else {
+            // The envelope plugins add to a row. Not a column, so it is
+            // never a sort or filter key; a fields list may ask for it.
+            $valid[] = 'pluginItems';
         }
         $items = [];
         $unknown = [];
@@ -2680,16 +2720,10 @@ class Route extends FOGBase
         if (count($items) > self::SORT_MAX_KEYS
             || count(array_unique($keys)) !== count($keys)
         ) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => sprintf(
-                            _('sort takes at most %d different fields'),
-                            self::SORT_MAX_KEYS
-                        ),
-                        'code' => 'validation.invalid'
-                    ]
+            self::_sendInvalid(
+                sprintf(
+                    _('sort takes at most %d different fields'),
+                    self::SORT_MAX_KEYS
                 )
             );
         }
@@ -2697,12 +2731,349 @@ class Route extends FOGBase
         $sort = [];
         foreach ($items as $item) {
             $sort[] = [
+                'key' => $item['key'],
                 'table' => $classVars['databaseTable'],
                 'column' => $classVars['databaseFields'][$item['key']],
                 'dir' => $item['desc'] ? 'DESC' : 'ASC'
             ];
         }
         return $sort;
+    }
+    /**
+     * Sends a 400 validation.invalid with a message.
+     *
+     * @param string $message The translated message.
+     *
+     * @return void
+     */
+    private static function _sendInvalid($message)
+    {
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            json_encode(['error' => $message, 'code' => 'validation.invalid'])
+        );
+    }
+    /**
+     * Encodes a cursor: base64url, no padding, of a small JSON object.
+     *
+     * Not signed. It carries only values a client could already filter on
+     * (plan P2-8). A forged cursor can only start a page somewhere else in
+     * the caller's own result.
+     *
+     * @param string $spec   The canonical sort spec, e.g. -createdTime,id.
+     * @param array  $values The raw value of each sort key, the id last.
+     * @param string $dir    'n' for the rows after, 'p' for the rows before.
+     *
+     * @return string
+     */
+    private static function _cursorEncode($spec, array $values, $dir)
+    {
+        return rtrim(
+            strtr(
+                base64_encode(
+                    json_encode(
+                        ['v' => 1, 's' => $spec, 'k' => array_values($values), 'd' => $dir],
+                        JSON_UNESCAPED_UNICODE
+                    )
+                ),
+                '+/',
+                '-_'
+            ),
+            '='
+        );
+    }
+    /**
+     * Decodes a cursor strictly. Any defect is 400 validation.invalid.
+     *
+     * Checks the alphabet, that the base64 round-trips, that the JSON is an
+     * object with exactly v, s, k and d, v is 1, s equals the request's
+     * canonical sort spec, k has one scalar per sort key, and d is n or p.
+     *
+     * @param string $raw   The cursor parameter.
+     * @param string $spec  The canonical sort spec of this request.
+     * @param int    $count The number of sort keys, the id included.
+     *
+     * @return array ['k' => values, 'd' => 'n'|'p']
+     */
+    private static function _cursorDecode($raw, $spec, $count)
+    {
+        $bad = _('The cursor is not valid for this request.');
+        if (strlen($raw) > 2048 || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
+            self::_sendInvalid($bad);
+        }
+        $json = base64_decode(strtr($raw, '-_', '+/'), true);
+        if (false === $json
+            || rtrim(strtr(base64_encode($json), '+/', '-_'), '=') !== $raw
+        ) {
+            self::_sendInvalid($bad);
+        }
+        $c = json_decode($json, true);
+        $members = is_array($c) ? array_keys($c) : [];
+        sort($members);
+        if (['d', 'k', 's', 'v'] !== $members
+            || 1 !== $c['v']
+            || $spec !== $c['s']
+            || !in_array($c['d'], ['n', 'p'], true)
+            || !is_array($c['k'])
+            || array_keys($c['k']) !== range(0, $count - 1)
+        ) {
+            self::_sendInvalid($bad);
+        }
+        foreach ($c['k'] as $value) {
+            if (!(is_int($value) || (is_string($value) && strlen($value) <= 255))) {
+                self::_sendInvalid($bad);
+            }
+        }
+        return ['k' => $c['k'], 'd' => $c['d']];
+    }
+    /**
+     * Plans a cursor page: the ORDER BY, the keyset clause, the page size.
+     *
+     * The sort is the request's ?sort= or, with none, the id. It stops at the
+     * first id key (the id is unique, so keys after it never matter) and ends
+     * with the id, ascending, when it has none. Every key but the id must be
+     * NOT NULL in the schema manifest, and a key of a class or column the
+     * manifest does not know (a plugin's) is refused: a keyset over NULLs
+     * skips rows. Every key must be in the grid's select list, because the
+     * cursor takes its values from the raw row.
+     *
+     * The keyset clause is the expanded row comparison, with each direction
+     * its own: for (a DESC, id ASC) it is (a < v0) OR (a = v0 AND id > v1).
+     * Each value is bound with bind() into $bindings, marked rowOnly, so the
+     * filtered count never sees it. A previous page (d=p) flips every
+     * direction in the ORDER BY and in the comparison; _cursorTrim() puts the
+     * rows back in order.
+     *
+     * @param array      $classVars The class's reflected variables.
+     * @param array      $columns   The grid columns.
+     * @param array|null $sort      The validated ?sort= keys, or null.
+     * @param string     $raw       The cursor parameter, '' for the first page.
+     * @param array|null $passVars  The page request.
+     * @param array      $bindings  The bindings; the keyset values are added.
+     *
+     * @return array sort, keyset, passVars, len, d, spec, first
+     */
+    private static function _cursorPlan(
+        $classVars,
+        $columns,
+        $sort,
+        $raw,
+        $passVars,
+        &$bindings
+    ) {
+        $start = self::queryParam('start');
+        if (null !== $start && '' !== $start) {
+            self::_sendInvalid(_('The cursor parameter cannot be used with start.'));
+        }
+        $table = $classVars['databaseTable'];
+        $idColumn = (string)($classVars['databaseFields']['id'] ?? '');
+        $selected = FOGManagerController::pluck($columns, 'db');
+        $keys = [];
+        foreach ((array)$sort as $item) {
+            $keys[] = $item;
+            if ($item['column'] === $idColumn) {
+                break;
+            }
+        }
+        if (count($keys) < 1 || end($keys)['column'] !== $idColumn) {
+            $keys[] = [
+                'key' => 'id', 'table' => $table, 'column' => $idColumn, 'dir' => 'ASC'
+            ];
+        }
+        $spec = [];
+        foreach ($keys as $item) {
+            if ('' === $item['column'] || !in_array($item['column'], $selected, true)) {
+                self::_sendInvalid(
+                    sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
+                );
+            }
+            if ($item['column'] !== $idColumn
+                && false === stripos(self::columnType($table, $item['column']), 'NOT NULL')
+            ) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column can be NULL.'),
+                        $item['key']
+                    )
+                );
+            }
+            // An enum sorts by its index but compares to a bound value as
+            // text, so a keyset over it skips and repeats rows.
+            if (1 === preg_match('/^(enum|set)\b/i', self::columnType($table, $item['column']))) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column is an enum.'),
+                        $item['key']
+                    )
+                );
+            }
+            $spec[] = ('DESC' === $item['dir'] ? '-' : '') . $item['key'];
+        }
+        $spec = implode(',', $spec);
+        $decoded = '' === $raw ? ['k' => [], 'd' => 'n'] : self::_cursorDecode($raw, $spec, count($keys));
+        $flip = 'p' === $decoded['d'];
+        $order = [];
+        foreach ($keys as $item) {
+            $dir = $item['dir'];
+            if ($flip) {
+                $dir = 'ASC' === $dir ? 'DESC' : 'ASC';
+            }
+            $order[] = ['dir' => $dir] + $item;
+        }
+        $where = '';
+        if ('' !== $raw) {
+            $any = [];
+            foreach ($order as $i => $item) {
+                $all = [];
+                foreach ($order as $j => $prior) {
+                    if ($j > $i) {
+                        break;
+                    }
+                    $all[] = sprintf(
+                        '`%s`.`%s` %s %s',
+                        $table,
+                        $prior['column'],
+                        $j < $i ? '=' : ('ASC' === $prior['dir'] ? '>' : '<'),
+                        self::_bindRowOnly($bindings, (string)$decoded['k'][$j])
+                    );
+                }
+                $any[] = count($order) > 1
+                    ? '(' . implode(' AND ', $all) . ')'
+                    : implode(' AND ', $all);
+            }
+            $where = implode(' OR ', $any);
+        }
+        $len = (int)($passVars['length'] ?? 0);
+        if ($len <= 0 || $len > FOGManagerController::MAX_ROWS) {
+            $len = FOGManagerController::MAX_ROWS;
+        }
+        $passVars = (array)$passVars;
+        $passVars['start'] = 0;
+        $passVars['length'] = $len + 1;
+        return [
+            'sort' => $order,
+            'keyset' => [
+                'where' => $where,
+                'columns' => array_column($keys, 'column')
+            ],
+            'passVars' => $passVars,
+            'len' => $len,
+            'd' => $decoded['d'],
+            'spec' => $spec,
+            'first' => '' === $raw
+        ];
+    }
+    /**
+     * Binds one value with bind() and marks it for the row query only.
+     *
+     * @param array  $bindings The bindings.
+     * @param string $value    The value.
+     *
+     * @return string the placeholder
+     */
+    private static function _bindRowOnly(&$bindings, $value)
+    {
+        $key = FOGManagerController::bind($bindings, $value, \PDO::PARAM_STR);
+        $bindings[count($bindings) - 1]['rowOnly'] = true;
+        return $key;
+    }
+    /**
+     * Cuts the extra row, puts a previous page back in order, and keeps the
+     * values the next and previous cursors need.
+     *
+     * The query fetched len + 1 rows: the extra one only says there is more.
+     *
+     * @param array $data The complex() payload, with `_cursorKeys`.
+     * @param array $plan The _cursorPlan() answer.
+     *
+     * @return array the payload with `_cursor` in place of `_cursorKeys`
+     */
+    private static function _cursorTrim($data, $plan)
+    {
+        $rows = array_values((array)($data['data'] ?? []));
+        $keys = array_values((array)($data['_cursorKeys'] ?? []));
+        unset($data['_cursorKeys']);
+        if (count($keys) !== count($rows)) {
+            $keys = [];
+        }
+        $more = count($rows) > $plan['len'];
+        if ($more) {
+            $rows = array_slice($rows, 0, $plan['len']);
+            $keys = array_slice($keys, 0, $plan['len']);
+        }
+        if ('p' === $plan['d']) {
+            $rows = array_reverse($rows);
+            $keys = array_reverse($keys);
+        }
+        $data['data'] = $rows;
+        $data['_cursor'] = [
+            'more' => $more,
+            'first' => $keys[0] ?? null,
+            'last' => count($keys) ? $keys[count($keys) - 1] : null
+        ];
+        return $data;
+    }
+    /**
+     * Writes the cursor members of the list envelope.
+     *
+     * nextCursor is null when no row follows; prevCursor is null on the first
+     * page. nextUrl and prevUrl carry the cursor and no start, firstUrl and
+     * lastUrl are null, and the Link header follows from them.
+     *
+     * @param array $plan The _cursorPlan() answer.
+     *
+     * @return void
+     */
+    private static function _cursorEnvelope($plan)
+    {
+        $c = (array)(self::$data['_cursor'] ?? []);
+        unset(self::$data['_cursor']);
+        $n = count((array)(self::$data['data'] ?? []));
+        $first = $c['first'] ?? null;
+        $last = $c['last'] ?? null;
+        $more = !empty($c['more']);
+        if ('n' === $plan['d']) {
+            $next = $more && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $prev = !$plan['first'] && $n > 0 && null !== $first
+                ? self::_cursorEncode($plan['spec'], $first, 'p')
+                : null;
+        } else {
+            $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
+            $next = $n > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+        }
+        self::$data['recordsReturned'] = $n;
+        self::$data['nextCursor'] = $next;
+        self::$data['prevCursor'] = $prev;
+        self::$data['firstUrl'] = null;
+        self::$data['lastUrl'] = null;
+        self::$data['nextUrl'] = null === $next ? null : self::cursorUrl($next);
+        self::$data['prevUrl'] = null === $prev ? null : self::cursorUrl($prev);
+    }
+    /**
+     * The request's URL with a cursor, and no start. Every other parameter is
+     * kept, as pageUrl() does.
+     *
+     * @param string $cursor The cursor.
+     *
+     * @return string
+     */
+    public static function cursorUrl($cursor)
+    {
+        $uri = $_SERVER['REQUEST_URI'] ?? '';
+        $path = $uri;
+        $query = '';
+        $qpos = strpos($uri, '?');
+        if ($qpos !== false) {
+            $path = substr($uri, 0, $qpos);
+            $query = substr($uri, $qpos + 1);
+        }
+        $params = [];
+        if ($query !== '') {
+            parse_str($query, $params);
+        }
+        unset($params['start']);
+        $params['cursor'] = $cursor;
+        return $path . '?' . http_build_query($params);
     }
     /**
      * Reads ?fields= for the emitter, once the keys are known to be valid.
@@ -6293,6 +6664,12 @@ class Route extends FOGBase
         if (!$inputoverride && count($whereItems ?: []) < 1) {
             $whereItems = self::getsearchbody($class);
         }
+        // The route's own read has now taken the request's filter. A filter
+        // still captured is the one a path filter outranked: drop it, so no
+        // later pass can read it without the key checks.
+        if (!$inputoverride) {
+            self::takeRequestFilter();
+        }
         return $whereItems;
     }
     /**
@@ -6400,22 +6777,33 @@ class Route extends FOGBase
 
         // A field the emitter strips must not be searchable either. Keyed on
         // 'dt' because that is the name a DataTables request asks for.
-        $unsearchable = self::unfilterableFields($classname);
-        if (count($unsearchable)) {
-            foreach ($columns as $ci => $col) {
-                if (in_array($col['dt'] ?? '', $unsearchable, true)) {
-                    $columns[$ci]['nosearch'] = true;
-                }
-            }
-        }
+        $columns = self::_flagColumns(
+            $columns,
+            self::unfilterableFields($classname),
+            'nosearch'
+        );
         // The same for ordering: a DataTables order[] on a column whose value
         // is hidden for some rows is a way to read it. See order().
-        $unorderable = self::_hiddenValueFields($classname);
-        if (count($unorderable)) {
-            foreach ($columns as $ci => $col) {
-                if (in_array($col['dt'] ?? '', $unorderable, true)) {
-                    $columns[$ci]['noorder'] = true;
-                }
+        return self::_flagColumns(
+            $columns,
+            self::_hiddenValueFields($classname),
+            'noorder'
+        );
+    }
+    /**
+     * Sets a flag on every grid column whose output name is in a list.
+     *
+     * @param array  $columns The grid columns.
+     * @param array  $names   Output ('dt') names to flag.
+     * @param string $flag    The flag: nosearch or noorder.
+     *
+     * @return array the columns
+     */
+    private static function _flagColumns($columns, array $names, $flag)
+    {
+        foreach ($columns as $ci => $col) {
+            if (in_array($col['dt'] ?? '', $names, true)) {
+                $columns[$ci][$flag] = true;
             }
         }
         return $columns;
@@ -6552,12 +6940,14 @@ class Route extends FOGBase
             // ?sort= and ?fields= of the dispatched list route only, and
             // checked here, before the first query is built or run.
             $querySort = null;
+            $cursorRaw = null;
             if ($ownerScope
                 && 'list' === self::$_queryRoute
                 && !self::$countOnly
             ) {
                 $querySort = self::_requestSort($class);
                 self::_armFields($class, 'list');
+                $cursorRaw = self::queryParam('cursor');
             }
 
             // Operator maps (a[gte]=x) are compiled apart from the plain
@@ -6577,6 +6967,18 @@ class Route extends FOGBase
                 $where,
                 self::_operatorWhere($classVars, $opItems, $opBindings)
             );
+            // A filter on a setting's value, in any form, never counts or
+            // lists a sensitive setting: the exclusion is in the SQL, so the
+            // rows, recordsFiltered and /count agree.
+            if ('setting' === $classname
+                && is_array($whereItems)
+                && array_key_exists('value', $whereItems)
+            ) {
+                $where = self::_andWhere(
+                    $where,
+                    self::_sensitiveSettingExclusion($classVars, $opBindings)
+                );
+            }
 
             $columns = self::_listColumns(
                 $classname,
@@ -6584,6 +6986,22 @@ class Route extends FOGBase
                 $tmpcolumns,
                 $tableID
             );
+
+            // ?cursor= : keyset paging. Plans the ORDER BY, the keyset clause
+            // and the page size, and checks the cursor, before any query.
+            $cursorPlan = null;
+            if (null !== $cursorRaw) {
+                $cursorPlan = self::_cursorPlan(
+                    $classVars,
+                    $columns,
+                    $querySort,
+                    (string)$cursorRaw,
+                    $pass_vars,
+                    $opBindings
+                );
+                $querySort = $cursorPlan['sort'];
+                $pass_vars = $cursorPlan['passVars'];
+            }
 
             // The site boundary goes into the QUERY, not onto the rows.
             //
@@ -6631,8 +7049,12 @@ class Route extends FOGBase
                 $orderby,
                 self::$countOnly,
                 $querySort,
-                $opBindings
+                $opBindings,
+                null === $cursorPlan ? null : $cursorPlan['keyset']
             );
+            if (null !== $cursorPlan) {
+                self::$data = self::_cursorTrim(self::$data, $cursorPlan);
+            }
             self::$HookManager->processEvent(
                 'API_MASSDATA_MAPPING',
                 [
@@ -6664,7 +7086,11 @@ class Route extends FOGBase
                 $class,
                 $classname
             );
-            self::paginate(null !== $pass_vars ? $pass_vars : []);
+            if (null !== $cursorPlan) {
+                self::_cursorEnvelope($cursorPlan);
+            } else {
+                self::paginate(null !== $pass_vars ? $pass_vars : []);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         } finally {
@@ -15323,7 +15749,7 @@ class Route extends FOGBase
                 $orderby = 'name';
             }
 
-            $whereItems = self::handleWhereItems($whereItems);
+            $whereItems = self::handleWhereItems($whereItems, null, true);
             // If the caller passed any filter as an empty array, they mean
             // "value IN ()" — logically match nothing. Stripping the empty key
             // and letting the rest of the WHERE run would silently broaden

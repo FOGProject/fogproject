@@ -132,9 +132,6 @@ $anySqlHas = static function (array $r, $text) {
     }
     return false;
 };
-$enc = static function ($filter) {
-    return rawurlencode($filter);
-};
 $readsHosts = static function (array $r) {
     foreach ($r['sql'] as $s) {
         if (1 === preg_match('/\bFROM\s+`hosts`/i', (string)$s)) {
@@ -148,7 +145,7 @@ $readsHosts = static function (array $r) {
 $ops = ['gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<=', 'ne' => '<>', 'like' => 'LIKE'];
 foreach ($ops as $op => $sqlOp) {
     $value = 'zq9' . $op . 'xv';
-    $r = $run('/fog/host?filter=' . $enc("name[$op]=$value"));
+    $r = $run('/fog/host?filter=' . rawurlencode("name[$op]=$value"));
     $row = $rowSql($r);
     $t->check("$op: answers 200 (got {$r['status']})", 200 === $r['status']);
     $t->check(
@@ -160,14 +157,14 @@ foreach ($ops as $op => $sqlOp) {
 }
 
 // like turns * into %.
-$r = $run('/fog/host?filter=' . $enc('name[like]=ab*cd'));
+$r = $run('/fog/host?filter=' . rawurlencode('name[like]=ab*cd'));
 $t->check('like: * becomes % in the bound value', [':binding_0' => 'ab%cd'] === $bound($r, $rowSql($r)));
 
 // A date window on hosts.createdTime: two operators AND together.
 $from = '2026-01-02 03:04:05';
 $to = '2026-02-03';
 $window = "createdTime[gte]=$from&createdTime[lt]=$to";
-$r = $run('/fog/host?filter=' . $enc($window));
+$r = $run('/fog/host?filter=' . rawurlencode($window));
 $row = $rowSql($r);
 $t->check('date window answers 200 (got ' . $r['status'] . ')', 200 === $r['status']);
 $t->check(
@@ -193,7 +190,7 @@ $t->check('path form: same row SQL as ?filter=', '' !== $rowSql($p) && $rowSql($
 $t->check('path form: same bindings', $bound($p, $rowSql($p)) === $bound($r, $row));
 
 // count shares the operator.
-$r = $run('/fog/host/count?filter=' . $enc($window));
+$r = $run('/fog/host/count?filter=' . rawurlencode($window));
 $cnt = $filteredSql($r);
 $t->check('count answers 200 (got ' . $r['status'] . ')', 200 === $r['status']);
 $t->check('count: the clause is in the count query', false !== strpos($cnt, '`hosts`.`hostCreateDate` >= :binding_0'));
@@ -201,59 +198,59 @@ $t->check('count: the values are bound', [':binding_0' => $from, ':binding_1' =>
 
 // Bad dates, on a date column only.
 foreach (['2026-13-45', '2026-1-2', '2026-01-02T03:04:05', '2026-01-02 03:04', 'yesterday', '2026-02-30'] as $bad) {
-    $r = $run('/fog/host?filter=' . $enc("createdTime[gte]=$bad"));
+    $r = $run('/fog/host?filter=' . rawurlencode("createdTime[gte]=$bad"));
     $t->check(
         "bad date $bad is 400 validation.invalid (got {$r['status']})",
         400 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null)
     );
     $t->check("bad date $bad runs no host query", !$readsHosts($r));
 }
-$r = $run('/fog/api/v1/host?filter=' . $enc('createdTime[gte]=nope'));
+$r = $run('/fog/api/v1/host?filter=' . rawurlencode('createdTime[gte]=nope'));
 $t->check('bad date is 422 on /api/v1 (got ' . $r['status'] . ')', 422 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
-$r = $run('/fog/host?filter=' . $enc('deployed[lt]=2026-05-06'));
+$r = $run('/fog/host?filter=' . rawurlencode('deployed[lt]=2026-05-06'));
 $t->check('a datetime column takes Y-m-d', 200 === $r['status']);
-$r = $run('/fog/host?filter=' . $enc('name[gt]=2026-13-45'));
+$r = $run('/fog/host?filter=' . rawurlencode('name[gt]=2026-13-45'));
 $t->check('a text column takes any value', 200 === $r['status']);
 
 // Unknown operator, empty value, array value.
-$r = $run('/fog/host?filter=' . $enc('name[between]=x'));
+$r = $run('/fog/host?filter=' . rawurlencode('name[between]=x'));
 $t->check('unknown operator is 400 validation.invalid (got ' . $r['status'] . ')', 400 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
 $t->check('the error names the key and the operator', false !== strpos((string)($r['json']['error'] ?? ''), 'name') && false !== strpos((string)($r['json']['error'] ?? ''), 'between'));
 $t->check('unknown operator runs no host query', !$readsHosts($r));
-$r = $run('/fog/api/v1/host?filter=' . $enc('name[between]=x'));
+$r = $run('/fog/api/v1/host?filter=' . rawurlencode('name[between]=x'));
 $t->check('unknown operator is 422 on /api/v1', 422 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
-$r = $run('/fog/host?filter=' . $enc('name[gt]='));
+$r = $run('/fog/host?filter=' . rawurlencode('name[gt]='));
 $t->check('an empty operator value is 400 validation.invalid', 400 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
-$r = $run('/fog/host?filter=' . $enc('name[gt][]=a'));
+$r = $run('/fog/host?filter=' . rawurlencode('name[gt][]=a'));
 $t->check('an array operator value is 400 validation.invalid', 400 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
 $t->check('empty and array values run no host query', !$readsHosts($r));
 
 // Secret and unknown keys are refused with an operator, as without one.
-$r = $run('/fog/host?filter=' . $enc('ADPass[gt]=a'));
+$r = $run('/fog/host?filter=' . rawurlencode('ADPass[gt]=a'));
 $t->check('a secret field with an operator is 400 (got ' . $r['status'] . ')', 400 === $r['status']);
 $t->check('the secret-field refusal runs no host query', !$readsHosts($r));
-$r = $run('/fog/host?filter=' . $enc('token[like]=a*'));
+$r = $run('/fog/host?filter=' . rawurlencode('token[like]=a*'));
 $t->check('a second secret field with an operator is 400', 400 === $r['status'] && !$readsHosts($r));
-$r = $run('/fog/host?filter=' . $enc('bogus[gt]=a'));
+$r = $run('/fog/host?filter=' . rawurlencode('bogus[gt]=a'));
 $t->check('an unknown key with an operator is request.unknown_filter', 400 === $r['status'] && 'request.unknown_filter' === ($r['json']['code'] ?? null));
 
 // Plain equality and the comma list keep their shape: values quoted inline,
 // no binding from the filter.
-$r = $run('/fog/host?filter=' . $enc('name=plainone'));
+$r = $run('/fog/host?filter=' . rawurlencode('name=plainone'));
 $row = $rowSql($r);
 $t->check('plain equality keeps `hostName` = inline', 1 === preg_match("/WHERE\s+`hostName` = 'plainone'\s/", $row));
 $t->check('plain equality binds nothing', [] === $bound($r, $row));
-$r = $run('/fog/host?filter=' . $enc('name=plaina,plainb'));
+$r = $run('/fog/host?filter=' . rawurlencode('name=plaina,plainb'));
 $row = $rowSql($r);
 $t->check('a comma list keeps IN (...) inline', 1 === preg_match("/WHERE\s+`hostName` IN \('plaina','plainb'\)\s/", $row));
 $t->check('a comma list binds nothing', [] === $bound($r, $row));
-$r = $run('/fog/host?filter=' . $enc('name=pla*'));
+$r = $run('/fog/host?filter=' . rawurlencode('name=pla*'));
 $t->check('a plain wildcard keeps LIKE inline', 1 === preg_match("/WHERE\s+`hostName` LIKE 'pla%'\s/", $rowSql($r)));
-$r = $run('/fog/host?filter=' . $enc('name[]=x1&name[]=x2'));
+$r = $run('/fog/host?filter=' . rawurlencode('name[]=x1&name[]=x2'));
 $t->check('a numeric-key array stays an IN list', 200 === $r['status'] && 1 === preg_match("/`hostName` IN \('x1','x2'\)/", $rowSql($r)));
 
 // An operator beside a plain filter: both apply, the plain one unchanged.
-$r = $run('/fog/host?filter=' . $enc('name=plainone&createdTime[gte]=2026-01-02'));
+$r = $run('/fog/host?filter=' . rawurlencode('name=plainone&createdTime[gte]=2026-01-02'));
 $row = $rowSql($r);
 $t->check(
     'plain and operator filters ANDed',
@@ -262,11 +259,57 @@ $t->check(
 
 // names and ids cannot bind an operator, so they refuse it.
 foreach (['names', 'ids'] as $route) {
-    $r = $run("/fog/host/$route?filter=" . $enc('name[gt]=a'));
+    $r = $run("/fog/host/$route?filter=" . rawurlencode('name[gt]=a'));
     $t->check("$route refuses an operator (got {$r['status']})", 400 === $r['status'] && 'validation.invalid' === ($r['json']['code'] ?? null));
     $t->check("$route runs no host query on a refusal", !$readsHosts($r));
-    $r = $run("/fog/api/v1/host/$route?filter=" . $enc('name[gt]=a'));
+    $r = $run("/fog/api/v1/host/$route?filter=" . rawurlencode('name[gt]=a'));
     $t->check("$route refusal is 422 on /api/v1", 422 === $r['status']);
 }
+
+// The request's ?filter= is taken and checked once. A path filter that holds
+// only operator maps used to leave it for _buildSql(), which read it with no
+// class and so no key check: a secret-field prefix oracle.
+foreach (['count', 'list'] as $route) {
+    $r = $run("/fog/host/$route/" . rawurlencode('createdTime[gte]=2000-01-01') . '?filter=' . rawurlencode('sec_tok=ab*'));
+    $t->check(
+        "host/$route: a secret field in ?filter= beside an operator path is not queried (got {$r['status']})",
+        !$anySqlHas($r, 'hostSecToken` LIKE') && !$anySqlHas($r, "'ab%'") && !$anySqlHas($r, 'hostSecToken` =')
+    );
+}
+$r = $run('/fog/host/list/' . rawurlencode('createdTime[gte]=2000-01-01') . '?filter=' . rawurlencode('sec_tok=ab*'));
+$t->check('the path operator filter still applies', 1 === preg_match('/`hosts`\.`hostCreateDate` >= :binding_0/', $rowSql($r)));
+$r = $run('/fog/setting/list/' . rawurlencode('id[gt]=0') . '?filter=' . rawurlencode('value=guess*'));
+$t->check('setting: a value filter beside an operator path is not queried', !$anySqlHas($r, 'guess'));
+$r = $run('/fog/host/names/' . rawurlencode('name=zzplain') . '?filter=' . rawurlencode('sec_tok=ab*'));
+$t->check('names: a path filter outranks ?filter=, which is never read', !$anySqlHas($r, "'ab%'"));
+
+// _operatorWhere() commits its bindings only with the clause that uses them.
+FogTestHarness::boot('api-filter-operators');
+FogTestHarness::fakeDb();
+$vars = \FOG\Base\FOGCore::getClass('Host', '', true);
+$m = new \ReflectionMethod(\FOG\Router\Route::class, '_operatorWhere');
+if (PHP_VERSION_ID < 80100) {
+    $m->setAccessible(true);
+}
+/**
+ * Calls _operatorWhere() and returns the clause and the bindings it left.
+ *
+ * @param array $ops The operator map.
+ *
+ * @return array [clause, bindings]
+ */
+$operatorWhere = static function (array $ops) use ($m, $vars) {
+    // Decoded, so the static analyzer does not read the by-reference
+    // argument as the literal empty array.
+    $bindings = (array)json_decode('[]', true);
+    $args = [$vars, $ops, &$bindings];
+    $clause = $m->invokeArgs(null, $args);
+    return [$clause, (array)json_decode((string)json_encode($args[2]), true)];
+};
+list($clause, $left) = $operatorWhere(['name' => ['gt' => 'a'], 'bogus' => ['gt' => 'b']]);
+$t->check('an undeclared key makes the clause match nothing', '1=0' === $clause);
+$t->check('and leaves no binding behind', 0 === count($left));
+list($clause, $left) = $operatorWhere(['name' => ['gt' => 'a']]);
+$t->check('a good clause commits its binding', 1 === preg_match('/:binding_0$/', (string)$clause) && 1 === count($left));
 
 $t->finish();
