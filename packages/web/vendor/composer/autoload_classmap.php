@@ -498,6 +498,7 @@ return array(
     'FOG\\Util\\StorageScripts' => $baseDir . '/src/Util/StorageScripts.php',
     'FOG\\Util\\SyncPathRules' => $baseDir . '/src/Util/SyncPathRules.php',
     'FOG\\Util\\Timer' => $baseDir . '/src/Util/Timer.php',
+    'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
     'FastRoute\\BadRouteException' => $vendorDir . '/nikic/fast-route/src/BadRouteException.php',
     'FastRoute\\DataGenerator' => $vendorDir . '/nikic/fast-route/src/DataGenerator.php',
     'FastRoute\\DataGenerator\\CharCountBased' => $vendorDir . '/nikic/fast-route/src/DataGenerator/CharCountBased.php',

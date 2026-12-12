@@ -535,6 +535,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\StorageScripts' => __DIR__ . '/../..' . '/src/Util/StorageScripts.php',
         'FOG\\Util\\SyncPathRules' => __DIR__ . '/../..' . '/src/Util/SyncPathRules.php',
         'FOG\\Util\\Timer' => __DIR__ . '/../..' . '/src/Util/Timer.php',
+        'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',
         'FastRoute\\BadRouteException' => __DIR__ . '/..' . '/nikic/fast-route/src/BadRouteException.php',
         'FastRoute\\DataGenerator' => __DIR__ . '/..' . '/nikic/fast-route/src/DataGenerator.php',
         'FastRoute\\DataGenerator\\CharCountBased' => __DIR__ . '/..' . '/nikic/fast-route/src/DataGenerator/CharCountBased.php',

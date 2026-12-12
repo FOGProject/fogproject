@@ -22,6 +22,7 @@ use FOG\Managers\APITokenManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\TokenIssueForm;
 
 /**
  * User management page.
@@ -1030,6 +1031,8 @@ class UserManagement extends FOGPage
             . '<th>' . _('Created') . '</th>'
             . '<th>' . _('Created By') . '</th>'
             . '<th>' . _('Last Used') . '</th>'
+            . '<th>' . _('Scope') . '</th>'
+            . '<th>' . _('Expires') . '</th>'
             . '<th width="22">' . _('Enabled') . '</th>'
             . '</tr></thead><tbody></tbody></table>';
 
@@ -1059,6 +1062,8 @@ class UserManagement extends FOGPage
                 )
                 . '</div>';
             $issueBody .= '</div>';
+            // Access mode, the Custom permission list and the expiry date.
+            $issueBody .= TokenIssueForm::fields();
             $issueBody .= '<p class="form-text mb-0">'
                 . _('Required, and unique for this account &mdash; it is the '
                     . 'only thing that tells one token from another when it '
@@ -1216,8 +1221,10 @@ class UserManagement extends FOGPage
                 'lastUsed' => '' === $token['lastUsed']
                     ? _('Never')
                     : $token['lastUsed'],
+                // 'scopes' is null for a full-access token, else the list;
+                // 'expires' is "Never" or a date in the display zone.
                 'enabled' => $token['enabled'] ? 1 : 0
-            ];
+            ] + TokenIssueForm::gridFields($token);
         }
 
         self::jsonSend(
@@ -1443,7 +1450,44 @@ class UserManagement extends FOGPage
             );
         }
 
-        $token = $uid > 0 ? APIToken::generate($uid, $name) : false;
+        // Access mode, permission list and expiry. A refusal here is the
+        // administrator's input, so it is a 400 and not a server fault.
+        $access = TokenIssueForm::fromPost($uid);
+        if (isset($access['error'])) {
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => $access['error'],
+                        'title' => _('API Token Failed')
+                    ]
+                )
+            );
+        }
+
+        // The acting user is the issuer: generate() holds a token issued for
+        // someone else to what the issuer holds (#2737).
+        $token = $uid > 0
+            ? APIToken::generate(
+                $uid,
+                $name,
+                $access['scopes'],
+                $access['expires'],
+                (int)self::$FOGUser->get('id')
+            )
+            : false;
+        $refusal = TokenIssueForm::refusal($token);
+        if (null !== $refusal) {
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => $refusal,
+                        'title' => _('API Token Failed')
+                    ]
+                )
+            );
+        }
         if (APIToken::DUPLICATE_NAME === $token) {
             // A user's token names are unique so the list stays readable
             // when it comes time to revoke one. Refused rather than

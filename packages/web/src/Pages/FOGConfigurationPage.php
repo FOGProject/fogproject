@@ -41,6 +41,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\TokenIssueForm;
 
 /**
  * The FOG Configuration Page display.
@@ -3836,9 +3837,13 @@ class FOGConfigurationPage extends FOGPage
             _('Created'),
             _('Created By'),
             _('Last Used'),
+            _('Scope'),
+            _('Expires'),
             _('Enabled')
         ];
         $this->attributes = [
+            [],
+            [],
             [],
             [],
             [],
@@ -3954,6 +3959,8 @@ class FOGConfigurationPage extends FOGPage
                 )
                 . '</div>';
             $issueBody .= '</div>';
+            // Access mode, the Custom permission list and the expiry date.
+            $issueBody .= TokenIssueForm::fields();
 
             $modals .= self::makeModal(
                 'issueTokenModal',
@@ -4132,8 +4139,10 @@ class FOGConfigurationPage extends FOGPage
                 'lastUsed' => '' === $token['lastUsed']
                     ? _('Never')
                     : $token['lastUsed'],
+                // 'scopes' is null for a full-access token, else the list;
+                // 'expires' is "Never" or a date in the display zone.
                 'enabled' => $token['enabled'] ? 1 : 0
-            ];
+            ] + TokenIssueForm::gridFields($token);
         }
 
         $this->jsonSend(
@@ -4323,7 +4332,38 @@ class FOGConfigurationPage extends FOGPage
             );
         }
 
-        $token = APIToken::generate($forUserID, $name);
+        // Access mode, permission list and expiry. A refusal here is the
+        // administrator's input, so it is a 400 and not a server fault.
+        $access = TokenIssueForm::fromPost($forUserID);
+        if (isset($access['error'])) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => $access['error'],
+                    'title' => _('API Token Failed')
+                ]
+            );
+        }
+
+        // The acting user is the issuer: generate() holds a token issued for
+        // someone else to what the issuer holds (#2737).
+        $token = APIToken::generate(
+            $forUserID,
+            $name,
+            $access['scopes'],
+            $access['expires'],
+            (int)self::$FOGUser->get('id')
+        );
+        $refusal = TokenIssueForm::refusal($token);
+        if (null !== $refusal) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => $refusal,
+                    'title' => _('API Token Failed')
+                ]
+            );
+        }
         if (APIToken::DUPLICATE_NAME === $token) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

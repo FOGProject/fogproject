@@ -210,6 +210,10 @@ const TABLE = [
     // that identity's reach. The audit is a reader of the answer, not its
     // owner. See ADR 0033.
     'Identity' => 'Auth',
+    // Auth: it holds the scope list of the Bearer token a request came in
+    // on, and Authorization::getPermissions() reads it to narrow the owner's
+    // permissions (ADR 0052).
+    'TokenScope' => 'Auth',
     // Assign, not Items: it is policy, not a row. Resolver decides WHAT A
     // HOST IS ASSIGNED out of its own associations plus what its groups
     // grant, and putting it next to the ORM models in Items would say it

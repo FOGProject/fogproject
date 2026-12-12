@@ -116,7 +116,8 @@ class APITokenManager extends FOGManagerController
      * @param int $actingUserID Whose visibility applies.
      *
      * @return array Rows: id, userID, userName, name, enabled, createdTime,
-     *               createdBy, lastUsed. Empty when the user may see none.
+     *               createdBy, lastUsed, scopes, expires. Empty when the
+     *               user may see none.
      */
     public function visibleTo($actingUserID)
     {
@@ -142,7 +143,8 @@ class APITokenManager extends FOGManagerController
         // leave a credential nobody can find in order to delete it.
         $sql = 'SELECT `t`.`atID`, `t`.`atUserID`, `t`.`atName`,'
             . ' `t`.`atEnabled`, `t`.`atCreatedTime`, `t`.`atCreatedBy`,'
-            . ' `t`.`atLastUsed`, `u`.`uName`'
+            . ' `t`.`atLastUsed`, `t`.`atScopes`, `t`.`atExpires`,'
+            . ' `u`.`uName`'
             . ' FROM `apiTokens` `t`'
             . ' LEFT JOIN `users` `u` ON `u`.`uID` = `t`.`atUserID`'
             . $where
@@ -164,7 +166,11 @@ class APITokenManager extends FOGManagerController
                 'enabled' => '1' === (string)$row['atEnabled'],
                 'createdTime' => (string)$row['atCreatedTime'],
                 'createdBy' => (string)$row['atCreatedBy'],
-                'lastUsed' => trim((string)$row['atLastUsed'])
+                'lastUsed' => trim((string)$row['atLastUsed']),
+                // null is full access; an unreadable list is [] (deny all),
+                // the same reading APIToken::scopes() gives the router.
+                'scopes' => APIToken::decodeScopes($row['atScopes'] ?? ''),
+                'expires' => trim((string)($row['atExpires'] ?? ''))
             ];
         }
         return $out;

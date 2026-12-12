@@ -595,7 +595,20 @@ class APIToken extends FOGController
      */
     public function scopes()
     {
-        $raw = trim((string)$this->get('scopes'));
+        return self::decodeScopes($this->get('scopes'));
+    }
+
+    /**
+     * Decodes a stored atScopes value. scopes() reads through this, and so
+     * does the token grid, which holds raw rows and not models.
+     *
+     * @param mixed $value The column value.
+     *
+     * @return array|null As scopes().
+     */
+    public static function decodeScopes($value)
+    {
+        $raw = trim((string)$value);
         if ('' === $raw) {
             return null;
         }
