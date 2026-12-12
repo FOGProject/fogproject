@@ -290,8 +290,23 @@ class WebhookSender extends FOGService
     {
         Authorization::resetCache();
         SiteScope::forgetCaches();
+        // The guard's own-address set is rebuilt once per pass, so a name
+        // resolves once per pass and DNS edits reach a long-lived daemon.
+        UrlGuard::resetCache();
         $fanned = self::fanOut();
         $sent = self::drain();
+        // A self name that resolves to nothing adds no address to the guard
+        // (it fails open). Say so once per pass, not once per URL.
+        $unresolved = array_unique(UrlGuard::unresolvedNames());
+        if ([] !== $unresolved) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Webhook URL guard: these server names do not resolve and are not checked'),
+                    implode(', ', $unresolved)
+                )
+            );
+        }
         return [$fanned, $sent];
     }
 
@@ -421,10 +436,11 @@ class WebhookSender extends FOGService
             try {
                 // Fail closed: the owner is checked again at send time,
                 // because the fan-out may be minutes or retries old.
+                $host = self::_hostOf($row);
                 $key = (int)$row['wepOwnerID'] . ':' . $row['wevWireName']
-                    . ':' . self::_hostOf($row);
+                    . ':' . $host;
                 if (!isset($may[$key])) {
-                    $may[$key] = self::_ownerMay($row);
+                    $may[$key] = self::_ownerMay($row, $host);
                 }
                 if (!$may[$key]) {
                     self::_refuseOwner($row);
@@ -476,16 +492,16 @@ class WebhookSender extends FOGService
     /**
      * May the endpoint's owner still receive this delivery's event.
      *
-     * @param array $row The delivery row from drain().
+     * @param array  $row  The delivery row from drain().
+     * @param string $host The host id from _hostOf(), '' when hostless.
      *
      * @return bool
      */
-    private static function _ownerMay(array $row)
+    private static function _ownerMay(array $row, $host)
     {
         if ('webhook.test' === (string)$row['wevWireName']) {
             return Matcher::ownerMayReceiveTest((int)$row['wepOwnerID']);
         }
-        $host = self::_hostOf($row);
         return Matcher::ownerMayReceive(
             (int)$row['wepOwnerID'],
             '' === $host ? null : (int)$host

@@ -237,12 +237,18 @@ DB_password="dbsecret"; SVC_password="svcsecret"
 for kv in "${GOOD_VALUES[@]}"; do printf -v "${kv%%=*}" '%s' "${kv#*=}"; done
 PKI_san_dns_names="fog-alias.example.org docs.example.org"
 PKI_san_ip_addresses="10.0.0.5 2001:db8::5"
+# --extra-server-ip values: 198.51.100.7 and 203.0.113.9 are plain valid
+# addresses, 999.1.1.1 fails validip and is dropped, 010.000.0.1 and 010.008.0.1
+# carry leading zeros (08 is bad octal to bash) and are written 10.0.0.1 and
+# 10.8.0.1.
+PKI_extra_ip_addresses="198.51.100.7 999.1.1.1 203.0.113.9 010.000.0.1 010.008.0.1"
 PKI_web_vhost_cert="/etc/fog/pki/web/leaf/.webLeaf.pem"; PKI_web_vhost_key="/etc/fog/pki/web/leaf/.webLeaf.key"
 writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "32" ".fognetwork holds 20 settings and the twelve copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "33" ".fognetwork holds 20 settings and the thirteen copies"
+grep -q "^NET_extra_server_ips='198.51.100.7 203.0.113.9 10.0.0.1 10.8.0.1'$" "$NETF" && ok "the NET_extra_server_ips copy keeps the valid --extra-server-ip addresses only, leading zeros stripped (010.000.0.1 is 10.0.0.1, 010.008.0.1 is 10.8.0.1)" || bad "the NET_extra_server_ips copy is missing or wrong"
 grep -q "^NET_hostname='fog.example.org'$" "$NETF" && ok "the NET_hostname copy is there" || bad "the NET_hostname copy is missing"
 grep -q "^PKI_san_dns_names='fog-alias.example.org docs.example.org'$" "$NETF" && ok "the PKI_san_dns_names copy is there" || bad "the PKI_san_dns_names copy is missing"
 grep -q "^PKI_san_ip_addresses='10.0.0.5 2001:db8::5'$" "$NETF" && ok "the PKI_san_ip_addresses copy is there, IPv6 included" || bad "the PKI_san_ip_addresses copy is missing"

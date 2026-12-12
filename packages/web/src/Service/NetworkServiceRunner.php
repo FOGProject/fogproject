@@ -217,6 +217,9 @@ class NetworkServiceRunner extends FOGService
         'PKI_web_leaf_external',
         // Kept by a Network Settings save, and changed by a names request.
         'NET_extra_server_names',
+        // The --extra-server-ip copy for the webhook URL guard. Kept so a save
+        // does not drop it, in the installer's order.
+        'NET_extra_server_ips',
         // The boot file names the installer resolved (#2267), for the PXE
         // Health page. Kept so a Network Settings save does not drop them.
         'NET_boot_bios', 'NET_boot_uefi32', 'NET_boot_uefi64', 'NET_boot_arm64',

@@ -10365,6 +10365,10 @@ loadNetworkSettings() {
             # The resolved boot file names (#2267), published for the PXE Health
             # page. writeUpdateFile recomputes them from BOOT_ on every run.
             NET_boot_bios|NET_boot_uefi32|NET_boot_uefi64|NET_boot_arm64) continue ;;
+            # The --extra-server-ip copy, for the webhook URL guard (see
+            # writeUpdateFile). PKI_extra_ip_addresses in .fogsettings is the
+            # only source, so this line is ignored.
+            NET_extra_server_ips) continue ;;
             # The names the Network -> DNS Names page added (#2313). Unlike the
             # copies above, .fognetwork OWNS this key: FOGNetworkServices
             # writes it, and the installer reads it here so a later install or
@@ -11900,6 +11904,31 @@ writeUpdateFile() {
     for nkey in NET_boot_bios NET_boot_uefi32 NET_boot_uefi64 NET_boot_arm64; do
         _bootPathValid "${!nkey}" || printf -v "$nkey" '%s' ""
     done
+    # The --extra-server-ip addresses (PKI_extra_ip_addresses), published for
+    # the webhook URL guard: a NAT-only address is on no interface, so the web
+    # cannot learn it from the kernel, and .fogsettings is not readable by the
+    # web. A copy: derived here on every write, and the loader ignores the
+    # line. Only IPv4 addresses that pass validip are kept, single-spaced, so
+    # the line holds no quote and no line break.
+    # Each octet loses its leading zeros (010.000.0.1 is written 10.0.0.1; 0
+    # stays 0): a leading zero reads as octal in some parsers, so the web
+    # would otherwise compare a different address from the one the installer
+    # means. 10# forces base 10 in the arithmetic. The strip comes BEFORE
+    # validip: validip compares with -le, which reads 08 and 09 as bad octal.
+    # Each octet must be 1 to 3 digits first, so nothing else reaches $((..)).
+    local NET_extra_server_ips="" xip xo xn
+    local -a xoct
+    for xip in ${PKI_extra_ip_addresses}; do
+        IFS=. read -ra xoct <<< "$xip"
+        [[ ${#xoct[@]} -eq 4 ]] || continue
+        xn=""
+        for xo in "${xoct[@]}"; do
+            [[ $xo =~ ^[0-9]{1,3}$ ]] || { xn=""; break; }
+            xn="${xn:+$xn.}$((10#$xo))"
+        done
+        [[ -n $xn && $(validip "$xn" 2>/dev/null) -eq 0 ]] || continue
+        NET_extra_server_ips="${NET_extra_server_ips:+$NET_extra_server_ips }${xn}"
+    done
     {
         echo "## Written by the FOG installer."
         echo "## The DHCP, DNS and router advertisement settings."
@@ -11933,6 +11962,8 @@ writeUpdateFile() {
         # the DNS Names page added. loadNetworkSettings read it into this
         # variable before this write, so the rewrite keeps it.
         settingLine NET_extra_server_names
+        # The --extra-server-ip addresses, a copy for the webhook URL guard.
+        settingLine NET_extra_server_ips
         # The resolved boot file names, for the PXE Health page (#2267). A copy:
         # derived above on every write, and the loader ignores the lines.
         settingLine NET_boot_bios

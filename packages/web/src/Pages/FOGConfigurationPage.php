@@ -5387,8 +5387,7 @@ class FOGConfigurationPage extends FOGPage
             _('Copy this secret now'),
             '<p>'
             . _('This is the only time the secret is shown. FOG stores it '
-                . 'encrypted and cannot show it again. You will not see this '
-                . 'again.')
+                . 'encrypted and cannot show it again.')
             . '</p>'
             . '<input type="text" class="form-control" readonly '
             . 'id="webhook-secret-value"/>',

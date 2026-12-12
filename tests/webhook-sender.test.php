@@ -159,8 +159,15 @@ $dns = [
     'meta.example' => ['169.254.169.254'],
     'lan.example' => ['192.168.77.5'],
     'dual.example' => ['93.184.216.34', '2001:db8::5'],
-    'self.example' => ['192.168.1.50']
+    'self.example' => ['192.168.1.50'],
+    'alias.example' => ['203.0.113.9'],
+    'san.example' => ['203.0.113.21'],
+    'host.example' => ['203.0.113.22'],
+    // A wildcard SAN entry names no host: the guard must not look it up.
+    '*.wild.example' => ['203.0.113.30']
 ];
+// The guard reads .fognetwork: none here unless a check sets one.
+UrlGuard::$networkFile = '/nonexistent/.fognetwork';
 UrlGuard::$resolver = static function ($host) use ($dns) {
     // S2: a host spelled in a way only the guard's own name check can
     // refuse still "resolves" to a public address here. Otherwise the fake
@@ -237,7 +244,12 @@ $t->check(
 $t->check('a public name is allowed', $ok('https://good.example/hook'));
 $t->check('a punycode IDN is a valid name (it then resolves or not)', 'The URL name does not resolve' === UrlGuard::check('http://xn--bcher-kva.example/')['reason']);
 $t->check('a trailing dot on a name is valid (the fake resolver has no such key, so it reaches the lookup)', 'The URL name does not resolve' === UrlGuard::check('https://good.example./hook')['reason']);
-$t->check('a bracketed IPv6 literal still parses', 'The URL holds an address that is not valid' !== UrlGuard::check('http://[2001:db8::1]:8080/')['reason']);
+$bracketed = UrlGuard::check('http://[2001:db8::1]:8080/');
+$t->check(
+    'a bracketed IPv6 literal with a port parses, and is allowed with that one address',
+    true === $bracketed['ok'] && '' === $bracketed['reason']
+    && ['2001:db8::1'] === $bracketed['addresses']
+);
 $t->check(
     'and the checked addresses are returned',
     ['93.184.216.34'] === UrlGuard::check('https://good.example/hook')['addresses']
@@ -285,6 +297,105 @@ foreach ($selfUrls as $label => $url) {
     $allowed = $ok($url);
     $t->check("self: $label is refused, and allowed at ALLOW_SELF=1", !$r['ok'] && $allowed);
 }
+// The addresses only .fognetwork knows: NET_extra_server_ips (IPv4 and IPv6),
+// and the names of NET_extra_server_names, PKI_san_dns_names (a "*." wildcard
+// entry skipped) and NET_hostname, resolved. They are on no interface and are
+// not FOG_WEB_HOST: before the installer published them, a URL to them passed.
+$netDir = (string)tempnam(sys_get_temp_dir(), 'fog-whsender-net-');
+unlink($netDir);
+mkdir($netDir, 0700, true);
+$netFile = $netDir . '/.fognetwork';
+register_shutdown_function(function () use ($netDir, $netFile) {
+    @unlink($netFile);
+    @rmdir($netDir);
+});
+file_put_contents(
+    $netFile,
+    "NET_extra_server_ips='198.51.100.7 2001:db8::77'\n"
+    . "NET_extra_server_names='alias.example'\n"
+    . "PKI_san_dns_names='san.example *.wild.example'\n"
+    . "NET_hostname='host.example'\n"
+);
+UrlGuard::$networkFile = $netFile;
+// The guard keeps its own-address set until a reset (the sender resets it each
+// pass), so every change of the file or the resolver is followed by one.
+UrlGuard::resetCache();
+$extraUrls = [
+    'a NET_extra_server_ips IPv4 address' => 'http://198.51.100.7/',
+    'a NET_extra_server_ips IPv6 address' => 'http://[2001:db8::77]/',
+    'the address a NET_extra_server_names name resolves to' => 'http://203.0.113.9/',
+    'a NET_extra_server_names name' => 'http://alias.example/',
+    'the address a PKI_san_dns_names name resolves to' => 'http://203.0.113.21/',
+    'a PKI_san_dns_names name' => 'http://san.example/',
+    'the address NET_hostname resolves to' => 'http://203.0.113.22/',
+    'the NET_hostname name' => 'http://host.example/'
+];
+foreach ($extraUrls as $label => $url) {
+    UrlGuard::$settings['FOG_WEBHOOK_ALLOW_SELF'] = '0';
+    $r = UrlGuard::check($url);
+    UrlGuard::$settings['FOG_WEBHOOK_ALLOW_SELF'] = '1';
+    $allowed = $ok($url);
+    $t->check("self (.fognetwork): $label is refused, and allowed at ALLOW_SELF=1", !$r['ok'] && $allowed);
+}
+UrlGuard::$settings['FOG_WEBHOOK_ALLOW_SELF'] = '0';
+$t->check('self (.fognetwork): a wildcard PKI_san_dns_names entry is skipped, not looked up', $ok('http://203.0.113.30/'));
+// With no readable .fognetwork the same URLs pass, as before this key.
+UrlGuard::$networkFile = $netDir . '/missing';
+UrlGuard::resetCache();
+UrlGuard::$settings['FOG_WEBHOOK_ALLOW_SELF'] = '0';
+$t->check('self (.fognetwork): a missing file adds nothing', $ok('http://198.51.100.7/') && $ok('http://alias.example/'));
+UrlGuard::$networkFile = $netFile;
+// One bad entry in a list skips that entry only: the good ones still guard.
+// The CA prompt writes free text, so a comma and a trailing dot are real.
+file_put_contents(
+    $netFile,
+    "NET_extra_server_ips='198.51.100.7 nonsense 2001:db8::77'\n"
+    . "NET_extra_server_names='alias.example, bad_name! san.example.'\n"
+    . "PKI_san_dns_names='*.wild.example host.example'\n"
+);
+UrlGuard::resetCache();
+$t->check(
+    'self (.fognetwork): a list with one bad entry still guards the good ones',
+    !$ok('http://198.51.100.7/') && !$ok('http://[2001:db8::77]/')
+    && !$ok('http://203.0.113.9/') && !$ok('http://203.0.113.21/')
+    && !$ok('http://203.0.113.22/') && $ok('http://203.0.113.30/')
+);
+// The memo: a name resolves once per pass, not once per URL. The counting
+// resolver wraps the fake one and the cache is reset like runPass() does.
+$calls = [];
+$fake = UrlGuard::$resolver;
+UrlGuard::$resolver = static function ($host) use (&$calls, $fake) {
+    $calls[$host] = ($calls[$host] ?? 0) + 1;
+    return $fake($host);
+};
+UrlGuard::resetCache();
+UrlGuard::check('http://good.example/');
+UrlGuard::check('http://198.51.100.9/');
+$t->check(
+    'self memo: across two checks in one pass each self name resolves once',
+    1 === ($calls['alias.example'] ?? 0) && 1 === ($calls['san.example'] ?? 0)
+    && 1 === ($calls['host.example'] ?? 0) && 1 === ($calls['fog.lan'] ?? 0)
+);
+UrlGuard::resetCache();
+UrlGuard::check('http://good.example/');
+$t->check('self memo: a reset resolves them again', 2 === ($calls['alias.example'] ?? 0));
+// A self name that resolves to nothing is noted for the sender's log, and
+// adds no address.
+file_put_contents($netFile, "NET_extra_server_names='ghost.example'\n");
+UrlGuard::resetCache();
+UrlGuard::check('http://good.example/');
+$t->check('self: a name that resolves to nothing is listed as unresolved', ['ghost.example'] === UrlGuard::unresolvedNames());
+UrlGuard::$resolver = $fake;
+// The installer writes a quote inside a value as '\'' (settingLine). One quote
+// typed at the CA prompt spoils its own entry and not the whole list.
+file_put_contents($netFile, "PKI_san_dns_names='san.example o'\\''brien.example'\n");
+UrlGuard::resetCache();
+$t->check('self (.fognetwork): an entry with an escaped quote is skipped alone, the good one still guards', !$ok('http://203.0.113.21/'));
+unlink($netFile);
+rmdir($netDir);
+// The other tests of the guard do not read the installed .fognetwork.
+UrlGuard::$networkFile = '/nonexistent/.fognetwork';
+UrlGuard::resetCache();
 UrlGuard::$settings['FOG_WEBHOOK_ALLOW_SELF'] = '1';
 $t->check('ALLOW_SELF=1 does not allow loopback', !$ok('http://127.0.0.1/') && !$ok('http://[::1]/'));
 $t->check('ALLOW_SELF=1 does not allow link-local', !$ok('http://169.254.169.254/'));

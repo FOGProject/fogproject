@@ -14,6 +14,7 @@
 namespace FOG\Webhook;
 
 use FOG\Base\FOGBase;
+use FOG\Net\NetworkServices;
 
 /**
  * The endpoint URL guard: refuses a webhook URL that reaches somewhere it must not.
@@ -42,11 +43,27 @@ use FOG\Base\FOGBase;
  *   FOG_WEBHOOK_ALLOW_PRIVATE is 0. The default allows them, because FOG
  *   integrations run on the LAN.
  *
- * KNOWN GAP (plan decision D3). The --extra-server-ip values live only in
- * .fogsettings, a credential file PHP must not read. An extra address that
- * is on an interface is covered. An extra address that exists only through
- * NAT (it is on no interface and FOG_WEB_HOST does not name it) is not, so
- * a URL to it passes the self check.
+ * "This server's own addresses" covers four sources:
+ *   (a) the addresses FOG_WEB_HOST resolves to;
+ *   (b) every address on the server's interfaces;
+ *   (c) NET_extra_server_ips in /opt/fog/.fognetwork: the installer's copy of
+ *       the --extra-server-ip values, which exist only in .fogsettings (a
+ *       credential file PHP must not read). It covers an address that is on
+ *       no interface, such as one that exists only through NAT;
+ *   (d) every address each name in NET_extra_server_names (the DNS Names
+ *       page), PKI_san_dns_names (the installer's SAN names, including
+ *       --extra-server-name; a "*." wildcard entry is skipped) and
+ *       NET_hostname resolves to.
+ * (c) and (d) are read through NetworkServices::rawConfig(), entry by entry:
+ * the lists are split on whitespace and commas, one trailing dot is trimmed,
+ * and a bad entry is skipped alone, so it cannot drop the good ones. A
+ * missing or unreadable .fognetwork adds nothing, and logs nothing.
+ *
+ * FAILS OPEN on a name: a self name that does not resolve adds no address,
+ * because failing closed would refuse every webhook on a server whose own
+ * hostname is not in DNS; the sender logs those names once per pass.
+ * The set is cached until resetCache() (the sender resets it each pass), so a
+ * name resolves once per pass and not once per URL.
  *
  * The resolver and the setting reads are replaceable so a test never
  * touches real DNS or the database.
@@ -74,6 +91,51 @@ class UrlGuard
      * @var callable|null
      */
     public static $interfaces = null;
+
+    /**
+     * A test points the guard at a .fognetwork file. Null means the
+     * installed one (/opt/fog/.fognetwork, through NetworkServices).
+     *
+     * @var string|null
+     */
+    public static $networkFile = null;
+
+    /**
+     * The own-address set, built once and kept until resetCache().
+     *
+     * @var array|null
+     */
+    private static $_own = null;
+
+    /**
+     * The self names that resolved to nothing while $_own was built.
+     *
+     * @var string[]
+     */
+    private static $_unresolved = [];
+
+    /**
+     * Drops the cached own-address set and the unresolved-name list. The
+     * sender calls it at the start of every pass.
+     *
+     * @return void
+     */
+    public static function resetCache()
+    {
+        self::$_own = null;
+        self::$_unresolved = [];
+    }
+
+    /**
+     * The self names that resolved to nothing since the last resetCache().
+     * Empty until a check() needed the own-address set.
+     *
+     * @return string[]
+     */
+    public static function unresolvedNames()
+    {
+        return self::$_unresolved;
+    }
 
     /**
      * A test replaces the settings with [name => value]. A name that is not
@@ -452,11 +514,90 @@ class UrlGuard
     }
 
     /**
+     * The unchecked lines of .fognetwork, through the one reader the Network
+     * pages use. The guard checks each entry itself.
+     *
+     * @return array [] when the file is missing or unreadable.
+     */
+    private static function _networkConfig()
+    {
+        // NetworkServices builds its default path from FOG_BASE_DIR, which
+        // a bare test run may not define: then there is no file to read.
+        if (null === self::$networkFile && !defined('FOG_BASE_DIR')) {
+            return [];
+        }
+        return (new NetworkServices(
+            '/sys/class/net',
+            '/proc/net',
+            self::$networkFile
+        ))->rawConfig();
+    }
+
+    /**
+     * The entries of one list value of .fognetwork that pass a check.
+     *
+     * Split on whitespace and commas (the CA prompt writes free text). One
+     * trailing dot is trimmed from a name. A bad entry is skipped alone.
+     *
+     * @param string $value The raw value.
+     * @param bool   $names True for host names, false for IP addresses.
+     *
+     * @return string[]
+     */
+    private static function _entries($value, $names)
+    {
+        $out = [];
+        foreach (preg_split('/[\s,]+/', $value, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $e) {
+            if ($names) {
+                // "*.example.org" names no one host: _validName() refuses it.
+                $e = '.' === substr($e, -1) ? substr($e, 0, -1) : $e;
+                if (!self::_validName($e)) {
+                    continue;
+                }
+            } elseif (false === filter_var($e, FILTER_VALIDATE_IP)) {
+                continue;
+            }
+            $out[] = $e;
+        }
+        return $out;
+    }
+
+    /**
      * This server's own addresses, as a set keyed by packed hex.
      *
      * @return array
      */
     private static function _ownAddresses()
+    {
+        if (null === self::$_own) {
+            self::$_own = self::_buildOwn();
+        }
+        return self::$_own;
+    }
+
+    /**
+     * The addresses of one self name. A name that resolves to nothing adds
+     * none (fail open, see the class docblock) and is noted for the log.
+     *
+     * @param string $name The name.
+     *
+     * @return string[]
+     */
+    private static function _selfLookup($name)
+    {
+        $found = self::_lookup($name);
+        if ([] === $found) {
+            self::$_unresolved[] = $name;
+        }
+        return $found;
+    }
+
+    /**
+     * Builds the own-address set. Called once per cache, by _ownAddresses().
+     *
+     * @return array
+     */
+    private static function _buildOwn()
     {
         $ips = [];
         $web = trim((string)(
@@ -469,7 +610,7 @@ class UrlGuard
             if (is_string($literal)) {
                 $ips[] = $literal;
             } elseif (null === $literal) {
-                foreach (self::_lookup($web) as $ip) {
+                foreach (self::_selfLookup($web) as $ip) {
                     $ips[] = $ip;
                 }
             }
@@ -486,6 +627,27 @@ class UrlGuard
                         $ips[] = (string)strstr($uni['address'] . '%', '%', true);
                     }
                 }
+            }
+        }
+        // The installer's --extra-server-ip copy and the DNS Names page's
+        // names (see the class docblock). Both are optional: with no
+        // readable .fognetwork rawConfig() answers [] and nothing is added.
+        // Each list is read entry by entry: one bad entry is skipped alone.
+        $net = self::_networkConfig();
+        foreach (self::_entries((string)($net['NET_extra_server_ips'] ?? ''), false) as $ip) {
+            $ips[] = $ip;
+        }
+        // The names this server answers to: the DNS Names page's list, the
+        // installer's SAN name list (--extra-server-name and the like) and
+        // the server's own host name. A wildcard entry ("*.example.org") names
+        // no one host, so it is skipped.
+        $names = [];
+        foreach (['NET_extra_server_names', 'PKI_san_dns_names', 'NET_hostname'] as $key) {
+            $names = array_merge($names, self::_entries((string)($net[$key] ?? ''), true));
+        }
+        foreach (array_unique($names) as $name) {
+            foreach (self::_selfLookup($name) as $ip) {
+                $ips[] = $ip;
             }
         }
         $set = [];

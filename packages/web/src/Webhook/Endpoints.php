@@ -129,10 +129,37 @@ class Endpoints extends FOGBase
     }
 
     /**
-     * Whether the caller may read the response snippet of an attempt.
+     * Text made valid UTF-8, so the JSON encoder cannot fail on it.
+     *
+     * @param string $text The text.
+     *
+     * @return string
+     */
+    private static function _utf8($text)
+    {
+        return (string)iconv('UTF-8', 'UTF-8//IGNORE', $text);
+    }
+
+    /**
+     * As _utf8(), and null stays null.
+     *
+     * @param mixed $text The text or null.
+     *
+     * @return string|null
+     */
+    private static function _utf8OrNull($text)
+    {
+        return null === $text ? null : self::_utf8((string)$text);
+    }
+
+    /**
+     * Whether the caller may read the response snippet and the error text of
+     * an attempt.
      *
      * The snippet is the first 1 KiB of what the endpoint answered. It can
-     * hold what an internal service said, so it needs the edit permission.
+     * hold what an internal service said, and the error text can hold a guard
+     * reason that names an internal address, so both need the edit
+     * permission.
      *
      * @return bool
      */
@@ -766,8 +793,9 @@ class Endpoints extends FOGBase
      *
      * Each row is the delivery with its event, its last attempt, and
      * `attempts`, every attempt newest first (`attemptCount` is the count).
-     * The response snippet of an attempt is in the row only when the
-     * caller holds webhook.edit; without it the key is absent.
+     * The response snippet and the error text of an attempt are in the row
+     * only when the caller holds webhook.edit; without it both keys are
+     * absent.
      *
      * @param int $id     The endpoint id.
      * @param int $start  The first row.
@@ -790,7 +818,6 @@ class Endpoints extends FOGBase
         $found = self::$DB->query(
             'SELECT `wdlID` AS `id`, `wevUuid` AS `eventId`, '
             . '`wevWireName` AS `type`, `wdlState` AS `state`, '
-            . '`wdlAttempts` AS `attemptCount`, '
             . '`wdlNextAttempt` AS `nextAttempt`, '
             . '`watStatus` AS `lastStatus`, '
             . '`watDurationMs` AS `lastDurationMs`, '
@@ -824,19 +851,15 @@ class Endpoints extends FOGBase
                 $item = [
                     'time' => (string)$a['time'],
                     'status' => (int)$a['status'],
-                    'durationMs' => (int)$a['durationMs'],
-                    'error' => (string)$a['error']
+                    'durationMs' => (int)$a['durationMs']
                 ];
                 if ($snippet) {
                     // Same rule as the last answer below: webhook.edit
-                    // only, and made valid UTF-8 for the JSON encoder.
-                    $item['response'] = null === $a['response']
-                        ? null
-                        : (string)iconv(
-                            'UTF-8',
-                            'UTF-8//IGNORE',
-                            (string)$a['response']
-                        );
+                    // only. The error text can hold a guard reason that
+                    // names an internal address, so it is gated with the
+                    // response. Both are made valid UTF-8 for the encoder.
+                    $item['error'] = self::_utf8((string)$a['error']);
+                    $item['response'] = self::_utf8OrNull($a['response']);
                 }
                 $history[(int)$a['delivery']][] = $item;
             }
@@ -848,7 +871,10 @@ class Endpoints extends FOGBase
                 'eventId' => (string)$row['eventId'],
                 'type' => (string)$row['type'],
                 'state' => (string)$row['state'],
-                'attemptCount' => (int)$row['attemptCount'],
+                // The rows of webhookAttempts, not wdlAttempts: a redeliver
+                // sets wdlAttempts to 0 to restart the retry schedule, but
+                // the attempts already made stay in the history.
+                'attemptCount' => count($history[(int)$row['id']] ?? []),
                 'nextAttempt' => null === $row['nextAttempt']
                     ? null
                     : (string)$row['nextAttempt'],
@@ -864,13 +890,7 @@ class Endpoints extends FOGBase
                 // The answer body is the endpoint's, not ours: it may not be
                 // valid UTF-8, which would make the whole response fail to
                 // encode.
-                $out['lastResponse'] = null === $row['lastResponse']
-                    ? null
-                    : (string)iconv(
-                        'UTF-8',
-                        'UTF-8//IGNORE',
-                        (string)$row['lastResponse']
-                    );
+                $out['lastResponse'] = self::_utf8OrNull($row['lastResponse']);
             }
             $rows[] = $out;
         }

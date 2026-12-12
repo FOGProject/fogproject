@@ -90,8 +90,19 @@
       {data: 'id', orderable: false}
     ],
     columnDefs: [
+      // Responsive folds the column with the highest responsivePriority
+      // first, and a column with no value gets 10000. Every column sets one,
+      // as Active Tasks does (forum 18357). Actions is 1 so Deliveries, Edit,
+      // Rotate and Test send stay on screen at 1280 px. The URL is the
+      // longest text and folds first. Kept order: Actions, Name, Enabled,
+      // Paused, Dead, Events, URL.
+      {responsivePriority: 2, targets: 0},
+      {responsivePriority: 10, targets: 1},
+      {responsivePriority: 6, targets: 2},
+      {responsivePriority: 5, targets: 5},
       {
         // Enabled: the check and cross pair of the user list.
+        responsivePriority: 3,
         render: function(data, type) {
           if (type !== 'display') {
             return data;
@@ -108,6 +119,7 @@
       {
         // Paused is set by the sender, so the warning badge is the one that
         // means "look at this"; an endpoint that is not paused shows nothing.
+        responsivePriority: 4,
         render: function(data, type) {
           if (type !== 'display') {
             return data;
@@ -123,6 +135,12 @@
       {
         // The row buttons. The id is cast to a number and the labels are the
         // server's own text, escaped, so nothing typed reaches the markup.
+        // Priority 1: the last column to fold (see the note above).
+        responsivePriority: 1,
+        // The grid cells are nowrap with an ellipsis, which clipped the four
+        // buttons to "Edit ..." at 1280 px. text-wrap lets them wrap onto a
+        // second line inside the cell instead.
+        className: 'text-wrap',
         render: function(data, type, row) {
           var id,
             html;
@@ -294,7 +312,9 @@
       $.escapedColumn('lastDurationMs')
     ];
     // The snippet column exists only for a viewer who holds webhook.edit.
-    if ($('#webhookDeliveriesTable thead th').length > 8) {
+    // One answer, used for the column and for its responsive priority below.
+    var withSnippet = $('#webhookDeliveriesTable thead th').length > 8;
+    if (withSnippet) {
       columns.push($.escapedColumn('lastResponse'));
     }
     columns.push({
@@ -304,10 +324,11 @@
       // when the server says this viewer may (canRedeliver, webhook.edit).
       // A missing flag means no button: the server refuses it anyway.
       render: function(data, type, row) {
-        var json = deliveries ? deliveries.ajax.json() : null;
+        var json;
         if (type !== 'display') {
           return '';
         }
+        json = deliveries ? deliveries.ajax.json() : null;
         if (!json || !json.canRedeliver) {
           return '';
         }
@@ -327,7 +348,21 @@
         type: 'post',
         data: function(d) { d.webhookid = deliveriesFor; }
       },
-      columns: columns
+      columns: columns,
+      // Responsive folds the highest responsivePriority first. Kept order:
+      // Redeliver (the last column), State, Last Status, Type, Event,
+      // Attempts, Next Attempt, Duration, Last Response.
+      columnDefs: [
+        {responsivePriority: 1, targets: columns.length - 1},
+        {responsivePriority: 2, targets: 2},
+        {responsivePriority: 3, targets: 5},
+        {responsivePriority: 4, targets: 1},
+        {responsivePriority: 5, targets: 0},
+        {responsivePriority: 6, targets: 3},
+        {responsivePriority: 7, targets: 4},
+        {responsivePriority: 8, targets: 6},
+        {responsivePriority: 9, targets: withSnippet ? 7 : []}
+      ]
     });
   });
   deliveriesModal.on('hidden.bs.modal', function() {
@@ -343,23 +378,26 @@
   // server sent a response key, which it does for webhook.edit alone.
   function attemptsHtml(row) {
     var list = row.attempts || [],
+      // The error and response keys are sent for webhook.edit alone: a guard
+      // reason can name an internal address.
       withResponse = list.length > 0 && list[0].hasOwnProperty('response'),
-      html = '<table class="table table-sm mb-0"><thead><tr><th>'
-        + $.escapeHtml(String(texts.timecol || '')) + '</th><th>'
-        + $.escapeHtml(String(texts.statuscol || '')) + '</th><th>'
-        + $.escapeHtml(String(texts.durationcol || '')) + '</th><th>'
-        + $.escapeHtml(String(texts.errorcol || '')) + '</th>'
-        + (withResponse ? '<th>' + $.escapeHtml(String(texts.responsecol || '')) + '</th>' : '')
-        + '</tr></thead><tbody>';
+      html;
     if (list.length < 1) {
       return '<p class="mb-0">' + $.escapeHtml(String(texts.noattempts || '')) + '</p>';
     }
+    html = '<table class="table table-sm mb-0"><thead><tr><th>'
+      + $.escapeHtml(String(texts.timecol || '')) + '</th><th>'
+      + $.escapeHtml(String(texts.statuscol || '')) + '</th><th>'
+      + $.escapeHtml(String(texts.durationcol || '')) + '</th>'
+      + (withResponse ? '<th>' + $.escapeHtml(String(texts.errorcol || '')) + '</th><th>'
+        + $.escapeHtml(String(texts.responsecol || '')) + '</th>' : '')
+      + '</tr></thead><tbody>';
     $.each(list, function(i, a) {
       html += '<tr><td>' + $.escapeHtml(String(a.time)) + '</td><td>'
         + $.escapeHtml(String(a.status)) + '</td><td>'
-        + $.escapeHtml(String(a.durationMs)) + '</td><td>'
-        + $.escapeHtml(String(a.error)) + '</td>'
-        + (withResponse ? '<td>' + $.escapeHtml(String(a.response === null ? '' : a.response)) + '</td>' : '')
+        + $.escapeHtml(String(a.durationMs)) + '</td>'
+        + (withResponse ? '<td>' + $.escapeHtml(String(a.error)) + '</td><td>'
+          + $.escapeHtml(String(a.response === null ? '' : a.response)) + '</td>' : '')
         + '</tr>';
     });
     return html + '</tbody></table>';

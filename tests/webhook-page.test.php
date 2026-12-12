@@ -114,7 +114,13 @@ $t->check('the row buttons cast the id to a number', substr_count($js, 'parseInt
 $t->check('the delete confirm modal is its own, named for this grid', false !== strpos($js, "'#webhookDeleteModal'") && false !== strpos($page, "'webhookDeleteModal'"));
 $t->check('the destructive button is danger, on the left', (bool)preg_match("/'deleteSelected',\s*_\('Delete selected'\),\s*'btn btn-danger float-start'/", $body('webhooks') ?? ''));
 $t->check('the one primary is the rightmost create button', (bool)preg_match("/'webhookCreate',\s*_\('Create Webhook'\),\s*'btn btn-primary float-end'/", $body('webhooks') ?? ''));
-$t->check('the secret modal says it is the only time', false !== strpos((string)$body('webhooks'), 'You will not see this'));
+$t->check('the secret modal says it is the only time, once', false !== strpos((string)$body('webhooks'), 'cannot show it again') && false === strpos((string)$body('webhooks'), 'You will not see this'));
+// Responsive folds the highest responsivePriority first (forum 18357): the
+// Actions column is 1 and the URL column is the highest, so it folds first.
+$t->check('the endpoint grid keeps Actions at responsivePriority 1 and folds the URL first', 1 === preg_match('/responsivePriority:\s*1,(?:(?!targets:)[\s\S])*?render:(?:(?!targets:)[\s\S])*?targets:\s*6/', $js) && 1 === preg_match('/responsivePriority:\s*10,\s*targets:\s*1\}/', $js));
+$t->check('the delivery log keeps Redeliver and State, and Last Status, ahead of the rest', 1 === preg_match('/responsivePriority:\s*1,\s*targets:\s*columns\.length - 1\}/', $js) && 1 === preg_match('/responsivePriority:\s*2,\s*targets:\s*2\}/', $js) && 1 === preg_match('/responsivePriority:\s*3,\s*targets:\s*5\}/', $js));
+$t->check('the Redeliver render reads the grid json only after the display return', (bool)preg_match("/type !== 'display'\) \{\s*return '';\s*\}\s*json = deliveries \? deliveries\.ajax\.json\(\)/", $js));
+$t->check('the attempt error column is drawn with the response column only', false !== strpos($js, "(withResponse ? '<th>' + \$.escapeHtml(String(texts.errorcol"));
 $t->check('the delivery log shows the response snippet column only with edit', false !== strpos((string)$body('webhooks'), "(\$mayEdit ? '<th>' . _('Last Response')"));
 
 // The delivery log: one msgid for each confirm label, the redeliver flag the
@@ -126,7 +132,7 @@ $t->check('no toast title is English in the script', !preg_match("/title:\s*'/",
 foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'errorcol', 'responsecol', 'noattempts'] as $text) {
     $t->check("the texts block carries $text, and the script reads it", false !== strpos($page, "'$text' => _(") && false !== strpos($js, "texts.$text"));
 }
-$t->check('the delivery log expands a row into its attempts, all escaped', false !== strpos($js, 'row.child(attemptsHtml(') && false !== strpos($js, 'a.error') && false === strpos($js, "+ a.error") && false !== strpos($js, '$.escapeHtml(String(a.error))'));
+$t->check('the delivery log expands a row into its attempts, all escaped', false !== strpos($js, 'row.child(attemptsHtml(') && false === strpos($js, "+ a.error") && false !== strpos($js, '$.escapeHtml(String(a.error))'));
 $t->check('the grid column is the attempt count, not the attempts array', false !== strpos($js, "{data: 'attemptCount'}") && false === strpos($js, "{data: 'attempts'}"));
 
 // The menu.

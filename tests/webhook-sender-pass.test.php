@@ -135,6 +135,8 @@ UrlGuard::$resolver = static function ($host) {
 UrlGuard::$interfaces = static function () {
     return [];
 };
+// No .fognetwork: the installed one on a dev box must not change a verdict.
+UrlGuard::$networkFile = '/nonexistent/.fognetwork';
 
 // Owners: 1 holds '*', 2 sees host 7 only, 3 has no webhook.view.
 Matcher::$policy = [
@@ -428,6 +430,41 @@ $t->check(
     1 === (int)$scalar("SELECT COUNT(*) FROM webhookAttempts WHERE watStatus = 0 AND watError LIKE '%loopback%'")
     && 'pending' === $scalar('SELECT wdlState FROM webhookDeliveries') && 1 === (int)$scalar('SELECT wdlAttempts FROM webhookDeliveries')
 );
+
+// ---- the guard's own-address set is rebuilt by every pass (resetCache)
+// Pass 1: ok.example is not this server, and ghost.example (a self name) does
+// not resolve. Between the passes .fognetwork gains the address ok.example
+// resolves to, as the installer would publish it. Only the start of pass 2
+// can drop the set that pass 1 cached, so a runPass() with no resetCache()
+// sends in pass 2 and the test fails.
+
+$pdo->exec('DELETE FROM webhookDeliveries');
+$pdo->exec('DELETE FROM webhookEvents');
+$pdo->exec('DELETE FROM webhookEndpoints');
+$pdo->exec('DELETE FROM webhookAttempts');
+$netFile = $keyRoot . '/fognetwork';
+file_put_contents($netFile, "NET_extra_server_names='ghost.example'\n");
+UrlGuard::$networkFile = $netFile;
+UrlGuard::resetCache();
+$endpoint(14, 1, []);
+$event(90, 'task.completed', 7);
+$rec->forget();
+$rec->answer = ['status' => 204, 'durationMs' => 1, 'body' => '', 'error' => ''];
+@unlink($logFile);
+WebhookSender::runPass();
+$t->check('guard pass 1: the URL is not this server, so it is sent', 1 === count($rec->calls));
+$t->check('guard pass 1: the unresolved self name is logged once', 1 === substr_count($logText(), 'ghost.example'));
+file_put_contents($netFile, "NET_extra_server_names='ghost.example'\nNET_extra_server_ips='93.184.216.34'\n");
+$event(91, 'task.completed', 7);
+$rec->forget();
+@unlink($logFile);
+WebhookSender::runPass();
+$t->check('guard pass 2: the address is now this server, so nothing is sent', 0 === count($rec->calls));
+$t->check('guard pass 2: the attempt is a refusal naming this server', 1 === (int)$scalar("SELECT COUNT(*) FROM webhookAttempts WHERE watStatus = 0 AND watError LIKE '%this server%'"));
+$t->check('guard pass 2: the unresolved self name is logged once again', 1 === substr_count($logText(), 'ghost.example'));
+UrlGuard::$networkFile = '/nonexistent/.fognetwork';
+UrlGuard::resetCache();
+unlink($netFile);
 
 // ----------------------- S1: a pass drops the permission caches
 

@@ -54,6 +54,11 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     if ('' !== (string)getenv('WH_PKI')) {
         define('FOG_PKI_DIR', (string)getenv('WH_PKI'));
     }
+    // An empty base directory this run owns, so the guard reads no real
+    // /opt/fog/.fognetwork (a box with one could refuse a test URL as self).
+    if ('' !== (string)getenv('WH_BASE')) {
+        define('FOG_BASE_DIR', (string)getenv('WH_BASE'));
+    }
     apiRouteChild();
     exit(0);
 }
@@ -82,6 +87,18 @@ register_shutdown_function(function () use ($pkiOk, $pkiNone) {
     @rmdir($pkiNone);
 });
 define('FOG_PKI_DIR', $pkiOk);
+// The child's FOG_BASE_DIR: an empty directory, so no .fognetwork is read.
+$baseDir = (string)tempnam(sys_get_temp_dir(), 'fog-wh-base-');
+unlink($baseDir);
+mkdir($baseDir, 0700, true);
+register_shutdown_function(function () use ($baseDir) {
+    // The child makes sessions/ under its base directory: empty it first.
+    foreach ((array)glob($baseDir . '/sessions/*') as $f) {
+        @unlink($f);
+    }
+    @rmdir($baseDir . '/sessions');
+    @rmdir($baseDir);
+});
 // The parent decrypts with the real SecretBox, to prove what is stored.
 FogTestHarness::boot('api-webhook-routes');
 FogTestHarness::fakeDb();
@@ -101,9 +118,10 @@ $row = static function ($sql) use ($pdo) {
 // ---- the request helpers. $who 1 is the user of the legacy token pair, whose
 // permissions SNAP_PERMS sets (all of them when unset). $who 2 is a holder of
 // `*`.
-$req = static function ($method, $uri, $body = null, $who = 1, $perms = null, $pki = null) use ($db, $pkiOk) {
+$req = static function ($method, $uri, $body = null, $who = 1, $perms = null, $pki = null) use ($db, $pkiOk, $baseDir) {
     $headers = [
         'WH_PKI' => null === $pki ? $pkiOk : $pki,
+        'WH_BASE' => $baseDir,
         'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
         'HTTP_FOG_USER_TOKEN' => base64_encode(1 === $who ? 'usertoken' : 'usertoken2'),
     ];
@@ -195,7 +213,7 @@ $t->check('the create left an audit row to carry (so the scan above looked at so
 $t->check('no idempotency row was kept for a create', 0 === $count('SELECT COUNT(*) FROM `apiIdempotencyKeys`'));
 // An Idempotency-Key is not read here: the replay store would keep the body,
 // and the body holds the secret. The same key twice makes two endpoints.
-$keyed = static function () use ($db, $pkiOk, $endpointUrl) {
+$keyed = static function () use ($db, $pkiOk, $baseDir, $endpointUrl) {
     return wsafeRequest(
         __FILE__,
         $db,
@@ -204,6 +222,7 @@ $keyed = static function () use ($db, $pkiOk, $endpointUrl) {
         json_encode(['url' => $endpointUrl]),
         [
             'WH_PKI' => $pkiOk,
+            'WH_BASE' => $baseDir,
             'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
             'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
             'HTTP_IDEMPOTENCY_KEY' => 'wh-key-1',
@@ -337,7 +356,7 @@ foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
     $rows = $b['data'] ?? [];
     $t->check("{$prefix} deliveries is 200 with three rows, newest first (got {$r['status']})", 200 === $r['status'] && [$delivery['pending'], $delivery['delivered'], $delivery['dead']] === array_column($rows, 'id'));
     $deadRow = $rows[2] ?? [];
-    $t->check("{$prefix} a row has the delivery id, event id, type, state, attempts, next attempt, last status and duration", ['id', 'eventId', 'type', 'state', 'attemptCount', 'nextAttempt', 'lastStatus', 'lastDurationMs', 'attempts'] === array_slice(array_keys($deadRow), 0, 9) && 'dead' === $deadRow['state'] && 6 === $deadRow['attemptCount'] && 'task.failed' === $deadRow['type'] && 503 === $deadRow['lastStatus'] && 250 === $deadRow['lastDurationMs'] && null === $deadRow['nextAttempt']);
+    $t->check("{$prefix} a row has the delivery id, event id, type, state, attempts, next attempt, last status and duration", ['id', 'eventId', 'type', 'state', 'attemptCount', 'nextAttempt', 'lastStatus', 'lastDurationMs', 'attempts'] === array_slice(array_keys($deadRow), 0, 9) && 'dead' === $deadRow['state'] && 2 === $deadRow['attemptCount'] && 'task.failed' === $deadRow['type'] && 503 === $deadRow['lastStatus'] && 250 === $deadRow['lastDurationMs'] && null === $deadRow['nextAttempt']);
     $t->check("{$prefix} the caller with edit sees the last response snippet", 'upstream said: <b>down</b>' === ($deadRow['lastResponse'] ?? null));
     $list = $deadRow['attempts'] ?? [];
     $t->check("{$prefix} attempts lists every attempt, newest first, with time, status, duration, error and response", 2 === count($list) && [503, 500] === array_column($list, 'status') && [250, 120] === array_column($list, 'durationMs') && ['late failure', ''] === array_column($list, 'error') && 'upstream said: <b>down</b>' === ($list[0]['response'] ?? null) && 'first answer' === ($list[1]['response'] ?? null) && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)($list[0]['time'] ?? '')));
@@ -347,7 +366,7 @@ foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
 $b = $json($req('GET', "/fog/api/v1/webhook/$id1/deliveries?start=1&length=1"));
 $t->check('the page parameters page the list', 1 === count($b['data'] ?? []) && $delivery['delivered'] === ($b['data'][0]['id'] ?? 0) && 1 === ($b['page']['start'] ?? -1) && is_string($b['links']['next'] ?? null));
 $view = $json($req('GET', "/fog/api/v1/webhook/$id1/deliveries", null, 1, 'webhook.view'));
-$t->check('a caller with view only has no response key in any attempt, but sees the error', 2 === count($view['data'][2]['attempts'] ?? []) && !array_key_exists('response', $view['data'][2]['attempts'][0] ?? ['response' => 1]) && !array_key_exists('response', $view['data'][2]['attempts'][1] ?? ['response' => 1]) && 'late failure' === ($view['data'][2]['attempts'][0]['error'] ?? ''));
+$t->check('a caller with view only has neither the response nor the error key in any attempt, and the error text is nowhere in the answer', 2 === count($view['data'][2]['attempts'] ?? []) && !array_key_exists('response', $view['data'][2]['attempts'][0] ?? ['response' => 1]) && !array_key_exists('response', $view['data'][2]['attempts'][1] ?? ['response' => 1]) && !array_key_exists('error', $view['data'][2]['attempts'][0] ?? ['error' => 1]) && !array_key_exists('error', $view['data'][2]['attempts'][1] ?? ['error' => 1]) && false === strpos(json_encode($view), 'late failure'));
 $t->check('a caller with view only has no lastResponse key at all', 3 === count($view['data'] ?? []) && !array_key_exists('lastResponse', $view['data'][2] ?? ['lastResponse' => 1]) && false === strpos(json_encode($view), 'upstream said'));
 $edit = $json($req('GET', "/fog/webhook/$id1/deliveries", null, 1, 'webhook.view,webhook.edit'));
 $t->check('and one that holds edit has it', 'upstream said: <b>down</b>' === ($edit['data'][2]['lastResponse'] ?? null));
@@ -359,6 +378,16 @@ foreach (['dead' => '/fog/', 'delivered' => '/fog/api/v1/'] as $state => $prefix
     $d = $row('SELECT * FROM `webhookDeliveries` WHERE `wdlID` = ' . $delivery[$state]);
     $t->check("redeliver of a $state delivery is 202 and pending again with 0 attempts, due now (got {$r['status']} {$r['body']})", 202 === $r['status'] && 'pending' === $d['wdlState'] && 0 === (int)$d['wdlAttempts'] && null !== $d['wdlNextAttempt'] && $delivery[$state] === ($json($r)['id'] ?? 0));
 }
+// A redeliver sets wdlAttempts to 0 (the retry schedule restarts), but the two
+// attempts already made stay in the history: attemptCount counts the rows.
+$after = $json($req('GET', "/fog/api/v1/webhook/$id1/deliveries"));
+$deadAfter = [];
+foreach ($after['data'] ?? [] as $candidate) {
+    if ($delivery['dead'] === ($candidate['id'] ?? 0)) {
+        $deadAfter = $candidate;
+    }
+}
+$t->check('after a redeliver (wdlAttempts 0) the delivery with 2 attempt rows reports attemptCount 2', 'pending' === ($deadAfter['state'] ?? '') && 2 === count($deadAfter['attempts'] ?? []) && 2 === ($deadAfter['attemptCount'] ?? -1));
 $t->check('redeliver of an unknown delivery is 404', 404 === $req('POST', '/fog/api/v1/webhook/delivery/99999/redeliver')['status']);
 
 // ---- delete takes the deliveries and the attempts with it.

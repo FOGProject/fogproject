@@ -6076,8 +6076,9 @@ class OpenAPI extends FOGBase
                         . 'delivery, newest first, and `attemptCount` is '
                         . 'their number. `lastResponse` and the `response` '
                         . 'of an attempt, the first 1 KiB of an answer of '
-                        . 'the endpoint, are in a row only for a caller that '
-                        . 'holds webhook.edit.'),
+                        . 'the endpoint, and the `error` of an attempt, which '
+                        . 'can name an internal address, are in a row only '
+                        . 'for a caller that holds webhook.edit.'),
                     ['200' => $page('#/components/schemas/WebhookDeliveryPage')]
                     + self::_errorResponse('404', $notOwned),
                     $pageParams
@@ -6162,7 +6163,10 @@ class OpenAPI extends FOGBase
                             'time' => ['type' => 'string'],
                             'status' => ['type' => 'integer', 'description' => _('The HTTP status, or 0 when no answer came.')],
                             'durationMs' => ['type' => 'integer'],
-                            'error' => ['type' => 'string'],
+                            'error' => [
+                                'type' => 'string',
+                                'description' => _('Why the attempt failed. Only for a caller that holds webhook.edit.')
+                            ],
                             'response' => [
                                 'type' => 'string',
                                 'nullable' => true,

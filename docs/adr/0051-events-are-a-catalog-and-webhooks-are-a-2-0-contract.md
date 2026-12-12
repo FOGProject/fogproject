@@ -195,13 +195,22 @@ unchanged. A 1.x consumer therefore works against 2.0 with no change.
 | Delivery contract (Decision 2) | All of it: event id, headers, signing string, 300 s replay window, 10 s timeout, the retry schedule, no redirects, TLS verification on, the delivery log, pause after 50 dead deliveries, dual-secret rotation for 24 hours |
 | Task job resource (Decision 4) | Not in this decision. The 1.x task handle is a separate change (it amends Decision 4 in its own PR) |
 
-**Fire points.** Two are new. Four exist.
+**Fire points.** The outbox row is written where the task state changes, not
+where an internal event fires. As built in 1.7.2 (amended with the code facts
+found in the build):
 
-| Wire name | Internal source |
+| Wire name | Where the state changes |
 |---|---|
-| `task.completed` | `HOST_TASKING_COMPLETE` (`TaskQueue.php:1251`), `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` (`TaskQueue.php:1374-1377`) |
-| `task.failed` | `HOST_IMAGE_FAIL` (`TaskQueue.php:1371`, `TaskError.php`), and a new non-imaging fire point at the early return in `TaskError.php` |
-| `task.canceled` | A new fire point in `Task::cancel()`, after the successful save |
+| `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it |
+| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload) |
+| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use |
+
+The row the original table cited at `TaskQueue.php:1371` (`HOST_IMAGE_FAIL`
+in the checkout) is not a fire point: that catch path logs and does not save
+a failed state, so no `task.failed` comes from it. A failed capture move
+inside the checkout takes back the `task.completed` row it already wrote
+(`Outbox::retract()`), so a consumer never sees a completion that the task
+does not keep.
 
 Two facts in the code shape the mapping:
 
@@ -217,6 +226,11 @@ Two facts in the code shape the mapping:
   cannot lose the event. Where no transaction exists (`Task::cancel()`),
   the row is written immediately after the successful save, as Decision 2
   allows.
+- (Amended 2026-12-12, code fact.) `TaskQueue::checkout()` had no
+  transaction. Every fire point now runs the state save and the event insert
+  in one `PDODB::transaction()` (`Outbox::transition()` for one task,
+  `Outbox::transitionMany()` for a bulk move). A failed insert logs a fault
+  and the task still commits; a deadlock rolls back both and is rethrown.
 
 The task transition writes only the `webhookEvents` row. It never reads the
 endpoint list and never writes a delivery row. `FOGWebhookSender` fans each
@@ -240,9 +254,11 @@ are not wire events in 1.x.
 The event carries the payload once. Every delivery of it signs the same bytes.
 Decision 2 keeps one log row per attempt. A delivery row alone keeps only the
 last attempt, so the attempt log is its own table. Each table registers with
-the retention registry (ADR 0023). The provisional 30 and 90 days in the open
-questions become the defaults. An event row is removed only after it has no
-delivery row left.
+the retention registry (ADR 0023). An event row is removed only after it has
+no delivery row left. (Amended 2026-12-12, code fact.) The registry keeps one
+window per table, so the provisional 30 and 90 days became one setting,
+`FOG_WEBHOOK_RETENTION_DAYS`, default 90. A dead delivery therefore keeps its
+evidence for the longer window.
 
 **The signing-secret key.** The sender must sign with the endpoint secret, so
 the secret is stored encrypted, not only hashed. The hash serves the "shown
@@ -265,7 +281,15 @@ check.
 - **This server's own addresses are refused by default**: the address that
   `FOG_WEB_HOST` names, the server's configured IPs, and every
   `--extra-server-ip` value. The setting `FOG_WEBHOOK_ALLOW_SELF=1` allows
-  them. The default is `0`.
+  them. The default is `0`. (Amended 2026-12-12, code fact.) The configured
+  IPs are every address on the server's interfaces. The `--extra-server-ip`
+  list lived only in `.fogsettings`, which web code never reads, so an
+  address that exists only on a NAT router was invisible. The installer now
+  also writes that list to `/opt/fog/.fognetwork` as `NET_extra_server_ips`.
+  The guard refuses those addresses, and every address that resolves from
+  the server's hostname (`NET_hostname`), an `--extra-server-name`
+  (`PKI_san_dns_names`, wildcards skipped) or a name on the DNS Names page
+  (`NET_extra_server_names`).
 - **Private ranges are allowed by default**, because FOG integrations run on
   the LAN. `FOG_WEBHOOK_ALLOW_PRIVATE=0` refuses them.
 - **Every resolved address must pass**, not only the first. The sender then
@@ -290,6 +314,12 @@ floor, is not the host.
 endpoint receives an event only for a task whose host is in a site its owner
 can read (ADRs 0006 and 0019). A hostless task has no site. Its events go
 only to endpoints whose owner is unrestricted by site. This fails closed.
+(Amended 2026-12-12, build.) The sender checks the owner again at send time,
+so a role change after the fan-out still stops the send; such a delivery goes
+dead and does not count toward the pause. A caller sees only the endpoints it
+owns; a `*` holder sees all, and another user's endpoint answers 404. Create
+does not honor `Idempotency-Key`: the replay store would keep the response,
+and that response holds the secret.
 
 **Why reverse Decision 5.**
 
