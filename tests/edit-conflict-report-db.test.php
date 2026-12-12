@@ -473,6 +473,30 @@ try {
 }
 $le = null === $sent ? [] : (array)ecrEntry($sent, 'permissions');
 $t->check('a thrown list conflict: 409 with the sets as thrown', null !== $sent && 409 === $sent->status && true === ($le['list'] ?? null) && $shape['yours'] === ($le['yours'] ?? null) && $shape['theirs'] === ($le['theirs'] ?? null));
+// A stored value that is not UTF-8 reaches the page altered (U+FFFD). A
+// utf8 column refuses such bytes, so it is thrown here as a connection with
+// another charset would hand it over. No input is named, so Take theirs
+// cannot put the altered text in the form and save it over the real bytes.
+$_POST = ['description' => 'desc-by-me'];
+$h = FOGController::editHash('desc-by-me');
+$thrower->conflict = ['field' => 'description', 'yours' => 'desc-by-me', 'theirs' => "ab\xff", 'yoursHash' => $h, 'theirsHash' => str_repeat('a', 64), 'baseHash' => str_repeat('b', 64)];
+$sent = null;
+try {
+    $thrower->runThrow();
+} catch (ECRSent $sent) {
+}
+$ue = null === $sent ? [] : (array)ecrEntry($sent, 'description');
+$t->check('a stored value that is not UTF-8: still a 409 with the conflict', null !== $sent && 409 === $sent->status && [] !== $ue);
+$t->check('a stored value that is not UTF-8: no inputs, so Take theirs keeps the safe fallback', !array_key_exists('inputs', $ue));
+$_POST = ['description' => 'desc-by-me'];
+$thrower->conflict['theirs'] = 'ab';
+$sent = null;
+try {
+    $thrower->runThrow();
+} catch (ECRSent $sent) {
+}
+$t->check('premise: the same conflict with a UTF-8 value names its input', ['description'] === ((array)ecrEntry($sent, 'description'))['inputs'] ?? null);
+$_POST = [];
 
 // ---------------------------------------------------------------------------
 // 6. Who and when: audit visible, or not.

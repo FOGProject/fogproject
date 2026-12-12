@@ -158,6 +158,15 @@ trait FOGPagePost
                 $entry['yoursHash'] = $c['yoursHash'];
                 $entry['theirsHash'] = $c['theirsHash'];
                 $inputs = self::_editConflictInputs((string)$c['yoursHash']);
+                // A stored value that is not UTF-8 reaches the page with
+                // U+FFFD in it. Put in the input, it would be saved over
+                // the real bytes next time; with no input, Take theirs
+                // keeps the safe fallback instead.
+                if (empty($c['secret'])
+                    && 1 !== preg_match('//u', (string)($c['theirs'] ?? ''))
+                ) {
+                    $inputs = [];
+                }
                 if (count($inputs)) {
                     $entry['inputs'] = $inputs;
                 }
