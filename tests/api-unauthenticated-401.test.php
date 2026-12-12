@@ -114,11 +114,18 @@ foreach (['_testToken' => $tokenBody, '_testBearer' => $bearerBody] as $name => 
     );
 }
 
-// 4. The WWW-Authenticate omission is deliberate.
+// 4. The WWW-Authenticate omission is deliberate. ADR 0052 adds one
+// exception: an EXPIRED Bearer token answers a Bearer challenge
+// (error="invalid_token"), which a browser never turns into a basic-auth
+// prompt. Every other arm, and every other answer, still sends none.
 $t->check(
-    'no arm sends a WWW-Authenticate header',
+    'no arm sends a WWW-Authenticate header except the expired-Bearer challenge',
     false === stripos(
-        preg_replace('#//[^\n]*#', '', $tokenBody . $bearerBody . $authBody),
+        str_replace(
+            'WWW-Authenticate: Bearer error="invalid_token"',
+            '',
+            preg_replace('#//[^\n]*#', '', $tokenBody . $bearerBody . $authBody)
+        ),
         'WWW-Authenticate'
     )
 );

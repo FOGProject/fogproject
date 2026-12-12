@@ -79,7 +79,7 @@ if (preg_match(
 $t->check('_testBearer() exists', '' !== $bearerBody);
 $t->check(
     '_testBearer() resolves through APIToken',
-    (bool)preg_match('/APIToken::resolve\s*\(/', $bearerBody)
+    (bool)preg_match('/APIToken::lookup\s*\(/', $bearerBody)
 );
 // The old shape looked the user up by uAPIToken. Any of these reappearing in
 // this function means the withdrawn credential is back.

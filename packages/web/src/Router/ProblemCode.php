@@ -88,6 +88,7 @@ class ProblemCode extends FOGBase
                 'server.busy' => [503, _('The server is busy')],
                 'auth.unauthenticated' => [401, _('Authentication required')],
                 'auth.token_invalid' => [401, _('The token is not valid')],
+                'auth.token_expired' => [401, _('The token expired')],
                 'auth.token_revoked' => [401, _('The token was revoked')],
                 'auth.forbidden' => [403, _('Forbidden')],
                 'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],

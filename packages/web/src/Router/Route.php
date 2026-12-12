@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
 use FOG\Auth\SiteScope;
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
@@ -3561,11 +3562,16 @@ class Route extends FOGBase
         if (null === $token) {
             return false;
         }
-        $user = APIToken::resolve($token);
-        if (null !== $user) {
+        $reason = null;
+        $row = APIToken::lookup($token, $reason);
+        if (null !== $row) {
             // Bind the token's owner as the acting user so role-based
             // authorization applies, exactly as the fog-user-token path does.
+            $user = new User((int)$row->get('userID'));
             self::$FOGUser = $user;
+            // ADR 0052: the token's scope list narrows the owner's
+            // permissions for this request. NULL narrows nothing.
+            TokenScope::bind((int)$user->get('id'), $row->scopes());
             self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
             return true;
         }
@@ -3596,6 +3602,19 @@ class Route extends FOGBase
                 ]
             );
             RateLimit::authFailed(self::_failIdentity('bearer'));
+        }
+        if ('expired' === $reason) {
+            // Same audit row and failure count as any refused token. Only
+            // the answer differs: a client can tell "renew it" from "wrong".
+            self::refuse(
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                'auth.token_expired',
+                _('The bearer token expired.'),
+                [
+                    'WWW-Authenticate: Bearer error="invalid_token", '
+                    . 'error_description="The access token expired"'
+                ]
+            );
         }
         self::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,

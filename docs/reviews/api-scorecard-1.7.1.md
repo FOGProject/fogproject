@@ -65,6 +65,7 @@ Ranked by how soon a real integration hits them.
 | 9 | No PATCH; PUT is partial | Surprises clients sending a full PUT | Additive: PATCH as the partial alias, document PUT | 1-2 files |
 | 10 | No OAuth2 client credentials | Enterprise tooling expects it | Additive, larger | Several files; schema yes |
 | 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change |
+| 12 | Token management over REST (list, self-revoke, rotation): UI-only by decision 2026-12-12; needs its own ADR. | An integration cannot rotate its own token | A new credential path; open | Its own ADR first |
 
 Items 1, 3 (fire points), 4, 7 and 9 can ship in 1.7.x without breaking
 anyone. Items 2, 5, 6 and 8 need `/api/v1/` (while it has no consumers) or a v2.
