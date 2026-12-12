@@ -960,9 +960,37 @@ abstract class FOGManagerController extends FOGBase
         if (!isset($column['db'])) {
             return '';
         }
+        $target = self::_searchTarget($column, $bindings);
         $binding = self::bind($bindings, '%' . $str . '%', \PDO::PARAM_STR);
 
-        return '`' . $column['db'] . '` LIKE ' . $binding;
+        return $target . ' LIKE ' . $binding;
+    }
+    /**
+     * The SQL a search on a plain column matches against.
+     *
+     * Normally the column itself. A column with 'searchHide' (the setting
+     * value) is matched as CASE WHEN key IN (bound keys) THEN NULL ELSE
+     * column END, so a hidden row can match on its other columns and never on
+     * this one. The keys are bound, never quoted into the SQL.
+     *
+     * @param array $column   The grid column, with a 'db' key
+     * @param array $bindings Array of values for PDO bindings
+     *
+     * @return string
+     */
+    private static function _searchTarget($column, &$bindings)
+    {
+        $plain = '`' . $column['db'] . '`';
+        $hide = $column['searchHide'] ?? null;
+        if (!is_array($hide) || empty($hide['keys']) || empty($hide['keyColumn'])) {
+            return $plain;
+        }
+        $marks = [];
+        foreach ((array)$hide['keys'] as $key) {
+            $marks[] = self::bind($bindings, (string)$key, \PDO::PARAM_STR);
+        }
+        return 'CASE WHEN `' . $hide['keyColumn'] . '` IN (' . implode(',', $marks)
+            . ') THEN NULL ELSE ' . $plain . ' END';
     }
     /**
      * The search type a column is treated as: 'date', 'num' or 'string'.
@@ -1297,7 +1325,7 @@ abstract class FOGManagerController extends FOGBase
                 $filter['column']
             );
         } else {
-            $col = '`' . $column['db'] . '`';
+            $col = self::_searchTarget($column, $bindings);
             $type = self::searchBuilderType($table, $column['db']);
         }
         $condition = isset($criterion['condition'])

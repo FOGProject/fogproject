@@ -267,6 +267,50 @@ if (null === $ids) {
     }
 }
 
+// ---------------------------------------------------------------------
+// 4. A search matches the value column as CASE WHEN key IN (bound keys)
+//    THEN NULL ELSE value END. Lift the real _searchTarget() and bind() and
+//    RUN them: a sensitive row can match on its key and never on its value.
+// ---------------------------------------------------------------------
+$mgr = file_get_contents($webroot . '/src/Base/FOGManagerController.php');
+$target = $bodyOf($mgr, 'private static function _searchTarget(');
+$bind = $bodyOf($mgr, 'public static function bind(');
+$checks++;
+if (null === $target || null === $bind) {
+    $failures[] = '_searchTarget() or bind() not found';
+} else {
+    eval('class TargetProbe {' . $bind . $target
+        . ' public static function run($c) { $b = []; $sql = static::_searchTarget($c, $b);'
+        . ' return [$sql, count($b)]; } }');
+    list($plain, $plainBound) = TargetProbe::run(['db' => 'settingValue']);
+    if ('`settingValue`' !== $plain || 0 !== $plainBound) {
+        $failures[] = 'a column with no searchHide is not the plain column';
+    }
+    list($hidden, $boundCount) = TargetProbe::run(
+        [
+            'db' => 'settingValue',
+            'searchHide' => ['keyColumn' => 'settingKey', 'keys' => ['FOG_A_PASSWORD', 'FOG_B_TOKEN']]
+        ]
+    );
+    $checks++;
+    if (!preg_match(
+        '/^CASE WHEN `settingKey` IN \(:binding_0,:binding_1\) THEN NULL ELSE `settingValue` END$/',
+        $hidden
+    )) {
+        $failures[] = "searchHide column is not the CASE expression: $hidden";
+    }
+    $checks++;
+    if (2 !== $boundCount || false !== strpos($hidden, 'FOG_A_PASSWORD')) {
+        $failures[] = 'the sensitive keys are not bound (or are in the SQL text)';
+    }
+}
+$checks++;
+if (false === strpos($route, "['searchHide']")
+    || !preg_match('/_hideSensitiveValueSearch\(\$columns, \$classVars\)/', $route)
+) {
+    $failures[] = 'listem() does not mark the setting value column searchHide';
+}
+
 if (count($failures) > 0) {
     fwrite(STDERR, "FAIL (" . count($failures) . " of $checks checks)\n");
     foreach ($failures as $f) {

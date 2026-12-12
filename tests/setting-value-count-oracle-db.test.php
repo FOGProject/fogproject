@@ -77,6 +77,59 @@ foreach ($forms as $label => $filter) {
     $t->check("$label: /count agrees with the rows (got " . json_encode($count) . ", want $expected)", $count === $expected);
     $t->check("$label: recordsFiltered agrees with the rows (got " . json_encode($filtered) . ")", $filtered === $expected);
 }
+// A DataTables search in the request body reaches the same oracle: the body
+// searches the value column with LIKE, and nothing about it is a ?filter=.
+$bodies = [
+    'a column search on value' => [
+        'columns' => [['data' => 'value', 'searchable' => 'true', 'search' => ['value' => 'guess-secret']]],
+        'search' => ['value' => '']
+    ],
+    'a global search with value searchable' => [
+        'columns' => [['data' => 'value', 'searchable' => 'true', 'search' => ['value' => '']]],
+        'search' => ['value' => 'guess-secret']
+    ],
+];
+foreach ($bodies as $label => $body) {
+    $form = http_build_query($body);
+    $count = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $form)['body'], true);
+    $list = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting', $form)['body'], true);
+    $listNames = array_map(static function ($row) {
+        return $row['name'] ?? '';
+    }, (array)($list['data'] ?? []));
+    $t->check("$label: /count does not count the sensitive setting (got " . json_encode($count['total'] ?? null) . ')', 0 === ($count['total'] ?? null));
+    $t->check("$label: recordsFiltered is the SQL count, 0 (got " . json_encode($list['recordsFiltered'] ?? null) . ')', 0 === ($list['recordsFiltered'] ?? null));
+    $t->check("$label: the list does not hold it", !in_array('FOG_TFTP_FTP_PASSWORD', $listNames, true));
+    $cursor = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting?cursor=', $form)['body'], true);
+    $t->check("$label in cursor mode: recordsFiltered is still the SQL count (got " . json_encode($cursor['recordsFiltered'] ?? null) . ')', 0 === ($cursor['recordsFiltered'] ?? null));
+}
+// Searching the KEY still finds the sensitive setting: the value column is
+// searched as CASE WHEN key IN (sensitive keys) THEN NULL ELSE value END, so
+// a sensitive row matches on its key and never on its value.
+$keySearch = http_build_query([
+    'columns' => [
+        ['data' => 'name', 'searchable' => 'true', 'search' => ['value' => '']],
+        ['data' => 'value', 'searchable' => 'true', 'search' => ['value' => '']]
+    ],
+    'search' => ['value' => 'FTP_PASSWORD']
+]);
+$count = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $keySearch)['body'], true);
+$list = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting', $keySearch)['body'], true);
+$listNames = array_map(static function ($row) {
+    return $row['name'] ?? '';
+}, (array)($list['data'] ?? []));
+$t->check('a global search for the key finds the sensitive setting on the list', in_array('FOG_TFTP_FTP_PASSWORD', $listNames, true));
+$t->check('and /count counts it (got ' . json_encode($count['total'] ?? null) . ')', ($count['total'] ?? 0) >= 1 && ($count['total'] ?? null) === ($list['recordsFiltered'] ?? -1));
+$cursor = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting?cursor=', $keySearch)['body'], true);
+$t->check('and cursor recordsFiltered agrees', ($cursor['recordsFiltered'] ?? null) === ($count['total'] ?? -1));
+
+// An ordinary setting is still found by a body search on its value.
+$form = http_build_query([
+    'columns' => [['data' => 'value', 'searchable' => 'true', 'search' => ['value' => 'guess-ordinary']]],
+    'search' => ['value' => '']
+]);
+$count = json_decode(wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/count', $form)['body'], true);
+$t->check('a body search on value still counts an ordinary setting', 1 === ($count['total'] ?? null));
+
 list($count, $filtered, $names) = $ask('value=guess-ordinary-1');
 $t->check('an ordinary setting is still counted by value', 1 === $count && 1 === $filtered && ['FOG_ORDINARY_TEST_SETTING'] === $names);
 list($count, $filtered, $names) = $ask('value[gte]=guess-ordinary');

@@ -293,6 +293,28 @@ $t->check(
 $t->check('a nullable key runs no host query', !$readsHosts($r));
 $r = $run('/fog/host?sort=imageID,name&cursor=');
 $t->check('a second nullable key is refused too', 400 === $r['status'] && false !== strpos((string)($r['json']['error'] ?? ''), 'imageID'));
+$r = $run('/fog/host?sort=description&cursor=');
+$t->check(
+    'a longtext sort key is refused, naming the key',
+    400 === $r['status'] && !$readsHosts($r) && false !== strpos((string)($r['json']['error'] ?? ''), 'description')
+);
+// One shared cap on the whole cursor: the encoder refuses what the decoder
+// would refuse.
+FogTestHarness::boot('api-cursor');
+FogTestHarness::fakeDb();
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+$tooLong = null;
+try {
+    FogTestHarness::callStatic('Route', '_cursorEncode', ['id', [str_repeat('x', 3500), 1], 'n']);
+} catch (\RuntimeException $e) {
+    $tooLong = json_decode($e->getMessage(), true);
+}
+$short = FogTestHarness::callStatic('Route', '_cursorEncode', ['id', [str_repeat('x', 300), 1], 'n']);
+FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
+$t->check('an encoded cursor over the cap is refused with validation.invalid', 'validation.invalid' === ($tooLong['code'] ?? null));
+$t->check('a 300 byte key still makes a cursor', is_string($short) && strlen($short) <= 4096);
+$r = $run('/fog/host?cursor=' . $cursor('id', [3]) . 'AAAA' . str_repeat('A', 4100));
+$t->check('a cursor over the cap is refused on read', 400 === $r['status'] && !$readsHosts($r));
 $r = $run('/fog/os?sort=family&cursor=');
 $t->check(
     'an enum sort key is refused, naming the key',

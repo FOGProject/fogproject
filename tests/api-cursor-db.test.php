@@ -3,8 +3,8 @@
  * Cursor pagination against a real database (API phase 2, slice S3).
  *
  * tests/api-cursor.test.php pins the SQL text on a fake database, which does
- * not sort or filter. This walks real pages through the real router: 41 `os`
- * rows whose description ties (4 values; osName is unique), walked forward by
+ * not sort or filter. This walks real pages through the real router: 41 `hosts`
+ * rows whose building ties (4 values; hostName is unique), walked forward by
  * nextCursor to the end and then backward by prevCursor to the start, for an
  * id sort, a descending sort, and a mixed sort. Every row must appear exactly
  * once, in the order the database itself gives with the same ORDER BY.
@@ -30,13 +30,13 @@ if (!getenv('FOG_TEST_DSN')) {
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
-$pdo->exec('DELETE FROM `os`');
-$insert = $pdo->prepare('INSERT INTO `os` (`osID`, `osName`, `osDescription`) VALUES (?, ?, ?)');
+$pdo->exec('DELETE FROM `hosts`');
+$insert = $pdo->prepare('INSERT INTO `hosts` (`hostID`, `hostName`, `hostBuilding`) VALUES (?, ?, ?)');
 $ids = range(1, 41);
 shuffle($ids);
 foreach ($ids as $id) {
-    // osName is unique; the ties are on the 4 descriptions.
-    $insert->execute([$id, 'name' . (100 - $id), 'desc' . ($id % 4)]);
+    // hostName is unique; the ties are on the 4 buildings.
+    $insert->execute([$id, 'h' . (100 - $id), $id % 4]);
 }
 
 /**
@@ -47,7 +47,7 @@ foreach ($ids as $id) {
  * @return array The decoded body, with status.
  */
 $get = static function ($query) use ($db) {
-    $r = wsafeRequest(__FILE__, $db, 'GET', '/fog/os?' . $query);
+    $r = wsafeRequest(__FILE__, $db, 'GET', '/fog/host?' . $query);
     $j = json_decode($r['body'], true);
     return is_array($j) ? ['status' => $r['status']] + $j : ['status' => $r['status']];
 };
@@ -93,13 +93,13 @@ $walk = static function ($sort, $length) use ($get) {
 };
 
 $cases = [
-    ['', 'id ASC', 'ORDER BY `osID` ASC'],
-    ['-description', 'description DESC, id ASC', 'ORDER BY `osDescription` DESC, `osID` ASC'],
-    ['description,-id', 'description ASC, id DESC', 'ORDER BY `osDescription` ASC, `osID` DESC'],
-    ['-description,name', 'description DESC, name ASC, id ASC', 'ORDER BY `osDescription` DESC, `osName` ASC, `osID` ASC'],
+    ['', 'id ASC', 'ORDER BY `hostID` ASC'],
+    ['-building', 'building DESC, id ASC', 'ORDER BY `hostBuilding` DESC, `hostID` ASC'],
+    ['building,-id', 'building ASC, id DESC', 'ORDER BY `hostBuilding` ASC, `hostID` DESC'],
+    ['-building,name', 'building DESC, name ASC, id ASC', 'ORDER BY `hostBuilding` DESC, `hostName` ASC, `hostID` ASC'],
 ];
 foreach ($cases as list($sort, $label, $orderBy)) {
-    $truth = array_map('intval', $pdo->query("SELECT `osID` FROM `os` $orderBy")->fetchAll(\PDO::FETCH_COLUMN));
+    $truth = array_map('intval', $pdo->query("SELECT `hostID` FROM `hosts` $orderBy")->fetchAll(\PDO::FETCH_COLUMN));
     foreach ([7, 41, 1] as $length) {
         list($forward, $back, $pages, $last) = $walk($sort, $length);
         $tag = "sort '$sort' length $length";
@@ -120,11 +120,15 @@ $t->check('a middle page has recordsFiltered of the whole filter', 41 === ($mid[
 $t->check('a cursor page of 10 holds 10', 10 === count((array)$mid['data']));
 
 // A filter narrows the walk, and recordsFiltered counts the filter.
-$filtered = $get('length=5&cursor=&filter=' . rawurlencode('description=desc1'));
-$expected = (int)$pdo->query("SELECT COUNT(*) FROM `os` WHERE `osDescription` = 'desc1'")->fetchColumn();
+$filtered = $get('length=5&cursor=&filter=' . rawurlencode('building=1'));
+$expected = (int)$pdo->query('SELECT COUNT(*) FROM `hosts` WHERE `hostBuilding` = 1')->fetchColumn();
 $t->check('a filtered cursor page reports the filtered count', $expected === ($filtered['recordsFiltered'] ?? null));
-$second = $get('length=5&filter=' . rawurlencode('description=desc1') . '&cursor=' . rawurlencode((string)$filtered['nextCursor']));
+$second = $get('length=5&filter=' . rawurlencode('building=1') .'&cursor=' . rawurlencode((string)$filtered['nextCursor']));
 $t->check('a filtered second page keeps the same recordsFiltered', $expected === ($second['recordsFiltered'] ?? null));
+
+// A TEXT key is refused, so a long value never reaches a cursor.
+$r = $get('sort=description&cursor=');
+$t->check('a longtext sort key is refused with validation.invalid naming the key', 400 === $r['status'] && 'validation.invalid' === ($r['code'] ?? null) && false !== strpos((string)($r['error'] ?? ''), 'description'));
 
 // Offset paging is untouched.
 $offset = $get('length=7&start=14');

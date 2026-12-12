@@ -520,6 +520,11 @@ class Route extends FOGBase
      */
     const SORT_MAX_KEYS = 5;
     /**
+     * The longest cursor, in bytes. The encoder refuses to emit more and the
+     * decoder refuses to read more, so the two cannot disagree.
+     */
+    const CURSOR_MAX_BYTES = 4096;
+    /**
      * The route being dispatched, when it is one that takes ?sort= and
      * ?fields=: 'list' or 'indiv'. Null for every other route, so a nested
      * in-process read never picks the request's sort or fields up. Set by
@@ -2250,6 +2255,24 @@ class Route extends FOGBase
             }
         }
     }
+    /**
+     * Normalizes a filter and checks its keys against the class.
+     *
+     * Takes the request's captured ?filter= when the caller passed none, parses
+     * a string filter, and refuses unknown keys, secret fields and bad
+     * operators with a 400.
+     *
+     * @param mixed       $whereItems What the caller filters on: false or an
+     *                                empty array for none, a query string, or
+     *                                an array.
+     * @param string|null $class      The class, for the key checks. Null skips
+     *                                them.
+     * @param bool        $resolved   True when the caller already took and
+     *                                checked the request's filter, so this
+     *                                pass must not take it again.
+     *
+     * @return mixed The normalized filter.
+     */
     public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
         // $resolved: the caller has already taken and validated the request's
@@ -2511,30 +2534,93 @@ class Route extends FOGBase
         return implode(' AND ', $parts);
     }
     /**
-     * `key` NOT IN (the sensitive settings), values bound.
+     * The keys of the sensitive settings, read from the table.
      *
-     * The sensitive keys are those isSensitiveSetting() says, read from the
-     * table, so there is one rule. A guess about a sensitive setting's value
-     * must not change a count, a list or a recordsFiltered.
+     * isSensitiveSetting() is the one rule; this only lists the rows it
+     * names.
      *
      * @param array $classVars The setting class's reflected variables.
-     * @param array $bindings  The bindings; the keys are added.
      *
-     * @return string the clause, or '' when no setting is sensitive
+     * @return array the keys
      */
-    private static function _sensitiveSettingExclusion($classVars, &$bindings)
+    private static function _sensitiveSettingKeys($classVars)
     {
         $keyColumn = (string)$classVars['databaseFields']['name'];
         $rows = self::$DB->query(
             'SELECT `' . $keyColumn . '` FROM `' . $classVars['databaseTable'] . '`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
-        $local = $bindings;
-        $marks = [];
+        $keys = [];
         foreach ((array)$rows as $row) {
             $key = (string)((array)$row)[$keyColumn];
             if (self::isSensitiveSetting($key)) {
-                $marks[] = FOGManagerController::bind($local, $key, \PDO::PARAM_STR);
+                $keys[] = $key;
             }
+        }
+        return $keys;
+    }
+    /**
+     * Marks the setting value column so a search cannot match a masked value.
+     *
+     * The grid column gets 'searchHide': the key column and the sensitive
+     * keys. FOGManagerController searches that column as
+     * CASE WHEN key IN (bound keys) THEN NULL ELSE value END, so a sensitive
+     * row can match a search on its key, description or category, and never
+     * on its value. This is in the SQL, so rows, recordsFiltered and /count
+     * agree. The DataTables column search, the global search and SearchBuilder
+     * all go through that one expression.
+     *
+     * @param array $columns   The grid columns.
+     * @param array $classVars The setting class's reflected variables.
+     *
+     * @return array the columns
+     */
+    private static function _hideSensitiveValueSearch($columns, $classVars)
+    {
+        $keys = self::_sensitiveSettingKeys($classVars);
+        if (count($keys) < 1) {
+            return $columns;
+        }
+        foreach ($columns as $ci => $col) {
+            if ('value' === ($col['dt'] ?? '')) {
+                $columns[$ci]['searchHide'] = [
+                    'keyColumn' => (string)$classVars['databaseFields']['name'],
+                    'keys' => $keys
+                ];
+            }
+        }
+        return $columns;
+    }
+    /**
+     * `key` NOT IN (the sensitive settings), values bound.
+     *
+     * For an explicit filter on value (equality, a list, like, an operator),
+     * where a match can only be a match on the value. A guess about a
+     * sensitive setting's value must not change a count, a list or a
+     * recordsFiltered. A search box is not this: it may match the key, and
+     * is handled by _hideSensitiveValueSearch().
+     *
+     * Added only when the filter has a value key, so a plain listing still
+     * returns every setting with its value masked.
+     *
+     * @param array $classVars  The setting class's reflected variables.
+     * @param mixed $whereItems The normalized filter.
+     * @param array $bindings   The bindings; the keys are added.
+     *
+     * @return string the clause, or '' when it is not needed
+     */
+    private static function _sensitiveSettingExclusion(
+        $classVars,
+        $whereItems,
+        &$bindings
+    ) {
+        if (!is_array($whereItems) || !array_key_exists('value', $whereItems)) {
+            return '';
+        }
+        $keyColumn = (string)$classVars['databaseFields']['name'];
+        $local = $bindings;
+        $marks = [];
+        foreach (self::_sensitiveSettingKeys($classVars) as $key) {
+            $marks[] = FOGManagerController::bind($local, $key, \PDO::PARAM_STR);
         }
         if (count($marks) < 1) {
             return '';
@@ -2768,7 +2854,7 @@ class Route extends FOGBase
      */
     private static function _cursorEncode($spec, array $values, $dir)
     {
-        return rtrim(
+        $cursor = rtrim(
             strtr(
                 base64_encode(
                     json_encode(
@@ -2781,6 +2867,13 @@ class Route extends FOGBase
             ),
             '='
         );
+        // The decoder refuses a longer cursor, so never emit one.
+        if (strlen($cursor) > self::CURSOR_MAX_BYTES) {
+            self::_sendInvalid(
+                _('The sort values are too long to make a cursor for this page.')
+            );
+        }
+        return $cursor;
     }
     /**
      * Decodes a cursor strictly. Any defect is 400 validation.invalid.
@@ -2798,7 +2891,7 @@ class Route extends FOGBase
     private static function _cursorDecode($raw, $spec, $count)
     {
         $bad = _('The cursor is not valid for this request.');
-        if (strlen($raw) > 2048 || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
+        if (strlen($raw) > self::CURSOR_MAX_BYTES || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
             self::_sendInvalid($bad);
         }
         $json = base64_decode(strtr($raw, '-_', '+/'), true);
@@ -2807,24 +2900,26 @@ class Route extends FOGBase
         ) {
             self::_sendInvalid($bad);
         }
-        $c = json_decode($json, true);
-        $members = is_array($c) ? array_keys($c) : [];
+        $decoded = json_decode($json, true);
+        $members = is_array($decoded) ? array_keys($decoded) : [];
         sort($members);
         if (['d', 'k', 's', 'v'] !== $members
-            || 1 !== $c['v']
-            || $spec !== $c['s']
-            || !in_array($c['d'], ['n', 'p'], true)
-            || !is_array($c['k'])
-            || array_keys($c['k']) !== range(0, $count - 1)
+            || 1 !== $decoded['v']
+            || $spec !== $decoded['s']
+            || !in_array($decoded['d'], ['n', 'p'], true)
+            || !is_array($decoded['k'])
+            || array_keys($decoded['k']) !== range(0, $count - 1)
         ) {
             self::_sendInvalid($bad);
         }
-        foreach ($c['k'] as $value) {
-            if (!(is_int($value) || (is_string($value) && strlen($value) <= 255))) {
+        // The size of the whole cursor is capped above; a value has no cap of
+        // its own.
+        foreach ($decoded['k'] as $value) {
+            if (!(is_int($value) || is_string($value))) {
                 self::_sendInvalid($bad);
             }
         }
-        return ['k' => $c['k'], 'd' => $c['d']];
+        return ['k' => $decoded['k'], 'd' => $decoded['d']];
     }
     /**
      * Plans a cursor page: the ORDER BY, the keyset clause, the page size.
@@ -2832,10 +2927,12 @@ class Route extends FOGBase
      * The sort is the request's ?sort= or, with none, the id. It stops at the
      * first id key (the id is unique, so keys after it never matter) and ends
      * with the id, ascending, when it has none. Every key but the id must be
-     * NOT NULL in the schema manifest, and a key of a class or column the
-     * manifest does not know (a plugin's) is refused: a keyset over NULLs
-     * skips rows. Every key must be in the grid's select list, because the
-     * cursor takes its values from the raw row.
+     * NOT NULL, from the schema manifest or, for a plugin table, from
+     * information_schema (columnType() reads both): a keyset over NULLs skips
+     * rows. A NOT NULL plugin column is therefore accepted. A column the
+     * type lookup cannot find has no NOT NULL and is refused. A TEXT or BLOB
+     * key and an enum key are refused too. Every key must be in the grid's
+     * select list, because the cursor takes its values from the raw row.
      *
      * The keyset clause is the expanded row comparison, with each direction
      * its own: for (a DESC, id ASC) it is (a < v0) OR (a = v0 AND id > v1).
@@ -2893,6 +2990,19 @@ class Route extends FOGBase
                 self::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column can be NULL.'),
+                        $item['key']
+                    )
+                );
+            }
+            // A TEXT or BLOB value has no bound on its length, and a cursor
+            // that carries it cannot be size checked. Refuse the family.
+            if (1 === preg_match(
+                '/^(tiny|medium|long)?(text|blob)\b/i',
+                self::columnType($table, $item['column'])
+            )) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column is a text or blob type.'),
                         $item['key']
                     )
                 );
@@ -3026,22 +3136,22 @@ class Route extends FOGBase
      */
     private static function _cursorEnvelope($plan)
     {
-        $c = (array)(self::$data['_cursor'] ?? []);
+        $state = (array)(self::$data['_cursor'] ?? []);
         unset(self::$data['_cursor']);
-        $n = count((array)(self::$data['data'] ?? []));
-        $first = $c['first'] ?? null;
-        $last = $c['last'] ?? null;
-        $more = !empty($c['more']);
+        $rowCount = count((array)(self::$data['data'] ?? []));
+        $first = $state['first'] ?? null;
+        $last = $state['last'] ?? null;
+        $more = !empty($state['more']);
         if ('n' === $plan['d']) {
             $next = $more && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
-            $prev = !$plan['first'] && $n > 0 && null !== $first
+            $prev = !$plan['first'] && $rowCount > 0 && null !== $first
                 ? self::_cursorEncode($plan['spec'], $first, 'p')
                 : null;
         } else {
             $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
-            $next = $n > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $next = $rowCount > 0 && null !== $last ?self::_cursorEncode($plan['spec'], $last, 'n') : null;
         }
-        self::$data['recordsReturned'] = $n;
+        self::$data['recordsReturned'] = $rowCount;
         self::$data['nextCursor'] = $next;
         self::$data['prevCursor'] = $prev;
         self::$data['firstUrl'] = null;
@@ -3059,21 +3169,7 @@ class Route extends FOGBase
      */
     public static function cursorUrl($cursor)
     {
-        $uri = $_SERVER['REQUEST_URI'] ?? '';
-        $path = $uri;
-        $query = '';
-        $qpos = strpos($uri, '?');
-        if ($qpos !== false) {
-            $path = substr($uri, 0, $qpos);
-            $query = substr($uri, $qpos + 1);
-        }
-        $params = [];
-        if ($query !== '') {
-            parse_str($query, $params);
-        }
-        unset($params['start']);
-        $params['cursor'] = $cursor;
-        return $path . '?' . http_build_query($params);
+        return self::_requestUrlWith(['cursor' => $cursor], ['start']);
     }
     /**
      * Reads ?fields= for the emitter, once the keys are known to be valid.
@@ -6967,16 +7063,18 @@ class Route extends FOGBase
                 $where,
                 self::_operatorWhere($classVars, $opItems, $opBindings)
             );
-            // A filter on a setting's value, in any form, never counts or
-            // lists a sensitive setting: the exclusion is in the SQL, so the
-            // rows, recordsFiltered and /count agree.
-            if ('setting' === $classname
-                && is_array($whereItems)
-                && array_key_exists('value', $whereItems)
-            ) {
+            // An explicit filter on a setting's value, in any form, never
+            // counts or lists a sensitive setting: the exclusion is in the
+            // SQL, so the rows, recordsFiltered and /count agree. A search
+            // box is handled on the value column itself, below.
+            if ('setting' === $classname) {
                 $where = self::_andWhere(
                     $where,
-                    self::_sensitiveSettingExclusion($classVars, $opBindings)
+                    self::_sensitiveSettingExclusion(
+                        $classVars,
+                        $whereItems,
+                        $opBindings
+                    )
                 );
             }
 
@@ -6986,6 +7084,9 @@ class Route extends FOGBase
                 $tmpcolumns,
                 $tableID
             );
+            if ('setting' === $classname) {
+                $columns = self::_hideSensitiveValueSearch($columns, $classVars);
+            }
 
             // ?cursor= : keyset paging. Plans the ORDER BY, the keyset clause
             // and the page size, and checks the cursor, before any query.
@@ -8449,6 +8550,22 @@ class Route extends FOGBase
      */
     public static function pageUrl($start, $length)
     {
+        return self::_requestUrlWith(
+            ['start' => (int)$start, 'length' => (int)$length],
+            []
+        );
+    }
+    /**
+     * The request's own URL with some query parameters set and some removed.
+     * Every other parameter is kept.
+     *
+     * @param array $set    Parameters to set, name => value.
+     * @param array $remove Parameter names to remove.
+     *
+     * @return string
+     */
+    private static function _requestUrlWith(array $set, array $remove)
+    {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
         $path = $uri;
         $query = '';
@@ -8461,8 +8578,12 @@ class Route extends FOGBase
         if ($query !== '') {
             parse_str($query, $params);
         }
-        $params['start'] = (int)$start;
-        $params['length'] = (int)$length;
+        foreach ($remove as $name) {
+            unset($params[$name]);
+        }
+        foreach ($set as $name => $value) {
+            $params[$name] = $value;
+        }
         return $path . '?' . http_build_query($params);
     }
     /**
@@ -15593,11 +15714,15 @@ class Route extends FOGBase
      * substring of a value maskSensitiveSetting() has blanked: the row comes
      * back with an empty value, and its mere presence is the answer.
      *
-     * Done here, on the rows, rather than as a NOT IN or NOT REGEXP in the
-     * WHERE. An SQL-side exclusion needs isSensitiveSetting()'s rule --
-     * pattern, include list, exempt list -- rewritten in another dialect,
-     * and when the two drift nothing fails; the values simply become
-     * findable again. Calling the predicate keeps one rule in one place.
+     * This is the second line of defense. The first is in the SQL: the value
+     * column of the settings grid is searched as CASE WHEN key IN (the
+     * sensitive keys) THEN NULL ELSE value END (_hideSensitiveValueSearch()),
+     * and an explicit filter on value adds key NOT IN (...)
+     * (_sensitiveSettingExclusion()). Both take their keys from
+     * isSensitiveSetting() over the table, so the rule stays in one place and
+     * the rows, recordsFiltered and /count already agree. This pass drops
+     * whatever such a query could still return, on the rows, by calling the
+     * predicate again.
      *
      * Three properties worth stating because each is load bearing:
      *
