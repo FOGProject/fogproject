@@ -64,9 +64,10 @@ class FOGLogPaths
      * binaries this server's enrolled hosts need, which is neither a plugin
      * nor a retention concern. 'webhooksender' is the webhook sender's, the
      * fourth non-root daemon, separate for the same reason: an endpoint URL
-     * and a response status are neither of those either. 'fos' is where the web tier records what FOS
-     * told it, and is separate for the same reason as plugins/: that writer
-     * IS the web tier, and the top level belongs to root's daemons.
+     * and a response status are neither of those either. 'fos' is where the
+     * web tier records what FOS told it, and is separate for the same reason
+     * as plugins/: that writer IS the web tier, and the top level belongs to
+     * root's daemons.
      *
      * 'faults' is FOGBase::logFault()'s -- every database write FOG could not
      * complete. It is the one entry here written by BOTH tiers, which is why

@@ -36,7 +36,8 @@ use FOG\Webhook\SecretBox;
 
 // Before boot, so init.php's own default does not take the name: the key
 // file lives in a directory this test owns.
-$keyRoot = sys_get_temp_dir() . '/fog-webhook-secretbox-' . getmypid();
+$keyRoot = (string)tempnam(sys_get_temp_dir(), 'fog-webhook-secretbox-');
+unlink($keyRoot);
 define('FOG_PKI_DIR', $keyRoot);
 $keyDir = $keyRoot . '/secrets';
 $keyFile = $keyDir . '/webhook.key';

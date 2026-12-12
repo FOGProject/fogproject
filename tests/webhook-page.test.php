@@ -1,0 +1,124 @@
+<?php
+/**
+ * The Webhooks pane under FOG Configuration (ADR 0051 section 6, slice D).
+ *
+ * The rules are in FOG\Webhook\Endpoints and are pinned through the real
+ * router in tests/api-webhook-routes.test.php. This file pins the page and
+ * its script, which are only reachable through a browser:
+ *
+ *  - every webhook sub that GLOBAL_SUB_OVERRIDES gates has a dispatch
+ *    anchor in the page class, and every sub that changes something has a
+ *    Post handler that asks for the SAME permission the gate names (a gate
+ *    and a handler that disagree is how a view-only user reaches a write);
+ *  - a write handler checks the CSRF token, and no handler reads a secret
+ *    column or sends a stored secret back;
+ *  - the secret is shown only in the one modal and the script clears it when
+ *    the modal closes, keeps it in no storage, and uses no inline handler
+ *    (the Content-Security-Policy blocks them);
+ *  - the pane is in both menu lists, the live one and the dead copy.
+ *
+ * Source checks run on comment-stripped text, so a comment that names the
+ * thing searched for cannot satisfy a gate.
+ *
+ * Usage: php tests/webhook-page.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('webhook-page');
+$t = new FogChecks();
+
+$web = dirname(__DIR__) . '/packages/web';
+$strip = function ($src) {
+    $src = preg_replace('#/\*.*?\*/#s', '', $src);
+    return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
+};
+$page = $strip((string)file_get_contents($web . '/src/Pages/FOGConfigurationPage.php'));
+$js = $strip((string)file_get_contents($web . '/management/js/fog/about/fog.about.webhooks.js'));
+$menu = (string)file_get_contents($web . '/src/Base/FOGPage.php');
+$dead = (string)file_get_contents($web . '/src/Hooks/SubMenuData.php');
+
+$gate = (new \ReflectionClass('FOG\Auth\Authorization'))->getConstants()['GLOBAL_SUB_OVERRIDES'];
+$subs = array_filter(
+    $gate,
+    function ($sub) {
+        return 0 === strpos($sub, 'webhook');
+    },
+    ARRAY_FILTER_USE_KEY
+);
+$t->check('the nine webhook subs are gated', 9 === count($subs));
+
+// A handler body, from its signature to the next method signature.
+$body = function ($name) use ($page) {
+    if (!preg_match('/function ' . $name . '\([^)]*\)\s*\{(.*?)\n    (?:public |private |protected )/s', $page, $m)) {
+        return null;
+    }
+
+    return $m[1];
+};
+$mutating = ['webhookcreate', 'webhookedit', 'webhookrotate', 'webhooktest', 'webhookredeliver', 'webhookdelete'];
+foreach ($subs as $sub => $permission) {
+    $t->check("$sub has a dispatch anchor", null !== $body($sub));
+    if ('webhooks' === $sub) {
+        $t->check('webhooks (the page) asks for ' . $permission, false !== strpos((string)$body($sub), "Authorization::can('$permission')"));
+        continue;
+    }
+    $post = $body($sub . 'Post');
+    $t->check("{$sub}Post exists", null !== $post);
+    $t->check("{$sub}Post asks for $permission, the permission the gate names", null !== $post && false !== strpos($post, "_webhookRequire('$permission')"));
+}
+foreach ($mutating as $sub) {
+    $t->check("the $sub anchor refuses a GET", false !== strpos((string)$body($sub), '_webhookPostOnly()'));
+}
+foreach (['webhooklist', 'webhookdeliveries'] as $sub) {
+    $t->check("the $sub anchor is a read: it answers with the Post", false !== strpos((string)$body($sub), $sub . 'Post()'));
+}
+$require = $body('_webhookRequire');
+$t->check('every handler goes through one gate that checks login and CSRF, then the permission', null !== $require && false !== strpos($require, 'self::checkAuthAndCSRF()') && false !== strpos($require, 'Authorization::refuses($permission)'));
+
+// No handler touches a secret column. The page gets the secret only from the
+// service, and only on create and rotate.
+$handlers = '';
+foreach (array_keys($subs) as $sub) {
+    $handlers .= (string)$body($sub) . (string)$body($sub . 'Post');
+}
+$t->check('no handler names a stored secret column', !preg_match('/secretHash|secretEnc|prevSecretEnc|SecretBox/', $handlers));
+$t->check('only create and rotate answer a secret', 2 === preg_match_all("/'secret' => \\\$secret/", $handlers) && false !== strpos((string)$body('webhookcreatePost'), "'secret' => \$secret") && false !== strpos((string)$body('webhookrotatePost'), "'secret' => \$secret"));
+$t->check('the page reads its rows from the service, which lists an owner\'s endpoints', false !== strpos((string)$body('webhooklistPost'), 'Endpoints::rows(') && false !== strpos((string)$body('webhookdeliveriesPost'), 'Endpoints::deliveries('));
+$t->check('the sender last run line has an unknown fallback', false !== strpos((string)$body('webhooks'), "Endpoints::senderLastRun()") && false !== strpos((string)$body('webhooks'), "_('unknown')"));
+
+// The script.
+$t->check('the script posts to every mutating sub and reads both lists', (function () use ($js, $mutating) {
+    foreach (array_merge($mutating, ['webhooklist', 'webhookdeliveries']) as $sub) {
+        if (false === strpos($js, "'" . $sub . "'")) {
+            return false;
+        }
+    }
+
+    return true;
+})());
+$t->check('the secret field is cleared when its modal closes', (bool)preg_match("/secretModal\.on\('hidden\.bs\.modal',\s*function\(\)\s*\{\s*secretField\.val\(''\)/", $js));
+$t->check('the script keeps the secret in no storage', !preg_match('/localStorage|sessionStorage|document\.cookie|\.data\(\s*[\'"]secret/', $js));
+$t->check('the script uses no inline handler and no eval', !preg_match('/\bon(?:click|change|submit)\s*=|javascript:|\beval\(|new Function\(/', $js));
+$t->check('every typed column is escaped', false !== strpos($js, "\$.escapedColumn('name')") && false !== strpos($js, "\$.escapedColumn('url')") && false !== strpos($js, "\$.escapedColumn('lastResponse')"));
+$t->check('the row buttons cast the id to a number', substr_count($js, 'parseInt(') >= 4);
+$t->check('the delete confirm modal is its own, named for this grid', false !== strpos($js, "'#webhookDeleteModal'") && false !== strpos($page, "'webhookDeleteModal'"));
+$t->check('the destructive button is danger, on the left', (bool)preg_match("/'deleteSelected',\s*_\('Delete selected'\),\s*'btn btn-danger float-start'/", $body('webhooks') ?? ''));
+$t->check('the one primary is the rightmost create button', (bool)preg_match("/'webhookCreate',\s*_\('Create Webhook'\),\s*'btn btn-primary float-end'/", $body('webhooks') ?? ''));
+$t->check('the secret modal says it is the only time', false !== strpos((string)$body('webhooks'), 'You will not see this'));
+$t->check('the delivery log shows the response snippet column only with edit', false !== strpos((string)$body('webhooks'), "(\$mayEdit ? '<th>' . _('Last Response')"));
+
+// The menu.
+$t->check('the live About menu lists Webhooks', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $menu));
+$t->check('and so does the dead copy, so they do not drift', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $dead));
+
+$t->finish();

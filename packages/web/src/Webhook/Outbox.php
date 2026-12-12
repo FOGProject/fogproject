@@ -69,9 +69,10 @@ class Outbox extends FOGBase
      * @param string   $wire One of the wire name constants above.
      * @param callable $save Does the save; returns true when it worked.
      *
-     * @return bool What $save returned. False too when the transaction
-     *              failed, for example on a save the server refused.
-     *              Never throws for the outbox insert.
+     * @return bool What $save returned. False too when the server refused
+     *              a statement (a \PDOException from $save) or the
+     *              transaction was lost. Any other Throwable from $save
+     *              is rethrown. Never throws for the outbox insert.
      */
     public static function transition(Task $task, $wire, callable $save)
     {
@@ -82,34 +83,96 @@ class Outbox extends FOGBase
                         // Nothing changed, so there is nothing to announce.
                         return false;
                     }
-                    try {
-                        self::_insert($task, (string)$wire);
-                    } catch (\Throwable $e) {
-                        if (self::_transactionLost($e)) {
-                            // The server rolled the save back as well.
-                            throw $e;
-                        }
-                        // The task still commits. Say what did not happen.
-                        self::logFault(
-                            sprintf(
-                                'Webhook event %s for task %d was not '
-                                . 'recorded: %s',
-                                $wire,
-                                (int)$task->get('id'),
-                                $e->getMessage()
-                            )
-                        );
-                    }
+                    self::_insertOrFault(
+                        static function () use ($task, $wire) {
+                            self::_insertRows(
+                                (string)$wire,
+                                [self::_rowOf($task)]
+                            );
+                        },
+                        $wire,
+                        sprintf('task %d', (int)$task->get('id'))
+                    );
                     return true;
                 }
             );
-        } catch (\Throwable $e) {
+        } catch (\PDOException $e) {
             // $save refused by the server, or a lost transaction. The
             // transaction is rolled back and no event row exists.
             self::logFault(
                 sprintf(
                     'Task %d was not saved for %s: %s',
                     (int)$task->get('id'),
+                    $wire,
+                    $e->getMessage()
+                )
+            );
+            return false;
+        }
+    }
+
+    /**
+     * Runs a bulk update of tasks and writes one event per task it moved, in
+     * ONE transaction. The set form of transition(), for a cancel or a reap
+     * that moves many tasks in one statement.
+     *
+     * The update runs first. The tasks of $taskIDs that are in $stateID
+     * afterward get a row each, one multi-row INSERT IGNORE, so a task a
+     * racing writer left in another state is not announced. The row holds
+     * the state the task is in then. Failure semantics are those of
+     * transition(): a refused insert logs a fault and the update commits.
+     *
+     * @param int[]    $taskIDs The tasks the update is meant to move.
+     * @param string   $wire    One of the wire name constants above.
+     * @param callable $update  Does the update; returns true when it worked.
+     * @param int|null $stateID Announce only tasks now in this state; null
+     *                          announces every task of $taskIDs.
+     *
+     * @return bool What $update returned. False too when the server refused
+     *              a statement (a \PDOException from $update) or the
+     *              transaction was lost. Any other Throwable from $update
+     *              is rethrown. Never throws for the outbox insert.
+     */
+    public static function transitionMany(
+        array $taskIDs,
+        $wire,
+        callable $update,
+        $stateID = null
+    ) {
+        $ids = array_values(
+            array_unique(
+                array_filter(
+                    array_map('intval', $taskIDs),
+                    static function ($id) {
+                        return $id > 0;
+                    }
+                )
+            )
+        );
+        try {
+            return (bool)self::$DB->transaction(
+                static function () use ($ids, $wire, $update, $stateID) {
+                    if (!$update()) {
+                        return false;
+                    }
+                    if (!$ids) {
+                        return true;
+                    }
+                    self::_insertOrFault(
+                        static function () use ($ids, $wire, $stateID) {
+                            self::_insertMany($ids, (string)$wire, $stateID);
+                        },
+                        $wire,
+                        sprintf('%d tasks', count($ids))
+                    );
+                    return true;
+                }
+            );
+        } catch (\PDOException $e) {
+            self::logFault(
+                sprintf(
+                    '%d tasks were not saved for %s: %s',
+                    count($ids),
                     $wire,
                     $e->getMessage()
                 )
@@ -164,20 +227,72 @@ class Outbox extends FOGBase
      */
     public static function payload(Task $task, $wire, $uuid, \DateTime $when)
     {
-        $hostID = (int)$task->get('hostID');
+        return self::envelope(
+            $uuid,
+            $wire,
+            $when,
+            self::_data(self::_rowOf($task))
+        );
+    }
+
+    /**
+     * The four ids of a task, as an event row takes them.
+     *
+     * @param Task $task The task.
+     *
+     * @return int[] taskID, hostID, taskTypeID, stateID.
+     */
+    private static function _rowOf(Task $task)
+    {
+        return [
+            (int)$task->get('id'),
+            (int)$task->get('hostID'),
+            (int)$task->get('typeID'),
+            (int)$task->get('stateID')
+        ];
+    }
+
+    /**
+     * The data member of a task event: the one builder, for a Task and for a
+     * row read from `tasks` by transitionMany().
+     *
+     * @param int[] $row taskID, hostID, taskTypeID, stateID.
+     *
+     * @return array
+     */
+    private static function _data(array $row)
+    {
+        list($taskID, $hostID, $typeID, $stateID) = $row;
+        return [
+            'taskID' => $taskID,
+            // A hostless task has no host: null, not 0.
+            'hostID' => $hostID < 1 ? null : $hostID,
+            'taskTypeID' => $typeID,
+            'stateID' => $stateID
+        ];
+    }
+
+    /**
+     * The members every payload carries: id, type, occurredAt and data
+     * (ADR 0051 Decision 1). payload() and the test send of the webhook
+     * endpoint service both build theirs here, so the two cannot differ.
+     *
+     * @param string    $uuid The event id.
+     * @param string    $wire The wire name.
+     * @param \DateTime $when The time of the event.
+     * @param array     $data The ids the event carries.
+     *
+     * @return array
+     */
+    public static function envelope($uuid, $wire, \DateTime $when, array $data)
+    {
         $utc = clone $when;
         $utc->setTimezone(new \DateTimeZone('UTC'));
         return [
             'id' => $uuid,
             'type' => (string)$wire,
             'occurredAt' => $utc->format('Y-m-d\TH:i:s\Z'),
-            'data' => [
-                'taskID' => (int)$task->get('id'),
-                // A hostless task has no host: null, not 0.
-                'hostID' => $hostID < 1 ? null : $hostID,
-                'taskTypeID' => (int)$task->get('typeID'),
-                'stateID' => (int)$task->get('stateID')
-            ]
+            'data' => $data
         ];
     }
 
@@ -204,35 +319,116 @@ class Outbox extends FOGBase
     }
 
     /**
-     * Writes the event row. INSERT IGNORE on UNIQUE (taskID, wireName), so a
-     * second source for the same task and wire name adds no row. An imaging
-     * task with a host reaches checkout() once but two events name it.
+     * Runs an event insert inside the transaction. A refused insert logs a
+     * fault and the task change still commits; a lost transaction rethrows.
      *
-     * @param Task   $task The task.
-     * @param string $wire The wire name.
+     * @param callable $insert Does the insert.
+     * @param string   $wire   The wire name.
+     * @param string   $what   What the event is for, for the fault line.
      *
      * @return void
      */
-    private static function _insert(Task $task, $wire)
+    private static function _insertOrFault(callable $insert, $wire, $what)
+    {
+        try {
+            $insert();
+        } catch (\Throwable $e) {
+            if (self::_transactionLost($e)) {
+                // The server rolled the save back as well.
+                throw $e;
+            }
+            // The task still commits. Say what did not happen.
+            self::logFault(
+                sprintf(
+                    'Webhook event %s for %s was not recorded: %s',
+                    $wire,
+                    $what,
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+
+    /**
+     * Writes the event rows of the tasks of $ids that are in $stateID now,
+     * read inside the transaction, after the update that moved them.
+     *
+     * @param int[]    $ids     The task ids.
+     * @param string   $wire    The wire name.
+     * @param int|null $stateID Only tasks in this state; null for all.
+     *
+     * @return void
+     */
+    private static function _insertMany(array $ids, $wire, $stateID)
+    {
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $holders = [];
+            $params = [];
+            foreach ($chunk as $i => $id) {
+                $holders[] = ':id' . $i;
+                $params[':id' . $i] = (int)$id;
+            }
+            $sql = 'SELECT `taskID`, `taskHostID`, `taskTypeID`, `taskStateID`'
+                . ' FROM `tasks` WHERE `taskID` IN (' . implode(',', $holders)
+                . ')';
+            if (null !== $stateID) {
+                $sql .= ' AND `taskStateID` = :state';
+                $params[':state'] = (int)$stateID;
+            }
+            $found = self::$DB->query($sql, [], $params)
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            $rows = [];
+            foreach ((array)$found as $row) {
+                $rows[] = [
+                    (int)$row['taskID'],
+                    (int)$row['taskHostID'],
+                    (int)$row['taskTypeID'],
+                    (int)$row['taskStateID']
+                ];
+            }
+            if ($rows) {
+                self::_insertRows($wire, $rows);
+            }
+        }
+    }
+
+    /**
+     * Writes the event rows, one INSERT IGNORE. UNIQUE (taskID, wireName), so
+     * a second source for the same task and wire name adds no row. An imaging
+     * task with a host reaches checkout() once but two events name it.
+     *
+     * @param string  $wire The wire name.
+     * @param array[] $rows Each: taskID, hostID, taskTypeID, stateID.
+     *
+     * @return void
+     */
+    private static function _insertRows($wire, array $rows)
     {
         $when = self::niceDate();
-        $uuid = self::uuid();
+        $values = [];
+        $params = [];
+        foreach ($rows as $i => $row) {
+            $uuid = self::uuid();
+            // One placeholder per value: a native prepare refuses a name
+            // used twice.
+            $values[] = "(:uuid$i, :tid$i, :wire$i, :payload$i, :at$i, 0)";
+            $params[":uuid$i"] = $uuid;
+            $params[":tid$i"] = $row[0];
+            $params[":wire$i"] = $wire;
+            $params[":at$i"] = $when->format('Y-m-d H:i:s');
+            $params[":payload$i"] = json_encode(
+                self::envelope($uuid, $wire, $when, self::_data($row)),
+                JSON_UNESCAPED_SLASHES
+            );
+        }
         self::$DB->query(
             'INSERT IGNORE INTO `webhookEvents`'
             . ' (`wevUuid`, `wevTaskID`, `wevWireName`, `wevPayload`,'
-            . ' `wevOccurredAt`, `wevFannedOut`)'
-            . ' VALUES (:uuid, :tid, :wire, :payload, :at, 0)',
+            . ' `wevOccurredAt`, `wevFannedOut`) VALUES '
+            . implode(', ', $values),
             [],
-            [
-                ':uuid' => $uuid,
-                ':tid' => (int)$task->get('id'),
-                ':wire' => $wire,
-                ':payload' => json_encode(
-                    self::payload($task, $wire, $uuid, $when),
-                    JSON_UNESCAPED_SLASHES
-                ),
-                ':at' => $when->format('Y-m-d H:i:s')
-            ]
+            $params
         );
     }
 

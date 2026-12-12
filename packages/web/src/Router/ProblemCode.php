@@ -39,7 +39,7 @@ class ProblemCode extends FOGBase
     /**
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
-    const EXTRA_ENTITIES = ['bootpin'];
+    const EXTRA_ENTITIES = ['bootpin', 'webhook'];
     /**
      * The core codes, built once: code => [default status, translated title].
      *
@@ -103,6 +103,11 @@ class ProblemCode extends FOGBase
                 'server.database' => [500, _('Internal error')],
                 'server.not_implemented' => [501, _('Not implemented')],
                 'server.unavailable' => [503, _('Service unavailable')],
+                // Webhooks (ADR 0051 section 6). The signing key file is
+                // missing or bad, so a secret cannot be stored. Nothing was
+                // saved. A 503 so the client does not take it for its own
+                // fault.
+                'webhook.key_unavailable' => [503, _('The webhook signing key is not available')],
             ];
         }
 

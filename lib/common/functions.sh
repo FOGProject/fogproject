@@ -13035,27 +13035,30 @@ _pkiZoneDir() {
 _pkiConfDir() {
     echo "$(_pkiRootDir)/conf"
 }
-# The key that encrypts an image boot PIN's "Reveal PIN" copy (bpSecret).
+# One random 256-bit secret key as 64 hex characters, in secrets/ under
+# _pkiRootDir. Usage: _ensureSecretKey <filename> <label>
 #
-# One random 256-bit key as 64 hex characters, in secrets/ under _pkiRootDir.
 # A plain file and not a certificate: a certificate expires, and a reissue
-# would strand every encrypted PIN. It is not a zone either, so it does not
-# get the ca/+leaf/ shape (see _pkiConfDir).
+# would strand everything encrypted with the old key. It is not a zone either,
+# so it does not get the ca/+leaf/ shape (see _pkiConfDir).
 #
-# NEVER OVERWRITES. Replacing the key makes every stored bpSecret unreadable,
-# so an existing file is left as it is and only its owner and mode are set
-# again. Created under umask 077, then handed to the web user: PHP reads it
-# (BootPin::revealKey), so it is 0640 root:${apacheuser} in a 0710 directory,
-# the same shape as the client leaf directory (_resolveClientLeafPaths).
-_ensureBootPinKey() {
-    local dir key
+# NEVER OVERWRITES. Replacing the key makes every stored ciphertext
+# unreadable, so an existing file is left as it is and only its owner and mode
+# are set again. Created under umask 077, then handed to the web user: PHP
+# reads it, so it is 0640 root:${apacheuser} in a 0710 directory, the same
+# shape as the client leaf directory (_resolveClientLeafPaths). <label> names
+# the key in the error log.
+_ensureSecretKey() {
+    local dir key label
     dir="$(_pkiRootDir)/secrets"
-    key="${dir}/bootpin.key"
+    key="${dir}/$1"
+    label="$2"
     mkdir -p "$dir" >>$error_log 2>&1 || return 1
     chown root:${apacheuser} "$dir" >>$error_log 2>&1
     chmod 0710 "$dir" >>$error_log 2>&1
     if [[ ! -e $key ]]; then
         if ! (umask 077; openssl rand -hex 32 > "$key") 2>>$error_log; then
+            echo "Could not create the ${label} key ${key}" >>$error_log
             rm -f "$key" >>$error_log 2>&1
             return 1
         fi
@@ -13064,31 +13067,17 @@ _ensureBootPinKey() {
     chmod 0640 "$key" >>$error_log 2>&1
     return 0
 }
+# The key that encrypts an image boot PIN's "Reveal PIN" copy (bpSecret).
+# PHP reads it in BootPin::revealKey().
+_ensureBootPinKey() {
+    _ensureSecretKey bootpin.key "Reveal PIN"
+}
 # The key that encrypts an outbound webhook endpoint's signing secret
-# (webhookEndpoints.wepSecretEnc, ADR 0051 section 6).
-#
-# Same shape as _ensureBootPinKey, for the same reasons: 64 hex characters in
-# secrets/ under _pkiRootDir, never overwritten (replacing it makes every
-# stored endpoint secret unusable, and the administrator would have to rotate
-# each one), 0640 root:${apacheuser} in the 0710 directory. Two readers use
-# it: the web tier (SecretBox, to create and rotate) and FOGWebhookSender (to
+# (webhookEndpoints.wepSecretEnc, ADR 0051 section 6). Two readers use it:
+# the web tier (SecretBox, to create and rotate) and FOGWebhookSender (to
 # sign), and both run as ${apacheuser}.
 _ensureWebhookKey() {
-    local dir key
-    dir="$(_pkiRootDir)/secrets"
-    key="${dir}/webhook.key"
-    mkdir -p "$dir" >>$error_log 2>&1 || return 1
-    chown root:${apacheuser} "$dir" >>$error_log 2>&1
-    chmod 0710 "$dir" >>$error_log 2>&1
-    if [[ ! -e $key ]]; then
-        if ! (umask 077; openssl rand -hex 32 > "$key") 2>>$error_log; then
-            rm -f "$key" >>$error_log 2>&1
-            return 1
-        fi
-    fi
-    chown root:${apacheuser} "$key" >>$error_log 2>&1
-    chmod 0640 "$key" >>$error_log 2>&1
-    return 0
+    _ensureSecretKey webhook.key "webhook signing"
 }
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.

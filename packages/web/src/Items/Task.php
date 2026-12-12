@@ -539,10 +539,10 @@ class Task extends TaskType
                     'Host' => $this->getHost()
                 ]
             );
-            // No existing event fires on cancel (unlike completion, which
-            // goes through HOST_TASKING_COMPLETE), so this is a direct call
-            // rather than a listener -- same reasoning as the materialize()
-            // call at task creation.
+            // A direct call, not a listener: TASK_CANCELED above is for
+            // plugins, and the PXE file of a canceled task must go either
+            // way -- same reasoning as the materialize() call at task
+            // creation.
             UbootTftpSync::remove($this->getHost());
         }
 

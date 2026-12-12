@@ -224,16 +224,19 @@ check(
 check(
     '_ensureWebhookKey is defined and writes secrets/webhook.key',
     1 === preg_match(
-        '#_ensureWebhookKey\(\) \{.*?key="\$\{dir\}/webhook\.key".*?\n\}#s',
+        '#_ensureWebhookKey\(\) \{\s*_ensureSecretKey webhook\.key #',
+        $functions
+    ) && 1 === preg_match(
+        '#_ensureSecretKey\(\) \{.*?key="\$\{dir\}/\$1".*?\n\}#s',
         $functions
     ),
     $failures,
     $checks
 );
 check(
-    '_ensureWebhookKey never overwrites an existing key',
+    '_ensureSecretKey never overwrites an existing key',
     1 === preg_match(
-        '#_ensureWebhookKey\(\) \{.*?if \[\[ ! -e \$key \]\]; then.*?'
+        '#_ensureSecretKey\(\) \{.*?if \[\[ ! -e \$key \]\]; then.*?'
         . 'openssl rand -hex 32.*?\n\}#s',
         $functions
     ),
@@ -241,9 +244,9 @@ check(
     $checks
 );
 check(
-    '_ensureWebhookKey makes the key 0640 root:web user',
+    '_ensureSecretKey makes the key 0640 root:web user',
     1 === preg_match(
-        '#_ensureWebhookKey\(\) \{.*?chown root:\$\{apacheuser\} "\$key".*?'
+        '#_ensureSecretKey\(\) \{.*?chown root:\$\{apacheuser\} "\$key".*?'
         . 'chmod 0640 "\$key".*?\n\}#s',
         $functions
     ),

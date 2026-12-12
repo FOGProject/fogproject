@@ -14,6 +14,7 @@
 namespace FOG\Webhook;
 
 use FOG\Base\FOGBase;
+use FOG\Util\PkiSecret;
 
 /**
  * The key and the cipher for webhook endpoint secrets.
@@ -22,8 +23,8 @@ use FOG\Base\FOGBase;
  * secret is stored encrypted as well as hashed. The key is a 64 hex
  * character file the installer makes once under the PKI root
  * (secrets/webhook.key). It is never in the database or in .fogsettings, so
- * a database dump holds no usable secret. The read follows
- * BootPin::revealKey().
+ * a database dump holds no usable secret. The read is PkiSecret::read(), the
+ * same one BootPin::revealKey() uses.
  *
  * @category SecretBox
  * @package  FOGProject
@@ -52,12 +53,7 @@ class SecretBox
      */
     public static function key()
     {
-        $path = FOG_PKI_DIR . DS . 'secrets' . DS . 'webhook.key';
-        if (!is_file($path) || !is_readable($path)) {
-            return null;
-        }
-        $key = trim((string)@file_get_contents($path));
-        return 1 === preg_match('/^[0-9a-fA-F]{64}$/', $key) ? $key : null;
+        return PkiSecret::read('webhook.key');
     }
 
     /**

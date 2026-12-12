@@ -264,9 +264,36 @@ try {
 } catch (\Throwable $e) {
     $thrownOut = $e;
 }
-$t->check('a save that throws makes transition() return false', null === $thrownOut && false === $ok);
+$t->check(
+    'a save that throws a non-PDO exception propagates it out of transition()',
+    $thrownOut instanceof \RuntimeException
+    && 'the save died after writing' === $thrownOut->getMessage()
+);
 $t->check('and the state it wrote is rolled back', 1 === $state(102));
 $t->check('and no event row exists', 0 === $count(102));
+$ok = Outbox::transition($task, Outbox::TASK_COMPLETED, function () {
+    throw new \PDOException('the server refused the statement');
+});
+$t->check('a \\PDOException from the save returns false', false === $ok);
+$t->check('and writes no event row', 0 === $count(102));
+$thrownOut = null;
+try {
+    Outbox::transitionMany([102], Outbox::TASK_FAILED, function () {
+        throw new \LogicException('not a refused statement');
+    });
+} catch (\Throwable $e) {
+    $thrownOut = $e;
+}
+$t->check(
+    'a non-PDO exception from the set update propagates too',
+    $thrownOut instanceof \LogicException && 0 === $count(102)
+);
+$t->check(
+    'a \\PDOException from the set update returns false',
+    false === Outbox::transitionMany([102], Outbox::TASK_FAILED, function () {
+        throw new \PDOException('refused');
+    }) && 0 === $count(102)
+);
 $ok = Outbox::transition($task, Outbox::TASK_COMPLETED, function () {
     return false;
 });
@@ -324,6 +351,96 @@ $t->check(
         (string)$one('SELECT wevPayload FROM webhookEvents WHERE wevTaskID = 105'),
         true
     )['data']['taskTypeID']
+);
+
+// ----------------------------- the set forms, through their real callers
+
+foreach ([201, 202, 203, 301, 302] as $id) {
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID,'
+        . " taskMAC, taskTokenHash) VALUES ($id, 'outbox bulk', 1, 1, 0,"
+        . " 'aa:bb:cc:dd:ee:ff', '$hash')"
+    );
+}
+$manager = new FOG\Managers\TaskManager();
+$manager->cancel([201, 202, 203]);
+$t->check(
+    'TaskManager::cancel() moves the three tasks to Canceled',
+    [5, 5, 5] === [$state(201), $state(202), $state(203)]
+);
+$t->check(
+    'and writes three task.canceled rows',
+    3 === (int)$one("SELECT COUNT(*) FROM webhookEvents WHERE wevWireName = 'task.canceled' AND wevTaskID IN (201, 202, 203)")
+);
+$bulk = json_decode(
+    (string)$one('SELECT wevPayload FROM webhookEvents WHERE wevTaskID = 202'),
+    true
+);
+$t->check(
+    'each row names its task and the Canceled state, hostless as null',
+    is_array($bulk)
+    && 202 === $bulk['data']['taskID']
+    && 5 === $bulk['data']['stateID']
+    && null === $bulk['data']['hostID']
+    && 'task.canceled' === $bulk['type']
+);
+$t->check(
+    'the three rows have three different event ids',
+    3 === (int)$one('SELECT COUNT(DISTINCT wevUuid) FROM webhookEvents WHERE wevTaskID IN (201, 202, 203)')
+);
+$manager->cancel([201, 202, 203]);
+$t->check(
+    'a second bulk cancel of the same ids adds no row',
+    3 === (int)$one("SELECT COUNT(*) FROM webhookEvents WHERE wevTaskID IN (201, 202, 203)")
+);
+$pdo->exec("UPDATE tasks SET taskStateID = 4 WHERE taskID = 301");
+$manager->cancel([301]);
+$t->check(
+    'a task that is already Complete is not canceled and is not announced',
+    4 === $state(301) && 0 === $count(301)
+);
+$pdo->exec("UPDATE tasks SET taskStateID = 1 WHERE taskID = 301");
+
+$reaped = $manager->reapUnrunnable();
+$t->check(
+    'reapUnrunnable() fails the two tasks whose host is gone',
+    isset($reaped[301], $reaped[302]) && 6 === $state(301) && 6 === $state(302)
+);
+$t->check(
+    'and writes a task.failed row for each',
+    1 === $count(301, 'task.failed') && 1 === $count(302, 'task.failed')
+);
+$t->check(
+    'and no task.failed row for a task it left alone',
+    0 === $count(201, 'task.failed')
+);
+$manager->reapUnrunnable();
+$t->check(
+    'a second pass adds no row',
+    1 === $count(301, 'task.failed') && 1 === $count(302, 'task.failed')
+);
+
+// A refused set insert: the update still commits, a fault says why.
+$pdo->exec(
+    'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID,'
+    . " taskMAC, taskTokenHash) VALUES (204, 'outbox bulk', 1, 1, 0,"
+    . " 'aa:bb:cc:dd:ee:ff', '$hash')"
+);
+$pdo->exec('RENAME TABLE webhookEvents TO webhookEventsAway');
+$thrownOut = null;
+try {
+    $manager->cancel([204]);
+} catch (\Throwable $e) {
+    $thrownOut = $e;
+}
+$pdo->exec('RENAME TABLE webhookEventsAway TO webhookEvents');
+$t->check(
+    'a refused set insert never throws out of cancel(), and the cancel is kept',
+    null === $thrownOut && 5 === $state(204) && 0 === $count(204)
+);
+$t->check(
+    'and a fault line says the events were not recorded',
+    false !== strpos($faults(), 'Webhook event task.canceled for 1 tasks was not recorded')
 );
 
 // ---------------------------------------------- retract, for an undone capture

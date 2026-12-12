@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\PkiSecret;
 
 /**
  * One boot PIN: a short numeric credential for one multicast session.
@@ -221,12 +222,7 @@ class BootPin extends FOGController
      */
     public static function revealKey()
     {
-        $path = FOG_PKI_DIR . DS . 'secrets' . DS . 'bootpin.key';
-        if (!is_file($path) || !is_readable($path)) {
-            return null;
-        }
-        $key = trim((string)@file_get_contents($path));
-        return 1 === preg_match('/^[0-9a-fA-F]{64}$/', $key) ? $key : null;
+        return PkiSecret::read('bootpin.key');
     }
 
     /**

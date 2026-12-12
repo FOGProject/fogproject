@@ -225,15 +225,14 @@ class TaskError extends FOGBase
             // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
             // is an imaging event, and this endpoint is reachable from a wipe
             // or an inventory task too. Firing it for one of those would be
-            // the defect #1202 just removed, in the other direction. There is
-            // no event for a non-imaging task failing; noted on #1206. The row
+            // the defect #1202 just removed, in the other direction. The row
             // and the log line above are written either way, so the report is
             // not lost by falling through here.
             //
-            // TASK_FAILED is that event (ADR 0051 section 6): a new internal
-            // name for a failed task that is not imaging, so HOST_IMAGE_FAIL
-            // keeps meaning an imaging failure. It carries no Image, and a
-            // listener of it must not assume a host (a task can be hostless).
+            // A failed task that is not imaging fires TASK_FAILED instead
+            // (ADR 0051 section 6), so HOST_IMAGE_FAIL keeps meaning an
+            // imaging failure. It carries no Image, and a listener of it must
+            // not assume a host (a task can be hostless).
             if (!$Task->isImagingTask()) {
                 self::$EventManager->notify(
                     'TASK_FAILED',

@@ -560,6 +560,22 @@ class Authorization extends FOGBase
         // permission, so the account of a script on that server needs
         // nothing broader.
         'networkleaseimport' => 'network.leaseimport',
+        // Outbound webhooks (ADR 0051 section 6). A fixed route set, not the
+        // generic CRUD: create and rotate hand back a signing secret once.
+        // Reading is view. Rotating, testing and redelivering change the
+        // secret or make the server send a request, so they are edit. The
+        // names are the ones the Webhooks page subs use above, and so are
+        // the permissions. Who may see which endpoint is the owner rule in
+        // FOG\Webhook\Endpoints, not a permission.
+        'webhooklist' => 'webhook.view',
+        'webhookget' => 'webhook.view',
+        'webhookdeliveries' => 'webhook.view',
+        'webhookcreate' => 'webhook.create',
+        'webhookupdate' => 'webhook.edit',
+        'webhookrotate' => 'webhook.edit',
+        'webhooktest' => 'webhook.edit',
+        'webhookredeliver' => 'webhook.edit',
+        'webhookdelete' => 'webhook.delete',
         'export' => 'system.export',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',

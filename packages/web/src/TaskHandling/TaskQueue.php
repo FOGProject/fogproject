@@ -1139,8 +1139,7 @@ class TaskQueue extends TaskingElement
                             $this->Task,
                             Outbox::TASK_COMPLETED
                         );
-                    }
-                    if ('' !== $restoreError) {
+                    } else {
                         // The task stays Complete, so the next try of FOS
                         // reaches ackIfAlreadyComplete() and is answered
                         // '##' while the upload is still in dev/. That cannot

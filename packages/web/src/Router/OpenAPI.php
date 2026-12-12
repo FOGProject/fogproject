@@ -624,6 +624,11 @@ class OpenAPI extends FOGBase
             [
                 'name' => 'system',
                 'description' => _('Server status, export and metadata.')
+            ],
+            [
+                'name' => 'webhook',
+                'description' => _('Outbound webhooks: endpoints that FOG '
+                    . 'sends signed task events to, and their deliveries.')
             ]
         ];
         foreach (self::_documentedClasses() as $class) {
@@ -1052,6 +1057,9 @@ class OpenAPI extends FOGBase
                 'allOf' => [['$ref' => '#/components/schemas/Problem']]
             ]
         ];
+        // The webhook routes are fixed, not a class in $validClasses, so
+        // their schemas are not in the entity loop below.
+        $schemas += self::_webhookSchemas();
         foreach (self::_documentedClasses() as $class) {
             $entity = self::_entitySchema($class);
             if (null === $entity) {
@@ -2553,7 +2561,18 @@ class OpenAPI extends FOGBase
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
             'networkleaseimport' => 'Import',
-            'bootpinrevoke' => 'Revoke'
+            'bootpinrevoke' => 'Revoke',
+            // The webhook routes. Verbs a generator knows, so Webhook_Get is
+            // Get-Webhook and Webhook_Rotate is a rotate of the secret.
+            'webhooklist' => 'List',
+            'webhookget' => 'Get',
+            'webhookcreate' => 'Create',
+            'webhookupdate' => 'Update',
+            'webhookdelete' => 'Delete',
+            'webhookrotate' => 'Rotate',
+            'webhooktest' => 'Test',
+            'webhookdeliveries' => 'ListDelivery',
+            'webhookredeliver' => 'Redeliver'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key])
@@ -2603,7 +2622,16 @@ class OpenAPI extends FOGBase
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
             'networkleaseimport' => 'Network',
-            'bootpinrevoke' => 'Bootpin'
+            'bootpinrevoke' => 'Bootpin',
+            'webhooklist' => 'Webhook',
+            'webhookget' => 'Webhook',
+            'webhookcreate' => 'Webhook',
+            'webhookupdate' => 'Webhook',
+            'webhookdelete' => 'Webhook',
+            'webhookrotate' => 'Webhook',
+            'webhooktest' => 'Webhook',
+            'webhookdeliveries' => 'Webhook',
+            'webhookredeliver' => 'Webhook'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key]) ? $map[$key] : 'System';
@@ -5842,6 +5870,309 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
+        ] + self::_webhookPaths();
+    }
+
+    /**
+     * The webhook routes (ADR 0051 section 6).
+     *
+     * A fixed set on one class, written out here and not generated: the
+     * routes are not the generic CRUD shape. Both documents carry them. The
+     * differences between them are the create status (201 and Location on v1,
+     * 200 unversioned), the list envelope, and the validation status (422 on
+     * v1, 400 unversioned), which _problemResponses() and the shared
+     * helpers already switch on self::$_v1.
+     *
+     * @return array
+     */
+    private static function _webhookPaths()
+    {
+        $ref = ['$ref' => '#/components/schemas/Webhook'];
+        $created = ['$ref' => '#/components/schemas/WebhookCreated'];
+        $page = function ($schema) {
+            return [
+                'description' => _('One page, in the shape of every list.'),
+                'content' => ['application/json' => ['schema' => ['$ref' => $schema]]]
+            ];
+        };
+        $one = function ($schema, $description) {
+            return [
+                'description' => $description,
+                'content' => ['application/json' => ['schema' => $schema]]
+            ];
+        };
+        $notOwned = _('No such webhook. An endpoint that another user owns '
+            . 'answers the same, so an id does not show whether it exists. '
+            . 'A holder of `*` sees every endpoint.');
+        $badBody = _('The body is not a JSON object, a field is unknown or '
+            . 'not valid, or the URL is refused by the URL guard. The '
+            . 'refused field is in `errors`. On /api/v1 the validation.* '
+            . 'codes answer 422 instead.');
+        $keyGone = _('The signing key file of this server is missing or bad, '
+            . 'so no secret can be stored. Nothing was saved. The problem '
+            . 'code is `webhook.key_unavailable`.');
+        $secretNote = _('The answer carries `secret`, the plaintext signing '
+            . 'secret, once. Only its hash and its ciphertext are stored, so '
+            . 'no later answer can show it again.');
+        $createdResponse = self::$_v1
+            ? ['201' => $one($created, _('The created endpoint, with its secret.'))
+                + ['headers' => ['Location' => ['$ref' => '#/components/headers/Location']]]]
+            : ['200' => $one($created, _('The created endpoint, with its secret.'))];
+        $writeBody = function ($required) {
+            return [
+                'required' => true,
+                'content' => ['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'required' => $required,
+                    'properties' => [
+                        'url' => [
+                            'type' => 'string',
+                            'maxLength' => 2048,
+                            'description' => _('An http or https URL. It must pass the URL guard.')
+                        ],
+                        'name' => ['type' => 'string', 'maxLength' => 255],
+                        'events' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'string',
+                                'enum' => ['task.completed', 'task.failed', 'task.canceled', 'task.*']
+                            ],
+                            'description' => _('The events to send. An empty list is every event.')
+                        ],
+                        'enabled' => ['type' => 'boolean', 'default' => true]
+                    ]
+                ]]]
+            ];
+        };
+        $updateBody = $writeBody([]);
+        $updateBody['content']['application/json']['schema']['properties']['paused'] = [
+            'type' => 'boolean',
+            'enum' => [false],
+            'description' => _('Only false is accepted. It resumes a paused '
+                . 'endpoint and sets its dead count to 0. The sender pauses '
+                . 'an endpoint, never a client.')
+        ];
+        $idParam = [self::_idParameter()];
+        $pageParams = [
+            ['$ref' => '#/components/parameters/start'],
+            ['$ref' => '#/components/parameters/length']
+        ];
+        return [
+            '/webhook' => [
+                'get' => self::_op(
+                    '',
+                    'webhooklist',
+                    _('List webhook endpoints'),
+                    _('The endpoints the caller owns. A holder of `*` sees '
+                        . 'every endpoint. The page size is 100 unless '
+                        . '`length` says otherwise, and 500 at most.'),
+                    ['200' => $page('#/components/schemas/WebhookPage')],
+                    $pageParams
+                ),
+                'post' => self::_op(
+                    '',
+                    'webhookcreate',
+                    _('Create a webhook endpoint'),
+                    $secretNote . ' ' . _('Idempotency-Key is not read on this '
+                        . 'route, because the replay store would keep the '
+                        . 'secret.'),
+                    $createdResponse
+                    + self::_errorResponse('400', $badBody)
+                    + self::_errorResponse('503', $keyGone),
+                    [],
+                    $writeBody(['url'])
+                )
+            ],
+            '/webhook/{id}' => [
+                'parameters' => $idParam,
+                'get' => self::_op(
+                    '',
+                    'webhookget',
+                    _('Get a webhook endpoint'),
+                    _('Never the secret, its hash or its ciphertext.'),
+                    ['200' => $one($ref, _('The endpoint.'))]
+                    + self::_errorResponse('404', $notOwned)
+                ),
+                'put' => self::_op(
+                    '',
+                    'webhookupdate',
+                    _('Edit a webhook endpoint'),
+                    _('A partial update: only the fields sent change. A new '
+                        . 'URL is checked again by the URL guard. On 1.x PUT '
+                        . 'is also a partial update. That is a known '
+                        . 'deviation from RFC 9110, and PATCH is the verb to '
+                        . 'use for it.'),
+                    ['200' => $one($ref, _('The saved endpoint.'))]
+                    + self::_errorResponse('400', $badBody)
+                    + self::_errorResponse('404', $notOwned),
+                    [],
+                    $updateBody,
+                    'Update'
+                ),
+                'patch' => self::_op(
+                    '',
+                    'webhookupdate',
+                    _('Edit a webhook endpoint'),
+                    _('A partial update: only the fields sent change. A new '
+                        . 'URL is checked again by the URL guard. On 1.x PUT '
+                        . 'is also a partial update. That is a known '
+                        . 'deviation from RFC 9110, and PATCH is the verb to '
+                        . 'use for it.'),
+                    ['200' => $one($ref, _('The saved endpoint.'))]
+                    + self::_errorResponse('400', $badBody)
+                    + self::_errorResponse('404', $notOwned),
+                    [],
+                    $updateBody,
+                    'Patch'
+                ),
+                'delete' => self::_op(
+                    '',
+                    'webhookdelete',
+                    _('Delete a webhook endpoint'),
+                    _('Also deletes its deliveries and attempts.'),
+                    self::_messageResponse()
+                    + self::_errorResponse('404', $notOwned)
+                )
+            ],
+            '/webhook/{id}/rotate' => [
+                'parameters' => $idParam,
+                'post' => self::_op(
+                    '',
+                    'webhookrotate',
+                    _('Rotate the signing secret of a webhook endpoint'),
+                    $secretNote . ' ' . _('The old secret keeps working for '
+                        . '24 hours: the sender signs with both. A second '
+                        . 'rotation inside the 24 hours drops the oldest '
+                        . 'secret.'),
+                    ['200' => $one($created, _('The endpoint, with its new secret.'))]
+                    + self::_errorResponse('404', $notOwned)
+                    + self::_errorResponse('503', $keyGone)
+                )
+            ],
+            '/webhook/{id}/test' => [
+                'parameters' => $idParam,
+                'post' => self::_op(
+                    '',
+                    'webhooktest',
+                    _('Send a test event to a webhook endpoint'),
+                    _('Queues one `webhook.test` delivery for this endpoint '
+                        . 'only and returns at once. The sender sends it on '
+                        . 'its next pass. `data` of the event holds the '
+                        . 'endpoint id.'),
+                    ['202' => $one(
+                        ['$ref' => '#/components/schemas/WebhookQueued'],
+                        _('Queued. `id` is the delivery id.')
+                    )]
+                    + self::_errorResponse('404', $notOwned)
+                )
+            ],
+            '/webhook/{id}/deliveries' => [
+                'parameters' => $idParam,
+                'get' => self::_op(
+                    '',
+                    'webhookdeliveries',
+                    _('List the deliveries of a webhook endpoint'),
+                    _('Newest first. `lastResponse`, the first 1 KiB of the '
+                        . 'last answer of the endpoint, is in a row only for '
+                        . 'a caller that holds webhook.edit.'),
+                    ['200' => $page('#/components/schemas/WebhookDeliveryPage')]
+                    + self::_errorResponse('404', $notOwned),
+                    $pageParams
+                )
+            ],
+            '/webhook/delivery/{id}/redeliver' => [
+                'parameters' => $idParam,
+                'post' => self::_op(
+                    '',
+                    'webhookredeliver',
+                    _('Send a webhook delivery again'),
+                    _('A dead or delivered delivery goes back to pending with '
+                        . '0 attempts, due now. The sender sends it on its '
+                        . 'next pass.'),
+                    ['202' => $one(
+                        ['$ref' => '#/components/schemas/WebhookQueued'],
+                        _('Queued. `id` is the delivery id.')
+                    )]
+                    + self::_errorResponse('404', $notOwned)
+                    + self::_conflictResponse(_('The delivery is still pending.'))
+                )
+            ]
+        ];
+    }
+
+    /**
+     * The webhook schemas.
+     *
+     * Registered by _schemas(). No stored secret field is in any of them.
+     *
+     * @return array
+     */
+    private static function _webhookSchemas()
+    {
+        $endpoint = [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'],
+                'ownerID' => ['type' => 'integer'],
+                'name' => ['type' => 'string'],
+                'url' => ['type' => 'string'],
+                'events' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => _('An empty list is every event.')
+                ],
+                'enabled' => ['type' => self::$_v1 ? 'boolean' : 'integer'],
+                'paused' => [
+                    'type' => self::$_v1 ? 'boolean' : 'integer',
+                    'description' => _('Set by the sender after 50 dead deliveries in a row.')
+                ],
+                'deadCount' => ['type' => 'integer'],
+                'prevSecretExpires' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _('While the old secret still works after a rotation. Null otherwise.')
+                ],
+                'createdTime' => ['type' => 'string'],
+                'createdBy' => ['type' => 'string']
+            ]
+        ];
+        $withSecret = $endpoint;
+        $withSecret['properties']['secret'] = [
+            'type' => 'string',
+            'description' => _('The plaintext signing secret, 64 hex '
+                . 'characters. It is in this answer only.')
+        ];
+        $delivery = [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'],
+                'eventId' => ['type' => 'string', 'description' => _('The event id, as in `X-FOG-Delivery`.')],
+                'type' => ['type' => 'string'],
+                'state' => ['type' => 'string', 'enum' => ['pending', 'delivered', 'dead']],
+                'attempts' => ['type' => 'integer'],
+                'nextAttempt' => ['type' => 'string', 'nullable' => true],
+                'lastStatus' => ['type' => 'integer', 'nullable' => true],
+                'lastDurationMs' => ['type' => 'integer', 'nullable' => true],
+                'lastResponse' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _('The first 1 KiB of the last answer. Only for a caller that holds webhook.edit.')
+                ]
+            ]
+        ];
+        return [
+            'Webhook' => $endpoint,
+            'WebhookCreated' => $withSecret,
+            'WebhookDelivery' => $delivery,
+            'WebhookQueued' => [
+                'type' => 'object',
+                'properties' => [
+                    'id' => ['type' => 'integer'],
+                    'state' => ['type' => 'string', 'enum' => ['pending']]
+                ]
+            ],
+            'WebhookPage' => self::_pageSchema('#/components/schemas/Webhook'),
+            'WebhookDeliveryPage' => self::_pageSchema('#/components/schemas/WebhookDelivery')
         ];
     }
 

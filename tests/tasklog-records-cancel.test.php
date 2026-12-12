@@ -413,7 +413,8 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
     $t->check(
         'it records only if the update succeeded',
         (bool)preg_match(
-            '#(\$\w+)\s*=\s*\$this->update\(.*?if\s*\(\s*\1\s*\)#s',
+            '#(\$\w+)\s*=\s*(?:\$this->update|Outbox::transitionMany)\('
+            . '.*?if\s*\(\s*\1\s*\)#s',
             $bulkBody
         )
     );

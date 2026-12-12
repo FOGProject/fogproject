@@ -527,6 +527,20 @@ const TABLE = [
     // sender's classes join them.
     'Outbox' => 'Webhook',
     'SecretBox' => 'Webhook',
+    // The sender's classes (ADR 0051 section 6): the endpoint URL guard, the
+    // signature, the retry schedule, the HTTP send and the owner filter.
+    // All static and none extends anything, so no ancestry rule places them.
+    'UrlGuard' => 'Webhook',
+    'Signer' => 'Webhook',
+    'RetrySchedule' => 'Webhook',
+    'Transport' => 'Webhook',
+    'Matcher' => 'Webhook',
+    // The endpoint service the REST routes and the Webhooks page share
+    // (ADR 0051 section 6), and the refusal it throws. Endpoints extends
+    // FOGBase for the database handle and the clock; WebhookProblem extends
+    // \Exception, which RULES does not place.
+    'Endpoints' => 'Webhook',
+    'WebhookProblem' => 'Exception',
 ];
 
 /**
