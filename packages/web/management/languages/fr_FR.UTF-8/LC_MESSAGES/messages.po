@@ -1023,6 +1023,10 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
+#, fuzzy
+msgid "A permission in the list does not exist."
+msgstr "Le fichier ou le chemin d'accès est introuvable."
+
 msgid "A permission name is required."
 msgstr "Le nom de l'autorisation est obligatoire."
 
@@ -2202,8 +2206,8 @@ msgstr "L'authentification s'effectue par l'émission d'un certificat client, v�
 msgid "Authentication is required."
 msgstr "Authentification manquante ou invalide."
 
-msgid "Authentication missing or invalid."
-msgstr "Authentification manquante ou invalide."
+msgid "Authentication missing or invalid. A Bearer token that expired answers with the problem code auth.token_expired and a WWW-Authenticate: Bearer error=\"invalid_token\" header."
+msgstr ""
 
 #, fuzzy
 msgid "Authentication required"
@@ -4766,6 +4770,10 @@ msgid "Expires"
 msgstr "Expire"
 
 #, fuzzy
+msgid "Expires (optional)"
+msgstr "Expire"
+
+#, fuzzy
 msgid "Expires at"
 msgstr "Expire"
 
@@ -5609,6 +5617,13 @@ msgstr ""
 
 msgid "Full History"
 msgstr "Historique complet"
+
+#, fuzzy
+msgid "Full access"
+msgstr "accès"
+
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "Vous trouverez des instructions détaillées pour cette procédure et pour l'inscription directe depuis le menu de démarrage PXE, sans clé USB, dans le guide de démarrage sécurisé :"
@@ -10189,6 +10204,12 @@ msgstr "Autorisations"
 msgid "Persistent file"
 msgstr "Fichier persistant"
 
+msgid "Pick an access mode."
+msgstr ""
+
+msgid "Pick at least one permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Pin of %s updated"
 msgstr "Plugins mis à jour !"
@@ -10834,6 +10855,10 @@ msgstr "Consulter l’une de vos préférences"
 
 msgid "Read one saved filter"
 msgstr "Lire un filtre enregistré"
+
+#, fuzzy
+msgid "Read-only"
+msgstr "lecture seule"
 
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr "Contexte en lecture seule pour l'observation directory-task-operations-v1. Présent uniquement lorsque l'interrogation déclare directory-task-operations-v1 et que l'hôte est éligible pour l'observation ; nul lorsqu'aucune vérification n'est demandée."
@@ -14027,6 +14052,10 @@ msgid "The archive must hold exactly one plugin directory."
 msgstr "L'archive doit contenir exactement un répertoire de plugin."
 
 #, fuzzy
+msgid "The bearer token expired."
+msgstr "L'utilisateur actuel n'est pas valide."
+
+#, fuzzy
 msgid "The bearer token is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
@@ -14199,6 +14228,12 @@ msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur
 
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
+
+msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "Les champs acceptés par une tâche en file d'attente. Wake-on-LAN correspond à ce corps avec l'option WOL activée ; il ne s'agit pas d'une route à part entière."
@@ -15236,9 +15271,19 @@ msgstr "Le terme. Comme il s'agit d'un segment de chemin, un terme contenant / ?
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, fuzzy
+msgid "The token expired"
+msgstr "%d jetons révoqués."
+
 #, fuzzy
 msgid "The token is not valid"
 msgstr "L'utilisateur actuel n'est pas valide."
+
+msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
+msgstr ""
 
 #, fuzzy
 msgid "The token was revoked"
@@ -15945,6 +15990,9 @@ msgstr "Ce module ne comporte aucun paramètre à configurer."
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
+
+msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
 
 msgid "This value has a character that is not allowed."
 msgstr ""
@@ -18706,6 +18754,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Attempting to ping host"
 #~ msgstr "Tenter de faire un ping"
+
+#~ msgid "Authentication missing or invalid."
+#~ msgstr "Authentification manquante ou invalide."
 
 #, fuzzy
 #~ msgid "Buildroot Version"

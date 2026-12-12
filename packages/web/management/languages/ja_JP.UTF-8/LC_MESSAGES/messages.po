@@ -998,6 +998,10 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
+#, fuzzy
+msgid "A permission in the list does not exist."
+msgstr "ファイルまたはパスが存在しません"
+
 msgid "A permission name is required."
 msgstr "権限名は必須です。"
 
@@ -2186,8 +2190,8 @@ msgstr "登録時に発行されたクライアント証明書で認証します
 msgid "Authentication is required."
 msgstr "認証情報がないか、無効です。"
 
-msgid "Authentication missing or invalid."
-msgstr "認証情報がないか、無効です。"
+msgid "Authentication missing or invalid. A Bearer token that expired answers with the problem code auth.token_expired and a WWW-Authenticate: Bearer error=\"invalid_token\" header."
+msgstr ""
 
 #, fuzzy
 msgid "Authentication required"
@@ -4752,6 +4756,10 @@ msgid "Expires"
 msgstr "有効期限"
 
 #, fuzzy
+msgid "Expires (optional)"
+msgstr "有効期限"
+
+#, fuzzy
 msgid "Expires at"
 msgstr "有効期限"
 
@@ -5601,6 +5609,13 @@ msgstr ""
 
 msgid "Full History"
 msgstr "全履歴"
+
+#, fuzzy
+msgid "Full access"
+msgstr "アクセス"
+
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "この方法と、USB メモリを使わずに PXE ブートメニューから直接登録する方法についての詳しい手順は、Secure Boot ガイドを参照してください:"
@@ -10193,6 +10208,12 @@ msgstr "権限"
 msgid "Persistent file"
 msgstr "永続ファイル"
 
+msgid "Pick an access mode."
+msgstr ""
+
+msgid "Pick at least one permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Pin of %s updated"
 msgstr "プラグインを更新しました！"
@@ -10840,6 +10861,10 @@ msgstr "個人設定を 1 件取得"
 
 msgid "Read one saved filter"
 msgstr "保存済みフィルターを 1 件取得"
+
+#, fuzzy
+msgid "Read-only"
+msgstr "読み取り専用"
 
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
@@ -14040,6 +14065,10 @@ msgid "The archive must hold exactly one plugin directory."
 msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
 
 #, fuzzy
+msgid "The bearer token expired."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "The bearer token is not valid."
 msgstr "現在のユーザーが無効です。"
 
@@ -14211,6 +14240,12 @@ msgstr "「あり」の場合は UI の一覧から非表示になります。"
 
 msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
+
+msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
@@ -15243,9 +15278,19 @@ msgstr "検索語です。パスの一部分として指定するため、/ ? # 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, fuzzy
+msgid "The token expired"
+msgstr "%d 件のトークンを失効させました。"
+
 #, fuzzy
 msgid "The token is not valid"
 msgstr "現在のユーザーが無効です。"
+
+msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
+msgstr ""
 
 #, fuzzy
 msgid "The token was revoked"
@@ -15956,6 +16001,9 @@ msgstr "このタスクはイメージ処理タスクではありません"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
+
+msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
 
 msgid "This value has a character that is not allowed."
 msgstr ""
@@ -18770,6 +18818,9 @@ msgstr "{node}"
 
 #~ msgid "Attempting to ping host"
 #~ msgstr "ホストへの Ping を試行しています"
+
+#~ msgid "Authentication missing or invalid."
+#~ msgstr "認証情報がないか、無効です。"
 
 #~ msgid "Barcode Numbers"
 #~ msgstr "バーコード番号"

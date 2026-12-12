@@ -1049,6 +1049,10 @@ msgid "A password the technician types at the iPXE menu before this item opens. 
 msgstr ""
 
 #, fuzzy
+msgid "A permission in the list does not exist."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "A permission name is required."
 msgstr "图像名是必需的！"
 
@@ -2373,7 +2377,7 @@ msgstr ""
 msgid "Authentication is required."
 msgstr "图像名是必需的！"
 
-msgid "Authentication missing or invalid."
+msgid "Authentication missing or invalid. A Bearer token that expired answers with the problem code auth.token_expired and a WWW-Authenticate: Bearer error=\"invalid_token\" header."
 msgstr ""
 
 #, fuzzy
@@ -5192,6 +5196,10 @@ msgid "Expires"
 msgstr ""
 
 #, fuzzy
+msgid "Expires (optional)"
+msgstr "会话名称"
+
+#, fuzzy
 msgid "Expires at"
 msgstr "会话名称"
 
@@ -6117,6 +6125,13 @@ msgstr ""
 #, fuzzy
 msgid "Full History"
 msgstr "登录历史记录"
+
+#, fuzzy
+msgid "Full access"
+msgstr "访问"
+
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -11203,6 +11218,12 @@ msgstr "版"
 msgid "Persistent file"
 msgstr ""
 
+msgid "Pick an access mode."
+msgstr ""
+
+msgid "Pick at least one permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Pin of %s updated"
 msgstr "插件名称"
@@ -11944,6 +11965,9 @@ msgstr ""
 #, fuzzy
 msgid "Read one saved filter"
 msgstr "删除所选"
+
+msgid "Read-only"
+msgstr ""
 
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
@@ -15462,6 +15486,10 @@ msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
 #, fuzzy
+msgid "The bearer token expired."
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "The bearer token is not valid."
 msgstr "任务类型无效"
 
@@ -15635,6 +15663,12 @@ msgstr ""
 #, fuzzy
 msgid "The enrollment is no longer pending."
 msgstr "不复存在"
+
+msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
@@ -16680,9 +16714,19 @@ msgstr ""
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, fuzzy
+msgid "The token expired"
+msgstr "FTP连接失败"
+
 #, fuzzy
 msgid "The token is not valid"
 msgstr "任务类型无效"
+
+msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
+msgstr ""
 
 #, fuzzy
 msgid "The token was revoked"
@@ -17399,6 +17443,9 @@ msgid "This task is not waiting to start."
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
+msgstr ""
+
+msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
