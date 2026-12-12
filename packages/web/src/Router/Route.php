@@ -554,6 +554,14 @@ class Route extends FOGBase
      */
     private static $_v1Arm = null;
     /**
+     * The class whose listem() the dispatched search, active or pendingmacs
+     * route is about to run, or null. listem() takes it once to arm the v1
+     * shaping of that read.
+     *
+     * @var string|null
+     */
+    private static $_v1Listing = null;
+    /**
      * Where the list page the emitter is about to send starts and how long
      * it is, for the v1 `page` block. Written by paginate() and
      * _cursorEnvelope(); read only when $_v1Arm is armed.
@@ -1985,6 +1993,18 @@ class Route extends FOGBase
         self::$_emitFields = null;
         self::$_v1Arm = null;
         self::$_v1Page = ['start' => null, 'length' => null];
+        // The other list-envelope routes also get the v1 shape, but not
+        // sort, fields or cursor (ADR 0050 section 9). pendingmacs lists
+        // macaddressassociation, whatever class the path names.
+        self::$_v1Listing = in_array(
+            $routeName,
+            ['active', 'search', 'pendingmacs'],
+            true
+        )
+            ? ('pendingmacs' === $routeName
+                ? 'macaddressassociation'
+                : strtolower((string)$class))
+            : null;
         // active and search answer through listem() too.
         if (in_array(
             $routeName,
@@ -7294,6 +7314,13 @@ class Route extends FOGBase
         $ownerScope = self::_takeOwnerScopeRead($class);
         // The related rows this read reports are narrowed too (#2725).
         $narrowSet = self::_beginNarrowRead($ownerScope);
+        // The dispatched search, active or pendingmacs read, once.
+        $v1Listing = null !== self::$_v1Listing
+            && 0 === self::$_internalReadDepth
+            && strtolower((string)$class) === self::$_v1Listing;
+        if ($v1Listing) {
+            self::$_v1Listing = null;
+        }
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -7381,8 +7408,7 @@ class Route extends FOGBase
                 $columns = self::_hideSensitiveValueSearch($columns, $classVars);
             }
             // The v1 shaping of the dispatched list only, as ?fields= above.
-            if ($ownerScope
-                && 'list' === self::$_queryRoute
+            if ((($ownerScope && 'list' === self::$_queryRoute) || $v1Listing)
                 && !self::$countOnly
             ) {
                 self::_armV1(

@@ -66,6 +66,8 @@ Ranked by how soon a real integration hits them.
 | 10 | No OAuth2 client credentials | Enterprise tooling expects it | Additive, larger | Several files; schema yes |
 | 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change |
 | 12 | Token management over REST (list, self-revoke, rotation): UI-only by decision 2026-12-12; needs its own ADR. | An integration cannot rotate its own token | A new credential path; open | Its own ADR first |
+| 13 | v1 shaping covers entity lists and bodies only (list, search, current, pendingmacs and single GETs); count, names, ids, unisearch and system/* keep 1.x bodies | A client sees typed values on a list and raw values on a unisearch hit | Additive on v1 until frozen; breaking after | One arm per route in `Route.php`; no schema |
+| 14 | pluginItems on v1 keeps raw 1.x values | A plugin object has `"0"` and zone-less times beside a typed host | Needs a plugin-side column type; additive until v1 is frozen | `Route.php` plus the plugin manifest |
 
 Items 1, 3 (fire points), 4, 7 and 9 can ship in 1.7.x without breaking
 anyone. Items 2, 5, 6 and 8 need `/api/v1/` (while it has no consumers) or a v2.

@@ -121,29 +121,51 @@ class OpenAPI extends FOGBase
      * @var array
      */
     private static $_classVars = [];
+    /**
+     * Whether the document being built is the v1 document (ADR 0050
+     * section 9). Set by document() for the length of one build, so the
+     * schema builders read one flag and there is one generator.
+     *
+     * @var bool
+     */
+    private static $_v1 = false;
 
     /**
      * Builds the whole document.
      *
+     * The document served under /api/v1 describes the v1 data layer: its
+     * server is the v1 base only, and its schemas are typed per V1Shape. The
+     * unversioned document keeps its paths and schemas and names the bare
+     * base only, because its schemas no longer describe v1.
+     *
+     * @param bool|null $v1 True for the v1 document. Null reads the request:
+     *                      Problem::$strict is on for a /api/v1 request.
+     *
      * @return array
      */
-    public static function document()
+    public static function document($v1 = null)
     {
-        return [
-            'openapi' => self::OAS_VERSION,
-            'info' => self::_info(),
-            'servers' => self::_servers(),
-            'security' => self::_globalSecurity(),
-            'x-fog-paging' => self::pagingLimits(),
-            'tags' => self::_tags(),
-            'paths' => self::_problemResponses(self::_paths()),
-            'components' => [
-                'securitySchemes' => self::_securitySchemes(),
-                'parameters' => self::_commonParameters(),
-                'headers' => self::_commonHeaders(),
-                'schemas' => self::_schemas()
-            ]
-        ];
+        $before = self::$_v1;
+        self::$_v1 = null === $v1 ? (bool)Problem::$strict : (bool)$v1;
+        try {
+            return [
+                'openapi' => self::OAS_VERSION,
+                'info' => self::_info(),
+                'servers' => self::_servers(),
+                'security' => self::_globalSecurity(),
+                'x-fog-paging' => self::pagingLimits(),
+                'tags' => self::_tags(),
+                'paths' => self::_problemResponses(self::_paths()),
+                'components' => [
+                    'securitySchemes' => self::_securitySchemes(),
+                    'parameters' => self::_commonParameters(),
+                    'headers' => self::_commonHeaders(),
+                    'schemas' => self::_schemas()
+                ]
+            ];
+        } finally {
+            self::$_v1 = $before;
+        }
     }
 
     /**
@@ -205,7 +227,8 @@ class OpenAPI extends FOGBase
                 'size clamped to this value even when a larger length was',
                 'asked for, so a page can come back smaller than requested.',
                 'Advance by the number of rows actually returned rather than',
-                'by the length you asked for, and follow nextUrl until it is',
+                'by the length you asked for, and follow '
+                . (self::$_v1 ? 'links.next' : 'nextUrl') . ' until it is',
                 'null.'
             ])
         ];
@@ -265,6 +288,19 @@ class OpenAPI extends FOGBase
      */
     private static function _info()
     {
+        // A paragraph of its own: the blank line comes first.
+        $v1Note = self::$_v1 ? "\n\n" . implode("\n", [
+            'Data layer (v1 only): v1 shapes entity lists and entity',
+            'bodies. A datetime is an RFC 3339 instant in UTC with a Z,',
+            'or null. A tinyint(1) column is true or false. An empty',
+            'date, id or nullable string is null. A list, a search, a',
+            'current list and pendingmacs answer `{data, page, links}`.',
+            'Follow `links.next` until it is null. A create answers 201',
+            'with a `Location` header. A request or filter datetime with',
+            'no zone answers 422. Count, names, ids, unisearch and',
+            'system routes keep the unversioned bodies.'
+        ]) : '';
+
         return [
             'title' => 'FOG Project API',
             // The contract version, not the release (ADR 0050 section 7).
@@ -294,15 +330,16 @@ class OpenAPI extends FOGBase
                 'a property names its column and is informational, for',
                 'tooling.',
                 '',
-                'Versions: `<base>/api/v1` is version 1 of this contract and',
-                'is the first entry in `servers`. The unversioned routes',
-                'under `<base>` are frozen: they keep today\'s status codes',
-                'and body keys. Version 1 differs from them only in its',
-                'errors. A validation failure is 422 where the unversioned',
-                'route answers 400. An object outside the caller\'s sites is',
-                '404, the same answer as a missing object. A request is',
-                'never refused with 406. Every v1 error is',
-                '`application/problem+json`. `info.version` is the contract',
+                'Versions: `<base>/api/v1` is version 1 of this contract. It',
+                'serves its own document at `<base>/api/v1/system/openapi`.',
+                'The unversioned routes under `<base>` are frozen: they keep',
+                'today\'s status codes and body keys. Version 1 differs from',
+                'them in its errors and in its data layer. A validation',
+                'failure is 422 where the unversioned route answers 400. An',
+                'object outside the caller\'s sites is 404, the same answer',
+                'as a missing object. A request is never refused with 406.',
+                'Every v1 error is `application/problem+json`.',
+                '`info.version` is the contract',
                 'version and `info.x-fog-version` is the FOG release.',
                 'A deprecated item is announced with a `Deprecation` header',
                 '(RFC 9745), a `Sunset` header (RFC 8594) when a removal date',
@@ -336,7 +373,7 @@ class OpenAPI extends FOGBase
                 'Only a presented credential that is refused counts as a',
                 'failed sign-in. FOG_API_AUTH_FAIL_LIMIT=0 disables the',
                 'failed sign-in limit; the window is at least 1 second.'
-            ]),
+            ]) . $v1Note,
             'license' => [
                 'name' => 'GPL-3.0',
                 'url' => 'http://opensource.org/licenses/gpl-3.0'
@@ -361,13 +398,17 @@ class OpenAPI extends FOGBase
             self::$httphost,
             rtrim((string)Route::webrootbase(), '/')
         );
-        // ADR 0050 section 7: the versioned base first, so a generator
-        // targets v1. Paths stay relative to either one.
+        // ADR 0050 section 9: each document names the one base its schemas
+        // describe. Paths stay relative to it.
+        if (self::$_v1) {
+            return [
+                [
+                    'url' => $base . '/' . Route::API_V1_SEGMENT,
+                    'description' => _('API v1')
+                ]
+            ];
+        }
         return [
-            [
-                'url' => $base . '/' . Route::API_V1_SEGMENT,
-                'description' => _('API v1')
-            ],
             [
                 'url' => $base,
                 'description' => _('Unversioned (frozen) contract')
@@ -382,7 +423,7 @@ class OpenAPI extends FOGBase
      */
     private static function _commonHeaders()
     {
-        return [
+        $headers = [
             'Deprecation' => [
                 'description' => _('Sent when the request used a deprecated '
                     . 'item: "@" and the Unix time it was deprecated '
@@ -448,6 +489,16 @@ class OpenAPI extends FOGBase
                 'schema' => ['type' => 'string']
             ]
         ];
+        if (self::$_v1) {
+            $headers['Location'] = [
+                'description' => _('The URL of the created object, under '
+                    . '/api/v1. A replay of an `Idempotency-Key` sends it '
+                    . 'again.'),
+                'schema' => ['type' => 'string']
+            ];
+        }
+
+        return $headers;
     }
     /**
      * Adds response headers to one response of an operation, keeping the
@@ -708,6 +759,9 @@ class OpenAPI extends FOGBase
      * longer a mistyping -- but the value on the wire is 0/1, not JSON
      * true/false, because that is what mysqlnd returns for the column.
      * Documenting it as boolean would describe a payload FOG does not send.
+     * That holds for the unversioned document. The v1 document (ADR 0050
+     * section 9) types tinyint(1) and enum('0','1') as boolean, and a
+     * datetime as a nullable date-time, because V1Shape sends those.
      *
      * @param string $sqlType The column definition.
      *
@@ -719,8 +773,13 @@ class OpenAPI extends FOGBase
         $nullable = false !== stripos($sqlType, 'DEFAULT NULL')
             || false === stripos($sqlType, 'NOT NULL');
         $schema = ['type' => 'string'];
+        // ADR 0050 section 9: on v1 the column kind decides the type, as
+        // V1Shape does for the value.
+        $v1Kind = self::$_v1 ? V1Shape::kind($sqlType) : '';
 
-        if (preg_match('/^enum\((.*?)\)/i', $sqlType, $m)) {
+        if (V1Shape::BOOL === $v1Kind) {
+            $schema = ['type' => 'boolean'];
+        } elseif (preg_match('/^enum\((.*?)\)/i', $sqlType, $m)) {
             $values = [];
             if (preg_match_all("/'((?:[^'\\\\]|\\\\.)*)'/", $m[1], $vm)) {
                 $values = array_map(
@@ -753,8 +812,22 @@ class OpenAPI extends FOGBase
             $schema = ['type' => 'number'];
         } elseif (preg_match('/^(datetime|timestamp)/i', $sqlType)) {
             $schema = ['type' => 'string', 'format' => 'date-time'];
+            if (self::$_v1) {
+                // A zero date, an unusable value and the unknowable window
+                // after the UTC boundary answer null (V1Shape).
+                $schema['nullable'] = true;
+                $schema['description'] = _(
+                    'An RFC 3339 instant in UTC, written with a Z. A request '
+                    . 'value must carry a zone. A value with no zone answers '
+                    . '422.'
+                );
+            }
         } elseif (preg_match('/^date/i', $sqlType)) {
             $schema = ['type' => 'string', 'format' => 'date'];
+            if (self::$_v1) {
+                // A zero date answers null.
+                $schema['nullable'] = true;
+            }
         } elseif (preg_match('/^(varchar|char)\((\d+)\)/i', $sqlType, $m)) {
             $schema = ['type' => 'string', 'maxLength' => (int)$m[2]];
         }
@@ -779,6 +852,8 @@ class OpenAPI extends FOGBase
                 $schema['default'] = (int)$default;
             } elseif ('number' === $schema['type']) {
                 $schema['default'] = (float)$default;
+            } elseif ('boolean' === $schema['type']) {
+                $schema['default'] = '1' === $default;
             } else {
                 $schema['default'] = $default;
             }
@@ -1351,7 +1426,8 @@ class OpenAPI extends FOGBase
                 'description' => $desc . ' ' . $note
             ];
         };
-        if (isset($fields['id'])) {
+        // v1 rows carry no DT_RowId (ADR 0050 section 9).
+        if (isset($fields['id']) && !self::$_v1) {
             $add('DT_RowId', _('The id as "row_<id>", for DataTables.'));
         }
         if (isset($fields['name'])) {
@@ -1620,6 +1696,56 @@ class OpenAPI extends FOGBase
      */
     private static function _listEnvelopeSchema()
     {
+        if (self::$_v1) {
+            // V1Shape::envelope(): no draw, counts, DT_RowId or _lang.
+            return [
+                'type' => 'object',
+                'description' => _(
+                    'Paged list envelope. Follow links.next until it is null '
+                    . 'to read every row.'
+                ),
+                'properties' => [
+                    'data' => ['type' => 'array', 'items' => ['type' => 'object']],
+                    'page' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'start' => [
+                                'type' => 'integer',
+                                'nullable' => true,
+                                'description' => _(
+                                    'The offset of the first row. Null in '
+                                    . 'cursor mode.'
+                                )
+                            ],
+                            'length' => ['type' => 'integer', 'nullable' => true],
+                            'returned' => [
+                                'type' => 'integer',
+                                'description' => _('Rows in this page.')
+                            ]
+                        ]
+                    ],
+                    'links' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'next' => [
+                                'type' => 'string',
+                                'nullable' => true,
+                                'description' => _(
+                                    'Null when this is the last page.'
+                                )
+                            ],
+                            'prev' => [
+                                'type' => 'string',
+                                'nullable' => true,
+                                'description' => _(
+                                    'Null when this is the first page.'
+                                )
+                            ]
+                        ]
+                    ]
+                ]
+            ];
+        }
         return [
             'type' => 'object',
             'description' => implode(' ', [
@@ -1793,13 +1919,7 @@ class OpenAPI extends FOGBase
                 'create',
                 sprintf(_('Create a %s'), $class),
                 _('Also reachable as /create and /new.'),
-                self::_withHeaders(
-                    self::_withDeprecationHeaders(
-                        self::_entityResponse($ref, _('The created object.'))
-                    ),
-                    '200',
-                    ['Idempotent-Replayed']
-                )
+                self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
                     self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
@@ -2791,6 +2911,36 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The success response of a create.
+     *
+     * The unversioned route answers 200. On v1 it answers 201 with a
+     * Location header, a replay of an Idempotency-Key included.
+     *
+     * @param string $ref Schema ref.
+     *
+     * @return array
+     */
+    private static function _createdResponse($ref)
+    {
+        $responses = self::_withHeaders(
+            self::_withDeprecationHeaders(
+                self::_entityResponse($ref, _('The created object.'))
+            ),
+            '200',
+            ['Idempotent-Replayed']
+        );
+        if (!self::$_v1) {
+            return $responses;
+        }
+        $created = $responses['200'];
+        $created['headers']['Location'] = [
+            '$ref' => '#/components/headers/Location'
+        ];
+
+        return ['201' => $created];
+    }
+
+    /**
      * @param string $ref  Schema ref.
      * @param string $desc Optional description.
      *
@@ -2822,12 +2972,21 @@ class OpenAPI extends FOGBase
      */
     private static function _entityBody($ref)
     {
-        return [
+        $body = [
             'required' => true,
             'content' => [
                 'application/json' => ['schema' => ['$ref' => $ref]]
             ]
         ];
+        if (self::$_v1) {
+            $body['description'] = _(
+                'A date-time value must carry a zone, for example '
+                . '`2026-12-12T14:03:00Z`. A value with no zone answers 422. '
+                . 'A boolean is true or false.'
+            );
+        }
+
+        return $body;
     }
 
     /**
@@ -5674,7 +5833,11 @@ class OpenAPI extends FOGBase
                     'content' => [
                         'application/json' => ['schema' => $snapinSchema]
                     ]
-                ],
+                ] + (self::$_v1 ? [
+                    'headers' => [
+                        'Location' => ['$ref' => '#/components/headers/Location']
+                    ]
+                ] : []),
                 '500' => [
                     'description' => _('Transport to the master storage node '
                         . 'failed, or the row would not save after the file '
@@ -5839,6 +6002,48 @@ class OpenAPI extends FOGBase
      * @return array
      */
     private static function _commonParameters()
+    {
+        $params = self::_baseParameters();
+        if (self::$_v1) {
+            // The v1 envelope has no nextCursor, prevCursor, nextUrl or
+            // truncated: the page links carry the cursor and the paging.
+            $params['cursor']['description'] = _(
+                'Keyset paging. Send an empty value for the first page. '
+                . 'Follow `links.next` until it is null for the next '
+                . 'pages, and `links.prev` to go back. The cursor is in '
+                . 'those links and the value is opaque. Do not send it '
+                . 'with start. Every sort key must be NOT NULL, and not an '
+                . 'enum, text or blob column, or the answer is 422 '
+                . '`validation.invalid`. A cursor is at most 4096 bytes. '
+                . 'Use the same sort and filter as the request that made '
+                . 'the cursor.'
+            );
+            $params['length']['description'] = _(
+                'Page size. Send it, together with start, on every list '
+                . 'call. A request with no start is capped at MAX_ROWS, '
+                . 'and `links.next` leads to the rest. Follow `links.next` '
+                . 'until it is null.'
+            );
+            // ADR 0050 section 9: a v1 operand of a date column names a
+            // zone. An empty one is 422.
+            $params['filter']['description'] .= ' ' . _(
+                'On /api/v1 a date-time operand must carry a zone, for '
+                . 'example `2026-01-01T00:00:00Z`, with =, IN and the '
+                . 'operators alike. A value with no zone answers 422 '
+                . '`validation.invalid`. An empty date-time operand answers '
+                . '422 too.'
+            );
+        }
+
+        return $params;
+    }
+
+    /**
+     * The shared parameters, before the v1 notes.
+     *
+     * @return array
+     */
+    private static function _baseParameters()
     {
         return [
             'IfMatch' => [

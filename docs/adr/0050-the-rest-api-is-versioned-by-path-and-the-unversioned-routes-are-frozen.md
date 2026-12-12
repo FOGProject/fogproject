@@ -212,6 +212,49 @@ shape. This is the only time v1 changes in a breaking way.
 - `info.version` stays `1.0.0`. v1 had no consumer to signal to. From
   1.7.2 on, an additive change moves the minor part, as section 7 says.
 
+**Decisions taken in the build (2026-12-12).** The table above fixes the
+shapes. The build fixed these points.
+
+- **Scope (P3-1).** Only entity lists and entity bodies are shaped. The
+  entity body is a single GET and the body after a create or an update. An
+  entity list is `list`, `/{class}/search/{item}`, `/{class}/current` and
+  `/pendingmacs`. The last three get the shape but not `sort`, `fields` or
+  `cursor`. The `count`, `names`, `ids` and `unisearch` routes and
+  `system/*` keep the 1.x bodies. One choke point, `Route::printer()`, shapes a body.
+  It shapes only a v1 request, a status below 400, and a route that armed
+  it.
+- **Time zones (P3-3).** A TIMESTAMP is UTC once the UTC boundary exists.
+  Until then the server reads it in the storage zone. A DATETIME before the
+  boundary is in the prior install zone. A DATETIME at or after
+  `boundary + max(0, prior offset)` is UTC. The window
+  `[boundary, boundary + max(0, prior offset))` is unknowable, because both
+  readings are possible. The prior offset is the larger of the offset at the
+  boundary and the offset one day before it. A zone at or west of UTC has no
+  window. v1 answers `null` for a value in the window. A broken
+  `storageEpoch` row, with no boundary or no prior zone, also answers `null`
+  for every DATETIME.
+- **Nested objects (P3-4).** An `expand` object is shaped by its own class.
+  `pluginItems` is not shaped. It keeps the raw 1.x values.
+- **Cursor mode (P3-5).** `page.start` is `null`. `links` carry the cursor
+  URLs.
+- **Inbound values (P3-7).** A datetime in a create or update body must carry
+  a zone. The server stores it in the storage zone. A naive value is 422. A
+  JSON boolean in a boolean column is stored as 1 or 0.
+- **Filter operands (P3-8).** A v1 filter operand on a datetime column needs
+  a zone, for `=` and `IN` as well as for the operators. A naive operand is
+  422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
+- **Idempotency.** On v1 the request fingerprint carries the version. A key
+  reused across the unversioned prefix and v1 is 422
+  `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
+  replay of a create rebuilds `Location`.
+- **OpenAPI (P3-9).** The server serves two documents. The one under
+  `/api/v1` has the v1 server only and the v1 schemas. It types a boolean
+  column as `boolean`, and a datetime column as a nullable `date-time`. It
+  documents the page as `{data, page, links}`, and a create as 201 with
+  `Location`. The unversioned document has the bare base as its only server.
+  Its paths and schemas do not change. One generator builds both, with one
+  v1 flag.
+
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
 `v2`. The section 5 table governs both prefixes from that release.
 

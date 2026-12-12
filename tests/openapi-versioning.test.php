@@ -4,7 +4,8 @@
  *
  *  - info.version is the contract version, 1.0.0; info.x-fog-version is the
  *    FOG release.
- *  - servers[0] is <base>/api/v1 and servers[1] is the bare base.
+ *  - The v1 document has one server, <base>/api/v1. The unversioned
+ *    document has one server, the bare base.
  *  - The false sentence about column names is gone, and the description says
  *    what is true: property names only, a column key draws a Deprecation
  *    header, x-fog-column is informational.
@@ -33,15 +34,19 @@ $info = $doc['info'];
 
 $t->check('info.version is the contract version 1.0.0', '1.0.0' === ($info['version'] ?? null));
 $t->check('info.x-fog-version is the FOG release', '1.6.0-versioning-test' === ($info['x-fog-version'] ?? null));
+// ADR 0050 section 9: each document names the one base it describes.
 $servers = $doc['servers'];
-$t->check('two servers', 2 === count($servers));
-$t->check('servers[0] ends in /api/v1', 1 === preg_match('#/api/v1$#', (string)$servers[0]['url']));
-$t->check('servers[0] is described as API v1', 'API v1' === $servers[0]['description']);
+$t->check('the unversioned document has one server', 1 === count($servers));
+$t->check('its server is not the v1 base', 1 !== preg_match('#/api/v1$#', (string)$servers[0]['url']));
+$t->check('its server is the frozen unversioned contract', 'Unversioned (frozen) contract' === $servers[0]['description']);
+$v1Servers = \FOG\Router\OpenAPI::document(true)['servers'];
+$t->check('the v1 document has one server', 1 === count($v1Servers));
+$t->check('its server ends in /api/v1', 1 === preg_match('#/api/v1$#', (string)$v1Servers[0]['url']));
+$t->check('its server is described as API v1', 'API v1' === $v1Servers[0]['description']);
 $t->check(
-    'servers[1] is the bare base of servers[0]',
-    $servers[0]['url'] === $servers[1]['url'] . '/api/v1'
+    'the v1 server is the bare base plus /api/v1',
+    $v1Servers[0]['url'] === $servers[0]['url'] . '/api/v1'
 );
-$t->check('servers[1] is the frozen unversioned contract', 'Unversioned (frozen) contract' === $servers[1]['description']);
 
 $d = preg_replace('/\s+/', ' ', $info['description']);
 $t->check('the false column-name sentence is gone', false === strpos($d, 'accepts either spelling'));

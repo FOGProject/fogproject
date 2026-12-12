@@ -1,0 +1,202 @@
+<?php
+/**
+ * The OpenAPI document under /api/v1 describes the v1 data layer
+ * (ADR 0050 section 9, decision P3-9).
+ *
+ *  - The v1 document has the v1 server only. The unversioned one has the
+ *    bare base only.
+ *  - On v1 a tinyint(1) column is boolean and a datetime column is a
+ *    nullable date-time. Unversioned keeps integer and the old date-time.
+ *  - On v1 a list page has page and links, and no recordsTotal. Unversioned
+ *    keeps the DataTables envelope.
+ *  - On v1 a create answers 201 with a Location header. Unversioned
+ *    answers 200.
+ *  - The request body and the filter parameter say a datetime needs a zone.
+ *  - Both documents list the same paths.
+ *  - The request decides: Problem::$strict selects the v1 document.
+ *
+ * The unversioned document is also proved unchanged against the tree before
+ * the change (only `servers` moved). That is a one-off diff, not a test:
+ * a golden of a 6 MB document would fail on every legitimate spec edit.
+ *
+ * Usage: php tests/openapi-v1-document.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('openapi-v1-document');
+FogTestHarness::fakeDb();
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '1.6.0-v1-document-test');
+}
+$t = new FogChecks();
+
+$v1 = \FOG\Router\OpenAPI::document(true);
+$old = \FOG\Router\OpenAPI::document(false);
+
+// servers
+$t->check('v1 document has one server', 1 === count($v1['servers']));
+$t->check(
+    'the v1 server ends in /api/v1',
+    1 === preg_match('#/api/v1$#', (string)$v1['servers'][0]['url'])
+);
+$t->check('unversioned document has one server', 1 === count($old['servers']));
+$t->check(
+    'the unversioned server is the bare base',
+    1 !== preg_match('#/api/v1$#', (string)$old['servers'][0]['url'])
+        && $v1['servers'][0]['url'] === $old['servers'][0]['url'] . '/api/v1'
+);
+
+// A boolean column. host.pending is tinyint(1).
+$vp = $v1['components']['schemas']['Host']['properties']['pending'];
+$op = $old['components']['schemas']['Host']['properties']['pending'];
+$t->check('v1: a tinyint(1) column is boolean', 'boolean' === ($vp['type'] ?? ''));
+$t->check('v1: a boolean default is false, not "0"', false === ($vp['default'] ?? null));
+$t->check('unversioned: a tinyint(1) column stays integer', 'integer' === ($op['type'] ?? ''));
+
+// A datetime column. host.deployed is a nullable datetime.
+$vd = $v1['components']['schemas']['Host']['properties']['deployed'];
+$t->check(
+    'v1: a datetime column is a nullable date-time',
+    'string' === $vd['type'] && 'date-time' === $vd['format'] && true === ($vd['nullable'] ?? false)
+);
+$t->check(
+    'v1: the datetime description names the Z and the zone rule',
+    false !== strpos((string)($vd['description'] ?? ''), 'UTC')
+        && false !== strpos((string)($vd['description'] ?? ''), 'Z')
+        && false !== strpos((string)($vd['description'] ?? ''), '422')
+);
+// A NOT NULL datetime is still nullable on v1: the unknowable window and a
+// zero date answer null. host.createdTime is NOT NULL.
+$vc = $v1['components']['schemas']['Host']['properties']['createdTime'];
+$oc = $old['components']['schemas']['Host']['properties']['createdTime'];
+$t->check('v1: a NOT NULL datetime is nullable too', true === ($vc['nullable'] ?? false));
+$t->check('unversioned: a NOT NULL datetime is not nullable', empty($oc['nullable']));
+$t->check('no v1 schema types a datetime as a type array', false === strpos(json_encode($v1), '"type":["'));
+
+// The list page.
+$vpage = $v1['components']['schemas']['HostPage']['properties'];
+$opage = $old['components']['schemas']['HostPage']['properties'];
+$t->check('v1 page has data, page and links', isset($vpage['data'], $vpage['page'], $vpage['links']));
+$t->check(
+    'v1 page.start is nullable',
+    true === ($vpage['page']['properties']['start']['nullable'] ?? false)
+);
+$t->check(
+    'v1 links.next and links.prev are nullable',
+    true === ($vpage['links']['properties']['next']['nullable'] ?? false)
+        && true === ($vpage['links']['properties']['prev']['nullable'] ?? false)
+);
+$t->check(
+    'v1 page has no recordsTotal, _lang, draw or nextUrl',
+    !isset($vpage['recordsTotal']) && !isset($vpage['_lang'])
+        && !isset($vpage['draw']) && !isset($vpage['nextUrl'])
+);
+$t->check('v1 page rows are the entity', '#/components/schemas/Host' === ($vpage['data']['items']['$ref'] ?? ''));
+$t->check('v1 ListEnvelope has no recordsTotal', !isset($v1['components']['schemas']['ListEnvelope']['properties']['recordsTotal']));
+$t->check('unversioned page keeps recordsTotal and _lang', isset($opage['recordsTotal'], $opage['_lang']));
+
+// Create.
+$vpost = $v1['paths']['/host']['post']['responses'];
+$opost = $old['paths']['/host']['post']['responses'];
+$t->check('v1 create documents 201 and no 200', isset($vpost['201']) && !isset($vpost['200']));
+$t->check(
+    'v1 create 201 has a Location header',
+    '#/components/headers/Location' === ($vpost['201']['headers']['Location']['$ref'] ?? '')
+);
+$t->check(
+    'v1 create 201 keeps Idempotent-Replayed and Deprecation',
+    isset($vpost['201']['headers']['Idempotent-Replayed'], $vpost['201']['headers']['Deprecation'])
+);
+$t->check('v1 documents the Location header once', isset($v1['components']['headers']['Location']['description']));
+$t->check('unversioned create stays 200', isset($opost['200']) && !isset($opost['201']));
+$t->check('unversioned has no Location header', !isset($old['components']['headers']['Location']));
+
+// Request body and filter.
+$vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
+$t->check('v1 create body says a datetime needs a zone', false !== strpos($vbody, 'zone') && false !== strpos($vbody, '422'));
+$t->check('unversioned create body has no such note', !isset($old['paths']['/host']['post']['requestBody']['description']));
+$vf = $v1['components']['parameters']['filter']['description'];
+$of = $old['components']['parameters']['filter']['description'];
+$t->check(
+    'v1 filter says a datetime operand needs a zone, = and IN included',
+    false !== strpos($vf, 'must carry a zone') && false !== strpos($vf, 'IN')
+);
+$t->check('unversioned filter does not', false === strpos($of, 'must carry a zone'));
+
+// The document follows the shaping rule on every documented column: what
+// V1Shape sends for a column kind is what the schema says (decision P3-9).
+$columnType = new ReflectionMethod(\FOG\Router\OpenAPI::class, 'columnType');
+$columnType->setAccessible(true);
+$seen = ['bool' => 0, 'time' => 0, 'bad' => []];
+foreach ($v1['components']['schemas'] as $name => $schema) {
+    $table = (string)($schema['x-fog-table'] ?? '');
+    foreach ((array)($schema['properties'] ?? []) as $prop => $def) {
+        if (!isset($def['x-fog-column']) || '' === $table) {
+            continue;
+        }
+        $kind = \FOG\Router\V1Shape::kind(
+            (string)$columnType->invoke(null, $table, $def['x-fog-column'])
+        );
+        if (\FOG\Router\V1Shape::BOOL === $kind) {
+            $seen['bool']++;
+            if ('boolean' !== ($def['type'] ?? '')) {
+                $seen['bad'][] = "$name.$prop is not boolean";
+            }
+        } elseif (\FOG\Router\V1Shape::DATETIME === $kind || \FOG\Router\V1Shape::TIMESTAMP === $kind) {
+            $seen['time']++;
+            if ('date-time' !== ($def['format'] ?? '') || empty($def['nullable'])) {
+                $seen['bad'][] = "$name.$prop is not a nullable date-time";
+            }
+        } elseif (isset($def['type']) && 'boolean' === $def['type']) {
+            $seen['bad'][] = "$name.$prop is boolean but V1Shape sends it as it is";
+        }
+    }
+}
+$t->check('some boolean and some datetime columns were checked', $seen['bool'] > 10 && $seen['time'] > 10);
+$t->check('every documented column matches the V1Shape rule: ' . implode('; ', array_slice($seen['bad'], 0, 5)), [] === $seen['bad']);
+
+// No v1 entity schema has DT_RowId (decision P3-1, widened). The grid
+// columns that remain (mainlink and the *Link anchors) are still sent.
+$rowId = [];
+foreach ($v1['components']['schemas'] as $name => $schema) {
+    if (isset($schema['properties']['DT_RowId'])) {
+        $rowId[] = $name;
+    }
+}
+$t->check('no v1 schema has DT_RowId (found: ' . implode(',', array_slice($rowId, 0, 5)) . ')', [] === $rowId);
+$t->check('the unversioned Host schema keeps DT_RowId', isset($old['components']['schemas']['Host']['properties']['DT_RowId']));
+
+// v1 prose describes the v1 envelope: links.next, never nextUrl, nextCursor
+// or truncated. Unversioned text is unchanged.
+$vcur = $v1['components']['parameters']['cursor']['description'];
+$vlen = $v1['components']['parameters']['length']['description'];
+$vpag = $v1['x-fog-paging']['description'];
+$t->check('v1 cursor text names links.next', false !== strpos($vcur, 'links.next'));
+$t->check(
+    'v1 cursor text has no nextCursor, prevCursor or nextUrl',
+    false === strpos($vcur, 'nextCursor') && false === strpos($vcur, 'prevCursor') && false === strpos($vcur, 'nextUrl')
+);
+$t->check('v1 length text names links.next and not truncated', false !== strpos($vlen, 'links.next') && false === strpos($vlen, 'truncated'));
+$t->check('v1 x-fog-paging says links.next, not nextUrl', false !== strpos($vpag, 'links.next') && false === strpos($vpag, 'nextUrl'));
+$t->check('unversioned cursor text still names nextCursor', false !== strpos($old['components']['parameters']['cursor']['description'], 'nextCursor'));
+$t->check('unversioned length text still names truncated', false !== strpos($old['components']['parameters']['length']['description'], 'truncated'));
+$t->check('unversioned x-fog-paging still says nextUrl', false !== strpos($old['x-fog-paging']['description'], 'nextUrl'));
+$t->check('v1 info starts the data-layer paragraph after a blank line', false !== strpos($v1['info']['description'], "\n\nData layer (v1 only):"));
+$t->check('v1 info says search, current and pendingmacs are shaped', false !== strpos(preg_replace('/\s+/', ' ', $v1['info']['description']), 'a search, a current list and pendingmacs'));
+$t->check('unversioned info has no data-layer paragraph', false === strpos($old['info']['description'], 'Data layer (v1 only)'));
+
+// Same paths, same operations.
+$t->check('both documents list the same paths', array_keys($v1['paths']) === array_keys($old['paths']));
+$t->check('the unversioned document equals document() with no request', $old === \FOG\Router\OpenAPI::document());
+$t->check('the unversioned document is still OAS 3.0.3', '3.0.3' === $old['openapi'] && '3.0.3' === $v1['openapi']);
+
+// The request decides.
+\FOG\Router\Problem::setStrict(true);
+$byRequest = \FOG\Router\OpenAPI::document();
+\FOG\Router\Problem::setStrict(false);
+$t->check('a v1 request gets the v1 document', $byRequest === $v1);
+$t->check('the flag is reset after a v1 build', \FOG\Router\OpenAPI::document() === $old);
+
+$t->finish();

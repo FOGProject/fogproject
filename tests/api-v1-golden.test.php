@@ -62,6 +62,11 @@ function v1GoldenCases()
     foreach (['host', 'image', 'snapin', 'group', 'task', 'setting'] as $class) {
         $cases["one-$class"] = [$class, "$class/1", ''];
     }
+    // The other routes that answer with the list envelope (decision P3-1,
+    // widened): search, current (active) and pendingmacs.
+    $cases['search-host'] = ['host', 'host/search/lab', ''];
+    $cases['active-task'] = ['task', 'task/current', ''];
+    $cases['pendingmacs'] = ['macaddressassociation', 'pendingmacs', ''];
     $cases['list-image-paged'] = ['image', 'image', 'length=1'];
     $cases['list-image-fields'] = ['image', 'image', 'fields=name,createdTime,isEnabled'];
 
@@ -160,7 +165,8 @@ foreach (v1GoldenCases() as $name => $case) {
     if (!is_array($body)) {
         continue;
     }
-    $isList = 0 === strpos($name, 'list-');
+    $isList = 0 === strpos($name, 'list-') || 0 === strpos($name, 'search-')
+        || 0 === strpos($name, 'active-') || 'pendingmacs' === $name;
     if ($isList) {
         $t->check("$name: v1 list is exactly data, page, links", ['data', 'page', 'links'] === array_keys($body));
         foreach ($envelopeKeys as $gone) {
@@ -191,7 +197,15 @@ foreach (v1GoldenCases() as $name => $case) {
         'task' => ['createdTime' => 'date', 'checkInTime' => null, 'scheduledStartTime' => 'date', 'stateChangedTime' => null, 'wol' => true, 'firmwareFirst' => false],
         'user' => ['createdTime' => 'date', 'api' => true],
         'setting' => [],
+        'macaddressassociation' => [],
     ][$class];
+    // The widened routes (search, current): values are shaped as on list.
+    if ('search-host' === $name) {
+        $want = ['createdTime' => 'date', 'deployed' => null];
+    }
+    if ('active-task' === $name) {
+        $want = ['createdTime' => 'date', 'checkInTime' => null, 'scheduledStartTime' => 'date'];
+    }
     // A ?fields= row holds only the keys it names.
     if (false !== strpos($name, '-fields')) {
         $want = [];
