@@ -531,8 +531,8 @@ class Route extends FOGBase
     private static $_queryRoute = null;
     /**
      * The ?fields= trim armed for the emitter, or null. Keys: kind
-     * ('list' or 'single'), keys (friendly names asked for) and expand
-     * (the keys expand= added). Consumed by printer().
+     * ('list' or 'single'), class (lowercased) and keys (friendly names
+     * asked for). Consumed by printer().
      *
      * @var array|null
      */
@@ -2188,7 +2188,8 @@ class Route extends FOGBase
     /**
      * Joins two optional WHERE fragments with AND; null means none.
      *
-     * @param string|null $first  A fragment, or null.
+     * @param mixed       $first  A fragment, or null. listem() passes what
+     *                            _buildSql() answers with $retWhere set.
      * @param string|null $second A fragment, or null.
      *
      * @return string|null
@@ -2277,7 +2278,9 @@ class Route extends FOGBase
 
             // Process comma-separated values
             foreach ($whereItems as $key => $val) {
-                if (!empty($val) && strpos($val, ',') !== false) {
+                // An array here is a[]=x or an operator map, a[gte]=x. A
+                // comma inside an operator value stays a comma.
+                if (is_string($val) && !empty($val) && strpos($val, ',') !== false) {
                     $whereItems[$key] = explode(',', $val);
                 }
             }
@@ -2285,6 +2288,7 @@ class Route extends FOGBase
             if ($class) {
                 self::_assertFilterKeys($whereItems, $class);
             }
+            self::_assertFilterOperators($whereItems, $class);
         }
         return $whereItems;
     }
@@ -2317,20 +2321,219 @@ class Route extends FOGBase
         if (count($unknown) < 1) {
             return;
         }
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(
-                [
-                    'error' => sprintf(
-                        _('Unknown filter field(s) for %s: %s'),
-                        strtolower($class),
-                        implode(', ', $unknown)
-                    ),
-                    'code' => 'request.unknown_filter',
-                    'valid' => $valid
-                ]
-            )
+        self::_sendUnknownKeys(
+            _('Unknown filter field(s) for %s: %s'),
+            'request.unknown_filter',
+            $class,
+            $unknown,
+            $valid
         );
+    }
+    /**
+     * The filter operators and their SQL. The one place the mapping lives.
+     * ne is <>, so SQL leaves out rows where the column is NULL.
+     *
+     * @var array
+     */
+    private static $_filterOps = [
+        'gt' => '>',
+        'gte' => '>=',
+        'lt' => '<',
+        'lte' => '<=',
+        'ne' => '<>',
+        'like' => 'LIKE'
+    ];
+    /**
+     * Whether one filter value is an operator map, a[gte]=x.
+     *
+     * parse_str turns that into ['a' => ['gte' => 'x']]. A list (a[]=x, or a
+     * comma) has only numeric keys and stays on the IN path.
+     *
+     * @param mixed $value One value of the parsed filter.
+     *
+     * @return bool
+     */
+    private static function _isOperatorMap($value)
+    {
+        if (!is_array($value)) {
+            return false;
+        }
+        foreach (array_keys($value) as $key) {
+            if (is_string($key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Refuses a malformed operator map in a request filter.
+     *
+     * Unknown operator, an empty value, or an array value is 400
+     * validation.invalid, naming the key and the operator. On a date column
+     * (datetime, timestamp, date in the schema manifest) every value must be
+     * Y-m-d or Y-m-d H:i:s exactly. Runs before any SQL. Keys are already
+     * checked by _assertFilterKeys().
+     *
+     * @param array       $whereItems The parsed request filters.
+     * @param string|null $class      The class being queried, for the types.
+     *
+     * @return void
+     */
+    private static function _assertFilterOperators($whereItems, $class)
+    {
+        foreach ((array)$whereItems as $key => $value) {
+            if (!self::_isOperatorMap($value)) {
+                continue;
+            }
+            $dateColumn = false;
+            if ($class) {
+                $classVars = self::_classVars($class);
+                $column = $classVars['databaseFields'][$key] ?? '';
+                $dateColumn = 1 === preg_match(
+                    '/^(datetime|timestamp|date)\b/i',
+                    self::columnType($classVars['databaseTable'], $column)
+                );
+            }
+            foreach ($value as $op => $operand) {
+                $problem = '';
+                if (!is_string($op) || !isset(self::$_filterOps[$op])) {
+                    $problem = sprintf(
+                        _('Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like.'),
+                        (string)$op,
+                        $key
+                    );
+                } elseif (!is_string($operand) || '' === trim($operand)) {
+                    $problem = sprintf(
+                        _('The %s operator on %s needs one non-empty value.'),
+                        $op,
+                        $key
+                    );
+                } elseif ($dateColumn && !self::_validFilterDate($operand)) {
+                    $problem = sprintf(
+                        _('The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s.'),
+                        $op,
+                        $key
+                    );
+                }
+                if ('' !== $problem) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_BAD_REQUEST,
+                        json_encode(
+                            ['error' => $problem, 'code' => 'validation.invalid']
+                        )
+                    );
+                }
+            }
+        }
+    }
+    /**
+     * Whether a value is exactly Y-m-d or Y-m-d H:i:s, and a real date.
+     *
+     * @param string $value The operand.
+     *
+     * @return bool
+     */
+    private static function _validFilterDate($value)
+    {
+        foreach (['!Y-m-d', '!Y-m-d H:i:s'] as $format) {
+            $date = \DateTime::createFromFormat($format, $value);
+            if (false !== $date
+                && $date->format(substr($format, 1)) === $value
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Separates the plain filters from the operator maps.
+     *
+     * @param mixed $whereItems The normalized filter.
+     *
+     * @return array [plain filters, operator maps]
+     */
+    private static function _splitOperatorItems($whereItems)
+    {
+        $plain = $whereItems;
+        $ops = [];
+        if (is_array($whereItems)) {
+            foreach ($whereItems as $key => $value) {
+                if (self::_isOperatorMap($value)) {
+                    $ops[$key] = $value;
+                    unset($plain[$key]);
+                }
+            }
+        }
+        return [$plain, $ops];
+    }
+    /**
+     * Compiles operator maps to one AND-ed clause with bound values.
+     *
+     * Values go through FOGManagerController::bind(), so they reach the
+     * database as :binding_N and never appear in the SQL text. Column and
+     * table come from the class's own databaseFields, never the request.
+     * The caller passes the result to complex() as part of $whereResult and
+     * $bindings as its $seedBindings.
+     *
+     * @param array $classVars The class's reflected variables.
+     * @param array $ops       Operator maps by friendly key, validated.
+     * @param array $bindings  Out: the bindings made.
+     *
+     * @return string the clause, or '' for none
+     */
+    private static function _operatorWhere($classVars, $ops, &$bindings)
+    {
+        $parts = [];
+        foreach ($ops as $key => $map) {
+            $column = $classVars['databaseFields'][$key] ?? '';
+            if (1 !== preg_match('/^[A-Za-z0-9_]+$/', (string)$column)) {
+                // Not a declared field: match nothing rather than drop it.
+                return '1=0';
+            }
+            foreach ($map as $op => $operand) {
+                if ('like' === $op) {
+                    $operand = str_replace('*', '%', $operand);
+                }
+                $parts[] = sprintf(
+                    '`%s`.`%s` %s %s',
+                    $classVars['databaseTable'],
+                    $column,
+                    self::$_filterOps[$op],
+                    FOGManagerController::bind($bindings, $operand, \PDO::PARAM_STR)
+                );
+            }
+        }
+        return implode(' AND ', $parts);
+    }
+    /**
+     * Refuses an operator map on a route that cannot bind it.
+     *
+     * names() and ids() build their SQL with _buildSql() and its own
+     * placeholders. Operators are compiled in one place only
+     * (_operatorWhere()), so these routes refuse them.
+     *
+     * @param mixed $whereItems The normalized filter.
+     *
+     * @return void
+     */
+    private static function _refuseOperators($whereItems)
+    {
+        foreach ((array)$whereItems as $key => $value) {
+            if (self::_isOperatorMap($value)) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    json_encode(
+                        [
+                            'error' => sprintf(
+                                _('Filter operators on %s are not supported on this route. Use the list or count route.'),
+                                $key
+                            ),
+                            'code' => 'validation.invalid'
+                        ]
+                    )
+                );
+            }
+        }
     }
     /**
      * The friendly field names a request may name in filter, sort and fields.
@@ -2371,6 +2574,13 @@ class Route extends FOGBase
     private static function _checkedKeyList($raw, $class, $signed)
     {
         $valid = self::_queryableKeys($class);
+        if ($signed) {
+            // A sort key whose value is hidden for some rows would let a
+            // caller re-sort to read what the response masks.
+            $valid = array_values(
+                array_diff($valid, self::_hiddenValueFields($class))
+            );
+        }
         $items = [];
         $unknown = [];
         foreach (explode(',', (string)$raw) as $item) {
@@ -2390,22 +2600,59 @@ class Route extends FOGBase
             $items[] = ['key' => $item, 'desc' => $desc];
         }
         if (count($unknown) > 0) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => sprintf(
-                            _('Unknown field(s) for %s: %s'),
-                            strtolower($class),
-                            implode(', ', $unknown)
-                        ),
-                        'code' => 'validation.unknown_field',
-                        'valid' => $valid
-                    ]
-                )
+            self::_sendUnknownKeys(
+                _('Unknown field(s) for %s: %s'),
+                'validation.unknown_field',
+                $class,
+                $unknown,
+                $valid
             );
         }
         return $items;
+    }
+    /**
+     * Fields whose value is hidden for some rows, so a request may not sort
+     * by them. A sensitive setting's value is removed from the response
+     * (maskSensitiveSetting()), and its row position would give it away.
+     *
+     * @param string $class The class being listed.
+     *
+     * @return array friendly field names
+     */
+    private static function _hiddenValueFields($class)
+    {
+        return 'setting' === strtolower((string)$class) ? ['value'] : [];
+    }
+    /**
+     * Sends the 400 for request keys the class does not offer.
+     *
+     * One sender for filter, sort and fields. The caller passes the message
+     * as a whole translated phrase with two %s (class, keys) and the code.
+     *
+     * @param string $format  The translated message, from a literal _().
+     * @param string $code    The problem code.
+     * @param string $class   The class being queried.
+     * @param array  $unknown The refused keys.
+     * @param array  $valid   The keys the request may use.
+     *
+     * @return void
+     */
+    private static function _sendUnknownKeys($format, $code, $class, $unknown, $valid)
+    {
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            json_encode(
+                [
+                    'error' => sprintf(
+                        $format,
+                        strtolower($class),
+                        implode(', ', $unknown)
+                    ),
+                    'code' => $code,
+                    'valid' => $valid
+                ]
+            )
+        );
     }
     /**
      * The ORDER BY keys of ?sort=, as table, column and direction.
@@ -2482,37 +2729,41 @@ class Route extends FOGBase
         }
         self::$_emitFields = [
             'kind' => $kind,
-            'keys' => array_column($items, 'key'),
-            'expand' => []
+            'class' => strtolower((string)$class),
+            'keys' => array_column($items, 'key')
         ];
     }
     /**
-     * Notes the keys expand= added to a row, so ?fields= keeps them.
+     * The keys an ?expand= request names, with their companions.
      *
-     * @param array $before The row before expansion.
-     * @param array $after  The row after expansion.
+     * By token, not by what a row gained: an expanded relation can replace a
+     * key the row already had (a host row has `groups`). A token is kept as
+     * a key, with <token>_total and <token>_truncated. expand=all names
+     * every relation of the class.
      *
-     * @return void
+     * @param string $classname The lowercased class.
+     *
+     * @return array keys
      */
-    private static function _noteExpandKeys($before, $after)
+    private static function _expandKeys($classname)
     {
-        if (null === self::$_emitFields) {
-            return;
+        $tokens = self::$expandAll
+            ? array_keys(self::relationMap($classname))
+            : self::$expand;
+        $keys = [];
+        foreach ($tokens as $token) {
+            $keys[] = $token;
+            $keys[] = $token . '_total';
+            $keys[] = $token . '_truncated';
         }
-        self::$_emitFields['expand'] = array_values(
-            array_unique(
-                array_merge(
-                    self::$_emitFields['expand'],
-                    array_keys(array_diff_key($after, $before))
-                )
-            )
-        );
+        return $keys;
     }
     /**
      * Applies ?fields= to a payload that has been through the secret strip.
      *
-     * Keeps the requested keys, 'id', and any key expand= added. Everything
-     * else goes, grid-only keys such as DT_RowId and mainlink included. The
+     * Keeps the requested keys, 'id', and the keys expand= asked for (see
+     * _expandKeys()). Everything else goes, grid-only keys such as DT_RowId
+     * and mainlink and the pluginItems envelope included. The
      * list envelope (recordsTotal and the rest) is not touched. Consumed on
      * use, so a later emit in the same process is never trimmed.
      *
@@ -2530,7 +2781,7 @@ class Route extends FOGBase
             return $data;
         }
         $keep = array_flip(
-            array_merge($spec['keys'], $spec['expand'], ['id'])
+            array_merge($spec['keys'], self::_expandKeys($spec['class']), ['id'])
         );
         if ('list' === $spec['kind']) {
             if (!isset($data['data']) || !is_array($data['data'])) {
@@ -6157,6 +6408,16 @@ class Route extends FOGBase
                 }
             }
         }
+        // The same for ordering: a DataTables order[] on a column whose value
+        // is hidden for some rows is a way to read it. See order().
+        $unorderable = self::_hiddenValueFields($classname);
+        if (count($unorderable)) {
+            foreach ($columns as $ci => $col) {
+                if (in_array($col['dt'] ?? '', $unorderable, true)) {
+                    $columns[$ci]['noorder'] = true;
+                }
+            }
+        }
         return $columns;
     }
     /**
@@ -6229,8 +6490,6 @@ class Route extends FOGBase
             // That was already how a PLAIN list behaved; stripping
             // here as well meant an ?expand= caller inside the server
             // got a redacted row where a plain one did not.
-            // ?fields= keeps whatever expand= added to the row.
-            self::_noteExpandKeys($row, $exp);
             $rows[$i] = $exp;
         }
         $listData['data'] = $rows;
@@ -6301,13 +6560,22 @@ class Route extends FOGBase
                 self::_armFields($class, 'list');
             }
 
+            // Operator maps (a[gte]=x) are compiled apart from the plain
+            // filters: bound, and ANDed on. $whereItems itself stays whole,
+            // because _applySettingValueScope() reads it.
+            list($plainItems, $opItems) = self::_splitOperatorItems($whereItems);
+            $opBindings = [];
             $where = self::_buildSql(
                 '',
                 $classVars,
-                $whereItems,
+                $plainItems,
                 true,
                 $operator,
                 $orderby
+            );
+            $where = self::_andWhere(
+                $where,
+                self::_operatorWhere($classVars, $opItems, $opBindings)
             );
 
             $columns = self::_listColumns(
@@ -6362,7 +6630,8 @@ class Route extends FOGBase
                 $scopeWhere,
                 $orderby,
                 self::$countOnly,
-                $querySort
+                $querySort,
+                $opBindings
             );
             self::$HookManager->processEvent(
                 'API_MASSDATA_MAPPING',
@@ -8275,7 +8544,6 @@ class Route extends FOGBase
                 $classname,
                 $class
             );
-            $beforeExpand = self::$data;
             self::$data = self::expandRelations(
                 $classname,
                 $class,
@@ -8286,8 +8554,6 @@ class Route extends FOGBase
                 $class,
                 self::$data
             );
-            // ?fields= keeps whatever expand= added.
-            self::_noteExpandKeys($beforeExpand, self::$data);
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',
                 [
@@ -12812,6 +13078,7 @@ class Route extends FOGBase
             }
 
             $whereItems = self::handleWhereItems($whereItems, $class);
+            self::_refuseOperators($whereItems);
             // The value oracle again -- see names(). Refused here rather
             // than dropped per row, because this route projects $getField
             // and nothing else: on the default /setting/ids the setting NAME
@@ -15065,7 +15332,9 @@ class Route extends FOGBase
             $emptyArrayFilter = false;
             if ($hadFilters) {
                 foreach ($whereItems as $v) {
-                    if (is_array($v) && count($v) < 1) {
+                    // An operator map is compiled by listem() alone. Here it
+                    // would be quoted as an IN list, so it matches nothing.
+                    if (is_array($v) && (count($v) < 1 || self::_isOperatorMap($v))) {
                         $emptyArrayFilter = true;
                         break;
                     }
@@ -15249,6 +15518,7 @@ class Route extends FOGBase
                 . '`';
             
             $whereItems = self::handleWhereItems($whereItems, $classname);
+            self::_refuseOperators($whereItems);
             // Only the /names route reads a filter from the body. GH-2203.
             if (0 === self::$_internalReadDepth
                 && count($whereItems ?: []) < 1

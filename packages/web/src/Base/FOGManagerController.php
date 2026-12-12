@@ -662,7 +662,7 @@ abstract class FOGManagerController extends FOGBase
      * @param array $request Data sent to server by DataTables
      * @param array $columns Column information array
      * @param string $orderby set order value
-     * @param array  $sort    The REST ?sort= keys: a list of
+     * @param array|null $sort The REST ?sort= keys: a list of
      *                        ['table', 'column', 'dir'] that Route built from
      *                        the class's own databaseTable and databaseFields.
      *                        When it is present it replaces the DataTables
@@ -742,6 +742,13 @@ abstract class FOGManagerController extends FOGBase
             // reindexes, so the two lists only line up while no column ahead
             // of this one is removeFromQuery. Sorting by a header could
             // therefore sort by a different column. Refs GH-956.
+            // A column Route marked 'noorder' holds a value hidden for some
+            // rows (a sensitive setting's value). Ordering by it would
+            // confirm a guess the response never shows, so it is skipped.
+            $requested = self::columnFor($columns, $requestColumn['data']);
+            if (null !== $requested && !empty($requested['noorder'])) {
+                continue;
+            }
             $orderCol = self::orderColumn($columns, $requestColumn['data']);
             if (null === $orderCol) {
                 continue;
@@ -1709,7 +1716,10 @@ abstract class FOGManagerController extends FOGBase
      * @param string $orderby     How to order the query
      * @param bool   $countOnly   Only the record counts are wanted, so skip
      *                            the row query and the formatters entirely.
-     * @param array  $sort        The REST ?sort= keys, or null. See order().
+     * @param array|null $sort    The REST ?sort= keys, or null. See order().
+     * @param array|null $seedBindings Bindings made with bind() for clauses the
+     *                            caller put in $whereResult (never $whereAll:
+     *                            the total query takes no bindings), or null.
      *
      * @return array          Server-side processing response array
      */
@@ -1725,9 +1735,13 @@ abstract class FOGManagerController extends FOGBase
         $whereAll = null,
         $orderby = 'name',
         $countOnly = false,
-        $sort = null
+        $sort = null,
+        $seedBindings = null
     ) {
-        $bindings = [];
+        // Bindings the caller already made with bind() for its own clauses in
+        // $whereResult. filter() keeps numbering from here, so keys never
+        // collide.
+        $bindings = is_array($seedBindings) ? $seedBindings : [];
         $db = DatabaseManager::getLink();
         $localWhereResult = [];
         $localWhereAll = [];

@@ -302,7 +302,12 @@ $payload = FogTestHarness::callStatic(
     [
         [
             'recordsTotal' => 1, '_lang' => 'host',
-            'data' => [['id' => 1, 'name' => 'h', 'DT_RowId' => 'row_1', 'ip' => '10.0.0.1']],
+            // The row already has `groups`, as a host row does, and carries
+            // the plugin envelope enrichPluginItems() adds.
+            'data' => [[
+                'id' => 1, 'name' => 'h', 'DT_RowId' => 'row_1', 'ip' => '10.0.0.1',
+                'groups' => 'already-here', 'pluginItems' => ['p' => 1],
+            ]],
         ],
         'host',
         'host',
