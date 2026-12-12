@@ -64,8 +64,7 @@ $count = static function ($sql) use ($pdo) {
 };
 // The auto_increment step the request's child connection uses (0: the
 // server's own). See SNAP_AI_STEP in tests/lib/api-route-cgi.php.
-$aiStep = 0;
-$post = static function ($uri, $body, $key = null) use ($db, &$aiStep) {
+$post = static function ($uri, $body, $key = null, $aiStep = 0) use ($db) {
     $headers = [];
     if ($aiStep > 1) {
         $headers['SNAP_AI_STEP'] = (string)$aiStep;
@@ -206,8 +205,7 @@ $pdo->exec('DELETE FROM `snapinJobs`');
 
 // ---- exact ids: a step above 1 and more than one insert chunk (500 rows).
 // The router's connection in each child sets the step for its own session.
-$aiStep = 2;
-$r = $post("/fog/api/v1/group/$g2/task", '{"taskTypeID":4,"wol":0}');
+$r = $post("/fog/api/v1/group/$g2/task", '{"taskTypeID":4,"wol":0}', null, 2);
 $rows = array_map('intval', $pdo->query("SELECT `taskID` FROM `tasks` WHERE `taskHostID` IN ($h2, $h3) ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
 $got = (array)$ids($r);
 sort($got);
@@ -216,7 +214,7 @@ $t->check("with a step of 2 the reported ids are the rows' ids (rows " . implode
 
 // A group task with snapins: every snapin task points at its own host's job.
 $pdo->exec('DELETE FROM `tasks`');
-$post("/fog/api/v1/group/$g2/task", '{"taskTypeID":13,"deploySnapins":1,"wol":0}');
+$post("/fog/api/v1/group/$g2/task", '{"taskTypeID":13,"deploySnapins":1,"wol":0}', null, 2);
 $jobs = $pdo->query("SELECT `sjHostID`, `sjID` FROM `snapinJobs` WHERE `sjHostID` IN ($h2, $h3) ORDER BY `sjHostID`")->fetchAll(\PDO::FETCH_KEY_PAIR);
 $linked = $pdo->query('SELECT `sjHostID`, `stJobID` FROM `snapinTasks` JOIN `snapinJobs` ON `sjID` = `stJobID` ORDER BY `sjHostID`')->fetchAll(\PDO::FETCH_KEY_PAIR);
 $t->check('with a step of 2 each host has its snapin job (' . count($jobs) . ' jobs)', 2 === count($jobs) && 2 === array_values($jobs)[1] - array_values($jobs)[0]);
@@ -232,7 +230,7 @@ for ($i = 1; $i <= 501; ++$i) {
 }
 $gb = (int)(json_decode($post('/fog/group', '{"name":"thgbig"}')['body'], true)['id'] ?? 0);
 $pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) SELECT `hostID`, $gb FROM `hosts` WHERE `hostName` LIKE 'thbig%'");
-$r = $post("/fog/api/v1/group/$gb/task", '{"taskTypeID":4,"wol":0}');
+$r = $post("/fog/api/v1/group/$gb/task", '{"taskTypeID":4,"wol":0}', null, 2);
 $rows = array_map('intval', $pdo->query("SELECT `taskID` FROM `tasks` WHERE `taskHostID` IN (SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = $gb) ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
 $got = (array)$ids($r);
 sort($got);
@@ -240,7 +238,6 @@ $t->check("501 hosts: the group task is 201 (got {$r['status']})", 201 === $r['s
 $t->check('501 hosts: 501 task rows were made, over two chunks', 501 === count($rows));
 $t->check('501 hosts, step 2: every chunk\'s ids are reported, and they are the rows\' ids', $rows === $got);
 $t->check('501 hosts: no Location for many tasks', !isset($r['headers']['location']));
-$aiStep = 0;
 $pdo->exec('DELETE FROM `tasks`');
 
 // ---- the polling fields.
