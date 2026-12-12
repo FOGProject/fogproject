@@ -405,6 +405,12 @@ msgstr "%d jetons activés."
 msgid "%d token(s) revoked."
 msgstr "%d jetons révoqués."
 
+#, fuzzy, php-format
+msgid "%d webhook deleted."
+msgid_plural "%d webhooks deleted."
+msgstr[0] "%s supprimé."
+msgstr[1] "%s supprimé."
+
 #, php-format
 msgid "%d week"
 msgid_plural "%d weeks"
@@ -851,6 +857,9 @@ msgstr ""
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
+msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr ""
 
@@ -1017,11 +1026,17 @@ msgstr "Lors de l'ajout, un nom qui n'est pas encore associé à un groupe est c
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
 msgstr ""
 
+msgid "A new secret is made and shown once. The old secret keeps working for 24 hours, so the receiver can switch over."
+msgstr ""
+
 msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 msgid "A page of results."
 msgstr "Une page de résultats."
+
+msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
 
 #, fuzzy
 msgid "A password is set."
@@ -1239,6 +1254,9 @@ msgstr "Un état de tâche existe déjà sous ce nom !"
 
 msgid "A task type already exists with this name!"
 msgstr "Un type de tâche porte déjà ce nom !"
+
+msgid "A test message is queued. The sender sends it on its next pass."
+msgstr ""
 
 msgid "A tooltip for the web UI. Always \"\" on an API request; ignore it."
 msgstr "Une infobulle destinée à l'interface web. Toujours vide dans une requête API ; à ignorer."
@@ -1798,6 +1816,10 @@ msgstr "Tous types"
 msgid "All are structural (column type or nullability), not orphan rows -- bin/fk-orphan-scan.php will report none."
 msgstr "Toutes sont structurelles (type de colonne ou possibilité de valeurs nulles), et non des lignes orphelines ; bin/fk-orphan-scan.php n’en signalera aucune."
 
+#, fuzzy
+msgid "All events"
+msgstr "Tous les agents en attente"
+
 msgid "All files synced for this item"
 msgstr "Tous les fichiers synchronisés pour cet élément"
 
@@ -1854,6 +1876,9 @@ msgid "Already reserved"
 msgstr "Déjà créé"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
+
+msgid "Also deletes its deliveries and attempts."
 msgstr ""
 
 msgid "Also download the matching initrd from this release"
@@ -1933,6 +1958,9 @@ msgstr "Une image portant ce nom existe déjà !"
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An empty list is every event."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "Un jeton d'inscription, si l'installateur en a reçu un."
 
@@ -1941,6 +1969,9 @@ msgstr "Une entrée existe déjà sous ce nom !"
 
 msgid "An expiry is required. The token approves enrollments until it is spent or expires; revoke it here at any time."
 msgstr "Une date d'expiration est requise. Le jeton autorise les inscriptions jusqu'à son épuisement ou son expiration ; vous pouvez le révoquer ici à tout moment."
+
+msgid "An http or https URL. It must pass the URL guard."
+msgstr ""
 
 msgid "An image already exists with this name!"
 msgstr "Une image porte déjà ce nom !"
@@ -2196,6 +2227,10 @@ msgstr "Tentative de réalisation"
 
 msgid "Attempting to ping"
 msgstr "Tentative de ping"
+
+#, fuzzy
+msgid "Attempts"
+msgstr "actif"
 
 msgid "Audit Log"
 msgstr "Journal d'audit"
@@ -3303,6 +3338,9 @@ msgstr "Confirmer"
 msgid "Connection history"
 msgstr "Historique des exécutions"
 
+msgid "Consecutive Dead"
+msgstr ""
+
 msgid "Converged"
 msgstr "Convergé"
 
@@ -3336,6 +3374,10 @@ msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être aff
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "a commencé"
+
+#, fuzzy
+msgid "Copy this secret now"
+msgstr "Copiez ce jeton maintenant"
 
 msgid "Copy this token now"
 msgstr "Copiez ce jeton maintenant"
@@ -3673,6 +3715,10 @@ msgstr "Création de la tâche réussie"
 msgid "Create Users On First Login"
 msgstr "Créer des utilisateurs lors de la première connexion"
 
+#, fuzzy
+msgid "Create Webhook"
+msgstr "Créer une nouvelle machine"
+
 #, php-format
 msgid "Create a %1$s task for %2$s?"
 msgstr "Créer une tâche %1$s pour %2$s ?"
@@ -3683,6 +3729,14 @@ msgstr "Créez un %s"
 
 msgid "Create a snapin and upload its file"
 msgstr "Créer un snapin et téléverser son fichier"
+
+#, fuzzy
+msgid "Create a webhook"
+msgstr "Créez un %s"
+
+#, fuzzy
+msgid "Create a webhook endpoint"
+msgstr "Créer un nouveau snapin"
 
 #, fuzzy
 msgid "Create host"
@@ -4055,6 +4109,9 @@ msgstr "Supprimer un %s"
 msgid "Delete a saved filter"
 msgstr "Supprimer un filtre enregistré"
 
+msgid "Delete a webhook endpoint"
+msgstr ""
+
 #, fuzzy
 msgid "Delete all history"
 msgstr "Supprimer un %s"
@@ -4123,6 +4180,9 @@ msgstr ""
 
 msgid "Deleting remote file"
 msgstr "Suppression du fichier distant"
+
+msgid "Deliveries"
+msgstr ""
 
 msgid "Denied by an admin. The agent backs off to hourly."
 msgstr "Refusé par un administrateur. L'agent passe à un intervalle d'une heure."
@@ -4477,6 +4537,10 @@ msgstr "Nom de plugin en double ; le dernier est ignoré."
 msgid "Duration"
 msgstr "Durée"
 
+#, fuzzy
+msgid "Duration (ms)"
+msgstr "Durée"
+
 msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
 
@@ -4512,6 +4576,12 @@ msgstr "Modifier l'identifiant de Capone"
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "Adresse MAC"
+
+msgid "Edit a webhook"
+msgstr ""
+
+msgid "Edit a webhook endpoint"
+msgstr ""
 
 msgid "Edit groups"
 msgstr "Modifier les groupes"
@@ -4587,6 +4657,9 @@ msgstr "Mettre fin à l'usurpation d'identité"
 
 msgid "Endpoint logins"
 msgstr "Connexions aux points de terminaison"
+
+msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
+msgstr ""
 
 msgid "Enforce - firmware identity wins"
 msgstr "Appliquer : l'identité matérielle prévaut"
@@ -4715,6 +4788,9 @@ msgid "Every API token on this server. Tokens are stored hashed &mdash; a token 
 msgstr "Chaque jeton d'API sur ce serveur. Les jetons sont stockés sous forme hachée ; un jeton ne peut plus être affiché après son émission. Par conséquent, cette page peut révoquer un jeton, mais jamais le récupérer."
 
 msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
+msgstr ""
+
+msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -5104,6 +5180,9 @@ msgid "FOG removes only the names that were added on this page. It never removes
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgstr ""
+
+msgid "FOG sends a signed message to this URL when a task ends. The next window shows the signing secret once."
 msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
@@ -5721,6 +5800,9 @@ msgstr "Enregistrement de l'hôte"
 msgid "Generic LDAP"
 msgstr "LDAP générique"
 
+msgid "Get a webhook endpoint"
+msgstr ""
+
 #, php-format
 msgid "Get one %s by id"
 msgstr "Récupérez un %s par identifiant"
@@ -5746,6 +5828,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give the endpoint a URL."
 msgstr ""
 
 msgid "Give the token a name saying what it is for."
@@ -6472,6 +6557,9 @@ msgstr "Paires d'identifiant et de nom pour %s"
 msgid "Id of the storage group whose master receives the file."
 msgstr "Identifiant du groupe de stockage dont le maître reçoit le fichier."
 
+msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
+msgstr ""
+
 msgid "Identity"
 msgstr "Identité"
 
@@ -6490,6 +6578,9 @@ msgstr ""
 
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "Si cette option est désactivée, le client n'effectuera aucune modification tant que tous les utilisateurs ne seront pas déconnectés."
+
+msgid "If none is ticked, every event is sent."
+msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "Si cette chaîne se charge mais que le réseau ne s'établit jamais, la pile réseau UEFI du firmware est en cause. Indiquez le nom du fichier de démarrage à"
@@ -7644,6 +7735,10 @@ msgid "Last Deployed"
 msgstr "Dernier déploiement"
 
 #, fuzzy
+msgid "Last Duration (ms)"
+msgstr "Durée"
+
+#, fuzzy
 msgid "Last Full Read"
 msgstr "Lister tous les rôles"
 
@@ -7651,11 +7746,19 @@ msgid "Last Ping"
 msgstr "Dernier ping"
 
 #, fuzzy
+msgid "Last Response"
+msgstr "Dernier déploiement"
+
+#, fuzzy
 msgid "Last Run"
 msgstr "Dernier ping"
 
 msgid "Last Seen"
 msgstr "Dernière activité"
+
+#, fuzzy
+msgid "Last Status"
+msgstr "États des tâches"
 
 #, fuzzy
 msgid "Last Success"
@@ -7991,6 +8094,12 @@ msgstr "Liste des adresses MAC"
 
 msgid "List rows only; absent from a single GET."
 msgstr "Liste des lignes uniquement ; absente d'une seule requête GET."
+
+msgid "List the deliveries of a webhook endpoint"
+msgstr ""
+
+msgid "List webhook endpoints"
+msgstr ""
 
 msgid "Listener must be [class,function] or a closure"
 msgstr "Un écouteur doit être une paire [classe, fonction] ou une fermeture (closure)."
@@ -8762,6 +8871,9 @@ msgstr "Jamais signalé"
 msgid "Never returned by the API."
 msgstr "Jamais renvoyé par l'API."
 
+msgid "Never the secret, its hash or its ciphertext."
+msgstr ""
+
 #, fuzzy
 msgid "New Address"
 msgstr "Adresse"
@@ -8773,12 +8885,19 @@ msgstr "La nouvelle clé doit être une chaîne de caractères."
 msgid "New script"
 msgstr "Description"
 
+msgid "Newest first. `attempts` lists every attempt of a delivery, newest first, and `attemptCount` is their number. `lastResponse` and the `response` of an attempt, the first 1 KiB of an answer of the endpoint, and the `error` of an attempt, which can name an internal address, are in a row only for a caller that holds webhook.edit."
+msgstr ""
+
 #, php-format
 msgid "Newest: %s"
 msgstr ""
 
 msgid "News"
 msgstr "Actualités"
+
+#, fuzzy
+msgid "Next Attempt"
+msgstr "actif"
 
 #, fuzzy
 msgid "Next Number"
@@ -8862,6 +8981,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
+
+#, fuzzy
+msgid "No attempts were made yet."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -9318,6 +9441,13 @@ msgid "No such user."
 msgstr "Utilisateur inexistant."
 
 #, fuzzy
+msgid "No such webhook."
+msgstr "Cette route n'existe pas."
+
+msgid "No such webhook. An endpoint that another user owns answers the same, so an id does not show whether it exists. A holder of `*` sees every endpoint."
+msgstr ""
+
+#, fuzzy
 msgid "No sync item or snapin matches."
 msgstr "Correspondances regroupées."
 
@@ -9667,6 +9797,10 @@ msgstr "Rien à faire sur le nœud de stockage nommé"
 msgid "Nothing to save."
 msgstr "Aucun élément à purger selon la durée de conservation"
 
+#, fuzzy
+msgid "Nothing to send"
+msgstr "Aucun élément à purger selon la durée de conservation"
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
@@ -9841,6 +9975,9 @@ msgstr "Un ou plusieurs fichiers. Le nom du champ comporte le suffixe [] sur le 
 msgid "One or more macs are associated with a host"
 msgstr "Une ou plusieurs adresses MAC sont associées à un hôte."
 
+msgid "One page, in the shape of every list."
+msgstr ""
+
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "Une entrée par ligne au format `code=class`. Classes autorisées : `success`, `reboot` (installé, redémarrage nécessaire), `retry` (réessayer au prochain contrôle) et `failed`. Si le champ est vide, les valeurs par défaut s’appliquent ; tout code non répertorié est considéré comme un échec. Les valeurs par défaut sont les codes Windows. Sous Linux et macOS, seuls les 8 bits de poids faible du code de sortie sont conservés : indiquez les codes effectivement retournés par le programme."
 
@@ -9888,6 +10025,9 @@ msgstr "Autorisé uniquement à avoir"
 msgid "Only an administrator may grant full access."
 msgstr "Seul un administrateur peut accorder un accès complet."
 
+msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
+msgstr ""
+
 msgid "Only for a peer running its own FOG database. On that peer run bin/fog-node-key.php --set with this same value, or it cannot verify requests this server signs."
 msgstr "Uniquement pour un nœud exécutant sa propre base de données FOG. Sur ce nœud, exécutez `bin/fog-node-key.php --set` avec cette même valeur, sinon il ne pourra pas vérifier les requêtes signées par ce serveur."
 
@@ -9902,6 +10042,9 @@ msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une autorité de certification privée, et cela engendre un temps de compilation de 10 à 25 minutes à chaque installation. De plus, cela complexifie le démarrage sécurisé : un binaire contenant une autorité de certification privée n'est pas signé par le système d'origine ; la chaîne doit donc passer par une version FOG signée par une clé d'autorisation de mise à jour (MOK), et cette dernière doit être préalablement enregistrée."
+
+msgid "Only the sender can pause an endpoint."
+msgstr ""
 
 msgid "Open VNC Connection To"
 msgstr "Ouvrir une connexion VNC à"
@@ -10032,6 +10175,9 @@ msgstr "Autre étiquette n° 1"
 
 msgid "Other Tag #2"
 msgstr "Autre étiquette n° 2"
+
+msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
+msgstr ""
 
 msgid "Outcome"
 msgstr "Résultat"
@@ -10190,6 +10336,10 @@ msgstr "Chemin non autorisé"
 
 msgid "Pause Reload"
 msgstr "Suspendre l'actualisation"
+
+#, fuzzy
+msgid "Paused"
+msgstr "Utilisateur"
 
 msgid "Pending"
 msgstr "En attente"
@@ -10876,6 +11026,12 @@ msgstr "Suppressions de chemins en file d'attente"
 msgid "Queued deletion is not active and cannot be canceled"
 msgstr "La suppression en file d'attente n'est pas active et ne peut pas être annulée."
 
+msgid "Queued. `id` is the delivery id."
+msgstr ""
+
+msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
 msgid "Quick tasks"
 msgstr "Tâches rapides"
 
@@ -11023,6 +11179,9 @@ msgstr "Enregistré ; résultat présent pour un rapport d'élément."
 
 msgid "Records"
 msgstr "Enregistrements"
+
+msgid "Redeliver"
+msgstr ""
 
 msgid "Redirect HTTP to HTTPS"
 msgstr "Rediriger HTTP vers HTTPS"
@@ -11425,6 +11584,9 @@ msgstr "Jeton de réinitialisation"
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "La réinitialisation des données de chiffrement ne doit être effectuée que si vous avez réinstallé le client FOG ou si vous utilisez le débogueur."
 
+msgid "Response"
+msgstr ""
+
 #. translators: %s is a comma separated list of field names.
 #, php-format
 msgid "Responses may carry computed fields that are not columns and are not settable through the generic create/edit path: %s."
@@ -11477,6 +11639,9 @@ msgstr "Résultat"
 
 msgid "Resume Reload"
 msgstr "Reprendre le rechargement"
+
+msgid "Resume this paused endpoint"
+msgstr ""
 
 msgid "Retention Runner"
 msgstr "Service de purge des données anciennes"
@@ -11553,6 +11718,10 @@ msgstr "Révoquer un jeton d'inscription d'agent"
 
 msgid "Revoke selected"
 msgstr "Révoquer la sélection"
+
+#, fuzzy
+msgid "Revoke {0} {node}"
+msgstr "Supprimer la sélection"
 
 #, fuzzy
 msgid "Revoked"
@@ -11639,6 +11808,21 @@ msgstr "Racine importée"
 
 msgid "Root removed"
 msgstr "Racine supprimée"
+
+#, fuzzy
+msgid "Rotate"
+msgstr "État"
+
+#, fuzzy
+msgid "Rotate secret"
+msgstr "Enregistrer un filtre"
+
+#, fuzzy
+msgid "Rotate the signing secret"
+msgstr "Générer une demande de signature"
+
+msgid "Rotate the signing secret of a webhook endpoint"
+msgstr ""
 
 msgid "Router"
 msgstr ""
@@ -12090,6 +12274,10 @@ msgid "Secret added!"
 msgstr "Site ajouté !"
 
 #, fuzzy
+msgid "Secret copied."
+msgstr "Site mis à jour !"
+
+#, fuzzy
 msgid "Secret deleted!"
 msgstr "Site mis à jour !"
 
@@ -12199,6 +12387,9 @@ msgstr "Sélectionnez une image valide"
 msgid "Select at least one item to restore."
 msgstr ""
 
+msgid "Select the secret and copy it by hand."
+msgstr ""
+
 msgid "Selectable on"
 msgstr "Sélectionnable sur"
 
@@ -12213,6 +12404,12 @@ msgid "Self-test"
 msgstr "plus récent"
 
 msgid "Send a test email to"
+msgstr ""
+
+msgid "Send a test event to a webhook endpoint"
+msgstr ""
+
+msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
@@ -12398,6 +12595,9 @@ msgstr "Définir comme"
 #, fuzzy
 msgid "Set by the installer"
 msgstr "Installateur intelligent"
+
+msgid "Set by the sender after 50 dead deliveries in a row."
+msgstr ""
 
 msgid "Set by the server when the object is created. Returned by the API but not settable."
 msgstr "Défini par le serveur lors de la création de l'objet. Renvoyé par l'API mais non modifiable."
@@ -13651,6 +13851,14 @@ msgstr "Activité de la tâche"
 msgid "Task can never run and was marked failed"
 msgstr "La tâche n'a pas pu s'exécuter et a été marquée comme ayant échoué."
 
+#, fuzzy
+msgid "Task canceled"
+msgstr "La tâche a échoué"
+
+#, fuzzy
+msgid "Task completed"
+msgstr "a terminé le"
+
 msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
 msgstr ""
 
@@ -13753,6 +13961,10 @@ msgstr ""
 
 msgid "Test Email Sent"
 msgstr ""
+
+#, fuzzy
+msgid "Test send"
+msgstr "Dernière activité"
 
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
 msgstr "Texte à comparer avec l'identifiant et le nom. Certaines classes correspondent davantage : hôte également sur l'adresse MAC, nœud de stockage sur le nom d'hôte du nœud, paramètre sur la valeur."
@@ -14002,6 +14214,9 @@ msgstr ""
 msgid "The FTP path of the storage node is /, so the path %s is not synced there."
 msgstr ""
 
+msgid "The HTTP status, or 0 when no answer came."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The HTTPS certificate expires in %d day"
 msgid_plural "The HTTPS certificate expires in %d days"
@@ -14082,8 +14297,51 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
 
+#, fuzzy
+msgid "The URL holds an address that is not valid"
+msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "The URL is not a valid web address"
+msgstr "La valeur du mois est invalide"
+
+#, fuzzy
+msgid "The URL is too long."
+msgstr "L'URL de l'émetteur est trop longue."
+
+#, fuzzy
+msgid "The URL must be a non-empty string."
+msgstr "La valeur de Txt doit être une chaîne de caractères."
+
+msgid "The URL must start with http:// or https://"
+msgstr ""
+
+#, fuzzy
+msgid "The URL name does not resolve"
+msgstr "Le fichier n'existe pas."
+
 msgid "The URL of the created object, under /api/v1. A replay of an `Idempotency-Key` sends it again."
 msgstr ""
+
+#, php-format
+msgid "The URL points at a link-local address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a loopback address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at a private network address (%s)"
+msgstr ""
+
+#, php-format
+msgid "The URL points at an unspecified address (%s)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The URL points at this server (%s)"
+msgstr "Il n'y a pas de %s sur ce serveur"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
@@ -14115,6 +14373,9 @@ msgstr "L'agent utilise un protocole que ce serveur ne prend pas en charge."
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
+msgid "The answer carries `secret`, the plaintext signing secret, once. Only its hash and its ciphertext are stored, so no later answer can show it again."
+msgstr ""
 
 msgid "The approval could not be saved."
 msgstr "L’approbation n’a pas pu être enregistrée."
@@ -14166,6 +14427,9 @@ msgstr ""
 #, fuzzy
 msgid "The body is not a JSON object with a leases list, or the source name is not allowed."
 msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
+
+msgid "The body is not a JSON object, a field is unknown or not valid, or the URL is refused by the URL guard. The refused field is in `errors`. On /api/v1 the validation.* codes answer 422 instead."
+msgstr ""
 
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store, or unattended is not true or false."
@@ -14258,6 +14522,10 @@ msgstr ""
 msgid "The count."
 msgstr "Le nombre."
 
+#, fuzzy
+msgid "The created endpoint, with its secret."
+msgstr "Il n'y a pas de %s sur ce serveur"
+
 msgid "The created object."
 msgstr "L'objet créé."
 
@@ -14306,6 +14574,14 @@ msgstr ""
 msgid "The delete was not confirmed"
 msgstr "La préférence a été enregistrée."
 
+#, fuzzy
+msgid "The delivery is queued again."
+msgstr "La valeur du mois est invalide"
+
+#, fuzzy
+msgid "The delivery is still pending."
+msgstr "Le filtre enregistré."
+
 msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
 msgstr ""
 
@@ -14335,8 +14611,31 @@ msgstr "Impossible de lire l’archive."
 msgid "The end of the range is before the start."
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
 
+#, fuzzy
+msgid "The endpoint, its deliveries and their attempts are deleted. This cannot be undone."
+msgstr "Cela est irréversible."
+
+msgid "The endpoint, with its new secret."
+msgstr ""
+
+#, fuzzy
+msgid "The endpoint."
+msgstr "Le nombre."
+
+msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The page size is 100 unless `length` says otherwise, and 500 at most."
+msgstr ""
+
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
+
+msgid "The event id, as in `X-FOG-Delivery`."
+msgstr ""
+
+msgid "The events must be a list of task.completed, task.failed, task.canceled or task.*."
+msgstr ""
+
+msgid "The events to send. An empty list is every event."
+msgstr ""
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
 msgstr ""
@@ -14414,6 +14713,12 @@ msgid "The filters visible to the caller."
 msgstr "Les filtres visibles pour l'appelant."
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
+msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
+msgstr ""
+
+msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
 msgid "The fog-export document."
@@ -14753,6 +15058,10 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 msgid "The name is blank."
 msgstr "Le nom d'utilisateur était vide."
 
+#, fuzzy
+msgid "The name must be text of 255 characters or fewer."
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
 msgid "The name must start with a capital letter and hold only capital letters, digits and underscores, up to 64 characters."
 msgstr ""
 
@@ -14835,6 +15144,9 @@ msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
 msgid "The old name of Problem. Use Problem."
+msgstr ""
+
+msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -14958,6 +15270,9 @@ msgstr "Le chemin demandé est déjà utilisé par une autre image !"
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
+
+msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
+msgstr ""
 
 msgid "The plan is no longer ready or its host, identity, configuration or directory records changed. The reason codes include these: an OU placement request that may have run still holds the same computer object (directory_placement_target_protected)."
 msgstr "Le plan n'est plus prêt ou son hôte, son identité, sa configuration ou ses enregistrements d'annuaire ont été modifiés. Les codes de motif incluent : une demande de placement d'unité d'organisation (UO) qui a pu être exécutée contient toujours le même objet ordinateur (directory_placement_target_protected)."
@@ -15139,6 +15454,10 @@ msgstr "La même recherche, avec les options q et limit, est envoyée sous forme
 msgid "The saved copy of %s cannot be read."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
+#, fuzzy
+msgid "The saved endpoint."
+msgstr "Le filtre enregistré."
+
 msgid "The saved filter."
 msgstr "Le filtre enregistré."
 
@@ -15209,12 +15528,21 @@ msgstr ""
 msgid "The secret could not be saved."
 msgstr "%s n'a pas pu être supprimé."
 
+msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "Cela est irréversible."
 
 msgid "The selected site no longer exists"
 msgstr "Le site sélectionné n'existe plus."
+
+msgid "The sender last ran at:"
+msgstr ""
+
+msgid "The sender paused it after many failed deliveries. Resuming sets the count to 0."
+msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr "Le serveur annonce l'identité du répertoire AD et les fonctionnalités de ciblage."
@@ -15274,6 +15602,9 @@ msgstr "Le signataire est indisponible ; rien n'a changé."
 
 msgid "The signing helper is not available on this server."
 msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
+
+msgid "The signing key file of this server is missing or bad, so no secret can be stored. Nothing was saved. The problem code is `webhook.key_unavailable`."
+msgstr ""
 
 msgid "The signing request could not be generated"
 msgstr "La demande de signature n'a pas pu être générée."
@@ -15448,6 +15779,10 @@ msgstr "La valeur du mois est invalide"
 msgid "The value must be 1 to %d bytes."
 msgstr "Ce fichier est trop volumineux pour être un certificat."
 
+#, fuzzy
+msgid "The value must be true or false."
+msgstr "Ce fichier est trop volumineux pour être un certificat."
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -15486,6 +15821,25 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The web server cannot read the directory \"%s\"."
 msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
+
+#, fuzzy
+msgid "The webhook could not be saved."
+msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy
+msgid "The webhook sender is globally disabled"
+msgstr " * Le planificateur de tâches est désactivé globalement."
+
+msgid "The webhook sender pass failed"
+msgstr ""
+
+#, fuzzy
+msgid "The webhook signing key is not available"
+msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
+
+#, fuzzy
+msgid "The webhook signing key is not available on this server."
+msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 
 msgid "The winget source has no version"
 msgstr ""
@@ -15662,6 +16016,10 @@ msgstr ""
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
+
+#, fuzzy
+msgid "This field is not known or cannot be set."
+msgstr "Le fichier est illisible."
 
 #, fuzzy
 msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
@@ -15893,6 +16251,10 @@ msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hac
 
 msgid "This is the only time it will be shown. Hand it to the person or service it was issued for &mdash; you are seeing a credential that belongs to another account."
 msgstr "Ce document ne sera affiché qu'une seule fois. Remettez-le à la personne ou au service pour lequel il a été émis ; vous voyez un identifiant appartenant à un autre compte."
+
+#, fuzzy
+msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hachage et ne peut pas le réafficher. Si vous le perdez, supprimez ce jeton et générez-en un nouveau."
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
 msgstr "Voici ce que l'écran de la clé View de MokManager affiche après l'inscription depuis le menu PXE ; cette méthode n'exécute jamais le script ci-dessus, vérifiez donc plutôt sa valeur par rapport à celle-ci."
@@ -16349,6 +16711,9 @@ msgstr "Synchronisation TFTP U-Boot : %s n'est pas dans %s, donc une carte dém
 
 msgid "UEFI, state unreadable"
 msgstr "UEFI, état illisible"
+
+msgid "URL"
+msgstr ""
 
 msgid "Unable to connect to SSH"
 msgstr "Connexion SSH impossible"
@@ -17160,6 +17525,62 @@ msgstr "certificat de serveur Web"
 msgid "Web trust chain"
 msgstr "chaîne de confiance Web"
 
+msgid "Webhook"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Created"
+msgstr "Créé"
+
+#, fuzzy
+msgid "Webhook Delivery Queued"
+msgstr "File d'attente de suppression de fichiers"
+
+#, fuzzy
+msgid "Webhook Failed"
+msgstr "Échec de la destruction"
+
+msgid "Webhook Secret Rotated"
+msgstr ""
+
+msgid "Webhook Sender"
+msgstr ""
+
+msgid "Webhook Test Queued"
+msgstr ""
+
+msgid "Webhook URL guard: these server names do not resolve and are not checked"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook Updated"
+msgstr "Fichier de démarrage mis à jour"
+
+#, fuzzy
+msgid "Webhook created."
+msgstr "Session créée !"
+
+msgid "Webhook delivery failed to run for delivery"
+msgstr ""
+
+msgid "Webhook endpoint paused after 50 dead deliveries"
+msgstr ""
+
+#, fuzzy
+msgid "Webhook secret cannot be read for endpoint"
+msgstr "Le répertoire de démarrage est illisible."
+
+#, fuzzy
+msgid "Webhook updated."
+msgstr "Hôte mis à jour !"
+
+msgid "Webhooks"
+msgstr ""
+
+#, fuzzy
+msgid "Webhooks Deleted"
+msgstr "supprimé"
+
 msgid "Weekly"
 msgstr "Hebdomadaire"
 
@@ -17239,6 +17660,9 @@ msgstr "On peut choisir sur quel côté d'un déploiement chaque architecture es
 msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
 msgstr "Quel que soit le chemin emprunté, MokManager (l'écran d'inscription bleu) possède ses propres délais d'attente que FOG ne peut pas modifier : il abandonne et démarre normalement si aucune action n'est effectuée dans les 10 secondes suivant son apparition, et redémarre si l'on reste inactif pendant quelques minutes. Assurez-vous d'être devant la console avant de commencer."
 
+msgid "While the old secret still works after a rotation. Null otherwise."
+msgstr ""
+
 msgid "Who"
 msgstr "Qui"
 
@@ -17248,6 +17672,9 @@ msgstr "Avec qui un filtre peut-il être partagé ?"
 #, fuzzy
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr "Motif d’attente : `unknown-host`, `known-host-no-agent`, `rebind`, `identity-conflict` ou `reissue`."
+
+msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
+msgstr ""
 
 msgid "Why the caller can see it, most specific grant first. A filter reachable several ways is still returned once and reports only the most specific reason."
 msgstr "Pourquoi l'appelant peut-il le voir ? L'autorisation la plus spécifique est prioritaire. Un filtre accessible de plusieurs manières n'est renvoyé qu'une seule fois et ne signale que la raison la plus spécifique."
@@ -17436,6 +17863,10 @@ msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 msgid "You do not have permission to delete iPXE menu items."
 msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 
+#, fuzzy
+msgid "You do not have permission to do this to webhooks."
+msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
+
 msgid "You do not have permission to edit an existing group"
 msgstr "Vous n'avez pas l'autorisation de modifier un groupe existant."
 
@@ -17518,6 +17949,10 @@ msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 
 #, fuzzy
 msgid "You do not have permission to view deleted iPXE menu items."
+msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to view webhooks."
 msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 
 #, fuzzy
@@ -17748,6 +18183,10 @@ msgstr[1] "jours"
 msgid "days"
 msgstr "jours"
 
+#, fuzzy
+msgid "delivered"
+msgstr "Inscrit"
+
 msgid "deploy task occurs for it"
 msgstr "une tâche de déploiement est créée pour cet élément"
 
@@ -17954,6 +18393,9 @@ msgid "hr"
 msgid_plural "hrs"
 msgstr[0] "h"
 msgstr[1] "h"
+
+msgid "https://example.com/hook"
+msgstr ""
 
 msgid "iPXE Config Update Fail"
 msgstr "Échec de la mise à jour de la configuration iPXE"
@@ -18325,6 +18767,9 @@ msgstr "%s est requis"
 msgid "os is required, as a string"
 msgstr "%s est requis"
 
+msgid "owner may no longer receive this event"
+msgstr ""
+
 msgid "per host"
 msgstr "par hôte"
 
@@ -18677,8 +19122,15 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 msgid "was retired in FOG 1.6. A group now grants its snapins, printers, modules and power schedules to every member, hosts added later included, which is what this plugin copied rows to imitate. Its database trigger was removed by the upgrade and must not come back."
 msgstr "Cette fonctionnalité a été supprimée dans FOG 1.6. Désormais, un groupe attribue ses snapins, imprimantes, modules et planifications d'alimentation à tous ses membres, y compris les hôtes ajoutés ultérieurement. C'est ce que ce plugin cherchait à reproduire. Son déclencheur de base de données a été supprimé lors de la mise à jour et ne doit pas être réactivé."
 
+msgid "webhook attempt"
+msgstr ""
+
 msgid "weekday"
 msgstr "jour de la semaine"
+
+#, fuzzy
+msgid "what this endpoint is for"
+msgstr "À quoi sert ce jeton ?"
 
 msgid "what this token is for"
 msgstr "À quoi sert ce jeton ?"
@@ -18712,9 +19164,6 @@ msgid "{count} problem"
 msgid_plural "{count} problems"
 msgstr[0] "Problème"
 msgstr[1] "Problème"
-
-msgid "{node}"
-msgstr "{node}"
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * La réplication des snapins est globalement désactivée."
@@ -19532,10 +19981,6 @@ msgstr "{node}"
 #~ msgstr "Solution open source de clonage d'ordinateurs"
 
 #, fuzzy
-#~ msgid "Pause"
-#~ msgstr "Utilisateur"
-
-#, fuzzy
 #~ msgid "Pending MACs."
 #~ msgstr "en attente MACs"
 
@@ -20034,3 +20479,6 @@ msgstr "{node}"
 
 #~ msgid "you set the bandwidth field on that node to 1000"
 #~ msgstr "Vous avez défini le champ de bande passante de ce nœud à 1000."
+
+#~ msgid "{node}"
+#~ msgstr "{node}"
