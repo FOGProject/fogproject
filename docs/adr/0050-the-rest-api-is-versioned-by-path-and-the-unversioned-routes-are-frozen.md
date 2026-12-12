@@ -215,6 +215,29 @@ shape. This is the only time v1 changes in a breaking way.
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
 `v2`. The section 5 table governs both prefixes from that release.
 
+### 10. Additive query features (1.7.2)
+
+Four query features reach both prefixes: `sort`, `fields`, filter operators
+and `cursor`. They are additive under section 5.
+
+- Each feature adds only new query parameters, new error codes, or new envelope
+  keys.
+- The envelope keys `nextCursor` and `prevCursor` appear only when the request
+  sends `cursor`. An offset response keeps its keys.
+- The new error codes are `validation.unknown_field` and `validation.invalid`.
+- The unversioned routes answer 400 for a `validation.*` error. `/api/v1`
+  answers 422, by ADR 0049 rule 7.
+
+**One result changes.** A filter `k[op]=v` used to mean `k IN (v)`. PHP's
+`parse_str` read the bracket as an array key by accident. The server now reads
+`op` as an operator. A client that sent such a key now gets a different result
+or a 400 `validation.invalid`.
+
+**Masked values are not queryable.** None of the four features can sort,
+filter, count or page on a masked value. A client cannot sort on a setting
+`value`. A filter or a search on `value` never matches a masked value. These
+are the fixes of #2740 and #2741.
+
 ## Consequences
 
 - An integrator can target `api/v1` now and get stable error semantics.

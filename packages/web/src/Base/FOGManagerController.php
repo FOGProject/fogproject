@@ -662,12 +662,38 @@ abstract class FOGManagerController extends FOGBase
      * @param array $request Data sent to server by DataTables
      * @param array $columns Column information array
      * @param string $orderby set order value
+     * @param array|null $sort The REST ?sort= keys: a list of
+     *                        ['table', 'column', 'dir'] that Route built from
+     *                        the class's own databaseTable and databaseFields.
+     *                        When it is present it replaces the DataTables
+     *                        order, and the id still ends the clause.
      *
      * @return string SQL order by clause
      */
-    public static function order($request, $columns, $orderby = 'name')
+    public static function order($request, $columns, $orderby = 'name', $sort = null)
     {
         $order = '';
+        if (is_array($sort) && count($sort) > 0) {
+            $orderBy = [];
+            $orderCols = [];
+            foreach ($sort as $key) {
+                // Identifiers come from the class definition, but this is the
+                // last stop before the SQL text, so refuse anything that is
+                // not a plain identifier.
+                if (!preg_match('/^[A-Za-z0-9_]+$/', (string)$key['table'])
+                    || !preg_match('/^[A-Za-z0-9_]+$/', (string)$key['column'])
+                ) {
+                    continue;
+                }
+                $orderBy[] = '`' . $key['table'] . '`.`' . $key['column'] . '` '
+                    . ('DESC' === $key['dir'] ? 'DESC' : 'ASC');
+                $orderCols[] = $key['column'];
+            }
+            if (count($orderBy) > 0) {
+                return 'ORDER BY ' . implode(', ', $orderBy)
+                    . self::orderTieBreaker($columns, $orderCols);
+            }
+        }
         $dtColumns = self::pluck($columns, 'dt');
         if (!isset($request['order']) || count($request['order'] ?: []) <= 0) {
             // GH-956: the branch this replaced had no arm for the case that
@@ -716,6 +742,13 @@ abstract class FOGManagerController extends FOGBase
             // reindexes, so the two lists only line up while no column ahead
             // of this one is removeFromQuery. Sorting by a header could
             // therefore sort by a different column. Refs GH-956.
+            // A column Route marked 'noorder' holds a value hidden for some
+            // rows (a sensitive setting's value). Ordering by it would
+            // confirm a guess the response never shows, so it is skipped.
+            $requested = self::columnFor($columns, $requestColumn['data']);
+            if (null !== $requested && !empty($requested['noorder'])) {
+                continue;
+            }
             $orderCol = self::orderColumn($columns, $requestColumn['data']);
             if (null === $orderCol) {
                 continue;
@@ -927,9 +960,43 @@ abstract class FOGManagerController extends FOGBase
         if (!isset($column['db'])) {
             return '';
         }
+        $target = self::_searchTarget($column);
         $binding = self::bind($bindings, '%' . $str . '%', \PDO::PARAM_STR);
 
-        return '`' . $column['db'] . '` LIKE ' . $binding;
+        return $target . ' LIKE ' . $binding;
+    }
+    /**
+     * The SQL a search on a plain column matches against.
+     *
+     * Normally the column itself. A column with 'searchHide' (the setting
+     * value) is matched as CASE WHEN key IN (the keys) THEN NULL ELSE
+     * column END, so a hidden row can match on its other columns and never on
+     * this one.
+     *
+     * The keys are written as hex literals (X'...'), not bound. They come
+     * from the server's own settings table, not from the request, and a hex
+     * literal holds only [0-9a-f], so nothing needs escaping. It also keeps
+     * the expression free of placeholders: _sbString() writes its column
+     * twice for some conditions, and a placeholder repeated in one statement
+     * fails with HY093 when PDO emulation is off (PDODB sets it off).
+     *
+     * @param array $column The grid column, with a 'db' key
+     *
+     * @return string
+     */
+    private static function _searchTarget($column)
+    {
+        $plain = '`' . $column['db'] . '`';
+        $hide = $column['searchHide'] ?? null;
+        if (!is_array($hide) || empty($hide['keys']) || empty($hide['keyColumn'])) {
+            return $plain;
+        }
+        $marks = [];
+        foreach ((array)$hide['keys'] as $key) {
+            $marks[] = "X'" . bin2hex((string)$key) . "'";
+        }
+        return 'CASE WHEN `' . $hide['keyColumn'] . '` IN (' . implode(',', $marks)
+            . ') THEN NULL ELSE ' . $plain . ' END';
     }
     /**
      * The search type a column is treated as: 'date', 'num' or 'string'.
@@ -1264,7 +1331,7 @@ abstract class FOGManagerController extends FOGBase
                 $filter['column']
             );
         } else {
-            $col = '`' . $column['db'] . '`';
+            $col = self::_searchTarget($column);
             $type = self::searchBuilderType($table, $column['db']);
         }
         $condition = isset($criterion['condition'])
@@ -1683,6 +1750,17 @@ abstract class FOGManagerController extends FOGBase
      * @param string $orderby     How to order the query
      * @param bool   $countOnly   Only the record counts are wanted, so skip
      *                            the row query and the formatters entirely.
+     * @param array|null $sort    The REST ?sort= keys, or null. See order().
+     * @param array|null $seedBindings Bindings made with bind() for clauses the
+     *                            caller put in $whereResult (never $whereAll:
+     *                            the total query takes no bindings), or null.
+     *                            An entry marked 'rowOnly' is bound for the
+     *                            row query and left out of the filtered count.
+     * @param array|null $keyset  The REST cursor: ['where' => the keyset
+     *                            clause, ANDed to the row query only,
+     *                            'columns' => the database columns whose
+     *                            raw values to return as `_cursorKeys`], or
+     *                            null.
      *
      * @return array          Server-side processing response array
      */
@@ -1697,9 +1775,15 @@ abstract class FOGManagerController extends FOGBase
         $whereResult = null,
         $whereAll = null,
         $orderby = 'name',
-        $countOnly = false
+        $countOnly = false,
+        $sort = null,
+        $seedBindings = null,
+        $keyset = null
     ) {
-        $bindings = [];
+        // Bindings the caller already made with bind() for its own clauses in
+        // $whereResult. filter() keeps numbering from here, so keys never
+        // collide.
+        $bindings = is_array($seedBindings) ? $seedBindings : [];
         $db = DatabaseManager::getLink();
         $localWhereResult = [];
         $localWhereAll = [];
@@ -1714,7 +1798,7 @@ abstract class FOGManagerController extends FOGBase
         }
         // Build the SQL query string from the request
         $limit = self::limit($request, $columns);
-        $order = self::order($request, $columns, $orderby);
+        $order = self::order($request, $columns, $orderby, $sort);
         $where = self::filter($request, $columns, $bindings, $table);
         $whereResult = self::_flatten($whereResult);
         $whereAll = self::_flatten($whereAll);
@@ -1729,12 +1813,21 @@ abstract class FOGManagerController extends FOGBase
                 'WHERE '.$whereAll;
             $whereAllSql = 'WHERE '.$whereAll;
         }
+        // The cursor's keyset clause narrows the ROW query only. $where stays
+        // what the filtered count and recordsFiltered are built from, so
+        // recordsFiltered counts the whole filter, not the rest of the walk.
+        $rowWhere = $where;
+        if (is_array($keyset) && !empty($keyset['where'])) {
+            $rowWhere = $where
+                ? $where . ' AND (' . $keyset['where'] . ')'
+                : 'WHERE (' . $keyset['where'] . ')';
+        }
         // Build the actual string itself.
         $sql_query = sprintf(
             $sqlstr,
             implode('`,`', self::pluck($columns, 'db')),
             $table,
-            $where,
+            $rowWhere,
             $order,
             $limit
         );
@@ -1755,7 +1848,18 @@ abstract class FOGManagerController extends FOGBase
             $table,
             $where
         );
-        $resFilterLength = self::sqlexec($db, $bindings, $filter_query);
+        // The keyset values are bound for the row query alone: a named
+        // parameter the statement does not contain is an error on a real
+        // server.
+        $filterBindings = array_values(
+            array_filter(
+                $bindings,
+                static function ($binding) {
+                    return empty($binding['rowOnly']);
+                }
+            )
+        );
+        $resFilterLength = self::sqlexec($db, $filterBindings, $filter_query);
         $recordsFiltered = $resFilterLength[0][0];
         // Total data set length
         $total_query = sprintf(
@@ -1766,10 +1870,23 @@ abstract class FOGManagerController extends FOGBase
         // Total data set length
         $resTotalLength = self::sqlexec($db, $total_query);
         $recordsTotal = $resTotalLength[0][0];
+        // The raw values of the cursor's sort columns, row for row. The rows
+        // below are formatted (dates are converted), and a cursor must carry
+        // what the database compares.
+        $cursorKeys = [];
+        if (is_array($keyset) && !$countOnly) {
+            foreach ($data as $rawRow) {
+                $values = [];
+                foreach ((array)($keyset['columns'] ?? []) as $keyColumn) {
+                    $values[] = $rawRow[$keyColumn] ?? null;
+                }
+                $cursorKeys[] = $values;
+            }
+        }
         /*
          * Output
          */
-        return [
+        $output = [
             'draw' => (
                 isset($request['draw']) ?
                 intval($request['draw']) :
@@ -1811,6 +1928,10 @@ abstract class FOGManagerController extends FOGBase
             //'columns' => $columns,
             //'order' => $order
         ];
+        if (is_array($keyset)) {
+            $output['_cursorKeys'] = $cursorKeys;
+        }
+        return $output;
     }
     /**
      * Execute an SQL query on the database

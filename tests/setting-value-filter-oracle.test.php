@@ -267,6 +267,62 @@ if (null === $ids) {
     }
 }
 
+// ---------------------------------------------------------------------
+// 4. A search matches the value column as CASE WHEN key IN (hex keys)
+//    THEN NULL ELSE value END. Lift the real _searchTarget(), _sbString()
+//    and bind() and RUN them: a sensitive row can match on its key and never
+//    on its value, and the expression holds no placeholder, because
+//    _sbString() writes its column twice for '!=' and a repeated placeholder
+//    fails with HY093 on a real server (emulation off).
+// ---------------------------------------------------------------------
+$mgr = file_get_contents($webroot . '/src/Base/FOGManagerController.php');
+$target = $bodyOf($mgr, 'private static function _searchTarget(');
+$bind = $bodyOf($mgr, 'public static function bind(');
+$sbString = $bodyOf($mgr, 'private static function _sbString(');
+$checks++;
+if (null === $target || null === $bind || null === $sbString) {
+    $failures[] = '_searchTarget(), _sbString() or bind() not found';
+} else {
+    eval('class TargetProbe {' . $bind . $target . $sbString
+        . ' public static function run($c) { return static::_searchTarget($c); }'
+        . ' public static function ne($col) { $b = [];'
+        . ' return static::_sbString($col, "!=", ["x"], $b); } }');
+    $plain = TargetProbe::run(['db' => 'settingValue']);
+    if ('`settingValue`' !== $plain) {
+        $failures[] = 'a column with no searchHide is not the plain column';
+    }
+    $hidden = TargetProbe::run(
+        [
+            'db' => 'settingValue',
+            'searchHide' => ['keyColumn' => 'settingKey', 'keys' => ['FOG_A_PASSWORD', "FOG_B'TOKEN"]]
+        ]
+    );
+    $checks++;
+    $hexA = bin2hex('FOG_A_PASSWORD');
+    $hexB = bin2hex("FOG_B'TOKEN");
+    if ("CASE WHEN `settingKey` IN (X'$hexA',X'$hexB') THEN NULL ELSE `settingValue` END" !== $hidden) {
+        $failures[] = "searchHide column is not the CASE expression: $hidden";
+    }
+    $checks++;
+    if (false !== strpos($hidden, ':') || false !== strpos($hidden, 'FOG_A_PASSWORD')) {
+        $failures[] = 'the CASE expression holds a placeholder or a raw key';
+    }
+    // The '!=' condition writes the column twice. Every placeholder in the
+    // result must be distinct, or a real server answers HY093.
+    $ne = TargetProbe::ne($hidden);
+    preg_match_all('/:[A-Za-z0-9_]+/', $ne, $m);
+    $checks++;
+    if (count($m[0]) !== count(array_unique($m[0]))) {
+        $failures[] = "a placeholder repeats in the '!=' clause: $ne";
+    }
+}
+$checks++;
+if (false === strpos($route, "['searchHide']")
+    || !preg_match('/_hideSensitiveValueSearch\(\$columns, \$classVars\)/', $route)
+) {
+    $failures[] = 'listem() does not mark the setting value column searchHide';
+}
+
 if (count($failures) > 0) {
     fwrite(STDERR, "FAIL (" . count($failures) . " of $checks checks)\n");
     foreach ($failures as $f) {

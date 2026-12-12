@@ -1686,7 +1686,24 @@ class OpenAPI extends FOGBase
                     'nullable' => true,
                     'description' => _('Null when this is the last page.')
                 ],
-                'lastUrl' => ['type' => 'string', 'nullable' => true]
+                'lastUrl' => ['type' => 'string', 'nullable' => true],
+                'nextCursor' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _(
+                        'Present only when the request sent cursor. The '
+                        . 'cursor of the next page, or null on the last page.'
+                    )
+                ],
+                'prevCursor' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'description' => _(
+                        'Present only when the request sent cursor. The '
+                        . 'cursor of the previous page, or null on the first '
+                        . 'page.'
+                    )
+                ]
             ]
         ];
     }
@@ -1764,7 +1781,9 @@ class OpenAPI extends FOGBase
                 . _('Also reachable as /list and /all. Filter with ?filter= or '
                     . 'the equivalent trailing path segment; both take '
                     . 'field=value pairs joined with &.'),
-                self::_listResponse($ref),
+                self::_listResponse($ref)
+                + self::_errorResponse('400', self::_listBadRequest())
+                + self::_errorResponse('422', self::_listUnprocessable()),
                 self::_listParameters($class)
             ),
         ];
@@ -1812,7 +1831,10 @@ class OpenAPI extends FOGBase
                     ['ETag']
                 ) + self::_notModifiedResponse(),
                 array_merge(
-                    [['$ref' => '#/components/parameters/IfNoneMatch']],
+                    [
+                        ['$ref' => '#/components/parameters/IfNoneMatch'],
+                        ['$ref' => '#/components/parameters/fields']
+                    ],
                     count(Route::relationMap($class)) > 0
                         ? [['$ref' => '#/components/parameters/expand']]
                         : []
@@ -2594,7 +2616,12 @@ class OpenAPI extends FOGBase
     {
         return array_merge(
             self::_pageParameters($class),
-            self::_filterParameters()
+            self::_filterParameters(),
+            [
+                ['$ref' => '#/components/parameters/sort'],
+                ['$ref' => '#/components/parameters/fields'],
+                ['$ref' => '#/components/parameters/cursor']
+            ]
         );
     }
 
@@ -3243,6 +3270,34 @@ class OpenAPI extends FOGBase
                 'content' => self::_problemContent()
             ]
         ];
+    }
+
+    /**
+     * The 400 of a list: filter, sort, fields, cursor and operator errors.
+     *
+     * @return string
+     */
+    private static function _listBadRequest()
+    {
+        return _('A filter, sort, fields, cursor or operator the server '
+            . 'refuses. An unknown filter field answers '
+            . '`request.unknown_filter`. An unknown or masked sort or fields '
+            . 'name answers `validation.unknown_field`. A bad operator, date, '
+            . 'sort list, cursor, or start sent with cursor answers '
+            . '`validation.invalid`. On /api/v1 the two validation.* codes '
+            . 'answer 422 instead.');
+    }
+
+    /**
+     * The 422 of a list on /api/v1.
+     *
+     * @return string
+     */
+    private static function _listUnprocessable()
+    {
+        return _('On /api/v1 only: the `validation.unknown_field` and '
+            . '`validation.invalid` errors of sort, fields, cursor and filter '
+            . 'operators. The unversioned routes answer 400 for them.');
     }
 
     /**
@@ -5886,7 +5941,70 @@ class OpenAPI extends FOGBase
                     . 'anything else answers 400 and names the offending key -- '
                     . 'and credential fields are refused outright. Also accepted '
                     . 'as a trailing path segment (/{class}/list/field=value), '
-                    . 'which wins when both are sent.'
+                    . 'which wins when both are sent. Operators: write '
+                    . 'field[gt|gte|lt|lte|ne|like]=value. A date column '
+                    . 'takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where '
+                    . 'the field is NULL. like turns each * into %. Two '
+                    . 'operators on one key are ANDed together. The names and '
+                    . 'ids routes refuse operators. A bad operator or date '
+                    . 'answers 400 `validation.invalid` (422 on /api/v1).'
+                ),
+                'examples' => [
+                    'dateWindow' => [
+                        'summary' => _('Rows created in January 2026'),
+                        'value' => 'createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01'
+                    ],
+                    'equality' => [
+                        'summary' => _('Rows whose name is exactly one value'),
+                        'value' => 'name=lab-pc-01'
+                    ]
+                ]
+            ],
+            'sort' => [
+                'name' => 'sort',
+                'in' => 'query',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'example' => '-createdTime,name',
+                'description' => _(
+                    'Order of the rows, as field names joined with commas. '
+                    . 'Put - before a name for descending order: a,-b. At '
+                    . 'most 5 different fields. The id is always the last key, '
+                    . 'so the order is stable. A field the class does not '
+                    . 'declare, or one that is masked, answers 400 '
+                    . '`validation.unknown_field`. A repeated or surplus field '
+                    . 'answers 400 `validation.invalid` (422 on /api/v1).'
+                )
+            ],
+            'fields' => [
+                'name' => 'fields',
+                'in' => 'query',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'example' => 'name,mac',
+                'description' => _(
+                    'Keep only these fields in each returned row, as field '
+                    . 'names joined with commas. The id is always included. '
+                    . 'The keys of a requested expand token are kept. A field '
+                    . 'the class does not declare answers 400 '
+                    . '`validation.unknown_field` (422 on /api/v1).'
+                )
+            ],
+            'cursor' => [
+                'name' => 'cursor',
+                'in' => 'query',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'example' => '',
+                'description' => _(
+                    'Keyset paging. Send an empty value for the first page. '
+                    . 'Send the nextCursor or prevCursor of an earlier '
+                    . 'response for another page. The value is opaque. Do not '
+                    . 'send it with start. Every sort key must be NOT NULL, '
+                    . 'and not an enum, text or blob column, or the answer is '
+                    . '400 `validation.invalid` (422 on /api/v1). A cursor is '
+                    . 'at most 4096 bytes. Use the same sort and filter as the '
+                    . 'request that made the cursor.'
                 )
             ]
         ];

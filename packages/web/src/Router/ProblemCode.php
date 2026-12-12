@@ -96,6 +96,7 @@ class ProblemCode extends FOGBase
                 'auth.network_denied' => [403, _('Access from this network is denied')],
                 'validation.required' => [400, _('A required field is empty')],
                 'validation.invalid' => [400, _('A field value is not valid')],
+                'validation.unknown_field' => [400, _('Unknown field')],
                 'validation.failed' => [422, _('Validation failed')],
                 'route.not_found' => [404, _('Not found')],
                 'server.internal' => [500, _('Internal error')],

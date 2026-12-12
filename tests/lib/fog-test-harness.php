@@ -46,13 +46,24 @@ class FogFakeStatement
 {
     private $_rows;
 
-    public function __construct(array $rows)
+    /** @var array|null shared bind log, or null when nobody reads it */
+    private $_bindLog;
+
+    /** @var string the statement text, recorded beside each bound value */
+    private $_sql;
+
+    public function __construct(array $rows, ?array &$bindLog = null, $sql = '')
     {
         $this->_rows = $rows;
+        $this->_bindLog = &$bindLog;
+        $this->_sql = $sql;
     }
 
     public function bindValue($key, $val, $type = null)
     {
+        if (null !== $this->_bindLog) {
+            $this->_bindLog[] = ['sql' => $this->_sql, 'key' => $key, 'val' => $val];
+        }
         return true;
     }
 
@@ -80,6 +91,9 @@ class FogFakePdo
     /** @var array every statement prepared, in order */
     public $log = [];
 
+    /** @var array every bindValue(), in order: sql, key, val */
+    public $bindLog = [];
+
     /** @var int how many rows a non-COUNT SELECT returns */
     public $rowCount = 3;
 
@@ -100,7 +114,9 @@ class FogFakePdo
         $this->log[] = $sql;
         if (preg_match('/^\s*SELECT\s+COUNT/i', $sql)) {
             return new FogFakeStatement(
-                [[0 => $this->countValue, 'cnt' => $this->countValue]]
+                [[0 => $this->countValue, 'cnt' => $this->countValue]],
+                $this->bindLog,
+                $sql
             );
         }
         $columns = self::selectedColumns($sql);
@@ -115,7 +131,7 @@ class FogFakePdo
                 $rows[] = $row;
             }
         }
-        return new FogFakeStatement($rows);
+        return new FogFakeStatement($rows, $this->bindLog, $sql);
     }
 
     public function quote($value)

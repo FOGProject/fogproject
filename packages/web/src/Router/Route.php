@@ -516,6 +516,33 @@ class Route extends FOGBase
      */
     const EXPAND_MAX_ITEMS = 2500;
     /**
+     * The most keys ?sort= may name. More answers 400 validation.invalid.
+     */
+    const SORT_MAX_KEYS = 5;
+    /**
+     * The longest cursor, in bytes. The encoder refuses to emit more and the
+     * decoder refuses to read more, so the two cannot disagree.
+     */
+    const CURSOR_MAX_BYTES = 4096;
+    /**
+     * The route being dispatched, when it is one that takes ?sort= and
+     * ?fields=: 'list' or 'indiv'. Null for every other route, so a nested
+     * in-process read never picks the request's sort or fields up. Set by
+     * captureOwnerScopeRead(), and only honored together with the
+     * $ownerScope answer of _takeOwnerScopeRead().
+     *
+     * @var string|null
+     */
+    private static $_queryRoute = null;
+    /**
+     * The ?fields= trim armed for the emitter, or null. Keys: kind
+     * ('list' or 'single'), class (lowercased) and keys (friendly names
+     * asked for). Consumed by printer().
+     *
+     * @var array|null
+     */
+    private static $_emitFields = null;
+    /**
      * Fields stripped from any host/user object serialized as a related or
      * list item, so decrypted secrets are never exposed outside a direct
      * single-entity GET.
@@ -1933,6 +1960,10 @@ class Route extends FOGBase
     public static function captureOwnerScopeRead($routeName, $class)
     {
         self::$_ownerScopeClass = null;
+        self::$_queryRoute = in_array($routeName, ['list', 'indiv'], true)
+            ? $routeName
+            : null;
+        self::$_emitFields = null;
         // active and search answer through listem() too.
         if (in_array(
             $routeName,
@@ -2162,7 +2193,8 @@ class Route extends FOGBase
     /**
      * Joins two optional WHERE fragments with AND; null means none.
      *
-     * @param string|null $first  A fragment, or null.
+     * @param mixed       $first  A fragment, or null. listem() passes what
+     *                            _buildSql() answers with $retWhere set.
      * @param string|null $second A fragment, or null.
      *
      * @return string|null
@@ -2223,8 +2255,30 @@ class Route extends FOGBase
             }
         }
     }
-    public static function handleWhereItems($whereItems, $class = null)
+    /**
+     * Normalizes a filter and checks its keys against the class.
+     *
+     * Takes the request's captured ?filter= when the caller passed none, parses
+     * a string filter, and refuses unknown keys, secret fields and bad
+     * operators with a 400.
+     *
+     * @param mixed       $whereItems What the caller filters on: false or an
+     *                                empty array for none, a query string, or
+     *                                an array.
+     * @param string|null $class      The class, for the key checks. Null skips
+     *                                them.
+     * @param bool        $resolved   True when the caller already took and
+     *                                checked the request's filter, so this
+     *                                pass must not take it again.
+     *
+     * @return mixed The normalized filter.
+     */
+    public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
+        // $resolved: the caller has already taken and validated the request's
+        // filter, and this is a second pass over what it produced (_buildSql()
+        // does that). Such a pass must never take the captured ?filter= --
+        // it has no class to check the keys against.
         // ?filter= from the dispatched route, consumed once. Only when
         // there is NO filter already -- false from listem()'s default, or an
         // empty array from names()/ids(); a NON-EMPTY array is a filter built
@@ -2240,7 +2294,9 @@ class Route extends FOGBase
         // before any route has been dispatched, so ?filter=hostID=1 turned
         // the whole API into a 500 at boot. Taking it once means the
         // dispatched handler gets it and every nested call sees null.
-        if (false === $whereItems || (is_array($whereItems) && count($whereItems) < 1)) {
+        if (!$resolved
+            && (false === $whereItems || (is_array($whereItems) && count($whereItems) < 1))
+        ) {
             $filter = self::takeRequestFilter();
             if (null !== $filter && '' !== $filter) {
                 $whereItems = $filter;
@@ -2251,7 +2307,9 @@ class Route extends FOGBase
 
             // Process comma-separated values
             foreach ($whereItems as $key => $val) {
-                if (!empty($val) && strpos($val, ',') !== false) {
+                // An array here is a[]=x or an operator map, a[gte]=x. A
+                // comma inside an operator value stays a comma.
+                if (is_string($val) && !empty($val) && strpos($val, ',') !== false) {
                     $whereItems[$key] = explode(',', $val);
                 }
             }
@@ -2259,6 +2317,7 @@ class Route extends FOGBase
             if ($class) {
                 self::_assertFilterKeys($whereItems, $class);
             }
+            self::_assertFilterOperators($whereItems, $class);
         }
         return $whereItems;
     }
@@ -2286,35 +2345,930 @@ class Route extends FOGBase
             return;
         }
         self::_assertNoSensitiveFilter($whereItems, $class);
+        $valid = self::_queryableKeys($class);
+        $unknown = array_diff(array_keys($whereItems), $valid);
+        if (count($unknown) < 1) {
+            return;
+        }
+        self::_sendUnknownKeys(
+            _('Unknown filter field(s) for %s: %s'),
+            'request.unknown_filter',
+            $class,
+            $unknown,
+            $valid
+        );
+    }
+    /**
+     * The filter operators and their SQL. The one place the mapping lives.
+     * ne is <>, so SQL leaves out rows where the column is NULL.
+     *
+     * @var array
+     */
+    private static $_filterOps = [
+        'gt' => '>',
+        'gte' => '>=',
+        'lt' => '<',
+        'lte' => '<=',
+        'ne' => '<>',
+        'like' => 'LIKE'
+    ];
+    /**
+     * Whether one filter value is an operator map, a[gte]=x.
+     *
+     * parse_str turns that into ['a' => ['gte' => 'x']]. A list (a[]=x, or a
+     * comma) has only numeric keys and stays on the IN path.
+     *
+     * @param mixed $value One value of the parsed filter.
+     *
+     * @return bool
+     */
+    private static function _isOperatorMap($value)
+    {
+        if (!is_array($value)) {
+            return false;
+        }
+        foreach (array_keys($value) as $key) {
+            if (is_string($key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Refuses a malformed operator map in a request filter.
+     *
+     * Unknown operator, an empty value, or an array value is 400
+     * validation.invalid, naming the key and the operator. On a date column
+     * (datetime, timestamp, date in the schema manifest) every value must be
+     * Y-m-d or Y-m-d H:i:s exactly. Runs before any SQL. Keys are already
+     * checked by _assertFilterKeys().
+     *
+     * @param array       $whereItems The parsed request filters.
+     * @param string|null $class      The class being queried, for the types.
+     *
+     * @return void
+     */
+    private static function _assertFilterOperators($whereItems, $class)
+    {
+        foreach ((array)$whereItems as $key => $value) {
+            if (!self::_isOperatorMap($value)) {
+                continue;
+            }
+            $dateColumn = false;
+            if ($class) {
+                $classVars = self::_classVars($class);
+                $column = $classVars['databaseFields'][$key] ?? '';
+                $dateColumn = 1 === preg_match(
+                    '/^(datetime|timestamp|date)\b/i',
+                    self::columnType($classVars['databaseTable'], $column)
+                );
+            }
+            foreach ($value as $op => $operand) {
+                $problem = '';
+                if (!is_string($op) || !isset(self::$_filterOps[$op])) {
+                    $problem = sprintf(
+                        _('Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like.'),
+                        (string)$op,
+                        $key
+                    );
+                } elseif (!is_string($operand) || '' === trim($operand)) {
+                    $problem = sprintf(
+                        _('The %s operator on %s needs one non-empty value.'),
+                        $op,
+                        $key
+                    );
+                } elseif ($dateColumn && !self::_validFilterDate($operand)) {
+                    $problem = sprintf(
+                        _('The %s operator on %s needs a date as Y-m-d or Y-m-d H:i:s.'),
+                        $op,
+                        $key
+                    );
+                }
+                if ('' !== $problem) {
+                    self::_sendInvalid($problem);
+                }
+            }
+        }
+    }
+    /**
+     * Whether a value is exactly Y-m-d or Y-m-d H:i:s, and a real date.
+     *
+     * @param string $value The operand.
+     *
+     * @return bool
+     */
+    private static function _validFilterDate($value)
+    {
+        foreach (['!Y-m-d', '!Y-m-d H:i:s'] as $format) {
+            $date = \DateTime::createFromFormat($format, $value);
+            if (false !== $date
+                && $date->format(substr($format, 1)) === $value
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Separates the plain filters from the operator maps.
+     *
+     * @param mixed $whereItems The normalized filter.
+     *
+     * @return array [plain filters, operator maps]
+     */
+    private static function _splitOperatorItems($whereItems)
+    {
+        $plain = $whereItems;
+        $ops = [];
+        if (is_array($whereItems)) {
+            foreach ($whereItems as $key => $value) {
+                if (self::_isOperatorMap($value)) {
+                    $ops[$key] = $value;
+                    unset($plain[$key]);
+                }
+            }
+        }
+        return [$plain, $ops];
+    }
+    /**
+     * Compiles operator maps to one AND-ed clause with bound values.
+     *
+     * Values go through FOGManagerController::bind(), so they reach the
+     * database as :binding_N and never appear in the SQL text. Column and
+     * table come from the class's own databaseFields, never the request.
+     * The caller passes the result to complex() as part of $whereResult and
+     * $bindings as its $seedBindings.
+     *
+     * @param array $classVars The class's reflected variables.
+     * @param array $ops       Operator maps by friendly key, validated.
+     * @param array $bindings  Out: the bindings made.
+     *
+     * @return string the clause, or '' for none
+     */
+    private static function _operatorWhere($classVars, $ops, &$bindings)
+    {
+        // Made on a copy and committed only with the clause that uses them: a
+        // binding with no placeholder in the SQL is HY093 on a real server.
+        $local = $bindings;
+        $parts = [];
+        foreach ($ops as $key => $map) {
+            $column = $classVars['databaseFields'][$key] ?? '';
+            if (1 !== preg_match('/^[A-Za-z0-9_]+$/', (string)$column)) {
+                // Not a declared field: match nothing rather than drop it.
+                return '1=0';
+            }
+            foreach ($map as $op => $operand) {
+                if ('like' === $op) {
+                    $operand = str_replace('*', '%', $operand);
+                }
+                $parts[] = sprintf(
+                    '`%s`.`%s` %s %s',
+                    $classVars['databaseTable'],
+                    $column,
+                    self::$_filterOps[$op],
+                    FOGManagerController::bind($local, $operand, \PDO::PARAM_STR)
+                );
+            }
+        }
+        $bindings = $local;
+        return implode(' AND ', $parts);
+    }
+    /**
+     * The keys of the sensitive settings, read from the table.
+     *
+     * isSensitiveSetting() is the one rule; this only lists the rows it
+     * names.
+     *
+     * @param array $classVars The setting class's reflected variables.
+     *
+     * @return array the keys
+     */
+    private static function _sensitiveSettingKeys($classVars)
+    {
+        // One read per request: the search mark and the filter exclusion
+        // both ask, and the table does not change between the two.
+        static $memo = [];
+        $memoKey = (string)$classVars['databaseTable'];
+        if (isset($memo[$memoKey])) {
+            return $memo[$memoKey];
+        }
+        $keyColumn = (string)$classVars['databaseFields']['name'];
+        $rows = self::$DB->query(
+            'SELECT `' . $keyColumn . '` FROM `' . $classVars['databaseTable'] . '`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        $keys = [];
+        foreach ((array)$rows as $row) {
+            $key = (string)((array)$row)[$keyColumn];
+            if (self::isSensitiveSetting($key)) {
+                $keys[] = $key;
+            }
+        }
+        return $memo[$memoKey] = $keys;
+    }
+    /**
+     * Marks the setting value column so a search cannot match a masked value.
+     *
+     * The grid column gets 'searchHide': the key column and the sensitive
+     * keys. FOGManagerController searches that column as
+     * CASE WHEN key IN (the keys) THEN NULL ELSE value END, so a sensitive
+     * row can match a search on its key, description or category, and never
+     * on its value. This is in the SQL, so rows, recordsFiltered and /count
+     * agree. The DataTables column search, the global search and SearchBuilder
+     * all go through that one expression.
+     *
+     * @param array $columns   The grid columns.
+     * @param array $classVars The setting class's reflected variables.
+     *
+     * @return array the columns
+     */
+    private static function _hideSensitiveValueSearch($columns, $classVars)
+    {
+        $keys = self::_sensitiveSettingKeys($classVars);
+        if (count($keys) < 1) {
+            return $columns;
+        }
+        foreach ($columns as $ci => $col) {
+            if ('value' === ($col['dt'] ?? '')) {
+                $columns[$ci]['searchHide'] = [
+                    'keyColumn' => (string)$classVars['databaseFields']['name'],
+                    'keys' => $keys
+                ];
+            }
+        }
+        return $columns;
+    }
+    /**
+     * `key` NOT IN (the sensitive settings), values bound.
+     *
+     * For an explicit filter on value (equality, a list, like, an operator),
+     * where a match can only be a match on the value. A guess about a
+     * sensitive setting's value must not change a count, a list or a
+     * recordsFiltered. A search box is not this: it may match the key, and
+     * is handled by _hideSensitiveValueSearch().
+     *
+     * Added only when the filter has a value key, so a plain listing still
+     * returns every setting with its value masked.
+     *
+     * @param array $classVars  The setting class's reflected variables.
+     * @param mixed $whereItems The normalized filter.
+     * @param array $bindings   The bindings; the keys are added.
+     *
+     * @return string the clause, or '' when it is not needed
+     */
+    private static function _sensitiveSettingExclusion(
+        $classVars,
+        $whereItems,
+        &$bindings
+    ) {
+        if (!is_array($whereItems) || !array_key_exists('value', $whereItems)) {
+            return '';
+        }
+        $keyColumn = (string)$classVars['databaseFields']['name'];
+        $local = $bindings;
+        $marks = [];
+        foreach (self::_sensitiveSettingKeys($classVars) as $key) {
+            $marks[] = FOGManagerController::bind($local, $key, \PDO::PARAM_STR);
+        }
+        if (count($marks) < 1) {
+            return '';
+        }
+        $bindings = $local;
+        return sprintf(
+            '`%s`.`%s` NOT IN (%s)',
+            $classVars['databaseTable'],
+            $keyColumn,
+            implode(',', $marks)
+        );
+    }
+    /**
+     * Refuses an operator map on a route that cannot bind it.
+     *
+     * names() and ids() build their SQL with _buildSql() and its own
+     * placeholders. Operators are compiled in one place only
+     * (_operatorWhere()), so these routes refuse them.
+     *
+     * @param mixed $whereItems The normalized filter.
+     *
+     * @return void
+     */
+    private static function _refuseOperators($whereItems)
+    {
+        foreach ((array)$whereItems as $key => $value) {
+            if (self::_isOperatorMap($value)) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Filter operators on %s are not supported on this route. Use the list or count route.'),
+                        $key
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * The friendly field names a request may name in filter, sort and fields.
+     *
+     * Blocked fields are dropped from the advertised list as well as
+     * refused -- an error that names them as valid alternatives would be
+     * telling the caller to retry with the one thing this refuses. One
+     * function for all three, so a secret field is equally unknown to each.
+     *
+     * @param string $class The class being queried.
+     *
+     * @return array friendly field names
+     */
+    private static function _queryableKeys($class)
+    {
         $classVars = self::_classVars($class);
-        // Blocked fields are dropped from the advertised list as well as
-        // refused above -- an error that names them as valid alternatives
-        // would be telling the caller to retry with the one thing this
-        // refuses.
-        $valid = array_values(
+        return array_values(
             array_diff(
                 array_keys((array)$classVars['databaseFields']),
                 self::unfilterableFields($class)
             )
         );
-        $unknown = array_diff(array_keys($whereItems), $valid);
-        if (count($unknown) < 1) {
-            return;
+    }
+    /**
+     * Validates a comma list of field names from the request.
+     *
+     * Used by ?sort= (signed, a leading '-' means descending) and ?fields=
+     * (unsigned). An unknown name answers 400 validation.unknown_field with
+     * the valid list, which the versioned prefix turns into 422. Empty items
+     * are ignored. Nothing is read from the database before this runs.
+     *
+     * @param string $raw    The raw parameter value.
+     * @param string $class  The class being queried.
+     * @param bool   $signed Whether a leading '-' is a direction.
+     *
+     * @return array list of ['key' => friendly name, 'desc' => bool]
+     */
+    private static function _checkedKeyList($raw, $class, $signed)
+    {
+        $valid = self::_queryableKeys($class);
+        if ($signed) {
+            // A sort key whose value is hidden for some rows would let a
+            // caller re-sort to read what the response masks.
+            $valid = array_values(
+                array_diff($valid, self::_hiddenValueFields($class))
+            );
+        } else {
+            // The envelope plugins add to a row. Not a column, so it is
+            // never a sort or filter key; a fields list may ask for it.
+            $valid[] = 'pluginItems';
         }
+        $items = [];
+        $unknown = [];
+        foreach (explode(',', (string)$raw) as $item) {
+            $item = trim($item);
+            if ('' === $item) {
+                continue;
+            }
+            $desc = false;
+            if ($signed && '-' === $item[0]) {
+                $desc = true;
+                $item = trim(substr($item, 1));
+            }
+            if (!in_array($item, $valid, true)) {
+                $unknown[] = $item;
+                continue;
+            }
+            $items[] = ['key' => $item, 'desc' => $desc];
+        }
+        if (count($unknown) > 0) {
+            self::_sendUnknownKeys(
+                _('Unknown field(s) for %s: %s'),
+                'validation.unknown_field',
+                $class,
+                $unknown,
+                $valid
+            );
+        }
+        return $items;
+    }
+    /**
+     * Fields whose value is hidden for some rows, so a request may not sort
+     * by them. A sensitive setting's value is removed from the response
+     * (maskSensitiveSetting()), and its row position would give it away.
+     *
+     * @param string $class The class being listed.
+     *
+     * @return array friendly field names
+     */
+    private static function _hiddenValueFields($class)
+    {
+        return 'setting' === strtolower((string)$class) ? ['value'] : [];
+    }
+    /**
+     * Sends the 400 for request keys the class does not offer.
+     *
+     * One sender for filter, sort and fields. The caller passes the message
+     * as a whole translated phrase with two %s (class, keys) and the code.
+     *
+     * @param string $format  The translated message, from a literal _().
+     * @param string $code    The problem code.
+     * @param string $class   The class being queried.
+     * @param array  $unknown The refused keys.
+     * @param array  $valid   The keys the request may use.
+     *
+     * @return void
+     */
+    private static function _sendUnknownKeys($format, $code, $class, $unknown, $valid)
+    {
         self::sendResponse(
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             json_encode(
                 [
                     'error' => sprintf(
-                        _('Unknown filter field(s) for %s: %s'),
+                        $format,
                         strtolower($class),
                         implode(', ', $unknown)
                     ),
-                    'code' => 'request.unknown_filter',
+                    'code' => $code,
                     'valid' => $valid
                 ]
             )
         );
+    }
+    /**
+     * The ORDER BY keys of ?sort=, as table, column and direction.
+     *
+     * Table and column come from the class's own databaseTable and
+     * databaseFields, never from the request text. At most SORT_MAX_KEYS
+     * keys, and no key twice (a and -a count as twice).
+     *
+     * @param string $class The class being listed.
+     *
+     * @return array|null list of ['table', 'column', 'dir'], or null if the
+     *                    request has no sort
+     */
+    private static function _requestSort($class)
+    {
+        $raw = self::queryParam('sort');
+        if (null === $raw || '' === trim($raw)) {
+            return null;
+        }
+        $items = self::_checkedKeyList($raw, $class, true);
+        if (count($items) < 1) {
+            return null;
+        }
+        $keys = array_column($items, 'key');
+        if (count($items) > self::SORT_MAX_KEYS
+            || count(array_unique($keys)) !== count($keys)
+        ) {
+            self::_sendInvalid(
+                sprintf(
+                    _('sort takes at most %d different fields'),
+                    self::SORT_MAX_KEYS
+                )
+            );
+        }
+        $classVars = self::_classVars($class);
+        $sort = [];
+        foreach ($items as $item) {
+            $sort[] = [
+                'key' => $item['key'],
+                'table' => $classVars['databaseTable'],
+                'column' => $classVars['databaseFields'][$item['key']],
+                'dir' => $item['desc'] ? 'DESC' : 'ASC'
+            ];
+        }
+        return $sort;
+    }
+    /**
+     * Sends a 400 validation.invalid with a message.
+     *
+     * @param string $message The translated message.
+     *
+     * @return void
+     */
+    private static function _sendInvalid($message)
+    {
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            json_encode(['error' => $message, 'code' => 'validation.invalid'])
+        );
+    }
+    /**
+     * Encodes a cursor: base64url, no padding, of a small JSON object.
+     *
+     * Not signed. It carries only values a client could already filter on
+     * (plan P2-8). A forged cursor can only start a page somewhere else in
+     * the caller's own result.
+     *
+     * @param string $spec   The canonical sort spec, e.g. -createdTime,id.
+     * @param array  $values The raw value of each sort key, the id last.
+     * @param string $dir    'n' for the rows after, 'p' for the rows before.
+     *
+     * @return string
+     */
+    private static function _cursorEncode($spec, array $values, $dir)
+    {
+        $cursor = rtrim(
+            strtr(
+                base64_encode(
+                    json_encode(
+                        ['v' => 1, 's' => $spec, 'k' => array_values($values), 'd' => $dir],
+                        JSON_UNESCAPED_UNICODE
+                    )
+                ),
+                '+/',
+                '-_'
+            ),
+            '='
+        );
+        // The decoder refuses a longer cursor, so never emit one.
+        if (strlen($cursor) > self::CURSOR_MAX_BYTES) {
+            self::_sendInvalid(
+                _('The sort values are too long to make a cursor for this page.')
+            );
+        }
+        return $cursor;
+    }
+    /**
+     * Decodes a cursor strictly. Any defect is 400 validation.invalid.
+     *
+     * Checks the alphabet, that the base64 round-trips, that the JSON is an
+     * object with exactly v, s, k and d, v is 1, s equals the request's
+     * canonical sort spec, k has one scalar per sort key, and d is n or p.
+     *
+     * @param string $raw   The cursor parameter.
+     * @param string $spec  The canonical sort spec of this request.
+     * @param int    $count The number of sort keys, the id included.
+     *
+     * @return array ['k' => values, 'd' => 'n'|'p']
+     */
+    private static function _cursorDecode($raw, $spec, $count)
+    {
+        $bad = _('The cursor is not valid for this request.');
+        if (strlen($raw) > self::CURSOR_MAX_BYTES || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
+            self::_sendInvalid($bad);
+        }
+        $json = base64_decode(strtr($raw, '-_', '+/'), true);
+        if (false === $json
+            || rtrim(strtr(base64_encode($json), '+/', '-_'), '=') !== $raw
+        ) {
+            self::_sendInvalid($bad);
+        }
+        $decoded = json_decode($json, true);
+        $members = is_array($decoded) ? array_keys($decoded) : [];
+        sort($members);
+        if (['d', 'k', 's', 'v'] !== $members
+            || 1 !== $decoded['v']
+            || $spec !== $decoded['s']
+            || !in_array($decoded['d'], ['n', 'p'], true)
+            || !is_array($decoded['k'])
+            || array_keys($decoded['k']) !== range(0, $count - 1)
+        ) {
+            self::_sendInvalid($bad);
+        }
+        // The size of the whole cursor is capped above; a value has no cap of
+        // its own.
+        foreach ($decoded['k'] as $value) {
+            if (!(is_int($value) || is_string($value))) {
+                self::_sendInvalid($bad);
+            }
+        }
+        return ['k' => $decoded['k'], 'd' => $decoded['d']];
+    }
+    /**
+     * Plans a cursor page: the ORDER BY, the keyset clause, the page size.
+     *
+     * The sort is the request's ?sort= or, with none, the id. It stops at the
+     * first id key (the id is unique, so keys after it never matter) and ends
+     * with the id, ascending, when it has none. Every key but the id must be
+     * NOT NULL, from the schema manifest or, for a plugin table, from
+     * information_schema (columnType() reads both): a keyset over NULLs skips
+     * rows. A NOT NULL plugin column is therefore accepted. A column the
+     * type lookup cannot find has no NOT NULL and is refused. A TEXT or BLOB
+     * key and an enum key are refused too. Every key must be in the grid's
+     * select list, because the cursor takes its values from the raw row.
+     *
+     * The keyset clause is the expanded row comparison, with each direction
+     * its own: for (a DESC, id ASC) it is (a < v0) OR (a = v0 AND id > v1).
+     * Each value is bound with bind() into $bindings, marked rowOnly, so the
+     * filtered count never sees it. A previous page (d=p) flips every
+     * direction in the ORDER BY and in the comparison; _cursorTrim() puts the
+     * rows back in order.
+     *
+     * @param array      $classVars The class's reflected variables.
+     * @param array      $columns   The grid columns.
+     * @param array|null $sort      The validated ?sort= keys, or null.
+     * @param string     $raw       The cursor parameter, '' for the first page.
+     * @param array|null $passVars  The page request.
+     * @param array      $bindings  The bindings; the keyset values are added.
+     *
+     * @return array sort, keyset, passVars, len, d, spec, first
+     */
+    private static function _cursorPlan(
+        $classVars,
+        $columns,
+        $sort,
+        $raw,
+        $passVars,
+        &$bindings
+    ) {
+        $start = self::queryParam('start');
+        if (null !== $start && '' !== $start) {
+            self::_sendInvalid(_('The cursor parameter cannot be used with start.'));
+        }
+        $table = $classVars['databaseTable'];
+        $idColumn = (string)($classVars['databaseFields']['id'] ?? '');
+        $selected = FOGManagerController::pluck($columns, 'db');
+        $keys = [];
+        foreach ((array)$sort as $item) {
+            $keys[] = $item;
+            if ($item['column'] === $idColumn) {
+                break;
+            }
+        }
+        if (count($keys) < 1 || end($keys)['column'] !== $idColumn) {
+            $keys[] = [
+                'key' => 'id', 'table' => $table, 'column' => $idColumn, 'dir' => 'ASC'
+            ];
+        }
+        $spec = [];
+        foreach ($keys as $item) {
+            if ('' === $item['column'] || !in_array($item['column'], $selected, true)) {
+                self::_sendInvalid(
+                    sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
+                );
+            }
+            $type = (string)self::columnType($table, $item['column']);
+            if ($item['column'] !== $idColumn
+                && false === stripos($type, 'NOT NULL')
+            ) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column can be NULL.'),
+                        $item['key']
+                    )
+                );
+            }
+            // A TEXT or BLOB value has no bound on its length, and a cursor
+            // that carries it cannot be size checked. Refuse the family.
+            if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column is a text or blob type.'),
+                        $item['key']
+                    )
+                );
+            }
+            // An enum sorts by its index but compares to a bound value as
+            // text, so a keyset over it skips and repeats rows.
+            if (1 === preg_match('/^(enum|set)\b/i', $type)) {
+                self::_sendInvalid(
+                    sprintf(
+                        _('Cannot page by %s with a cursor: the column is an enum.'),
+                        $item['key']
+                    )
+                );
+            }
+            $spec[] = ('DESC' === $item['dir'] ? '-' : '') . $item['key'];
+        }
+        $spec = implode(',', $spec);
+        $decoded = '' === $raw ? ['k' => [], 'd' => 'n'] : self::_cursorDecode($raw, $spec, count($keys));
+        $flip = 'p' === $decoded['d'];
+        $order = [];
+        foreach ($keys as $item) {
+            $dir = $item['dir'];
+            if ($flip) {
+                $dir = 'ASC' === $dir ? 'DESC' : 'ASC';
+            }
+            $order[] = ['dir' => $dir] + $item;
+        }
+        $where = '';
+        if ('' !== $raw) {
+            $any = [];
+            foreach ($order as $i => $item) {
+                $all = [];
+                foreach ($order as $j => $prior) {
+                    if ($j > $i) {
+                        break;
+                    }
+                    $all[] = sprintf(
+                        '`%s`.`%s` %s %s',
+                        $table,
+                        $prior['column'],
+                        $j < $i ? '=' : ('ASC' === $prior['dir'] ? '>' : '<'),
+                        self::_bindRowOnly($bindings, (string)$decoded['k'][$j])
+                    );
+                }
+                $any[] = count($order) > 1
+                    ? '(' . implode(' AND ', $all) . ')'
+                    : implode(' AND ', $all);
+            }
+            $where = implode(' OR ', $any);
+        }
+        $len = (int)($passVars['length'] ?? 0);
+        if ($len <= 0 || $len > FOGManagerController::MAX_ROWS) {
+            $len = FOGManagerController::MAX_ROWS;
+        }
+        $passVars = (array)$passVars;
+        $passVars['start'] = 0;
+        $passVars['length'] = $len + 1;
+        return [
+            'sort' => $order,
+            'keyset' => [
+                'where' => $where,
+                'columns' => array_column($keys, 'column')
+            ],
+            'passVars' => $passVars,
+            'len' => $len,
+            'd' => $decoded['d'],
+            'spec' => $spec,
+            'first' => '' === $raw
+        ];
+    }
+    /**
+     * Binds one value with bind() and marks it for the row query only.
+     *
+     * @param array  $bindings The bindings.
+     * @param string $value    The value.
+     *
+     * @return string the placeholder
+     */
+    private static function _bindRowOnly(&$bindings, $value)
+    {
+        $key = FOGManagerController::bind($bindings, $value, \PDO::PARAM_STR);
+        $bindings[count($bindings) - 1]['rowOnly'] = true;
+        return $key;
+    }
+    /**
+     * Cuts the extra row, puts a previous page back in order, and keeps the
+     * values the next and previous cursors need.
+     *
+     * The query fetched len + 1 rows: the extra one only says there is more.
+     *
+     * @param array $data The complex() payload, with `_cursorKeys`.
+     * @param array $plan The _cursorPlan() answer.
+     *
+     * @return array the payload with `_cursor` in place of `_cursorKeys`
+     */
+    private static function _cursorTrim($data, $plan)
+    {
+        $rows = array_values((array)($data['data'] ?? []));
+        $keys = array_values((array)($data['_cursorKeys'] ?? []));
+        unset($data['_cursorKeys']);
+        if (count($keys) !== count($rows)) {
+            $keys = [];
+        }
+        $more = count($rows) > $plan['len'];
+        if ($more) {
+            $rows = array_slice($rows, 0, $plan['len']);
+            $keys = array_slice($keys, 0, $plan['len']);
+        }
+        if ('p' === $plan['d']) {
+            $rows = array_reverse($rows);
+            $keys = array_reverse($keys);
+        }
+        $data['data'] = $rows;
+        $data['_cursor'] = [
+            'more' => $more,
+            'first' => $keys[0] ?? null,
+            'last' => count($keys) ? $keys[count($keys) - 1] : null
+        ];
+        return $data;
+    }
+    /**
+     * Writes the cursor members of the list envelope.
+     *
+     * nextCursor is null when no row follows; prevCursor is null on the first
+     * page. nextUrl and prevUrl carry the cursor and no start, firstUrl and
+     * lastUrl are null, and the Link header follows from them.
+     *
+     * @param array $plan The _cursorPlan() answer.
+     *
+     * @return void
+     */
+    private static function _cursorEnvelope($plan)
+    {
+        $state = (array)(self::$data['_cursor'] ?? []);
+        unset(self::$data['_cursor']);
+        $rowCount = count((array)(self::$data['data'] ?? []));
+        $first = $state['first'] ?? null;
+        $last = $state['last'] ?? null;
+        $more = !empty($state['more']);
+        if ('n' === $plan['d']) {
+            $next = $more && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $prev = !$plan['first'] && $rowCount > 0 && null !== $first
+                ? self::_cursorEncode($plan['spec'], $first, 'p')
+                : null;
+        } else {
+            $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
+            $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+        }
+        self::$data['recordsReturned'] = $rowCount;
+        self::$data['nextCursor'] = $next;
+        self::$data['prevCursor'] = $prev;
+        self::$data['firstUrl'] = null;
+        self::$data['lastUrl'] = null;
+        self::$data['nextUrl'] = null === $next ? null : self::cursorUrl($next);
+        self::$data['prevUrl'] = null === $prev ? null : self::cursorUrl($prev);
+    }
+    /**
+     * The request's URL with a cursor, and no start. Every other parameter is
+     * kept, as pageUrl() does.
+     *
+     * @param string $cursor The cursor.
+     *
+     * @return string
+     */
+    public static function cursorUrl($cursor)
+    {
+        return self::_requestUrlWith(['cursor' => $cursor], ['start']);
+    }
+    /**
+     * Reads ?fields= for the emitter, once the keys are known to be valid.
+     *
+     * Records the trim for printer() to apply after the secret strip. The
+     * trim is only ever armed for the dispatched list or single GET; see
+     * $_queryRoute.
+     *
+     * @param string $class The class being read.
+     * @param string $kind  'list' or 'single'.
+     *
+     * @return void
+     */
+    private static function _armFields($class, $kind)
+    {
+        self::$_emitFields = null;
+        $raw = self::queryParam('fields');
+        if (null === $raw || '' === trim($raw)) {
+            return;
+        }
+        $items = self::_checkedKeyList($raw, $class, false);
+        if (count($items) < 1) {
+            return;
+        }
+        self::$_emitFields = [
+            'kind' => $kind,
+            'class' => strtolower((string)$class),
+            'keys' => array_column($items, 'key')
+        ];
+    }
+    /**
+     * The keys an ?expand= request names, with their companions.
+     *
+     * By token, not by what a row gained: an expanded relation can replace a
+     * key the row already had (a host row has `groups`). A token is kept as
+     * a key, with <token>_total and <token>_truncated. expand=all names
+     * every relation of the class.
+     *
+     * @param string $classname The lowercased class.
+     *
+     * @return array keys
+     */
+    private static function _expandKeys($classname)
+    {
+        $tokens = self::$expandAll
+            ? array_keys(self::relationMap($classname))
+            : self::$expand;
+        $keys = [];
+        foreach ($tokens as $token) {
+            $keys[] = $token;
+            $keys[] = $token . '_total';
+            $keys[] = $token . '_truncated';
+        }
+        return $keys;
+    }
+    /**
+     * Applies ?fields= to a payload that has been through the secret strip.
+     *
+     * Keeps the requested keys, 'id', and the keys expand= asked for (see
+     * _expandKeys()). Everything else goes, grid-only keys such as DT_RowId
+     * and mainlink and the pluginItems envelope included. The
+     * list envelope (recordsTotal and the rest) is not touched. Consumed on
+     * use, so a later emit in the same process is never trimmed.
+     *
+     * @param mixed    $data The payload after stripSensitivePayload().
+     * @param bool|int $code The status the caller will send.
+     *
+     * @return mixed
+     */
+    private static function _trimFields($data, $code)
+    {
+        $spec = self::$_emitFields;
+        if (null === $spec || !is_array($data)
+            || (false !== $code && (int)$code >= 400)
+        ) {
+            return $data;
+        }
+        $keep = array_flip(
+            array_merge($spec['keys'], self::_expandKeys($spec['class']), ['id'])
+        );
+        if ('list' === $spec['kind']) {
+            if (!isset($data['data']) || !is_array($data['data'])) {
+                return $data;
+            }
+            self::$_emitFields = null;
+            foreach ($data['data'] as $i => $row) {
+                if (is_array($row)) {
+                    $data['data'][$i] = array_intersect_key($row, $keep);
+                }
+            }
+            return $data;
+        }
+        self::$_emitFields = null;
+        return array_intersect_key($data, $keep);
     }
     /**
      * Fields a REQUEST may never filter or search on.
@@ -5811,6 +6765,12 @@ class Route extends FOGBase
         if (!$inputoverride && count($whereItems ?: []) < 1) {
             $whereItems = self::getsearchbody($class);
         }
+        // The route's own read has now taken the request's filter. A filter
+        // still captured is the one a path filter outranked: drop it, so no
+        // later pass can read it without the key checks.
+        if (!$inputoverride) {
+            self::takeRequestFilter();
+        }
         return $whereItems;
     }
     /**
@@ -5918,12 +6878,33 @@ class Route extends FOGBase
 
         // A field the emitter strips must not be searchable either. Keyed on
         // 'dt' because that is the name a DataTables request asks for.
-        $unsearchable = self::unfilterableFields($classname);
-        if (count($unsearchable)) {
-            foreach ($columns as $ci => $col) {
-                if (in_array($col['dt'] ?? '', $unsearchable, true)) {
-                    $columns[$ci]['nosearch'] = true;
-                }
+        $columns = self::_flagColumns(
+            $columns,
+            self::unfilterableFields($classname),
+            'nosearch'
+        );
+        // The same for ordering: a DataTables order[] on a column whose value
+        // is hidden for some rows is a way to read it. See order().
+        return self::_flagColumns(
+            $columns,
+            self::_hiddenValueFields($classname),
+            'noorder'
+        );
+    }
+    /**
+     * Sets a flag on every grid column whose output name is in a list.
+     *
+     * @param array  $columns The grid columns.
+     * @param array  $names   Output ('dt') names to flag.
+     * @param string $flag    The flag: nosearch or noorder.
+     *
+     * @return array the columns
+     */
+    private static function _flagColumns($columns, array $names, $flag)
+    {
+        foreach ($columns as $ci => $col) {
+            if (in_array($col['dt'] ?? '', $names, true)) {
+                $columns[$ci][$flag] = true;
             }
         }
         return $columns;
@@ -6057,14 +7038,50 @@ class Route extends FOGBase
 
             $classVars = self::_classVars($class);
 
+            // ?sort= and ?fields= of the dispatched list route only, and
+            // checked here, before the first query is built or run.
+            $querySort = null;
+            $cursorRaw = null;
+            if ($ownerScope
+                && 'list' === self::$_queryRoute
+                && !self::$countOnly
+            ) {
+                $querySort = self::_requestSort($class);
+                self::_armFields($class, 'list');
+                $cursorRaw = self::queryParam('cursor');
+            }
+
+            // Operator maps (a[gte]=x) are compiled apart from the plain
+            // filters: bound, and ANDed on. $whereItems itself stays whole,
+            // because _applySettingValueScope() reads it.
+            list($plainItems, $opItems) = self::_splitOperatorItems($whereItems);
+            $opBindings = [];
             $where = self::_buildSql(
                 '',
                 $classVars,
-                $whereItems,
+                $plainItems,
                 true,
                 $operator,
                 $orderby
             );
+            $where = self::_andWhere(
+                $where,
+                self::_operatorWhere($classVars, $opItems, $opBindings)
+            );
+            // An explicit filter on a setting's value, in any form, never
+            // counts or lists a sensitive setting: the exclusion is in the
+            // SQL, so the rows, recordsFiltered and /count agree. A search
+            // box is handled on the value column itself, below.
+            if ('setting' === $classname) {
+                $where = self::_andWhere(
+                    $where,
+                    self::_sensitiveSettingExclusion(
+                        $classVars,
+                        $whereItems,
+                        $opBindings
+                    )
+                );
+            }
 
             $columns = self::_listColumns(
                 $classname,
@@ -6072,6 +7089,25 @@ class Route extends FOGBase
                 $tmpcolumns,
                 $tableID
             );
+            if ('setting' === $classname) {
+                $columns = self::_hideSensitiveValueSearch($columns, $classVars);
+            }
+
+            // ?cursor= : keyset paging. Plans the ORDER BY, the keyset clause
+            // and the page size, and checks the cursor, before any query.
+            $cursorPlan = null;
+            if (null !== $cursorRaw) {
+                $cursorPlan = self::_cursorPlan(
+                    $classVars,
+                    $columns,
+                    $querySort,
+                    (string)$cursorRaw,
+                    $pass_vars,
+                    $opBindings
+                );
+                $querySort = $cursorPlan['sort'];
+                $pass_vars = $cursorPlan['passVars'];
+            }
 
             // The site boundary goes into the QUERY, not onto the rows.
             //
@@ -6117,8 +7153,14 @@ class Route extends FOGBase
                 $where,
                 $scopeWhere,
                 $orderby,
-                self::$countOnly
+                self::$countOnly,
+                $querySort,
+                $opBindings,
+                null === $cursorPlan ? null : $cursorPlan['keyset']
             );
+            if (null !== $cursorPlan) {
+                self::$data = self::_cursorTrim(self::$data, $cursorPlan);
+            }
             self::$HookManager->processEvent(
                 'API_MASSDATA_MAPPING',
                 [
@@ -6150,7 +7192,11 @@ class Route extends FOGBase
                 $class,
                 $classname
             );
-            self::paginate(null !== $pass_vars ? $pass_vars : []);
+            if (null !== $cursorPlan) {
+                self::_cursorEnvelope($cursorPlan);
+            } else {
+                self::paginate(null !== $pass_vars ? $pass_vars : []);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         } finally {
@@ -7509,6 +8555,22 @@ class Route extends FOGBase
      */
     public static function pageUrl($start, $length)
     {
+        return self::_requestUrlWith(
+            ['start' => (int)$start, 'length' => (int)$length],
+            []
+        );
+    }
+    /**
+     * The request's own URL with some query parameters set and some removed.
+     * Every other parameter is kept.
+     *
+     * @param array $set    Parameters to set, name => value.
+     * @param array $remove Parameter names to remove.
+     *
+     * @return string
+     */
+    private static function _requestUrlWith(array $set, array $remove)
+    {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
         $path = $uri;
         $query = '';
@@ -7521,8 +8583,12 @@ class Route extends FOGBase
         if ($query !== '') {
             parse_str($query, $params);
         }
-        $params['start'] = (int)$start;
-        $params['length'] = (int)$length;
+        foreach ($remove as $name) {
+            unset($params[$name]);
+        }
+        foreach ($set as $name => $value) {
+            $params[$name] = $value;
+        }
         return $path . '?' . http_build_query($params);
     }
     /**
@@ -8003,6 +9069,11 @@ class Route extends FOGBase
             // Recorded for printer(): a single-entity payload is flat and does
             // not name its own class.
             self::$emitClassname = $classname;
+            // ?fields= of the dispatched single GET only. Checked before the
+            // entity is loaded, so an unknown key never reaches the database.
+            if ($ownerScope && 'indiv' === self::$_queryRoute) {
+                self::_armFields($classname, 'single');
+            }
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
             // A row on another site's host or group reads as missing (#2719).
@@ -11310,6 +12381,8 @@ class Route extends FOGBase
         // would leave $val empty, defeat the short-circuit and fall through to
         // writing. See fogconfigurationpage.page.php.
         $data = self::stripSensitivePayload($data);
+        // ?fields=, after the strip so it can only remove, never add back.
+        $data = self::_trimFields($data, $code);
         self::emitLinkHeader($data);
         $message = json_encode(
             $data,
@@ -12557,6 +13630,7 @@ class Route extends FOGBase
             }
 
             $whereItems = self::handleWhereItems($whereItems, $class);
+            self::_refuseOperators($whereItems);
             // The value oracle again -- see names(). Refused here rather
             // than dropped per row, because this route projects $getField
             // and nothing else: on the default /setting/ids the setting NAME
@@ -14645,11 +15719,15 @@ class Route extends FOGBase
      * substring of a value maskSensitiveSetting() has blanked: the row comes
      * back with an empty value, and its mere presence is the answer.
      *
-     * Done here, on the rows, rather than as a NOT IN or NOT REGEXP in the
-     * WHERE. An SQL-side exclusion needs isSensitiveSetting()'s rule --
-     * pattern, include list, exempt list -- rewritten in another dialect,
-     * and when the two drift nothing fails; the values simply become
-     * findable again. Calling the predicate keeps one rule in one place.
+     * This is the second line of defense. The first is in the SQL: the value
+     * column of the settings grid is searched as CASE WHEN key IN (the
+     * sensitive keys) THEN NULL ELSE value END (_hideSensitiveValueSearch()),
+     * and an explicit filter on value adds key NOT IN (...)
+     * (_sensitiveSettingExclusion()). Both take their keys from
+     * isSensitiveSetting() over the table, so the rule stays in one place and
+     * the rows, recordsFiltered and /count already agree. This pass drops
+     * whatever such a query could still return, on the rows, by calling the
+     * predicate again.
      *
      * Three properties worth stating because each is load bearing:
      *
@@ -14801,7 +15879,7 @@ class Route extends FOGBase
                 $orderby = 'name';
             }
 
-            $whereItems = self::handleWhereItems($whereItems);
+            $whereItems = self::handleWhereItems($whereItems, null, true);
             // If the caller passed any filter as an empty array, they mean
             // "value IN ()" — logically match nothing. Stripping the empty key
             // and letting the rest of the WHERE run would silently broaden
@@ -14810,7 +15888,9 @@ class Route extends FOGBase
             $emptyArrayFilter = false;
             if ($hadFilters) {
                 foreach ($whereItems as $v) {
-                    if (is_array($v) && count($v) < 1) {
+                    // An operator map is compiled by listem() alone. Here it
+                    // would be quoted as an IN list, so it matches nothing.
+                    if (is_array($v) && (count($v) < 1 || self::_isOperatorMap($v))) {
                         $emptyArrayFilter = true;
                         break;
                     }
@@ -14994,6 +16074,7 @@ class Route extends FOGBase
                 . '`';
             
             $whereItems = self::handleWhereItems($whereItems, $classname);
+            self::_refuseOperators($whereItems);
             // Only the /names route reads a filter from the body. GH-2203.
             if (0 === self::$_internalReadDepth
                 && count($whereItems ?: []) < 1
