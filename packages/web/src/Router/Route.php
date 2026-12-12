@@ -2545,6 +2545,13 @@ class Route extends FOGBase
      */
     private static function _sensitiveSettingKeys($classVars)
     {
+        // One read per request: the search mark and the filter exclusion
+        // both ask, and the table does not change between the two.
+        static $memo = [];
+        $memoKey = (string)$classVars['databaseTable'];
+        if (isset($memo[$memoKey])) {
+            return $memo[$memoKey];
+        }
         $keyColumn = (string)$classVars['databaseFields']['name'];
         $rows = self::$DB->query(
             'SELECT `' . $keyColumn . '` FROM `' . $classVars['databaseTable'] . '`'
@@ -2556,14 +2563,14 @@ class Route extends FOGBase
                 $keys[] = $key;
             }
         }
-        return $keys;
+        return $memo[$memoKey] = $keys;
     }
     /**
      * Marks the setting value column so a search cannot match a masked value.
      *
      * The grid column gets 'searchHide': the key column and the sensitive
      * keys. FOGManagerController searches that column as
-     * CASE WHEN key IN (bound keys) THEN NULL ELSE value END, so a sensitive
+     * CASE WHEN key IN (the keys) THEN NULL ELSE value END, so a sensitive
      * row can match a search on its key, description or category, and never
      * on its value. This is in the SQL, so rows, recordsFiltered and /count
      * agree. The DataTables column search, the global search and SearchBuilder
@@ -2984,8 +2991,9 @@ class Route extends FOGBase
                     sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
                 );
             }
+            $type = (string)self::columnType($table, $item['column']);
             if ($item['column'] !== $idColumn
-                && false === stripos(self::columnType($table, $item['column']), 'NOT NULL')
+                && false === stripos($type, 'NOT NULL')
             ) {
                 self::_sendInvalid(
                     sprintf(
@@ -2996,10 +3004,7 @@ class Route extends FOGBase
             }
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
-            if (1 === preg_match(
-                '/^(tiny|medium|long)?(text|blob)\b/i',
-                self::columnType($table, $item['column'])
-            )) {
+            if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
                 self::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
@@ -3009,7 +3014,7 @@ class Route extends FOGBase
             }
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
-            if (1 === preg_match('/^(enum|set)\b/i', self::columnType($table, $item['column']))) {
+            if (1 === preg_match('/^(enum|set)\b/i', $type)) {
                 self::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
@@ -3149,7 +3154,7 @@ class Route extends FOGBase
                 : null;
         } else {
             $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
-            $next = $rowCount > 0 && null !== $last ?self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
         }
         self::$data['recordsReturned'] = $rowCount;
         self::$data['nextCursor'] = $next;

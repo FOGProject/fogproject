@@ -960,7 +960,7 @@ abstract class FOGManagerController extends FOGBase
         if (!isset($column['db'])) {
             return '';
         }
-        $target = self::_searchTarget($column, $bindings);
+        $target = self::_searchTarget($column);
         $binding = self::bind($bindings, '%' . $str . '%', \PDO::PARAM_STR);
 
         return $target . ' LIKE ' . $binding;
@@ -969,16 +969,22 @@ abstract class FOGManagerController extends FOGBase
      * The SQL a search on a plain column matches against.
      *
      * Normally the column itself. A column with 'searchHide' (the setting
-     * value) is matched as CASE WHEN key IN (bound keys) THEN NULL ELSE
+     * value) is matched as CASE WHEN key IN (the keys) THEN NULL ELSE
      * column END, so a hidden row can match on its other columns and never on
-     * this one. The keys are bound, never quoted into the SQL.
+     * this one.
      *
-     * @param array $column   The grid column, with a 'db' key
-     * @param array $bindings Array of values for PDO bindings
+     * The keys are written as hex literals (X'...'), not bound. They come
+     * from the server's own settings table, not from the request, and a hex
+     * literal holds only [0-9a-f], so nothing needs escaping. It also keeps
+     * the expression free of placeholders: _sbString() writes its column
+     * twice for some conditions, and a placeholder repeated in one statement
+     * fails with HY093 when PDO emulation is off (PDODB sets it off).
+     *
+     * @param array $column The grid column, with a 'db' key
      *
      * @return string
      */
-    private static function _searchTarget($column, &$bindings)
+    private static function _searchTarget($column)
     {
         $plain = '`' . $column['db'] . '`';
         $hide = $column['searchHide'] ?? null;
@@ -987,7 +993,7 @@ abstract class FOGManagerController extends FOGBase
         }
         $marks = [];
         foreach ((array)$hide['keys'] as $key) {
-            $marks[] = self::bind($bindings, (string)$key, \PDO::PARAM_STR);
+            $marks[] = "X'" . bin2hex((string)$key) . "'";
         }
         return 'CASE WHEN `' . $hide['keyColumn'] . '` IN (' . implode(',', $marks)
             . ') THEN NULL ELSE ' . $plain . ' END';
@@ -1325,7 +1331,7 @@ abstract class FOGManagerController extends FOGBase
                 $filter['column']
             );
         } else {
-            $col = self::_searchTarget($column, $bindings);
+            $col = self::_searchTarget($column);
             $type = self::searchBuilderType($table, $column['db']);
         }
         $condition = isset($criterion['condition'])

@@ -6000,9 +6000,10 @@ class OpenAPI extends FOGBase
                     'Keyset paging. Send an empty value for the first page. '
                     . 'Send the nextCursor or prevCursor of an earlier '
                     . 'response for another page. The value is opaque. Do not '
-                    . 'send it with start. Every sort key must be NOT NULL and '
-                    . 'not an enum, or the answer is 400 `validation.invalid` '
-                    . '(422 on /api/v1). Use the same sort and filter as the '
+                    . 'send it with start. Every sort key must be NOT NULL, '
+                    . 'and not an enum, text or blob column, or the answer is '
+                    . '400 `validation.invalid` (422 on /api/v1). A cursor is '
+                    . 'at most 4096 bytes. Use the same sort and filter as the '
                     . 'request that made the cursor.'
                 )
             ]

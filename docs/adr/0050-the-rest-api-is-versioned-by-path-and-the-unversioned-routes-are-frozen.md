@@ -233,10 +233,10 @@ and `cursor`. They are additive under section 5.
 `op` as an operator. A client that sent such a key now gets a different result
 or a 400 `validation.invalid`.
 
-**Masked and sensitive fields are not queryable.** None of the four features
-can sort, filter, count or page on a masked or sensitive field. A setting
-`value` cannot be sorted on. A filter on `value` never counts a sensitive
-setting. These are the fixes of #2740 and #2741.
+**Masked values are not queryable.** None of the four features can sort,
+filter, count or page on a masked value. A client cannot sort on a setting
+`value`. A filter or a search on `value` never matches a masked value. These
+are the fixes of #2740 and #2741.
 
 ## Consequences
 

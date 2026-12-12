@@ -123,7 +123,7 @@ $t->check('a cursor page of 10 holds 10', 10 === count((array)$mid['data']));
 $filtered = $get('length=5&cursor=&filter=' . rawurlencode('building=1'));
 $expected = (int)$pdo->query('SELECT COUNT(*) FROM `hosts` WHERE `hostBuilding` = 1')->fetchColumn();
 $t->check('a filtered cursor page reports the filtered count', $expected === ($filtered['recordsFiltered'] ?? null));
-$second = $get('length=5&filter=' . rawurlencode('building=1') .'&cursor=' . rawurlencode((string)$filtered['nextCursor']));
+$second = $get('length=5&filter=' . rawurlencode('building=1') . '&cursor=' . rawurlencode((string)$filtered['nextCursor']));
 $t->check('a filtered second page keeps the same recordsFiltered', $expected === ($second['recordsFiltered'] ?? null));
 
 // A TEXT key is refused, so a long value never reaches a cursor.
