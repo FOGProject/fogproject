@@ -36,7 +36,8 @@
  * All text comes from PHP (data-i18n), so it is translated there.
  */
 (function($) {
-    var SEARCH_DEBOUNCE_MS = 250;
+    var SEARCH_DEBOUNCE_MS = 250,
+        LIST_POLL_MS = 10000;
 
     $.fogOverview = function(opts) {
         var root = $(opts.root);
@@ -74,6 +75,7 @@
             firstList = true,
             // A response for an item the user has since left is dropped.
             paneSeq = 0,
+            listSeq = 0,
             // The only badge classes an item may ask for.
             BADGE_CLASSES = ['text-bg-danger', 'text-bg-warning', 'text-bg-secondary'];
 
@@ -135,8 +137,10 @@
         // -----------------------------------------------------------
         // LIST
 
-        function renderList(data) {
+        // refresh: a poll redraw keeps the scroll position.
+        function renderList(data, refresh) {
             var list = $('#' + prefix + '-list'),
+                keepTop = refresh ? list.scrollTop() : 0,
                 items = (data && data[itemsKey]) || [];
             if (!items.length) {
                 list.html('<p class="text-muted small mb-0">'
@@ -173,9 +177,11 @@
             // matches are in view. Only the list scrolls, not the page.
             var active = firstList && list.find('a.active')[0];
             firstList = false;
-            list.scrollTop(active
-                ? active.offsetTop - (list.innerHeight() - active.offsetHeight) / 2
-                : 0);
+            list.scrollTop(refresh
+                ? keepTop
+                : (active
+                    ? active.offsetTop - (list.innerHeight() - active.offsetHeight) / 2
+                    : 0));
             $('#' + prefix + '-more').text(
                 data && data.more
                     ? String(pageI18n.more || '').replace('%d', items.length)
@@ -183,7 +189,8 @@
             );
         }
 
-        function loadList() {
+        function loadList(refresh) {
+            var seq = ++listSeq;
             $.ajax({
                 url: '../management/index.php?node=' + node + '&sub=' + listSub,
                 data: $.extend(
@@ -191,13 +198,20 @@
                     filterValues()
                 ),
                 dataType: 'json',
-                success: renderList
+                success: function(data) {
+                    // Drop an answer a newer request has overtaken.
+                    if (seq === listSeq) {
+                        renderList(data, refresh === true);
+                    }
+                }
             });
         }
 
         $('#' + prefix + '-search').on('input', function() {
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(loadList, SEARCH_DEBOUNCE_MS);
+            searchTimer = setTimeout(function() {
+                loadList();
+            }, SEARCH_DEBOUNCE_MS);
         });
 
         // A filter change reloads the list and the open pane, and moves the
@@ -292,6 +306,16 @@
         if (selectedId) {
             loadPane(selectedId);
         }
+
+        // Keep the list's badges current. The redraw uses the same search and
+        // filters and keeps the scroll position and the selection. A
+        // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
+        setInterval(function() {
+            if (document.hidden) {
+                return;
+            }
+            loadList(true);
+        }, LIST_POLL_MS);
 
         return {
             selectedId: function() {
