@@ -5956,6 +5956,10 @@ msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
+msgid "Failure report"
+msgstr "报告"
+
+#, fuzzy
 msgid "Failures"
 msgstr "失败"
 
@@ -10002,6 +10006,10 @@ msgstr "没有数据库工作关闭"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "是开放的，但最近没有这个主机"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "没有与此主机关联snapins"
 
 msgid "No external data to download the file from"
 msgstr ""
