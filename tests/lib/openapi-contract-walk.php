@@ -406,6 +406,9 @@ function cfwProbeNetwork($cgi, $work)
 /**
  * Starts one request as a php-cgi child, without waiting for it.
  *
+ * CFW_TRACE=1 times every request from inside the child (see
+ * openapi-contract-trace.php) and the walk prints the averages at the end.
+ *
  * stdin, stdout and stderr are files, not pipes: nothing has to read a pipe
  * while several children run.
  *
@@ -439,8 +442,14 @@ function cfwStart(array $req)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
+    $cmd = [problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'];
+    if (getenv('CFW_TRACE')) {
+        $cmd[] = '-d';
+        $cmd[] = 'auto_prepend_file=' . __DIR__ . '/openapi-contract-trace.php';
+        $env['CFW_TRACE_FILE'] = $dir . '/cfw-trace.log';
+    }
     $h['proc'] = proc_open(
-        [problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'],
+        $cmd,
         [0 => ['file', $h['in'], 'r'], 1 => ['file', $h['out'], 'w'], 2 => ['file', $h['err'], 'w']],
         $pipes,
         null,
@@ -1116,6 +1125,15 @@ if (!count($only)) {
 }
 cfwRun($jobs, $slots, $timing);
 $wall = microtime(true) - $started;
+if (getenv('CFW_TRACE') && is_file($iso['work'] . '/cfw-trace.log')) {
+    $rows = array_filter(array_map(static function ($line) {
+        return json_decode($line, true);
+    }, file($iso['work'] . '/cfw-trace.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)));
+    $avg = static function ($key) use ($rows) {
+        return round(array_sum(array_column($rows, $key)) / max(1, count($rows)), 1);
+    };
+    echo 'trace: ', count($rows), ' requests, php ', $rows ? reset($rows)['php'] : '?', ', avg startup ', $avg('startup_ms'), ' ms, request ', $avg('request_ms'), ' ms, cpu ', $avg('cpu_ms'), ' ms, ', $avg('files'), ' files, load ', $avg('load'), "\n";
+}
 
 // ---- every finding of the walk.
 foreach ($findings as $key => $msgs) {
