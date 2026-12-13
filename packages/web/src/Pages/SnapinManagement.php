@@ -110,13 +110,42 @@ class SnapinManagement extends FOGPage
          */
         parent::__construct($name);
         /**
-         * Start a new buffer (last one ended anyway)
-         * to create our template non-pack.
+         * Our template non-pack, as the create forms draw it.
          */
+        self::$_template1 = self::_argTypesSelect();
+        self::$_template2 = $this->_maker();
+        $this->headerData = [
+            _('Snapin Name'),
+            _('Protected'),
+            _('Enabled'),
+            _('Is Pack')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            []
+        ];
+    }
+    /**
+     * Generates the selector for the non-pack command templates.
+     *
+     * The constructor stores it for the create forms. The edit form asks for
+     * its own copy with an opt-out in $extra.
+     *
+     * @param string $extra raw attribute text for the select, such as
+     *                      fogNoField(). Not escaped. Empty on create.
+     *
+     * @return string
+     */
+    private static function _argTypesSelect($extra = '')
+    {
         ob_start();
         printf(
             '<select class="form-control packnotemplate d-none" '
-            . 'name="argTypes" id="argTypes">'
+            . 'name="argTypes" id="argTypes"'
+            . $extra
+            . '>'
             . '<option value="">- %s -</option>',
             _('Please select an option')
         );
@@ -131,20 +160,7 @@ class SnapinManagement extends FOGPage
             unset($cmd);
         }
         echo '</select>';
-        self::$_template1 = ob_get_clean();
-        self::$_template2 = $this->_maker();
-        $this->headerData = [
-            _('Snapin Name'),
-            _('Protected'),
-            _('Enabled'),
-            _('Is Pack')
-        ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            []
-        ];
+        return ob_get_clean();
     }
     /**
      * Generates the selector for Snapin Packs.
@@ -285,10 +301,12 @@ class SnapinManagement extends FOGPage
      * cannot drift apart. Empty is any OS (schema 466).
      *
      * @param string $selected the current value
+     * @param string $extra    raw attribute text for the select, such as
+     *                         fogField('os'). Not escaped. Empty on create.
      *
      * @return string
      */
-    private static function _osSelect($selected)
+    private static function _osSelect($selected, $extra = '')
     {
         // Literal _() calls, so the string extraction finds the labels. The
         // values are Snapin::OSES.
@@ -298,7 +316,9 @@ class SnapinManagement extends FOGPage
             'linux' => _('Linux'),
             'darwin' => _('macOS')
         ];
-        $html = '<select class="form-control" name="os" id="snapinos">';
+        $html = '<select class="form-control" name="os" id="snapinos"'
+            . $extra
+            . '>';
         foreach (Snapin::OSES as $value) {
             $html .= '<option value="' . $value . '"'
                 . ((string)$selected === (string)$value ? ' selected' : '')
@@ -931,12 +951,16 @@ class SnapinManagement extends FOGPage
 
         $selectFiles = '<select class='
             . '"snapinfileexist-input cmdlet3 form-control fog-select2" '
-            . 'name="snapinfileexist" id="snapinfileexist">'
+            . 'name="snapinfileexist" id="snapinfileexist"'
+            . self::fogField('file')
+            . '>'
             . $this->_snapinFileOptions($snapinfileexists)[0]
             . '</select>';
 
         $packtypes = '<select class="form-control" '
-            . 'name="packtype" id="snapinpack">'
+            . 'name="packtype" id="snapinpack"'
+            . self::fogField('packtype')
+            . '>'
             . '<option value="0"'
             . (
                 $packtype == 0 ?
@@ -972,7 +996,11 @@ class SnapinManagement extends FOGPage
                 'text',
                 'snapin',
                 $snapin,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -983,13 +1011,18 @@ class SnapinManagement extends FOGPage
                 'description',
                 _('Snapin Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
                 'snapinpack',
                 _('Snapin Type')
             ) => $packtypes . $help['type'],
+            // The template picker only pre-fills the command fields in the
+            // browser; it writes no column, so it opts out.
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
                 'argTypes',
@@ -999,7 +1032,8 @@ class SnapinManagement extends FOGPage
                 $labelClass . ' packtemplate d-none',
                 'packTypes',
                 _('Snapin Pack Template')
-            ) => self::$_template1 . self::$_template2 . $help['template'],
+            ) => self::_argTypesSelect(self::fogNoField())
+            . self::$_template2 . $help['template'],
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
                 'snaprw',
@@ -1015,7 +1049,12 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'snaprw',
-                $rw
+                $rw,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('runWith')
             ),
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
@@ -1032,8 +1071,15 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'snaprwa',
-                $rwa
+                $rwa,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('runWithArgs')
             ) . $help['packargs'],
+            // The upload is a file, not a column: the post turns it into the
+            // file name, the hash and the size, so it opts out.
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
@@ -1049,7 +1095,12 @@ class SnapinManagement extends FOGPage
                     '',
                     'file',
                     'snapinfile',
-                    ''
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
             ) . self::makeInput(
                 'form-control filedisp cmdlet3',
@@ -1062,7 +1113,8 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                // No name, so it posts nothing.
+                self::fogNoField(),
                 true
             )
             . '</div>',
@@ -1083,7 +1135,12 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'args',
-                $args
+                $args,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('args')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1100,7 +1157,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isprot
+                $isprot . self::fogField('protected')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1117,7 +1174,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isen
+                $isen . self::fogField('isEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1134,7 +1191,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isrep
+                $isrep . self::fogField('toReplicate')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1151,7 +1208,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $ishid
+                $ishid . self::fogField('hide')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1168,14 +1225,14 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isbefore
+                $isbefore . self::fogField('beforeSoftware')
             )
             . self::_beforeSoftwareHelp(),
             self::makeLabel(
                 $labelClass,
                 'snapinos',
                 _('Run on')
-            ) => self::_osSelect($snapinOS),
+            ) => self::_osSelect($snapinOS, self::fogField('os')),
             self::makeLabel(
                 $labelClass,
                 'timeout',
@@ -1189,7 +1246,12 @@ class SnapinManagement extends FOGPage
                 '0',
                 'number',
                 'timeout',
-                $timeout
+                $timeout,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('timeout')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1203,7 +1265,7 @@ class SnapinManagement extends FOGPage
                 $returnCodes,
                 false,
                 false,
-                'rows="5"'
+                'rows="5"' . self::fogField('returnCodes')
             )
             . '<p class="form-text">'
             // The default comes from Snapin, so the text cannot drift from it.
@@ -1246,7 +1308,10 @@ class SnapinManagement extends FOGPage
                 -1,
                 'min="' . Snapin::REBOOT_RERUNS_MIN . '" '
                 . 'max="' . Snapin::REBOOT_RERUNS_MAX . '"'
+                . self::fogField('rerunLimit')
             ),
+            // The action radios set two columns, reboot and shutdown, so
+            // they opt out.
             self::makeLabel(
                 $labelClass,
                 'noaction',
@@ -1262,7 +1327,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $noaction
+                $noaction . self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -1279,7 +1344,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $reboot
+                $reboot . self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -1296,8 +1361,9 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $shutdown
+                $shutdown . self::fogNoField()
             ),
+            // A read-only display of the built command: it writes no column.
             self::makeLabel(
                 $labelClass,
                 'snapincmd',
@@ -1313,7 +1379,7 @@ class SnapinManagement extends FOGPage
                 '',
                 false,
                 false,
-                '',
+                self::fogNoField(),
                 true
             )
         ];

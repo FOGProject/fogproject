@@ -3053,7 +3053,7 @@ abstract class FOGPage extends FOGBase
                 -1,
                 -1,
                 ($useAD ? 'checked' : '')
-                . $declare()
+                . $declare('useAD')
             );
             $adEnabledLabel = _('Enable Domain Joining');
         }
@@ -3896,6 +3896,8 @@ abstract class FOGPage extends FOGBase
             );
         } elseif ($this->obj instanceof Image || $this->obj instanceof Snapin) {
             $extra .= '<br/>';
+            // The box is posted by the delete request, never by an edit save,
+            // so it opts out (#2748).
             $extra .= self::makeLabel(
                 'col-form-label',
                 'andFile',
@@ -3904,7 +3906,13 @@ abstract class FOGPage extends FOGBase
                     'andFile',
                     '',
                     'checkbox',
-                    'andFile'
+                    'andFile',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
                 . ' '
                 . _('Remove file data')

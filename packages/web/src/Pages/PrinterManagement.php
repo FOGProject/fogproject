@@ -105,11 +105,20 @@ class PrinterManagement extends FOGPage
      * @param array $values current field values keyed by
      *                      printer/description/port/inf/ip/config/
      *                      configFile/model
+     * @param bool  $edit   true on the edit page: each input then declares the
+     *                      column it writes (#2748). The create forms pass
+     *                      false and emit no declaration.
      *
      * @return string the concatenated form-section markup
      */
-    private function _printerFormSections(array $values)
+    private function _printerFormSections(array $values, $edit = false)
     {
+        // $f(key) is the declaration of one input; $none opts one out. Both are
+        // empty on a create form, so its markup is unchanged.
+        $f = static function ($key) use ($edit) {
+            return $edit ? self::fogField($key) : '';
+        };
+        $none = $edit ? self::fogNoField() : '';
         $printer = $values['printer'] ?? '';
         $description = $values['description'] ?? '';
         $port = $values['port'] ?? '';
@@ -135,10 +144,15 @@ class PrinterManagement extends FOGPage
             'printertype',
             $printerTypes,
             $config,
-            true
+            true,
+            '',
+            false,
+            $f('config')
         );
+        // Copy-from only fills the other inputs in the browser; it writes no
+        // column, so it opts out.
         $printercopySelector = (new PrinterManager())
-            ->buildSelectBox('', 'printercopy');
+            ->buildSelectBox('', 'printercopy', 'name', '', false, 'id', '', $none);
 
         // Common block: copy-from, type, name and description are shared by
         // every type and always visible.
@@ -168,7 +182,11 @@ class PrinterManagement extends FOGPage
                 'text',
                 'printer',
                 $printer,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                $f('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -179,7 +197,10 @@ class PrinterManagement extends FOGPage
                 'description',
                 _('Printer Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                $f('description')
             ),
             // Design 0010 section 2. Optional, and empty is the normal
             // state: Items\Printer::uri() derives one from the type and the
@@ -203,7 +224,12 @@ class PrinterManagement extends FOGPage
                 'socket://10.0.4.20:9100',
                 'text',
                 'uri',
-                $uri
+                $uri,
+                false,
+                false,
+                -1,
+                -1,
+                $f('uri')
             )
         ];
 
@@ -229,7 +255,12 @@ class PrinterManagement extends FOGPage
                 _('Printer Configuration File'),
                 'text',
                 'configfilenetwork',
-                $configFile
+                $configFile,
+                false,
+                false,
+                -1,
+                -1,
+                $f('configFile')
             )
         ];
         self::$HookManager->processEvent(
@@ -253,7 +284,12 @@ class PrinterManagement extends FOGPage
                 '9100',
                 'text',
                 'portiprint',
-                $port
+                $port,
+                false,
+                false,
+                -1,
+                -1,
+                $f('port')
             ),
             self::makeLabel(
                 $labelClass,
@@ -265,7 +301,12 @@ class PrinterManagement extends FOGPage
                 _('Printer Configuration File'),
                 'text',
                 'configfileiprint',
-                $configFile
+                $configFile,
+                false,
+                false,
+                -1,
+                -1,
+                $f('configFile')
             )
         ];
         self::$HookManager->processEvent(
@@ -289,7 +330,12 @@ class PrinterManagement extends FOGPage
                 'C:\Windows\System32\Drivers\printer.inf',
                 'text',
                 'infcups',
-                $inf
+                $inf,
+                false,
+                false,
+                -1,
+                -1,
+                $f('file')
             ),
             self::makeLabel(
                 $labelClass,
@@ -301,7 +347,12 @@ class PrinterManagement extends FOGPage
                 _('192.168.1.252 or printer.example.com:9100'),
                 'text',
                 'ipcups',
-                $ip
+                $ip,
+                false,
+                false,
+                -1,
+                -1,
+                $f('ip')
             ),
             self::makeLabel(
                 $labelClass,
@@ -313,7 +364,12 @@ class PrinterManagement extends FOGPage
                 _('Printer Configuration File'),
                 'text',
                 'configfilecups',
-                $configFile
+                $configFile,
+                false,
+                false,
+                -1,
+                -1,
+                $f('configFile')
             )
         ];
         self::$HookManager->processEvent(
@@ -338,7 +394,12 @@ class PrinterManagement extends FOGPage
                 '9100',
                 'text',
                 'portlocal',
-                $port
+                $port,
+                false,
+                false,
+                -1,
+                -1,
+                $f('port')
             ),
             self::makeLabel(
                 $labelClass,
@@ -350,7 +411,12 @@ class PrinterManagement extends FOGPage
                 'C:\Windows\System32\Drivers\printer.inf',
                 'text',
                 'inflocal',
-                $inf
+                $inf,
+                false,
+                false,
+                -1,
+                -1,
+                $f('file')
             ),
             self::makeLabel(
                 $labelClass,
@@ -363,7 +429,11 @@ class PrinterManagement extends FOGPage
                 'text',
                 'iplocal',
                 $ip,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                $f('ip')
             ),
             self::makeLabel(
                 $labelClass,
@@ -375,7 +445,12 @@ class PrinterManagement extends FOGPage
                 _('Printer Model'),
                 'text',
                 'modellocal',
-                $model
+                $model,
+                false,
+                false,
+                -1,
+                -1,
+                $f('model')
             ),
             self::makeLabel(
                 $labelClass,
@@ -387,7 +462,12 @@ class PrinterManagement extends FOGPage
                 _('Printer Configuration File'),
                 'text',
                 'configfilelocal',
-                $configFile
+                $configFile,
+                false,
+                false,
+                -1,
+                -1,
+                $f('configFile')
             )
         ];
         self::$HookManager->processEvent(
@@ -641,7 +721,8 @@ class PrinterManagement extends FOGPage
                     filter_input(INPUT_POST, 'uri') ?:
                     $this->obj->get('uri')
                 )
-            ]
+            ],
+            true
         );
 
         $buttons = self::makeButton(
