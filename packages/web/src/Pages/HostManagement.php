@@ -3855,7 +3855,10 @@ class HostManagement extends FOGPage
             $user,
             $pass,
             true,
-            true
+            true,
+            // The AD tab has no product key field, and override=true would
+            // blank the stored key (#2754). Pass the current one back.
+            $this->obj->get('productKey')
         );
         // Older forms and integrations do not submit the marker. Keep their
         // AD update path unchanged and do not read directory-operation POST fields.
