@@ -210,9 +210,36 @@ function cfxApplyConstraints(\PDO $pdo, $name)
     // the test output.
     $log = (string)tempnam(sys_get_temp_dir(), 'cfx-fk-');
     $prior = ini_set('error_log', $log);
+    // Speed: the reconciler adds each foreign key with its own ALTER, and
+    // with FOREIGN_KEY_CHECKS on each ALTER copies the whole table. Take the
+    // reconciler's own plan and send one ALTER per table instead, so each
+    // table is rebuilt once (#2782). applyConstraints() below then runs the
+    // real path over the result and must find nothing left to add.
+    $byTable = [];
+    $plan = \FOG\Db\SchemaReconciler::planConstraints(
+        \FOG\Db\SchemaReconciler::constraints(),
+        \FOG\Db\SchemaReconciler::snapshot(),
+        \FOG\Db\SchemaReconciler::constraintSnapshot(),
+        null,
+        \FOG\Db\SchemaReconciler::nullableSnapshot()
+    );
+    foreach ($plan as $sql) {
+        if (preg_match('/^ALTER TABLE (`[^`]+`) (ADD CONSTRAINT .+)$/', $sql, $m)) {
+            $byTable[$m[1]][] = $m[2];
+        }
+    }
+    foreach ($byTable as $table => $adds) {
+        $pdo->exec('ALTER TABLE ' . $table . ' ' . implode(', ', $adds));
+    }
     \FOG\Db\SchemaReconciler::applyConstraints();
     ini_set('error_log', (string)$prior);
+    $late = (string)@file_get_contents($log);
     @unlink($log);
+    // Each key the real path still had to add is one logged line: the
+    // batched ALTERs must have left it nothing.
+    if ('' !== trim($late)) {
+        throw new \RuntimeException('applyConstraints() still added keys after the batch: ' . $late);
+    }
     $failures = \FOG\Db\SchemaReconciler::constraintFailures();
     if (count($failures)) {
         throw new \RuntimeException('constraints refused: ' . json_encode($failures));
