@@ -1,0 +1,507 @@
+<?php
+/**
+ * A snapin upload touches the node only after save() succeeds (#2774).
+ *
+ * SnapinManagement::snapinGeneralPost() used to unlink the existing file on
+ * the master node, put the new one and queue the old one for deletion BEFORE
+ * editPost() called save(). A save that EditConflict refused (HTTP 409) or
+ * that failed then left the node with the new file, or without the old one,
+ * and the old file queued for deletion, while the row still named the old
+ * file and hash.
+ *
+ * Now the upload goes to a temporary name first, the existing file is moved
+ * aside (renamed, not deleted), and the upload is moved into place after
+ * save() succeeds. This test drives the real editPost() against a real
+ * database and a recording FOGSSH stand-in:
+ *
+ * - a new file name: put(tmp), rename(dest, aside) when dest exists,
+ *   rename(tmp, dest), unlinkFile(aside); the row takes the file, hash and
+ *   size; one queue row names the old file;
+ * - a stale baseline with an upload: 409, put(tmp), the move-aside, then
+ *   unlinkFile(tmp) and rename(aside, dest); the row and the queue unchanged;
+ * - the same file name: as the first, no queue row;
+ * - no upload: no SSH call at all;
+ * - the post-save rename fails: 500, the row saved, the original put back,
+ *   the message names tmp;
+ * - the move-aside fails before the save: the request fails, nothing saved;
+ * - put() throws: the request fails, tmp is unlinked, the session closed.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it,
+ * as every database test does. It makes its own scratch database,
+ * fog_editfield_snapinup_<pid>, and drops it.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/snapin-upload-after-save-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP snapin upload after save DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('snapinup');
+$t = new FogChecks();
+
+/**
+ * The real snapin page, stubbed as EfdPageStub says.
+ */
+class SupPage extends \FOG\Pages\SnapinManagement
+{
+    use EfdPageStub;
+}
+
+/**
+ * A FOGSSH stand-in that records every call and keeps a small file set, so a
+ * test reads where the node's files end up. $fail names the calls that
+ * answer false; $putThrows makes put() throw after it wrote a partial file.
+ */
+class SupSsh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    public $calls = [];
+    /** @var array<int, string> */
+    public $files = [];
+    /** @var array<int, string> */
+    public $fail = [];
+    public $putThrows = false;
+
+    public function connect($a = '', $port = 22)
+    {
+        $this->calls[] = ['connect'];
+        return true;
+    }
+
+    public function sftp()
+    {
+        $this->calls[] = ['sftp'];
+        return $this;
+    }
+
+    public function exists($path)
+    {
+        $this->calls[] = ['exists', $path];
+        return in_array($path, $this->files, true);
+    }
+
+    public function sftp_mkdir($dir)
+    {
+        $this->calls[] = ['sftp_mkdir', $dir];
+        return !in_array('sftp_mkdir', $this->fail, true);
+    }
+
+    public function put($local, $remote)
+    {
+        $this->calls[] = ['put', $remote];
+        $this->files[] = $remote;
+        if ($this->putThrows) {
+            throw new \RuntimeException('transfer broke');
+        }
+        return true;
+    }
+
+    public function unlinkFile($path)
+    {
+        $this->calls[] = ['unlinkFile', $path];
+        if (in_array('unlinkFile', $this->fail, true)) {
+            return false;
+        }
+        $this->files = array_values(array_diff($this->files, [$path]));
+        return true;
+    }
+
+    public function sftp_rename($from, $to)
+    {
+        $this->calls[] = ['sftp_rename', $from, $to];
+        // 'rename:<from suffix pattern>' fails a rename whose source matches.
+        foreach ($this->fail as $f) {
+            if (0 === strpos($f, 'rename:') && false !== strpos($from, substr($f, 7))) {
+                return false;
+            }
+        }
+        $this->files = array_values(array_diff($this->files, [$from]));
+        $this->files[] = $to;
+        return true;
+    }
+
+    public function disconnect()
+    {
+        $this->calls[] = ['disconnect'];
+        return true;
+    }
+}
+
+const SUP_PATH = '/opt/fog/snapins';
+
+// The master node: the fields the upload reads, every other field set so the
+// node is valid.
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'MASTER_STORAGE_NODE',
+    function ($arguments) {
+        $node = new \FOG\Items\StorageNode();
+        $prop = new \ReflectionProperty($node, 'databaseFields');
+        $prop->setAccessible(true);
+        foreach (array_keys((array)$prop->getValue($node)) as $key) {
+            $node->set($key, 1);
+        }
+        $node->set('snapinpath', SUP_PATH);
+        $node->set('ip', '127.0.0.1');
+        $node->set('user', 'u');
+        $node->set('pass', 'p');
+        $node->set('sshport', 22);
+        // The edit page lists the node's snapin files.
+        $node->set('snapinfiles', ['a.sh', 'b.sh']);
+        $arguments['StorageNode'] = $node;
+    }
+);
+
+/**
+ * One snapin (file a.sh, in storage group 1) and an empty queue.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return void
+ */
+function supSeed(\PDO $pdo)
+{
+    foreach (['snapins', 'snapinGroupAssoc', 'nfsGroups', 'fileDeleteQueue', 'taskStates'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
+    $pdo->exec(
+        'INSERT INTO `snapins` (`sID`, `sName`, `sDesc`, `sFilePath`, `sArgs`, `sReboot`, `sRunWith`,'
+        . ' `sRunWithArgs`, `snapinProtect`, `sEnabled`, `sReplicate`, `sShutdown`, `sHideLog`,'
+        . ' `sTimeout`, `sPackType`, `sHash`, `sSize`, `sReturnCodes`, `sRerunLimit`,'
+        . " `sBeforeSoftware`, `sOS`) VALUES (1, 'upsnapin', 'original description', 'a.sh', '', '0',"
+        . " '/bin/bash', '', 0, 1, 0, 0, 0, 30, 0, 'stored-hash-abc', 4096, '0=success', 3, 0, 'windows')"
+    );
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (1, 1, 1)');
+    // The queued state the delete queue row names.
+    $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`, `tsDescription`) VALUES (1, 'Queued', 'queued')");
+}
+
+/**
+ * The general tab's POST as the page renders it.
+ *
+ * @return array
+ */
+function supGeneralPost()
+{
+    efdRequest('snapin', '', []);
+    $doc = efdParse(efdRender(SupPage::class, 'snapin'));
+    foreach (efdForms($doc, 'snapin') as list($tab, $form)) {
+        if ('snapin-general' === $tab) {
+            return efdDefaults(efdElements($form));
+        }
+    }
+    return [];
+}
+
+/**
+ * Post the general tab, with an upload when $upload names a file.
+ *
+ * @param array       $post   the POST fields
+ * @param string|null $upload the uploaded file's name, or null for none
+ * @param SupSsh      $ssh    the recording stand-in
+ *
+ * @return array [status, error]
+ */
+function supPost(array $post, $upload, SupSsh $ssh)
+{
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+    $local = null;
+    if (null !== $upload) {
+        $local = tempnam(sys_get_temp_dir(), 'supup');
+        file_put_contents($local, 'new snapin body');
+    }
+    efdRequest('snapin', 'snapin-general', $post);
+    if (null !== $local) {
+        $_FILES['snapinfile'] = [
+            'name' => $upload, 'type' => '', 'tmp_name' => $local, 'error' => 0,
+            'size' => filesize($local)
+        ];
+    }
+    $page = new SupPage();
+    $status = 0;
+    $error = '';
+    try {
+        $page->editPost();
+    } catch (EfdSent $sent) {
+        $status = $sent->status;
+        $error = (string)($sent->body['error'] ?? '');
+    } finally {
+        if (null !== $local) {
+            @unlink($local);
+        }
+    }
+    return [$status, $error];
+}
+
+/**
+ * The names of the recorded calls that change the node.
+ *
+ * @param SupSsh $ssh the stand-in
+ *
+ * @return array list of [name, args...]
+ */
+function supWrites(SupSsh $ssh)
+{
+    return array_values(array_filter($ssh->calls, static function ($c) {
+        return in_array($c[0], ['put', 'unlinkFile', 'sftp_rename'], true);
+    }));
+}
+
+$queueRows = static function () use ($pdo) {
+    return $pdo->query('SELECT `fdqPathName`, `fdqPathType` FROM `fileDeleteQueue` ORDER BY `fdqID`')
+        ->fetchAll(\PDO::FETCH_ASSOC);
+};
+$asideOf = static function ($tmp) {
+    return str_replace('.fogupload-', '.fogold-', $tmp);
+};
+$sorted = static function (array $list) {
+    sort($list);
+    return $list;
+};
+$tmpName = static function ($call) {
+    return 1 === preg_match('~^' . preg_quote(SUP_PATH, '~') . '/[^/]+\.fogupload-[0-9a-f]{12}$~', (string)$call[1]);
+};
+
+// One throwaway post first, so the first request's own writes are not an
+// edit's (see the other edit-field tests).
+supSeed($pdo);
+supPost(supGeneralPost(), null, new SupSsh());
+
+// a) A new file name.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$row = efdRow($pdo, 'snapins', 'sID');
+$t->check("a) new name: 202 [$status $error]", 202 === $status);
+$t->check(
+    'a) the writes are put(tmp), rename(dest, aside), rename(tmp, dest), unlinkFile(aside), in that order',
+    4 === count($w)
+    && 'put' === $w[0][0] && $tmpName($w[0])
+    && ['sftp_rename', SUP_PATH . '/b.sh', $asideOf($w[0][1])] === $w[1]
+    && ['sftp_rename', $w[0][1], SUP_PATH . '/b.sh'] === $w[2]
+    && ['unlinkFile', $asideOf($w[0][1])] === $w[3]
+);
+$t->check(
+    'a) the node ends with a.sh and the new b.sh only',
+    [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'] === $sorted($ssh->files)
+);
+$t->check(
+    'a) the old file a.sh is never unlinked',
+    !in_array(['unlinkFile', SUP_PATH . '/a.sh'], $ssh->calls, true)
+);
+$t->check(
+    'a) the row takes the new file, hash and size',
+    'b.sh' === $row['sFilePath'] && hash('sha512', 'new snapin body') === $row['sHash']
+    && '15' === (string)$row['sSize']
+);
+$t->check(
+    'a) exactly one queue row, for the old file',
+    [['fdqPathName' => 'a.sh', 'fdqPathType' => 'Snapin']] === $queueRows()
+);
+$t->check('a) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// b) A stale baseline with an upload: 409.
+supSeed($pdo);
+$baseline = (new \FOG\Items\Snapin(1))->editBaselineData();
+$pdo->exec("UPDATE `snapins` SET `sDesc` = 'desc-by-other' WHERE `sID` = 1");
+$post = supGeneralPost();
+$post['description'] = 'desc-by-me';
+$post['fog_base'] = json_encode(['node' => 'snapin', 'id' => 1] + $baseline);
+$before = efdRow($pdo, 'snapins', 'sID');
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$t->check("b) stale baseline: 409 [$status $error]", 409 === $status);
+$t->check(
+    'b) the writes are put(tmp), rename(dest, aside), unlinkFile(tmp), rename(aside, dest)',
+    4 === count($w)
+    && 'put' === $w[0][0] && $tmpName($w[0])
+    && ['sftp_rename', SUP_PATH . '/b.sh', $asideOf($w[0][1])] === $w[1]
+    && ['unlinkFile', $w[0][1]] === $w[2]
+    && ['sftp_rename', $asideOf($w[0][1]), SUP_PATH . '/b.sh'] === $w[3]
+);
+$t->check(
+    'b) the node ends with the original files, no temp or aside file',
+    [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'] === $sorted($ssh->files)
+);
+$t->check('b) the snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
+$t->check('b) the delete queue is unchanged', [] === $queueRows());
+$t->check('b) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// c) The same file name.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh'];
+list($status, $error) = supPost($post, 'a.sh', $ssh);
+$w = supWrites($ssh);
+$row = efdRow($pdo, 'snapins', 'sID');
+$t->check("c) same name: 202 [$status $error]", 202 === $status);
+$t->check(
+    'c) the writes are put(tmp), rename(dest, aside), rename(tmp, dest), unlinkFile(aside), in that order',
+    4 === count($w)
+    && 'put' === $w[0][0] && $tmpName($w[0])
+    && ['sftp_rename', SUP_PATH . '/a.sh', $asideOf($w[0][1])] === $w[1]
+    && ['sftp_rename', $w[0][1], SUP_PATH . '/a.sh'] === $w[2]
+    && ['unlinkFile', $asideOf($w[0][1])] === $w[3]
+);
+$t->check('c) no queue row', [] === $queueRows());
+$t->check(
+    'c) the row takes the new hash and size',
+    'a.sh' === $row['sFilePath'] && hash('sha512', 'new snapin body') === $row['sHash']
+    && '15' === (string)$row['sSize']
+);
+
+// d) No upload.
+supSeed($pdo);
+$post = supGeneralPost();
+$post['description'] = 'changed description';
+$ssh = new SupSsh();
+list($status, $error) = supPost($post, null, $ssh);
+$t->check("d) no upload: 202 [$status $error]", 202 === $status);
+$t->check('d) no SSH call at all', [] === $ssh->calls);
+$t->check(
+    'd) the save works',
+    'changed description' === efdRow($pdo, 'snapins', 'sID')['sDesc']
+);
+$t->check('d) no queue row', [] === $queueRows());
+
+// e) The rename of tmp to dest fails after the save: 500, the row is saved,
+// the original is put back, and the message names the temporary file.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh'];
+$ssh->fail = ['rename:.fogupload-'];
+list($status, $error) = supPost($post, 'a.sh', $ssh);
+$w = supWrites($ssh);
+$row = efdRow($pdo, 'snapins', 'sID');
+$t->check("e) the post-save rename fails: 500 [$status $error]", 500 === $status);
+$t->check(
+    'e) the row is saved',
+    hash('sha512', 'new snapin body') === $row['sHash'] && '15' === (string)$row['sSize']
+);
+$t->check(
+    'e) the aside is renamed back to dest',
+    isset($w[3]) && ['sftp_rename', $asideOf($w[0][1]), SUP_PATH . '/a.sh'] === $w[3]
+    && in_array(SUP_PATH . '/a.sh', $ssh->files, true)
+    && !in_array($asideOf($w[0][1]), $ssh->files, true)
+);
+$t->check(
+    'e) the message names the temporary file',
+    isset($w[0][1]) && false !== strpos($error, $w[0][1])
+);
+$t->check('e) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// e2) The post-save rename fails AND putting the original back fails: the
+// 500 names both files, so an admin can find each one.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh'];
+$ssh->fail = ['rename:.fogupload-', 'rename:.fogold-'];
+list($status, $error) = supPost($post, 'a.sh', $ssh);
+$w = supWrites($ssh);
+$t->check("e2) both renames fail: 500 [$status]", 500 === $status);
+$t->check(
+    'e2) the message names the temporary file and the original',
+    isset($w[0][1])
+    && false !== strpos($error, $w[0][1])
+    && false !== strpos($error, $asideOf($w[0][1]))
+);
+$t->check('e2) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// f) The move-aside fails before the save: the request fails, the row is
+// unchanged, tmp is unlinked, no queue row.
+supSeed($pdo);
+$post = supGeneralPost();
+$post['description'] = 'desc-should-not-save';
+$before = efdRow($pdo, 'snapins', 'sID');
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/b.sh'];
+$ssh->fail = ['rename:/b.sh'];
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$t->check("f) the move-aside fails: the request fails [$status $error]", $status >= 400);
+$t->check(
+    'f) the writes are put(tmp), rename(dest, aside), unlinkFile(tmp)',
+    3 === count($w) && 'put' === $w[0][0] && $tmpName($w[0])
+    && ['sftp_rename', SUP_PATH . '/b.sh', $asideOf($w[0][1])] === $w[1]
+    && ['unlinkFile', $w[0][1]] === $w[2]
+);
+$t->check('f) the snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
+$t->check('f) the node holds only the original b.sh', [SUP_PATH . '/b.sh'] === $sorted($ssh->files));
+$t->check('f) no queue row', [] === $queueRows());
+$t->check('f) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// g) put() throws mid-transfer: the request fails, the row is unchanged, tmp
+// is unlinked, the session is disconnected.
+supSeed($pdo);
+$post = supGeneralPost();
+$post['description'] = 'desc-should-not-save';
+$before = efdRow($pdo, 'snapins', 'sID');
+$ssh = new SupSsh();
+$ssh->putThrows = true;
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$t->check("g) put throws: the request fails [$status $error]", $status >= 400);
+$t->check(
+    'g) tmp is unlinked and nothing is left on the node',
+    2 === count($w) && 'put' === $w[0][0] && ['unlinkFile', $w[0][1]] === $w[1] && [] === $ssh->files
+);
+$t->check('g) the snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
+$t->check('g) no queue row', [] === $queueRows());
+$t->check('g) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// b2) A refused save whose rename back also fails: still a 409, and the PHP
+// error log (written whatever FOG_LOG_ERROR says) names where the original
+// now sits and where it belongs.
+supSeed($pdo);
+$baseline = (new \FOG\Items\Snapin(1))->editBaselineData();
+$pdo->exec("UPDATE `snapins` SET `sDesc` = 'desc-by-other' WHERE `sID` = 1");
+$post = supGeneralPost();
+$post['description'] = 'desc-by-me';
+$post['fog_base'] = json_encode(['node' => 'snapin', 'id' => 1] + $baseline);
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/b.sh'];
+$ssh->fail = ['rename:.fogold-'];
+$logFile = tempnam(sys_get_temp_dir(), 'sup-log-');
+$oldLog = ini_set('error_log', $logFile);
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+ini_set('error_log', (string)$oldLog);
+$logged = (string)file_get_contents($logFile);
+unlink($logFile);
+$w = supWrites($ssh);
+$t->check("b2) still a 409 [$status]", 409 === $status);
+$t->check(
+    'b2) the log names the aside path and the destination',
+    isset($w[0][1])
+    && false !== strpos($logged, $asideOf($w[0][1]))
+    && false !== strpos($logged, SUP_PATH . '/b.sh')
+);
+$t->check('b2) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// m) The snapin directory cannot be created: the request fails before any
+// write, and the session is disconnected.
+supSeed($pdo);
+$post = supGeneralPost();
+$before = efdRow($pdo, 'snapins', 'sID');
+$ssh = new SupSsh();
+$ssh->fail = ['sftp_mkdir'];
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$t->check("m) mkdir fails: the request fails [$status]", $status >= 400);
+$t->check('m) nothing is put on the node', [] === supWrites($ssh));
+$t->check('m) the snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
+$t->check('m) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+$t->finish();
