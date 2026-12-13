@@ -1420,6 +1420,33 @@ class OpenAPI extends FOGBase
                 )
             ];
         }
+        // ?expand adds <token>_total and <token>_truncated beside each to-many
+        // token (see _expandNote()). Both are described, so a v1 response
+        // that carries them is still inside the closed object.
+        foreach (Route::relationMap($class) as $token => $rel) {
+            if (empty($rel['many'])) {
+                continue;
+            }
+            $shape['fields'][$token . '_total'] = [
+                'type' => 'integer',
+                'readOnly' => true,
+                'x-fog-computed' => true,
+                'description' => sprintf(
+                    _('With ?expand=%s: how many %s the object has.'),
+                    $token,
+                    $token
+                )
+            ];
+            $shape['fields'][$token . '_truncated'] = [
+                'type' => 'boolean',
+                'readOnly' => true,
+                'x-fog-computed' => true,
+                'description' => sprintf(
+                    _('With ?expand=%s: true when the array holds fewer than all of them.'),
+                    $token
+                )
+            ];
+        }
         // The list grid replaces these columns with display text. The column
         // type (a varchar(20), a char(1)) does not describe it.
         if ('host' === $class) {
@@ -1960,9 +1987,9 @@ class OpenAPI extends FOGBase
         if (self::$_v1) {
             // The router answers 404 for every /api/v1/agent/* path (Route
             // constructor: the agent channel has its own version), so v1 never
-            // served the agent token and enrollment lists. The unversioned
-            // document keeps them.
-            foreach (['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}'] as $agentPath) {
+            // served the agent token and enrollment lists, nor the enrollment
+            // decision. The unversioned document keeps them.
+            foreach (['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'] as $agentPath) {
                 unset($paths[$agentPath]);
             }
         }
@@ -2042,21 +2069,25 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.')
-                . self::_createRefusedNote($class),
+                _('Also reachable as /create and /new.'),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
                     self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
+                    . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_idempotencyInProgress()
                 )
+                // On v1 the refusal is the 422 validation.* answer, which also
+                // carries the Idempotency-Key reuse: two meanings, so the
+                // refusal is its own sentence after the reuse one.
                 + self::_errorResponse(
                     '422',
-                    self::_idempotencyKeyReused() . self::_createRefusedNote($class)
+                    self::_idempotencyKeyReused()
+                    . (self::$_v1 ? self::_createRefusedNote($class) : '')
                 )
                 + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
                 [['$ref' => '#/components/parameters/IdempotencyKey']],
@@ -3263,7 +3294,11 @@ class OpenAPI extends FOGBase
                 'format' => ['type' => 'string', 'enum' => ['fog-export']],
                 'version' => ['type' => 'integer'],
                 'type' => ['type' => 'string'],
-                'exported' => ['type' => 'string', 'format' => 'date-time'],
+                // On v1 every date-time is nullable (the StorageEpoch window
+                // answers null for a value near the boundary); the export
+                // stamp is the same rule.
+                'exported' => ['type' => 'string', 'format' => 'date-time']
+                    + (self::$_v1 ? ['nullable' => true] : []),
                 'truncated' => ['type' => 'boolean'],
                 'rows' => [
                     'type' => 'array',
@@ -5909,8 +5944,17 @@ class OpenAPI extends FOGBase
                     '',
                     'logfiles',
                     _('Read a server log'),
-                    '',
-                    $json(['type' => 'object'], _('Log contents.'))
+                    _('The log files a storage node reports. A node that is '
+                        . 'offline answers an empty string.'),
+                    $json(
+                        [
+                            'oneOf' => [
+                                ['type' => 'array', 'items' => ['type' => 'string']],
+                                ['type' => 'string']
+                            ]
+                        ],
+                        _('The log file paths, or an empty string for an offline node.')
+                    )
                     + self::_errorResponse(
                         '404',
                         _('No storage node with that id.')

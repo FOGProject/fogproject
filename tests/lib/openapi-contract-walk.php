@@ -79,6 +79,31 @@ $cfg = $GLOBALS['cfg'];
 function apiRouteRigHook($db)
 {
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
+    // points it at the fake interface the parent made.
+    if ('' !== (string)getenv('CFW_SYSNET')) {
+        FogTestHarness::setStatic('Route', '_sysClassNet', (string)getenv('CFW_SYSNET'));
+    }
+    // GET /system/export dumps the database with the installer's generated
+    // config (DATABASE_*). The scratch database, by its unix socket: the
+    // dsn's `host=` form takes the socket as a second DSN part.
+    // DATABASE_NAME is already the scratch database (the real-database bind
+    // defines it), so only the others are set here.
+    if (1 === preg_match('/unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $sock)) {
+        foreach (
+            [
+                'DATABASE_TYPE' => 'mysql',
+                'DATABASE_HOST' => 'localhost;unix_socket=' . $sock[1],
+                'DATABASE_NAME' => (string)getenv('SNAP_REAL_DB'),
+                'DATABASE_USERNAME' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
+                'DATABASE_PASSWORD' => false === getenv('FOG_TEST_PASS') ? '' : (string)getenv('FOG_TEST_PASS'),
+            ] as $constant => $value
+        ) {
+            if (!defined($constant)) {
+                define($constant, $value);
+            }
+        }
+    }
 }
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
@@ -93,6 +118,12 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     exit(0);
 }
 if (!getenv('FOG_TEST_DSN')) {
+    // CI must walk, never skip: an empty DSN there is a broken job, not a
+    // box with no database.
+    if (getenv('CI')) {
+        echo 'FAIL ' . $cfg['name'] . ": FOG_TEST_DSN is empty in CI, so the walk would not run\n";
+        exit(1);
+    }
     echo 'SKIP ' . $cfg['name'] . ": FOG_TEST_DSN not set\n";
     exit(0);
 }
@@ -132,13 +163,9 @@ const CFW_SKIP = [
     'POST /webhook/{id}/test' => 'Outbound HTTP through Webhook/Transport.php (side-effects.md).',
     'POST /webhook/delivery/{id}/redeliver' => 'Needs a dead delivery and sends outbound HTTP (side-effects.md).',
     'POST /network/leases/import' => 'Imports DHCP leases from a file the server reads.',
-    'GET /system/export' => 'Dumps the whole database with Mysqldump, which needs the installer\'s generated config (DATABASE_TYPE and the credentials) that this rig does not have.',
-    'GET /bandwidth/{dev}' =>'Reads /proc of the machine the test runs on.',
     'GET /availablekernels' => 'Reads the releases from api.github.com: outbound network (side-effects.md).',
     'GET /availableinitrds' => 'Reads the releases from api.github.com: outbound network (side-effects.md).',
-    'GET /logfiles/{id}' => 'Reads log files of the machine the test runs on.',
     'DELETE /bootpin/{id}' => 'Boot pin: needs a live boot session (side-effects.md).',
-    'POST /agent/enrollment/{id}/{action}' => 'Needs an enrollment with a CSR and issues a certificate (agent scope).',
     'GET /agent/v1/enroll' => 'Out of scope (ADR 0050 / brief): the agent channel.',
     'POST /agent/v1/enroll' => 'Out of scope (ADR 0050 / brief): the agent channel.',
     'POST /agent/v1/identity/check' => 'Out of scope (ADR 0050 / brief): the agent channel.',
@@ -149,15 +176,13 @@ const CFW_SKIP = [
     'GET /agent/v1/payload/{capability}/{id}' => 'Out of scope (ADR 0050 / brief): the agent channel.',
 ];
 /**
- * Skipped on the unversioned prefix only. The v1 document does not list them:
+ * Skipped on the unversioned prefix only. The v1 document does not list it:
  * the router answers 404 for every /api/v1/agent/* path (Route::__construct(),
- * the agent channel has its own version). Agent scope: reported, not changed.
+ * the agent channel has its own version). The four agent management routes
+ * (enrollments, tokens, token mint, token revoke) are walked.
  */
 const CFW_SKIP_UNVERSIONED = [
-    'GET /agent/enrollments' => 'Agent scope, reported not changed.',
-    'POST /agent/token' => 'Agent scope, reported not changed.',
-    'GET /agent/tokens' => 'Agent scope, reported not changed.',
-    'DELETE /agent/token/{id}' => 'Agent scope, reported not changed.',
+    'POST /agent/enrollment/{id}/{action}' => 'Needs an enrollment with a CSR and issues a certificate (agent scope).',
 ];
 /**
  * Walked operations that never answer 2xx in this rig, with the reason. Their
@@ -170,9 +195,28 @@ const CFW_NO_2XX = [
     'DELETE /hostdirectory/{id}' => 'Follows from POST /hostdirectory: the only rows are the fixture\'s, and the host has a directory operation (409).',
     'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400 unversioned, 422 on v1). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
+/**
+ * PHP warnings, notices and deprecations a walked operation may log, with the
+ * pattern of the line and the reason. Any other one is a finding. May only
+ * shrink: an entry whose line never appears fails until it is removed.
+ * "VERB /{class}/leaf" is the document's template with the class generic.
+ */
+const CFW_LOG_ALLOWED = [
+    'GET /{class}/names' => [
+        '/Undefined (?:array key "name"|index: name)/',
+        'Route::names() reads databaseFields[\'name\'] and a class without a name field has none: the route answers {"data": []} and logs the warning. The unversioned route is frozen, so reported (#2773), not changed.',
+    ],
+];
+/**
+ * Operations whose body may carry a stored secret, by design, with the reason.
+ * Their child log is still scanned.
+ */
+const CFW_SECRETS_BY_DESIGN = [
+    'GET /system/export' => 'The response is a dump of the whole database, credentials included: a backup, admin only.',
+];
 /** The expanded skip counts. They may only go down: lower one with its entry. */
-const CFW_SKIP_COUNT = 119;
-const CFW_SKIP_COUNT_UNVERSIONED = 123;
+const CFW_SKIP_COUNT = 115;
+const CFW_SKIP_COUNT_UNVERSIONED = 116;
 
 /**
  * The document as a response sees it: no writeOnly property, and none in a
@@ -242,16 +286,30 @@ function cfwRemove($dir)
  */
 function cfwIsolate()
 {
-    $work = sys_get_temp_dir() . '/fog-cfw-' . getmypid();
+    // tempnam() makes the name (unique, unguessable); the file is swapped for
+    // a directory of the same name, not a path built from the pid.
+    $work = (string)tempnam(sys_get_temp_dir(), 'fog-cfw-');
+    unlink($work);
+    mkdir($work, 0700);
     $base = $work . '/base';
     $pki = $work . '/pki';
+    $sysnet = $work . '/sysnet';
     mkdir($base, 0700, true);
     mkdir($pki, 0700, true);
+    // GET /bandwidth/{dev} reads /sys/class/net/<dev>/statistics. The route
+    // reads that path from a static the child points here: one fake interface.
+    mkdir($sysnet . '/cfwnet0/statistics', 0700, true);
+    file_put_contents($sysnet . '/cfwnet0/statistics/tx_bytes', "1000\n");
+    file_put_contents($sysnet . '/cfwnet0/statistics/rx_bytes', "2000\n");
     register_shutdown_function('cfwRemove', $work);
-    $out = ['isolated' => false, 'why' => '', 'base' => $base, 'pki' => $pki, 'dsn' => (string)getenv('FOG_TEST_DSN')];
+    $out = [
+        'isolated' => false, 'why' => '', 'fix' => '', 'work' => $work, 'base' => $base, 'pki' => $pki,
+        'sysnet' => $sysnet, 'dsn' => (string)getenv('FOG_TEST_DSN'),
+    ];
     exec('unshare -rn true >/dev/null 2>&1', $unused, $rc);
     if (0 !== $rc) {
         $out['why'] = 'unshare -rn is unavailable';
+        $out['fix'] = 'Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before the tests (Ubuntu 24.04 runners).';
         return $out;
     }
     $dsn = (string)getenv('FOG_TEST_DSN');
@@ -259,6 +317,7 @@ function cfwIsolate()
         exec('command -v socat >/dev/null 2>&1', $unused, $rc);
         if (0 !== $rc || 1 !== preg_match('/host=([^;]+)/', $dsn, $h)) {
             $out['why'] = 'socat is missing, so a child cannot reach a TCP database';
+            $out['fix'] = 'Install socat (for example `sudo apt-get install -y socat`), or give FOG_TEST_DSN a unix_socket.';
             return $out;
         }
         preg_match('/port=(\d+)/', $dsn, $p);
@@ -276,6 +335,7 @@ function cfwIsolate()
         }
         if (!file_exists($sock)) {
             $out['why'] = 'socat did not make the database socket';
+            $out['fix'] = 'Check that socat can start and that the database host in FOG_TEST_DSN answers.';
             return $out;
         }
         $out['dsn'] = 'mysql:unix_socket=' . $sock;
@@ -288,6 +348,49 @@ function cfwIsolate()
     chmod($bin . '/php-cgi', 0700);
     putenv('PATH=' . $bin . ':' . getenv('PATH'));
     $out['isolated'] = true;
+    $out['cgi'] = $bin . '/php-cgi';
+
+    return $out;
+}
+
+/**
+ * Proves the wrapper isolates: a child run through it tries two connections.
+ *
+ * One goes to a listener this process holds on the host's own loopback, so
+ * without a network namespace it CONNECTS (a closed port would be refused
+ * either way and prove nothing). The other goes to a public address. Both
+ * must fail under the wrapper.
+ *
+ * @param string $cgi  The php-cgi wrapper (or any command that runs php-cgi).
+ * @param string $work A directory the probe script may be written to.
+ *
+ * @return array target => 'connected' or 'refused'; empty when the probe did not run
+ */
+function cfwProbeNetwork($cgi, $work)
+{
+    $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    if (false === $server) {
+        return [];
+    }
+    $port = (int)substr((string)strrchr((string)stream_socket_get_name($server, false), ':'), 1);
+    $script = $work . '/network-probe.php';
+    file_put_contents(
+        $script,
+        '<?php foreach (["127.0.0.1:' . $port . '", "1.1.1.1:53"] as $target) {'
+        . ' list($host, $p) = explode(":", $target);'
+        . ' $s = @fsockopen($host, (int)$p, $e, $m, 2);'
+        . ' echo $target, " ", $s ? "connected" : "refused", "\n"; if ($s) { fclose($s); } }'
+    );
+    $lines = [];
+    exec('env REDIRECT_STATUS=200 ' . escapeshellarg($cgi) . ' -q ' . escapeshellarg($script) . ' 2>/dev/null', $lines);
+    fclose($server);
+    @unlink($script);
+    $out = [];
+    foreach ($lines as $line) {
+        if (1 === preg_match('/^(\S+) (connected|refused)$/', trim($line), $m)) {
+            $out[$m[1]] = $m[2];
+        }
+    }
 
     return $out;
 }
@@ -304,7 +407,9 @@ function cfwIsolate()
  */
 function cfwStart(array $req)
 {
-    $dir = sys_get_temp_dir();
+    // Under the run's own work directory (cfwIsolate()), which is removed at
+    // the end, not loose in the system temp directory.
+    $dir = $req['work'];
     $h = [
         'in' => (string)tempnam($dir, 'fog-cfw-in-'),
         'out' => (string)tempnam($dir, 'fog-cfw-out-'),
@@ -434,9 +539,17 @@ $iso = cfwIsolate();
 echo $iso['isolated'] ? "isolation: unshare -rn (no network)\n" : 'isolation: NONE (' . $iso['why'] . ") - network-capable operations are skipped\n";
 if (!$iso['isolated'] && getenv('CI')) {
     // CI must never walk less than a developer's box does, without a word.
-    echo 'FAIL ' . $cfg['name'] . ': CI has no network isolation (' . $iso['why'] . "). "
-        . "Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before the tests (Ubuntu 24.04 runners).\n";
+    echo 'FAIL ' . $cfg['name'] . ': CI cannot isolate the walk (' . $iso['why'] . '). ' . ($iso['fix'] ?? '') . "\n";
     exit(1);
+}
+
+if ($iso['isolated']) {
+    // The wrapper is only worth its name if a child under it cannot connect.
+    $probe = cfwProbeNetwork($iso['cgi'], $iso['work']);
+    $t->check('the isolation probe ran (' . json_encode($probe) . ')', 2 === count($probe));
+    foreach ($probe as $target => $result) {
+        $t->check("a child under the wrapper cannot connect to $target (it $result)", 'refused' === $result);
+    }
 }
 
 $db = cfxBuild();
@@ -465,11 +578,13 @@ $request = static function ($method, $path, $body = null, array $more = []) use 
     return [
         'method' => $method,
         'script' => $cfg['script'],
+        'work' => $iso['work'],
         'uri' => $cfg['prefix'] . $path,
         'body' => '' === $body || null === $body ? '' : (is_string($body) ? $body : json_encode($body)),
         'env' => wsafeEnv($db, $more + [
             'CFW_PKI' => $iso['pki'],
             'CFW_BASE' => $iso['base'],
+            'CFW_SYSNET' => $iso['sysnet'],
             'FOG_TEST_DSN' => $iso['dsn'],
             'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
             'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
@@ -493,11 +608,36 @@ $find = static function ($key, $msg) use (&$findings) {
     $findings[$key][preg_replace('#/data/\d+#', '/data/N', $msg)] = true;
 };
 // A generator: `$r = yield from $walk(...)` sends the request and checks it.
-$walk = static function ($method, $template, $path, $body = null, array $more = []) use ($request, $doc, $validator, $defsId, $problemRef, &$canaries, $allow, &$seen, $find, $cfg) {
+$logAllowedSeen = [];  // CFW_LOG_ALLOWED entries whose line appeared
+$walk = static function ($method, $template, $path, $body = null, array $more = []) use ($request, $doc, $validator, $defsId, $problemRef, &$canaries, $allow, &$seen, &$logAllowedSeen, $classes, $find, $cfg) {
     $key = strtoupper($method) . ' ' . $template;
     $r = yield $request($method, $path, $body, $more);
     $r['json'] = json_decode($r['body'], false);
     $status = $r['status'];
+    // A 5xx is always a finding: no operation is pinned as a server error.
+    if ($status >= 500) {
+        $find($key, "$key [$status]: a server error (log: " . substr(preg_replace('/\s+/', ' ', $r['log']), 0, 260) . ')');
+    }
+    // The child's own error log: a PHP warning, notice or deprecation is a
+    // defect the response never shows, and no log may carry a secret.
+    if (preg_match_all('/PHP (?:Warning|Notice|Deprecated):[^\n]*/', $r['log'], $logged) > 0) {
+        $generic = explode(' ', $key, 2);
+        $generic = isset($classes[explode('/', trim($generic[1], '/'))[0]])
+            ? $generic[0] . ' ' . preg_replace('#^/[^/]+#', '/{class}', $generic[1])
+            : $key;
+        foreach ($logged[0] as $line) {
+            if (isset(CFW_LOG_ALLOWED[$generic]) && 1 === preg_match(CFW_LOG_ALLOWED[$generic][0], $line)) {
+                $logAllowedSeen[$generic] = true;
+                continue;
+            }
+            $find($key, "$key [$status]: the child log has " . substr(preg_replace('#/home/[^ ]*/#', '', $line), 0, 200));
+        }
+    }
+    foreach ($canaries + $allow->by as $value => $source) {
+        if ('' !== (string)$value && false !== strpos($r['log'], (string)$value)) {
+            $find($key, "$key [$status]: the child log carries the secret of $source");
+        }
+    }
     if (getenv('CFW_ERRORS') && $status >= 400) {
         echo "ERR $method $path [$status] ", substr($r['body'], 0, 300), "\n";
     }
@@ -520,6 +660,9 @@ $walk = static function ($method, $template, $path, $body = null, array $more = 
         }
     }
     foreach ($canaries + $allow->by as $value => $source) {
+        if (isset(CFW_SECRETS_BY_DESIGN[$key])) {
+            break;
+        }
         if ('' !== (string)$value && false !== strpos($r['body'], (string)$value) && !isset($own[$value])) {
             $find($key, "$label leaks the secret of $source");
         }
@@ -594,7 +737,8 @@ foreach ($classes as $info) {
     $spares[$info['table']] = max($rowIds($info['table']) ?: [0]);
 }
 $probes = [];
-$classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso, $iso, $classes, $spares, &$canaries, &$gapSkips, &$probes) {
+$expanded = [];  // class => true: its ?expand=all list was read
+$classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso, $iso, $classes, $spares, &$canaries, &$gapSkips, &$probes, &$expanded) {
     $table = $info['table'];
     $tpl = '/' . $class;
     $has = static function ($method, $template) use ($doc) {
@@ -604,6 +748,11 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     yield from $walk('GET', $tpl, $tpl);
     foreach (['count', 'ids', 'names'] as $leaf) {
         yield from $walk('GET', "$tpl/$leaf", "$tpl/$leaf");
+    }
+    // A class whose list documents ?expand is read once with every token.
+    if (false !== strpos((string)($doc['paths'][$tpl]['get']['description'] ?? ''), '?expand accepts:')) {
+        $expanded[$class] = true;
+        yield from $walk('GET', $tpl, "$tpl?expand=all");
     }
     $template = null;
     // Row 0 has a NULL in every nullable column and row 1 a value in each. The
@@ -617,6 +766,11 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         if (1 === $i && 200 === $r['status']) {
             $template = json_decode($r['body'], true);
         }
+    }
+    // The fixture's last multicast session names an image that does not exist.
+    if ('multicastsession' === $class) {
+        $r = yield from $walk('GET', "$tpl/{id}", "$tpl/" . end($ids));
+        $probes['multicastsession dangling image'] = is_object($r['json']) ? json_encode($r['json']->image ?? 'missing') : 'no body';
     }
     if ($has('GET', "$tpl/search/{item}")) {
         yield from $walk('GET', "$tpl/search/{item}", "$tpl/search/cf");
@@ -700,9 +854,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
             $new = (int)($r['json']->id ?? 0);
             break;
         }
+        $duplicate = 409 === $r['status'] && is_object($r['json']) && 'resource.duplicate' === ($r['json']->code ?? null);
         // A duplicate key: point the first reference at the spare parent row
         // the fixture keeps (the last id of the class it names).
-        if (!$shifted && in_array($r['status'], [409, 500], true)) {
+        if (!$shifted && $duplicate) {
             $shifted = true;
             foreach ($props as $field => $schema) {
                 $ref = $schema['x-fog-references']['class'] ?? null;
@@ -718,6 +873,24 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
                     $body[$field] = $spares[$classes[$ref]['table']];
                     continue 2;
                 }
+            }
+        }
+        // A duplicate on a plain string field (a mac, a short name) once the
+        // reference is spared: the fixture value is taken by a seeded row. The
+        // 409 names the field; send a new value (never a date or a reference).
+        if ($duplicate) {
+            $fresh = false;
+            foreach ((array)($r['json']->errors ?? []) as $e) {
+                $f = (string)($e->field ?? '');
+                if (isset($body[$f]) && is_string($body[$f]) && !isset($props[$f]['x-fog-references']) && 'id' !== strtolower(substr($f, -2)) && 1 !== preg_match('/^\d{4}-\d\d-\d\d/', $body[$f])) {
+                    $body[$f] = 1 === preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i', $body[$f])
+                        ? sprintf('aa:bb:cc:ee:ff:%02x', 16 + $try)
+                        : substr($body[$f], 0, -1) . chr(97 + $try);
+                    $fresh = true;
+                }
+            }
+            if ($fresh) {
+                continue;
             }
         }
         // Drop the field the server names and try again.
@@ -747,7 +920,40 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 };
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
-$fixedJob = static function () use ($walk, $rowIds, &$hook) {
+$fixedJob = static function () use ($walk, $rowIds, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes) {
+    // The server's own network statistics, from the fake interface the parent
+    // made (the child points Route::$_sysClassNet at it).
+    $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
+    $probes['bandwidth'] = $r['status'] . ' ' . $r['body'];
+    // A node's log files come from the node over the network: offline here, so
+    // the answer is the empty list. Walked only when no socket can open.
+    $nodes = $rowIds('nfsGroupMembers');
+    if ($iso['isolated']) {
+        yield from $walk('GET', '/logfiles/{id}', '/logfiles/' . $nodes[1]);
+        yield from $walk('GET', '/logfiles/{id}', '/logfiles/' . $nodes[0]);
+    } else {
+        $gapSkips['GET /logfiles/{id}'] = 'a storage node probe opens a socket; no isolation here';
+    }
+    // The dump of the scratch database, through Mysqldump and the config the
+    // child defines (apiRouteRigHook()).
+    $r = yield from $walk('GET', '/system/export', '/system/export');
+    $probes['system export'] = $r['status'] . ' ' . ($r['headers']['content-type'] ?? '') . ' ' . (false !== strpos($r['body'], 'CREATE TABLE') ? 'CREATE TABLE' : 'no dump');
+    // The agent management routes: unversioned only (the v1 router answers 404
+    // for /agent/*, and the v1 document does not list them).
+    if (isset($doc['paths']['/agent/tokens'])) {
+        yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
+        yield from $walk('GET', '/agent/tokens', '/agent/tokens');
+        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => date('Y-m-d H:i:s', time() + 3600)]);
+        $secret = is_object($r['json']) ? (string)($r['json']->token ?? '') : '';
+        $minted = is_object($r['json']) ? (int)($r['json']->id ?? 0) : 0;
+        if ('' !== $secret) {
+            // Returned once, here. Neither it nor its stored hash comes back.
+            $allow->by[$secret] = 'POST /agent/token';
+            $canaries[hash('sha256', $secret)] = 'the stored hash of the minted agent token';
+        }
+        yield from $walk('GET', '/agent/tokens', '/agent/tokens');
+        yield from $walk('DELETE', '/agent/token/{id}', "/agent/token/$minted");
+    }
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");
@@ -856,15 +1062,17 @@ $t->check('every walked operation is in the document: ' . implode('; ', array_ke
 $t->check('the skip count is ' . $skipPin . ' (it is ' . count($skipped) . '; lower the pin with the list, never raise it)', $skipPin === count($skipped));
 // The v1 router answers 404 for every logical path that starts with agent/
 // (Route::__construct()), so the v1 document must not list one. These paths
-// are still listed and still refused: the agent channel's own documentation.
-// Reported, not changed (agent scope); the set may only shrink.
+// are still listed and still refused: the agent channel's own documentation
+// (the /agent/v1/* paths only: the management routes under /agent/ are not
+// listed on v1 any more). Reported, not changed (agent scope); the set may
+// only shrink.
 if ($cfg['versioned']) {
     $refusedPaths = array_values(array_filter(array_keys($doc['paths']), static function ($p) {
         return 0 === strpos($p, '/agent/');
     }));
     sort($refusedPaths);
     $knownRefused = [
-        '/agent/enrollment/{id}/{action}', '/agent/v1/directory/rejoin/start', '/agent/v1/enroll',
+        '/agent/v1/directory/rejoin/start', '/agent/v1/enroll',
         '/agent/v1/identity/check', '/agent/v1/payload/{capability}/{id}', '/agent/v1/poll',
         '/agent/v1/renew', '/agent/v1/result',
     ];
@@ -897,6 +1105,78 @@ $t->check(
     !count(array_diff($noSuccess, array_keys(CFW_NO_2XX))) && !count(array_diff(array_keys(CFW_NO_2XX), $noSuccess))
 );
 
+// ---- the log-warning allow-list may only shrink: an entry whose line never
+// appeared this run is stale.
+$staleLog = array_diff(array_keys(CFW_LOG_ALLOWED), array_keys($logAllowedSeen));
+$t->check('every pinned log-warning entry still logs its line (now fine, remove: ' . implode('; ', $staleLog) . ')', !count($staleLog));
+
+// ---- the secrets: the independent column list, its ratchets, and the stores a
+// secret could land in without ever being in a response (R6).
+$pattern = cfxPatternColumns();
+$t->check('every CFX_SECRET_EXEMPT entry names a manifest column (' . implode('; ', $pattern['unknownExempt']) . ')', !count($pattern['unknownExempt']));
+$t->check('the secret-column exempt list is ' . CFX_SECRET_EXEMPT_COUNT . ' (it is ' . count($pattern['exempt']) . '; it may only shrink)', CFX_SECRET_EXEMPT_COUNT === count($pattern['exempt']));
+$t->check('the secret-looking columns of unseeded tables are ' . CFX_SECRET_UNSEEDED_COUNT . ' (it is ' . count($pattern['unseeded']) . '; it may only shrink): ' . implode(', ', array_keys($pattern['unseeded'])), CFX_SECRET_UNSEEDED_COUNT === count($pattern['unseeded']));
+$t->check('the secret-looking columns that cannot hold a canary are ' . CFX_SECRET_CANNOT_COUNT . ' (it is ' . count($pattern['cannot']) . '; it may only shrink)', CFX_SECRET_CANNOT_COUNT === count($pattern['cannot']));
+$noCanary = [];
+foreach ($pattern['planted'] as $table => $cols) {
+    foreach (array_keys($cols) as $col) {
+        $n = (int)$pdo->query('SELECT COUNT(*) FROM `' . $table . '` WHERE `' . $col . '` LIKE \'CNRY%\'')->fetchColumn();
+        // A column the fixture overrides (cfxOverrides) is a name, not a canary.
+        if (0 === $n) {
+            $noCanary[] = $table . '.' . $col;
+        }
+    }
+}
+$t->check('every secret-looking column of a seeded table holds a canary in the fixture (none: ' . implode(', ', $noCanary) . ')', !count($noCanary));
+// Tables that hold a record of requests. A canary in one is a secret that was
+// written down. Only the canaries of OTHER tables count: the fixture seeds its
+// own columns.
+$stores = ['auditLog', 'auditChange', 'history', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'apiIdempotencyKeys'];
+$stored = [];
+foreach ($stores as $store) {
+    $textCols = [];
+    foreach ($manifest['tables'][$store]['columns'] as $col => $def) {
+        if (in_array(cfxParseColumn($def)['type'], ['varchar', 'char', 'text', 'mediumtext', 'longtext', 'tinytext', 'blob', 'longblob', 'json'], true)) {
+            $textCols[] = $col;
+        }
+    }
+    foreach ($pdo->query('SELECT * FROM `' . $store . '`')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+        foreach ($textCols as $col) {
+            if (is_string($row[$col] ?? null) && false !== strpos($row[$col], 'CNRY')) {
+                // The fixture's own seed of this very column is not a leak.
+                $own = $canaries[$row[$col]] ?? null;
+                if (null !== $own && 0 === strpos($own, $store . '.')) {
+                    continue;
+                }
+                $stored["$store.$col"] = $own ?? 'a canary of the walk';
+            }
+        }
+    }
+}
+$t->check(count($stored) . ' record stores carry a canary: ' . implode('; ', array_map(static function ($k, $v) {
+    return "$k ($v)";
+}, array_keys($stored), $stored)), !count($stored));
+$t->check('every record store is a table of the manifest', 7 === count(array_filter($stores, static function ($store) use ($manifest) {
+    return isset($manifest['tables'][$store]);
+})));
+// A class that documents ?expand is read with it once.
+$documentsExpand = [];
+foreach ($classes as $class => $info) {
+    if (false !== strpos((string)($doc['paths']['/' . $class]['get']['description'] ?? ''), '?expand accepts:')) {
+        $documentsExpand[] = $class;
+    }
+}
+$t->check('every class that documents ?expand was read with it (' . count($documentsExpand) . '; missing: ' . implode(', ', array_diff($documentsExpand, array_keys($expanded))) . ')', count($documentsExpand) > 0 && !count(array_diff($documentsExpand, array_keys($expanded))));
+// The fixed-file routes, and the session whose image does not exist.
+$t->check('GET /bandwidth/{dev} read the fake interface (' . ($probes['bandwidth'] ?? 'not walked') . ')', 1 === preg_match('/^200 \{"dev":"cfwnet0","rx":[0-9.]+,"tx":[0-9.]+\}$/', (string)($probes['bandwidth'] ?? '')));
+$t->check('GET /system/export answered a SQL dump (' . ($probes['system export'] ?? 'not walked') . ')', 1 === preg_match('#^200 text/plain.* CREATE TABLE$#', (string)($probes['system export'] ?? '')));
+// v1 sends '' for an image that is missing, as the list does; the unversioned
+// route keeps the embedded object it always sent.
+$t->check(
+    'a multicast session whose image is missing answers ' . ($cfg['versioned'] ? '"" on v1' : 'the embedded image object unversioned') . ' (got ' . ($probes['multicastsession dangling image'] ?? 'not walked') . ')',
+    $cfg['versioned'] ? '""' === ($probes['multicastsession dangling image'] ?? null) : 0 === strpos((string)($probes['multicastsession dangling image'] ?? ''), '{')
+);
+
 // ---- the refused creates the document describes (hostdirectory, task): a
 // required field that is missing is 422 on v1 and 400 unversioned (the two
 // validation.* codes), and hostID sent to hostdirectory is refused the same way.
@@ -926,7 +1206,9 @@ $scan = static function ($node, $path) use (&$scan, &$notNullable) {
     }
 };
 if ($cfg['versioned']) {
-    $scan($doc['components']['schemas'] ?? [], '#');
+    // The WHOLE document: paths (inline response and request schemas),
+    // components/requestBodies, components/responses and components/schemas.
+    $scan($doc, '#');
     $t->check(count($notNullable) . ' v1 date-time schemas are not nullable: ' . implode('; ', array_slice($notNullable, 0, 8)), !count($notNullable));
 }
 if (isset($cfg['extraChecks'])) {

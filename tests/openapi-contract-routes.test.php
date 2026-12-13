@@ -94,6 +94,7 @@ const CONTRACT_V1_REFUSED = [
     'GET agenttokens' => true,
     'POST agenttokenmint' => true,
     'DELETE agenttokenrevoke' => true,
+    'POST agentenrollmentdecide' => true,
 ];
 
 /**

@@ -67,6 +67,27 @@ function cfuTimestampPattern($t, array $doc, array $manifest)
             }
         }
     }
+    // The other way in, not through x-fog-column: every datetime or timestamp
+    // column of the manifest that a documented class exposes must be a
+    // property carrying the pattern, so a property that lost its x-fog-column
+    // is still caught.
+    $fromManifest = 0;
+    $missing = [];
+    foreach (cfxClassTables() as $class => $info) {
+        foreach ($info['fields'] as $friendly => $column) {
+            $sql = $manifest['tables'][$info['table']]['columns'][$column] ?? null;
+            if (!is_string($sql) || 1 !== preg_match('/^(datetime|timestamp)/i', $sql)) {
+                continue;
+            }
+            $fromManifest++;
+            $prop = $doc['components']['schemas'][\FOG\Router\OpenAPI::schemaName($class)]['properties'][$friendly] ?? null;
+            if (!is_array($prop) || ($prop['pattern'] ?? null) !== $want || isset($prop['format'])) {
+                $missing[] = "$class.$friendly ($column)";
+            }
+        }
+    }
+    $t->check("the manifest names timestamp columns of documented classes to check ($fromManifest)", $fromManifest > 40);
+    $t->check(count($missing) . ' manifest timestamp columns of a documented class lack the pattern, or are not documented: ' . implode('; ', array_slice($missing, 0, 8)), !count($missing));
     $t->check("the unversioned document has timestamp columns to check ($columns)", $columns > 40);
     $t->check(count($bad) . ' unversioned timestamp columns lack the pattern or keep a format: ' . implode('; ', array_slice($bad, 0, 8)), !count($bad));
 }

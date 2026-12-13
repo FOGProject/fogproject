@@ -188,11 +188,27 @@ $t->check('v1 info says search, current and pendingmacs are shaped', false !== s
 $t->check('unversioned info has no data-layer paragraph', false === strpos($old['info']['description'], 'Data layer (v1 only)'));
 
 // Same paths, same operations.
-// Except the four agent management paths: /api/v1 answers 404 for /agent/*.
-$agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}'];
+// Except the five agent management paths: /api/v1 answers 404 for /agent/*.
+$agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 $t->check('both documents list the same paths', array_keys($v1['paths']) === array_values(array_diff(array_keys($old['paths']), $agentOnly)));
-$t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 4);
-$t->check('the unversioned document equals document() with no request', $old === \FOG\Router\OpenAPI::document());
+$t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 5);
+// The refused-create note sits on the response whose status it names: the 400
+// unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the
+// note is its own sentence after it). Never on the other status.
+foreach (['hostdirectory' => 'always refused', 'task' => 'POST /host/{id}/task'] as $refusedClass => $noteText) {
+    $oldPost = $old['paths']['/' . $refusedClass]['post'];
+    $v1Post = $v1['paths']['/' . $refusedClass]['post'];
+    $t->check("unversioned POST /$refusedClass: the refused note is on the 400", false !== strpos($oldPost['responses']['400']['description'], $noteText));
+    $t->check("unversioned POST /$refusedClass: the 422 (Idempotency-Key reuse) has no refused note", false === strpos($oldPost['responses']['422']['description'], $noteText));
+    $t->check("unversioned POST /$refusedClass: the operation text has no refused note", false === strpos($oldPost['description'], $noteText));
+    $reuse = 'was already used by this user';
+    $at = strpos($v1Post['responses']['422']['description'], $reuse);
+    $note = strpos($v1Post['responses']['422']['description'], $noteText);
+    $t->check("v1 POST /$refusedClass: the 422 says the reuse first and the refused note after it, as a separate sentence", false !== $at && false !== $note && $note > $at && 1 === preg_match('/\.\s+\S/', substr($v1Post['responses']['422']['description'], $at, $note - $at)));
+    $t->check("v1 POST /$refusedClass: the 400 has no refused note", false === strpos($v1Post['responses']['400']['description'], $noteText));
+    $t->check("v1 POST /$refusedClass: the operation text has no refused note", false === strpos($v1Post['description'], $noteText));
+}
+$t->check('the unversioned document equals document() with no request',$old === \FOG\Router\OpenAPI::document());
 $t->check('the unversioned document is still OAS 3.0.3', '3.0.3' === $old['openapi'] && '3.0.3' === $v1['openapi']);
 
 // The request decides.

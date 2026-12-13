@@ -13878,11 +13878,13 @@ class Route extends FOGBase
                         'image',
                         $class->get('imagename')
                     );
-                    // A session with no image embedded an Image with every
-                    // field null, which the document does not describe. v1
-                    // sends the empty string the list sends. Unversioned
-                    // keeps the embedded object.
-                    if (Problem::$strict && '' === trim((string)$class->get('image'))) {
+                    // A session with no image, or one whose image row is gone,
+                    // embedded an Image with every field null, which the
+                    // document does not describe. v1 sends the empty string
+                    // the list sends: the test is whether the embedded image
+                    // exists (its id), not what the session's image id says.
+                    // Unversioned keeps the embedded object.
+                    if (Problem::$strict && empty($mcImage['id'])) {
                         $mcImage = '';
                     }
                     $serialExtras = [

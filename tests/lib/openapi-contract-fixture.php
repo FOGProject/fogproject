@@ -51,6 +51,11 @@ require_once __DIR__ . '/api-write-safety-db.php';
 const CFX_BOUNDARY = '2026-06-01 00:00:00';
 /** Rows per class, see the file header. */
 const CFX_ROWS = 4;
+/** The multicast session row whose image id points at no image, and that id. */
+const CFX_DANGLING_IMAGE_ROW = 4;
+const CFX_DANGLING_IMAGE = '999999';
+/** Tables seeded besides the class tables: the fixed routes and the agent lists read them. */
+const CFX_EXTRA_TABLES = ['apiTokens', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken'];
 /** Datetimes by row: k 1 after, k 2 before, k 3 inside the window. */
 const CFX_DATETIMES = [1 => '2026-09-15 12:00:00', 2 => '2026-05-20 12:00:00', 3 => '2026-06-01 01:30:00'];
 
@@ -268,7 +273,7 @@ function cfxSeed(\PDO $pdo, array $manifest)
     foreach ($classes as $c) {
         $tables[$c['table']] = true;
     }
-    foreach (['apiTokens', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs'] as $extra) {
+    foreach (CFX_EXTRA_TABLES as $extra) {
         $tables[$extra] = true;
     }
     // Parents first. A table waits until every parent it names, among the
@@ -493,10 +498,26 @@ function cfxOverrides($table)
                 return 2 === $k ? 1 : 0;
             },
         ],
-        // msImage holds an image id as a string, '' for none.
+        // msImage holds an image id as a string, '' for none. Row 4 (the extra
+        // row cfxSeedTable() adds) names an image that does not exist: v1 must
+        // answer it as it answers a session with no image.
         'multicastSessions' => [
             'msImage' => static function ($k) {
+                if (CFX_DANGLING_IMAGE_ROW === $k) {
+                    return CFX_DANGLING_IMAGE;
+                }
+
                 return 0 === $k ? '' : (string)($k + 1);
+            },
+        ],
+        // GET /agent/enrollments lists the pending ones, and decodes the
+        // identity as JSON.
+        'agentEnrollment' => [
+            'aeState' => static function ($k) {
+                return 'pending';
+            },
+            'aeIdentity' => static function ($k) {
+                return '{}';
             },
         ],
         'webhookDeliveries' => [
@@ -559,6 +580,10 @@ function cfxSeedTable(\PDO $pdo, array $manifest, array $fks, $table, array &$id
         }
     }
     $rows = CFX_ROWS + ($isParent ? 1 : 0);
+    if ('multicastSessions' === $table) {
+        // The row after the four: a session whose image row does not exist.
+        $rows = max($rows, CFX_DANGLING_IMAGE_ROW + 1);
+    }
     for ($k = 0; $k < $rows; $k++) {
         $row = [];
         foreach ($spec['columns'] as $name => $def) {
@@ -699,6 +724,87 @@ function cfxSecretColumns()
             }
         }
     }
+    // The second, independent list: by column NAME over the whole manifest,
+    // so a secret column the model code does not know about is planted too.
+    foreach (cfxPatternColumns()['planted'] as $table => $cols) {
+        foreach (array_keys($cols) as $column) {
+            $out[$table][$column] = true;
+        }
+    }
+
+    return $out;
+}
+
+/** The column names that look like a secret, over the whole manifest. */
+const CFX_SECRET_NAME_PATTERN = '/pass|key|token|secret|hash|cred|psk/i';
+
+/**
+ * Columns whose name matches CFX_SECRET_NAME_PATTERN and that get no canary,
+ * with the reason. The set may only shrink (CFX_SECRET_EXEMPT_COUNT): a name
+ * that looks like a secret is planted unless it is here. "table.column".
+ */
+const CFX_SECRET_EXEMPT = [
+    'globalSettings.settingKey' => 'The NAME of a setting (FOG_API_TOKEN), the key of a key/value pair. The fixture sets it by cfxOverrides().',
+    'hostUserSession.husSessionKey' => 'The operating system\'s own session identifier (a WTS number, a logind id): an opaque local handle that authenticates nobody (Redaction::$patternExempt, hostusersession).',
+    'pxeMenu.pxeKeySequence' => 'The unlock sequence of a menu entry, rendered into the iPXE menu in clear (Redaction::$patternExempt, pxemenuoptions).',
+    'tasks.taskPassreset' => 'A "reset the password on next boot" setting of the task, not a credential (Redaction::$patternExempt, task).',
+    'hostFactState.hfsHash' => 'A digest of the facts the agent reported, for change detection: it is data about the host, not a credential, and the route returns it by design.',
+    'snapins.sHash' => 'The digest of the snapin file, which the client checks the download against: public by design, returned on every snapin.',
+];
+/** The size of CFX_SECRET_EXEMPT. Lower it with an entry, never raise it. */
+const CFX_SECRET_EXEMPT_COUNT = 6;
+/** Secret-looking columns of tables the fixture does not seed. May only shrink. */
+const CFX_SECRET_UNSEEDED_COUNT = 15;
+/** Secret-looking columns that cannot hold a canary (type, foreign key). May only shrink. */
+const CFX_SECRET_CANNOT_COUNT = 5;
+
+/**
+ * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted
+ * into the ones that get a canary, the ones on the exempt list, and the ones
+ * that cannot hold one (a type that is not text of 20 characters or more, or a
+ * foreign key, whose value the seeder takes from the parent row).
+ *
+ * @return array planted, exempt, cannot, unknownExempt: table => [column => true]
+ *               (cannot: column => reason); unknownExempt lists exempt entries
+ *               that name no manifest column
+ */
+function cfxPatternColumns()
+{
+    static $out = null;
+    if (null !== $out) {
+        return $out;
+    }
+    $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
+    $fks = cfxForeignKeys();
+    $out = ['planted' => [], 'exempt' => [], 'cannot' => [], 'unseeded' => [], 'unknownExempt' => []];
+    $seen = [];
+    $seeded = array_fill_keys(CFX_EXTRA_TABLES, true);
+    foreach (cfxClassTables() as $info) {
+        $seeded[$info['table']] = true;
+    }
+    foreach ($manifest['tables'] as $table => $spec) {
+        foreach ($spec['columns'] as $column => $def) {
+            if (1 !== preg_match(CFX_SECRET_NAME_PATTERN, $column)) {
+                continue;
+            }
+            $seen[$table . '.' . $column] = true;
+            $parsed = cfxParseColumn($def);
+            if (isset(CFX_SECRET_EXEMPT[$table . '.' . $column])) {
+                $out['exempt'][$table . '.' . $column] = CFX_SECRET_EXEMPT[$table . '.' . $column];
+            } elseif (!isset($seeded[$table])) {
+                // No rows in the fixture, so no canary can be planted. Counted
+                // and pinned (CFX_SECRET_UNSEEDED_COUNT): it may only shrink.
+                $out['unseeded'][$table . '.' . $column] = true;
+            } elseif (isset($fks[$table][$column])) {
+                $out['cannot'][$table . '.' . $column] = 'foreign key';
+            } elseif (!in_array($parsed['type'], ['varchar', 'text', 'longtext', 'mediumtext', 'tinytext', 'char'], true) || ($parsed['len'] ?: 99) < 20) {
+                $out['cannot'][$table . '.' . $column] = 'type ' . $parsed['type'] . ($parsed['len'] ? '(' . $parsed['len'] . ')' : '');
+            } else {
+                $out['planted'][$table][$column] = true;
+            }
+        }
+    }
+    $out['unknownExempt'] = array_values(array_diff(array_keys(CFX_SECRET_EXEMPT), array_keys($seen)));
 
     return $out;
 }
@@ -726,7 +832,11 @@ function cfxCanaries(\PDO $pdo)
     $out[cfxCanary('users.uPass.2')] = 'users.uPass';
     // The credentials of the requests themselves.
     $out['servertoken'] = 'FOG_API_TOKEN';
+    $out['usertoken'] = 'users.uAPIToken of the caller (also the prefix of the second user\'s)';
     $out['usertoken2'] = 'users.uAPIToken';
+    // The requests send both tokens base64 encoded in their headers.
+    $out[base64_encode('servertoken')] = 'FOG_API_TOKEN, base64';
+    $out[base64_encode('usertoken')] = 'users.uAPIToken of the caller, base64';
     $out[WSAFE_BEARER] = 'apiTokens bearer';
 
     return $out;
