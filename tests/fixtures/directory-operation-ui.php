@@ -45,7 +45,9 @@ $host = (new Host())
     ->set('ADDomain', 'corp.example')
     ->set('ADOU', 'OU=Computers,DC=corp,DC=example')
     ->set('ADUser', 'join-user')
-    ->set('ADPass', '');
+    ->set('ADPass', '')
+    // A loaded host carries its stored key; the AD tab must not blank it (#2754).
+    ->set('productKey', (string)$pdo->query('SELECT hostProductKey FROM hosts WHERE hostID=701')->fetchColumn());
 $page = (new \ReflectionClass(HostManagement::class))->newInstanceWithoutConstructor();
 foreach ([
     'obj' => $host,
@@ -67,6 +69,8 @@ if ('POST' === strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')) {
         // prints the refusal so the test reads it whatever php.ini says.
         echo '<p id="refused">' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</p>';
     }
+    // What the page's save() would persist for the key after the AD tab ran.
+    echo '<p id="product-key">' . htmlspecialchars((string)$host->get('productKey'), ENT_QUOTES, 'UTF-8') . '</p>';
     $saved = FOG\Agent\DirectoryRejoin::settings($host);
     echo '<p id="saved-config">' . htmlspecialchars(
         json_encode($saved['config'], JSON_UNESCAPED_UNICODE),

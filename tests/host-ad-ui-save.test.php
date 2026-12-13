@@ -11,7 +11,9 @@ require __DIR__ . '/lib/directory-db.php';
 $pdo = $GLOBALS['pdo']; // left by directory-db.php
 // The server process inherits FOG_TEST_DSN and opens its own connection to the
 // same scratch database. Host 701 is the one its fixture edits.
-$pdo->exec("INSERT INTO hosts (hostID,hostName,hostADDomain,hostUseAD,hostAgentFingerprint) VALUES (701,'UI-SCRATCH','corp.example',1,'" . str_repeat('f', 64) . "')");
+// hostProductKey is stored as plain text (no encryption or mask on the column).
+$productKey = 'ABCDE-FGHIJ-KLMNO-PQRST-UVWXY';
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostADDomain,hostUseAD,hostAgentFingerprint,hostProductKey) VALUES (701,'UI-SCRATCH','corp.example',1,'" . str_repeat('f', 64) . "','" . $productKey . "')");
 $pdo->exec('INSERT INTO hostDirectory (hdHostID) VALUES (701)');
 $root = dirname(__DIR__);
 $port = random_int(19000, 25000);
@@ -48,6 +50,10 @@ try {
         if ($allow) { $post['rejoin_allow_create'] = '1'; }
         list($status, $html) = $request($post);
         if ($status !== 200) { throw new \RuntimeException('AD form POST failed: ' . $status); }
+        // The AD tab posts no key; the host keeps the one it had (#2754).
+        if (!preg_match('/<p id="product-key">([^<]*)<\/p>/', $html, $keyOut) || $keyOut[1] !== $productKey) {
+            throw new \RuntimeException('AD tab save blanked the product key: ' . ($keyOut[1] ?? 'no output'));
+        }
         $saved = json_decode($pdo->query('SELECT hdRejoinConfig FROM hostDirectory WHERE hdHostID=701')->fetchColumn(), true);
         if (!is_array($saved) || ($saved['allow_create'] ?? null) !== $allow) { throw new \RuntimeException('AD form permission save did not persist'); }
     }
