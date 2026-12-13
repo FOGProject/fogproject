@@ -44,7 +44,9 @@ $t->check('the core table lists the brief\'s codes', [] === array_diff(
         'request.body_not_object', 'request.unknown_filter', 'server.database',
         // Write safety (phase 4)
         'request.precondition_failed', 'idempotency.key_invalid', 'idempotency.key_reused',
-        'idempotency.in_progress', 'rate_limit.exceeded', 'rate_limit.auth_failures', 'server.busy'
+        'idempotency.in_progress', 'rate_limit.exceeded', 'rate_limit.auth_failures', 'server.busy',
+        // A duplicate create (#2756)
+        'resource.duplicate'
     ],
     array_keys(ProblemCode::core())
 ));

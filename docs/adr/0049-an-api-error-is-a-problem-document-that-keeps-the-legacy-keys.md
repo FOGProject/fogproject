@@ -103,6 +103,11 @@ in `/agent/v2/`. Rule 5 (no leaks) still applies to it.
   shadows a core code. It logs each refusal.
 - An unregistered code falls back to the generic code for its status,
   for example `request.invalid` for a 400. It is logged once per request.
+- `resource.duplicate` (409, #2756) is the code of a create that hits a unique
+  key. It is the "duplicate" row of the status table in section 7. `errors[]`
+  names each clashing field with the same code, and the body never holds the
+  value. The name check keeps `request.conflict`, because it is a separate
+  check that runs first.
 
 ### 5. Nothing internal reaches a body
 

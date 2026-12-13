@@ -176,7 +176,7 @@ class StorageGroupManagement extends FOGPage
                 ->set('name', $storagegroup)
                 ->set('description', $description)
                 ->set('trustedcidrs', $trustedcidrs);
-            if (!$StorageGroup->save()) {
+            if (!self::savePlainInsert($StorageGroup, _('Database Update Failed'))) {
                 $serverFault = true;
                 throw new \Exception(_('Database Update Failed'));
             }

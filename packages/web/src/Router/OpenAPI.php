@@ -1934,7 +1934,8 @@ class OpenAPI extends FOGBase
                 )
                 + self::_errorResponse(
                     '409',
-                    self::_nameTaken() . self::_idempotencyInProgress()
+                    self::_nameTaken() . self::_duplicateResource()
+                    . self::_idempotencyInProgress()
                 )
                 + self::_errorResponse('422', self::_idempotencyKeyReused())
                 + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
@@ -2240,7 +2241,11 @@ class OpenAPI extends FOGBase
                         . 'same names give the same ids back and no duplicates '
                         . 'are made. Group only; every other class answers '
                         . '400.'),
-                    self::_idsResponse(),
+                    self::_idsResponse()
+                    + self::_errorResponse(
+                        '409',
+                        ltrim(self::_duplicateResource())
+                    ),
                     [],
                     self::_namesBody(),
                     'JoinByName'
@@ -3661,6 +3666,20 @@ class OpenAPI extends FOGBase
     {
         return _('Another object already has this name. Classes whose names '
             . 'need not be unique never answer this.');
+    }
+    /**
+     * The sentence a create adds for a unique key other than the name (#2756).
+     * It starts with a space, to follow the text before it.
+     *
+     * @return string
+     */
+    private static function _duplicateResource()
+    {
+        return ' ' . _('A create never overwrites a row. A value that '
+            . 'another row already holds under a unique key answers '
+            . '`resource.duplicate`, with each clashing field in `errors` '
+            . 'and nothing written. Change the value, or update the '
+            . 'existing object with PUT or PATCH.');
     }
     /**
      * The sentence a 400 adds for a bad Idempotency-Key header. It starts
@@ -6301,6 +6320,10 @@ class OpenAPI extends FOGBase
                         'Location' => ['$ref' => '#/components/headers/Location']
                     ]
                 ] : []),
+                '409' => [
+                    'description' => ltrim(self::_duplicateResource()),
+                    'content' => self::_problemContent()
+                ],
                 '500' => [
                     'description' => _('Transport to the master storage node '
                         . 'failed, or the row would not save after the file '

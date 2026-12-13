@@ -28,6 +28,7 @@ use FOG\Base\StorageEpoch;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
@@ -12479,6 +12480,9 @@ class Route extends FOGBase
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
             $class = self::_newEntity($class);
+            // #2756: a create never overwrites. A duplicate unique key
+            // throws DuplicateKey, answered below as 409 resource.duplicate.
+            $class->plainInsert();
 
             $vars = self::_requestObject();
 
@@ -12534,9 +12538,44 @@ class Route extends FOGBase
                 self::_v1Location($classname, $newId);
                 self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
             }
+        } catch (DuplicateKey $e) {
+            self::_sendDuplicate($e);
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
+    }
+    /**
+     * Answers a create that hit a unique key: 409 resource.duplicate (#2756).
+     *
+     * One errors[] entry per clashing field, in the shape of _fieldProblem().
+     * The text names fields and never the value the client sent. The legacy
+     * `error` key is the same text as `detail` on both prefixes (ADR 0049).
+     * Nothing was written.
+     *
+     * @param DuplicateKey $e The refused insert.
+     *
+     * @return void
+     */
+    private static function _sendDuplicate(DuplicateKey $e)
+    {
+        $code = 'resource.duplicate';
+        $errors = [];
+        foreach ($e->fields() as $field) {
+            $errors[] = [
+                'field' => $field,
+                'code' => $code,
+                'message' => _('This value is already in use')
+            ];
+        }
+        $extra = ['code' => $code];
+        if (count($errors) > 0) {
+            $extra['errors'] = $errors;
+        }
+        self::setErrorMessage(
+            $e->sentence(),
+            HTTPResponseCodes::HTTP_CONFLICT,
+            $extra
+        );
     }
     /**
      * Sends the Location header of a v1 create (ADR 0050 section 9).
@@ -12607,6 +12646,10 @@ class Route extends FOGBase
                 self::_v1Location('snapin', $Snapin->get('id'));
             }
             self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
+        } catch (DuplicateKey $e) {
+            // #2756: the create lost a race on a unique key. Nothing was
+            // written and the uploaded file was taken back off the node.
+            self::_sendDuplicate($e);
         } catch (\InvalidArgumentException $e) {
             // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
             // deliberate refusal and stays in the body.
@@ -17343,6 +17386,9 @@ class Route extends FOGBase
             }
             $c = self::getClass($classname)
                 ->set('name', $name);
+            // #2756: the name was found missing above. A request that
+            // created it first is a duplicate, never an overwrite: 409.
+            $c->plainInsert();
             if (!$c->save()) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
@@ -17420,6 +17466,8 @@ class Route extends FOGBase
                     $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
             }
             self::sendResponse($code);
+        } catch (DuplicateKey $e) {
+            self::_sendDuplicate($e);
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }

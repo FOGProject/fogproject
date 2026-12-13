@@ -192,7 +192,7 @@ class ModuleManagement extends FOGPage
                     ->set('description', $description)
                     ->set('shortName', $shortname)
                     ->set('isDefault', $isDefault);
-                if (!$Module->save()) {
+                if (!self::savePlainInsert($Module, _('Add module failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add module failed!'));
                 }

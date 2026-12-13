@@ -620,7 +620,7 @@ class SoftwareManagement extends FOGPage
                     ->set('stopSnapins', $stopSnapins)
                     ->set('cache', $cache)
                     ->set('createdBy', self::$FOGUser->get('name'));
-                if (!$Software->save()) {
+                if (!self::savePlainInsert($Software, _('Add software failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add software failed!'));
                 }

@@ -75,6 +75,8 @@ class ProblemCode extends FOGBase
                 'request.method_not_allowed' => [405, _('Method not allowed')],
                 'request.refused' => [406, _('The request was refused')],
                 'request.conflict' => [409, _('Conflict')],
+                // A create hit a unique key (#2756). Nothing was written.
+                'resource.duplicate' => [409, _('The item already exists')],
                 'request.too_large' => [413, _('The request is too large')],
                 // Write safety (phase 4): If-Match, Idempotency-Key and the
                 // rate limits. The server.busy code is a 503 that carries

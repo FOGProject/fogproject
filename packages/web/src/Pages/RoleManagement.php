@@ -248,7 +248,7 @@ class RoleManagement extends FOGPage
                     ->set('name', $role)
                     ->set('description', $description)
                     ->set('allowednetworks', $allowednetworks);
-                if (!$Role->save()) {
+                if (!self::savePlainInsert($Role, _('Add role failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add role failed!'));
                 }

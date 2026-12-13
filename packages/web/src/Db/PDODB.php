@@ -40,6 +40,17 @@ class PDODB extends DatabaseManager
     public static $throwOnQueryError = false;
 
     /**
+     * If true, a failed statement with MySQL error 1062 (duplicate entry) is
+     * not logged: no message, no bound values, no debug dump. Set by
+     * FOGController::save() around a plain INSERT create (#2756), whose
+     * caller answers the duplicate itself and must not leave the entry value
+     * in a log. The error and its code are still recorded on the object.
+     *
+     * @var bool
+     */
+    public static $quietDuplicateKey = false;
+
+    /**
      * Stores last errorcode for query.
      *
      * @var bool|int
@@ -525,6 +536,29 @@ class PDODB extends DatabaseManager
             $this->errorCode = isset($this->lastErrorInfo[1])
                 ? $this->lastErrorInfo[1]
                 : false;
+            // #2756: a plain INSERT create that hit a unique key is an
+            // answer, not a fault, and the server's message, the bound
+            // values and the debug dump all hold the entry the caller sent
+            // (a user name, a token hash, a secret). Log none of it. The
+            // caller reads errorCode and lastErrorInfo, which stay set.
+            if (self::$quietDuplicateKey && 1062 === (int)$this->errorCode) {
+                $this->error = 'Duplicate key (1062)';
+                $this->lastSql = $failedSql;
+                self::$throwOnQueryError = $throwing;
+                if (self::$throwOnQueryError) {
+                    // Never rethrow $e: its message is the server's, and it
+                    // holds the duplicate entry. errorInfo[2] is that same
+                    // text, so the new exception keeps only the two codes.
+                    // The caller parses the key from lastErrorInfo instead.
+                    $quiet = new \PDOException('Duplicate key (1062)');
+                    $quiet->errorInfo = [
+                        $e->errorInfo[0] ?? '23000',
+                        $e->errorInfo[1] ?? 1062,
+                    ];
+                    throw $quiet;
+                }
+                return $this;
+            }
             // Logging below can run a query of its own on this same object
             // (the log timestamp reads storageEpoch), and that query resets
             // lastErrorInfo and, if it fails, sets errorCode. Keep this

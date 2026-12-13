@@ -1290,10 +1290,12 @@ class User extends FOGController
         /*
          * A row with no id yet is a new account, which cannot take a login
          * away from anybody. It cannot quietly become an update either:
-         * users.uName carries a plain KEY and not a UNIQUE one, so there is
-         * no INSERT ... ON DUPLICATE KEY UPDATE by name to ride in on, and
-         * the CSV import refuses a name that already exists before it gets
-         * this far.
+         * users.uName is UNIQUE KEY `name` (in the manifest and in
+         * information_schema), so an INSERT ... ON DUPLICATE KEY UPDATE by
+         * name would update that account. A create that must not do that is a
+         * plain INSERT (#2756), which refuses a duplicate name with
+         * DuplicateKey. The CSV import also refuses a name that already
+         * exists before it gets this far.
          */
         if ($id < 1 || !$this->isDirty('authsource')) {
             return;

@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\SnapinStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
 use FOG\Items\Snapin;
@@ -779,6 +780,17 @@ class SnapinManagement extends FOGPage
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
+                    'title' => _('Snapin Create Fail')
+                ]
+            );
+        } catch (DuplicateKey $e) {
+            // #2756: plain INSERT create, a taken unique value. The field
+            // names, never the value, and a 400 like the name check.
+            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $hook = 'SNAPIN_ADD_FAIL';
+            $msg = json_encode(
+                [
+                    'error' => _('Add snapin failed!') . ' ' . $e->sentence(),
                     'title' => _('Snapin Create Fail')
                 ]
             );
