@@ -310,10 +310,12 @@ function ratchetDerive($method = 'editPost', $callee = 'handleEditPost')
  * literal (single quoted, double quoted with variables, or a heredoc) that
  * holds <input, <select or <textarea.
  *
- * The rule for raw markup, in one sentence: the literal must hold
- * data-fog-field or data-fog-no-field for each element, or a fogField( or
- * fogNoField( call must follow it in the same expression, that is before the
- * next , or ; at the literal's own nesting level.
+ * The rule for raw markup, in one sentence: every element the literal opens
+ * must carry data-fog-field or data-fog-no-field inside its own tag, except
+ * that the last one, while its tag is still open, may instead take a
+ * fogField( or fogNoField( call at the literal's own level later in the same
+ * expression (before the next , or ;, the closing bracket, or the next
+ * literal that opens an element).
  *
  * A readonly display outside any form, which a name that starts with
  * 'inventory-' marks, is skipped. The scan runs on tokens, so a comment that
@@ -423,17 +425,36 @@ function ratchetEmitterScan($php, array $passThrough = [])
             }
         }
         if ($isLiteral) {
-            $elements = preg_match_all('/<(?:input|select|textarea)\b/', $s);
-            $own = preg_match_all('/data-fog-(?:no-)?field/', $s);
-            if ($own >= $elements) {
+            // One segment per element, from its opener to the next one.
+            // Each must declare itself inside its own tag (before its first
+            // '>'). Only the last may instead take a call that follows the
+            // literal, and only while its tag is still open: a call lands in
+            // the last open element and nowhere else.
+            $segments = preg_split('/(?=<(?:input|select|textarea)\b)/', $s);
+            array_shift($segments);
+            $own = static function ($seg) {
+                return 1 === preg_match('/^<[^>]*\bdata-fog-(?:no-)?field\b/', $seg);
+            };
+            $last = array_pop($segments);
+            $earlierBare = false;
+            foreach ($segments as $seg) {
+                if (!$own($seg)) {
+                    $earlierBare = true;
+                }
+            }
+            if (!$earlierBare && $own($last)) {
                 continue;
             }
+            $lastOpen = false === strpos($last, '>');
             // The rest of this expression: to the next , or ; at the
             // literal's own level, the bracket that closes it, or the
             // next literal that opens an element (that one answers for
             // itself, so a tag after it cannot count for this one).
             $call = [];
             $depth = 0;
+            // Only a declaration at the literal's own level counts: one
+            // inside a later helper call's arguments belongs to that call.
+            $topDeclared = false;
             for ($j = $i + 1; $j < $n; $j++) {
                 $c = $text($tokens[$j]);
                 if (is_array($tokens[$j]) && T_CONSTANT_ENCAPSED_STRING === $tokens[$j][0]
@@ -450,19 +471,16 @@ function ratchetEmitterScan($php, array $passThrough = [])
                 } elseif ((',' === $c || ';' === $c) && 0 === $depth) {
                     break;
                 }
+                if (0 === $depth
+                    && (in_array($c, ['fogField', 'fogNoField'], true) || in_array($c, $passThrough, true))
+                ) {
+                    $topDeclared = true;
+                }
                 $call[] = $c;
             }
             $joined = $s . ' ' . implode(' ', $call);
-            // Every element this literal opens needs its own declaration:
-            // one call cannot answer for two elements.
-            $calls = preg_match_all('/\bfog(?:No)?Field\b/', implode(' ', $call));
-            if ($own + $calls >= $elements) {
+            if (!$earlierBare && $lastOpen && $topDeclared) {
                 continue;
-            }
-            foreach ($passThrough as $var) {
-                if (in_array($var, $call, true)) {
-                    continue 2;
-                }
             }
         } else {
             $call = $collect($i + 1, false);
@@ -1186,6 +1204,34 @@ $t->check(
     'scan fixture a: one tag cannot answer for two elements in one literal',
     1 === count(ratchetEmitterScan(
         'function a() { return \'<input name="a"><input name="b"\' . self::fogField("b") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: a second tag on the last element does not pass an earlier bare one',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><input name="b" data-fog-field="b" \' . self::fogField("c") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: two calls after a literal cannot answer for two elements',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><input name="b" \' . self::fogField("b") . self::fogField("a") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: a declaration inside a later helper call does not pass a bare literal',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<select name="x">\' . self::makeInput("c", "y", "", "text", "y", $v,'
+        . ' false, false, -1, -1, self::fogField("y")); }'
+    ))
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return \'<select name="x"\' . strtoupper(self::fogField("y")) . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: an attribute name outside the element tag does not count',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><script>$("[data-fog-field]")</script>\'; }'
     ))
 );
 // Known limits, by design of a token scan: markup assembled indirectly
