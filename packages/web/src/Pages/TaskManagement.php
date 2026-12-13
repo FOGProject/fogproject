@@ -767,6 +767,30 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The FOS report of a Failed host (#2780). Filled by the JS from the
+        // row; Copy puts the text on the clipboard.
+        echo self::makeModal(
+            'multicast-session-report-modal',
+            '<h4 class="card-title">' . _('FOS report') . '</h4>',
+            '<p class="text-muted" id="multicast-session-report-time"></p>'
+            . '<pre id="multicast-session-report-text" class="mb-0" '
+            . 'style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>',
+            self::makeButton(
+                'multicast-session-report-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'multicast-session-report-copy',
+                _('Copy'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            '',
+            'default',
+            'modal-lg'
+        );
         // The cancel confirmation, in the page's own modal like the quick
         // task confirmation: the text is translated here, and the JS only
         // shows the modal. Emitted after the root so it is not nested in a
@@ -884,7 +908,13 @@ class TaskManagement extends FOGPage
                 . 'One host gets a unicast deploy.'
             ),
             'retryNone' => _('No host can be retried.'),
-            'retryOpen' => _('Open the new session')
+            'retryOpen' => _('Open the new session'),
+            // The FOS report of a Failed host (#2780).
+            'reportButton' => _('Report'),
+            'reportTitle' => _('FOS report'),
+            'reportTime' => _('Failed at %s'),
+            'copy' => _('Copy'),
+            'copied' => _('Copied')
         ];
     }
     /**
@@ -2619,6 +2649,15 @@ class TaskManagement extends FOGPage
         $links = $topology
             ? HostNetworkNeighborManager::sessionLinks(array_keys($hostNames))
             : [];
+        // The FOS report of every Failed task, in one query (#2780).
+        $failedStateID = (int)TaskState::getFailedState();
+        $failedTaskIDs = [];
+        foreach ($tasks as $task) {
+            if ((int)$task->stateID === $failedStateID) {
+                $failedTaskIDs[] = (int)$task->id;
+            }
+        }
+        $reports = self::_failureReports($failedTaskIDs);
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
@@ -2634,10 +2673,15 @@ class TaskManagement extends FOGPage
             $hostID = (int)$task->hostID;
             $client = [
                 'hostid' => $hostID,
+                'taskid' => (int)$task->id,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
                 'state' => (string)($states[$stateID]->name ?? ''),
                 'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                // What FOS reported when it failed the task, and when. Empty
+                // for a task that did not fail, or failed with no report.
+                'report' => $reports[(int)$task->id]['text'] ?? '',
+                'reporttime' => $reports[(int)$task->id]['time'] ?? '',
                 // Same fields, same names, as the Active Tasks progress cell.
                 'percent' => (string)$task->percent,
                 'pct' => (int)$task->pct,
@@ -2688,6 +2732,12 @@ class TaskManagement extends FOGPage
                 [['db' => 'hnnDate', 'dt' => 'discovered']]
             );
         }
+        // The report's time in the viewer's zone, as the discovery date is.
+        $clients = FOGManagerController::displayDates(
+            $clients,
+            'taskLog',
+            [['db' => 'createTime', 'dt' => 'reporttime']]
+        );
         usort(
             $clients,
             function ($a, $b) {
@@ -2747,6 +2797,44 @@ class TaskManagement extends FOGPage
             // it to a grid. Empty before the boundary.
             '_unadjustednote' => FOGManagerController::unadjustedNote()
         ];
+    }
+    /**
+     * The latest FOS error report of each of the given tasks (#2780).
+     *
+     * TaskError writes one `error` taskLog row when FOS fails a task, with
+     * the whole diagnostic text. The session page shows it from the Failed
+     * host's row, so an admin need not go to the Task Logs tab. One query for
+     * all the tasks; an empty list sends none.
+     *
+     * @param array $taskIDs The failed tasks' ids.
+     *
+     * @return array task id => ['text' => string, 'time' => string].
+     */
+    private static function _failureReports(array $taskIDs): array
+    {
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        $reports = [];
+        $newest = [];
+        foreach ((array)Route::getList(
+            'tasklog',
+            ['taskID' => $taskIDs, 'type' => TaskLog::TYPE_ERROR],
+            'AND',
+            'id'
+        ) as $row) {
+            $taskID = (int)$row->taskID;
+            $rowID = (int)$row->id;
+            if (isset($newest[$taskID]) && $newest[$taskID] > $rowID) {
+                continue;
+            }
+            $newest[$taskID] = $rowID;
+            $reports[$taskID] = [
+                'text' => (string)($row->text ?? ''),
+                'time' => (string)($row->createdTime ?? '')
+            ];
+        }
+        return $reports;
     }
     /**
      * The badge class for a multicast session's state.
