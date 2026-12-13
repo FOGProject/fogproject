@@ -99,14 +99,15 @@ if (!preg_match(
     $fails[] = 'the form does not preselect the shared member image';
 }
 
-// Every other task type still needs a host with an image, and the
-// same-image refusal is gone.
+// Only an imaging task type still needs a host with an image (a Wake-Up or
+// an Inventory task needs none, #2755), and the same-image refusal is gone.
 if (!preg_match(
-    '#\} else \{\s*\$imaged = 0;.*?No hosts are assigned an image#s',
+    '#\} elseif \(\$TaskType->isImagingTask\(\)\) \{\s*\$imaged = 0;.*?'
+    . 'No hosts are assigned an image#s',
     $page
 ) || false !== strpos($page, "_('All hosts must have the same image assigned')")) {
-    $fails[] = 'the host-image refusal is not limited to the task types '
-        . 'that do not pick an image, or the same-image refusal is back';
+    $fails[] = 'the host-image refusal is not gated on isImagingTask(), '
+        . 'or the same-image refusal is back';
 }
 
 // The instant call hands the pick over after $family.

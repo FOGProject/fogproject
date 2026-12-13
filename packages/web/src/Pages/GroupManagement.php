@@ -3923,8 +3923,10 @@ class GroupManagement extends FOGPage
             // A deploy or multicast task carries the image the admin picked
             // (#2213), so the hosts' own images no longer matter to it, and
             // the old "All hosts must have the same image assigned" refusal
-            // is gone. isDeploy() covers Multi-Cast too. Every other task
-            // type still needs at least one host with an image.
+            // is gone. isDeploy() covers Multi-Cast too. Only the other
+            // imaging types (a capture) still need at least one host with an
+            // image; Wake-Up, Inventory and the rest of the non-imaging types
+            // need none.
             $imageID = 0;
             if ($TaskType->isDeploy()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
@@ -3933,7 +3935,7 @@ class GroupManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
-            } else {
+            } elseif ($TaskType->isImagingTask()) {
                 $imaged = 0;
                 foreach (Route::getList('host', ['id' => $hosts]) as $host) {
                     if ($host->imageID) {
