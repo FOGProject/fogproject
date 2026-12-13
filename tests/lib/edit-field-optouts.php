@@ -16,7 +16,7 @@
  *                                         when the column has no model key
  *             'tables: x, y'              rows of other tables
  *             'columns: a; tables: x'     both
- *           The per-page database tests assert exactly this (slice 4a pages);
+ *           The per-page database tests assert exactly this (slice 4a and 4b pages);
  *           the ratchet checks the grammar of every entry.
  *
  * An opt-out input that is not on its page's list fails the ratchet, so a new
@@ -76,15 +76,35 @@ const RATCHET_OPTOUTS = [
         'tme' => ['writes the HostAutoLogout row (another model)', 'tables: hostAutoLogOut'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteHostMembers']
     ],
+    // The Group power tab. The cron form writes one groupPowerManagement row
+    // (about the group). The instant form fans out to the member hosts:
+    // Wake On LAN sends packets and writes nothing, any other action inserts
+    // one powerManagement row per member host (slice 4b).
     'Group' => [
-        'scheduleCronMin' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'scheduleCronHour' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'scheduleCronDOM' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'scheduleCronMonth' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'scheduleCronDOW' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'pmadd' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'action' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
-        'site' => ['the site tab writes the site association (another model)', 'tables: siteGroupMembers']
+        'scheduleCronMin' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'scheduleCronHour' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'scheduleCronDOM' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'scheduleCronMonth' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'scheduleCronDOW' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'pmadd' => ['writes a groupPowerManagement row (another model)', 'tables: groupPowerManagement'],
+        'action' => [
+            'the cron form writes a groupPowerManagement row, the instant form a powerManagement row per member host',
+            'tables: groupPowerManagement, powerManagement'
+        ],
+        'pmaddod' => [
+            'selects the instant branch, which writes a powerManagement row per member host (another model)',
+            'tables: powerManagement'
+        ],
+        'site' => ['the site tab writes the site association (another model)', 'tables: siteGroupMembers'],
+        'andHosts' => ['the delete confirm box, posted to sub=delete: it deletes the member hosts', 'none']
+    ],
+    // Slice 4b.
+    'RegProfile' => [
+        'nextnumber' => [
+            'written by compare-and-set SQL after save() (RegProfile::changeNextNumber), outside save()\'s conflict check',
+            'columns: nextNumber'
+        ],
+        'nextnumbershown' => ['a guard value for nextnumber, never written', 'none']
     ],
     'UserGroup' => [
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserGroupMembers']

@@ -1,10 +1,12 @@
 <?php
 /**
  * The create forms do not change when their edit form declares its columns
- * (#2748 slices 3a, 3b and 4a).
+ * (#2748 slices 3a, 3b, 4a and 4b).
  *
  * Slice 4a adds Bundle, Module, Site, StorageGroup, SyncPath and UserGroup;
- * their pins were taken before the slice.
+ * their pins were taken before the slice. Slice 4b adds Group, RegProfile
+ * and Software, and the Host power tab's newPMDisplay(false), which shares
+ * a helper with the Group power tab.
  *
  * Printer, Image, Snapin and Ipxe build their create form and their edit
  * form from the same helpers. The edit form passes an $extra (a
@@ -63,7 +65,7 @@ FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
  *
  * @return string
  */
-function eapRender($class, $node, $method, $admin = false)
+function eapRender($class, $node, $method, $admin = false, array $args = [])
 {
     $GLOBALS['node'] = $node;
     $GLOBALS['sub'] = $method;
@@ -83,7 +85,11 @@ function eapRender($class, $node, $method, $admin = false)
     $page = new $class();
     ob_start();
     try {
-        $page->$method();
+        // A method that returns its markup (newPMDisplay) is printed too.
+        $ret = $page->$method(...$args);
+        if (is_string($ret)) {
+            echo $ret;
+        }
     } finally {
         $out = ob_get_clean();
         if ($admin) {
@@ -124,6 +130,19 @@ const PINNED = [
     'syncpath addModal' => '722e051867403bedb340bdf88688936107092ad0:1756:0',
     'usergroup add' => 'bd0995c5da05044b48f8f5d3ea9ebffe5f852209:1125:0',
     'usergroup addModal' => '3ac85e49bb8f78fb9fb133b50687bbfcd005f078:783:0',
+    // Taken from dev-branch (slice 4a's tree) before slice 4b. The Host
+    // newPMDisplay(false) pin carries a data-fog attribute: its cron inputs
+    // already opt out.
+    'group add' => '515e930a9a0c82fc69d336a0b03e8d62061f30e2:1618:0',
+    'group addModal' => '0873cd284e010bd1e446d844ff5aa3555d5ccc59:1289:0',
+    'regprofile add' => '4a6cbc214eab8b24987e69513fc57bfe5b523bfe:3898:0',
+    'regprofile addModal' => 'fdfa7c878dd7bbc00ad5b288ee204dd3762a8dea:3544:0',
+    // The software pins were retaken after #2804 added the snapin inputs
+    // (install and uninstall snapin, detection type and value, revision).
+    // Their create markup carries no data-fog attribute.
+    'software add' => '5849714b16f46eaa773eb71eba281d2bb14314e6:8284:0',
+    'software addModal' => 'db1f5029ce9d8b62e1ea44378a07096983653bfa:7946:0',
+    'host newPMDisplay(false)' => 'f93e31414cf256d57127c6483222b630fed17c78:1677:1',
 ];
 $pages = [
     'printer add' => ['FOG\\Pages\\PrinterManagement', 'printer', 'add'],
@@ -148,12 +167,21 @@ $pages = [
     'syncpath addModal' => ['FOG\\Pages\\SyncPathManagement', 'syncpath', 'addModal'],
     'usergroup add' => ['FOG\\Pages\\UserGroupManagement', 'usergroup', 'add'],
     'usergroup addModal' => ['FOG\\Pages\\UserGroupManagement', 'usergroup', 'addModal'],
+    // Slice 4b. The Host power tab draws newPMDisplay(false), which slice 4b
+    // edits for the on-demand form only.
+    'group add' => ['FOG\\Pages\\GroupManagement', 'group', 'add'],
+    'group addModal' => ['FOG\\Pages\\GroupManagement', 'group', 'addModal'],
+    'regprofile add' => ['FOG\\Pages\\RegProfileManagement', 'regprofile', 'add'],
+    'regprofile addModal' => ['FOG\\Pages\\RegProfileManagement', 'regprofile', 'addModal'],
+    'software add' => ['FOG\\Pages\\SoftwareManagement', 'software', 'add'],
+    'software addModal' => ['FOG\\Pages\\SoftwareManagement', 'software', 'addModal'],
+    'host newPMDisplay(false)' => ['FOG\\Pages\\HostManagement', 'host', 'newPMDisplay', false, [false]],
 ];
 $got = [];
 foreach ($pages as $label => $spec) {
     list($class, $node, $method) = $spec;
     try {
-        $got[$label] = eapRender($class, $node, $method, $spec[3] ?? false);
+        $got[$label] = eapRender($class, $node, $method, $spec[3] ?? false, $spec[4] ?? []);
     } catch (\Throwable $e) {
         $got[$label] = 'threw: ' . $e->getMessage();
     }
@@ -171,7 +199,7 @@ foreach ($pages as $label => $unused) {
     );
     $t->check(
         "$label: the create page carries no data-fog attribute [{$got[$label]}]",
-        '0' === substr($got[$label], -1)
+        'host newPMDisplay(false)' === $label || '0' === substr($got[$label], -1)
     );
     $t->check(
         "$label: the create page is byte-identical to dev-branch before the slice [{$got[$label]}]",
