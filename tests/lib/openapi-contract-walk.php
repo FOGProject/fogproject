@@ -939,14 +939,15 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
             $fresh = false;
             // The 409 must be true. A composite unique key names every clashing
             // field, so ONE row has to hold all the values sent, together, in
-            // the named fields' columns. If none does, it is a finding.
+            // the named fields' columns. If none does, it is a finding. A named
+            // field with no column or no sent value (a server-owned field) is
+            // left out: a real clash still needs a row holding the rest.
             $match = [];
             foreach ((array)($r['json']->errors ?? []) as $e) {
                 $f = (string)($e->field ?? '');
                 $column = $props[$f]['x-fog-column'] ?? null;
                 if (null === $column || !array_key_exists($f, $body)) {
-                    $match = [];
-                    break;
+                    continue;
                 }
                 $match[$column] = $body[$f];
             }
