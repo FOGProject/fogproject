@@ -5763,6 +5763,10 @@ msgstr ""
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
+#, fuzzy
+msgid "FOS report"
+msgstr "Kernel"
+
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
@@ -5791,6 +5795,10 @@ msgstr "fehlgeschlagen"
 
 msgid "Failed"
 msgstr "fehlgeschlagen"
+
+#, fuzzy, php-format
+msgid "Failed at %s"
+msgstr "Fehler beim"
 
 msgid "Failed to"
 msgstr "Fehler beim"
@@ -12675,6 +12683,9 @@ msgstr "Replikationsbandbreite"
 #, fuzzy
 msgid "Replication already running with PID"
 msgstr "Replikation läuft bereits mit PID"
+
+msgid "Report"
+msgstr "Bericht"
 
 msgid "Report Management"
 msgstr "Berichteverwaltung"
@@ -21894,9 +21905,6 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "Replicating ssl less private key"
 #~ msgstr "Replizieren von SSL-freiem privatem Schlüssel"
-
-#~ msgid "Report"
-#~ msgstr "Bericht"
 
 #~ msgid "Results"
 #~ msgstr "Ergebnisse"

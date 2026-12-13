@@ -5296,6 +5296,10 @@ msgstr "Jądra FOS na tym serwerze są podpisane dla UEFI Secure Boot"
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
+#, fuzzy
+msgid "FOS report"
+msgstr "Jądro FOS"
+
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr "FOS nie przesłał raportu w ciągu 24 godzin; środowisko init starsze od tego serwera nie raportuje stanu niezarejestrowanego komputera"
 
@@ -5322,6 +5326,10 @@ msgstr "Niepowodzenie"
 
 msgid "Failed"
 msgstr "Niepowodzenie"
+
+#, fuzzy, php-format
+msgid "Failed at %s"
+msgstr "Nie udało się"
 
 msgid "Failed to"
 msgstr "Nie udało się"
@@ -11469,6 +11477,9 @@ msgstr "Przepustowość replikacji"
 
 msgid "Replication already running with PID"
 msgstr "Replikacja już działa z PID"
+
+msgid "Report"
+msgstr "Raport"
 
 msgid "Report Management"
 msgstr "Zarządzanie raportami"
@@ -19515,9 +19526,6 @@ msgstr[2] "Problem"
 
 #~ msgid "Replicating"
 #~ msgstr "Replikowanie"
-
-#~ msgid "Report"
-#~ msgstr "Raport"
 
 #~ msgid "SSL Path"
 #~ msgstr "Ścieżka SSL"

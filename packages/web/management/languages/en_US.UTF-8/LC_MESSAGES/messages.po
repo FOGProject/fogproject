@@ -5759,6 +5759,10 @@ msgstr ""
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
+#, fuzzy
+msgid "FOS report"
+msgstr "Kernel"
+
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
@@ -5787,6 +5791,10 @@ msgstr "Failed"
 
 msgid "Failed"
 msgstr "Failed"
+
+#, fuzzy, php-format
+msgid "Failed at %s"
+msgstr "Failed to"
 
 msgid "Failed to"
 msgstr "Failed to"
@@ -12673,6 +12681,9 @@ msgstr "Replication Bandwidth"
 #, fuzzy
 msgid "Replication already running with PID"
 msgstr "Replication Bandwidth"
+
+msgid "Report"
+msgstr "Report"
 
 msgid "Report Management"
 msgstr "Report Management"
@@ -21819,9 +21830,6 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Replicating"
 #~ msgstr "Replicate?"
-
-#~ msgid "Report"
-#~ msgstr "Report"
 
 #~ msgid "Results"
 #~ msgstr "Results"
