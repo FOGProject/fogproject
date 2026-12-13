@@ -866,6 +866,9 @@ msgstr ""
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
+msgid "A date and time as YYYY-MM-DD HH:MM:SS, in the server time zone, with no zone suffix. It is not RFC 3339. A NULL column answers null or an empty string."
+msgstr ""
+
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
@@ -1339,7 +1342,7 @@ msgstr ""
 msgid "A worked example of the first one, end to end:"
 msgstr ""
 
-msgid "A zero padded decimal string, not a JSON number."
+msgid "A zero padded decimal string, or a JSON number on some PHP versions."
 msgstr ""
 
 #, fuzzy
@@ -2107,9 +2110,16 @@ msgstr "Un'immagine esiste già con questo nome!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image with every field null: the session has no image."
+msgstr ""
+
 #, fuzzy
 msgid "An image with this name already exists!"
 msgstr "Un nome host con questo nome esiste già"
+
+#, fuzzy
+msgid "An integer, a string or an object."
+msgstr "Listener deve essere un array o un oggetto"
 
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
@@ -4016,6 +4026,10 @@ msgid "Create a %s"
 msgstr "Crea nuovo %s"
 
 msgid "Create a snapin and upload its file"
+msgstr ""
+
+#, php-format
+msgid "Create a task through POST /host/{id}/task or POST /group/{id}/task. This generic create always answers %s `validation.required`, because Task requires `id`, which a new task does not have yet."
 msgstr ""
 
 #, fuzzy
@@ -6076,6 +6090,10 @@ msgstr "Impostazioni FOG"
 #, fuzzy
 msgid "Flush the settings cache"
 msgstr "Impostazioni FOG"
+
+#, fuzzy
+msgid "Flushed."
+msgstr "Attività iniziata"
 
 msgid "For a directory rejoin result: awaiting_reboot, verified, failed or unknown."
 msgstr ""
@@ -8916,9 +8934,6 @@ msgstr ""
 msgid "Log Viewer"
 msgstr "Log Viewer"
 
-msgid "Log contents."
-msgstr ""
-
 #, fuzzy
 msgid "Log entry"
 msgstr "Log Viewer"
@@ -10045,6 +10060,9 @@ msgstr "Non sono stati trovati compiti validi"
 #, fuzzy
 msgid "No plugins selected."
 msgstr "Snapin Protetto"
+
+msgid "No preference is stored."
+msgstr ""
 
 #, fuzzy
 msgid "No printers assigned to this host"
@@ -12173,6 +12191,9 @@ msgstr "Stato servizio"
 msgid "Refresh the settings cache"
 msgstr "Stato servizio"
 
+msgid "Refreshed. `count` is the number of settings read."
+msgstr ""
+
 msgid "Refreshes every 10 minutes."
 msgstr ""
 
@@ -12878,9 +12899,6 @@ msgstr ""
 msgid "Row offset. Only honored when length is also sent -- the server reads start from inside the length branch."
 msgstr ""
 
-msgid "Rows created in January 2026"
-msgstr ""
-
 #, fuzzy
 msgid "Rows in this page."
 msgstr "nodi che contengono questa immagine"
@@ -12888,7 +12906,10 @@ msgstr "nodi che contengono questa immagine"
 msgid "Rows matching the filter, within what the caller may see. A real total, including for site-restricted users."
 msgstr ""
 
-msgid "Rows whose name is exactly one value"
+msgid "Rows whose id is exactly one value"
+msgstr ""
+
+msgid "Rows whose id is in a range"
 msgstr ""
 
 #, fuzzy
@@ -13226,6 +13247,9 @@ msgstr ""
 msgid "Search every class at once (path form)"
 msgstr ""
 
+msgid "Search every class at once (path form, POST)"
+msgstr ""
+
 #, fuzzy
 msgid "Search groups"
 msgstr "Ricerca"
@@ -13532,7 +13556,7 @@ msgstr ""
 msgid "Server version and paging bounds"
 msgstr "versioni del kernel"
 
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. On a class with a createdTime field, such as host, a date window is createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 msgid "Service"
@@ -16076,7 +16100,7 @@ msgstr "Metodo non esiste"
 msgid "The image folder resolves outside the storage path."
 msgstr ""
 
-msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
+msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
 msgid "The image id as a string, an empty string when the session has none."
@@ -16223,6 +16247,12 @@ msgid "The local domain needs FOG DNS to be on."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
+msgstr ""
+
+msgid "The log file paths, or an empty string for an offline node."
+msgstr ""
+
+msgid "The log files a storage node reports. A node that is offline answers an empty string."
 msgstr ""
 
 msgid "The logical sector size of the disk this image was captured from."
@@ -16509,6 +16539,9 @@ msgstr ""
 msgid "The payload bytes."
 msgstr ""
 
+msgid "The ping state. A list row carries an HTML badge here."
+msgstr ""
+
 msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
@@ -16689,6 +16722,9 @@ msgstr ""
 msgid "The same rules in prose, for a client reading this at runtime."
 msgstr ""
 
+msgid "The same search as the GET path form: the term is in the path and an optional trailing integer caps results PER CLASS, not overall. No request body is read. This route is not paged. Also reachable as /search."
+msgstr ""
+
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
@@ -16789,6 +16825,10 @@ msgid "The sender paused it after many failed deliveries. Resuming sets the coun
 msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
+msgstr ""
+
+#, php-format
+msgid "The server creates these rows, so a create over REST is always refused: %s `validation.invalid` when hostID is sent (it is server-owned), and %s `validation.required` when it is not (it is required)."
 msgstr ""
 
 msgid "The server has no key to protect a secret, so nothing was saved."
@@ -19003,6 +19043,9 @@ msgstr ""
 msgid "Where to get help and guides"
 msgstr "Dove ottenere aiuto"
 
+msgid "Whether the task is active. A list row carries \"Yes\" or \"No\"."
+msgstr ""
+
 msgid "Whether this install collects facts at all (FOG_AGENT_INVENTORY_ENABLED). Always present: an agent cannot tell an absent boolean from a false one, and absent has to mean a server that predates the field rather than one that turned collection off. False stops the agent gathering."
 msgstr ""
 
@@ -19118,6 +19161,14 @@ msgid "Windows: silent MSI install"
 msgstr ""
 
 msgid "Wipes"
+msgstr ""
+
+#, php-format
+msgid "With ?expand=%s: how many %s the object has."
+msgstr ""
+
+#, php-format
+msgid "With ?expand=%s: true when the array holds fewer than all of them."
 msgstr ""
 
 #, php-format
