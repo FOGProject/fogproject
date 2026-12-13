@@ -2558,6 +2558,9 @@ abstract class FOGManagerController extends FOGBase
      * @param array|string $filter        ids to restrict the list to
      * @param mixed  $template    should we include a template element
      * @param string $useKey      id for storage.
+     * @param string $elementId   the id for the select box, '' for the name
+     * @param string $extra       raw attribute text for the select, such as
+     *                            FOGPage::fogField('key'). Not escaped.
      *
      * @return string
      */
@@ -2568,7 +2571,8 @@ abstract class FOGManagerController extends FOGBase
         $filter = '',
         $template = false,
         $useKey = 'id',
-        $elementId = ''
+        $elementId = '',
+        $extra = ''
     ) {
         if (empty($useKey)) {
             $useKey = 'id';
@@ -2680,7 +2684,9 @@ abstract class FOGManagerController extends FOGBase
             )
             . '" id="'
             . $elementId
-            . '" autocomplete="off">';
+            . '" autocomplete="off"'
+            . $extra
+            . '>';
         $tmpStr .= '<option value="">- ';
         $tmpStr .= _('Please select an option');
         $tmpStr .= ' -</option>';

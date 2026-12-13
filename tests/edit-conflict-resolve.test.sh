@@ -33,10 +33,18 @@ fail=0
 ok()   { echo "ok  $1"; }
 bad()  { echo "FAIL: $1"; fail=1; }
 
-command -v node >/dev/null 2>&1 || {
-    echo "SKIP: node is not installed"
+# Missing tooling: a failure in CI (a green that ran nothing is the bug),
+# a skip on a developer box. The same helper as edit-conflict-input.test.sh.
+missing() {
+    if [ -n "${CI:-}" ]; then
+        echo "FAIL: $1"
+        exit 1
+    fi
+    echo "SKIP: $1"
     exit 0
 }
+
+command -v node >/dev/null 2>&1 || missing "node is not installed"
 
 [ -f "$JS" ] || { bad "fog.common.js not found at $JS"; exit 1; }
 
@@ -131,8 +139,15 @@ function coll(els) {
   };
   return c;
 }
+// No fake declares data-fog-field or data-fog-no-field: this test covers the
+// hash guess. The declaration is covered by edit-conflict-input.test.sh.
+function noAttr(el) {
+  el.hasAttribute = function() { return false; };
+  el.getAttribute = function() { return null; };
+  return el;
+}
 function fake(name, value, defaultValue) {
-  return { name: name, type: 'text', tagName: 'INPUT', value: value, defaultValue: defaultValue };
+  return noAttr({ name: name, type: 'text', tagName: 'INPUT', value: value, defaultValue: defaultValue });
 }
 const elStore = {};
 function wrap(x) {
@@ -396,7 +411,7 @@ check('a newline the input drops: the baseline stays yoursHash', s.base.fields.d
 fakeInputs = [];
 
 // ---- a checkbox shows their value by its checked state ---------------------
-const box = { name: 'pending', type: 'checkbox', tagName: 'INPUT', value: 'on', checked: true, defaultChecked: false };
+const box = noAttr({ name: 'pending', type: 'checkbox', tagName: 'INPUT', value: 'on', checked: true, defaultChecked: false });
 fakeInputs = [box];
 const boxConflict = withInputs(['pending']);
 boxConflict.theirs = '0';

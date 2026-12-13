@@ -3055,10 +3055,12 @@ class HostManagement extends FOGPage
      * @param mixed  $matchID the selected architecture id, '' for none
      * @param string $name    the control name
      * @param string $id      the control id, '' to use the name
+     * @param string $extra   raw attribute text for the select, such as
+     *                        fogField('hostArchID'). Not escaped.
      *
      * @return string
      */
-    private static function hostArchSelector($matchID, $name, $id = '')
+    private static function hostArchSelector($matchID, $name, $id = '', $extra = '')
     {
         $archIds = array_keys(Architecture::pickable('host'));
         if (count($archIds) < 1) {
@@ -3066,7 +3068,16 @@ class HostManagement extends FOGPage
         }
 
         return (new ArchitectureManager())
-            ->buildSelectBox($matchID, $name, 'name', $archIds, false, 'id', $id);
+            ->buildSelectBox(
+                $matchID,
+                $name,
+                'name',
+                $archIds,
+                false,
+                'id',
+                $id,
+                $extra
+            );
     }
     /**
      * A posted architecture, as `hostArchID` stores it.
