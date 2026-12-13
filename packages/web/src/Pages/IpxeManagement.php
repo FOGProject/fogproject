@@ -242,11 +242,18 @@ class IpxeManagement extends FOGPage
      * @param bool   $canEdit    whether the user holds ipxe.edit
      * @param int    $menuID     the item, 0 for a new one
      * @param bool   $isSet      whether the item has a password
+     * @param string $extra      raw attribute text for the input, such as
+     *                           fogNoField(). Not escaped. Empty on create.
      *
      * @return array label => field
      */
-    private static function _passwordFields($labelClass, $canEdit, $menuID, $isSet)
-    {
+    private static function _passwordFields(
+        $labelClass,
+        $canEdit,
+        $menuID,
+        $isSet,
+        $extra = ''
+    ) {
         if (!$canEdit) {
             return [];
         }
@@ -262,6 +269,7 @@ class IpxeManagement extends FOGPage
             -1,
             -1,
             'autocomplete="new-password"'
+            . $extra
         );
         $help = _('A password the technician types at the iPXE menu before '
             . 'this item opens. Leave it empty to keep the current one. '
@@ -369,11 +377,21 @@ class IpxeManagement extends FOGPage
      * @param string $parent     the selected parent id, '' for the top level
      * @param int    $selfID     this item's id, 0 for a new item. It is left
      *                           out of the list: an item is not its own parent.
+     * @param bool   $edit       true on the edit page: each input then declares
+     *                           the column it writes (#2748). The create form
+     *                           passes false and emits no declaration.
      *
      * @return array label => field
      */
-    private static function _submenuFields($labelClass, $submenu, $parent, $selfID)
-    {
+    private static function _submenuFields(
+        $labelClass,
+        $submenu,
+        $parent,
+        $selfID,
+        $edit = false
+    ) {
+        $submenuTag = $edit ? self::fogField('submenu') : '';
+        $parentTag = $edit ? self::fogField('parent') : '';
         $options = '<option value="">'
             . \Initiator::e(_('None -- top level'))
             . '</option>';
@@ -406,7 +424,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $submenu ? 'checked' : ''
+                ($submenu ? 'checked' : '') . $submenuTag
             )
             . '<small class="form-text text-muted">'
             . \Initiator::e(
@@ -419,7 +437,9 @@ class IpxeManagement extends FOGPage
                 'parentmenu',
                 _('Parent menu')
             ) => '<select name="parentmenu" id="parentmenu" '
-            . 'class="form-control" autocomplete="off">'
+            . 'class="form-control" autocomplete="off"'
+            . $parentTag
+            . '>'
             . $options
             . '</select>'
         ];
@@ -428,10 +448,12 @@ class IpxeManagement extends FOGPage
      * The Display Order input and its help text (add and edit forms).
      *
      * @param string $order The order to show, '' for none.
+     * @param string $extra Raw attribute text for the input, such as
+     *                      fogField('order'). Not escaped. Empty on create.
      *
      * @return string
      */
-    private static function _orderInput($order)
+    private static function _orderInput($order, $extra = '')
     {
         return self::makeInput(
             'form-control ipxeorder-input',
@@ -445,6 +467,7 @@ class IpxeManagement extends FOGPage
             -1,
             -1,
             'min="0" step="1"'
+            . $extra
         )
         . '<small class="form-text text-muted">'
         . \Initiator::e(
@@ -1041,6 +1064,9 @@ class IpxeManagement extends FOGPage
                 _('Networks')
             ) => '<select name="networks[]" id="networks" '
             . 'class="form-control" multiple="multiple" autocomplete="off"'
+            // The networks are scope associations, not a column of the
+            // entry: editPost() writes them to their own table (#2748).
+            . self::fogNoField()
             . (null === $owner ? '' : ' disabled') . '>'
             . $options
             . '</select>'
@@ -1343,7 +1369,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogField('name'),
                 $managed
             ) . (
                 $managed ?
@@ -1361,7 +1387,10 @@ class IpxeManagement extends FOGPage
                 'description',
                 _('Some nice description, should be short.'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1375,7 +1404,7 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                self::_scriptEditorAttr(),
+                self::_scriptEditorAttr() . self::fogField('params'),
                 $managed
             ),
             self::makeLabel(
@@ -1393,7 +1422,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogField('args'),
                 $managed
             ),
             self::makeLabel(
@@ -1402,7 +1431,8 @@ class IpxeManagement extends FOGPage
                 _('Show with')
             ) => (new PXEMenuOptionsManager())->regSelect(
                 $regmenu,
-                'regmenu'
+                'regmenu',
+                self::fogField('regMenu')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1419,7 +1449,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $default ? 'checked' : ''
+                ($default ? 'checked' : '') . self::fogField('default')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1436,8 +1466,10 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $hotkey ? 'checked' : ''
+                ($hotkey ? 'checked' : '') . self::fogField('hotkey')
             ),
+            // The key sequence is a plain key name, such as "w". It is not a
+            // secret, so a 409 may show its value.
             self::makeLabel(
                 $labelClass,
                 'keysequence',
@@ -1448,13 +1480,18 @@ class IpxeManagement extends FOGPage
                 'w',
                 'text',
                 'keysequence',
-                $keysequence
+                $keysequence,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('keysequence')
             ),
             self::makeLabel(
                 $labelClass,
                 'displayorder',
                 _('Display Order')
-            ) => self::_orderInput($order)
+            ) => self::_orderInput($order, self::fogField('order'))
         ];
         $fields += self::_submenuFields(
             $labelClass,
@@ -1463,7 +1500,8 @@ class IpxeManagement extends FOGPage
                 filter_input(INPUT_POST, 'parentmenu') ?:
                 ($this->obj->get('parent') ?: '')
             ),
-            (int)$this->obj->get('id')
+            (int)$this->obj->get('id'),
+            true
         );
         $fields += self::_networkFields(
             $labelClass,
@@ -1479,7 +1517,10 @@ class IpxeManagement extends FOGPage
             $labelClass,
             $canPassword,
             (int)$this->obj->get('id'),
-            $hasPassword
+            $hasPassword,
+            // The menu password is a separate store (PxeMenuPassword), not a
+            // column of the entry, and a secret: it opts out (#2748).
+            self::fogNoField()
         );
 
         $buttons = self::makeButton(

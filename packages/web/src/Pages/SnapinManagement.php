@@ -87,6 +87,14 @@ class SnapinManagement extends FOGPage
      */
     private static $_template2;
     /**
+     * An upload put on the node under a temporary name, waiting for save().
+     * Null when no upload is pending. See snapinGeneralPost() (#2774).
+     *
+     * @var array|null tmp, dest, old (the aside path or null), oldfile,
+     *                 nameChanged, storagegroups
+     */
+    private $_pendingSnapinFile = null;
+    /**
      * The node this page operates off of.
      *
      * @var string
@@ -110,13 +118,42 @@ class SnapinManagement extends FOGPage
          */
         parent::__construct($name);
         /**
-         * Start a new buffer (last one ended anyway)
-         * to create our template non-pack.
+         * Our template non-pack, as the create forms draw it.
          */
+        self::$_template1 = self::_argTypesSelect();
+        self::$_template2 = $this->_maker();
+        $this->headerData = [
+            _('Snapin Name'),
+            _('Protected'),
+            _('Enabled'),
+            _('Is Pack')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            []
+        ];
+    }
+    /**
+     * Generates the selector for the non-pack command templates.
+     *
+     * The constructor stores it for the create forms. The edit form asks for
+     * its own copy with an opt-out in $extra.
+     *
+     * @param string $extra raw attribute text for the select, such as
+     *                      fogNoField(). Not escaped. Empty on create.
+     *
+     * @return string
+     */
+    private static function _argTypesSelect($extra = '')
+    {
         ob_start();
         printf(
             '<select class="form-control packnotemplate d-none" '
-            . 'name="argTypes" id="argTypes">'
+            . 'name="argTypes" id="argTypes"'
+            . $extra
+            . '>'
             . '<option value="">- %s -</option>',
             _('Please select an option')
         );
@@ -131,20 +168,7 @@ class SnapinManagement extends FOGPage
             unset($cmd);
         }
         echo '</select>';
-        self::$_template1 = ob_get_clean();
-        self::$_template2 = $this->_maker();
-        $this->headerData = [
-            _('Snapin Name'),
-            _('Protected'),
-            _('Enabled'),
-            _('Is Pack')
-        ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            []
-        ];
+        return ob_get_clean();
     }
     /**
      * Generates the selector for Snapin Packs.
@@ -285,10 +309,12 @@ class SnapinManagement extends FOGPage
      * cannot drift apart. Empty is any OS (schema 466).
      *
      * @param string $selected the current value
+     * @param string $extra    raw attribute text for the select, such as
+     *                         fogField('os'). Not escaped. Empty on create.
      *
      * @return string
      */
-    private static function _osSelect($selected)
+    private static function _osSelect($selected, $extra = '')
     {
         // Literal _() calls, so the string extraction finds the labels. The
         // values are Snapin::OSES.
@@ -298,7 +324,9 @@ class SnapinManagement extends FOGPage
             'linux' => _('Linux'),
             'darwin' => _('macOS')
         ];
-        $html = '<select class="form-control" name="os" id="snapinos">';
+        $html = '<select class="form-control" name="os" id="snapinos"'
+            . $extra
+            . '>';
         foreach (Snapin::OSES as $value) {
             $html .= '<option value="' . $value . '"'
                 . ((string)$selected === (string)$value ? ' selected' : '')
@@ -931,12 +959,16 @@ class SnapinManagement extends FOGPage
 
         $selectFiles = '<select class='
             . '"snapinfileexist-input cmdlet3 form-control fog-select2" '
-            . 'name="snapinfileexist" id="snapinfileexist">'
+            . 'name="snapinfileexist" id="snapinfileexist"'
+            . self::fogField('file')
+            . '>'
             . $this->_snapinFileOptions($snapinfileexists)[0]
             . '</select>';
 
         $packtypes = '<select class="form-control" '
-            . 'name="packtype" id="snapinpack">'
+            . 'name="packtype" id="snapinpack"'
+            . self::fogField('packtype')
+            . '>'
             . '<option value="0"'
             . (
                 $packtype == 0 ?
@@ -972,7 +1004,11 @@ class SnapinManagement extends FOGPage
                 'text',
                 'snapin',
                 $snapin,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -983,13 +1019,18 @@ class SnapinManagement extends FOGPage
                 'description',
                 _('Snapin Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
                 'snapinpack',
                 _('Snapin Type')
             ) => $packtypes . $help['type'],
+            // The template picker only pre-fills the command fields in the
+            // browser; it writes no column, so it opts out.
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
                 'argTypes',
@@ -999,7 +1040,8 @@ class SnapinManagement extends FOGPage
                 $labelClass . ' packtemplate d-none',
                 'packTypes',
                 _('Snapin Pack Template')
-            ) => self::$_template1 . self::$_template2 . $help['template'],
+            ) => self::_argTypesSelect(self::fogNoField())
+            . self::$_template2 . $help['template'],
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
                 'snaprw',
@@ -1015,7 +1057,12 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'snaprw',
-                $rw
+                $rw,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('runWith')
             ),
             self::makeLabel(
                 $labelClass . ' packnotemplate d-none',
@@ -1032,8 +1079,15 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'snaprwa',
-                $rwa
+                $rwa,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('runWithArgs')
             ) . $help['packargs'],
+            // The upload is a file, not a column: the post turns it into the
+            // file name, the hash and the size, so it opts out.
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
@@ -1049,7 +1103,12 @@ class SnapinManagement extends FOGPage
                     '',
                     'file',
                     'snapinfile',
-                    ''
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
             ) . self::makeInput(
                 'form-control filedisp cmdlet3',
@@ -1062,7 +1121,8 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                // No name, so it posts nothing.
+                self::fogNoField(),
                 true
             )
             . '</div>',
@@ -1083,7 +1143,12 @@ class SnapinManagement extends FOGPage
                 '',
                 'text',
                 'args',
-                $args
+                $args,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('args')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1100,7 +1165,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isprot
+                $isprot . self::fogField('protected')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1117,7 +1182,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isen
+                $isen . self::fogField('isEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1134,7 +1199,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isrep
+                $isrep . self::fogField('toReplicate')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1151,7 +1216,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $ishid
+                $ishid . self::fogField('hide')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1168,14 +1233,14 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isbefore
+                $isbefore . self::fogField('beforeSoftware')
             )
             . self::_beforeSoftwareHelp(),
             self::makeLabel(
                 $labelClass,
                 'snapinos',
                 _('Run on')
-            ) => self::_osSelect($snapinOS),
+            ) => self::_osSelect($snapinOS, self::fogField('os')),
             self::makeLabel(
                 $labelClass,
                 'timeout',
@@ -1189,7 +1254,12 @@ class SnapinManagement extends FOGPage
                 '0',
                 'number',
                 'timeout',
-                $timeout
+                $timeout,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('timeout')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1203,7 +1273,7 @@ class SnapinManagement extends FOGPage
                 $returnCodes,
                 false,
                 false,
-                'rows="5"'
+                'rows="5"' . self::fogField('returnCodes')
             )
             . '<p class="form-text">'
             // The default comes from Snapin, so the text cannot drift from it.
@@ -1246,7 +1316,10 @@ class SnapinManagement extends FOGPage
                 -1,
                 'min="' . Snapin::REBOOT_RERUNS_MIN . '" '
                 . 'max="' . Snapin::REBOOT_RERUNS_MAX . '"'
+                . self::fogField('rerunLimit')
             ),
+            // The action radios set two columns, reboot and shutdown, so
+            // they opt out.
             self::makeLabel(
                 $labelClass,
                 'noaction',
@@ -1262,7 +1335,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $noaction
+                $noaction . self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -1279,7 +1352,7 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $reboot
+                $reboot . self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -1296,8 +1369,9 @@ class SnapinManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $shutdown
+                $shutdown . self::fogNoField()
             ),
+            // A read-only display of the built command: it writes no column.
             self::makeLabel(
                 $labelClass,
                 'snapincmd',
@@ -1313,7 +1387,7 @@ class SnapinManagement extends FOGPage
                 '',
                 false,
                 false,
-                '',
+                self::fogNoField(),
                 true
             )
         ];
@@ -1349,6 +1423,10 @@ class SnapinManagement extends FOGPage
     }
     /**
      * Snapin General Post
+     *
+     * An upload is left pending, with the SSH session open: editPost() must
+     * call _finishSnapinUpload() after save() succeeds, or
+     * _abandonSnapinUpload() when it does not (#2774).
      *
      * @return void
      */
@@ -1465,6 +1543,7 @@ class SnapinManagement extends FOGPage
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
+                    self::$FOGSSH->disconnect();
                     throw new \Exception(
                         _('Failed to add snapin')
                         . ' ' . $rdir . ' '
@@ -1472,58 +1551,52 @@ class SnapinManagement extends FOGPage
                     );
                 }
             }
+            // Two-phase upload (#2774). save() can still refuse this edit
+            // (EditConflict, a 409 thrown before any write) or fail, so
+            // nothing here may touch the node's current file or the delete
+            // queue. The upload goes to a temporary name beside $dest and
+            // the SSH session stays open. editPost() finishes the upload
+            // (_finishSnapinUpload) after save() succeeds, or removes the
+            // temporary file (_abandonSnapinUpload) when it does not. Same
+            // order as StorageNode's _makeSoleMaster and Ipxe's
+            // _makeSoleDefault (GH-1830): write the row, then the side
+            // effects.
+            //
+            // The existing $dest is moved aside, not deleted, so a refused
+            // save can put it back. A failure to move it throws here, before
+            // any row write, so the row and the node stay consistent.
+            $rand = bin2hex(random_bytes(6));
+            $tmp = $dest . '.fogupload-' . $rand;
+            $aside = null;
+            try {
+                self::$FOGSSH->put($src, $tmp);
+            } catch (\Throwable $e) {
+                try {
+                    self::$FOGSSH->unlinkFile($tmp);
+                } catch (\Throwable $ignored) {
+                }
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
             if (self::$FOGSSH->exists($dest)) {
-                // Non-recursive removal only; delete() would walk the
-                // directory when the unlink fails (035 / 2.3.1).
-                if (!self::$FOGSSH->unlinkFile($dest)) {
+                $aside = $dest . '.fogold-' . $rand;
+                if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+                    self::$FOGSSH->unlinkFile($tmp);
+                    self::$FOGSSH->disconnect();
                     throw new \Exception(
-                        _('Failed to delete existing snapin file')
+                        _('Failed to move the existing snapin file aside')
+                        . ': ' . $dest
                     );
                 }
             }
-            self::$FOGSSH->put($src, $dest);
-            self::$FOGSSH->disconnect();
-            if ($snapinfile != $this->obj->get('file')) {
-                // * At least here we can queue it
-                // * So it could be stopped before
-                // * Its actually deleted.
-                $othersnapins = Route::getList(
-                    'snapin',
-                    ['file' => $this->obj->get('file')]
-                );
-                $otherfiles = [];
-                foreach ($othersnapins as $osnapin) {
-                    if ($osnapin->id == $this->obj->get('id')) {
-                        continue;
-                    }
-                    $otherfiles[] = $osnapin->file;
-                }
-                if (count($otherfiles ?: []) <= 0) {
-                    $insert_fields = [
-                        'path',
-                        'pathtype',
-                        'createdTime',
-                        'stateID',
-                        'createdBy',
-                        'storagegroupID'
-                    ];
-                    $insert_values = [];
-                    foreach ($this->obj->get('storagegroups') as $storagegroupID) {
-                        $insert_values[] = [
-                            $this->obj->get('file'),
-                            'Snapin',
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                    (new FileDeleteQueueManager())->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-                }
-            }
+            $this->_pendingSnapinFile = [
+                'tmp' => $tmp,
+                'dest' => $dest,
+                'old' => $aside,
+                'oldfile' => $this->obj->get('file'),
+                'nameChanged' => $snapinfile != $this->obj->get('file'),
+                'storagegroups' => $this->obj->get('storagegroups')
+            ];
         }
         $this->obj
             ->set('name', $snapin)
@@ -1761,12 +1834,171 @@ class SnapinManagement extends FOGPage
                     case 'snapin-host':
                         $this->snapinHostPost();
                 }
-                if (!$this->obj->save()) {
+                $saved = false;
+                try {
+                    $saved = $this->obj->save();
+                } finally {
+                    // A refused save (EditConflict) or a failed one leaves
+                    // the node's file alone (#2774). The exception, if any,
+                    // continues unchanged.
+                    if (!$saved) {
+                        $this->_abandonSnapinUpload();
+                    }
+                }
+                if (!$saved) {
                     $serverFault = true;
                     throw new \Exception(_('Snapin update failed!'));
                 }
+                // The row is saved; a failure placing the file on the node
+                // is the server's fault, not the request's (500, not 400).
+                $serverFault = true;
+                $this->_finishSnapinUpload();
+                $serverFault = false;
             }
         );
+    }
+    /**
+     * Move a pending upload into place after save() succeeded (#2774).
+     *
+     * Renames the temporary file to its place, drops the moved-aside
+     * original, and queues the old file for deletion when the name changed
+     * and no other snapin uses it.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _finishSnapinUpload()
+    {
+        if (null === $this->_pendingSnapinFile) {
+            return;
+        }
+        $pending = $this->_pendingSnapinFile;
+        $this->_pendingSnapinFile = null;
+        $tmp = $pending['tmp'];
+        $dest = $pending['dest'];
+        try {
+            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+                // Put the original back; the row is saved, so the failure
+                // is still reported, naming the uploaded file -- and the
+                // original too, if putting it back failed as well.
+                $msg = sprintf(
+                    '%s: %s',
+                    _('Failed to move the uploaded snapin file into place, it remains at'),
+                    $tmp
+                );
+                if (null !== $pending['old']
+                    && !self::$FOGSSH->sftp_rename($pending['old'], $dest)
+                ) {
+                    $msg .= sprintf(
+                        '; %s: %s',
+                        _('the original file remains at'),
+                        $pending['old']
+                    );
+                }
+                throw new \Exception($msg);
+            }
+            if (null !== $pending['old']) {
+                // The moved-aside original; a failure leaves a stray file
+                // only.
+                self::$FOGSSH->unlinkFile($pending['old']);
+            }
+        } finally {
+            self::$FOGSSH->disconnect();
+        }
+        if (!$pending['nameChanged']) {
+            return;
+        }
+        // * At least here we can queue it
+        // * So it could be stopped before
+        // * Its actually deleted.
+        $othersnapins = Route::getList(
+            'snapin',
+            ['file' => $pending['oldfile']]
+        );
+        $otherfiles = [];
+        foreach ($othersnapins as $osnapin) {
+            if ($osnapin->id == $this->obj->get('id')) {
+                continue;
+            }
+            $otherfiles[] = $osnapin->file;
+        }
+        if (count($otherfiles ?: []) > 0) {
+            return;
+        }
+        $insert_fields = [
+            'path',
+            'pathtype',
+            'createdTime',
+            'stateID',
+            'createdBy',
+            'storagegroupID'
+        ];
+        $insert_values = [];
+        foreach ($pending['storagegroups'] as $storagegroupID) {
+            $insert_values[] = [
+                $pending['oldfile'],
+                'Snapin',
+                self::storageNow(),
+                self::getQueuedState(),
+                self::$FOGUser->get('name'),
+                $storagegroupID
+            ];
+        }
+        (new FileDeleteQueueManager())->insertBatch(
+            $insert_fields,
+            $insert_values
+        );
+    }
+    /**
+     * Remove a pending upload's temporary file and put the moved-aside
+     * original back after a refused or failed save (#2774). The save's own
+     * outcome is what the caller reports; a failure to put the original
+     * back is logged with the path the file remains at.
+     *
+     * @return void
+     */
+    private function _abandonSnapinUpload()
+    {
+        if (null === $this->_pendingSnapinFile) {
+            return;
+        }
+        $pending = $this->_pendingSnapinFile;
+        $this->_pendingSnapinFile = null;
+        try {
+            self::$FOGSSH->unlinkFile($pending['tmp']);
+        } catch (\Throwable $e) {
+        }
+        // The caller reports the save's own outcome (a 409 or a failure),
+        // so a failure to put the original back cannot ride that response.
+        // It is logged instead, naming where the original file now sits,
+        // because the row still names $dest.
+        $restored = true;
+        try {
+            if (null !== $pending['old']) {
+                $restored = (bool)self::$FOGSSH->sftp_rename(
+                    $pending['old'],
+                    $pending['dest']
+                );
+            }
+        } catch (\Throwable $e) {
+            $restored = false;
+        }
+        // error_log(), not self::error(): that is gated on FOG_LOG_ERROR,
+        // which is off by default, so the line would be dropped on a stock
+        // install -- the case it exists to report. Same reason as the
+        // listener-skip log in FOGBase.
+        if (!$restored) {
+            error_log(
+                sprintf(
+                    'FOG: snapin edit refused, and the original file could not'
+                    . ' be put back: it remains at %s, expected at %s',
+                    $pending['old'],
+                    $pending['dest']
+                )
+            );
+        }
+        self::$FOGSSH->disconnect();
     }
     /**
      * Presents the storage groups list table.

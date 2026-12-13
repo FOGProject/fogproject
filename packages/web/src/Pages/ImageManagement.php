@@ -546,7 +546,7 @@ class ImageManagement extends FOGPage
             ($this->obj->get('osID') ?: '')
         );
         $OSs = (new OSManager())
-            ->buildSelectBox($osID, '', 'id');
+            ->buildSelectBox($osID, '', 'id', '', false, 'id', '', self::fogField('osID'));
         $path = (
             filter_input(INPUT_POST, 'path') ?:
             ($this->obj->get('path') ?: '')
@@ -556,13 +556,13 @@ class ImageManagement extends FOGPage
             ($this->obj->get('imageTypeID') ?: '')
         );
         $ImageTypes = (new ImageTypeManager())
-            ->buildSelectBox($itID, '', 'id');
+            ->buildSelectBox($itID, '', 'id', '', false, 'id', '', self::fogField('imageTypeID'));
         $iptID = (int)(
             filter_input(INPUT_POST, 'imagepartitiontype') ?:
             ($this->obj->get('imagePartitionTypeID') ?: '')
         );
         $ImagePartitionTypes = (new ImagePartitionTypeManager())
-            ->buildSelectBox($iptID, '', 'id');
+            ->buildSelectBox($iptID, '', 'id', '', false, 'id', '', self::fogField('imagePartitionTypeID'));
         // The architectures an admin may pick on an IMAGE, which is what
         // `architectures.archIsAccess` is for -- the same flag taskTypes uses
         // to say a task type belongs to hosts, to groups, or to both. An
@@ -591,7 +591,7 @@ class ImageManagement extends FOGPage
             $archIds = [0];
         }
         $Architectures = (new ArchitectureManager())
-            ->buildSelectBox($archID, 'archID', 'name', $archIds);
+            ->buildSelectBox($archID, 'archID', 'name', $archIds, false, 'id', '', self::fogField('archID'));
         $isprot = (
             isset($_POST['isProtected']) ? 'checked' :
             ($this->obj->get('protected') ? 'checked' : '')
@@ -613,7 +613,9 @@ class ImageManagement extends FOGPage
             ($this->obj->get('format') ?: '')
         );
         $format = sprintf(
-            '<select name="imagemanage" id="imagemanage" class="form-control">'
+            '<select name="imagemanage" id="imagemanage" class="form-control"'
+            . self::fogField('format')
+            . '>'
             . '<option value="0"%s>%s</option>'
             . '<option value="1"%s>%s</option>'
             . '<option value="2"%s>%s</option>'
@@ -681,7 +683,11 @@ class ImageManagement extends FOGPage
                 'text',
                 'image',
                 $image,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -692,7 +698,10 @@ class ImageManagement extends FOGPage
                 'description',
                 _('Image Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -712,7 +721,11 @@ class ImageManagement extends FOGPage
                 'text',
                 'path',
                 $path,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('path')
             )
             . '</div>',
             self::makeLabel(
@@ -738,6 +751,7 @@ class ImageManagement extends FOGPage
                 . 'data-slider-selection="before" '
                 . 'data-slider-tooltip="show" '
                 . 'data-slider-id="blue" '
+                . self::fogField('compress')
             ),
             // Image Select elements.
             self::makeLabel(
@@ -798,7 +812,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isprot
+                $isprot . self::fogField('protected')
             ),
             self::makeLabel(
                 $labelClass,
@@ -815,7 +829,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isen
+                $isen . self::fogField('isEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -832,7 +846,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $torep
+                $torep . self::fogField('toReplicate')
             )
         ];
 

@@ -55,10 +55,13 @@ class PXEMenuOptionsManager extends FOGManagerController
      *
      * @param int|string $request Which item is currently selected.
      * @param string     $id      Should we send an id.
+     * @param string     $extra   Raw attribute text for the select, such as
+     *                            FOGPage::fogField('regMenu'). Not escaped.
+     *                            Empty on the create form.
      *
      * @return string
      */
-    public function regSelect($request = '', $id = '')
+    public function regSelect($request = '', $id = '', $extra = '')
     {
         self::$selected = $request;
         ob_start();
@@ -76,7 +79,8 @@ class PXEMenuOptionsManager extends FOGManagerController
                 . '"' :
                 ''
             )
-            . '>%s</select>',
+            . '%s>%s</select>',
+            $extra,
             ob_get_clean()
         );
     }

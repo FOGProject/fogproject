@@ -46,9 +46,11 @@
     });
 
     // Remove password saves the form with clearpassword set. The flag is
-    // appended for the one post: processForm() reads the form at once.
+    // appended for the one post: processForm() reads the form at once. It is
+    // a command, not a column of the entry, so it opts out of the edit
+    // conflict declaration (#2748).
     removeBtn.on('click', function() {
-        var flag = $('<input type="hidden" name="clearpassword" value="1"/>');
+        var flag = $('<input type="hidden" name="clearpassword" value="1" data-fog-no-field=""/>');
         clearing = true;
         form.append(flag);
         $('#general-send').trigger('click');

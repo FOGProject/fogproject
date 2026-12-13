@@ -5861,6 +5861,14 @@ msgid "Failed to issue a boot token"
 msgstr "无法读取tmp文件。"
 
 #, fuzzy
+msgid "Failed to move the existing snapin file aside"
+msgstr "无法删除图像文件"
+
+#, fuzzy
+msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr "无法更新任务"
+
+#, fuzzy
 msgid "Failed to move uploaded file."
 msgstr "无法删除文件"
 
@@ -20743,6 +20751,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "主存储组"
+
+msgid "the original file remains at"
+msgstr ""
 
 msgid "the web server may not read this file"
 msgstr ""

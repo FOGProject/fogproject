@@ -908,7 +908,10 @@ class StorageNodeManagement extends FOGPage
                 'storagenode',
                 $storagenode,
                 true,
-                false
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -921,7 +924,8 @@ class StorageNodeManagement extends FOGPage
                 'description',
                 $description,
                 false,
-                false
+                false,
+                self::fogField('description')
             ),
             // Node information
             self::makeLabel(
@@ -931,7 +935,13 @@ class StorageNodeManagement extends FOGPage
             ) => (new StorageGroupManager())
             ->buildSelectBox(
                 $storagegroupID,
-                'storagegroupID'
+                'storagegroupID',
+                'name',
+                '',
+                false,
+                'id',
+                '',
+                self::fogField('storagegroupID')
             ),
             self::makeLabel(
                 $labelClass,
@@ -944,7 +954,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'ip',
                 $ip,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('ip')
             ),
             self::makeLabel(
                 $labelClass,
@@ -957,7 +971,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'webroot',
                 $webroot,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('webroot')
             ),
             self::makeLabel(
                 $labelClass,
@@ -969,7 +987,12 @@ class StorageNodeManagement extends FOGPage
                 '',
                 'number',
                 'maxClients',
-                $maxClients
+                $maxClients,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('maxClients')
             ),
             // Per-node ports (forum 18303). Blank or 0 keeps the global
             // setting, so the help text names which one.
@@ -992,6 +1015,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 'min="0" max="65535"'
+                . self::fogField('sshport')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1012,6 +1036,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 'min="0" max="65535"'
+                . self::fogField('ftpport')
             ),
             // Node Checkboxes
             self::makeLabel(
@@ -1029,7 +1054,7 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isMaster
+                $isMaster . self::fogField('isMaster')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1046,7 +1071,7 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isen
+                $isen . self::fogField('isEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1066,7 +1091,7 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isgren
+                $isgren . self::fogField('isGraphEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1083,7 +1108,7 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $serveHttps
+                $serveHttps . self::fogField('serveHttps')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1100,11 +1125,12 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $pullHttps
+                $pullHttps . self::fogField('pullHttps')
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
-            // service/nodecert.php writes the pin.
+            // service/nodecert.php writes the pin. It opts out (#2748): the
+            // edit post writes no column from it.
             self::makeLabel(
                 $labelClass,
                 'tlsPin',
@@ -1122,7 +1148,7 @@ class StorageNodeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 false,
                 true
             ),
@@ -1140,7 +1166,12 @@ class StorageNodeManagement extends FOGPage
                 'FFFFFF',
                 'text',
                 'graphcolor',
-                $graphcolor
+                $graphcolor,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('graphcolor')
             ),
             // Bandwidth/Network Limiting
             // Names both roles on purpose. This field drives the dashboard
@@ -1166,7 +1197,12 @@ class StorageNodeManagement extends FOGPage
                 'eth0',
                 'text',
                 'interface',
-                $interface
+                $interface,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('interface')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1181,7 +1217,12 @@ class StorageNodeManagement extends FOGPage
                 '0',
                 'number',
                 'bandwidth',
-                $bandwidth
+                $bandwidth,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('bandwidth')
             ),
             // The multicast manager holds a new session until this budget
             // has room (#2471). 0 uses the link speed the node reports.
@@ -1207,6 +1248,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 'min="0"'
+                . self::fogField('imagingBudget')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1218,7 +1260,12 @@ class StorageNodeManagement extends FOGPage
                 '100m',
                 'text',
                 'bitrate',
-                $bitrate
+                $bitrate,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('bitrate')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1230,7 +1277,12 @@ class StorageNodeManagement extends FOGPage
                 '300',
                 'number',
                 'helloInterval',
-                $helloInterval
+                $helloInterval,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('helloInterval')
             ),
             // Node Path Locations
             self::makeLabel(
@@ -1244,7 +1296,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'path',
                 $path,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('path')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1257,7 +1313,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'ftppath',
                 $ftppath,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('ftppath')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1270,7 +1330,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'snapinpath',
                 $snapinpath,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('snapinpath')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1283,7 +1347,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'sslpath',
                 $sslpath,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('sslpath')
             ),
             // The system account FOG signs in as ON the node. Named
             // "FTP User"/"FTP Password" until now, which described only half
@@ -1291,6 +1359,10 @@ class StorageNodeManagement extends FOGPage
             // this page's own save-time reachability check uses it for an SSH
             // login. It is a service account on the node, not a FOG web user,
             // so it is named for what it is rather than for one protocol.
+            //
+            // user declares its column. pass and apikey opt out (#2748): each
+            // is a secret, so a 409 never offers it as a field. apikey is
+            // written to the model key `key`.
             self::makeLabel(
                 $labelClass,
                 'user',
@@ -1302,7 +1374,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'user',
                 $user,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('user')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1316,7 +1392,11 @@ class StorageNodeManagement extends FOGPage
                 'password',
                 'pass',
                 $pass,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
             . '</div>'
             . '<div class="form-text">'
@@ -1349,7 +1429,11 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'apikey',
                 $apikey,
-                false
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
             . '<div class="form-text">'
             . _(
@@ -1585,28 +1669,39 @@ class StorageNodeManagement extends FOGPage
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);
-        if ($this->obj->get('isMaster')) {
-            $find = [
-                'isMaster' => 1,
-                'storagegroupID' => $this->obj->get('storagegroupID')
-            ];
-            $masternodes = Route::getIds(
-                'storagenode',
-                $find
-            );
-            (new StorageNodeManager())
-                ->update(
-                    [
-                        'id' => array_diff(
-                            (array)$masternodes,
-                            (array)$this->obj->get('id')
-                        )
-                    ],
-                    '',
-                    ['isMaster' => 0]
-                );
-        }
         return $warning;
+    }
+    /**
+     * Make this node the only master of its group.
+     *
+     * Runs after a successful save, as Ipxe's _makeSoleDefault() does
+     * (GH-1830). Demoting the other masters before the save left the group
+     * with no master when the save was then refused (an edit conflict) or
+     * failed.
+     *
+     * @return void
+     */
+    private function _makeSoleMaster()
+    {
+        $find = [
+            'isMaster' => 1,
+            'storagegroupID' => $this->obj->get('storagegroupID')
+        ];
+        $masternodes = Route::getIds(
+            'storagenode',
+            $find
+        );
+        (new StorageNodeManager())
+            ->update(
+                [
+                    'id' => array_diff(
+                        (array)$masternodes,
+                        (array)$this->obj->get('id')
+                    )
+                ],
+                '',
+                ['isMaster' => 0]
+            );
     }
     /**
      * Viewing the Storage Node's Version information.
@@ -1677,8 +1772,10 @@ class StorageNodeManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
+        // Every input on this tab writes a nodeAddress row, not a column of
+        // the node, so each opts out of the edit declaration (#2748).
         echo '<input type="hidden" name="addressaction" '
-            . 'id="addressaction" value="add"/>';
+            . 'id="addressaction" value="add"' . self::fogNoField() . '/>';
         echo '<div class="card">';
         echo '<div class="card-body">';
         echo '<p class="form-text">';
@@ -1707,7 +1804,7 @@ class StorageNodeManagement extends FOGPage
             echo '<tr>';
             echo '<td><input type="checkbox" name="removeaddresses[]" value="'
                 . (int)($row['id'] ?? 0)
-                . '"/></td>';
+                . '"' . self::fogNoField() . '/></td>';
             echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
             echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
             echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
@@ -1727,7 +1824,13 @@ class StorageNodeManagement extends FOGPage
                     'address',
                     '2001:db8::10',
                     'text',
-                    'nodeaddress'
+                    'nodeaddress',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ),
                 self::makeLabel(
                     $labelClass,
@@ -1738,7 +1841,13 @@ class StorageNodeManagement extends FOGPage
                     'interface',
                     _('Optional'),
                     'text',
-                    'nodeaddressinterface'
+                    'nodeaddressinterface',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ),
             ]
         );
@@ -1910,6 +2019,13 @@ class StorageNodeManagement extends FOGPage
                 if (!$this->obj->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Storage Node Update Failed'));
+                }
+                // After the save, so a refused or failed save leaves the
+                // group's master alone (the GH-1830 pattern).
+                if ('storagenode-general' === $tab
+                    && $this->obj->get('isMaster')
+                ) {
+                    $this->_makeSoleMaster();
                 }
             },
             _('Storage Node Update Warning')

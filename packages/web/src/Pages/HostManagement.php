@@ -1631,7 +1631,7 @@ class HostManagement extends FOGPage
             false,
             -1,
             -1,
-            ($enforce ? 'checked' : '') . self::fogNoField()
+            ($enforce ? 'checked' : '') . self::fogField('enforce')
         )
         . '<p class="form-text help-block-tight">'
         . _(
@@ -2668,7 +2668,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogNoField()
+                self::fogField('agentDesiredVersion')
             ),
             // OBSERVED -- disabled, and deliberately the field directly
             // under the one it answers. Whoever has just typed a version
@@ -2732,7 +2732,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogNoField()
+                self::fogField('agentUpdateRing')
             ),
             // OBSERVED -- disabled, for the same reason and in the same way
             // as the two above. This is the field ADR 0029's hard constraint
@@ -2783,7 +2783,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogNoField()
+                self::fogField('sbenrolled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2800,7 +2800,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogNoField()
+                self::fogField('sbenrollvia')
             ),
             // The certificate that was enrolled, not merely the date. This
             // is the field that answers the question an admin actually has:
@@ -2824,7 +2824,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogNoField()
+                self::fogField('sbenrollcert')
             )
         ];
         // Appended rather than written into the literal above, because it is

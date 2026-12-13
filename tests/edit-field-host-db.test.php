@@ -24,6 +24,11 @@
  * - the printer level and the software level radios sit outside any form and
  *   are posted by script, so each is posted directly.
  *
+ * The scratch database, the form scraper and the post helpers are the shared
+ * ones in tests/lib/edit-field-db.php. The checks are per control NAME here
+ * (a radio set is one control), and read the model keys the page wrote, not
+ * raw SQL columns.
+ *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it,
  * as every database test does (the CI suite job has no database, so this one
  * is run by hand). It makes its own scratch database, fog_editfield_host_<pid>,
@@ -34,8 +39,6 @@
  */
 
 use FOG\Agent\SoftwareSet;
-use FOG\Db\PDODB;
-use FOG\Items\User;
 use FOG\Pages\HostManagement;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -43,82 +46,17 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
-require_once __DIR__ . '/lib/fog-test-harness.php';
-require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
-FogTestHarness::boot('edit-field-host-db');
-
-$database = 'fog_editfield_host_' . getmypid();
-$user = getenv('FOG_TEST_USER');
-$pass = getenv('FOG_TEST_PASS');
-$dsn = rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';');
-$admin = new \PDO(
-    $dsn,
-    false === $user ? 'root' : $user,
-    false === $pass ? '' : $pass,
-    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
-);
-$admin->exec("DROP DATABASE IF EXISTS `$database`");
-$admin->exec("CREATE DATABASE `$database`");
-$admin = null;
-
-$pdo = new \PDO(
-    $dsn . ';dbname=' . $database,
-    false === $user ? 'root' : $user,
-    false === $pass ? '' : $pass,
-    [
-        \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-        \PDO::ATTR_EMULATE_PREPARES => false,
-        \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
-    ]
-);
-register_shutdown_function(static function () use ($pdo, $database) {
-    $pdo->exec("DROP DATABASE IF EXISTS `$database`");
-});
-
-// The manifest tables carry no foreign key, so they are created in any order.
-// Foreign key checks stay on, and the fixture rows below go in parent first.
-$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
-foreach ($manifest['tables'] as $spec) {
-    if (!empty($spec['create'])) {
-        $pdo->exec($spec['create']);
-    }
-}
-
-FogTestHarness::setStatic(PDODB::class, '_link', $pdo);
-FogTestHarness::setStatic(PDODB::class, '_dbName', $database);
-FogTestHarness::setStatic('FOGBase', 'DB', new PDODB());
-
-$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'field-tester', 'x')");
-FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
-FogTestHarness::setStatic('Authorization', '_registry', null);
-FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
-FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
-$_SESSION = [];
-
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('host');
 $t = new FogChecks();
 
-class EfhSent extends \Exception
-{
-    public $status;
-    public $body;
-}
 /**
- * The real host page, with the auth gate stubbed and the terminal response
- * captured instead of exiting. The real constructor runs, so the two exit
- * type selectors it builds are the ones a browser gets.
+ * The real host page, stubbed as EfdPageStub says. The real constructor runs,
+ * so the two exit type selectors it builds are the ones a browser gets.
  */
 class EfhHostPage extends HostManagement
 {
-    public static function checkAuthAndCSRF()
-    {
-    }
-    protected static function jsonSend($code, $body)
-    {
-        $sent = new EfhSent('sent');
-        $sent->status = $code;
-        $sent->body = (array)json_decode($body, true);
-        throw $sent;
-    }
+    use EfdPageStub;
     /**
      * @return \FOG\Items\Host the page's own object
      */
@@ -207,70 +145,10 @@ function efhSetOUs(\PDO $pdo, $ous)
 }
 
 /**
- * Point the request globals at the host edit page.
- *
- * @param string $tab  the tab id
- * @param array  $post the POST fields
- *
- * @return void
- */
-function efhRequest($tab, array $post)
-{
-    $GLOBALS['node'] = 'host';
-    $GLOBALS['sub'] = 'edit';
-    $GLOBALS['id'] = 1;
-    $GLOBALS['tab'] = $tab;
-    $GLOBALS['filter_input_fixture'][INPUT_POST] = $post;
-    $_POST = $post;
-}
-
-/**
- * Render the whole host edit page, as the browser gets it.
- *
- * @return string the markup
- */
-function efhRenderPage()
-{
-    efhRequest('', []);
-    $page = new EfhHostPage();
-    ob_start();
-    try {
-        $page->edit();
-    } finally {
-        $out = ob_get_clean();
-    }
-    return $out;
-}
-
-/**
- * The tab forms of a rendered page: the ones that post to this page's edit.
- *
- * @param string $html the markup
- *
- * @return array list of [tab, \DOMElement form]
- */
-function efhForms($html)
-{
-    $doc = new \DOMDocument();
-    $prev = libxml_use_internal_errors(true);
-    $doc->loadHTML('<?xml encoding="utf-8"?><body>' . $html . '</body>', LIBXML_NOERROR | LIBXML_NOWARNING);
-    libxml_clear_errors();
-    libxml_use_internal_errors($prev);
-    $out = [];
-    foreach ($doc->getElementsByTagName('form') as $form) {
-        $q = [];
-        parse_str((string)parse_url(html_entity_decode($form->getAttribute('action')), PHP_URL_QUERY), $q);
-        if (($q['node'] ?? '') !== 'host' || ($q['sub'] ?? '') !== 'edit' || empty($q['tab'])) {
-            continue;
-        }
-        $out[] = [$q['tab'], $form];
-    }
-    return $out;
-}
-
-/**
- * The postable controls of a form: name => ['el' => the element, 'value' =>
- * what the browser posts for it, or null when it posts nothing].
+ * The postable controls of a form, one per NAME: name => ['el' => the element,
+ * 'value' => what the browser posts for it or null when it posts nothing,
+ * 'type', 'tag', 'row' => its index in efdElements()]. A radio set is one
+ * control, and the checked one wins.
  *
  * @param \DOMElement $form the form
  *
@@ -279,39 +157,11 @@ function efhForms($html)
 function efhControls(\DOMElement $form)
 {
     $controls = [];
-    foreach (['input', 'select', 'textarea'] as $tag) {
-        foreach ($form->getElementsByTagName($tag) as $el) {
-            $name = $el->getAttribute('name');
-            $type = strtolower($el->getAttribute('type'));
-            if ('' === $name || 'fog_base' === $name || $el->hasAttribute('disabled')
-                || ('input' === $tag && in_array($type, ['submit', 'button', 'file'], true))
-            ) {
-                continue;
-            }
-            $value = null;
-            if ('select' === $tag) {
-                foreach ($el->getElementsByTagName('option') as $opt) {
-                    if (null === $value) {
-                        $value = $opt->hasAttribute('value') ? $opt->getAttribute('value') : $opt->textContent;
-                    }
-                    if ($opt->hasAttribute('selected')) {
-                        $value = $opt->hasAttribute('value') ? $opt->getAttribute('value') : $opt->textContent;
-                        break;
-                    }
-                }
-            } elseif ('textarea' === $tag) {
-                $value = $el->textContent;
-            } elseif (in_array($type, ['checkbox', 'radio'], true)) {
-                $value = $el->hasAttribute('checked')
-                    ? ($el->hasAttribute('value') ? $el->getAttribute('value') : 'on')
-                    : null;
-            } else {
-                $value = $el->getAttribute('value');
-            }
-            // A radio set is one control: the checked one wins.
-            if (!isset($controls[$name]) || 'radio' !== $type || null !== $value) {
-                $controls[$name] = ['el' => $el, 'value' => $value, 'type' => $type, 'tag' => $tag];
-            }
+    foreach (efdElements($form) as $i => $r) {
+        if (!isset($controls[$r['name']]) || 'radio' !== $r['type'] || null !== $r['value']) {
+            $controls[$r['name']] = [
+                'el' => $r['el'], 'value' => $r['value'], 'type' => $r['type'], 'tag' => $r['tag'], 'row' => $i
+            ];
         }
     }
     return $controls;
@@ -326,28 +176,27 @@ function efhControls(\DOMElement $form)
  */
 function efhDefaults(array $controls)
 {
-    $post = [];
+    $rows = [];
     foreach ($controls as $name => $c) {
-        if (null !== $c['value']) {
-            $post[$name] = $c['value'];
-        }
+        $rows[] = ['name' => $name, 'value' => $c['value']];
     }
-    return $post;
+    return efdDefaults($rows);
 }
 
 /**
  * The POST of a form with one control changed, as a user would change it.
  *
- * @param array  $controls the form's controls
- * @param string $name     the control to change
+ * A value the page accepts is known per name; a select and a checkbox are
+ * changed as a user would, never to a known text value. Anything else gets a
+ * suffix.
+ *
+ * @param \DOMElement $form the form
+ * @param string      $name the control to change
  *
  * @return array name => value
  */
-function efhChanged(array $controls, $name)
+function efhChanged(\DOMElement $form, $name)
 {
-    $post = efhDefaults($controls);
-    $c = $controls[$name];
-    // A value the page accepts, per name. Anything else gets a suffix.
     $known = [
         'host' => 'efhost02',
         'description' => 'changed description',
@@ -362,34 +211,27 @@ function efhChanged(array $controls, $name)
         'agentdesiredversion' => '1.2.3',
         'agentupdatering' => '2',
         'sbenrolled' => '2026-01-01 00:00:00',
-        'sbenrollvia' => 'manual',
+        // The seeded row holds manual and the efh certificate.
+        'sbenrollvia' => 'mok',
+        'sbenrollcert' => implode(':', str_split(strtoupper(hash('sha256', 'efh-changed')), 2)),
         'newMac' => '00:aa:bb:cc:dd:ee',
         'pu' => 'changed user',
         'other1' => 'changed one',
         'other2' => 'changed two',
         'tme' => '30',
     ];
-    if ('select' === $c['tag']) {
-        $current = $post[$name] ?? null;
-        foreach ($c['el']->getElementsByTagName('option') as $opt) {
-            $v = $opt->hasAttribute('value') ? $opt->getAttribute('value') : $opt->textContent;
-            if ('' !== $v && $v !== $current) {
-                $post[$name] = $v;
-                return $post;
-            }
-        }
+    $c = efhControls($form)[$name];
+    $rows = efdElements($form);
+    // A select and a checkbox are changed as a user changes them; a radio
+    // gets the suffix, as it always did here.
+    if ('select' === $c['tag'] || 'checkbox' === $c['type']) {
+        $known = [];
+    } elseif ('radio' === $c['type']) {
+        $post = efdDefaults($rows);
+        $post[$name] = $known[$name] ?? (($post[$name] ?? '') . 'x');
         return $post;
     }
-    if ('checkbox' === $c['type']) {
-        if (isset($post[$name])) {
-            unset($post[$name]);
-        } else {
-            $post[$name] = $c['el']->hasAttribute('value') ? $c['el']->getAttribute('value') : 'on';
-        }
-        return $post;
-    }
-    $post[$name] = $known[$name] ?? (($post[$name] ?? '') . 'x');
-    return $post;
+    return efdChanged($rows, $c['row'], $known);
 }
 
 /**
@@ -404,28 +246,29 @@ function efhChanged(array $controls, $name)
 function efhPost(\PDO $pdo, $tab, array $post)
 {
     efhSeed($pdo);
-    efhRequest($tab, $post);
-    $page = new EfhHostPage();
-    $status = 0;
-    $error = '';
-    try {
-        $page->editPost();
-    } catch (EfhSent $sent) {
-        $status = $sent->status;
-        $error = (string)($sent->body['error'] ?? '');
-    }
+    list($status, $error) = efdPost(EfhHostPage::class, 'host', $tab, $post, $page);
     $written = array_keys($page->hostObj()->editBaselineWritten()['fields']);
     sort($written);
     return [$status, $written, $error];
+}
+
+/**
+ * The tab forms of the rendered host page.
+ *
+ * @return array list of [tab, \DOMElement form]
+ */
+function efhPageForms()
+{
+    return efdForms(efdParse(efdRender(EfhHostPage::class, 'host')), 'host');
 }
 
 // ---------------------------------------------------------------------------
 // 1. The pristine page: every tab round-trips, and nothing it posts is lost.
 // ---------------------------------------------------------------------------
 efhSeed($pdo);
-$html = efhRenderPage();
+$html = efdRender(EfhHostPage::class, 'host');
 $t->check('premise: the page rendered a general form', false !== strpos($html, 'host-general-form'));
-$forms = efhForms($html);
+$forms = efdForms(efdParse($html), 'host');
 $t->check('premise: the page has several tab forms', count($forms) >= 5);
 $tabs = [];
 foreach ($forms as $f) {
@@ -454,6 +297,9 @@ foreach ($forms as list($tab, $form)) {
 $expected = [
     'name', 'description', 'archID', 'imageID', 'kernel', 'kernelArgs', 'init',
     'kernelDevice', 'biosexit', 'efiexit', 'ADDomain', 'ADOU', 'ADUser',
+    // Declared in the slice 3a review round (each writes one host column).
+    'useAD', 'enforce', 'agentDesiredVersion', 'agentUpdateRing',
+    'sbenrolled', 'sbenrollvia', 'sbenrollcert',
 ];
 $seen = array_values(array_unique(array_map(function ($row) {
     return $row[3];
@@ -485,7 +331,7 @@ foreach ($forms as list($tab, $form)) {
 // ---------------------------------------------------------------------------
 foreach ($tagged as $row) {
     list($tab, $form, $name, $tag) = $row;
-    list(, $written, $error) = efhPost($pdo, $tab, efhChanged(efhControls($form), $name));
+    list(, $written, $error) = efhPost($pdo, $tab, efhChanged($form, $name));
     $t->check(
         "$tab: changing $name writes exactly $tag"
         . ' [wrote ' . ($written ? implode(',', $written) : 'nothing') . ('' !== $error ? ", $error" : '') . ']',
@@ -495,14 +341,13 @@ foreach ($tagged as $row) {
 
 // 2a. The OU as a text input, when the setting offers at most one.
 efhSetOUs($pdo, '');
-$forms2 = efhForms(efhRenderPage());
 $ouText = false;
-foreach ($forms2 as list($tab, $form)) {
+foreach (efhPageForms() as list($tab, $form)) {
     $controls = efhControls($form);
     if (isset($controls['ou']) && 'input' === $controls['ou']['tag']) {
         $ouText = true;
         $t->check('the OU text input is tagged ADOU', 'ADOU' === $controls['ou']['el']->getAttribute('data-fog-field'));
-        list(, $written) = efhPost($pdo, $tab, efhChanged($controls, 'ou'));
+        list(, $written) = efhPost($pdo, $tab, efhChanged($form, 'ou'));
         $t->check(
             "$tab: changing the OU text input writes exactly ADOU [wrote " . implode(',', $written) . ']',
             ['ADOU'] === $written
@@ -517,7 +362,7 @@ $t->check('premise: with no OU list the OU is a text input', $ouText);
 efhSetOUs($pdo, 'ou=one,dc=example,dc=com|ou=two,dc=example,dc=com');
 foreach ($optOut as $row) {
     list($tab, $form, $name) = $row;
-    list(, $written) = efhPost($pdo, $tab, efhChanged(efhControls($form), $name));
+    list(, $written) = efhPost($pdo, $tab, efhChanged($form, $name));
     $single = 1 === count($written) && in_array($written[0], $allTags, true);
     $t->check(
         "$tab: opt-out $name does not write the single tagged column"

@@ -5164,6 +5164,12 @@ msgstr ""
 msgid "Failed to issue a boot token"
 msgstr ""
 
+msgid "Failed to move the existing snapin file aside"
+msgstr ""
+
+msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr ""
+
 msgid "Failed to move uploaded file."
 msgstr ""
 
@@ -18090,6 +18096,9 @@ msgstr ""
 #. groups
 #, php-format
 msgid "the multicast spans %d storage groups"
+msgstr ""
+
+msgid "the original file remains at"
 msgstr ""
 
 msgid "the web server may not read this file"
