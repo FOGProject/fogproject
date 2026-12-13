@@ -682,7 +682,7 @@ class StorageNodeManagement extends FOGPage
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
-            if (!$StorageNode->save()) {
+            if (!self::savePlainInsert($StorageNode, _('Add storage node failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add storage node failed!'));
             }

@@ -25,6 +25,10 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_SLOW_SQL is a PCRE for the statement and SNAP_SLOW_MS the pause. It
  * widens the window between a request's read and its write, so a test can
  * prove a lock closes a race that is otherwise a few microseconds wide.
+ *
+ * SNAP_RACE_MATCH is a PCRE and SNAP_RACE_SQL a statement: the statement runs
+ * once, on this connection, just before the first matching one is prepared.
+ * It puts a rival write between a route's own check and its write.
  */
 class ApiRouteSlowPdo extends \PDO
 {
@@ -40,6 +44,15 @@ class ApiRouteSlowPdo extends \PDO
         $slow = (string)getenv('SNAP_SLOW_SQL');
         if ('' !== $slow && 1 === preg_match($slow, (string)$statement)) {
             usleep((int)getenv('SNAP_SLOW_MS') * 1000);
+        }
+        // SNAP_RACE_MATCH=<regex>, SNAP_RACE_SQL=<statement>: run the
+        // statement once, on this connection, just before the first matching
+        // one. A rival write between the route's own check and its write.
+        static $raced = false;
+        $race = (string)getenv('SNAP_RACE_MATCH');
+        if (!$raced && '' !== $race && 1 === preg_match($race, (string)$statement)) {
+            $raced = true;
+            $this->exec((string)getenv('SNAP_RACE_SQL'));
         }
 
         return parent::prepare($statement, $options);

@@ -226,7 +226,7 @@ class GroupManagement extends FOGPage
                     ->set('name', $group)
                     ->set('description', $description)
                     ->set('order', $order);
-                if (!$Group->save()) {
+                if (!self::savePlainInsert($Group, _('Add group failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add group failed!'));
                 }

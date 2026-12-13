@@ -512,7 +512,7 @@ class ImageManagement extends FOGPage
                     ->set('format', $imagemanage)
                     ->set('toReplicate', $toReplicate)
                     ->addGroup($storagegroup);
-                if (!$Image->save()) {
+                if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add image failed!'));
                 }

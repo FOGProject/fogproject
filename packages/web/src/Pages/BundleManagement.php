@@ -385,7 +385,7 @@ class BundleManagement extends FOGPage
                     ->set('name', $name)
                     ->set('description', $description)
                     ->set('createdBy', self::$FOGUser->get('name'));
-                if (!$Bundle->save()) {
+                if (!self::savePlainInsert($Bundle, _('Add bundle failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add bundle failed!'));
                 }

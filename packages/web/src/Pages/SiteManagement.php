@@ -165,7 +165,7 @@ class SiteManagement extends FOGPage
                 $Site = (new Site())
                     ->set('name', $site)
                     ->set('description', $description);
-                if (!$Site->save()) {
+                if (!self::savePlainInsert($Site, _('Add site failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add site failed!'));
                 }

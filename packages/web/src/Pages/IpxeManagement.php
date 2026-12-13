@@ -902,7 +902,7 @@ class IpxeManagement extends FOGPage
                     ->set('order', $order)
                     ->set('submenu', intval($submenu))
                     ->set('parent', $parent);
-                if (!$iPXE->save()) {
+                if (!self::savePlainInsert($iPXE, _('Add menu failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add menu failed!'));
                 }

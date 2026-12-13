@@ -377,7 +377,7 @@ class RegProfileManagement extends FOGPage
                 // InvalidArgumentException, which handleAddPost() turns into
                 // a 400 carrying the message.
                 $Profile = $this->_fill(new RegProfile(), true);
-                if (!$Profile->save()) {
+                if (!self::savePlainInsert($Profile, _('Add registration profile failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add registration profile failed!'));
                 }

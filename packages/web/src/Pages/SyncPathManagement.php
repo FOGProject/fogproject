@@ -498,7 +498,7 @@ class SyncPathManagement extends FOGPage
                 ->set('isEnabled', (int)isset($_POST['isEnabled']))
                 ->set('toReplicate', (int)isset($_POST['toReplicate']))
                 ->set('deleteOnTarget', 0);
-            if (!$SyncPath->save()) {
+            if (!self::savePlainInsert($SyncPath, _('Database Update Failed'))) {
                 $serverFault = true;
                 throw new \Exception(_('Database Update Failed'));
             }

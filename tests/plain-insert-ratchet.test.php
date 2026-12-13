@@ -1,0 +1,116 @@
+<?php
+/**
+ * Every user-facing create is a plain INSERT (#2756), and stays so.
+ *
+ * FOGController::save() of a new object is INSERT ... ON DUPLICATE KEY UPDATE
+ * unless the object is plainInsert(). A create that a person or an API client
+ * asks for must be a plain INSERT, or a taken unique value silently replaces a
+ * stored row. This is the ratchet over the three places such a create is
+ * written: Route.php, the import loop in FOGPage::importText(), and the
+ * addPost() methods of the pages.
+ *
+ *  - Route.php: every function that calls ->save() either calls plainInsert()
+ *    too, or is in $routeExempt with its reason.
+ *  - importText() sets plainInsert() on each row's new object.
+ *  - Every addPost() routes its new object through savePlainInsert(), or goes
+ *    through Snapin::uploadAndCreate(), which sets plainInsert() itself.
+ *    No addPost() calls ->save() directly.
+ *  - The exempt list only shrinks: an entry whose function no longer saves
+ *    fails, so a stale reason cannot stay, and a new function that saves
+ *    fails until it sets plainInsert() or is named here with a reason.
+ *
+ * Source shape, no database. The behavior is proved in
+ * tests/duplicate-key-model-db.test.php and tests/api-duplicate-create-409-db.test.php.
+ *
+ * Usage: php tests/plain-insert-ratchet.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+$t = new FogChecks();
+$src = dirname(__DIR__) . '/packages/web/src';
+
+/**
+ * The functions of a source file with their text, by name.
+ *
+ * @param string $file The file.
+ *
+ * @return array name => text (a name that repeats keeps the last)
+ */
+function ratchetFunctions($file)
+{
+    $text = (string)file_get_contents($file);
+    $out = [];
+    if (!preg_match_all('/^    (?:public |protected |private )?(?:static )?function (\w+)\s*\(/m', $text, $m, PREG_OFFSET_CAPTURE)) {
+        return $out;
+    }
+    $n = count($m[0]);
+    for ($i = 0; $i < $n; $i++) {
+        $start = $m[0][$i][1];
+        $end = $i + 1 < $n ? $m[0][$i + 1][1] : strlen($text);
+        $out[$m[1][$i][0]] = substr($text, $start, $end - $start);
+    }
+
+    return $out;
+}
+
+// Route.php. Each save that is not a create has its reason.
+$routeExempt = [
+    'edit' => 'saves the object it loaded: an UPDATE, never a create',
+    'pluginInstall' => 'saves the plugin row it loaded, to set state and installed',
+    '_joiningUpdate' => 'adds hosts to groups it loaded: an UPDATE',
+];
+$route = ratchetFunctions($src . '/Router/Route.php');
+$saving = [];
+foreach ($route as $name => $body) {
+    if (false !== strpos($body, '->save()')) {
+        $saving[] = $name;
+    }
+}
+$unset = [];
+foreach ($saving as $name) {
+    if (!isset($routeExempt[$name]) && false === strpos($route[$name], 'plainInsert()')) {
+        $unset[] = $name;
+    }
+}
+$t->check('every Route function that saves sets plainInsert() or is exempt: ' . implode(',', $unset), [] === $unset);
+$stale = [];
+foreach ($routeExempt as $name => $why) {
+    if (!isset($route[$name]) || false === strpos($route[$name], '->save()')) {
+        $stale[] = $name;
+    }
+}
+$t->check('no exempt Route function is stale: ' . implode(',', $stale), [] === $stale);
+$t->check('create() and _joiningCreate() set the mode', false !== strpos($route['create'], '->plainInsert()') && false !== strpos($route['_joiningCreate'], '->plainInsert()'));
+$t->check('create() and joining() answer DuplicateKey', false !== strpos($route['create'], 'catch (DuplicateKey') && false !== strpos($route['joining'], 'catch (DuplicateKey'));
+$t->check('createSnapinWithFile() answers DuplicateKey', false !== strpos($route['createSnapinWithFile'], 'catch (DuplicateKey'));
+
+// The import loop.
+$page = ratchetFunctions($src . '/Base/FOGPage.php');
+$t->check('importText() sets plainInsert() on each new row object', 1 === preg_match('/new \$childClass\(\);\s*(?:\/\/[^\n]*\n\s*)*\$Item->plainInsert\(\);/', $page['importText']));
+$t->check('importText() answers DuplicateKey per row', false !== strpos($page['importText'], 'catch (DuplicateKey'));
+
+// The addPost() methods.
+$seen = 0;
+$bad = [];
+foreach (glob($src . '/Pages/*.php') as $file) {
+    $fns = ratchetFunctions($file);
+    if (!isset($fns['addPost'])) {
+        continue;
+    }
+    $seen++;
+    $body = $fns['addPost'];
+    $ok = false !== strpos($body, 'savePlainInsert(')
+        || false !== strpos($body, 'Snapin::uploadAndCreate(');
+    if (!$ok || 1 === preg_match('/->save\(\)/', $body)) {
+        $bad[] = basename($file, '.php');
+    }
+}
+$t->check("all $seen addPost() methods are plain INSERT creates: " . implode(',', $bad), 17 === $seen && [] === $bad);
+$items = ratchetFunctions($src . '/Items/Snapin.php');
+$t->check('Snapin::uploadAndCreate() sets plainInsert() before save()', 1 === preg_match('/plainInsert\(\);\s*try \{\s*\$saved = \$Snapin->save\(\)/', $items['uploadAndCreate']));
+$base = ratchetFunctions($src . '/Base/FOGPage.php');
+$t->check('savePlainInsert() sets the mode and saves', false !== strpos($base['savePlainInsert'], '->plainInsert()') && false !== strpos($base['savePlainInsert'], '->save()'));
+
+$t->finish();

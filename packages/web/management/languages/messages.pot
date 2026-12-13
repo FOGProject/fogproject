@@ -846,6 +846,9 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
+msgstr ""
+
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
@@ -960,6 +963,9 @@ msgid "A location already exists with this name!"
 msgstr ""
 
 msgid "A loopback address cannot be a storage node address"
+msgstr ""
+
+msgid "A matching item already exists"
 msgstr ""
 
 msgid "A menu cannot be placed inside itself."
@@ -14239,6 +14245,9 @@ msgstr ""
 msgid "The issuer must be a full URL"
 msgstr ""
 
+msgid "The item already exists"
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr ""
 
@@ -15021,6 +15030,10 @@ msgstr ""
 msgid "The value must be true or false."
 msgstr ""
 
+#, php-format
+msgid "The value of %s is already in use"
+msgstr ""
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -15674,6 +15687,9 @@ msgid "This user cannot view anything that you can also view, so a read-only tok
 msgstr ""
 
 msgid "This value has a character that is not allowed."
+msgstr ""
+
+msgid "This value is already in use"
 msgstr ""
 
 msgid "This value is missing."

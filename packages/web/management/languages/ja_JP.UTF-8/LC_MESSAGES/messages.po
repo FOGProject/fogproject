@@ -828,6 +828,9 @@ msgstr "クライアント ID は必須です"
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
+msgstr ""
+
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
@@ -947,6 +950,10 @@ msgstr "この名前のロケーションは既に存在します！"
 
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
+
+#, fuzzy
+msgid "A matching item already exists"
+msgstr "そのマッピングは既に存在します。"
 
 msgid "A menu cannot be placed inside itself."
 msgstr ""
@@ -15004,6 +15011,10 @@ msgstr "発行者 URL には HTTPS を使用してください"
 msgid "The issuer must be a full URL"
 msgstr "発行者は完全な URL で指定してください"
 
+#, fuzzy
+msgid "The item already exists"
+msgstr "このプリンター名は既に存在します"
+
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
@@ -15841,6 +15852,10 @@ msgstr "そのファイルは証明書としてはサイズが大きすぎます
 msgid "The value must be true or false."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
+#, fuzzy, php-format
+msgid "The value of %s is already in use"
+msgstr "タスクを実行できるホストがありません"
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -16553,6 +16568,10 @@ msgstr ""
 
 msgid "This value has a character that is not allowed."
 msgstr ""
+
+#, fuzzy
+msgid "This value is already in use"
+msgstr "ホスト名は必須です！"
 
 msgid "This value is missing."
 msgstr ""
@@ -21334,9 +21353,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Text"
 #~ msgstr "テキスト"
-
-#~ msgid "That mapping already exists."
-#~ msgstr "そのマッピングは既に存在します。"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "「マスターノード」設定は、どのノードを"

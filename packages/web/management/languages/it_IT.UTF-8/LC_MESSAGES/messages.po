@@ -863,6 +863,9 @@ msgstr "È richiesto un nome di gruppo!"
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
+msgstr ""
+
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
@@ -989,6 +992,10 @@ msgstr "Esiste già un snapin con questo nome!"
 
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
+
+#, fuzzy
+msgid "A matching item already exists"
+msgstr "Questo host esiste già"
 
 msgid "A menu cannot be placed inside itself."
 msgstr ""
@@ -16167,6 +16174,10 @@ msgid "The issuer must be a full URL"
 msgstr ""
 
 #, fuzzy
+msgid "The item already exists"
+msgstr "Questo host esiste già"
+
+#, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "Nessun compito attivo trovato per Host"
 
@@ -17012,6 +17023,10 @@ msgstr "fallito il salvataggio"
 msgid "The value must be true or false."
 msgstr "fallito il salvataggio"
 
+#, fuzzy, php-format
+msgid "The value of %s is already in use"
+msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
+
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
@@ -17722,6 +17737,10 @@ msgstr ""
 
 msgid "This value has a character that is not allowed."
 msgstr ""
+
+#, fuzzy
+msgid "This value is already in use"
+msgstr "%s è richiesto"
 
 msgid "This value is missing."
 msgstr ""

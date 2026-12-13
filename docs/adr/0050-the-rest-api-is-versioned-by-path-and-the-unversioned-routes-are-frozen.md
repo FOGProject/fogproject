@@ -306,6 +306,26 @@ shapes. The build fixed these points.
   `dataCopied` and `dataTotal`, on both prefixes. No field was missing, so none
   was added.
 
+**A status-change exception on the unversioned prefix: a duplicate create
+(2026-12-12, #2756).** Section 2 freezes the unversioned status codes. One
+response changes in 1.7.2, with Tom's approval of 2026-12-12: a create that
+hits a unique key. Before, `Route::create()` ran INSERT ... ON DUPLICATE KEY
+UPDATE, so the create replaced the stored row and answered 200 (an image type
+sent with a taken `type`), or the update changed nothing and the save answered
+a bare 500. Both are data loss or a wrong answer, not a contract worth
+keeping. Both prefixes now answer 409 with the problem code `resource.duplicate`,
+the clashing fields in `errors[]`, and nothing written. The name check keeps
+its own answer, 409 `request.conflict`. Evidence: `tests/api-duplicate-create-409-db.test.php`
+runs the imagetype case through the real router on both prefixes, and
+`tests/duplicate-key-model-db.test.php` covers every unique key of every REST
+class. Updates keep their path: an update onto a taken unique value still
+answers 500 (scorecard gap 19). Two outcomes change with it, with no status,
+key, type or envelope change: an import row that hits a non-name unique key is
+now a per-row failure in the 202 warning (it overwrote the row and counted as a
+success), and the web UI Add pages show their own failure message ('Add X
+failed!', or 'Database Update Failed' on the storage group and sync path pages)
+with the field names as a 400 (they overwrote the row).
+
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
 `v2`. The section 5 table governs both prefixes from that release.
 

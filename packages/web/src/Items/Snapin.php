@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
 use FOG\Managers\SnapinJobManager;
@@ -585,11 +586,7 @@ class Snapin extends FOGController
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);
             $size = self::getFilesize($src);
-            self::$FOGSSH->username = $StorageNode->get('user');
-            self::$FOGSSH->password = $StorageNode->get('pass');
-            self::$FOGSSH->host = $StorageNode->get('ip');
-            // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-            if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
+            if (!self::_connectSftp($StorageNode)) {
                 throw new \RuntimeException(
                     sprintf(
                         '%s: %s: %s.',
@@ -599,7 +596,6 @@ class Snapin extends FOGController
                     )
                 );
             }
-            self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
@@ -645,11 +641,70 @@ class Snapin extends FOGController
             ->set('returnCodes', $returnCodes)
             ->set('rerunLimit', $rerunLimit)
             ->addGroup($storagegroup);
-        if (!$Snapin->save()) {
+        // #2756: no overwrite. The name was checked above, so a duplicate
+        // here is a race or another unique key. The file is already on the
+        // node: take it back off, so a refused create leaves nothing behind.
+        $Snapin->plainInsert();
+        try {
+            $saved = $Snapin->save();
+        } catch (DuplicateKey $e) {
+            if ($uploadfile) {
+                self::_removeUploadedFile($StorageNode, $dest, $snapinfile);
+            }
+            throw $e;
+        }
+        if (!$saved) {
             throw new SnapinSaveException(_('Add snapin failed!'));
         }
         self::setPrimaryGroup($storagegroup, $Snapin->get('id'));
         return $Snapin;
+    }
+    /**
+     * Removes the file uploadAndCreate() put on a node, after its create was
+     * refused as a duplicate. Best effort: the refusal is the answer, and a
+     * file that stays is the state before this fix. A file that another
+     * snapin row names is left, because that row needs it.
+     *
+     * @param object $StorageNode the node the file went to
+     * @param string $dest        the remote path
+     * @param string $snapinfile  the file name
+     *
+     * @return void
+     */
+    private static function _removeUploadedFile($StorageNode, $dest, $snapinfile)
+    {
+        try {
+            if (count(Route::getIds('snapin', ['file' => $snapinfile]) ?: []) > 0) {
+                return;
+            }
+            if (!self::_connectSftp($StorageNode)) {
+                return;
+            }
+            self::$FOGSSH->unlinkFile($dest);
+            self::$FOGSSH->disconnect();
+        } catch (\Throwable $e) {
+            return;
+        }
+    }
+    /**
+     * Opens the SSH connection to a node and starts SFTP on it. The one
+     * connection setup that uploadAndCreate() and _removeUploadedFile() share.
+     *
+     * @param object $StorageNode the node
+     *
+     * @return bool whether the connection opened
+     */
+    private static function _connectSftp($StorageNode)
+    {
+        self::$FOGSSH->username = $StorageNode->get('user');
+        self::$FOGSSH->password = $StorageNode->get('pass');
+        self::$FOGSSH->host = $StorageNode->get('ip');
+        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
+        if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
+            return false;
+        }
+        self::$FOGSSH->sftp();
+        return true;
     }
     /**
      * Validates a Max reboot re-runs value. The one check for the create

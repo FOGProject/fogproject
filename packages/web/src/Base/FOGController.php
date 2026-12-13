@@ -20,6 +20,9 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\Redaction;
 use FOG\Db\ConstraintViolation;
+use FOG\Db\PDODB;
+use FOG\Db\SchemaReconciler;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
@@ -222,6 +225,20 @@ abstract class FOGController extends FOGBase
      * @var string
      */
     protected $insertQueryTemplate = 'INSERT INTO `%s` (%s) VALUES (%s) %s %s';
+    /**
+     * Whether save() of a NEW object is a plain INSERT (#2756).
+     *
+     * Off, a new row is INSERT ... ON DUPLICATE KEY UPDATE, which is what
+     * internal callers that re-save a row they cannot read first rely on
+     * (Host::setModuleState, the pending-host re-registration). On, a
+     * duplicate unique key writes nothing and save() throws DuplicateKey.
+     * Every user-facing create turns it on: REST create, import, UI add.
+     * The flag stays set after the save: every save of a new object (no id)
+     * is a plain INSERT while it is set. See plainInsert().
+     *
+     * @var bool
+     */
+    protected $plainInsertCreate = false;
     /**
      * The update query template save() uses for an existing row.
      *
@@ -1233,6 +1250,53 @@ abstract class FOGController extends FOGBase
         return $keys;
     }
     /**
+     * Makes the next save() of a NEW object a plain INSERT (#2756).
+     *
+     * A duplicate unique key then writes nothing and save() throws
+     * DuplicateKey, where it used to overwrite the stored row (or fail with
+     * an unexplained false). Call it on every create a person or an API
+     * client asks for. Leave it off for an internal re-save that relies on
+     * the upsert. It changes nothing for an object that has an id. The flag
+     * stays set: every save of a new object (no id) is a plain INSERT.
+     *
+     * @param bool $on turn the mode on or off
+     *
+     * @return object
+     */
+    public function plainInsert($on = true)
+    {
+        $this->plainInsertCreate = (bool)$on;
+        return $this;
+    }
+    /**
+     * Builds the DuplicateKey for a refused insert.
+     *
+     * The columns come from the schema manifest (no query after the failure)
+     * and the field names from this model's $databaseFields.
+     *
+     * @param string $key the unique key name, parsed by the caller
+     *
+     * @return DuplicateKey
+     */
+    private function _duplicateKey($key)
+    {
+        $columns = DuplicateKey::columnsFromManifest(
+            SchemaReconciler::manifest(),
+            $this->databaseTable,
+            $key
+        );
+        $fields = [];
+        foreach ($columns as $column) {
+            foreach ($this->databaseFields as $field => $dbColumn) {
+                if (0 === strcasecmp(trim($dbColumn), $column)) {
+                    $fields[] = (string)$field;
+                    break;
+                }
+            }
+        }
+        return new DuplicateKey($this->databaseTable, $key, $columns, $fields);
+    }
+    /**
      * Stores data into the database.
      *
      * An existing row is UPDATEd with the columns a caller set whose bound
@@ -1473,6 +1537,7 @@ abstract class FOGController extends FOGBase
                     $conflicts
                 );
             }
+            $plainInsert = false;
             if ($isExisting) {
                 if (count($setParts) < 1) {
                     // Nothing a caller touched differs from the row. No
@@ -1506,13 +1571,17 @@ abstract class FOGController extends FOGBase
                 $queryArray = $setValues;
                 $queryArray[':fog_pk_id'] = (int)$this->data['id'];
             } else {
+                // #2756: a create that must not overwrite is a plain INSERT.
+                // Only for a new object; an id that names no row keeps the
+                // upsert it always had.
+                $plainInsert = $isNew && $this->plainInsertCreate;
                 $query = sprintf(
                     $this->insertQueryTemplate,
                     $this->databaseTable,
                     implode(',', (array)$insertKeys),
                     implode(',', (array)$insertValKeys),
-                    'ON DUPLICATE KEY UPDATE',
-                    implode(',', (array)$updateData)
+                    $plainInsert ? '' : 'ON DUPLICATE KEY UPDATE',
+                    $plainInsert ? '' : implode(',', (array)$updateData)
                 );
 
                 $queryArray = array_combine($insertValKeys, $insertValues);
@@ -1526,7 +1595,40 @@ abstract class FOGController extends FOGBase
             );
             self::info($msg);
 
-            self::$DB->query($query, [], $queryArray);
+            $quiet = $plainInsert;
+            $wasQuiet = PDODB::$quietDuplicateKey;
+            PDODB::$quietDuplicateKey = $quiet;
+            try {
+                self::$DB->query($query, [], $queryArray);
+            } catch (\PDOException $pe) {
+                // Inside PDODB::transaction() the query throws instead of
+                // returning. A duplicate on a plain INSERT must still become
+                // DuplicateKey below, not reach the generic catch, which
+                // writes the object's name (the duplicate value) to history
+                // and answers 500. Anything else propagates as before.
+                if (!$quiet || 1062 !== (int)($pe->errorInfo[1] ?? 0)) {
+                    throw $pe;
+                }
+            } finally {
+                PDODB::$quietDuplicateKey = $wasQuiet;
+            }
+            // Read the failure before anything else runs a query on the
+            // shared handle and replaces it (manifest() asks the server for
+            // its version). Only for a plain INSERT: every other save reads
+            // nothing new from the handle.
+            $failCode = $quiet ? (int)self::$DB->errorCode : 0;
+            $failInfo = $quiet ? (array)self::$DB->lastErrorInfo : [];
+            if ($quiet && self::$DB->error && 1062 === $failCode) {
+                // The key name is parsed here, in a call that has returned
+                // before the exception exists. Passing the server message
+                // into the builder would put the entry value in the
+                // exception's stack trace arguments.
+                $dupKey = DuplicateKey::keyFromServerMessage(
+                    $this->databaseTable,
+                    (string)($failInfo[2] ?? '')
+                );
+                throw $this->_duplicateKey($dupKey);
+            }
             /*
              * PDODB swallows a rejected statement, so ASK it.
              *
@@ -1641,6 +1743,12 @@ abstract class FOGController extends FOGBase
             // #2693: an edit conflict is the caller's to answer, not a
             // failed write to log.
             if ($e instanceof EditConflict) {
+                throw $e;
+            }
+            // #2756: a duplicate on a plain INSERT create is the caller's to
+            // answer. No history row and no fault line: either would carry
+            // the entry the caller sent.
+            if ($e instanceof DuplicateKey) {
                 throw $e;
             }
             if (!$this->_isLogTable()) {

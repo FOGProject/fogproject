@@ -2179,7 +2179,7 @@ class HostManagement extends FOGPage
                         true,
                         $productKey
                     );
-                if (!self::$Host->save()) {
+                if (!self::savePlainInsert(self::$Host, _('Add host failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add host failed!'));
                 }

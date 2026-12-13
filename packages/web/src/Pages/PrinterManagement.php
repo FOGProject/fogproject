@@ -588,7 +588,7 @@ class PrinterManagement extends FOGPage
                     ->set('configFile', $configFile)
                     ->set('ip', $ip)
                     ->set('uri', $uri);
-                if (!$Printer->save()) {
+                if (!self::savePlainInsert($Printer, _('Add printer failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add printer failed!'));
                 }

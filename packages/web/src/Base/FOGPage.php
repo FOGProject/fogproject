@@ -18,6 +18,7 @@ use FOG\Agent\Enrollment;
 use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -5887,6 +5888,32 @@ abstract class FOGPage extends FOGBase
         ];
     }
     /**
+     * Saves a NEW item from an add page without overwriting a row (#2756).
+     *
+     * Every add page used to INSERT ... ON DUPLICATE KEY UPDATE, so a taken
+     * unique value (not only the name, which the page checks first) replaced
+     * the stored row and the page said "added". A plain INSERT save refuses
+     * it. The refusal is thrown as the page's own failure text plus the
+     * clashing field names, never the value, and each add page's existing
+     * catch shows it.
+     *
+     * @param object $item     the new, unsaved item
+     * @param string $failText the page's "Add X failed!" text
+     *
+     * @throws \Exception with $failText and the field names on a duplicate
+     *
+     * @return mixed what save() returns
+     */
+    protected static function savePlainInsert($item, $failText)
+    {
+        $item->plainInsert();
+        try {
+            return $item->save();
+        } catch (DuplicateKey $e) {
+            throw new \Exception($failText . ' ' . $e->sentence());
+        }
+    }
+    /**
      * Opens import text as a stream, past any BOM.
      *
      * The row loops read a handle. An upload and an API body both arrive as
@@ -6102,6 +6129,9 @@ abstract class FOGPage extends FOGBase
                     // saved but then threw would leave its id behind, so the
                     // next row's save() updated that host instead of adding one.
                     $Item = new $childClass();
+                    // #2756: an imported row never overwrites a row that
+                    // exists. A duplicate key fails this row only.
+                    $Item->plainInsert();
                     // A JSON row that could not be read fails on its own.
                     if ($isJson && isset($jsonErrors[$rowNum])) {
                         throw new \Exception($jsonErrors[$rowNum]);
@@ -6376,6 +6406,15 @@ abstract class FOGPage extends FOGBase
                     } else {
                         $numFailed++;
                     }
+                } catch (DuplicateKey $e) {
+                    // Names the clashing fields, never the value (#2756).
+                    $numFailed++;
+                    $uploadErrors .= sprintf(
+                        "%s #%s: %s\n",
+                        _('Row'),
+                        $rowNum,
+                        $e->sentence()
+                    );
                 } catch (\Exception $e) {
                     $numFailed++;
                     $uploadErrors .= sprintf(

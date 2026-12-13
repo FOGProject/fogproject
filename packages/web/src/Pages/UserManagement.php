@@ -380,7 +380,7 @@ class UserManagement extends FOGPage
                 ->set('apionly', $apionly)
                 ->set('type', 0)
                 ->set('token', $token);
-            if (!$User->save()) {
+            if (!self::savePlainInsert($User, _('Add user failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add user failed!'));
             }
