@@ -5362,6 +5362,12 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       if (this === modal || $.contains(modal, this)) {
         return; // inside the modal itself
       }
+      // A form lock manages this element: its own unlock restores the state
+      // recorded before the lock. Re-enabling it here would undo that, and
+      // bring back the Printer's hidden sections after a cancel (#2769).
+      if ($(this).data('fogPriorDisabled') !== undefined) {
+        return;
+      }
       newlyDisabled.push(this);
     });
     $.data(modal, 'fogReenableOnHide', newlyDisabled);
@@ -7011,8 +7017,35 @@ $.fn.setContainerDisable = function(disabled) {
     disabled = true;
   }
   var inputs = $(this).find('input, select, button, .btn, textarea').toArray();
+  // Lock records each element's own disabled state, and unlock puts it back.
+  // A page disables some inputs on purpose (the Printer edit form disables
+  // its hidden type sections). Unlocking everything to false after a save
+  // re-enabled them, and the next save posted their stale values (#2769).
+  // The record also lets a caller ask what the state was before the lock
+  // (fogEditConflictSettable, #2770). Locks may overlap, so fogLockDepth
+  // counts them: only the first records, only the last restores. An unlock
+  // with no depth (the modal show-time unlocks) enables, as it always did.
   $.each(inputs, function(index, value) {
-    $(value).prop('disabled', disabled);
+    var el = $(value),
+      depth = el.data('fogLockDepth') || 0;
+    if (disabled) {
+      if (depth === 0) {
+        el.data('fogPriorDisabled', !!el.prop('disabled'));
+      }
+      el.data('fogLockDepth', depth + 1);
+      el.prop('disabled', true);
+      return;
+    }
+    if (depth === 0) {
+      el.prop('disabled', false);
+      return;
+    }
+    if (depth > 1) {
+      el.data('fogLockDepth', depth - 1);
+      return;
+    }
+    el.prop('disabled', el.data('fogPriorDisabled'));
+    el.removeData('fogPriorDisabled').removeData('fogLockDepth');
   });
 };
 $.fn.setLoading = function(loading) {
@@ -8148,9 +8181,17 @@ function fogEditConflictInput(c, tab) {
   return found.length === 1 ? found : $();
 }
 // Can Take theirs show their value in this input?
+// While processForm has the form locked for the save, every input reads as
+// disabled. Judge by the state recorded before the lock when there is one, so
+// a field that was enabled stays settable (#2770, with #2769's record).
 function fogEditConflictSettable(input) {
-  return input.length > 0
-    && !input.is(':radio, :file, :disabled, [type="password"]');
+  if (input.length === 0 || input.is(':radio, :file, [type="password"]')) {
+    return false;
+  }
+  // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
+  // not considered: FOG markup never disables a fieldset.
+  var prior = input.data('fogPriorDisabled');
+  return !(prior === undefined ? input.is(':disabled') : prior);
 }
 // A value as the form shows it: a select's option text, else the value.
 function fogEditConflictShow(input, value) {

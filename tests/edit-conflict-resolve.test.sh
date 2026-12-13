@@ -135,6 +135,9 @@ function coll(els) {
       return c;
     },
     prop(k, v) { els.forEach(function(e) { e[k] = v; }); return c; },
+    // fogEditConflictSettable reads the state recorded before a form lock.
+    // No fake input was locked, so there is no record.
+    data() { return undefined; },
     // No fake is a boot-file field; edit-conflict-input.test.sh covers those.
     hasClass() { return false; },
     trigger() { return c; }
