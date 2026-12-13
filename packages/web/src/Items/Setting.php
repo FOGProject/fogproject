@@ -190,6 +190,8 @@ class Setting extends FOGController
      * @param string $selected  Which is the selected item.
      * @param bool   $nullField Is there going to be a null starter.
      * @param string $id        ID name to give.
+     * @param string $extra     Raw attribute text for the select, such as
+     *                          FOGPage::fogField('key'). Not escaped.
      *
      * @return string
      */
@@ -197,7 +199,8 @@ class Setting extends FOGController
         $name = '',
         $selected = '',
         $nullField = false,
-        $id = ''
+        $id = '',
+        $extra = ''
     ) {
         $types = [
             'sanboot',
@@ -218,14 +221,15 @@ class Setting extends FOGController
             );
         }
         $options = sprintf(
-            '<select name="%s" autocomplete="off" class="form-control fog-select2"%s>',
+            '<select name="%s" autocomplete="off" class="form-control fog-select2"%s%s>',
             $name,
             (
                 $id ? ' id="'
                 . $id
                 . '"' :
                 ''
-            )
+            ),
+            $extra
         );
         foreach ($types as $i => &$viewop) {
             $show = strtoupper($viewop);

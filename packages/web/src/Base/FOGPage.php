@@ -2905,6 +2905,8 @@ abstract class FOGPage extends FOGBase
      * @param string $ADPass     the password
      * @param mixed  $ownElement do we need to be our own container
      * @param mixed  $retFields  return just the fields?
+     * @param bool   $groupShared group mode (tri-state domain joining)
+     * @param bool   $tagFields  declare each input's model column (#2748)
      *
      * @return void|array
      */
@@ -2916,10 +2918,16 @@ abstract class FOGPage extends FOGBase
         $ADPass = '',
         $ownElement = true,
         $retFields = false,
-        $groupShared = false
+        $groupShared = false,
+        $tagFields = false
     ) {
         global $node;
         global $sub;
+        // The declaration for one input: the model key it writes, or no key
+        // for an opt-out. Nothing at all unless the caller asked (#2748).
+        $declare = fn ($key = null) => !$tagFields ? '' : (
+            null === $key ? self::fogNoField() : self::fogField($key)
+        );
         if ($this->obj->isValid()) {
             if (empty($useAD)) {
                 $useAD = $this->obj->get('useAD');
@@ -2955,7 +2963,9 @@ abstract class FOGPage extends FOGBase
         $optFound = $ADOU;
         if (count($OUs ?: []) > 1) {
             ob_start();
-            echo '<select class="form-control" id="adOU" name="ou">';
+            echo '<select class="form-control" id="adOU" name="ou"'
+                . $declare('ADOU')
+                . '>';
             echo '<option value="">- '
                 . _('Please select an option')
                 . ' -</option>';
@@ -2986,7 +2996,12 @@ abstract class FOGPage extends FOGBase
                 'ou=computers,dc=example,dc=com',
                 'text',
                 'adOU',
-                $ADOU
+                $ADOU,
+                false,
+                false,
+                -1,
+                -1,
+                $declare('ADOU')
             );
         }
 
@@ -2998,7 +3013,7 @@ abstract class FOGPage extends FOGBase
             $selVal = ($useAD === '1' || $useAD === 1) ? '1'
                 : (($useAD === '0' || $useAD === 0) ? '0' : '');
             $adEnabledControl = '<select class="form-control" id="adEnabled" '
-                . 'name="adstate">'
+                . 'name="adstate"' . self::fogNoField() . '>'
                 . '<option value=""' . ($selVal === '' ? ' selected' : '') . '>'
                 . _('No change') . '</option>'
                 . '<option value="1"' . ($selVal === '1' ? ' selected' : '') . '>'
@@ -3019,7 +3034,8 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $useAD ? 'checked' : ''
+                ($useAD ? 'checked' : '')
+                . $declare()
             );
             $adEnabledLabel = _('Enable Domain Joining');
         }
@@ -3039,7 +3055,12 @@ abstract class FOGPage extends FOGBase
                 'example.com',
                 'text',
                 'adDomain',
-                $ADDomain
+                $ADDomain,
+                false,
+                false,
+                -1,
+                -1,
+                $declare('ADDomain')
             ),
             self::makeLabel(
                 $labelClass,
@@ -3059,7 +3080,12 @@ abstract class FOGPage extends FOGBase
                 'administrator',
                 'text',
                 'adUsername',
-                $ADUser
+                $ADUser,
+                false,
+                false,
+                -1,
+                -1,
+                $declare('ADUser')
             ),
             self::makeLabel(
                 $labelClass,
@@ -3072,7 +3098,12 @@ abstract class FOGPage extends FOGBase
                 'password',
                 'password',
                 'adPassword',
-                $ADPass
+                $ADPass,
+                false,
+                false,
+                -1,
+                -1,
+                $declare()
             )
             . '</div>'
         ];
@@ -6487,11 +6518,16 @@ abstract class FOGPage extends FOGBase
 
         $labelClass = 'col-sm-3 col-form-label';
 
+        // The cron form writes a power management row, never a column of
+        // the page's own object, so its inputs opt out (#2748). The
+        // on-demand form posts to a task and is left as it was.
+        $noField = $ondemand ? '' : self::fogNoField();
         $actionSelector = (new PowerManagementManager())->getActionSelect(
             $action,
             false,
             'action'
-            . (int)$ondemand
+            . (int)$ondemand,
+            $noField
         );
 
         if ($ondemand) {
@@ -6531,35 +6567,65 @@ abstract class FOGPage extends FOGBase
                     'scheduleCronMin',
                     _('min'),
                     'text',
-                    'cronMin'
+                    'cronMin',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    $noField
                 )
                 . self::makeInput(
                     'col-sm-2 croninput cronhour',
                     'scheduleCronHour',
                     _('hour'),
                     'text',
-                    'cronHour'
+                    'cronHour',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    $noField
                 )
                 . self::makeInput(
                     'col-sm-2 croninput crondom',
                     'scheduleCronDOM',
                     _('day'),
                     'text',
-                    'cronDom'
+                    'cronDom',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    $noField
                 )
                 . self::makeInput(
                     'col-sm-2 croninput cronmonth',
                     'scheduleCronMonth',
                     _('month'),
                     'text',
-                    'cronMonth'
+                    'cronMonth',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    $noField
                 )
                 . self::makeInput(
                     'col-sm-2 croninput crondow',
                     'scheduleCronDOW',
                     _('weekday'),
                     'text',
-                    'cronDow'
+                    'cronDow',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    $noField
                 ),
             ];
 
@@ -6596,7 +6662,12 @@ abstract class FOGPage extends FOGBase
             '',
             'hidden',
             '',
-            '1'
+            '1',
+            false,
+            false,
+            -1,
+            -1,
+            $noField
         );
         echo '</form>';
         return ob_get_clean();

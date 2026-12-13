@@ -2365,12 +2365,23 @@ trait FOGPageRender
             (int)reset($current)
         );
 
+        // The select writes the site membership, not a column of this object,
+        // so it opts out (#2748).
         $fields = [
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'site',
                 _('Site')
-            ) => (new SiteManager())->buildSelectBox($siteID, 'site')
+            ) => (new SiteManager())->buildSelectBox(
+                $siteID,
+                'site',
+                'name',
+                '',
+                false,
+                'id',
+                '',
+                self::fogNoField()
+            )
         ];
 
         $buttons = self::makeButton(

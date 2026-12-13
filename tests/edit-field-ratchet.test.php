@@ -55,8 +55,14 @@
  *
  * The behavioral check (post a changed value for one input through the real
  * post handler, and assert the key the model recorded as written is the tag)
- * is per converted page, so it is added with each page slice. This slice
- * converts no page, so there is nothing for it to run on.
+ * is per converted page, so it is added with each page slice. The Host check
+ * is tests/edit-field-host-db.test.php, against a real database.
+ *
+ * Host is recorded at zero, and a render is a lower bound, so two more guards
+ * hold it: the extra states in ratchetExtraStates() reach the conditional
+ * branches the fake database allows, and a source scan of the host edit-tab
+ * methods (ratchetHostScan()) requires every input-emitting call to carry
+ * fogField( or fogNoField(, or to be a readonly display outside any form.
  *
  * Usage: php tests/edit-field-ratchet.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -80,8 +86,11 @@ $t = new FogChecks();
  */
 const RECORD = [
     'Bundle' => [2, 'edit', []],
-    'Group' => [16, 'edit', []],
-    'Host' => [46, 'edit', []],
+    // Group 16 -> 8 (#2748 slice 2): its power management form and its site
+    // select write another model, so renderSiteTab() and newPMDisplay() opt out.
+    'Group' => [8, 'edit', []],
+    // Host 46 -> 0 (#2748 slice 2).
+    'Host' => [0, 'edit', []],
     'Image' => [13, 'edit', []],
     'Ipxe' => [13, 'edit', []],
     'Module' => [4, 'edit', []],
@@ -94,8 +103,9 @@ const RECORD = [
     'StorageGroup' => [3, 'edit', []],
     'StorageNode' => [30, 'tabs', ['storagenode-info', 'storagenode-version']],
     'SyncPath' => [4, 'edit', []],
-    'UserGroup' => [3, 'edit', []],
-    'User' => [10, 'edit', []],
+    // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
+    'UserGroup' => [2, 'edit', []],
+    'User' => [9, 'edit', []],
 ];
 
 if (!extension_loaded('dom')) {
@@ -158,6 +168,7 @@ if ('--render' === ($argv[1] ?? '')) {
  */
 function ratchetExtraStates()
 {
+    $fingerprint = implode(':', str_split(strtoupper(hash('sha256', 'ratchet')), 2));
     return [
         'Host' => [
             // Power management rows are a DataTables grid the browser builds,
@@ -169,6 +180,40 @@ function ratchetExtraStates()
                     'ADDomain' => 'example.org'
                 ],
                 'Active Directory fields with a domain set'
+            ],
+            // '@settings' seeds the settings cache, not the model.
+            'ad-ou-select' => [
+                [
+                    'useAD' => '1',
+                    'ADOU' => 'ou=two,dc=example,dc=com',
+                    '@settings' => [
+                        'FOG_AD_DEFAULT_OU' => 'ou=one,dc=example,dc=com|ou=two,dc=example,dc=com'
+                    ]
+                ],
+                'the OU as a select, from FOG_AD_DEFAULT_OU with two OUs'
+            ],
+            'legacy-client-vouch' => [
+                ['sec_tok' => 'client-key', 'sec_vouched' => ''],
+                'the legacy client panel with a key that waits for approval'
+            ],
+            'mok-pending' => [
+                [
+                    'sbstate' => 'on',
+                    'sbstatetime' => '2026-01-01 00:00:00',
+                    'sbenrollvia' => 'mok-pending',
+                    'sbenrollcert' => $fingerprint
+                ],
+                'Secure Boot with a MokManager enrollment nothing confirmed'
+            ],
+            'sb-enrolled' => [
+                [
+                    'sbstate' => 'on',
+                    'sbstatetime' => '2026-01-01 00:00:00',
+                    'sbenrolled' => '2026-01-01 00:00:00',
+                    'sbenrollvia' => 'db',
+                    'sbenrollcert' => $fingerprint
+                ],
+                'Secure Boot fields all set, with the certificate status line'
             ]
         ],
         'Role' => [
@@ -185,6 +230,21 @@ function ratchetExtraStates()
         ]
     ];
 }
+
+/**
+ * Inputs a render cannot reach under the fake database, per class. Each is
+ * printed, and each is covered by the source scan of the page's edit-tab
+ * methods (ratchetHostScan) instead.
+ */
+const RATCHET_UNREACHED = [
+    'Host' => [
+        'bootTypeExit, efiBootTypeExit (built by the constructor, which the fake'
+        . ' database refuses)',
+        'rejoin_clear_intent, rejoin_clear_intent_guid, rejoin_retry,'
+        . ' rejoin_confirm_target, rejoin_target_guid (drawn from the stored'
+        . ' directory operation state, which is read from the database)'
+    ]
+];
 
 /**
  * The page classes whose $method() calls $this->$callee(, by a token scan of
@@ -239,6 +299,290 @@ function ratchetDerive($method = 'editPost', $callee = 'handleEditPost')
         }
     }
     return $found;
+}
+
+/**
+ * The input-emitting calls in a piece of PHP source that carry neither
+ * fogField( nor fogNoField(.
+ *
+ * A call is a helper that draws a named control (makeInput and the others in
+ * the list), whose own arguments must hold the declaration; or a string
+ * literal (single quoted, double quoted with variables, or a heredoc) that
+ * holds <input, <select or <textarea.
+ *
+ * The rule for raw markup, in one sentence: every element the literal opens
+ * must carry data-fog-field or data-fog-no-field inside its own tag, except
+ * that the last one, while its tag is still open, may instead take a
+ * fogField( or fogNoField( call at the literal's own level later in the same
+ * expression (before the next , or ;, the closing bracket, or the next
+ * literal that opens an element).
+ *
+ * A readonly display outside any form, which a name that starts with
+ * 'inventory-' marks, is skipped. The scan runs on tokens, so a comment that
+ * names a helper does not count. A call to adFieldsToDisplay must pass all
+ * nine arguments, the last of them true, which tags the host page's AD
+ * fields.
+ *
+ * @param string $php       the source of one method
+ * @param array  $passThrough variable names that carry a declaration made by
+ *                          the caller (the method is a helper), such as
+ *                          '$extra'; one in a call's arguments counts
+ *
+ * @return array the offending calls, each as 'helper: first 60 chars'
+ */
+function ratchetEmitterScan($php, array $passThrough = [])
+{
+    $callees = [
+        'makeInput', 'makeTextarea', 'selectForm', 'buildSelectBox',
+        'kernelFileSelect', 'hostArchSelector', 'buildExitSelector',
+        'getActionSelect'
+    ];
+    $tokens = array_values(array_filter(
+        token_get_all('<?php ' . $php),
+        function ($tok) {
+            return !is_array($tok)
+                || !in_array($tok[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true);
+        }
+    ));
+    // A double-quoted string with variables, or a heredoc, arrives as many
+    // tokens. Fold each into one string token, so it is one literal.
+    $folded = [];
+    for ($k = 0, $count = count($tokens); $k < $count; $k++) {
+        $tok = $tokens[$k];
+        $close = '"' === $tok ? '"' : (
+            is_array($tok) && T_START_HEREDOC === $tok[0] ? T_END_HEREDOC : null
+        );
+        if (null === $close) {
+            $folded[] = $tok;
+            continue;
+        }
+        $str = is_array($tok) ? $tok[1] : '"';
+        for ($k++; $k < $count; $k++) {
+            $str .= is_array($tokens[$k]) ? $tokens[$k][1] : $tokens[$k];
+            if ($tokens[$k] === $close
+                || (is_array($tokens[$k]) && $tokens[$k][0] === $close)
+            ) {
+                break;
+            }
+        }
+        $folded[] = [T_CONSTANT_ENCAPSED_STRING, $str];
+    }
+    $tokens = $folded;
+    $text = function ($tok) {
+        return is_array($tok) ? $tok[1] : $tok;
+    };
+    // Tokens from $from to the end of the call (its parenthesis closed), or
+    // of the statement for a string literal.
+    $collect = function ($from, $untilSemicolon) use ($tokens, $text) {
+        $out = [];
+        $depth = 0;
+        for ($j = $from, $n = count($tokens); $j < $n; $j++) {
+            $s = $text($tokens[$j]);
+            $out[] = $s;
+            if ('(' === $s || '[' === $s) {
+                $depth++;
+            } elseif (')' === $s || ']' === $s) {
+                $depth--;
+                if (!$untilSemicolon && $depth <= 0) {
+                    break;
+                }
+            } elseif (';' === $s && $depth <= 0) {
+                break;
+            }
+        }
+        return $out;
+    };
+    $bad = [];
+    for ($i = 0, $n = count($tokens); $i < $n; $i++) {
+        $s = $text($tokens[$i]);
+        $isCall = is_array($tokens[$i]) && T_STRING === $tokens[$i][0]
+            && '(' === ($tokens[$i + 1] ?? null)
+            && (!isset($tokens[$i - 1]) || !is_array($tokens[$i - 1]) || T_FUNCTION !== $tokens[$i - 1][0]);
+        if ($isCall && 'adFieldsToDisplay' === $s) {
+            $call = $collect($i + 1, false);
+            $args = 1;
+            $depth = 0;
+            foreach ($call as $c) {
+                if ('(' === $c || '[' === $c) {
+                    $depth++;
+                } elseif (')' === $c || ']' === $c) {
+                    $depth--;
+                } elseif (',' === $c && 1 === $depth) {
+                    $args++;
+                }
+            }
+            $last = $call[count($call) - 2] ?? '';
+            if (9 !== $args || 'true' !== strtolower($last)) {
+                $bad[] = 'adFieldsToDisplay: must pass nine arguments, the last true';
+            }
+            continue;
+        }
+        $isLiteral = is_array($tokens[$i]) && T_CONSTANT_ENCAPSED_STRING === $tokens[$i][0]
+            && 1 === preg_match('/<(?:input|select|textarea)\b/', $s);
+        if (!$isCall || !in_array($s, $callees, true)) {
+            if (!$isLiteral) {
+                continue;
+            }
+        }
+        if ($isLiteral) {
+            // One segment per element, from its opener to the next one.
+            // Each must declare itself inside its own tag (before its first
+            // '>'). Only the last may instead take a call that follows the
+            // literal, and only while its tag is still open: a call lands in
+            // the last open element and nowhere else.
+            $segments = preg_split('/(?=<(?:input|select|textarea)\b)/', $s);
+            array_shift($segments);
+            $own = static function ($seg) {
+                return 1 === preg_match('/^<[^>]*\bdata-fog-(?:no-)?field\b/', $seg);
+            };
+            $last = array_pop($segments);
+            $earlierBare = false;
+            foreach ($segments as $seg) {
+                if (!$own($seg)) {
+                    $earlierBare = true;
+                }
+            }
+            if (!$earlierBare && $own($last)) {
+                continue;
+            }
+            $lastOpen = false === strpos($last, '>');
+            // The rest of this expression: to the next , or ; at the
+            // literal's own level, the bracket that closes it, or the
+            // next literal that opens an element (that one answers for
+            // itself, so a tag after it cannot count for this one).
+            $call = [];
+            $depth = 0;
+            // Only a declaration at the literal's own level counts: one
+            // inside a later helper call's arguments belongs to that call.
+            $topDeclared = false;
+            for ($j = $i + 1; $j < $n; $j++) {
+                $c = $text($tokens[$j]);
+                if (is_array($tokens[$j]) && T_CONSTANT_ENCAPSED_STRING === $tokens[$j][0]
+                    && 1 === preg_match('/<(?:input|select|textarea)\b/', $c)
+                ) {
+                    break;
+                }
+                if ('(' === $c || '[' === $c) {
+                    $depth++;
+                } elseif (')' === $c || ']' === $c) {
+                    if (--$depth < 0) {
+                        break;
+                    }
+                } elseif ((',' === $c || ';' === $c) && 0 === $depth) {
+                    break;
+                }
+                if (0 === $depth
+                    && (in_array($c, ['fogField', 'fogNoField'], true) || in_array($c, $passThrough, true))
+                ) {
+                    $topDeclared = true;
+                }
+                $call[] = $c;
+            }
+            $joined = $s . ' ' . implode(' ', $call);
+            if (!$earlierBare && $lastOpen && $topDeclared) {
+                continue;
+            }
+        } else {
+            $call = $collect($i + 1, false);
+            $joined = implode(' ', $call);
+            if (false !== strpos($joined, 'fogField') || false !== strpos($joined, 'fogNoField')) {
+                continue;
+            }
+            foreach ($passThrough as $var) {
+                if (in_array($var, $call, true)) {
+                    continue 2;
+                }
+            }
+        }
+        // A readonly display outside any form: makeInput( 'class', 'inventory-...
+        if ($isCall && 1 === preg_match('/^\( (?:\'[^\']*\'|"[^"]*") , [\'"]inventory-/', $joined)) {
+            continue;
+        }
+        $bad[] = ($isLiteral ? 'raw markup' : $s) . ': '
+            . substr(preg_replace('/\s+/', ' ', $joined), 0, 60);
+    }
+    return $bad;
+}
+
+/**
+ * The offending calls in the host edit-tab methods.
+ *
+ * The roots are edit(), the constructor (which builds the two exit
+ * selectors) and rejoinCandidateHtml(). From each, the scan follows every $this->x(, self::x( and
+ * static::x( that resolves to a method HostManagement declares, and to the
+ * four helpers in $helpers, which the host tabs draw through. Nothing but the
+ * roots is named by hand. A method that is reached and is not an edit tab is
+ * excluded by name in $notTabs, with its reason.
+ *
+ * @param array $roots    the methods to start from
+ * @param array $notTabs  method name pattern => reason, not edit tabs
+ * @param array $helpers  shared helper method => the variables that carry a
+ *                        declaration the caller made
+ * @param string $class   the page class (a fixture class in this test's own
+ *                        fixtures)
+ *
+ * @return array methods (the set scanned), skipped (name => reason) and bad
+ *               (method name => offending calls, only methods with any)
+ */
+function ratchetHostScan(
+    // rejoinCandidateHtml draws the confirm block that the Inspect button
+    // fetches (hostADInspectPost) and the AD form then holds; no tab calls it.
+    array $roots = ['edit', '__construct', 'rejoinCandidateHtml'],
+    array $notTabs = [
+        '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
+        '/^massEdit/' => 'the host mass edit, not an edit tab'
+    ],
+    array $helpers = [
+        'adFieldsToDisplay' => ['$declare'],
+        'newPMDisplay' => ['$noField'],
+        'renderSiteTab' => [],
+        'hostArchSelector' => ['$extra']
+    ],
+    $class = 'FOG\\Pages\\HostManagement'
+) {
+    $ref = new \ReflectionClass($class);
+    $sourceOf = function ($name) use ($ref) {
+        $m = $ref->getMethod($name);
+        return implode('', array_slice(
+            file($m->getFileName()),
+            $m->getStartLine() - 1,
+            $m->getEndLine() - $m->getStartLine() + 1
+        ));
+    };
+    $queue = $roots;
+    $methods = [];
+    $skipped = [];
+    $out = [];
+    while ($queue) {
+        $name = array_shift($queue);
+        if (isset($methods[$name]) || isset($skipped[$name])) {
+            continue;
+        }
+        foreach ($notTabs as $pattern => $reason) {
+            if (preg_match($pattern, $name)) {
+                $skipped[$name] = $reason;
+                continue 2;
+            }
+        }
+        $source = $sourceOf($name);
+        $methods[$name] = true;
+        $bad = ratchetEmitterScan($source, $helpers[$name] ?? []);
+        if ($bad) {
+            $out[$name] = $bad;
+        }
+        preg_match_all('/(?:\$this->|self::|static::)(\w+)\(/', $source, $m);
+        foreach (array_unique($m[1]) as $callee) {
+            if (!$ref->hasMethod($callee)) {
+                continue;
+            }
+            if (isset($helpers[$callee])
+                || $ref->getMethod($callee)->getDeclaringClass()->getName() === $ref->getName()
+            ) {
+                $queue[] = $callee;
+            }
+        }
+    }
+    return ['methods' => array_keys($methods), 'skipped' => $skipped, 'bad' => $out];
 }
 
 /**
@@ -505,6 +849,21 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
         );
     }
     $page = (new \ReflectionClass($sub))->newInstanceWithoutConstructor();
+    // '@settings' is not a model key: it seeds the settings cache, for a
+    // state that depends on a global setting.
+    $cache = [];
+    foreach ((array)($overrides['@settings'] ?? []) as $name => $value) {
+        $cache[$name] = ['value' => $value, 'ts' => time()];
+    }
+    unset($overrides['@settings']);
+    if ($cache) {
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', $cache);
+    }
+    // Not run: the host page builds its two boot exit selectors in its
+    // constructor, which refuses the fake database's host and exits. So this
+    // render does not draw bootTypeExit and efiBootTypeExit. The source scan
+    // of the constructor (ratchetHostScan) and tests/edit-field-host-db.test.php,
+    // which runs the real constructor, guard them.
     $obj = ratchetModel($model, $full, $overrides);
     $ref = new \ReflectionProperty('FOG\\Base\\FOGPage', 'obj');
     $ref->setAccessible(true);
@@ -789,6 +1148,153 @@ $t->check(
     0 < count(ratchetVerdict(0, 'tabs', ['a'], [0, 'tabs', ['a']]))
 );
 
+// 1c. The emitter scan, on literal source.
+$t->check(
+    'emitter fixture: a bare makeInput and a bare raw select are found',
+    2 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", "x", "", "text", "x", $v)'
+        . ' . \'<select name="y">\'; }'
+    ))
+);
+$t->check(
+    'emitter fixture: fogField, fogNoField and a comment that names makeInput pass',
+    [] === ratchetEmitterScan(
+        'function a() { // makeInput( in a comment
+            return self::makeInput("c", "x", "", "text", "x", $v, false, false, -1, -1, self::fogField("k"))
+            . self::makeInput("c", "y", "", "text", "y", $v, false, false, -1, -1, self::fogNoField())
+            . \'<select name="y"\' . self::fogNoField() . \'>\'; }'
+    )
+);
+$t->check(
+    'emitter fixture: a readonly inventory display passes',
+    [] === ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'inventory-x\', "", "text", "", $v, false, false, -1, -1, "", true); }'
+    )
+);
+$t->check(
+    'emitter fixture: adFieldsToDisplay without the tag flag is found, with it passes',
+    1 === count(ratchetEmitterScan('function a() { $this->adFieldsToDisplay(1, 2, 3, 4, 5, false, true); }'))
+    && [] === ratchetEmitterScan('function a() { $this->adFieldsToDisplay(1, 2, 3, 4, 5, false, true, false, true); }')
+);
+
+// 1d. The holes the scan has to shut, each with a literal that must go red.
+// (a) A raw element needs its OWN declaration: a fogField( in the same
+// statement, on another element, does not pass it.
+$t->check(
+    'scan fixture a: a raw input in an array beside a tagged makeInput is found',
+    1 === count(ratchetEmitterScan(
+        'function a() { return [ "x" => \'<input name="z">\','
+        . ' "y" => self::makeInput("c", "y", "", "text", "y", $v, false, false, -1, -1, self::fogField("k")) ]; }'
+    ))
+);
+$t->check(
+    'scan fixture a: a raw input with its own tag, or one concatenated on, passes',
+    [] === ratchetEmitterScan(
+        'function a() { return [ "x" => \'<input name="z" data-fog-field="k">\','
+        . ' "y" => \'<input name="w"\' . self::fogNoField() . \'>\' ]; }'
+    )
+);
+$t->check(
+    'scan fixture a: a tag on a later element does not pass an earlier one',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a">\' . \'<input name="b"\' . self::fogField("b") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: one tag cannot answer for two elements in one literal',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><input name="b"\' . self::fogField("b") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: a second tag on the last element does not pass an earlier bare one',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><input name="b" data-fog-field="b" \' . self::fogField("c") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: two calls after a literal cannot answer for two elements',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><input name="b" \' . self::fogField("b") . self::fogField("a") . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: a declaration inside a later helper call does not pass a bare literal',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<select name="x">\' . self::makeInput("c", "y", "", "text", "y", $v,'
+        . ' false, false, -1, -1, self::fogField("y")); }'
+    ))
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return \'<select name="x"\' . strtoupper(self::fogField("y")) . \'>\'; }'
+    ))
+);
+$t->check(
+    'scan fixture a: an attribute name outside the element tag does not count',
+    1 === count(ratchetEmitterScan(
+        'function a() { return \'<input name="a"><script>$("[data-fog-field]")</script>\'; }'
+    ))
+);
+// Known limits, by design of a token scan: markup assembled indirectly
+// (sprintf, call_user_func, '<' . 'input', a tag on one branch of a ternary)
+// is not seen, and the tag match is the bare word fogField. No host tab
+// builds markup that way today, and the render pass catches any branch a
+// state reaches.
+// (b) A double-quoted string with a variable, and a heredoc, are scanned.
+$t->check(
+    'scan fixture b: a double-quoted raw input with a variable is found',
+    1 === count(ratchetEmitterScan('function a($n) { return "<input name=\"$n\">"; }'))
+);
+$t->check(
+    'scan fixture b: a heredoc raw select is found',
+    1 === count(ratchetEmitterScan("function a(\$n) { return <<<HTML\n<select name=\"\$n\"></select>\nHTML;\n }"))
+);
+$t->check(
+    'scan fixture b: a double-quoted raw input that carries its tag passes',
+    [] === ratchetEmitterScan('function a($n) { return "<input name=\"$n\" data-fog-no-field>"; }')
+);
+// (c) The method set is transitive from the roots, follows self::, and holds
+// the excluded names out.
+/**
+ * A stand-in page class that exists only to feed ratchetHostScan().
+ */
+class RatchetScanFixture
+{
+    public function edit()
+    {
+        return $this->tab() . $this->addForm();
+    }
+    private function tab()
+    {
+        return self::deep();
+    }
+    private static function deep()
+    {
+        return self::makeInput('c', 'x', '', 'text', 'x', '');
+    }
+    public function addForm()
+    {
+        return self::makeInput('c', 'z', '', 'text', 'z', '');
+    }
+    public static function makeInput($class, $name, $placeholder, $type, $id, $value)
+    {
+        return '';
+    }
+}
+$fx = ratchetHostScan(
+    ['edit'],
+    ['/^addForm$/' => 'the create form'],
+    [],
+    'RatchetScanFixture'
+);
+$t->check(
+    'scan fixture c: a method two calls below a root is scanned and its bare input found',
+    ['edit', 'tab', 'deep', 'makeInput'] === $fx['methods'] && ['deep'] === array_keys($fx['bad'])
+);
+$t->check(
+    'scan fixture c: an excluded method is named, not scanned',
+    ['addForm' => 'the create form'] === $fx['skipped']
+);
+
 // 2. The derived class set, against the record.
 $classes = ratchetDerive();
 // The set is validated a second way: the classes whose edit() calls
@@ -863,10 +1369,12 @@ foreach ($classes as $class => $model) {
     $outside = [];
     $untagged = [];
     $missed = [];
+    $sawOuSelect = false;
     foreach ($results as $res) {
         if ('edit' === $mode) {
             $baseline = $baseline && false !== strpos($res['html'], 'id="fog-edit-base"');
         }
+        $sawOuSelect = $sawOuSelect || 1 === preg_match('/<select[^>]*name="ou"/', $res['html']);
         $scan = ratchetScan($res['html'], strtolower($class));
         $untagged = array_merge($untagged, $scan['untagged']);
         $declared = array_merge($declared, $scan['declared']);
@@ -921,6 +1429,9 @@ foreach ($classes as $class => $model) {
         echo "              new class: record $newRow\n";
         $record = [$count, $mechanism, $unrendered];
     }
+    foreach (RATCHET_UNREACHED[$class] ?? [] as $line) {
+        echo "              not reached by a render, guarded by the source scan: $line\n";
+    }
     if ($optOut) {
         echo '              opt-outs: ' . implode(', ', array_unique($optOut)) . "\n";
     }
@@ -943,6 +1454,14 @@ foreach ($classes as $class => $model) {
     foreach ($fails as $f) {
         $t->check("$class: $f", false);
     }
+    if ('Host' === $class) {
+        // A zero record is only worth what the render reached.
+        $t->check('Host: a state drew the AD OU as a select', $sawOuSelect);
+        foreach (['name', 'description', 'archID', 'imageID', 'kernel',
+            'kernelArgs', 'init', 'kernelDevice', 'ADDomain', 'ADOU', 'ADUser'] as $tag) {
+            $t->check("Host: a render drew an input declared $tag", in_array($tag, $declared, true));
+        }
+    }
     $misses = ratchetTypoMisses($declared, ratchetKeys($model));
     foreach (array_unique($declared) as $key) {
         $t->check(
@@ -951,6 +1470,31 @@ foreach ($classes as $class => $model) {
             !in_array($key, $misses, true)
         );
     }
+}
+
+// 3b. The source scan of the host edit-tab methods. Host is recorded at zero
+// and a render is a lower bound, so this holds the branches a render cannot
+// reach: every input-emitting call in those methods declares its column or
+// opts out.
+$hostScan = ratchetHostScan();
+echo 'Host source scan: ' . implode(', ', $hostScan['methods']) . "\n";
+foreach ($hostScan['skipped'] as $name => $reason) {
+    echo "              not scanned: $name ($reason)\n";
+}
+foreach (['__construct', 'hostGeneral', 'hostAD', 'hostMacaddress', 'hostPrinters',
+    'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
+    '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
+    'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
+    'newPMDisplay', 'renderSiteTab'] as $name) {
+    $t->check("Host source scan covers $name", in_array($name, $hostScan['methods'], true));
+}
+foreach ($hostScan['bad'] as $name => $calls) {
+    foreach ($calls as $call) {
+        $t->check("Host $name: an input without fogField( or fogNoField( ($call)", false);
+    }
+}
+if (!$hostScan['bad']) {
+    $t->check('Host source scan: every input-emitting call declares its column or opts out', true);
 }
 
 // 4. Rendering is the guard. Host and at least two more classes must render

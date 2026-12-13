@@ -154,13 +154,15 @@ class HostManagement extends FOGPage
             'bootTypeExit',
             $this->exitNorm,
             true,
-            'bootTypeExit'
+            'bootTypeExit',
+            self::fogField('biosexit')
         );
         $this->exitEfi = Setting::buildExitSelector(
             'efiBootTypeExit',
             $this->exitEfi,
             true,
-            'efiBootTypeExit'
+            'efiBootTypeExit',
+            self::fogField('efiexit')
         );
         // Every header carries the DataTables `data` key of the column
         // behind it. fog.host.list.js builds its column list from these
@@ -1629,7 +1631,7 @@ class HostManagement extends FOGPage
             false,
             -1,
             -1,
-            ($enforce ? 'checked' : '')
+            ($enforce ? 'checked' : '') . self::fogNoField()
         )
         . '<p class="form-text help-block-tight">'
         . _(
@@ -2197,12 +2199,26 @@ class HostManagement extends FOGPage
             ($this->obj->get('imageID') ?: '')
         );
         $imageSelector = (new ImageManager())
-            ->buildSelectBox($image);
+            ->buildSelectBox(
+                $image,
+                '',
+                'name',
+                '',
+                false,
+                'id',
+                '',
+                self::fogField('imageID')
+            );
         $archID = (
             filter_input(INPUT_POST, 'archID') ?:
             ($this->obj->get('archID') ?: '')
         );
-        $archSelector = self::hostArchSelector($archID, 'archID');
+        $archSelector = self::hostArchSelector(
+            $archID,
+            'archID',
+            '',
+            self::fogField('archID')
+        );
         // Either use the passed in or get the objects info.
         $host = (
             filter_input(INPUT_POST, 'host') ?:
@@ -2454,7 +2470,8 @@ class HostManagement extends FOGPage
                 true,
                 false,
                 -1,
-                15
+                15,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2465,7 +2482,10 @@ class HostManagement extends FOGPage
                 'description',
                 _('Host Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             // Architecture. Normally OBSERVED, not chosen:
             // IpxeBootMenu::_recordHostArch() writes it from what the machine
@@ -2499,7 +2519,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 29,
-                'exactlength="25"'
+                'exactlength="25"' . self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -2516,7 +2536,8 @@ class HostManagement extends FOGPage
                 'kernel',
                 'form-control hostkernel-input',
                 '',
-                _('Use the default kernel')
+                _('Use the default kernel'),
+                self::fogField('kernel')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2528,7 +2549,12 @@ class HostManagement extends FOGPage
                 'debug acpi=off',
                 'text',
                 'args',
-                $args
+                $args,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('kernelArgs')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2540,7 +2566,8 @@ class HostManagement extends FOGPage
                 'init',
                 'form-control hostinit-input',
                 '',
-                _('Use the default init')
+                _('Use the default init'),
+                self::fogField('init')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2552,7 +2579,12 @@ class HostManagement extends FOGPage
                 '/dev/md0',
                 'text',
                 'dev',
-                $dev
+                $dev,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('kernelDevice')
             ),
             self::makeLabel(
                 $labelClass,
@@ -2589,7 +2621,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 true
             ),
@@ -2611,7 +2643,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 true
             ),
@@ -2631,7 +2663,12 @@ class HostManagement extends FOGPage
                 '0.2.0',
                 'text',
                 'agentdesiredversion',
-                $agentDesiredVersion
+                $agentDesiredVersion,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             ),
             // OBSERVED -- disabled, and deliberately the field directly
             // under the one it answers. Whoever has just typed a version
@@ -2654,7 +2691,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 true
             ),
@@ -2672,7 +2709,7 @@ class HostManagement extends FOGPage
                 implode("\n", $agentSeats),
                 false,
                 false,
-                '',
+                self::fogNoField(),
                 true,
                 true
             ) . $seatRemove,
@@ -2690,7 +2727,12 @@ class HostManagement extends FOGPage
                 _('Last ring'),
                 'text',
                 'agentupdatering',
-                $agentUpdateRing
+                $agentUpdateRing,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             ),
             // OBSERVED -- disabled, for the same reason and in the same way
             // as the two above. This is the field ADR 0029's hard constraint
@@ -2714,7 +2756,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 true
             ),
@@ -2736,7 +2778,12 @@ class HostManagement extends FOGPage
                 'YYYY-MM-DD HH:MM:SS',
                 'text',
                 'sbenrolled',
-                $sbEnrolled
+                $sbEnrolled,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             ),
             self::makeLabel(
                 $labelClass,
@@ -2748,7 +2795,12 @@ class HostManagement extends FOGPage
                 'db, trusted, mok, mok-pending, manual',
                 'text',
                 'sbenrollvia',
-                $sbEnrollVia
+                $sbEnrollVia,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             ),
             // The certificate that was enrolled, not merely the date. This
             // is the field that answers the question an admin actually has:
@@ -2767,7 +2819,12 @@ class HostManagement extends FOGPage
                 _('unrecorded'),
                 'text',
                 'sbenrollcert',
-                $sbEnrollCert
+                $sbEnrollCert,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
         ];
         // Appended rather than written into the literal above, because it is
@@ -2797,7 +2854,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 true
             );
@@ -3056,7 +3113,7 @@ class HostManagement extends FOGPage
      * @param string $name    the control name
      * @param string $id      the control id, '' to use the name
      * @param string $extra   raw attribute text for the select, such as
-     *                        fogField('hostArchID'). Not escaped.
+     *                        fogField('archID'). Not escaped.
      *
      * @return string
      */
@@ -3231,7 +3288,8 @@ class HostManagement extends FOGPage
                 true,
                 false,
                 12,
-                17
+                17,
+                self::fogNoField()
             ),
             // Optional. Saved on the new association row (hostMAC.hmDesc).
             self::makeLabel(
@@ -3243,7 +3301,13 @@ class HostManagement extends FOGPage
                 'newMacDesc',
                 _('Optional, for example "Dock NIC"'),
                 'text',
-                'newMacDesc'
+                'newMacDesc',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
         ];
 
@@ -3293,7 +3357,12 @@ class HostManagement extends FOGPage
                 '',
                 'hidden',
                 '',
-                '1'
+                '1',
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
             . '</form>',
             $buttons,
@@ -3308,7 +3377,8 @@ class HostManagement extends FOGPage
         // posts `updatedesc`, plus `newHost` when the host changed.
         // The host select starts with this host as its one option; the
         // JS searches the rest through the scoped /host/names route.
-        $hostSelect = '<select class="form-control" name="macdescHost" id="macdescHost">'
+        $hostSelect = '<select class="form-control" name="macdescHost" id="macdescHost"'
+            . self::fogNoField() . '>'
             . '<option value="'
             . (int)$this->obj->get('id')
             . '" selected>'
@@ -3356,7 +3426,7 @@ class HostManagement extends FOGPage
                     false,
                     -1,
                     -1,
-                    '',
+                    self::fogNoField(),
                     true
                 ),
                 self::makeLabel(
@@ -3368,7 +3438,13 @@ class HostManagement extends FOGPage
                     'macdescDesc',
                     '',
                     'text',
-                    'macdescDesc'
+                    'macdescDesc',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ),
                 self::makeLabel(
                     'col-sm-3 col-form-label',
@@ -4085,7 +4161,12 @@ class HostManagement extends FOGPage
                 '',
                 'hidden',
                 'rejoin_target_guid',
-                $guid
+                $guid,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
             . '<div class="form-check">'
             . self::makeInput(
@@ -4094,7 +4175,12 @@ class HostManagement extends FOGPage
                 '',
                 'checkbox',
                 'rejoin_confirm_target',
-                '1'
+                '1',
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )
             . '<label class="form-check-label" for="rejoin_confirm_target">'
             . \Initiator::e(_(
@@ -4134,6 +4220,8 @@ class HostManagement extends FOGPage
             $this->obj->get('ADUser'),
             '',
             false,
+            true,
+            false,
             true
         );
         $labelClass = 'col-sm-3 col-form-label';
@@ -4143,7 +4231,12 @@ class HostManagement extends FOGPage
             '',
             'hidden',
             'rejoin_settings_present',
-            '1'
+            '1',
+            false,
+            false,
+            -1,
+            -1,
+            self::fogNoField()
         );
         $allowCreate = DirectoryRejoin::allowsCreate($config);
         $fields[
@@ -4164,7 +4257,7 @@ class HostManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowCreate ? 'checked' : ''
+                ($allowCreate ? 'checked' : '') . self::fogNoField()
             ) . '</div>';
 
         $formAction = self::makeTabUpdateURL(
@@ -4310,7 +4403,12 @@ class HostManagement extends FOGPage
                     '',
                     'checkbox',
                     'rejoin_clear_review',
-                    '1'
+                    '1',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ) . '</div>'
                 . self::makeInput(
                     '',
@@ -4318,7 +4416,12 @@ class HostManagement extends FOGPage
                     '',
                     'hidden',
                     'rejoin_clear_attempt',
-                    (string)($state['attempt_id'] ?? '')
+                    (string)($state['attempt_id'] ?? ''),
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
                 . '<p class="small text-muted">'
                 . \Initiator::e(_('The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review.'))
@@ -4356,7 +4459,12 @@ class HostManagement extends FOGPage
                     '',
                     'checkbox',
                     'rejoin_clear_intent',
-                    '1'
+                    '1',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ) . '</div>'
                 . self::makeInput(
                     '',
@@ -4364,7 +4472,12 @@ class HostManagement extends FOGPage
                     '',
                     'hidden',
                     'rejoin_clear_intent_guid',
-                    $move['guid']
+                    $move['guid'],
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
                 . '<p class="small text-muted">'
                 . \Initiator::e(sprintf(
@@ -4386,7 +4499,12 @@ class HostManagement extends FOGPage
                     '',
                     'checkbox',
                     'rejoin_retry',
-                    '1'
+                    '1',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ) . '</div>';
         }
 
@@ -4564,6 +4682,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ('' === $printerLevel ? 'checked' : '')
+                . self::fogField('printerLevel')
             )
             . ' '
             . sprintf(
@@ -4595,6 +4714,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ('0' === $printerLevel ? 'checked' : '')
+                . self::fogField('printerLevel')
             )
             . ' '
             . _('No Printer Management'),
@@ -4623,6 +4743,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ('1' === $printerLevel ? 'checked' : '')
+                . self::fogField('printerLevel')
             )
             . ' '
             . _('Add/Remove Managed Printers'),
@@ -4656,6 +4777,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ('2' === $printerLevel ? 'checked' : '')
+                . self::fogField('printerLevel')
             )
             . ' '
             . _('All Printers'),
@@ -5007,6 +5129,7 @@ class HostManagement extends FOGPage
                     -1,
                     -1,
                     ($choice[1] === $level ? 'checked' : '')
+                    . self::fogField('softwareLevel')
                 )
                 . ' ' . $e($choice[2])
             );
@@ -5311,7 +5434,12 @@ class HostManagement extends FOGPage
                     '',
                     'number',
                     'tme',
-                    $tme
+                    $tme,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
             ];
 
@@ -5676,7 +5804,12 @@ class HostManagement extends FOGPage
                     _('Primary User'),
                     'text',
                     'pu',
-                    $puser
+                    $puser,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ),
                 self::makeLabel(
                     $labelClass,
@@ -5688,7 +5821,12 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     'other1',
-                    $other1
+                    $other1,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 ),
                 self::makeLabel(
                     $labelClass,
@@ -5700,7 +5838,12 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     'other2',
-                    $other2
+                    $other2,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
             ];
             $buttons = self::makeButton(
