@@ -357,6 +357,15 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'usertoken']);
     $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'usertoken2']);
     $ids['users'] = [1, 2];
+    // User 1 (the walk's principal) is an administrator by a role that holds
+    // `*`. Without one, no account counts as an administrator, and every
+    // delete in the role family is refused as "no account able to administer".
+    // It goes in first and stays out of $ids, so the spare last row of a
+    // parent class, which the walk shifts a duplicate create to, is never it.
+    $pdo->prepare("INSERT INTO `roles` (`rName`, `rDesc`) VALUES ('CFX Administrator', 'the walk principal')")->execute();
+    $admin = (int)$pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (?, '*')")->execute([$admin]);
+    $pdo->prepare("INSERT INTO `roleUserAssoc` (`ruaName`, `ruaRoleID`, `ruaUserID`) VALUES ('', ?, 1)")->execute([$admin]);
     $ids['_core'] = true;
 }
 
@@ -436,6 +445,23 @@ function cfxOverrides($table)
                 return '';
             },
         ],
+        // The link state is empty or present or absent (Software::STATES).
+        'softwareAssoc' => [
+            'swaState' => static function ($k) {
+                return [null, 'present', 'absent', 'present', 'absent'][$k];
+            },
+        ],
+        'groupSoftwareAssoc' => [
+            'gswaState' => static function ($k) {
+                return [null, 'present', 'absent', 'present', 'absent'][$k];
+            },
+        ],
+        // A role holds a name the permission registry knows.
+        'rolePermissions' => [
+            'rpName' => static function ($k) {
+                return ['host.view', 'image.view', 'snapin.view', 'group.view', 'host.edit'][$k];
+            },
+        ],
         'pxeMenu_' => [],
         'regProfiles' => [
             'rpMask' => static function ($k) {
@@ -461,6 +487,10 @@ function cfxOverrides($table)
         'pxeMenu' => [
             'pxeParentID' => static function ($k) {
                 return null;
+            },
+            // A submenu (odd rows) cannot be the default item.
+            'pxeDefault' => static function ($k) {
+                return 2 === $k ? 1 : 0;
             },
         ],
         // msImage holds an image id as a string, '' for none.

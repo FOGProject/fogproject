@@ -85,6 +85,18 @@ const CONTRACT_ALLOWED = [
 ];
 
 /**
+ * Routes registered for the unversioned prefix that /api/v1 refuses on
+ * purpose: the Route constructor answers 404 for every /api/v1/agent/* path.
+ * The v1 document leaves them out; the unversioned document lists them.
+ */
+const CONTRACT_V1_REFUSED = [
+    'GET agentenrollments' => true,
+    'GET agenttokens' => true,
+    'POST agenttokenmint' => true,
+    'DELETE agenttokenrevoke' => true,
+];
+
+/**
  * Documented query parameters the router refuses, and why. Key:
  * "<name> <path>". Empty: the router refuses none. An entry is a signed
  * exception, not a way to silence a failure.
@@ -559,6 +571,13 @@ foreach ([false, true] as $v1) {
         if (isset(CONTRACT_ALLOWED[$key])) {
             $seen[$key] = [count($undocumented), $docByKey[$key] ?? 0];
             $c['allowed']++;
+            continue;
+        }
+        if ($v1 && isset(CONTRACT_V1_REFUSED[$key])) {
+            $t->check(
+                "v1: registered $key is refused by the v1 router, so the v1 document does not list it",
+                count($undocumented) > 0 && !isset($docByKey[$key])
+            );
             continue;
         }
         $t->check(

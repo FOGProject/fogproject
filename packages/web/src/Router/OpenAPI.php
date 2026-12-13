@@ -114,6 +114,14 @@ class OpenAPI extends FOGBase
      */
     const API_VERSION = '1.0.0';
     /**
+     * What an unversioned (frozen) timestamp looks like on the wire: the
+     * MySQL text, not RFC 3339. A zero date is a valid value of it, and so is
+     * the empty string, which a list sends for a NULL column. The
+     * unversioned schema says this with a pattern instead of
+     * `format: date-time`, which the real value fails.
+     */
+    const UNVERSIONED_TIMESTAMP_PATTERN = '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})?$';
+    /**
      * Reflected metadata per class, memoised. Tags, paths and schemas each
      * walk the class list, so without this every class is reflected three
      * times on a request that already reflects 50 of them.
@@ -798,17 +806,25 @@ class OpenAPI extends FOGBase
             if (count($values) > 0) {
                 $schema['enum'] = $values;
             }
-        } elseif (preg_match('/^(tinyint|smallint|mediumint|int|bigint)/i', $sqlType)
+        } elseif (!self::$_v1
+            && preg_match('/^(tinyint|smallint|mediumint|int|bigint)/i', $sqlType)
             && false !== stripos($sqlType, 'zerofill')
         ) {
             // GH-1953: MySQL hands a zerofill column back as its padded
             // string ("0000000000" for task.pct), not as a number, so
             // "integer" described a payload the server does not send.
+            // The driver decides, and PHP 7.4 and PHP 8 differ (the contract
+            // test saw both): the frozen routes send the padded string or a
+            // number, so both are described. v1 always sends a number
+            // (V1Shape::value()), so it takes the integer arm below.
             $schema = [
-                'type' => 'string',
-                'pattern' => '^[0-9]+$',
+                'oneOf' => [
+                    ['type' => 'string', 'pattern' => '^[0-9]+$'],
+                    ['type' => 'integer']
+                ],
                 'description' => _(
-                    'A zero padded decimal string, not a JSON number.'
+                    'A zero padded decimal string, or a JSON number on some '
+                    . 'PHP versions.'
                 )
             ];
         } elseif (preg_match('/^(tinyint|smallint|mediumint|int|bigint)/i', $sqlType)) {
@@ -817,6 +833,20 @@ class OpenAPI extends FOGBase
             $schema = ['type' => 'number'];
         } elseif (preg_match('/^(datetime|timestamp)/i', $sqlType)) {
             $schema = ['type' => 'string', 'format' => 'date-time'];
+            if (!self::$_v1) {
+                // The frozen routes send the MySQL text, and a client never
+                // sent anything else. `format: date-time` promised RFC 3339
+                // and every value failed it. The routes did not change.
+                $schema = [
+                    'type' => 'string',
+                    'pattern' => self::UNVERSIONED_TIMESTAMP_PATTERN,
+                    'description' => _(
+                        'A date and time as YYYY-MM-DD HH:MM:SS, in the server '
+                        . 'time zone, with no zone suffix. It is not RFC 3339. '
+                        . 'A NULL column answers null or an empty string.'
+                    )
+                ];
+            }
             if (self::$_v1) {
                 // A zero date, an unusable value and the unknowable window
                 // after the UTC boundary answer null (V1Shape).
@@ -853,11 +883,11 @@ class OpenAPI extends FOGBase
                 // datetime column. Recorded under an extension so the
                 // information is not simply lost.
                 $schema['x-fog-sql-default'] = $default;
-            } elseif ('integer' === $schema['type']) {
+            } elseif ('integer' === ($schema['type'] ?? '')) {
                 $schema['default'] = (int)$default;
-            } elseif ('number' === $schema['type']) {
+            } elseif ('number' === ($schema['type'] ?? '')) {
                 $schema['default'] = (float)$default;
-            } elseif ('boolean' === $schema['type']) {
+            } elseif ('boolean' === ($schema['type'] ?? '')) {
                 $schema['default'] = '1' === $default;
             } else {
                 $schema['default'] = $default;
@@ -1445,11 +1475,28 @@ class OpenAPI extends FOGBase
             // string, '' when the session has no image. One shape for both
             // keys, so they cannot drift apart.
             $idString = ['type' => 'string', 'pattern' => '^[0-9]*$'];
+            $imageChoice = [
+                $idString,
+                ['$ref' => '#/components/schemas/' . self::schemaName('image')]
+            ];
+            if (!self::$_v1) {
+                // The frozen single GET of a session with no image embeds an
+                // Image with every field null, not the empty string. The id
+                // being null is what tells it from a real Image, so exactly
+                // one arm still holds.
+                $imageChoice[] = [
+                    'type' => 'object',
+                    'required' => ['id'],
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'nullable' => true, 'enum' => [null]]
+                    ],
+                    'description' => _(
+                        'An image with every field null: the session has no image.'
+                    )
+                ];
+            }
             $shape['retype']['image'] = [
-                'oneOf' => [
-                    $idString,
-                    ['$ref' => '#/components/schemas/' . self::schemaName('image')]
-                ],
+                'oneOf' => $imageChoice,
                 'description' => _(
                     'The image id as a string in a list, an empty string when '
                     . 'the session has none. A single GET of a session that '
@@ -1910,6 +1957,15 @@ class OpenAPI extends FOGBase
     private static function _paths()
     {
         $paths = self::_fixedPaths();
+        if (self::$_v1) {
+            // The router answers 404 for every /api/v1/agent/* path (Route
+            // constructor: the agent channel has its own version), so v1 never
+            // served the agent token and enrollment lists. The unversioned
+            // document keeps them.
+            foreach (['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}'] as $agentPath) {
+                unset($paths[$agentPath]);
+            }
+        }
         $tasking = array_map('strtolower', (array)Route::$validTaskingClasses);
         $active = array_map('strtolower', (array)Route::$validActiveTasks);
         foreach (self::_documentedClasses() as $class) {
@@ -1986,7 +2042,8 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.'),
+                _('Also reachable as /create and /new.')
+                . self::_createRefusedNote($class),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
@@ -1997,7 +2054,10 @@ class OpenAPI extends FOGBase
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_idempotencyInProgress()
                 )
-                + self::_errorResponse('422', self::_idempotencyKeyReused())
+                + self::_errorResponse(
+                    '422',
+                    self::_idempotencyKeyReused() . self::_createRefusedNote($class)
+                )
                 + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
                 [['$ref' => '#/components/parameters/IdempotencyKey']],
                 self::_entityBody($ref)
@@ -3745,6 +3805,40 @@ class OpenAPI extends FOGBase
             . 'Retry-After).');
     }
     /**
+     * What a generic create of a class that cannot be created over REST says.
+     *
+     * Reported, not changed: the router refuses every such create. A missing
+     * required field is 400 unversioned and 422 on /api/v1 (validation.*).
+     *
+     * @param string $class The lowercase route class name.
+     *
+     * @return string Empty for every other class.
+     */
+    private static function _createRefusedNote($class)
+    {
+        $code = self::$_v1 ? '422' : '400';
+        if ('hostdirectory' === $class) {
+            return ' ' . sprintf(
+                _('The server creates these rows, so a create over REST is '
+                    . 'always refused: %s `validation.invalid` when hostID is '
+                    . 'sent (it is server-owned), and %s `validation.required` '
+                    . 'when it is not (it is required).'),
+                $code,
+                $code
+            );
+        }
+        if ('task' === $class) {
+            return ' ' . sprintf(
+                _('Create a task through POST /host/{id}/task or '
+                    . 'POST /group/{id}/task. This generic create always '
+                    . 'answers %s `validation.required`, because Task '
+                    . 'requires `id`, which a new task does not have yet.'),
+                $code
+            );
+        }
+        return '';
+    }
+    /**
      * The 422 text for a key that another request already used.
      *
      * @return string
@@ -5280,10 +5374,27 @@ class OpenAPI extends FOGBase
                         [
                             'type' => 'object',
                             'properties' => [
-                                'prefs' => [
+                                'prefs' => self::$_v1 ? [
                                     'type' => 'object',
                                     'additionalProperties' => [
                                         'type' => 'string'
+                                    ]
+                                ] : [
+                                    // PHP encodes an empty map as [] and the
+                                    // frozen route sends it so.
+                                    'oneOf' => [
+                                        [
+                                            'type' => 'object',
+                                            'additionalProperties' => [
+                                                'type' => 'string'
+                                            ]
+                                        ],
+                                        [
+                                            'type' => 'array',
+                                            'maxItems' => 0,
+                                            'items' => ['type' => 'string'],
+                                            'description' => _('No preference is stored.')
+                                        ]
                                     ]
                                 ],
                                 'msg' => ['type' => 'string']

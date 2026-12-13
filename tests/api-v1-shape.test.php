@@ -122,13 +122,18 @@ $t->check('bool "" is null', null === V1Shape::value('', $b, $utcCtx));
 $t->check('bool 2 is left alone', 2 === V1Shape::value(2, $b, $utcCtx));
 $t->check('bool "x" is left alone', 'x' === V1Shape::value('x', $b, $utcCtx));
 $t->check("enum('0','1') '1' is true", true === V1Shape::value('1', "enum('0','1') NOT NULL DEFAULT '0'", $utcCtx));
-$t->check("a mediumint '1' is NOT a boolean", '1' === V1Shape::value('1', 'mediumint(9) NOT NULL', $utcCtx));
+$t->check("a mediumint '1' is NOT a boolean", 1 === V1Shape::value('1', 'mediumint(9) NOT NULL', $utcCtx));
 
 // --------------------------------------------------- empty values by type
 
 $t->check('int "" is null', null === V1Shape::value('', 'int(11) NOT NULL', $utcCtx));
 $t->check('int 7 stays', 7 === V1Shape::value(7, 'int(11) NOT NULL', $utcCtx));
-$t->check('int "7" stays', '7' === V1Shape::value('7', 'int(11) NOT NULL', $utcCtx));
+// The driver decides whether an integer arrives as text (PHP 7.4 and a zerofill
+// column), so v1 sends a number on every driver.
+$t->check('int "7" becomes 7', 7 === V1Shape::value('7', 'int(11) NOT NULL', $utcCtx));
+$t->check('a zerofill "0000000050" becomes 50', 50 === V1Shape::value('0000000050', 'int(10) unsigned zerofill NOT NULL DEFAULT 0000000000', $utcCtx));
+$t->check('a zerofill "0000000000" becomes 0', 0 === V1Shape::value('0000000000', 'int(10) unsigned zerofill NOT NULL DEFAULT 0000000000', $utcCtx));
+$t->check('an int beyond PHP_INT_MAX stays text', '99999999999999999999' === V1Shape::value('99999999999999999999', 'bigint(20) unsigned NOT NULL', $utcCtx));
 $t->check('int 0 stays 0', 0 === V1Shape::value(0, 'int(11) DEFAULT NULL', $utcCtx));
 $t->check('nullable varchar "" is null', null === V1Shape::value('', 'varchar(10) DEFAULT NULL', $utcCtx));
 $t->check('NOT NULL varchar "" stays ""', '' === V1Shape::value('', "varchar(10) NOT NULL DEFAULT ''", $utcCtx));

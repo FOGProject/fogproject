@@ -150,7 +150,11 @@ $t->check('TaskRequest has snapinAbortOnFailure', isset($tr['properties']['snapi
 
 // 7. Field values.
 $pct = $schemas['Task']['properties']['pct'];
-$t->check('task.pct is a string', ($pct['type'] ?? '') === 'string');
+// The frozen route sends the padded string or a number, by PHP version.
+$t->check(
+    'task.pct is a padded string or a number',
+    ($pct['oneOf'][0]['type'] ?? '') === 'string' && ($pct['oneOf'][1]['type'] ?? '') === 'integer'
+);
 $tt = $schemas['Tasktype']['properties'];
 foreach (['isCapture', 'isDeploy', 'isInitNeeded', 'isMulticast', 'isDebug', 'isImagingTask'] as $f) {
     $t->check("tasktype documents $f", ($tt[$f]['type'] ?? '') === 'boolean');

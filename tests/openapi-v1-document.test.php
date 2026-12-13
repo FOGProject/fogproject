@@ -188,7 +188,10 @@ $t->check('v1 info says search, current and pendingmacs are shaped', false !== s
 $t->check('unversioned info has no data-layer paragraph', false === strpos($old['info']['description'], 'Data layer (v1 only)'));
 
 // Same paths, same operations.
-$t->check('both documents list the same paths', array_keys($v1['paths']) === array_keys($old['paths']));
+// Except the four agent management paths: /api/v1 answers 404 for /agent/*.
+$agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}'];
+$t->check('both documents list the same paths', array_keys($v1['paths']) === array_values(array_diff(array_keys($old['paths']), $agentOnly)));
+$t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 4);
 $t->check('the unversioned document equals document() with no request', $old === \FOG\Router\OpenAPI::document());
 $t->check('the unversioned document is still OAS 3.0.3', '3.0.3' === $old['openapi'] && '3.0.3' === $v1['openapi']);
 
