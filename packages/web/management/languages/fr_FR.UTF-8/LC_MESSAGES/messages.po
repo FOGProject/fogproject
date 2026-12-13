@@ -5397,6 +5397,14 @@ msgstr "Échec de l'installation du fichier logo"
 msgid "Failed to issue a boot token"
 msgstr "Impossible d'émettre le jeton !"
 
+#, fuzzy
+msgid "Failed to move the existing snapin file aside"
+msgstr "Échec de la suppression du fichier snapin existant"
+
+#, fuzzy
+msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
+
 msgid "Failed to move uploaded file."
 msgstr "Impossible de déplacer le fichier téléversé."
 
@@ -19068,6 +19076,9 @@ msgstr "Le formulaire de connexion local reste disponible à l'adresse %s"
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
+
+msgid "the original file remains at"
+msgstr ""
 
 msgid "the web server may not read this file"
 msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
