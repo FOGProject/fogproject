@@ -7995,7 +7995,7 @@ function fogEditConflictApply(conflicts, choices, base) {
 // The re-post succeeded: a Take theirs field now matches what is stored.
 // A field the response says it wrote keeps that hash instead (a later
 // round chose Keep mine for it).
-function fogEditConflictAfter(after, base, res) {
+function fogEditConflictAfter(after, base, res, tab) {
   var written = (res && res.base && res.base.fields) || {};
   after.forEach(function(a) {
     var c = a.conflict;
@@ -8008,7 +8008,7 @@ function fogEditConflictAfter(after, base, res) {
     if (Object.prototype.hasOwnProperty.call(written, c.field)) {
       return;
     }
-    var input = fogEditConflictInput(c);
+    var input = fogEditConflictInput(c, tab);
     if (c.secret || !fogEditConflictSettable(input)) {
       return;
     }
@@ -8056,29 +8056,70 @@ function fogEditConflictChanged(el) {
   }
   return el.value !== el.defaultValue;
 }
-// The form input of a conflict, or an empty set. The server sends every
-// posted name whose value hashes to the user's value. A conflict is on a
-// field the user changed, so only changed inputs count, and only exactly
-// one of them is an answer: an untouched input that holds the same value
-// is never taken for it. Zero or several: no input, and the safe fallback.
-// A guess from a value; #2748 replaces it with a declared data-fog-field.
-// Compared by name, not built into a selector, so no name needs escaping.
-function fogEditConflictInput(c) {
+// The tab= value of a URL, decoded, or '' when it has none or is malformed.
+function fogEditConflictTab(url) {
+  var m = /[?&]tab=([^&#]*)/.exec(String(url || ''));
+  if (!m) {
+    return '';
+  }
+  try {
+    return decodeURIComponent(m[1]);
+  } catch (e) {
+    return '';
+  }
+}
+// The form input of a conflict, or an empty set. An input declares the
+// model key it writes with data-fog-field (#2748), and that is the answer:
+// exactly one declared input is used, changed or not. Several declare the
+// same key: no input, and the safe fallback. An input with data-fog-no-field
+// is never an answer.
+// With none declared, the server's guess applies: it sends every posted name
+// whose value hashes to the user's value. A conflict is on a field the user
+// changed, so only changed inputs count, and only exactly one of them is an
+// answer: an untouched input that holds the same value is never taken for
+// it. Zero or several: no input, and the safe fallback. That guess stays for
+// a page or plugin that has not declared its inputs.
+// tab is the tab the failed request posted. The same key can be declared in
+// two tabs, so a declared input in the form whose action carries that tab=
+// is looked for first; then the whole page.
+// Compared by attribute and by name, never built into a selector, so no
+// key or name needs escaping.
+function fogEditConflictInput(c, tab) {
+  var all = $(document.getElementById('ajaxPageWrapper') || document)
+    .find(':input')
+    .filter(function() {
+      return !this.hasAttribute('data-fog-no-field');
+    });
+  var declared = all.filter(function() {
+    return c && this.getAttribute('data-fog-field') === c.field;
+  });
+  if (tab && declared.length > 1) {
+    var inTab = declared.filter(function() {
+      return !!this.form
+        && fogEditConflictTab(this.form.getAttribute('action')) === tab;
+    });
+    if (inTab.length === 1) {
+      return inTab;
+    }
+  }
+  // A single declared input outside the posted tab is still used, on
+  // purpose: the declaration is explicit, so it is not a guess.
+  if (declared.length) {
+    return declared.length === 1 ? declared : $();
+  }
   var names = (c && Array.isArray(c.inputs)) ? c.inputs : [];
   if (!names.length) {
     return $();
   }
-  var found = $(document.getElementById('ajaxPageWrapper') || document)
-    .find(':input')
-    .filter(function() {
-      return names.indexOf(this.name) >= 0 && fogEditConflictChanged(this);
-    });
+  var found = all.filter(function() {
+    return names.indexOf(this.name) >= 0 && fogEditConflictChanged(this);
+  });
   return found.length === 1 ? found : $();
 }
 // Can Take theirs show their value in this input?
 function fogEditConflictSettable(input) {
   return input.length > 0
-    && !input.is(':radio, :file, [type="password"]');
+    && !input.is(':radio, :file, :disabled, [type="password"]');
 }
 // A value as the form shows it: a select's option text, else the value.
 function fogEditConflictShow(input, value) {
@@ -8113,6 +8154,9 @@ $.editConflicts = function(jqXHR, base, orig, giveUp) {
     })) {
     return false;
   }
+  // The tab the failed request posted: the same key can be declared in two
+  // tabs, and only the posted tab's input is the one that conflicted.
+  res.fogPostedTab = fogEditConflictTab(orig && orig.url);
   $.editConflictModal(res, function(choices) {
     var after = fogEditConflictApply(res.conflicts, choices, base),
       retry = $.extend({}, orig),
@@ -8120,7 +8164,7 @@ $.editConflicts = function(jqXHR, base, orig, giveUp) {
     // After the caller's own success, so the last round's moves win.
     retry.success = function(data) {
       fogCallAll(success, this, arguments);
-      fogEditConflictAfter(after, base, data);
+      fogEditConflictAfter(after, base, data, res.fogPostedTab);
     };
     // The prefilter appended fog_base to this same FormData; it appends
     // the moved baseline again on the re-post.
@@ -8130,7 +8174,7 @@ $.editConflicts = function(jqXHR, base, orig, giveUp) {
     $.ajax(retry);
   }, function() {
     res.conflicts.forEach(function(c) {
-      fogEditConflictInput(c)
+      fogEditConflictInput(c, res.fogPostedTab)
         .addClass('is-invalid')
         .one('input change', function() {
           $(this).removeClass('is-invalid');
@@ -8178,7 +8222,7 @@ $.editConflictModal = function(res, onApply, onCancel) {
   th.eq(2).text(labels.theirs || '');
   var tbody = modal.find('tbody').empty();
   res.conflicts.forEach(function(c, i) {
-    var input = fogEditConflictInput(c),
+    var input = fogEditConflictInput(c, res.fogPostedTab),
       // The form's own label names the field as the user sees it.
       label = input.length && input[0].id
         ? $('label').filter(function() {

@@ -6370,6 +6370,38 @@ abstract class FOGPage extends FOGBase
         return [$code, $body];
     }
     /**
+     * Raw attribute text that names the model column an edit input writes.
+     *
+     * The 409 of an edit save names each conflict by the model key
+     * (conflicts[].field, the $databaseFields key), and the input names on
+     * most pages differ from it (host `image` writes `imageID`). With this
+     * attribute on the input, the page finds the input directly instead of
+     * guessing from a value hash (#2748). Pass it in a helper's raw
+     * attribute argument.
+     *
+     * @param string $key The $databaseFields key the input writes.
+     *
+     * @return string
+     */
+    public static function fogField(string $key): string
+    {
+        return ' data-fog-field="' . \Initiator::e($key) . '"';
+    }
+    /**
+     * Raw attribute text for an edit input that is not one model column.
+     *
+     * For a password confirm, a file upload, an "ignore" toggle, or a value
+     * that is transformed, combined or inverted before it is written. The
+     * page never matches a 409 conflict to such an input, and the ratchet
+     * test lists each use so it is visible in review (#2748).
+     *
+     * @return string
+     */
+    public static function fogNoField(): string
+    {
+        return ' data-fog-no-field';
+    }
+    /**
      * Build select form in generic form.
      *
      * @param string $name           The name of the select item.
@@ -6378,6 +6410,8 @@ abstract class FOGPage extends FOGBase
      * @param bool   $useidsel       Use id of array as selector/value.
      * @param string $addClass       Add additional Classes.
      * @param bool   $addidtodisplay Add the id to the display.
+     * @param string $extra          Raw attribute text for the select, such
+     *                               as fogField('key'). Not escaped.
      *
      * @return string
      */
@@ -6387,7 +6421,8 @@ abstract class FOGPage extends FOGBase
         $selected = '',
         $useidsel = false,
         $addClass = '',
-        $addidtodisplay = false
+        $addidtodisplay = false,
+        $extra = ''
     ) {
         ob_start();
         printf(
@@ -6397,10 +6432,11 @@ abstract class FOGPage extends FOGBase
                 " $addClass" :
                 ''
             )
-            . '" id="%s" name="%s">'
+            . '" id="%s" name="%s"%s>'
             . '<option value="">- %s -</option>',
             $name,
             $name,
+            $extra,
             _('Please select an option')
         );
         foreach ($items as $id => &$item) {
@@ -7860,6 +7896,10 @@ abstract class FOGPage extends FOGBase
      * @param string $current the currently stored value
      * @param string $type    'kernel' or 'init'
      * @param string $class   css classes for the element
+     * @param string $id      element id, '' to use the name
+     * @param string $blankLabel label of the blank option
+     * @param string $extra   raw attribute text for the control that posts,
+     *                        such as fogField('key'). Not escaped.
      *
      * @return string
      */
@@ -7869,7 +7909,8 @@ abstract class FOGPage extends FOGBase
         $type = 'kernel',
         $class = 'form-control',
         $id = '',
-        $blankLabel = ''
+        $blankLabel = '',
+        $extra = ''
     ) {
         $current = trim((string)$current);
         if ($id === '') {
@@ -7883,7 +7924,12 @@ abstract class FOGPage extends FOGBase
                 $type === 'init' ? 'customInit.xz' : 'bzImage_Custom',
                 'text',
                 $id,
-                $current
+                $current,
+                false, // required
+                false, // autocomplete
+                -1, // minlength
+                -1, // maxlength
+                $extra
             );
         }
         /**
@@ -7958,7 +8004,11 @@ abstract class FOGPage extends FOGBase
             . \Initiator::e($current)
             . '" placeholder="'
             . ($type === 'init' ? 'customInit.xz' : 'bzImage_Custom')
-            . '" autocomplete="off">'
+            . '" autocomplete="off"'
+            // On the text input, not the picker: this input holds the name
+            // and posts, so it is the one a 409 must find.
+            . $extra
+            . '>'
             . (
                 $manualValue ?
                 '<small class="form-text text-warning fog-bootfile-note">'
