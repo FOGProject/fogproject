@@ -5245,6 +5245,9 @@ msgstr ""
 msgid "Failure Rate, Last %d Days"
 msgstr ""
 
+msgid "Failure report"
+msgstr ""
+
 msgid "Failures"
 msgstr ""
 
@@ -8697,6 +8700,9 @@ msgid "No database to work off"
 msgstr ""
 
 msgid "No disk health has been reported for this host."
+msgstr ""
+
+msgid "No error report was recorded for this task."
 msgstr ""
 
 msgid "No external data to download the file from"

@@ -98,8 +98,14 @@
             if (type !== 'display') {
               return data;
             }
-            return $.escapeHtml(data) + ' <i class="fas fa-'
+            var text = $.escapeHtml(data) + ' <i class="fas fa-'
               + $.escapeHtml(row.stateicon) + '"></i>';
+            // A failed host's state opens its Task Logs error report.
+            if (row.failed) {
+              text = '<a href="#" class="multicast-session-fail">'
+                + text + '</a>';
+            }
+            return text;
           },
           targets: 1
         },
@@ -410,6 +416,39 @@
         );
       }
     );
+  });
+
+  // A failed host's report (Task Logs error row). The modal is filled from
+  // the row the grid holds, so opening it costs no request.
+  var failModal = $('#multicast-session-fail-modal'),
+    failText = $('#multicast-session-fail-text');
+  $table.on('click', 'a.multicast-session-fail', function(e) {
+    e.preventDefault();
+    var row = table.row($(this).closest('tr')).data() || {};
+    $('#multicast-session-fail-host').text(row.hostname || '');
+    $('#multicast-session-fail-time').text(row.failTime || '');
+    failText.text(row.failText || i18n.failNone);
+    failModal.modal('show');
+  });
+  $('#multicast-session-fail-copy').on('click', function() {
+    var btn = $(this),
+      label = btn.text(),
+      done = function() {
+        btn.text(i18n.copied);
+        setTimeout(function() {
+          btn.text(label);
+        }, 1500);
+      },
+      text = failText.text();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done);
+      return;
+    }
+    var area = $('<textarea>').val(text).appendTo(failModal);
+    area[0].select();
+    document.execCommand('copy');
+    area.remove();
+    done();
   });
 
   // Retry incomplete hosts (#2259). The button opens a list of the hosts

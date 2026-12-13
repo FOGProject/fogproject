@@ -5955,6 +5955,10 @@ msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
+msgid "Failure report"
+msgstr "Report"
+
+#, fuzzy
 msgid "Failures"
 msgstr "Failed"
 
@@ -10014,6 +10018,10 @@ msgstr "No database to work off"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "is open, but has recently failed for this Host"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "There are no snapins associated with this host"
 
 msgid "No external data to download the file from"
 msgstr ""

@@ -5983,6 +5983,10 @@ msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
+msgid "Failure report"
+msgstr "Reiniciar"
+
+#, fuzzy
 msgid "Failures"
 msgstr "Ha fallado"
 
@@ -10076,6 +10080,10 @@ msgstr "No se obtuvieron datos"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "No se ha definido de este alojamiento imagen"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "No hay snapins asociados con este anfitrión"
 
 msgid "No external data to download the file from"
 msgstr ""
