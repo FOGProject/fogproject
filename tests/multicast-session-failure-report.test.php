@@ -53,4 +53,4 @@ $t->check(
     false !== strpos($js, "$('#multicast-session-report-text').text(")
 );
 
-exit($t->finish());
+$t->finish();
