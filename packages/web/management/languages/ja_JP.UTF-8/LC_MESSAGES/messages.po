@@ -831,6 +831,9 @@ msgstr ""
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
+msgid "A date and time as YYYY-MM-DD HH:MM:SS, in the server time zone, with no zone suffix. It is not RFC 3339. A NULL column answers null or an empty string."
+msgstr ""
+
 msgid "A date-time value must carry a zone, for example `2026-12-12T14:03:00Z`. A value with no zone answers 422. A boolean is true or false."
 msgstr ""
 
@@ -1279,7 +1282,7 @@ msgstr ""
 msgid "A worked example of the first one, end to end:"
 msgstr "最初の方法について、最初から最後までの具体例:"
 
-msgid "A zero padded decimal string, not a JSON number."
+msgid "A zero padded decimal string, or a JSON number on some PHP versions."
 msgstr ""
 
 #, fuzzy
@@ -1971,8 +1974,15 @@ msgstr "この名前のイメージは既に存在します！"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "論理セクターサイズが異なるディスクにイメージを展開することはできません。パーティションやファイルシステムの配置情報を異なるセクターサイズ間で変換できないためです。"
 
+msgid "An image with every field null: the session has no image."
+msgstr ""
+
 msgid "An image with this name already exists!"
 msgstr "この名前のイメージは既に存在します！"
+
+#, fuzzy
+msgid "An integer, a string or an object."
+msgstr "リスナーは配列またはオブジェクトである必要があります"
 
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
@@ -3737,6 +3747,10 @@ msgstr "%s を作成"
 
 msgid "Create a snapin and upload its file"
 msgstr "スナップインを作成し、ファイルをアップロード"
+
+#, php-format
+msgid "Create a task through POST /host/{id}/task or POST /group/{id}/task. This generic create always answers %s `validation.required`, because Task requires `id`, which a new task does not have yet."
+msgstr ""
 
 #, fuzzy
 msgid "Create a webhook"
@@ -5640,6 +5654,10 @@ msgstr "設定キャッシュをクリア"
 
 msgid "Flush the settings cache"
 msgstr "設定キャッシュをクリア"
+
+#, fuzzy
+msgid "Flushed."
+msgstr "キャッシュをフラッシュしました"
 
 msgid "For a directory rejoin result: awaiting_reboot, verified, failed or unknown."
 msgstr ""
@@ -8242,9 +8260,6 @@ msgstr "記録（MAC アドレスを優先し、不一致をログに記録）"
 msgid "Log Viewer"
 msgstr "ログビューアー"
 
-msgid "Log contents."
-msgstr "ログの内容。"
-
 msgid "Log entry"
 msgstr "ログエントリ"
 
@@ -9274,6 +9289,10 @@ msgstr "指定した ID のプラグインは存在しません。"
 
 msgid "No plugins selected."
 msgstr "プラグインが選択されていません。"
+
+#, fuzzy
+msgid "No preference is stored."
+msgstr "個人設定を保存しました。"
 
 msgid "No printers assigned to this host"
 msgstr "このホストに割り当てられたプリンターがありません"
@@ -11257,6 +11276,9 @@ msgstr "設定キャッシュを更新"
 msgid "Refresh the settings cache"
 msgstr "設定キャッシュを更新"
 
+msgid "Refreshed. `count` is the number of settings read."
+msgstr ""
+
 msgid "Refreshes every 10 minutes."
 msgstr ""
 
@@ -11927,16 +11949,16 @@ msgstr "一覧取得で start を省略した場合、length=-1 を指定した�
 msgid "Row offset. Only honored when length is also sent -- the server reads start from inside the length branch."
 msgstr "行のオフセットです。length も指定された場合にのみ有効です。サーバーは length を処理する分岐内で start を読み取ります。"
 
-msgid "Rows created in January 2026"
-msgstr ""
-
 msgid "Rows in this page."
 msgstr "このページの行数。"
 
 msgid "Rows matching the filter, within what the caller may see. A real total, including for site-restricted users."
 msgstr "閲覧権限の範囲内でフィルターに一致する行数です。サイト単位でアクセスが制限されているユーザーについても、実際の合計件数を返します。"
 
-msgid "Rows whose name is exactly one value"
+msgid "Rows whose id is exactly one value"
+msgstr ""
+
+msgid "Rows whose id is in a range"
 msgstr ""
 
 msgid "Run History"
@@ -12261,6 +12283,10 @@ msgid "Search every class at once (path form)"
 msgstr "すべてのクラスを一括検索（パス形式）"
 
 #, fuzzy
+msgid "Search every class at once (path form, POST)"
+msgstr "すべてのクラスを一括検索（パス形式）"
+
+#, fuzzy
 msgid "Search groups"
 msgstr "%s を検索"
 
@@ -12552,7 +12578,7 @@ msgid "Server version and paging bounds"
 msgstr "サーバーバージョンとページング上限"
 
 #, fuzzy
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. On a class with a createdTime field, such as host, a date window is createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr "サーバー側の列フィルターです。URL エンコードされたクエリ文字列として field=value 形式で指定し、複数の条件は & で結合して AND 条件として扱います。値をカンマで区切った場合は、そのいずれかに一致すれば対象になります。指定できるのはクラスで宣言されたフィールドだけです。それ以外は不正なキー名を示す 400 エラーを返し、認証情報のフィールドは無条件に拒否されます。末尾のパス部分（/{class}/list/field=value）としても指定でき、両方が指定された場合はパス形式が優先されます。"
 
 msgid "Service"
@@ -14914,7 +14940,7 @@ msgstr "ファイルが存在しません"
 msgid "The image folder resolves outside the storage path."
 msgstr ""
 
-msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
+msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
 msgid "The image id as a string, an empty string when the session has none."
@@ -15060,6 +15086,12 @@ msgid "The local domain needs FOG DNS to be on."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
+msgstr ""
+
+msgid "The log file paths, or an empty string for an offline node."
+msgstr ""
+
+msgid "The log files a storage node reports. A node that is offline answers an empty string."
 msgstr ""
 
 msgid "The logical sector size of the disk this image was captured from."
@@ -15351,6 +15383,9 @@ msgstr "要求されたパスは既に別のイメージで使用されていま
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
 
+msgid "The ping state. A list row carries an HTML badge here."
+msgstr ""
+
 msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
@@ -15525,6 +15560,10 @@ msgstr ""
 msgid "The same rules in prose, for a client reading this at runtime."
 msgstr "実行時にクライアントが参照できるよう、同じルールを文章で説明したものです。"
 
+#, fuzzy
+msgid "The same search as the GET path form: the term is in the path and an optional trailing integer caps results PER CLASS, not overall. No request body is read. This route is not paged. Also reachable as /search."
+msgstr "/unisearch?q= の旧形式です。末尾に整数を追加すると、結果数が全体ではなくクラスごとに制限されます。このルートはページングに対応しておらず、次ページを示す nextUrl もありません。/search からもアクセスできます。"
+
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
@@ -15622,6 +15661,10 @@ msgid "The sender paused it after many failed deliveries. Resuming sets the coun
 msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
+msgstr ""
+
+#, php-format
+msgid "The server creates these rows, so a create over REST is always refused: %s `validation.invalid` when hostID is sent (it is server-owned), and %s `validation.required` when it is not (it is required)."
 msgstr ""
 
 msgid "The server has no key to protect a secret, so nothing was saved."
@@ -17748,6 +17791,9 @@ msgstr "保存場所"
 msgid "Where to get help and guides"
 msgstr "ヘルプとガイドの入手先"
 
+msgid "Whether the task is active. A list row carries \"Yes\" or \"No\"."
+msgstr ""
+
 msgid "Whether this install collects facts at all (FOG_AGENT_INVENTORY_ENABLED). Always present: an agent cannot tell an absent boolean from a false one, and absent has to mean a server that predates the field rather than one that turned collection off. False stops the agent gathering."
 msgstr "このインストール環境でハードウェアなどの情報を収集するかどうかを示します（FOG_AGENT_INVENTORY_ENABLED）。このフィールドは常に含まれます。エージェントが、フィールドの省略と false を混同しないようにするためです。省略はこのフィールドに対応する前の古いサーバーを意味し、収集を無効にしたことを意味しません。false の場合、エージェントは情報収集を停止します。"
 
@@ -17854,6 +17900,14 @@ msgstr "Windows: MSI のサイレントインストール"
 
 msgid "Wipes"
 msgstr "消去回数"
+
+#, php-format
+msgid "With ?expand=%s: how many %s the object has."
+msgstr ""
+
+#, php-format
+msgid "With ?expand=%s: true when the array holds fewer than all of them."
+msgstr ""
 
 #, php-format
 msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at %1$s in the TFTP root instead (arm64: %2$s). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot."
@@ -20519,6 +20573,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Location/Deployed"
 #~ msgstr "ロケーション/展開済み"
+
+#~ msgid "Log contents."
+#~ msgstr "ログの内容。"
 
 #~ msgid "Login Users"
 #~ msgstr "ログインユーザー"

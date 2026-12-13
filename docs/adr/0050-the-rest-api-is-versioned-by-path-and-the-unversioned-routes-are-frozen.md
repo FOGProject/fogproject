@@ -179,6 +179,9 @@ under the section 5 rules, the same as the unversioned routes.
 | Timestamp in | Must carry a zone (`Z` or `+hh:mm`). A naive value is 422, with the field named in `errors[]` | unchanged |
 | Boolean | JSON `true` or `false`, chosen by the column type: `tinyint(1)` and `enum('0','1')` | `"0"`, `"1"`, `0` or `1`, as today |
 | Absent value | `null` for a missing date, id or optional string. Never `""` and never `0000-00-00 00:00:00` | unchanged |
+| Integer column | A JSON number, on every PHP version and driver. A value past `PHP_INT_MAX` stays text | The driver decides: PHP 7.4 sends text, and a zerofill column (`task.pct`) is `"0000000050"` |
+| `GET /system/userprefs`, no preference | `"prefs": {}` | `"prefs": []` |
+| Multicast session, single GET, no image or a missing image | `"image": ""`, as the list sends | An Image object with every field null |
 | List envelope | `{"data": [...], "page": {"start", "length", "returned"}, "links": {"next", "prev"}}` | unchanged, with `DT_RowId`, `_lang` and `recordsTotal` |
 | Create | `201 Created` with `Location: <webroot>api/v1/<class>/<id>` | `200`, no `Location` |
 | Task create handle (`POST /{class}/{id}/task`) | `201` with `{"tasks": [{"id", "url"}]}` and `Location: <webroot>api/v1/task/<id>` when it made one task. No task made: `200` and `{"tasks": []}` | `200` and the placeholder body, as before. A client reads the ids from the task list |
@@ -256,6 +259,23 @@ shapes. The build fixed these points.
   `Location`. The unversioned document has the bare base as its only server.
   Its paths and schemas do not change. One generator builds both, with one
   v1 flag.
+- **Integer cast (contract walk).** Every v1 integer column is a JSON number.
+  `V1Shape::value()` casts a string of digits to an int when the value
+  round-trips, and leaves a value past `PHP_INT_MAX` as text. Evidence: the
+  contract walk (`tests/openapi-contract-v1.test.php`) found the divergence in
+  CI. PHP 7.4 and PHP 8.3 differ in what the driver returns for an integer
+  column, and a zerofill column such as `task.pct` is padded text
+  (`"0000000050"`) on one of them. A document that says `integer` could not be
+  true on both. The unversioned routes are frozen, so their document says `pct` is a
+  padded string or a number (`oneOf`), and the route is unchanged.
+- **`GET /system/userprefs` (contract walk).** v1 sends `"prefs": {}` for a user
+  with no preference. PHP encodes an empty map as `[]`, and the document says
+  the key is an object. Unversioned keeps `[]`, and its document lists both.
+- **Multicast session `image` (contract walk).** v1 sends `""` on a single GET
+  when the session has no image, or when the image row does not exist. The test
+  is whether the embedded image exists (its id), not what the session's image id
+  says. The list already sent `""`. Unversioned keeps the embedded Image with
+  every field null, and its document lists that arm.
 
 **Decisions taken in the build, phase 4 (2026-12-12).**
 

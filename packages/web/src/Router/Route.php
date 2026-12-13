@@ -5293,10 +5293,17 @@ class Route extends FOGBase
      */
     public static function userprefs()
     {
+        $prefs = (new UserPrefManager())->fetchAll(
+            (int)self::$FOGUser->get('id')
+        );
+        // The document says `prefs` is an object (key => value). PHP encodes
+        // an empty map as [], so a user with no preference got an array. v1
+        // sends {}. The unversioned answer stays as it was.
+        if (Problem::$strict && !count((array)$prefs)) {
+            $prefs = new \stdClass();
+        }
         self::$data = [
-            'prefs' => (new UserPrefManager())->fetchAll(
-                (int)self::$FOGUser->get('id')
-            ),
+            'prefs' => $prefs,
             'msg' => _('success')
         ];
     }
@@ -13866,13 +13873,23 @@ class Route extends FOGBase
                     ];
                     break;
                 case 'multicastsession':
+                    $mcImage = self::embed(
+                        $classname,
+                        'image',
+                        $class->get('imagename')
+                    );
+                    // A session with no image, or one whose image row is gone,
+                    // embedded an Image with every field null, which the
+                    // document does not describe. v1 sends the empty string
+                    // the list sends: the test is whether the embedded image
+                    // exists (its id), not what the session's image id says.
+                    // Unversioned keeps the embedded object.
+                    if (Problem::$strict && empty($mcImage['id'])) {
+                        $mcImage = '';
+                    }
                     $serialExtras = [
                         'imageID' => $class->get('image'),
-                        'image' => self::embed(
-                            $classname,
-                            'image',
-                            $class->get('imagename')
-                        ),
+                        'image' => $mcImage,
                         'state' => self::embed(
                             $classname,
                             'state',
@@ -17406,7 +17423,9 @@ class Route extends FOGBase
         );
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
-            if (count($vars->hosts ?: [])) {
+            // `?? null` keeps a missing key quiet; `?: []` keeps the old
+            // handling of a falsy value (false, "", 0): no hosts, still 201.
+            if (count(($vars->hosts ?? null) ?: [])) {
                 $c->addHost($vars->hosts);
             }
             // Store the data and recreate.

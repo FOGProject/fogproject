@@ -8,10 +8,14 @@
         "issues": "https://github.com/FOGProject/fogproject/issues"
     },
     "require-dev": {
+        "opis/json-schema": "^2.6",
         "phpstan/phpstan": "2.2.9"
     },
     "config": {
         "optimize-autoloader": false,
+        "platform": {
+            "php": "7.4.0"
+        },
         "sort-packages": true
     }
 }

@@ -270,7 +270,26 @@ class V1Shape
 
                 return $value;
             case self::INT:
-                return '' === $value ? null : $value;
+                if ('' === $value) {
+                    return null;
+                }
+                // The driver decides whether an integer column arrives as a
+                // number or as text: PHP 7.4 and PHP 8 differ, and a zerofill
+                // column is padded text ("0000000050") on one of them. v1 sends
+                // a number on every driver. A value that does not round-trip
+                // (beyond PHP_INT_MAX) stays text. So does negative text that
+                // is zero-padded ("-0005"): ltrim() leaves its "-" in front of
+                // the zeros, the round trip fails, and that is on purpose. No
+                // zerofill column can hold a negative number.
+                if (is_string($value) && 1 === preg_match('/^-?[0-9]+$/', $value)) {
+                    $norm = ltrim($value, '0');
+                    $number = (int)$value;
+                    if ((string)$number === ('' === $norm ? '0' : $norm)) {
+                        return $number;
+                    }
+                }
+
+                return $value;
         }
 
         return '' === $value && self::nullable($definition) ? null : $value;
