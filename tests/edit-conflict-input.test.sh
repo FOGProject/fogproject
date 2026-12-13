@@ -348,6 +348,32 @@ page('<input id="x" name="x" data-fog-field="tlsPin" value="1">');
 check('a declared enabled input is settable',
   fn.settable(fn.input(conflict('tlsPin', []))));
 
+// 14b. Inputs inside a hidden section are not candidates. Printer repeats a
+// name in each type section and hides (d-none) the ones the type does not
+// use. processForm disables EVERY input of the form while a save runs, and the
+// 409 is handled then, so disabled cannot be the test.
+const sections = '<div class="printer-type-section local d-none">'
+  + '<div><input id="a" name="port" data-fog-field="port" value="1"></div></div>'
+  + '<div class="printer-type-section iprint">'
+  + '<div><input id="b" name="port" data-fog-field="port" value="1"></div></div>';
+// (a) every input disabled, as processForm leaves them.
+page(sections);
+$(win.document).find(':input').prop('disabled', true);
+got = fn.input(conflict('port', []));
+check('every input disabled, one copy in a hidden section: the visible one is chosen',
+  got.length === 1 && got[0] === el('b'));
+// (b) all re-enabled, as the success callback leaves them.
+$(win.document).find(':input').prop('disabled', false);
+got = fn.input(conflict('port', []));
+check('all re-enabled, one copy in a hidden section: the visible one is chosen',
+  got.length === 1 && got[0] === el('b'));
+// (c) the boot-file shape: the input itself has d-none, its parent is visible.
+page('<div class="fog-bootfile"><input id="k" name="kernel" class="d-none"'
+  + ' data-fog-field="kernel" value="x"></div>');
+got = fn.input(conflict('kernel', []));
+check('the declared input itself has d-none and its parent is visible: it is chosen',
+  got.length === 1 && got[0] === el('k'));
+
 // 15. Take theirs on a boot-file field moves its picker too, without running
 // the picker's own change handler (which would write back into the input).
 // Each case starts from the opposite visibility, so the d-none checks bite.

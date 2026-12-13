@@ -362,7 +362,9 @@ function efhChanged(array $controls, $name)
         'agentdesiredversion' => '1.2.3',
         'agentupdatering' => '2',
         'sbenrolled' => '2026-01-01 00:00:00',
-        'sbenrollvia' => 'manual',
+        // The seeded row holds manual and the efh certificate.
+        'sbenrollvia' => 'mok',
+        'sbenrollcert' => implode(':', str_split(strtoupper(hash('sha256', 'efh-changed')), 2)),
         'newMac' => '00:aa:bb:cc:dd:ee',
         'pu' => 'changed user',
         'other1' => 'changed one',
@@ -454,6 +456,9 @@ foreach ($forms as list($tab, $form)) {
 $expected = [
     'name', 'description', 'archID', 'imageID', 'kernel', 'kernelArgs', 'init',
     'kernelDevice', 'biosexit', 'efiexit', 'ADDomain', 'ADOU', 'ADUser',
+    // Declared in the slice 3a review round (each writes one host column).
+    'useAD', 'enforce', 'agentDesiredVersion', 'agentUpdateRing',
+    'sbenrolled', 'sbenrollvia', 'sbenrollcert',
 ];
 $seen = array_values(array_unique(array_map(function ($row) {
     return $row[3];

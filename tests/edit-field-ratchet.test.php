@@ -58,11 +58,18 @@
  * is per converted page, so it is added with each page slice. The Host check
  * is tests/edit-field-host-db.test.php, against a real database.
  *
- * Host is recorded at zero, and a render is a lower bound, so two more guards
- * hold it: the extra states in ratchetExtraStates() reach the conditional
- * branches the fake database allows, and a source scan of the host edit-tab
- * methods (ratchetHostScan()) requires every input-emitting call to carry
- * fogField( or fogNoField(, or to be a readonly display outside any form.
+ * Host, Image, Printer and Snapin are recorded at zero, and a render is a
+ * lower bound, so two more guards hold each: the extra states in
+ * ratchetExtraStates() reach the conditional branches the fake database
+ * allows, and a source scan of the page's edit-tab methods
+ * (ratchetPageScan(), planned per page by ratchetScanPlans()) requires every
+ * input-emitting call to carry fogField( or fogNoField(, or to be a readonly
+ * display outside any form.
+ *
+ * Two more rules hold every page: an opt-out input must be on the page's
+ * pinned list in RATCHET_OPTOUTS (name => reason), where a page has a list;
+ * and one input name must carry the same declaration in every copy, inside a
+ * form (a tag in one copy and none in another, or two keys, fails).
  *
  * Usage: php tests/edit-field-ratchet.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -91,14 +98,15 @@ const RECORD = [
     'Group' => [8, 'edit', []],
     // Host 46 -> 0 (#2748 slice 2).
     'Host' => [0, 'edit', []],
-    'Image' => [13, 'edit', []],
+    // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
+    'Image' => [0, 'edit', []],
     'Ipxe' => [13, 'edit', []],
     'Module' => [4, 'edit', []],
-    'Printer' => [10, 'edit', []],
+    'Printer' => [0, 'edit', []],
     'RegProfile' => [11, 'edit', []],
     'Role' => [6, 'edit', []],
     'Site' => [3, 'edit', []],
-    'Snapin' => [20, 'edit', []],
+    'Snapin' => [0, 'edit', []],
     'Software' => [14, 'edit', []],
     'StorageGroup' => [3, 'edit', []],
     'StorageNode' => [30, 'tabs', ['storagenode-info', 'storagenode-version']],
@@ -106,6 +114,92 @@ const RECORD = [
     // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
     'UserGroup' => [2, 'edit', []],
     'User' => [9, 'edit', []],
+];
+
+/**
+ * The pinned opt-out allowlist (#2748 slice 3a): per page class, every input
+ * name that may carry fogNoField(), with the reason it is not declared. An
+ * opt-out input that is not on its page's list fails, so a new opt-out is a
+ * visible edit to this file. A class with an opt-out input and no entry here
+ * fails too (the check fails closed): give it a list, or an empty array.
+ *
+ * The rule: an input is DECLARED when it has one column it chiefly writes.
+ * Its side effects are listed, not hidden: Snapin snapinfileexist is declared
+ * file, and the post also writes hash and size; Printer printertype is
+ * declared config, and the post also writes port when the port is blank. An
+ * input is OPTED OUT when it writes no column, several columns equally, a
+ * secret, or a different model, or when it is posted to another sub.
+ *
+ * The Host list is the set the page opts out today; the reasons come from the
+ * comments beside each input in HostManagement.
+ */
+const RATCHET_OPTOUTS = [
+    'Host' => [
+        'key' => 'the product key is resolved against the stored one before it is written',
+        'lastping' => 'server-owned, shown disabled, never posted',
+        'agentcheckin' => 'server-owned, shown disabled, never posted',
+        'agentupdatestate' => 'server-owned, shown disabled, never posted',
+        'agentseats' => 'server-owned, shown disabled, never posted',
+        'sbstate' => 'server-owned report of the machine, no editable rendering (ADR 0029)',
+        'sbenrollfresh' => 'server-owned, shown read-only',
+        'newMac' => 'adds a row to another model (hostMAC)',
+        'newMacDesc' => 'adds a row to another model (hostMAC)',
+        'macadd' => 'posts a MAC action, not a host column',
+        'macdescMac' => 'the MAC row editor writes a hostMAC row, not a host column',
+        'macdescDesc' => 'the MAC row editor writes a hostMAC row, not a host column',
+        'macdescHost' => 'the MAC row editor writes a hostMAC row, not a host column',
+        'domainpassword' => 'a secret, never declared',
+        'rejoin_allow_create' => 'posts a directory operation, not a host column',
+        'rejoin_clear_review' => 'posts a directory operation, not a host column',
+        'rejoin_clear_attempt' => 'posts a directory operation, not a host column',
+        'rejoin_clear_intent' => 'posts a directory operation, not a host column',
+        'rejoin_clear_intent_guid' => 'posts a directory operation, not a host column',
+        'rejoin_retry' => 'posts a directory operation, not a host column',
+        'rejoin_confirm_target' => 'posts a directory operation, not a host column',
+        'rejoin_target_guid' => 'posts a directory operation, not a host column',
+        'rejoin_settings_present' => 'posts a directory operation, not a host column',
+        'scheduleCronMin' => 'writes a powerManagement row (another model)',
+        'scheduleCronHour' => 'writes a powerManagement row (another model)',
+        'scheduleCronDOM' => 'writes a powerManagement row (another model)',
+        'scheduleCronMonth' => 'writes a powerManagement row (another model)',
+        'scheduleCronDOW' => 'writes a powerManagement row (another model)',
+        'pmadd' => 'writes a powerManagement row (another model)',
+        'action' => 'writes a powerManagement row (another model)',
+        'pu' => 'writes the Inventory row (another model)',
+        'other1' => 'writes the Inventory row (another model)',
+        'other2' => 'writes the Inventory row (another model)',
+        'tme' => 'writes the HostAutoLogout row (another model)',
+        'site' => 'the site tab writes the site association (another model)'
+    ],
+    'Group' => [
+        'scheduleCronMin' => 'writes a powerManagement row (another model)',
+        'scheduleCronHour' => 'writes a powerManagement row (another model)',
+        'scheduleCronDOM' => 'writes a powerManagement row (another model)',
+        'scheduleCronMonth' => 'writes a powerManagement row (another model)',
+        'scheduleCronDOW' => 'writes a powerManagement row (another model)',
+        'pmadd' => 'writes a powerManagement row (another model)',
+        'action' => 'writes a powerManagement row (another model)',
+        'site' => 'the site tab writes the site association (another model)'
+    ],
+    'UserGroup' => [
+        'site' => 'the site tab writes the site association (another model)'
+    ],
+    'User' => [
+        'site' => 'the site tab writes the site association (another model)'
+    ],
+    'Image' => [
+        'andFile' => 'the delete confirm box, posted to sub=delete'
+    ],
+    'Printer' => [
+        'printercopy' => 'fills the other inputs in the browser, writes no column'
+    ],
+    'Snapin' => [
+        'andFile' => 'the delete confirm box, posted to sub=delete',
+        'argTypes' => 'the template picker only pre-fills the command fields in the browser',
+        'snapinfile' => 'a file upload: the post turns it into file, hash and size',
+        'action' => 'the radios set two columns, reboot and shutdown',
+        'snapincmd' => 'a read-only display of the built command'
+    ]
 ];
 
 if (!extension_loaded('dom')) {
@@ -227,6 +321,42 @@ function ratchetExtraStates()
                 ['hosts' => [1, 2]],
                 'a group with member hosts'
             ]
+        ],
+        // Printer draws all four type sections whatever the type, so each
+        // state checks that the type select and its sections still agree.
+        'Printer' => [
+            'type-local' => [['config' => 'Local'], 'a TCP/IP port printer'],
+            'type-iprint' => [['config' => 'iPrint'], 'an iPrint printer'],
+            'type-network' => [['config' => 'Network'], 'a network printer'],
+            'type-cups' => [['config' => 'Cups'], 'a CUPS printer']
+        ],
+        'Image' => [
+            'unprotected' => [
+                ['protected' => '0', 'isEnabled' => '0', 'toReplicate' => '0'],
+                'an image with every box unchecked'
+            ],
+            'protected' => [
+                ['protected' => '1', 'isEnabled' => '1', 'toReplicate' => '1'],
+                'a protected image with every box checked'
+            ],
+            'os' => [
+                ['osID' => 2, 'imageTypeID' => 2, 'archID' => 2],
+                'an image with another operating system selected'
+            ]
+        ],
+        'Snapin' => [
+            'pack' => [
+                ['packtype' => 1, 'os' => 'windows'],
+                'a snapin pack that runs on Windows'
+            ],
+            'reboot' => [
+                ['reboot' => 1, 'shutdown' => 0, 'hide' => 1, 'beforeSoftware' => 1],
+                'a snapin that reboots, with hidden arguments, before software'
+            ],
+            'shutdown' => [
+                ['reboot' => 0, 'shutdown' => 1, 'protected' => 0, 'isEnabled' => 0],
+                'a snapin that shuts down, unprotected and disabled'
+            ]
         ]
     ];
 }
@@ -234,7 +364,7 @@ function ratchetExtraStates()
 /**
  * Inputs a render cannot reach under the fake database, per class. Each is
  * printed, and each is covered by the source scan of the page's edit-tab
- * methods (ratchetHostScan) instead.
+ * methods (ratchetPageScan) instead.
  */
 const RATCHET_UNREACHED = [
     'Host' => [
@@ -524,7 +654,7 @@ function ratchetEmitterScan($php, array $passThrough = [])
  * @return array methods (the set scanned), skipped (name => reason) and bad
  *               (method name => offending calls, only methods with any)
  */
-function ratchetHostScan(
+function ratchetPageScan(
     // rejoinCandidateHtml draws the confirm block that the Inspect button
     // fetches (hostADInspectPost) and the AD form then holds; no tab calls it.
     array $roots = ['edit', '__construct', 'rejoinCandidateHtml'],
@@ -586,6 +716,62 @@ function ratchetHostScan(
 }
 
 /**
+ * The source-scan plan per converted page: the arguments of ratchetPageScan()
+ * and the methods the scan must have reached (so a plan that silently scans
+ * nothing fails).
+ *
+ * @return array short class name => [scan arguments, methods that must be scanned]
+ */
+function ratchetScanPlans()
+{
+    return [
+        'Host' => [
+            [],
+            ['__construct', 'hostGeneral', 'hostAD', 'hostMacaddress', 'hostPrinters',
+                'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
+                '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
+                'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
+                'newPMDisplay', 'renderSiteTab']
+        ],
+        // The create forms share _printerFormSections(); the edit call
+        // passes $edit, which the helper turns into $f and $none.
+        'Printer' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|addPost)$/' => 'the create form, not an edit tab'],
+                ['_printerFormSections' => ['$f', '$none']],
+                'FOG\\Pages\\PrinterManagement'
+            ],
+            ['edit', 'printerGeneral', '_printerFormSections', 'printerHosts']
+        ],
+        'Image' => [
+            [
+                ['edit'],
+                [
+                    '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
+                    '/^(?:_bootPinModal|_bootPinModeFields)$/' => 'the Boot PIN modal: its inputs'
+                        . ' have no name, and the tab holds no form'
+                ],
+                [],
+                'FOG\\Pages\\ImageManagement'
+            ],
+            ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
+                'imageBootPin', 'imageInformation']
+        ],
+        'Snapin' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['_osSelect' => ['$extra'], '_argTypesSelect' => ['$extra']],
+                'FOG\\Pages\\SnapinManagement'
+            ],
+            ['edit', 'snapinGeneral', '_snapinFileOptions', '_osSelect', '_argTypesSelect',
+                'snapinHosts', 'snapinStoragegroups']
+        ]
+    ];
+}
+
+/**
  * Parse an HTML fragment.
  *
  * @param string $html the markup
@@ -641,7 +827,8 @@ function ratchetInForm(\DOMNode $el)
  * @param string $node the page's own node
  *
  * @return array untagged (pair keys), declared (keys), optOut, noAction,
- *               excluded (form action => names) and outside (names)
+ *               excluded (form action => names), outside (names) and mixed
+ *               (a name that carries different declarations in one form)
  */
 function ratchetScan($html, $node)
 {
@@ -652,6 +839,7 @@ function ratchetScan($html, $node)
     $noAction = [];
     $excluded = [];
     $outside = [];
+    $mixed = [];
     foreach ($doc->getElementsByTagName('form') as $form) {
         $action = html_entity_decode($form->getAttribute('action'));
         $q = [];
@@ -660,6 +848,8 @@ function ratchetScan($html, $node)
             || (isset($q['sub']) && 'edit' !== $q['sub']);
         $formKey = $form->getAttribute('id') . '@' . $action;
         $pairs = [];
+        // Every distinct declaration one name carries in this form.
+        $sigs = [];
         foreach (['input', 'select', 'textarea'] as $tag) {
             foreach ($form->getElementsByTagName($tag) as $el) {
                 $name = $el->getAttribute('name');
@@ -672,9 +862,24 @@ function ratchetScan($html, $node)
                 }
                 $kind = $el->hasAttribute('data-fog-no-field') ? 'no'
                     : ($el->hasAttribute('data-fog-field') ? 'yes' : 'none');
+                $sigs[$name][$kind . ':' . (
+                    'yes' === $kind ? $el->getAttribute('data-fog-field') : ''
+                )] = true;
                 // One bare element makes the pair untagged.
                 if (!isset($pairs[$name]) || 'none' === $kind) {
                     $pairs[$name] = [$kind, $el->getAttribute('data-fog-field')];
+                }
+            }
+        }
+        if (!$elsewhere) {
+            // One name, two declarations: two different keys, or a tag in
+            // one copy and none (or an opt-out) in another. A repeated name
+            // (Printer's type sections, a radio set) must say the same thing
+            // in every copy.
+            foreach ($sigs as $name => $set) {
+                if (count($set) > 1) {
+                    $mixed[] = $formKey . '|' . $name . ': '
+                        . implode(' vs ', array_keys($set));
                 }
             }
         }
@@ -714,7 +919,8 @@ function ratchetScan($html, $node)
         'optOut' => $optOut,
         'noAction' => $noAction,
         'excluded' => $excluded,
-        'outside' => array_values(array_unique($outside))
+        'outside' => array_values(array_unique($outside)),
+        'mixed' => $mixed
     ];
 }
 
@@ -735,6 +941,19 @@ function ratchetTypoMisses(array $declared, array $keys)
         }
     }
     return $misses;
+}
+
+/**
+ * The opt-out input names that are not on a page's allowlist.
+ *
+ * @param array $optOut the opt-out names a render found
+ * @param array $allow  name => reason, the page's pinned list
+ *
+ * @return array
+ */
+function ratchetOptOutMisses(array $optOut, array $allow)
+{
+    return array_values(array_diff(array_unique($optOut), array_keys($allow)));
 }
 
 /**
@@ -862,7 +1081,7 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     // Not run: the host page builds its two boot exit selectors in its
     // constructor, which refuses the fake database's host and exits. So this
     // render does not draw bootTypeExit and efiBootTypeExit. The source scan
-    // of the constructor (ratchetHostScan) and tests/edit-field-host-db.test.php,
+    // of the constructor (ratchetPageScan) and tests/edit-field-host-db.test.php,
     // which runs the real constructor, guard them.
     $obj = ratchetModel($model, $full, $overrides);
     $ref = new \ReflectionProperty('FOG\\Base\\FOGPage', 'obj');
@@ -1119,6 +1338,32 @@ $t->check(
     'scan fixture: a named control outside any form is listed, not counted',
     ['loose'] === $scan['outside']
 );
+// The repeated-name rule: one name, one declaration, in every copy of a form.
+$mixedFixture = '<form id="m" action="x.php?node=host&amp;sub=edit&amp;id=1&amp;tab=t1">'
+    . '<input name="two" data-fog-field="a"><input name="two" data-fog-field="b">'
+    . '<input name="half" data-fog-field="a"><input name="half">'
+    . '<input name="swap" data-fog-field="a"><input name="swap" data-fog-no-field>'
+    . '<input name="same" data-fog-field="a"><input name="same" data-fog-field="a">'
+    . '<input name="same2" data-fog-no-field><input name="same2" data-fog-no-field>'
+    . '</form>'
+    . '<form id="n" action="x.php?node=host&amp;sub=edit&amp;id=1&amp;tab=t2">'
+    . '<input name="two" data-fog-field="c"></form>';
+$mixedScan = ratchetScan($mixedFixture, 'host');
+$t->check(
+    'mixed fixture: two keys, a tag and none, a tag and an opt-out are found;'
+    . ' identical copies and the same name in another form are not',
+    [
+        'm@x.php?node=host&sub=edit&id=1&tab=t1|two: yes:a vs yes:b',
+        'm@x.php?node=host&sub=edit&id=1&tab=t1|half: yes:a vs none:',
+        'm@x.php?node=host&sub=edit&id=1&tab=t1|swap: yes:a vs no:'
+    ] === $mixedScan['mixed']
+);
+$t->check(
+    'allowlist fixture: an opt-out off the list is a miss, one on it is not',
+    ['b'] === ratchetOptOutMisses(['a', 'b', 'a'], ['a' => 'reason'])
+    && [] === ratchetOptOutMisses(['a'], ['a' => 'reason'])
+    && ['a'] === ratchetOptOutMisses(['a'], [])
+);
 $t->check(
     'typo fixture: a made-up key is a miss, a real key is not',
     ['bogus'] === ratchetTypoMisses(['k', 'bogus'], ['k' => 'col'])
@@ -1255,7 +1500,7 @@ $t->check(
 // (c) The method set is transitive from the roots, follows self::, and holds
 // the excluded names out.
 /**
- * A stand-in page class that exists only to feed ratchetHostScan().
+ * A stand-in page class that exists only to feed ratchetPageScan().
  */
 class RatchetScanFixture
 {
@@ -1280,7 +1525,7 @@ class RatchetScanFixture
         return '';
     }
 }
-$fx = ratchetHostScan(
+$fx = ratchetPageScan(
     ['edit'],
     ['/^addForm$/' => 'the create form'],
     [],
@@ -1369,6 +1614,7 @@ foreach ($classes as $class => $model) {
     $outside = [];
     $untagged = [];
     $missed = [];
+    $mixed = [];
     $sawOuSelect = false;
     foreach ($results as $res) {
         if ('edit' === $mode) {
@@ -1381,6 +1627,7 @@ foreach ($classes as $class => $model) {
         $optOut = array_merge($optOut, $scan['optOut']);
         $noAction = array_merge($noAction, $scan['noAction']);
         $outside = array_merge($outside, $scan['outside']);
+        $mixed = array_merge($mixed, $scan['mixed']);
         foreach ($scan['excluded'] as $action => $names) {
             $excluded[$action] = array_values(array_unique(
                 array_merge($excluded[$action] ?? [], $names)
@@ -1432,6 +1679,10 @@ foreach ($classes as $class => $model) {
     foreach (RATCHET_UNREACHED[$class] ?? [] as $line) {
         echo "              not reached by a render, guarded by the source scan: $line\n";
     }
+    if ($untagged) {
+        echo '              untagged (form|name): '
+            . implode(', ', array_unique($untagged)) . "\n";
+    }
     if ($optOut) {
         echo '              opt-outs: ' . implode(', ', array_unique($optOut)) . "\n";
     }
@@ -1454,6 +1705,27 @@ foreach ($classes as $class => $model) {
     foreach ($fails as $f) {
         $t->check("$class: $f", false);
     }
+    // One name must say one thing in every copy (#2748 slice 3a).
+    $mixed = array_values(array_unique($mixed));
+    foreach ($mixed as $m) {
+        $t->check("$class: one name carries different declarations: $m", false);
+    }
+    if (!$mixed) {
+        $t->check("$class: every repeated name carries the same declaration", true);
+    }
+    // Every opt-out is on the page's pinned list. A class with an opt-out and
+    // no entry fails: the check fails closed.
+    $off = ratchetOptOutMisses($optOut, RATCHET_OPTOUTS[$class] ?? []);
+    foreach ($off as $name) {
+        $t->check(
+            "$class: opt-out input '$name' is not on the page's allowlist"
+            . ' (RATCHET_OPTOUTS)',
+            false
+        );
+    }
+    if (!$off) {
+        $t->check("$class: every opt-out input is on the page's allowlist", true);
+    }
     if ('Host' === $class) {
         // A zero record is only worth what the render reached.
         $t->check('Host: a state drew the AD OU as a select', $sawOuSelect);
@@ -1461,6 +1733,20 @@ foreach ($classes as $class => $model) {
             'kernelArgs', 'init', 'kernelDevice', 'ADDomain', 'ADOU', 'ADUser'] as $tag) {
             $t->check("Host: a render drew an input declared $tag", in_array($tag, $declared, true));
         }
+    }
+    // A zero record is only worth what the render reached: each converted
+    // page must have drawn an input for each of these keys.
+    foreach ([
+        'Printer' => ['name', 'description', 'config', 'port', 'file', 'ip',
+            'model', 'configFile', 'uri'],
+        'Image' => ['name', 'description', 'path', 'compress', 'osID',
+            'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
+            'protected', 'isEnabled', 'toReplicate'],
+        'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
+            'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
+            'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit']
+    ][$class] ?? [] as $tag) {
+        $t->check("$class: a render drew an input declared $tag", in_array($tag, $declared, true));
     }
     $misses = ratchetTypoMisses($declared, ratchetKeys($model));
     foreach (array_unique($declared) as $key) {
@@ -1472,29 +1758,33 @@ foreach ($classes as $class => $model) {
     }
 }
 
-// 3b. The source scan of the host edit-tab methods. Host is recorded at zero
-// and a render is a lower bound, so this holds the branches a render cannot
-// reach: every input-emitting call in those methods declares its column or
-// opts out.
-$hostScan = ratchetHostScan();
-echo 'Host source scan: ' . implode(', ', $hostScan['methods']) . "\n";
-foreach ($hostScan['skipped'] as $name => $reason) {
-    echo "              not scanned: $name ($reason)\n";
-}
-foreach (['__construct', 'hostGeneral', 'hostAD', 'hostMacaddress', 'hostPrinters',
-    'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
-    '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
-    'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
-    'newPMDisplay', 'renderSiteTab'] as $name) {
-    $t->check("Host source scan covers $name", in_array($name, $hostScan['methods'], true));
-}
-foreach ($hostScan['bad'] as $name => $calls) {
-    foreach ($calls as $call) {
-        $t->check("Host $name: an input without fogField( or fogNoField( ($call)", false);
+// 3b. The source scan of each converted page's edit-tab methods. These pages
+// are recorded at zero and a render is a lower bound, so this holds the
+// branches a render cannot reach: every input-emitting call in those methods
+// declares its column or opts out.
+foreach (ratchetScanPlans() as $class => $plan) {
+    $pageScan = ratchetPageScan(...$plan[0]);
+    echo "$class source scan: " . implode(', ', $pageScan['methods']) . "\n";
+    foreach ($pageScan['skipped'] as $name => $reason) {
+        echo "              not scanned: $name ($reason)\n";
     }
-}
-if (!$hostScan['bad']) {
-    $t->check('Host source scan: every input-emitting call declares its column or opts out', true);
+    foreach ($plan[1] as $name) {
+        $t->check(
+            "$class source scan covers $name",
+            in_array($name, $pageScan['methods'], true)
+        );
+    }
+    foreach ($pageScan['bad'] as $name => $calls) {
+        foreach ($calls as $call) {
+            $t->check("$class $name: an input without fogField( or fogNoField( ($call)", false);
+        }
+    }
+    if (!$pageScan['bad']) {
+        $t->check(
+            "$class source scan: every input-emitting call declares its column or opts out",
+            true
+        );
+    }
 }
 
 // 4. Rendering is the guard. Host and at least two more classes must render

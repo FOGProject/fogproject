@@ -8121,8 +8121,14 @@ function fogEditConflictInput(c, tab) {
     .filter(function() {
       return !this.hasAttribute('data-fog-no-field');
     });
+  // An input inside a hidden section is not a candidate. Printer repeats a
+  // name in every type section and hides (d-none) the ones the type does not
+  // use. The test starts at the parent: a boot-file text input carries d-none
+  // itself and must still count. Disabled is not tested: the save disables
+  // every input while the 409 is handled.
   var declared = all.filter(function() {
-    return c && this.getAttribute('data-fog-field') === c.field;
+    return c && this.getAttribute('data-fog-field') === c.field
+      && $(this).parent().closest('.d-none').length === 0;
   });
   if (tab && declared.length > 1) {
     var inTab = declared.filter(function() {
