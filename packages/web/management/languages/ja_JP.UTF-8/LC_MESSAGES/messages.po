@@ -5299,10 +5299,6 @@ msgstr "このサーバー上の FOS カーネルは UEFI Secure Boot 用に署�
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
-#, fuzzy
-msgid "FOS report"
-msgstr "FOS カーネル"
-
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
@@ -5330,10 +5326,6 @@ msgstr "失敗しました"
 
 msgid "Failed"
 msgstr "失敗しました"
-
-#, fuzzy, php-format
-msgid "Failed at %s"
-msgstr "次の処理に失敗しました:"
 
 msgid "Failed to"
 msgstr "次の処理に失敗しました:"
@@ -11559,9 +11551,6 @@ msgstr "レプリケーション帯域幅"
 
 msgid "Replication already running with PID"
 msgstr "次の PID でレプリケーションが既に実行されています"
-
-msgid "Report"
-msgstr "レポート"
 
 msgid "Report Management"
 msgstr "レポート管理"
@@ -21118,6 +21107,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Replicating"
 #~ msgstr "レプリケーション中"
+
+#~ msgid "Report"
+#~ msgstr "レポート"
 
 #~ msgid "Requires templates to process"
 #~ msgstr "処理するテンプレートが必要です"

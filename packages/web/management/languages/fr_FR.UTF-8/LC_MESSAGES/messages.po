@@ -5313,10 +5313,6 @@ msgstr "Les noyaux FOS de ce serveur sont signés pour le démarrage sécurisé 
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
-#, fuzzy
-msgid "FOS report"
-msgstr "Noyau FOS"
-
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
@@ -5343,10 +5339,6 @@ msgstr "Échec"
 
 msgid "Failed"
 msgstr "Échec"
-
-#, fuzzy, php-format
-msgid "Failed at %s"
-msgstr "Échec de"
 
 msgid "Failed to"
 msgstr "Échec de"
@@ -11554,9 +11546,6 @@ msgstr "Bande passante de réplication"
 
 msgid "Replication already running with PID"
 msgstr "La réplication est déjà en cours avec le PID"
-
-msgid "Report"
-msgstr "Rapport"
 
 msgid "Report Management"
 msgstr "Gestion des rapports"
@@ -20195,6 +20184,9 @@ msgstr[1] "Problème"
 
 #~ msgid "Replicating"
 #~ msgstr "Réplication"
+
+#~ msgid "Report"
+#~ msgstr "Rapport"
 
 #~ msgid "Results"
 #~ msgstr "Résultats"
