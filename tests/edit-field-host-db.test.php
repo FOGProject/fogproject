@@ -172,14 +172,14 @@ function efhSeed(\PDO $pdo)
         . " `hostPrinterLevel`, `hostSoftwareLevel`, `hostSbEnrollVia`,"
         . " `hostSbEnrollCert`) VALUES"
         // The OU is one the page offers, so its select shows it. The
-        // enrollment via and certificate are set because a NULL there loads
-        // as '' and a save writes the NULL back: a stable round trip needs a
-        // value. hostSbEnrolled stays NULL (a date column is bound as NULL).
+        // enrollment via and certificate are NULL: the page posts them empty
+        // and the resolvers answer NULL, which save() now stores as NULL
+        // (#2760). hostSbEnrolled stays NULL (a date column is bound as NULL).
         . " (1, 'efhost01', 'original description', 1, '1', 'corp.example.com',"
         . " 'ou=one,dc=example,dc=com', 'joiner', '',"
         . " 'ABCDE-FGHIJ-KLMNO-PQRST-UVWXY', 'quiet', 'bzImage-orig', '/dev/sda',"
         . " 'init-orig.xz', 'sanboot', 'refind_efi', 0, 'efh-token', 0, 1, '', '',"
-        . " 'manual', '" . implode(':', str_split(strtoupper(hash('sha256', 'efh')), 2)) . "')"
+        . " NULL, NULL)"
     );
     $pdo->exec(
         "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES"
