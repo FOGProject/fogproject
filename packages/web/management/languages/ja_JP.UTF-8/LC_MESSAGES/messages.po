@@ -5385,6 +5385,14 @@ msgstr "ロゴファイルのインストールに失敗しました"
 msgid "Failed to issue a boot token"
 msgstr "トークンを発行できませんでした！"
 
+#, fuzzy
+msgid "Failed to move the existing snapin file aside"
+msgstr "既存のスナップインファイルの削除に失敗しました"
+
+#, fuzzy
+msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr "キャプチャしたイメージを所定の場所へ移動できません"
+
 msgid "Failed to move uploaded file."
 msgstr "アップロードしたファイルの移動に失敗しました。"
 
@@ -19086,6 +19094,9 @@ msgstr "ローカルログインフォームは %s で引き続き利用でき�
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
+
+msgid "the original file remains at"
+msgstr ""
 
 msgid "the web server may not read this file"
 msgstr "Web サーバーがこのファイルを読み取れない可能性があります"

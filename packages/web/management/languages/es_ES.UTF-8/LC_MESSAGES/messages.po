@@ -5884,6 +5884,14 @@ msgid "Failed to issue a boot token"
 msgstr "No se pudo leer el archivo tmp."
 
 #, fuzzy
+msgid "Failed to move the existing snapin file aside"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Failed to move uploaded file."
 msgstr "No se pudo crear el usuario"
 
@@ -20834,6 +20842,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Grupo de almacenamiento primaria"
+
+msgid "the original file remains at"
+msgstr ""
 
 msgid "the web server may not read this file"
 msgstr ""

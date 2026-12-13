@@ -87,6 +87,14 @@ class SnapinManagement extends FOGPage
      */
     private static $_template2;
     /**
+     * An upload put on the node under a temporary name, waiting for save().
+     * Null when no upload is pending. See snapinGeneralPost() (#2774).
+     *
+     * @var array|null tmp, dest, old (the aside path or null), oldfile,
+     *                 nameChanged, storagegroups
+     */
+    private $_pendingSnapinFile = null;
+    /**
      * The node this page operates off of.
      *
      * @var string
@@ -1416,6 +1424,10 @@ class SnapinManagement extends FOGPage
     /**
      * Snapin General Post
      *
+     * An upload is left pending, with the SSH session open: editPost() must
+     * call _finishSnapinUpload() after save() succeeds, or
+     * _abandonSnapinUpload() when it does not (#2774).
+     *
      * @return void
      */
     public function snapinGeneralPost()
@@ -1531,6 +1543,7 @@ class SnapinManagement extends FOGPage
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
+                    self::$FOGSSH->disconnect();
                     throw new \Exception(
                         _('Failed to add snapin')
                         . ' ' . $rdir . ' '
@@ -1538,58 +1551,52 @@ class SnapinManagement extends FOGPage
                     );
                 }
             }
+            // Two-phase upload (#2774). save() can still refuse this edit
+            // (EditConflict, a 409 thrown before any write) or fail, so
+            // nothing here may touch the node's current file or the delete
+            // queue. The upload goes to a temporary name beside $dest and
+            // the SSH session stays open. editPost() finishes the upload
+            // (_finishSnapinUpload) after save() succeeds, or removes the
+            // temporary file (_abandonSnapinUpload) when it does not. Same
+            // order as StorageNode's _makeSoleMaster and Ipxe's
+            // _makeSoleDefault (GH-1830): write the row, then the side
+            // effects.
+            //
+            // The existing $dest is moved aside, not deleted, so a refused
+            // save can put it back. A failure to move it throws here, before
+            // any row write, so the row and the node stay consistent.
+            $rand = bin2hex(random_bytes(6));
+            $tmp = $dest . '.fogupload-' . $rand;
+            $aside = null;
+            try {
+                self::$FOGSSH->put($src, $tmp);
+            } catch (\Throwable $e) {
+                try {
+                    self::$FOGSSH->unlinkFile($tmp);
+                } catch (\Throwable $ignored) {
+                }
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
             if (self::$FOGSSH->exists($dest)) {
-                // Non-recursive removal only; delete() would walk the
-                // directory when the unlink fails (035 / 2.3.1).
-                if (!self::$FOGSSH->unlinkFile($dest)) {
+                $aside = $dest . '.fogold-' . $rand;
+                if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+                    self::$FOGSSH->unlinkFile($tmp);
+                    self::$FOGSSH->disconnect();
                     throw new \Exception(
-                        _('Failed to delete existing snapin file')
+                        _('Failed to move the existing snapin file aside')
+                        . ': ' . $dest
                     );
                 }
             }
-            self::$FOGSSH->put($src, $dest);
-            self::$FOGSSH->disconnect();
-            if ($snapinfile != $this->obj->get('file')) {
-                // * At least here we can queue it
-                // * So it could be stopped before
-                // * Its actually deleted.
-                $othersnapins = Route::getList(
-                    'snapin',
-                    ['file' => $this->obj->get('file')]
-                );
-                $otherfiles = [];
-                foreach ($othersnapins as $osnapin) {
-                    if ($osnapin->id == $this->obj->get('id')) {
-                        continue;
-                    }
-                    $otherfiles[] = $osnapin->file;
-                }
-                if (count($otherfiles ?: []) <= 0) {
-                    $insert_fields = [
-                        'path',
-                        'pathtype',
-                        'createdTime',
-                        'stateID',
-                        'createdBy',
-                        'storagegroupID'
-                    ];
-                    $insert_values = [];
-                    foreach ($this->obj->get('storagegroups') as $storagegroupID) {
-                        $insert_values[] = [
-                            $this->obj->get('file'),
-                            'Snapin',
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                    (new FileDeleteQueueManager())->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-                }
-            }
+            $this->_pendingSnapinFile = [
+                'tmp' => $tmp,
+                'dest' => $dest,
+                'old' => $aside,
+                'oldfile' => $this->obj->get('file'),
+                'nameChanged' => $snapinfile != $this->obj->get('file'),
+                'storagegroups' => $this->obj->get('storagegroups')
+            ];
         }
         $this->obj
             ->set('name', $snapin)
@@ -1827,12 +1834,171 @@ class SnapinManagement extends FOGPage
                     case 'snapin-host':
                         $this->snapinHostPost();
                 }
-                if (!$this->obj->save()) {
+                $saved = false;
+                try {
+                    $saved = $this->obj->save();
+                } finally {
+                    // A refused save (EditConflict) or a failed one leaves
+                    // the node's file alone (#2774). The exception, if any,
+                    // continues unchanged.
+                    if (!$saved) {
+                        $this->_abandonSnapinUpload();
+                    }
+                }
+                if (!$saved) {
                     $serverFault = true;
                     throw new \Exception(_('Snapin update failed!'));
                 }
+                // The row is saved; a failure placing the file on the node
+                // is the server's fault, not the request's (500, not 400).
+                $serverFault = true;
+                $this->_finishSnapinUpload();
+                $serverFault = false;
             }
         );
+    }
+    /**
+     * Move a pending upload into place after save() succeeded (#2774).
+     *
+     * Renames the temporary file to its place, drops the moved-aside
+     * original, and queues the old file for deletion when the name changed
+     * and no other snapin uses it.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _finishSnapinUpload()
+    {
+        if (null === $this->_pendingSnapinFile) {
+            return;
+        }
+        $pending = $this->_pendingSnapinFile;
+        $this->_pendingSnapinFile = null;
+        $tmp = $pending['tmp'];
+        $dest = $pending['dest'];
+        try {
+            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+                // Put the original back; the row is saved, so the failure
+                // is still reported, naming the uploaded file -- and the
+                // original too, if putting it back failed as well.
+                $msg = sprintf(
+                    '%s: %s',
+                    _('Failed to move the uploaded snapin file into place, it remains at'),
+                    $tmp
+                );
+                if (null !== $pending['old']
+                    && !self::$FOGSSH->sftp_rename($pending['old'], $dest)
+                ) {
+                    $msg .= sprintf(
+                        '; %s: %s',
+                        _('the original file remains at'),
+                        $pending['old']
+                    );
+                }
+                throw new \Exception($msg);
+            }
+            if (null !== $pending['old']) {
+                // The moved-aside original; a failure leaves a stray file
+                // only.
+                self::$FOGSSH->unlinkFile($pending['old']);
+            }
+        } finally {
+            self::$FOGSSH->disconnect();
+        }
+        if (!$pending['nameChanged']) {
+            return;
+        }
+        // * At least here we can queue it
+        // * So it could be stopped before
+        // * Its actually deleted.
+        $othersnapins = Route::getList(
+            'snapin',
+            ['file' => $pending['oldfile']]
+        );
+        $otherfiles = [];
+        foreach ($othersnapins as $osnapin) {
+            if ($osnapin->id == $this->obj->get('id')) {
+                continue;
+            }
+            $otherfiles[] = $osnapin->file;
+        }
+        if (count($otherfiles ?: []) > 0) {
+            return;
+        }
+        $insert_fields = [
+            'path',
+            'pathtype',
+            'createdTime',
+            'stateID',
+            'createdBy',
+            'storagegroupID'
+        ];
+        $insert_values = [];
+        foreach ($pending['storagegroups'] as $storagegroupID) {
+            $insert_values[] = [
+                $pending['oldfile'],
+                'Snapin',
+                self::storageNow(),
+                self::getQueuedState(),
+                self::$FOGUser->get('name'),
+                $storagegroupID
+            ];
+        }
+        (new FileDeleteQueueManager())->insertBatch(
+            $insert_fields,
+            $insert_values
+        );
+    }
+    /**
+     * Remove a pending upload's temporary file and put the moved-aside
+     * original back after a refused or failed save (#2774). The save's own
+     * outcome is what the caller reports; a failure to put the original
+     * back is logged with the path the file remains at.
+     *
+     * @return void
+     */
+    private function _abandonSnapinUpload()
+    {
+        if (null === $this->_pendingSnapinFile) {
+            return;
+        }
+        $pending = $this->_pendingSnapinFile;
+        $this->_pendingSnapinFile = null;
+        try {
+            self::$FOGSSH->unlinkFile($pending['tmp']);
+        } catch (\Throwable $e) {
+        }
+        // The caller reports the save's own outcome (a 409 or a failure),
+        // so a failure to put the original back cannot ride that response.
+        // It is logged instead, naming where the original file now sits,
+        // because the row still names $dest.
+        $restored = true;
+        try {
+            if (null !== $pending['old']) {
+                $restored = (bool)self::$FOGSSH->sftp_rename(
+                    $pending['old'],
+                    $pending['dest']
+                );
+            }
+        } catch (\Throwable $e) {
+            $restored = false;
+        }
+        // error_log(), not self::error(): that is gated on FOG_LOG_ERROR,
+        // which is off by default, so the line would be dropped on a stock
+        // install -- the case it exists to report. Same reason as the
+        // listener-skip log in FOGBase.
+        if (!$restored) {
+            error_log(
+                sprintf(
+                    'FOG: snapin edit refused, and the original file could not'
+                    . ' be put back: it remains at %s, expected at %s',
+                    $pending['old'],
+                    $pending['dest']
+                )
+            );
+        }
+        self::$FOGSSH->disconnect();
     }
     /**
      * Presents the storage groups list table.
