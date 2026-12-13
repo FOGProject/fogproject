@@ -135,6 +135,8 @@ function coll(els) {
       return c;
     },
     prop(k, v) { els.forEach(function(e) { e[k] = v; }); return c; },
+    // No fake is a boot-file field; edit-conflict-input.test.sh covers those.
+    hasClass() { return false; },
     trigger() { return c; }
   };
   return c;

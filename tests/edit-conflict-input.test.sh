@@ -348,6 +348,50 @@ page('<input id="x" name="x" data-fog-field="tlsPin" value="1">');
 check('a declared enabled input is settable',
   fn.settable(fn.input(conflict('tlsPin', []))));
 
+// 15. Take theirs on a boot-file field moves its picker too, without running
+// the picker's own change handler (which would write back into the input).
+// Each case starts from the opposite visibility, so the d-none checks bite.
+// `manual` is the user's starting state: the picker on "Enter a name
+// manually", the typed box shown, and the server's note present.
+function bootFile(manual) {
+  page('<div class="fog-bootfile"><select id="kernel-picker" class="fog-bootfile-picker"'
+    + ' data-target="kernel"><option value="bzImage">bzImage</option>'
+    + '<option value="arm_Image">arm_Image</option>'
+    + '<option value="__fog_manual__">manual</option></select>'
+    + '<input type="text" id="kernel" name="kernel" class="fog-bootfile-value'
+    + (manual ? '' : ' d-none') + '" data-fog-field="kernel" value="x">'
+    + (manual ? '<small class="fog-bootfile-note">not recognized</small>' : '')
+    + '</div>');
+  el('kernel-picker').value = manual ? '__fog_manual__' : 'bzImage';
+  el('kernel').value = manual ? 'typed_Image' : 'bzImage';
+}
+let pickerHandlerRan = false;
+$(win.document).on('change.fogBootFile', '.fog-bootfile-picker', function() {
+  pickerHandlerRan = true;
+});
+bootFile(true);
+fn.after([{conflict: conflict('kernel', [], {theirs: 'arm_Image', theirsHash: 'h'})}],
+  {fields: {kernel: 'y'}}, {base: {fields: {}}});
+check('Take theirs on a kernel moves its picker to their file and hides the typed box',
+  el('kernel').value === 'arm_Image' && el('kernel-picker').value === 'arm_Image'
+  && el('kernel').classList.contains('d-none'));
+check('the stale "not recognized" note is removed for a recognized file',
+  !win.document.querySelector('.fog-bootfile-note'));
+bootFile(false);
+fn.after([{conflict: conflict('kernel', [], {theirs: 'custom_Image', theirsHash: 'h'})}],
+  {fields: {kernel: 'y'}}, {base: {fields: {}}});
+check('Take theirs with a file the picker lacks shows the typed box',
+  el('kernel').value === 'custom_Image' && el('kernel-picker').value === '__fog_manual__'
+  && !el('kernel').classList.contains('d-none'));
+bootFile(true);
+fn.after([{conflict: conflict('kernel', [], {theirs: 'other_Image', theirsHash: 'h'})}],
+  {fields: {kernel: 'y'}}, {base: {fields: {}}});
+check('the "not recognized" note stays when their file is not offered either',
+  el('kernel').value === 'other_Image'
+  && !!win.document.querySelector('.fog-bootfile-note'));
+check('the picker\'s own change handler never ran', !pickerHandlerRan);
+$(win.document).off('change.fogBootFile');
+
 console.log(failures ? 'FAILED: ' + failures + ' check(s)' : 'all checks passed');
 process.exit(failures ? 1 : 0);
 NODEEOF

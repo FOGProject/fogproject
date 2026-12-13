@@ -7272,7 +7272,7 @@ function reinitialize() {
    * runs this again on every one of them.
    */
   var setupBootFilePickers = function() {
-    var MANUAL = '__fog_manual__'; // FOGPage::BOOT_MANUAL_VALUE
+    var MANUAL = FOG_BOOT_MANUAL;
     $(document)
       .off('change.fogBootFile')
       .on('change.fogBootFile', '.fog-bootfile-picker', function() {
@@ -8031,8 +8031,39 @@ function fogEditConflictAfter(after, base, res, tab) {
       return;
     }
     input.trigger('change');
+    fogEditConflictBootFile(input);
     base.fields[c.field] = c.theirsHash;
   });
+}
+// A boot-file field (kernel, init) is a text input that posts plus an
+// unnamed picker that only writes forward into it (setupBootFilePickers).
+// Take theirs sets the text input, so point the picker at the same file,
+// or at "Enter a name manually" when the picker does not offer it, and show
+// the text input in that case. Without this the picker keeps showing the
+// discarded file while the form posts theirs.
+// The picker's "Enter a name manually" option: FOGPage::BOOT_MANUAL_VALUE.
+var FOG_BOOT_MANUAL = '__fog_manual__';
+function fogEditConflictBootFile(input) {
+  if (!input.hasClass('fog-bootfile-value')) {
+    return;
+  }
+  var picker = $('#' + input.attr('id') + '-picker'),
+    value = String(input.val() == null ? '' : input.val());
+  if (!picker.length) {
+    return;
+  }
+  var offered = picker.find('option').filter(function() {
+    return this.value === value;
+  }).length > 0;
+  // change.select2 redraws the select2 box only; it does not run the
+  // picker's own change handler, which would write back into the input.
+  picker.val(offered ? value : FOG_BOOT_MANUAL).trigger('change.select2');
+  input.toggleClass('d-none', offered);
+  // The server's "not a recognized file" note is stale once the value is a
+  // file the picker offers. For a name it does not offer, it still holds.
+  if (offered) {
+    picker.closest('.fog-bootfile').find('.fog-bootfile-note').remove();
+  }
 }
 // Has the user changed this input from what the page loaded?
 function fogEditConflictChanged(el) {
