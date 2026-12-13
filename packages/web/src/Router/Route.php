@@ -17423,7 +17423,7 @@ class Route extends FOGBase
         );
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
-            if (count($vars->hosts ?: [])) {
+            if (count($vars->hosts ?? [])) {
                 $c->addHost($vars->hosts);
             }
             // Store the data and recreate.

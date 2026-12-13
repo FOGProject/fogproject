@@ -87,8 +87,9 @@ function apiRouteRigHook($db)
     // GET /system/export dumps the database with the installer's generated
     // config (DATABASE_*). The scratch database, by its unix socket: the
     // dsn's `host=` form takes the socket as a second DSN part.
-    // DATABASE_NAME is already the scratch database (the real-database bind
-    // defines it), so only the others are set here.
+    // DATABASE_NAME is the scratch database, from SNAP_REAL_DB: the child
+    // needs the constant defined. Each constant is set only when not defined
+    // already (the real-database bind may have defined it).
     if (1 === preg_match('/unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $sock)) {
         foreach (
             [
@@ -148,9 +149,6 @@ if (null === $validator) {
  * stale entry fails. CFW_SKIP_COUNT pins the expanded count.
  */
 const CFW_SKIP = [
-    'PUT /{class}/join' => 'Bulk update by a list of ids: the same model code as PUT /{class}/{id}, which is walked.',
-    'POST /{class}/join' => 'Bulk update (group only): the same model code as PUT /{class}/{id}, which is walked.',
-    'POST /{class}/import' => 'Multipart CSV upload: the same create code as POST /{class}, which is walked.',
     'POST /{class}/{id}/task' => 'Creates a task: WoL broadcast, SSH to the TFTP host and storage node probes (side-effects.md).',
     'DELETE /{class}/{id}/cancel' => 'Cancels a task: UbootTftpSync opens an SSH connection (side-effects.md).',
     'POST /{class}/createwithfile' => 'SFTP upload to the master storage node (side-effects.md).',
@@ -159,7 +157,6 @@ const CFW_SKIP = [
     'POST /{class}/{id}/pin' => 'Boot pin: needs a live boot session and a node (side-effects.md).',
     'POST /{class}/{id}/verify' => 'Image verification: a job for a storage node daemon (side-effects.md).',
     'GET /{class}/{id}/integrity' => 'Reads the image files on a storage node (side-effects.md).',
-    'POST /{class}/{id}/seat/remove' => 'Removes a host seat through the agent channel (agent scope).',
     'POST /webhook/{id}/test' => 'Outbound HTTP through Webhook/Transport.php (side-effects.md).',
     'POST /webhook/delivery/{id}/redeliver' => 'Needs a dead delivery and sends outbound HTTP (side-effects.md).',
     'POST /network/leases/import' => 'Imports DHCP leases from a file the server reads.',
@@ -176,13 +173,19 @@ const CFW_SKIP = [
     'GET /agent/v1/payload/{capability}/{id}' => 'Out of scope (ADR 0050 / brief): the agent channel.',
 ];
 /**
- * Skipped on the unversioned prefix only. The v1 document does not list it:
- * the router answers 404 for every /api/v1/agent/* path (Route::__construct(),
- * the agent channel has its own version). The four agent management routes
- * (enrollments, tokens, token mint, token revoke) are walked.
+ * Skipped on the unversioned prefix only. The v1 document does not list the
+ * /agent/ management routes: the router answers 404 for every /api/v1/agent/*
+ * path (Route::__construct(), the agent channel has its own version). All of
+ * them are walked now (enrollments, tokens, token mint, token revoke, deny and
+ * an unknown action), so the list is empty.
  */
-const CFW_SKIP_UNVERSIONED = [
-    'POST /agent/enrollment/{id}/{action}' => 'Needs an enrollment with a CSR and issues a certificate (agent scope).',
+const CFW_SKIP_UNVERSIONED = [];
+/**
+ * A walked operation with one action left out, and why. The operation counts
+ * as walked; the walk checks it was.
+ */
+const CFW_PARTLY_WALKED = [
+    'POST /agent/enrollment/{id}/{action}' => 'The approve action is not walked: it issues a certificate (agent scope). Deny and an unknown action are.',
 ];
 /**
  * Walked operations that never answer 2xx in this rig, with the reason. Their
@@ -208,6 +211,12 @@ const CFW_LOG_ALLOWED = [
     ],
 ];
 /**
+ * Fields the create loop may drop because the server refuses the fixture's value,
+ * with the reason. "POST /path: field". Any other drop is a finding. May only
+ * shrink: an entry that was not dropped this run fails until it is removed.
+ */
+const CFW_DROP_ALLOWED = [];
+/**
  * Operations whose body may carry a stored secret, by design, with the reason.
  * Their child log is still scanned.
  */
@@ -215,8 +224,8 @@ const CFW_SECRETS_BY_DESIGN = [
     'GET /system/export' => 'The response is a dump of the whole database, credentials included: a backup, admin only.',
 ];
 /** The expanded skip counts. They may only go down: lower one with its entry. */
-const CFW_SKIP_COUNT = 115;
-const CFW_SKIP_COUNT_UNVERSIONED = 116;
+const CFW_SKIP_COUNT = 37;
+const CFW_SKIP_COUNT_UNVERSIONED = 37;
 
 /**
  * The document as a response sees it: no writeOnly property, and none in a
@@ -290,15 +299,17 @@ function cfwIsolate()
     // a directory of the same name, not a path built from the pid.
     $work = (string)tempnam(sys_get_temp_dir(), 'fog-cfw-');
     unlink($work);
-    mkdir($work, 0700);
     $base = $work . '/base';
     $pki = $work . '/pki';
     $sysnet = $work . '/sysnet';
-    mkdir($base, 0700, true);
-    mkdir($pki, 0700, true);
     // GET /bandwidth/{dev} reads /sys/class/net/<dev>/statistics. The route
     // reads that path from a static the child points here: one fake interface.
-    mkdir($sysnet . '/cfwnet0/statistics', 0700, true);
+    foreach ([$work, $base, $pki, $sysnet . '/cfwnet0/statistics'] as $dir) {
+        if (!is_dir($dir) && !mkdir($dir, 0700, true)) {
+            echo 'FAIL ' . basename(__FILE__) . ": cannot make the work directory $dir\n";
+            exit(1);
+        }
+    }
     file_put_contents($sysnet . '/cfwnet0/statistics/tx_bytes', "1000\n");
     file_put_contents($sysnet . '/cfwnet0/statistics/rx_bytes', "2000\n");
     register_shutdown_function('cfwRemove', $work);
@@ -609,6 +620,7 @@ $find = static function ($key, $msg) use (&$findings) {
 };
 // A generator: `$r = yield from $walk(...)` sends the request and checks it.
 $logAllowedSeen = [];  // CFW_LOG_ALLOWED entries whose line appeared
+$dropSeen = [];  // "POST /path: field": a create that dropped a field the server refused
 $walk = static function ($method, $template, $path, $body = null, array $more = []) use ($request, $doc, $validator, $defsId, $problemRef, &$canaries, $allow, &$seen, &$logAllowedSeen, $classes, $find, $cfg) {
     $key = strtoupper($method) . ' ' . $template;
     $r = yield $request($method, $path, $body, $more);
@@ -738,7 +750,7 @@ foreach ($classes as $info) {
 }
 $probes = [];
 $expanded = [];  // class => true: its ?expand=all list was read
-$classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso, $iso, $classes, $spares, &$canaries, &$gapSkips, &$probes, &$expanded) {
+$classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso, $iso, $classes, $spares, $pdo, $find, &$dropSeen, &$canaries, &$gapSkips, &$probes, &$expanded) {
     $table = $info['table'];
     $tpl = '/' . $class;
     $has = static function ($method, $template) use ($doc) {
@@ -796,6 +808,47 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
             }
         }
         return;
+    }
+    // POST /group/join: get or create by name. The first call creates, the
+    // second finds the same group; the rows it made are deleted again.
+    if ($has('POST', "$tpl/join")) {
+        $joinName = 'cfwjoin' . substr(md5($class), 0, 4);
+        yield from $walk('POST', "$tpl/join", "$tpl/join", ['names' => [$joinName]]);
+        yield from $walk('POST', "$tpl/join", "$tpl/join", ['names' => [$joinName]]);
+        $r = yield from $walk('GET', "$tpl/search/{item}", "$tpl/search/$joinName");
+        foreach ((array)($r['json']->data ?? []) as $made) {
+            yield from $walk('DELETE', "$tpl/{id}", "$tpl/" . (int)$made->id);
+        }
+    }
+    // POST /{class}/import: the export document, read back as the input. The
+    // input is built in the work dir. The first import sends every row back
+    // (all are on the server: reported and skipped); the second sends one row
+    // under a new name, and what it made is deleted again.
+    if ($has('POST', "$tpl/import") && $has('GET', "$tpl/export")) {
+        $r = yield from $walk('GET', "$tpl/export", "$tpl/export");
+        $export = json_decode($r['body'], true);
+        if (is_array($export) && isset($export['rows'][0]) && is_array($export['rows'][0])) {
+            $file = $iso['work'] . '/import-' . $class . '.json';
+            file_put_contents($file, json_encode($export));
+            yield from $walk('POST', "$tpl/import", "$tpl/import", (string)file_get_contents($file));
+            $impName = 'cfwimp' . substr(md5($class), 0, 6);
+            $one = $export;
+            $one['rows'] = [$export['rows'][0]];
+            unset($one['rows'][0]['id']);
+            foreach (['name', 'username'] as $nameField) {
+                if (array_key_exists($nameField, $one['rows'][0])) {
+                    $one['rows'][0][$nameField] = $impName;
+                }
+            }
+            file_put_contents($file, json_encode($one));
+            yield from $walk('POST', "$tpl/import", "$tpl/import", (string)file_get_contents($file));
+            if ($has('GET', "$tpl/search/{item}")) {
+                $r = yield from $walk('GET', "$tpl/search/{item}", "$tpl/search/$impName");
+                foreach ((array)($r['json']->data ?? []) as $made) {
+                    yield from $walk('DELETE', "$tpl/{id}", "$tpl/" . (int)$made->id);
+                }
+            }
+        }
     }
     if (!$has('POST', $tpl) || !is_array($template)) {
         return;
@@ -883,6 +936,16 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
             foreach ((array)($r['json']->errors ?? []) as $e) {
                 $f = (string)($e->field ?? '');
                 if (isset($body[$f]) && is_string($body[$f]) && !isset($props[$f]['x-fog-references']) && 'id' !== strtolower(substr($f, -2)) && 1 !== preg_match('/^\d{4}-\d\d-\d\d/', $body[$f])) {
+                    // The 409 must be true: a row has to hold the value sent
+                    // in that field's column. If none does, it is a finding.
+                    $column = $props[$f]['x-fog-column'] ?? null;
+                    if (null !== $column) {
+                        $held = $pdo->prepare('SELECT COUNT(*) FROM `' . $classes[$class]['table'] . '` WHERE `' . $column . '` = ?');
+                        $held->execute([$body[$f]]);
+                        if (0 === (int)$held->fetchColumn()) {
+                            $find("POST $tpl", "POST $tpl [409]: resource.duplicate on $f, and no row holds the value sent (409 on a value no row holds)");
+                        }
+                    }
                     $body[$f] = 1 === preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i', $body[$f])
                         ? sprintf('aa:bb:cc:ee:ff:%02x', 16 + $try)
                         : substr($body[$f], 0, -1) . chr(97 + $try);
@@ -905,6 +968,16 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         if (!count($named)) {
             break;
         }
+        // Dropping a field the server refused hides a bad fixture or a bad
+        // document: each drop is a finding unless it is pinned with a reason.
+        // (A readOnly field was never sent, so a field here is a writable one.)
+        foreach ($named as $f) {
+            $dropKey = "POST $tpl: $f";
+            $dropSeen[$dropKey] = true;
+            if (!array_key_exists($dropKey, CFW_DROP_ALLOWED)) {
+                $find("POST $tpl", "POST $tpl [{$r['status']}]: the server refused the writable field $f, and the walk dropped it to go on (not pinned in CFW_DROP_ALLOWED)");
+            }
+        }
         $body = array_diff_key($body, array_flip($named));
     }
     $target = $new ?: end($ids);
@@ -915,12 +988,18 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];
     yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", $patch ?: new \stdClass());
+    // PUT /{class}/join: the same fields for every id named. The row this job
+    // made, and no ids at all (matches nothing, still 202).
+    if ($has('PUT', "$tpl/join")) {
+        yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => [$target]]);
+        yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => []]);
+    }
     yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
     yield from $walk('GET', "$tpl/{id}", "$tpl/$target");
 };
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
-$fixedJob = static function () use ($walk, $rowIds, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes) {
+$fixedJob = static function () use ($walk, $rowIds, $pdo, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes) {
     // The server's own network statistics, from the fake interface the parent
     // made (the child points Route::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
@@ -953,7 +1032,21 @@ $fixedJob = static function () use ($walk, $rowIds, &$hook, $doc, $iso, $allow, 
         }
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
         yield from $walk('DELETE', '/agent/token/{id}', "/agent/token/$minted");
+        // Deny a pending enrollment, deny it again (not pending: 409) and an
+        // unknown action (404). Approve is not walked: it issues a certificate.
+        $enrollments = $rowIds('agentEnrollment');
+        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
+        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
+        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[1]}/cfwunknown");
+        yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
     }
+    // Remove an agent seat of a host (the host channel, not /agent/v1/*): a
+    // seat row made here, then a seat that is not there (404), and no os (400).
+    $seatHost = $rowIds('hosts')[0];
+    $pdo->prepare('INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (?, ?, ?)')->execute([$seatHost, 'cfwos', str_repeat('c', 64)]);
+    yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", ['os' => 'cfwos']);
+    yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", ['os' => 'cfwos']);
+    yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", new \stdClass());
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");
@@ -1052,6 +1145,8 @@ foreach (array_keys($skipList) as $entry) {
     }
 }
 $t->check('every skip entry names an operation the document has (stale: ' . implode('; ', $staleSkips) . ')', !count($staleSkips));
+$partly = array_diff(array_keys(CFW_PARTLY_WALKED), array_keys($seen));
+$t->check('every partly walked operation was walked' . ($cfg['versioned'] ? ' (the unversioned prefix only)' : '') . ' (not walked: ' . implode('; ', $cfg['versioned'] ? [] : $partly) . ')', $cfg['versioned'] || !count($partly));
 $gap = array_intersect_key($operations, array_flip(array_keys($gapSkips)));
 $neither = array_diff_key($operations, $seen, $skipped, $gapSkips);
 $t->check(count($neither) . ' operations are neither walked nor skipped: ' . implode('; ', array_slice(array_keys($neither), 0, 12)), !count($neither));
@@ -1107,6 +1202,8 @@ $t->check(
 
 // ---- the log-warning allow-list may only shrink: an entry whose line never
 // appeared this run is stale.
+$staleDrop = array_diff(array_keys(CFW_DROP_ALLOWED), array_keys($dropSeen));
+$t->check('every pinned dropped field was still dropped (now fine, remove: ' . implode('; ', $staleDrop) . ')', !count($staleDrop));
 $staleLog = array_diff(array_keys(CFW_LOG_ALLOWED), array_keys($logAllowedSeen));
 $t->check('every pinned log-warning entry still logs its line (now fine, remove: ' . implode('; ', $staleLog) . ')', !count($staleLog));
 
@@ -1133,7 +1230,11 @@ $t->check('every secret-looking column of a seeded table holds a canary in the f
 // own columns.
 $stores = ['auditLog', 'auditChange', 'history', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'apiIdempotencyKeys'];
 $stored = [];
-foreach ($stores as $store) {
+$storesKnown = array_filter($stores, static function ($store) use ($manifest) {
+    return isset($manifest['tables'][$store]);
+});
+$t->check('every record store is a table of the manifest (' . count($stores) . ')', count($stores) === count($storesKnown));
+foreach ($storesKnown as $store) {
     $textCols = [];
     foreach ($manifest['tables'][$store]['columns'] as $col => $def) {
         if (in_array(cfxParseColumn($def)['type'], ['varchar', 'char', 'text', 'mediumtext', 'longtext', 'tinytext', 'blob', 'longblob', 'json'], true)) {
@@ -1156,9 +1257,6 @@ foreach ($stores as $store) {
 $t->check(count($stored) . ' record stores carry a canary: ' . implode('; ', array_map(static function ($k, $v) {
     return "$k ($v)";
 }, array_keys($stored), $stored)), !count($stored));
-$t->check('every record store is a table of the manifest', 7 === count(array_filter($stores, static function ($store) use ($manifest) {
-    return isset($manifest['tables'][$store]);
-})));
 // A class that documents ?expand is read with it once.
 $documentsExpand = [];
 foreach ($classes as $class => $info) {
@@ -1218,5 +1316,13 @@ if (isset($cfg['extraChecks'])) {
 if ($dump) {
     echo count($seen), " operations walked, {$timing['n']} requests, ", round($timing['ms'] / max(1, $timing['n'])), ' ms each, ', round($wall, 1), " s wall\n";
     echo 'skipped ', count($skipped), ', gap ', count($gap), ', no 2xx: ', count($never2xx), "\n", implode("\n", $never2xx), "\n";
+    // CFW_DUMP=/join|/import|seat answers: the statuses seen for the operations that match.
+    if (1 === preg_match('/[a-z]/', (string)$dump) && '1' !== $dump) {
+        foreach ($seen as $op => $statuses) {
+            if (1 === preg_match('#' . str_replace('#', '\#', $dump) . '#', $op)) {
+                echo "$op: ", json_encode($statuses), "\n";
+            }
+        }
+    }
 }
 $t->finish();

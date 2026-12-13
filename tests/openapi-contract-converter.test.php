@@ -417,4 +417,21 @@ $t->check('v1 host.deployed accepts null', [] === openapi_contract_validate($val
 $t->check('v1 host.deployed accepts a date-time', [] === openapi_contract_validate($validator, '2026-12-12T00:00:00Z', $conv, $defs));
 $t->check('v1 host.deployed refuses a SQL datetime', [] !== openapi_contract_validate($validator, '2026-12-12 00:00:00', $conv, $defs));
 
+// Unversioned multicast session: a single GET of a session with no image sends
+// an Image with every field null. It has to fit the null-id arm of
+// MulticastSession.image and no other arm (a oneOf fails on two matches).
+$doc = \FOG\Router\OpenAPI::document(false);
+$defs = openapi_contract_defs($doc, false);
+$arms = $doc['components']['schemas']['Multicastsession']['properties']['image']['oneOf'];
+$allNull = array_fill_keys(array_keys($doc['components']['schemas']['Image']['properties']), null);
+$fits = [];
+foreach ($arms as $i => $arm) {
+    $open = [];
+    $fits[$i] = [] === openapi_contract_validate($validator, json_decode(json_encode($allNull), false), openapi_contract_convert($arm, false, $open), $defs);
+}
+$t->check('the unversioned image has 3 arms: an id string, the Image, the null-id object', 3 === count($arms) && isset($arms[1]['$ref']) && isset($arms[2]['properties']['id']));
+$t->check('an all-null Image fits exactly one arm of MulticastSession.image, the null-id one', [false, false, true] === $fits);
+$open = [];
+$t->check('an all-null Image validates against the whole image schema', [] === openapi_contract_validate($validator, json_decode(json_encode($allNull), false), openapi_contract_convert($doc['components']['schemas']['Multicastsession']['properties']['image'], false, $open), $defs));
+
 $t->finish();

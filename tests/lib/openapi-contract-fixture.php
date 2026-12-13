@@ -764,9 +764,10 @@ const CFX_SECRET_CANNOT_COUNT = 5;
  * that cannot hold one (a type that is not text of 20 characters or more, or a
  * foreign key, whose value the seeder takes from the parent row).
  *
- * @return array planted, exempt, cannot, unknownExempt: table => [column => true]
- *               (cannot: column => reason); unknownExempt lists exempt entries
- *               that name no manifest column
+ * @return array planted, exempt, cannot, unseeded, unknownExempt: table.column
+ *               => true (exempt: the reason; cannot: column => reason);
+ *               unseeded lists columns of a table the fixture has no rows for;
+ *               unknownExempt lists exempt entries that name no manifest column
  */
 function cfxPatternColumns()
 {
