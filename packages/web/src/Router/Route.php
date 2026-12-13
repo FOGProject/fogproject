@@ -17423,7 +17423,9 @@ class Route extends FOGBase
         );
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
-            if (count($vars->hosts ?? [])) {
+            // `?? null` keeps a missing key quiet; `?: []` keeps the old
+            // handling of a falsy value (false, "", 0): no hosts, still 201.
+            if (count(($vars->hosts ?? null) ?: [])) {
                 $c->addHost($vars->hosts);
             }
             // Store the data and recreate.

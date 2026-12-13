@@ -815,6 +815,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         $joinName = 'cfwjoin' . substr(md5($class), 0, 4);
         yield from $walk('POST', "$tpl/join", "$tpl/join", ['names' => [$joinName]]);
         yield from $walk('POST', "$tpl/join", "$tpl/join", ['names' => [$joinName]]);
+        // A falsy `hosts` ("", false, 0) means no hosts: still 201. A PHP 8
+        // TypeError here would answer 500 on a frozen status.
+        $r = yield from $walk('POST', "$tpl/join", "$tpl/join", ['names' => [$joinName], 'hosts' => '']);
+        $probes['group join with falsy hosts'] = $r['status'];
         $r = yield from $walk('GET', "$tpl/search/{item}", "$tpl/search/$joinName");
         foreach ((array)($r['json']->data ?? []) as $made) {
             yield from $walk('DELETE', "$tpl/{id}", "$tpl/" . (int)$made->id);
@@ -933,19 +937,32 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         // 409 names the field; send a new value (never a date or a reference).
         if ($duplicate) {
             $fresh = false;
+            // The 409 must be true. A composite unique key names every clashing
+            // field, so ONE row has to hold all the values sent, together, in
+            // the named fields' columns. If none does, it is a finding.
+            $match = [];
+            foreach ((array)($r['json']->errors ?? []) as $e) {
+                $f = (string)($e->field ?? '');
+                $column = $props[$f]['x-fog-column'] ?? null;
+                if (null === $column || !array_key_exists($f, $body)) {
+                    $match = [];
+                    break;
+                }
+                $match[$column] = $body[$f];
+            }
+            if (count($match)) {
+                $where = implode(' AND ', array_map(static function ($column) {
+                    return '`' . $column . '` = ?';
+                }, array_keys($match)));
+                $held = $pdo->prepare('SELECT COUNT(*) FROM `' . $classes[$class]['table'] . '` WHERE ' . $where);
+                $held->execute(array_values($match));
+                if (0 === (int)$held->fetchColumn()) {
+                    $find("POST $tpl", "POST $tpl [409]: resource.duplicate on " . implode('+', array_keys($match)) . ', and no one row holds the value(s) sent (409 on a value no row holds)');
+                }
+            }
             foreach ((array)($r['json']->errors ?? []) as $e) {
                 $f = (string)($e->field ?? '');
                 if (isset($body[$f]) && is_string($body[$f]) && !isset($props[$f]['x-fog-references']) && 'id' !== strtolower(substr($f, -2)) && 1 !== preg_match('/^\d{4}-\d\d-\d\d/', $body[$f])) {
-                    // The 409 must be true: a row has to hold the value sent
-                    // in that field's column. If none does, it is a finding.
-                    $column = $props[$f]['x-fog-column'] ?? null;
-                    if (null !== $column) {
-                        $held = $pdo->prepare('SELECT COUNT(*) FROM `' . $classes[$class]['table'] . '` WHERE `' . $column . '` = ?');
-                        $held->execute([$body[$f]]);
-                        if (0 === (int)$held->fetchColumn()) {
-                            $find("POST $tpl", "POST $tpl [409]: resource.duplicate on $f, and no row holds the value sent (409 on a value no row holds)");
-                        }
-                    }
                     $body[$f] = 1 === preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i', $body[$f])
                         ? sprintf('aa:bb:cc:ee:ff:%02x', 16 + $try)
                         : substr($body[$f], 0, -1) . chr(97 + $try);
@@ -1280,6 +1297,10 @@ $t->check(
 // validation.* codes), and hostID sent to hostdirectory is refused the same way.
 $refused = $cfg['versioned'] ? 422 : 400;
 $t->check(
+    'POST /group/join with a falsy hosts ("") answers 201 (got ' . json_encode($probes['group join with falsy hosts'] ?? null) . ')',
+    count($only) > 0 || 201 === ($probes['group join with falsy hosts'] ?? null)
+);
+$t->check(
     'POST /hostdirectory and POST /task answer only ' . $refused . ' (saw '
     . json_encode(array_keys($seen['POST /hostdirectory'] ?? [])) . ' and ' . json_encode(array_keys($seen['POST /task'] ?? [])) . ')',
     array_keys($seen['POST /hostdirectory'] ?? []) === [$refused] && array_keys($seen['POST /task'] ?? []) === [$refused]
@@ -1316,12 +1337,15 @@ if (isset($cfg['extraChecks'])) {
 if ($dump) {
     echo count($seen), " operations walked, {$timing['n']} requests, ", round($timing['ms'] / max(1, $timing['n'])), ' ms each, ', round($wall, 1), " s wall\n";
     echo 'skipped ', count($skipped), ', gap ', count($gap), ', no 2xx: ', count($never2xx), "\n", implode("\n", $never2xx), "\n";
-    // CFW_DUMP=/join|/import|seat answers: the statuses seen for the operations that match.
-    if (1 === preg_match('/[a-z]/', (string)$dump) && '1' !== $dump) {
-        foreach ($seen as $op => $statuses) {
-            if (1 === preg_match('#' . str_replace('#', '\#', $dump) . '#', $op)) {
-                echo "$op: ", json_encode($statuses), "\n";
-            }
+}
+// CFW_STATUS=<regex>: print the statuses seen for each operation that matches,
+// for example CFW_STATUS='/join|/import|seat'. It is separate from CFW_DUMP,
+// which is a flag.
+$statusRegex = (string)getenv('CFW_STATUS');
+if ('' !== $statusRegex) {
+    foreach ($seen as $op => $statuses) {
+        if (1 === preg_match('#' . str_replace('#', '\#', $statusRegex) . '#', $op)) {
+            echo "$op: ", json_encode($statuses), "\n";
         }
     }
 }
