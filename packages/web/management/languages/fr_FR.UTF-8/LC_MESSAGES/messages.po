@@ -5492,6 +5492,10 @@ msgstr "Échec depuis"
 msgid "Failure Rate, Last %d Days"
 msgstr ""
 
+#, fuzzy
+msgid "Failure report"
+msgstr "Rapport de flotte"
+
 msgid "Failures"
 msgstr "Échecs"
 
@@ -9099,6 +9103,10 @@ msgstr "Aucune base de données disponible"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "mais a récemment échoué pour cet hôte"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No external data to download the file from"
 msgstr "Aucune source externe disponible pour télécharger le fichier"

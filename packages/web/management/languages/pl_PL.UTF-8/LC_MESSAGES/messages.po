@@ -5472,6 +5472,10 @@ msgstr "Błędy występują od"
 msgid "Failure Rate, Last %d Days"
 msgstr ""
 
+#, fuzzy
+msgid "Failure report"
+msgstr "Raport floty komputerów"
+
 msgid "Failures"
 msgstr "Niepowodzenia"
 
@@ -9059,6 +9063,10 @@ msgstr "Brak bazy danych do wykorzystania"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "ale ostatnio wystąpił błąd na tym komputerze"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No external data to download the file from"
 msgstr "Brak zewnętrznego źródła pobierania pliku"

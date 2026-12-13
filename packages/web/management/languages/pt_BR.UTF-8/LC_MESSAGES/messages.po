@@ -5964,6 +5964,10 @@ msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
+msgid "Failure report"
+msgstr "Relatório"
+
+#, fuzzy
 msgid "Failures"
 msgstr "fracassado"
 
@@ -10010,6 +10014,10 @@ msgstr "Nenhum banco de dados para trabalhar fora"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "está aberto, mas recentemente falhou para este alojamento"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "Não há snapins associados a este alojamento"
 
 msgid "No external data to download the file from"
 msgstr ""

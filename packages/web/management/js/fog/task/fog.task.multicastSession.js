@@ -98,16 +98,14 @@
             if (type !== 'display') {
               return data;
             }
-            // A Failed host with a FOS report links to it (#2780).
-            return $.escapeHtml(data) + ' <i class="fas fa-'
-              + $.escapeHtml(row.stateicon) + '"></i>'
-              + (row.report ?
-                ' <button type="button" class="btn btn-sm btn-outline-danger '
-                + 'multicast-session-report" data-hostid="'
-                + (parseInt(row.hostid, 10) || 0) + '" data-taskid="'
-                + (parseInt(row.taskid, 10) || 0) + '">'
-                + $.escapeHtml(i18n.reportButton) + '</button>' :
-                '');
+            var text = $.escapeHtml(data) + ' <i class="fas fa-'
+              + $.escapeHtml(row.stateicon) + '"></i>';
+            // A failed host's state opens its Task Logs error report.
+            if (row.failed) {
+              text = '<a href="#" class="multicast-session-fail">'
+                + text + '</a>';
+            }
+            return text;
           },
           targets: 1
         },
@@ -420,48 +418,37 @@
     );
   });
 
-  // The FOS report of a Failed host (#2780). The text is in the row the grid
-  // already has, so opening the modal costs no request. Written with .text(),
-  // because it is sent by whatever called the FOS endpoint.
-  var reportModal = $('#multicast-session-report-modal'),
-    reportCopy = $('#multicast-session-report-copy');
-  $table.on('click', '.multicast-session-report', function(e) {
+  // A failed host's report (Task Logs error row). The modal is filled from
+  // the row the grid holds, so opening it costs no request.
+  var failModal = $('#multicast-session-fail-modal'),
+    failText = $('#multicast-session-fail-text');
+  $table.on('click', 'a.multicast-session-fail', function(e) {
     e.preventDefault();
-    var row = table && table.row($(this).closest('tr')).data();
-    if (!row) {
+    var row = table.row($(this).closest('tr')).data() || {};
+    $('#multicast-session-fail-host').text(row.hostname || '');
+    $('#multicast-session-fail-time').text(row.failTime || '');
+    failText.text(row.failText || i18n.failNone);
+    failModal.modal('show');
+  });
+  $('#multicast-session-fail-copy').on('click', function() {
+    var btn = $(this),
+      label = btn.text(),
+      done = function() {
+        btn.text(i18n.copied);
+        setTimeout(function() {
+          btn.text(label);
+        }, 1500);
+      },
+      text = failText.text();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done);
       return;
     }
-    $('#multicast-session-report-time').text(
-      (row.hostname || '') + (row.reporttime ?
-        ' - ' + fmt('reportTime', [row.reporttime]) : '')
-    );
-    $('#multicast-session-report-text').text(row.report || '');
-    reportCopy.text(i18n.copy);
-    reportModal.modal('show');
-  });
-  reportCopy.on('click', function() {
-    // Failure time first, so a pasted report carries it.
-    var text = $('#multicast-session-report-time').text() + '\n\n'
-      + $('#multicast-session-report-text').text(),
-      done = function() {
-        reportCopy.text(i18n.copied);
-      },
-      fallback = function() {
-        var ta = $('<textarea readonly></textarea>').val(text)
-          .css({position: 'fixed', top: 0, left: 0, opacity: 0})
-          .appendTo(reportModal);
-        ta[0].select();
-        try {
-          document.execCommand('copy');
-          done();
-        } catch (err) {}
-        ta.remove();
-      };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, fallback);
-    } else {
-      fallback();
-    }
+    var area = $('<textarea>').val(text).appendTo(failModal);
+    area[0].select();
+    document.execCommand('copy');
+    area.remove();
+    done();
   });
 
   // Retry incomplete hosts (#2259). The button opens a list of the hosts

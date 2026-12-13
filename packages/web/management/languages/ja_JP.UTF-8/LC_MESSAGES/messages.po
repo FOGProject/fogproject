@@ -5480,6 +5480,10 @@ msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
+msgid "Failure report"
+msgstr "管理対象ホスト全体のレポート"
+
+#, fuzzy
 msgid "Failures"
 msgstr "失敗しました"
 
@@ -9094,6 +9098,10 @@ msgstr "使用するデータベースがありません"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "このホストに有効なイメージが定義されていません"
+
+#, fuzzy
+msgid "No error report was recorded for this task."
+msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No external data to download the file from"
 msgstr "ファイルのダウンロード元となる外部データがありません"

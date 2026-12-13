@@ -767,22 +767,32 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
-        // The FOS report of a Failed host (#2780). Filled by the JS from the
-        // row; Copy puts the text on the clipboard.
+        // The failure report of one host: opened from a Failed state cell and
+        // filled by the script from the latest payload. Dismiss only, and a
+        // Copy for the report text.
         echo self::makeModal(
-            'multicast-session-report-modal',
-            '<h4 class="card-title">' . _('FOS report') . '</h4>',
-            '<p class="text-muted" id="multicast-session-report-time"></p>'
-            . '<pre id="multicast-session-report-text" class="mb-0" '
-            . 'style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>',
+            'multicast-session-fail-modal',
+            '<h4 class="card-title">'
+            . \Initiator::e(_('Failure report'))
+            . '</h4>',
+            '<dl class="row mb-0">'
+            . '<dt class="col-sm-3">' . \Initiator::e(_('Host')) . '</dt>'
+            . '<dd class="col-sm-9" id="multicast-session-fail-host"></dd>'
+            . '<dt class="col-sm-3">' . \Initiator::e(_('Time')) . '</dt>'
+            . '<dd class="col-sm-9" id="multicast-session-fail-time"></dd>'
+            . '<dt class="col-sm-3">' . \Initiator::e(_('Message')) . '</dt>'
+            . '<dd class="col-sm-9"><pre class="mb-0" '
+            . 'id="multicast-session-fail-text" '
+            . 'style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>'
+            . '</dd></dl>',
             self::makeButton(
-                'multicast-session-report-close',
+                'multicast-session-fail-close',
                 _('Close'),
                 'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
+                'type="button" data-bs-dismiss="modal"'
             )
             . self::makeButton(
-                'multicast-session-report-copy',
+                'multicast-session-fail-copy',
                 _('Copy'),
                 'btn btn-primary float-end',
                 'type="button"'
@@ -907,14 +917,11 @@ class TaskManagement extends FOGPage
                 'Two or more hosts get one new multicast session. '
                 . 'One host gets a unicast deploy.'
             ),
-            'retryNone' => _('No host can be retried.'),
-            'retryOpen' => _('Open the new session'),
-            // The FOS report of a Failed host (#2780).
-            'reportButton' => _('Report'),
-            'reportTitle' => _('FOS report'),
-            'reportTime' => _('Failed at %s'),
+            'failNone' => _('No error report was recorded for this task.'),
+            'copied' => _('Copied'),
             'copy' => _('Copy'),
-            'copied' => _('Copied')
+            'retryNone' => _('No host can be retried.'),
+            'retryOpen' => _('Open the new session')
         ];
     }
     /**
@@ -2649,15 +2656,16 @@ class TaskManagement extends FOGPage
         $links = $topology
             ? HostNetworkNeighborManager::sessionLinks(array_keys($hostNames))
             : [];
-        // The FOS report of every Failed task, in one query (#2780).
-        $failedStateID = (int)TaskState::getFailedState();
+        // The FOS error report of each failed task, from Task Logs: the
+        // newest error row, one query for all the failed tasks.
+        $failedState = (int)TaskState::getFailedState();
         $failedTaskIDs = [];
         foreach ($tasks as $task) {
-            if ((int)$task->stateID === $failedStateID) {
+            if ((int)$task->stateID === $failedState) {
                 $failedTaskIDs[] = (int)$task->id;
             }
         }
-        $reports = self::_failureReports($failedTaskIDs);
+        $failReports = self::_failureReports($failedTaskIDs);
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
@@ -2673,15 +2681,14 @@ class TaskManagement extends FOGPage
             $hostID = (int)$task->hostID;
             $client = [
                 'hostid' => $hostID,
-                'taskid' => (int)$task->id,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
                 'state' => (string)($states[$stateID]->name ?? ''),
                 'stateicon' => (string)($states[$stateID]->icon ?? ''),
-                // What FOS reported when it failed the task, and when. Empty
-                // for a task that did not fail, or failed with no report.
-                'report' => $reports[(int)$task->id]['text'] ?? '',
-                'reporttime' => $reports[(int)$task->id]['time'] ?? '',
+                // The state cell links to the failure report when true.
+                'failed' => $stateID === $failedState,
+                'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
+                'failText' => $failReports[(int)$task->id]['failText'] ?? '',
                 // Same fields, same names, as the Active Tasks progress cell.
                 'percent' => (string)$task->percent,
                 'pct' => (int)$task->pct,
@@ -2732,12 +2739,6 @@ class TaskManagement extends FOGPage
                 [['db' => 'hnnDate', 'dt' => 'discovered']]
             );
         }
-        // The report's time in the viewer's zone, as the discovery date is.
-        $clients = FOGManagerController::displayDates(
-            $clients,
-            'taskLog',
-            [['db' => 'createTime', 'dt' => 'reporttime']]
-        );
         usort(
             $clients,
             function ($a, $b) {
@@ -2799,42 +2800,56 @@ class TaskManagement extends FOGPage
         ];
     }
     /**
-     * The latest FOS error report of each of the given tasks (#2780).
+     * The newest Task Logs error report of each of the given tasks.
      *
-     * TaskError writes one `error` taskLog row when FOS fails a task, with
-     * the whole diagnostic text. The session page shows it from the Failed
-     * host's row, so an admin need not go to the Task Logs tab. One query for
-     * all the tasks; an empty list sends none.
+     * One query for all of them. A task with no error row has no entry.
      *
-     * @param array $taskIDs The failed tasks' ids.
+     * @param int[] $taskIDs The failed tasks' ids.
      *
-     * @return array task id => ['text' => string, 'time' => string].
+     * @return array task id => ['failTime' => string, 'failText' => string].
      */
     private static function _failureReports(array $taskIDs): array
     {
+        $taskIDs = array_values(array_filter(array_map('intval', $taskIDs)));
         if (count($taskIDs) < 1) {
             return [];
         }
-        $reports = [];
-        $newest = [];
-        foreach ((array)Route::getList(
-            'tasklog',
-            ['taskID' => $taskIDs, 'type' => TaskLog::TYPE_ERROR],
-            'AND',
-            'id'
-        ) as $row) {
-            $taskID = (int)$row->taskID;
-            $rowID = (int)$row->id;
-            if (isset($newest[$taskID]) && $newest[$taskID] > $rowID) {
-                continue;
-            }
-            $newest[$taskID] = $rowID;
-            $reports[$taskID] = [
-                'text' => (string)($row->text ?? ''),
-                'time' => (string)($row->createdTime ?? '')
+        $bind = [':type' => TaskLog::TYPE_ERROR];
+        $marks = [];
+        foreach ($taskIDs as $i => $taskID) {
+            $marks[] = ':t' . $i;
+            $bind[':t' . $i] = $taskID;
+        }
+        $result = self::$DB->query(
+            'SELECT `taskID`,`createTime`,`logText` FROM `taskLog`'
+            . ' WHERE `logType` = :type AND `taskID` IN ('
+            . implode(',', $marks)
+            . ') ORDER BY `id` ASC',
+            [],
+            $bind
+        );
+        if (false !== $result->error) {
+            return [];
+        }
+        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $result->error) {
+            return [];
+        }
+        // Ascending by id, so the newest row of a task overwrites the rest.
+        $rows = [];
+        foreach ((array)$result->get() as $row) {
+            $rows[(int)$row['taskID']] = [
+                'taskID' => (int)$row['taskID'],
+                'failTime' => (string)$row['createTime'],
+                'failText' => (string)$row['logText']
             ];
         }
-        return $reports;
+        $rows = FOGManagerController::displayDates(
+            $rows,
+            'taskLog',
+            [['db' => 'createTime', 'dt' => 'failTime']]
+        );
+        return $rows;
     }
     /**
      * The badge class for a multicast session's state.
