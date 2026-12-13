@@ -156,24 +156,6 @@ function efsPost(\PDO $pdo, $checked, $tab, array $post)
 }
 
 /**
- * The columns of a list of model keys, sorted.
- *
- * @param array $keys the model keys
- * @param array $map  the model's $databaseFields
- *
- * @return array
- */
-function efsColumns(array $keys, array $map)
-{
-    $out = [];
-    foreach ($keys as $key) {
-        $out[] = $map[$key];
-    }
-    sort($out);
-    return $out;
-}
-
-/**
  * The tab forms of the rendered page, general form first.
  *
  * @return array list of [tab, \DOMElement form]
@@ -260,7 +242,7 @@ foreach ([true, false] as $checked) {
         list($status, $error, $changed, $sib) = efsPost($pdo, $checked, 'snapin-general', efdChanged($rows, $i, $known));
         $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
         if (null !== $tag) {
-            $want = efsColumns(array_merge([$tag], EFS_ALSO[$tag] ?? []), $map);
+            $want = efdColumns(array_merge([$tag], EFS_ALSO[$tag] ?? []), $map);
             $t->check(
                 "$label writes exactly " . implode(',', $want) . " ($tag)$shown",
                 202 === $status && $want === $changed
@@ -270,7 +252,7 @@ foreach ([true, false] as $checked) {
                 (EFS_KEY[$r['name']] ?? null) === $tag
             );
         } else {
-            $allowed = isset(EFS_OPTOUT[$r['name']]) ? efsColumns(EFS_OPTOUT[$r['name']], $map) : null;
+            $allowed = isset(EFS_OPTOUT[$r['name']]) ? efdColumns(EFS_OPTOUT[$r['name']], $map) : null;
             $t->check(
                 "$label (opt-out) writes nothing or only its allowlisted columns$shown",
                 null !== $allowed && 202 === $status && [] === array_diff($changed, $allowed)

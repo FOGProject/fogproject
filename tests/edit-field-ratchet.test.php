@@ -58,7 +58,9 @@
  * is per converted page, so it is added with each page slice. The Host check
  * is tests/edit-field-host-db.test.php, against a real database.
  *
- * Host, Image, Printer and Snapin are recorded at zero, and a render is a
+ * Host, Image, Ipxe, Printer, Snapin and StorageNode are recorded at zero
+ * (StorageNode keeps two unrendered tabs, pinned in RATCHET_UNRENDERED, each
+ * checked to draw no input), and a render is a
  * lower bound, so two more guards hold each: the extra states in
  * ratchetExtraStates() reach the conditional branches the fake database
  * allows, and a source scan of the page's edit-tab methods
@@ -100,7 +102,9 @@ const RECORD = [
     'Host' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
     'Image' => [0, 'edit', []],
-    'Ipxe' => [13, 'edit', []],
+    // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
+    // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
+    'Ipxe' => [0, 'edit', []],
     'Module' => [4, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [11, 'edit', []],
@@ -109,7 +113,7 @@ const RECORD = [
     'Snapin' => [0, 'edit', []],
     'Software' => [14, 'edit', []],
     'StorageGroup' => [3, 'edit', []],
-    'StorageNode' => [30, 'tabs', ['storagenode-info', 'storagenode-version']],
+    'StorageNode' => [0, 'tabs', ['storagenode-info', 'storagenode-version']],
     'SyncPath' => [4, 'edit', []],
     // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
     'UserGroup' => [2, 'edit', []],
@@ -199,6 +203,56 @@ const RATCHET_OPTOUTS = [
         'snapinfile' => 'a file upload: the post turns it into file, hash and size',
         'action' => 'the radios set two columns, reboot and shutdown',
         'snapincmd' => 'a read-only display of the built command'
+    ],
+    // Slice 3b. The names are per page, not per form: StorageNode `interface`
+    // is declared on the General tab and opted out on the Addresses tab, so
+    // the render check below also requires a declared `interface`.
+    'StorageNode' => [
+        'pass' => 'a secret, never declared; the post writes only the pass column',
+        'apikey' => 'a secret, never declared; the post writes only the key column',
+        'tlsPin' => 'shown disabled and never posted; service/nodecert.php writes the pin',
+        'addressaction' => 'the Addresses tab writes a nodeAddress row (another model)',
+        'removeaddresses[]' => 'the Addresses tab writes a nodeAddress row (another model)',
+        'address' => 'the Addresses tab writes a nodeAddress row (another model)',
+        // The allowlist is by name, so this entry would also excuse an
+        // undeclared General `interface`. It does not: the General `interface`
+        // is guarded by the declared-names list in the render check below,
+        // which requires it to be declared. The entry covers the Addresses
+        // tab only.
+        'interface' => 'on the Addresses tab only: it writes a nodeAddress row (another model)'
+    ],
+    'Ipxe' => [
+        'menupassword' => 'a secret held in a separate store (PxeMenuPassword), not a column',
+        'networks[]' => 'a scope association written to its own table, not a column'
+    ]
+];
+
+/**
+ * The model a page edits, where the first argument of its handleEditPost()
+ * names something else (#2748 slice 3b). The render and the typo check use it.
+ */
+const RATCHET_MODEL = [
+    'Ipxe' => 'PXEMenuOptions'
+];
+
+/**
+ * The tabs of a class at zero that a render cannot reach, each with the code
+ * that draws it and the reason it holds no input (#2748 slice 3b). A tab is
+ * listed here only when its source draws no input at all, which the test
+ * checks. [class, method ('' for the whole class file), reason]
+ */
+const RATCHET_UNRENDERED = [
+    'StorageNode' => [
+        'storagenode-info' => [
+            'FOG\\Pages\\ServerInfo',
+            '',
+            'prints the server status and draws no input'
+        ],
+        'storagenode-version' => [
+            'FOG\\Pages\\StorageNodeManagement',
+            'storagenodeVersion',
+            'prints the node versions fetched over HTTP and draws no input'
+        ]
     ]
 ];
 
@@ -344,6 +398,44 @@ function ratchetExtraStates()
                 'an image with another operating system selected'
             ]
         ],
+        // StorageNode renders tab by tab, so each state draws every rendered
+        // tab: the General boxes all unchecked (blank) and all checked (full)
+        // are the base states, and this state adds the Addresses rows.
+        'StorageNode' => [
+            'addresses' => [
+                [
+                    '@rows' => [
+                        'nodeAddresses' => [
+                            ['naID' => 1, 'naAddress' => '2001:db8::10', 'naFamily' => 6, 'naInterface' => 'eth0']
+                        ]
+                    ]
+                ],
+                'the Addresses tab with one stored address and its remove checkbox'
+            ],
+            'unchecked' => [
+                [
+                    'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
+                    'serveHttps' => 0, 'pullHttps' => 0
+                ],
+                'the General tab with every box unchecked and the other fields set'
+            ]
+        ],
+        // The menu password status line and its Remove button depend on a
+        // stored password; the submenu, default and hotkey boxes on the row.
+        'Ipxe' => [
+            'password-set' => [
+                ['@rows' => ['pxeMenuPasswords' => [['pmpMenuID' => 1]]]],
+                'the menu password field with a password set'
+            ],
+            'submenu-default' => [
+                ['submenu' => 1, 'default' => 1, 'hotkey' => 1, 'parent' => 2, 'order' => 0],
+                'a submenu that is the default and has a hotkey'
+            ],
+            'plain' => [
+                ['submenu' => 0, 'default' => 0, 'hotkey' => 0, 'parent' => 0, 'order' => ''],
+                'a top level entry that is not the default and has no hotkey'
+            ]
+        ],
         'Snapin' => [
             'pack' => [
                 ['packtype' => 1, 'os' => 'windows'],
@@ -373,6 +465,11 @@ const RATCHET_UNREACHED = [
         'rejoin_clear_intent, rejoin_clear_intent_guid, rejoin_retry,'
         . ' rejoin_confirm_target, rejoin_target_guid (drawn from the stored'
         . ' directory operation state, which is read from the database)'
+    ],
+    'Ipxe' => [
+        'ipxe, params, options and the disabled networks select, drawn read-only'
+        . ' when a registration profile owns the entry (the owner is read from'
+        . ' the database); the same inputs are drawn editable in the other states'
     ]
 ];
 
@@ -767,6 +864,35 @@ function ratchetScanPlans()
             ],
             ['edit', 'snapinGeneral', '_snapinFileOptions', '_osSelect', '_argTypesSelect',
                 'snapinHosts', 'snapinStoragegroups']
+        ],
+        // The edit tabs are drawn by the tab methods edit() names; the
+        // create form (_addFields) has its own inputs. The two unrendered
+        // tabs are scanned too: storagenodeVersion is a method of the page.
+        'StorageNode' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\StorageNodeManagement'
+            ],
+            ['edit', 'storagenodeGeneral', 'storagenodeAddresses', 'storagenodeVersion']
+        ],
+        // The create form shares _orderInput, _submenuFields and
+        // _passwordFields with the edit form; only the edit call passes the
+        // declaration, as $extra or $edit (which becomes the two tags).
+        'Ipxe' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [
+                    '_orderInput' => ['$extra'],
+                    '_passwordFields' => ['$extra'],
+                    '_submenuFields' => ['$submenuTag', '$parentTag']
+                ],
+                'FOG\\Pages\\IpxeManagement'
+            ],
+            ['edit', 'ipxeGeneral', '_orderInput', '_passwordFields', '_submenuFields',
+                '_networkFields']
         ]
     ];
 }
@@ -963,10 +1089,12 @@ function ratchetOptOutMisses(array $optOut, array $allow)
  * @param string $mechanism  'edit', 'tabs' or 'scan'
  * @param array  $unrendered the tab ids that did not render
  * @param array  $record     [count, mechanism, unrendered tabs]
+ * @param array  $pinned     tab ids a class at zero may leave unrendered,
+ *                           because each holds no input (RATCHET_UNRENDERED)
  *
  * @return array the failure messages, empty when the row matches
  */
-function ratchetVerdict($count, $mechanism, array $unrendered, array $record)
+function ratchetVerdict($count, $mechanism, array $unrendered, array $record, array $pinned = [])
 {
     $out = [];
     sort($unrendered);
@@ -985,10 +1113,51 @@ function ratchetVerdict($count, $mechanism, array $unrendered, array $record)
         $out[] = 'the tabs that did not render are [' . implode(',', $unrendered)
             . '], the record says [' . implode(',', $want) . ']';
     }
-    if (0 === $record[0] && ($unrendered || 'scan' === $mechanism)) {
+    if (0 === $record[0] && (array_diff($unrendered, $pinned) || 'scan' === $mechanism)) {
         $out[] = 'a class at zero must render every tab';
     }
     return $out;
+}
+
+/**
+ * Does a piece of PHP source draw a named control?
+ *
+ * Used for a tab a class at zero leaves unrendered: its source must draw no
+ * input, select or textarea, by a helper or by raw markup.
+ *
+ * @param string $php the source
+ *
+ * @return bool
+ */
+function ratchetDrawsInput($php)
+{
+    return 1 === preg_match(
+        '/\b(?:makeInput|makeTextarea|selectForm|buildSelectBox|kernelFileSelect'
+        . '|hostArchSelector|buildExitSelector|getActionSelect)\s*\(|<(?:input|select|textarea)\b/',
+        $php
+    );
+}
+
+/**
+ * The source of a method, or of a whole class file.
+ *
+ * @param string $class  the class name
+ * @param string $method the method, or '' for the whole file
+ *
+ * @return string
+ */
+function ratchetSourceOfTab($class, $method)
+{
+    $ref = new \ReflectionClass($class);
+    if ('' === $method) {
+        return (string)file_get_contents($ref->getFileName());
+    }
+    $m = $ref->getMethod($method);
+    return implode('', array_slice(
+        file($m->getFileName()),
+        $m->getStartLine() - 1,
+        $m->getEndLine() - $m->getStartLine() + 1
+    ));
 }
 
 /**
@@ -1077,6 +1246,21 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     unset($overrides['@settings']);
     if ($cache) {
         FogTestHarness::setStatic('FOGBase', '_settingsCache', $cache);
+    }
+    // '@rows' is not a model key either: a statement that holds the table
+    // name answers these rows, for a state that depends on stored rows (the
+    // iPXE menu password, a node's extra addresses).
+    $rows = (array)($overrides['@rows'] ?? []);
+    unset($overrides['@rows']);
+    if ($rows) {
+        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows) {
+            foreach ($rows as $table => $answer) {
+                if (false !== strpos($sql, '`' . $table . '`')) {
+                    return $answer;
+                }
+            }
+            return null;
+        };
     }
     // Not run: the host page builds its two boot exit selectors in its
     // constructor, which refuses the fake database's host and exits. So this
@@ -1393,6 +1577,21 @@ $t->check(
     0 < count(ratchetVerdict(0, 'tabs', ['a'], [0, 'tabs', ['a']]))
 );
 
+// A class at zero may leave a tab unrendered only when the tab is pinned as
+// drawing no input (slice 3b).
+$t->check(
+    'verdict fixture: a pinned unrendered tab at zero passes, an unpinned one fails',
+    [] === ratchetVerdict(0, 'tabs', ['a'], [0, 'tabs', ['a']], ['a'])
+    && 1 === count(ratchetVerdict(0, 'tabs', ['a', 'b'], [0, 'tabs', ['a', 'b']], ['a']))
+);
+$t->check(
+    'draws-input fixture: a helper call, raw markup and each element are found; plain text is not',
+    ratchetDrawsInput('echo self::makeInput("c", "x");')
+    && ratchetDrawsInput("echo '<select name=\"x\">';")
+    && ratchetDrawsInput("echo '<textarea>';")
+    && !ratchetDrawsInput('echo $input; echo "<div>input</div>"; // makeInput in prose')
+);
+
 // 1c. The emitter scan, on literal source.
 $t->check(
     'emitter fixture: a bare makeInput and a bare raw select are found',
@@ -1564,6 +1763,9 @@ foreach (array_diff_key(RECORD, $classes) as $class => $n) {
 $viaEdit = [];
 $extraStates = ratchetExtraStates();
 foreach ($classes as $class => $model) {
+    // IpxeManagement names its hook class 'Ipxe' (an unrelated model, the
+    // PXE client table) in handleEditPost(); the page edits PXEMenuOptions.
+    $model = RATCHET_MODEL[$class] ?? $model;
     $why = '';
     $baseline = true;
     $results = [];
@@ -1616,11 +1818,14 @@ foreach ($classes as $class => $model) {
     $missed = [];
     $mixed = [];
     $sawOuSelect = false;
+    $sawPasswordSet = false;
     foreach ($results as $res) {
         if ('edit' === $mode) {
             $baseline = $baseline && false !== strpos($res['html'], 'id="fog-edit-base"');
         }
         $sawOuSelect = $sawOuSelect || 1 === preg_match('/<select[^>]*name="ou"/', $res['html']);
+        $sawPasswordSet = $sawPasswordSet
+            || 1 === preg_match('/id="menu-password-status"[^>]*>A password is set\./', $res['html']);
         $scan = ratchetScan($res['html'], strtolower($class));
         $untagged = array_merge($untagged, $scan['untagged']);
         $declared = array_merge($declared, $scan['declared']);
@@ -1698,7 +1903,15 @@ foreach ($classes as $class => $model) {
         echo '              named inputs outside any form, not counted: '
             . implode(', ', array_unique($outside)) . "\n";
     }
-    $fails = ratchetVerdict($count, $mechanism, $unrendered, $record);
+    $pinnedTabs = array_keys(RATCHET_UNRENDERED[$class] ?? []);
+    $fails = ratchetVerdict($count, $mechanism, $unrendered, $record, $pinnedTabs);
+    // A tab a class at zero leaves unrendered must draw no input.
+    foreach (RATCHET_UNRENDERED[$class] ?? [] as $tabId => $spec) {
+        $t->check(
+            "$class: unrendered tab $tabId $spec[2]",
+            !ratchetDrawsInput(ratchetSourceOfTab($spec[0], $spec[1]))
+        );
+    }
     if (!$fails) {
         $t->check("$class: the row matches the record", true);
     }
@@ -1734,6 +1947,38 @@ foreach ($classes as $class => $model) {
             $t->check("Host: a render drew an input declared $tag", in_array($tag, $declared, true));
         }
     }
+    // A secret is never declared: a 409 on it must show no value.
+    if ('StorageNode' === $class) {
+        foreach (['pass', 'key'] as $secret) {
+            $t->check(
+                "StorageNode: no input is declared $secret (a secret opts out)",
+                !in_array($secret, $declared, true)
+            );
+        }
+        $t->check(
+            'StorageNode: a render drew the pass and apikey opt-outs',
+            in_array('pass', $optOut, true) && in_array('apikey', $optOut, true)
+        );
+    }
+    if ('Ipxe' === $class) {
+        $t->check(
+            'Ipxe: a render drew the menu password opt-out',
+            in_array('menupassword', $optOut, true)
+        );
+        // The state with a stored password must have reached the page: its
+        // status line then reads "A password is set." (the data attributes
+        // hold both texts, so the match is on the span's own text).
+        $t->check(
+            'Ipxe: a state drew the menu password as set',
+            $sawPasswordSet
+        );
+    }
+    if ('StorageNode' === $class) {
+        $t->check(
+            'StorageNode: a state drew the Addresses remove checkbox',
+            in_array('removeaddresses[]', $optOut, true)
+        );
+    }
     // A zero record is only worth what the render reached: each converted
     // page must have drawn an input for each of these keys.
     foreach ([
@@ -1744,7 +1989,14 @@ foreach ($classes as $class => $model) {
             'protected', 'isEnabled', 'toReplicate'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
-            'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit']
+            'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],
+        'StorageNode' => ['name', 'description', 'storagegroupID', 'ip', 'webroot',
+            'maxClients', 'sshport', 'ftpport', 'isMaster', 'isEnabled', 'isGraphEnabled',
+            'serveHttps', 'pullHttps', 'graphcolor', 'interface', 'bandwidth',
+            'imagingBudget', 'bitrate', 'helloInterval', 'path', 'ftppath',
+            'snapinpath', 'sslpath', 'user'],
+        'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
+            'hotkey', 'keysequence', 'order', 'submenu', 'parent']
     ][$class] ?? [] as $tag) {
         $t->check("$class: a render drew an input declared $tag", in_array($tag, $declared, true));
     }
@@ -1785,6 +2037,24 @@ foreach (ratchetScanPlans() as $class => $plan) {
             true
         );
     }
+}
+
+// 3c. Two Ipxe inputs are built in the browser, so no render holds them: the
+// Remove password flag (clearpassword) and the keep-the-script-check box
+// (keeplegacypassword). Each is a command or a confirmation, not a column, so
+// each must carry the opt-out in its own tag. A source pin, because the
+// server markup never has them.
+foreach ([
+    'clearpassword' => 'fog.ipxe.edit.js',
+    'keeplegacypassword' => 'fog.ipxe.script.js'
+] as $inputName => $jsFile) {
+    $js = (string)file_get_contents(
+        dirname(__DIR__) . '/packages/web/management/js/fog/ipxe/' . $jsFile
+    );
+    $t->check(
+        "Ipxe: the browser-built $inputName input carries data-fog-no-field",
+        1 === preg_match('/<input\b[^>]*\bname="' . $inputName . '"[^>]*\bdata-fog-no-field\b/', $js)
+    );
 }
 
 // 4. Rendering is the guard. Host and at least two more classes must render

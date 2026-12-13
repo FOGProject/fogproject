@@ -69,7 +69,9 @@
             // The box that keeps a password check in the script on purpose.
             // It is in the form, so the save posts it; the server refuses
             // the save without it (#2260). Shown only with such a warning.
-            keepBox = $('<input class="form-check-input" type="checkbox" name="keeplegacypassword" value="1"/>'),
+            // It is a confirmation, not a column of the entry, so it opts out
+            // of the edit conflict declaration (#2748).
+            keepBox = $('<input class="form-check-input" type="checkbox" name="keeplegacypassword" value="1" data-fog-no-field=""/>'),
             keep = $('<label class="form-check mt-1 mb-0 ipxe-script-check-keep"></label>')
                 .append(keepBox, $('<span class="form-check-label"></span>').text(i18n.keepLegacy))
                 .hide(),
