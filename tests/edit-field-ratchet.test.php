@@ -94,7 +94,9 @@ $t = new FogChecks();
  * number in the pull request that converts its page; never raise one.
  */
 const RECORD = [
-    'Bundle' => [2, 'edit', []],
+    // Bundle 2, Module 4, Site 3, StorageGroup 3, SyncPath 4 and UserGroup 2
+    // -> 0 (#2748 slice 4a).
+    'Bundle' => [0, 'edit', []],
     // Group 16 -> 8 (#2748 slice 2): its power management form and its site
     // select write another model, so renderSiteTab() and newPMDisplay() opt out.
     'Group' => [8, 'edit', []],
@@ -105,127 +107,26 @@ const RECORD = [
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
     // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
     'Ipxe' => [0, 'edit', []],
-    'Module' => [4, 'edit', []],
+    'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [11, 'edit', []],
     'Role' => [6, 'edit', []],
-    'Site' => [3, 'edit', []],
+    'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
     'Software' => [14, 'edit', []],
-    'StorageGroup' => [3, 'edit', []],
+    'StorageGroup' => [0, 'edit', []],
     'StorageNode' => [0, 'tabs', ['storagenode-info', 'storagenode-version']],
-    'SyncPath' => [4, 'edit', []],
+    'SyncPath' => [0, 'edit', []],
     // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
-    'UserGroup' => [2, 'edit', []],
+    'UserGroup' => [0, 'edit', []],
     'User' => [9, 'edit', []],
 ];
 
-/**
- * The pinned opt-out allowlist (#2748 slice 3a): per page class, every input
- * name that may carry fogNoField(), with the reason it is not declared. An
- * opt-out input that is not on its page's list fails, so a new opt-out is a
- * visible edit to this file. A class with an opt-out input and no entry here
- * fails too (the check fails closed): give it a list, or an empty array.
- *
- * The rule: an input is DECLARED when it has one column it chiefly writes.
- * Its side effects are listed, not hidden: Snapin snapinfileexist is declared
- * file, and the post also writes hash and size; Printer printertype is
- * declared config, and the post also writes port when the port is blank. An
- * input is OPTED OUT when it writes no column, several columns equally, a
- * secret, or a different model, or when it is posted to another sub.
- *
- * The Host list is the set the page opts out today; the reasons come from the
- * comments beside each input in HostManagement.
- */
-const RATCHET_OPTOUTS = [
-    'Host' => [
-        'key' => 'the product key is resolved against the stored one before it is written',
-        'lastping' => 'server-owned, shown disabled, never posted',
-        'agentcheckin' => 'server-owned, shown disabled, never posted',
-        'agentupdatestate' => 'server-owned, shown disabled, never posted',
-        'agentseats' => 'server-owned, shown disabled, never posted',
-        'sbstate' => 'server-owned report of the machine, no editable rendering (ADR 0029)',
-        'sbenrollfresh' => 'server-owned, shown read-only',
-        'newMac' => 'adds a row to another model (hostMAC)',
-        'newMacDesc' => 'adds a row to another model (hostMAC)',
-        'macadd' => 'posts a MAC action, not a host column',
-        'macdescMac' => 'the MAC row editor writes a hostMAC row, not a host column',
-        'macdescDesc' => 'the MAC row editor writes a hostMAC row, not a host column',
-        'macdescHost' => 'the MAC row editor writes a hostMAC row, not a host column',
-        'domainpassword' => 'a secret, never declared',
-        'rejoin_allow_create' => 'posts a directory operation, not a host column',
-        'rejoin_clear_review' => 'posts a directory operation, not a host column',
-        'rejoin_clear_attempt' => 'posts a directory operation, not a host column',
-        'rejoin_clear_intent' => 'posts a directory operation, not a host column',
-        'rejoin_clear_intent_guid' => 'posts a directory operation, not a host column',
-        'rejoin_retry' => 'posts a directory operation, not a host column',
-        'rejoin_confirm_target' => 'posts a directory operation, not a host column',
-        'rejoin_target_guid' => 'posts a directory operation, not a host column',
-        'rejoin_settings_present' => 'posts a directory operation, not a host column',
-        'scheduleCronMin' => 'writes a powerManagement row (another model)',
-        'scheduleCronHour' => 'writes a powerManagement row (another model)',
-        'scheduleCronDOM' => 'writes a powerManagement row (another model)',
-        'scheduleCronMonth' => 'writes a powerManagement row (another model)',
-        'scheduleCronDOW' => 'writes a powerManagement row (another model)',
-        'pmadd' => 'writes a powerManagement row (another model)',
-        'action' => 'writes a powerManagement row (another model)',
-        'pu' => 'writes the Inventory row (another model)',
-        'other1' => 'writes the Inventory row (another model)',
-        'other2' => 'writes the Inventory row (another model)',
-        'tme' => 'writes the HostAutoLogout row (another model)',
-        'site' => 'the site tab writes the site association (another model)'
-    ],
-    'Group' => [
-        'scheduleCronMin' => 'writes a powerManagement row (another model)',
-        'scheduleCronHour' => 'writes a powerManagement row (another model)',
-        'scheduleCronDOM' => 'writes a powerManagement row (another model)',
-        'scheduleCronMonth' => 'writes a powerManagement row (another model)',
-        'scheduleCronDOW' => 'writes a powerManagement row (another model)',
-        'pmadd' => 'writes a powerManagement row (another model)',
-        'action' => 'writes a powerManagement row (another model)',
-        'site' => 'the site tab writes the site association (another model)'
-    ],
-    'UserGroup' => [
-        'site' => 'the site tab writes the site association (another model)'
-    ],
-    'User' => [
-        'site' => 'the site tab writes the site association (another model)'
-    ],
-    'Image' => [
-        'andFile' => 'the delete confirm box, posted to sub=delete'
-    ],
-    'Printer' => [
-        'printercopy' => 'fills the other inputs in the browser, writes no column'
-    ],
-    'Snapin' => [
-        'andFile' => 'the delete confirm box, posted to sub=delete',
-        'argTypes' => 'the template picker only pre-fills the command fields in the browser',
-        'snapinfile' => 'a file upload: the post turns it into file, hash and size',
-        'action' => 'the radios set two columns, reboot and shutdown',
-        'snapincmd' => 'a read-only display of the built command'
-    ],
-    // Slice 3b. The names are per page, not per form: StorageNode `interface`
-    // is declared on the General tab and opted out on the Addresses tab, so
-    // the render check below also requires a declared `interface`.
-    'StorageNode' => [
-        'pass' => 'a secret, never declared; the post writes only the pass column',
-        'apikey' => 'a secret, never declared; the post writes only the key column',
-        'tlsPin' => 'shown disabled and never posted; service/nodecert.php writes the pin',
-        'addressaction' => 'the Addresses tab writes a nodeAddress row (another model)',
-        'removeaddresses[]' => 'the Addresses tab writes a nodeAddress row (another model)',
-        'address' => 'the Addresses tab writes a nodeAddress row (another model)',
-        // The allowlist is by name, so this entry would also excuse an
-        // undeclared General `interface`. It does not: the General `interface`
-        // is guarded by the declared-names list in the render check below,
-        // which requires it to be declared. The entry covers the Addresses
-        // tab only.
-        'interface' => 'on the Addresses tab only: it writes a nodeAddress row (another model)'
-    ],
-    'Ipxe' => [
-        'menupassword' => 'a secret held in a separate store (PxeMenuPassword), not a column',
-        'networks[]' => 'a scope association written to its own table, not a column'
-    ]
-];
+// The pinned opt-out allowlist, RATCHET_OPTOUTS: per page class, each input
+// that may carry fogNoField(), with its reason and its `writes` (#2748 slices
+// 3a and 4a). It lives in its own file so the per-page database tests read the
+// same list.
+require_once __DIR__ . '/lib/edit-field-optouts.php';
 
 /**
  * The model a page edits, where the first argument of its handleEditPost()
@@ -893,6 +794,63 @@ function ratchetScanPlans()
             ],
             ['edit', 'ipxeGeneral', '_orderInput', '_passwordFields', '_submenuFields',
                 '_networkFields']
+        ],
+        // Slice 4a. The five pages whose General tab is one method have no
+        // helper to follow; Bundle's General tab and its create form share
+        // _fieldsFor(), and only the edit call passes $edit (which becomes $f).
+        'Bundle' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['_fieldsFor' => ['$f']],
+                'FOG\\Pages\\BundleManagement'
+            ],
+            ['edit', 'bundleGeneral', '_fieldsFor']
+        ],
+        'Module' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\ModuleManagement'
+            ],
+            ['edit', 'moduleGeneral']
+        ],
+        'Site' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\SiteManagement'
+            ],
+            ['edit', 'siteGeneral']
+        ],
+        'StorageGroup' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\StorageGroupManagement'
+            ],
+            ['edit', 'storagegroupGeneral']
+        ],
+        'SyncPath' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\SyncPathManagement'
+            ],
+            ['edit', 'syncpathGeneral']
+        ],
+        'UserGroup' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                [],
+                'FOG\\Pages\\UserGroupManagement'
+            ],
+            ['edit', 'usergroupGeneral']
         ]
     ];
 }
@@ -1759,6 +1717,27 @@ foreach (array_diff_key(RECORD, $classes) as $class => $n) {
     );
 }
 
+// 2b. Every opt-out entry holds a reason and a `writes` value (#2748 slice 4a).
+// The per-page database tests read the same entries and assert each `writes`.
+$t->check(
+    'writes fixture: the grammar takes none, columns, tables and both; it refuses the rest',
+    ['columns' => [], 'tables' => []] === efoParseWrites('none')
+    && ['columns' => ['a', 'b'], 'tables' => []] === efoParseWrites('columns: b, a')
+    && ['columns' => ['a'], 'tables' => ['x']] === efoParseWrites('columns: a; tables: x')
+    && null === efoParseWrites('')
+    && null === efoParseWrites('a column')
+    && null === efoParseWrites('columns: a; columns: b')
+    && null === efoParseWrites('columns:')
+);
+foreach (RATCHET_OPTOUTS as $optClass => $entries) {
+    foreach ($entries as $optName => $entry) {
+        $t->check(
+            "$optClass: opt-out '$optName' has a reason and a valid writes value",
+            efoEntryOk($entry)
+        );
+    }
+}
+
 // 3. Every class: count, compare to the record, check the declared keys.
 $viaEdit = [];
 $extraStates = ratchetExtraStates();
@@ -1973,6 +1952,14 @@ foreach ($classes as $class => $model) {
             $sawPasswordSet
         );
     }
+    // Site catchall is an opt-out, not a column (#2748 slice 4a): a render
+    // must have drawn it, and it must not be declared.
+    if ('Site' === $class) {
+        $t->check(
+            'Site: a render drew the catchall opt-out, and none declares it',
+            in_array('catchall', $optOut, true) && !in_array('catchall', $declared, true)
+        );
+    }
     if ('StorageNode' === $class) {
         $t->check(
             'StorageNode: a state drew the Addresses remove checkbox',
@@ -1996,7 +1983,13 @@ foreach ($classes as $class => $model) {
             'imagingBudget', 'bitrate', 'helloInterval', 'path', 'ftppath',
             'snapinpath', 'sslpath', 'user'],
         'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
-            'hotkey', 'keysequence', 'order', 'submenu', 'parent']
+            'hotkey', 'keysequence', 'order', 'submenu', 'parent'],
+        'Bundle' => ['name', 'description'],
+        'Module' => ['name', 'description', 'shortName', 'isDefault'],
+        'Site' => ['name', 'description'],
+        'StorageGroup' => ['name', 'description', 'trustedcidrs'],
+        'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],
+        'UserGroup' => ['name', 'description']
     ][$class] ?? [] as $tag) {
         $t->check("$class: a render drew an input declared $tag", in_array($tag, $declared, true));
     }

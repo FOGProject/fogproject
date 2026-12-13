@@ -184,6 +184,7 @@ class UserGroupManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
+        // Each input declares the model key it writes (#2748).
         $fields = [
             self::makeLabel(
                 $labelClass,
@@ -196,7 +197,11 @@ class UserGroupManagement extends FOGPage
                 'text',
                 'usergroup',
                 $usergroup,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -207,7 +212,10 @@ class UserGroupManagement extends FOGPage
                 'description',
                 _('Group Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             )
         ];
 
