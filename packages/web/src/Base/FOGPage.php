@@ -2933,14 +2933,13 @@ abstract class FOGPage extends FOGBase
                 $useAD = $this->obj->get('useAD');
             }
             if (empty($ADDomain)) {
-                $ADDomain = \Initiator::e($this->obj->get('ADDomain'));
+                $ADDomain = $this->obj->get('ADDomain');
             }
             if (empty($ADOU)) {
                 $ADOU = trim($this->obj->get('ADOU'));
-                $ADOU = str_replace(';', '', \Initiator::e($ADOU));
             }
             if (empty($ADUser)) {
-                $ADUser = \Initiator::e($this->obj->get('ADUser'));
+                $ADUser = $this->obj->get('ADUser');
             }
             if (empty($ADPass)) {
                 $ADPass = (
@@ -2954,14 +2953,23 @@ abstract class FOGPage extends FOGBase
             array_filter(
                 explode(
                     '|',
-                    \Initiator::e(self::getSetting('FOG_AD_DEFAULT_OU'))
+                    self::getSetting('FOG_AD_DEFAULT_OU')
                 )
             )
         );
+        // Raw values from here on; each is escaped once, where it is output.
+        // A ';' in the setting marks the default OU and is never part of the
+        // OU itself.
         $ADOU = trim($ADOU);
-        $ADOU = str_replace(';', '', \Initiator::e($ADOU));
+        $ADOU = str_replace(';', '', $ADOU);
         $optFound = $ADOU;
         if (count($OUs ?: []) > 1) {
+            $listed = array_map(
+                static function ($OU) {
+                    return str_replace(';', '', trim($OU));
+                },
+                $OUs
+            );
             ob_start();
             echo '<select class="form-control" id="adOU" name="ou"'
                 . $declare('ADOU')
@@ -2969,6 +2977,15 @@ abstract class FOGPage extends FOGBase
             echo '<option value="">- '
                 . _('Please select an option')
                 . ' -</option>';
+            // A stored OU that is not in the setting stays an option, so an
+            // AD-tab save keeps it (#2759).
+            if ('' !== $ADOU && !in_array($ADOU, $listed, true)) {
+                echo '<option value="'
+                    . \Initiator::e($ADOU)
+                    . '" selected>'
+                    . \Initiator::e($ADOU)
+                    . '</option>';
+            }
             foreach ($OUs as &$OU) {
                 $OU = trim($OU);
                 $ou = str_replace(';', '', $OU);
@@ -2981,7 +2998,7 @@ abstract class FOGPage extends FOGBase
                 echo '<option value="'
                     . \Initiator::e($ou)
                     . '"'
-                    . ($optFound == $ou ? ' selected' : '')
+                    . ($optFound === $ou ? ' selected' : '')
                     . '>'
                     . \Initiator::e($ou)
                     . '</option>';
