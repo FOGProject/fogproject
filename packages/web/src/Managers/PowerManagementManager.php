@@ -38,13 +38,16 @@ class PowerManagementManager extends FOGManagerController
      * @param string $selected the item that is selected
      * @param bool   $array    the item is an array
      * @param string $id       the id to set this with.
+     * @param string $extra    raw attribute text for the select, such as
+     *                         FOGPage::fogNoField(). Not escaped.
      *
      * @return string
      */
     public function getActionSelect(
         $selected = '',
         $array = false,
-        $id = ''
+        $id = '',
+        $extra = ''
     ) {
         $types = [
             'shutdown' => _('Shutdown'),
@@ -74,7 +77,7 @@ class PowerManagementManager extends FOGManagerController
         }
 
         return sprintf(
-            '<select class="pmaction form-control" name="action%s"%s>%s%s</select>',
+            '<select class="pmaction form-control" name="action%s"%s%s>%s%s</select>',
             (
                 $array !== false ?
                 '[]' :
@@ -85,6 +88,7 @@ class PowerManagementManager extends FOGManagerController
                 ' id="'.$id.'"' :
                 ''
             ),
+            $extra,
             (
                 $array === false ?
                 sprintf(

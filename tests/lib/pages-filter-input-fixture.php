@@ -39,3 +39,20 @@ if (!function_exists(__NAMESPACE__ . '\filter_input')) {
             : null;
     }
 }
+
+if (!function_exists(__NAMESPACE__ . '\filter_has_var')) {
+    /**
+     * Answers for a field a page tests by presence, such as the host
+     * `enforce` checkbox. Present when the fixture holds the field, as a
+     * browser posts a ticked checkbox and omits an unticked one.
+     *
+     * @param int    $type INPUT_POST or INPUT_GET.
+     * @param string $name The field.
+     *
+     * @return bool
+     */
+    function filter_has_var($type, $name)
+    {
+        return array_key_exists($name, $GLOBALS['filter_input_fixture'][$type] ?? []);
+    }
+}
