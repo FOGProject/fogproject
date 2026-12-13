@@ -115,10 +115,20 @@ function efsVersionShape(array $cfg)
         }
     }
     sort($names);
+    // Hidden means the `version` text input itself sits inside the
+    // d-none pinned section, not only that such a section exists.
     $hidden = false;
     foreach ($form->getElementsByTagName('div') as $div) {
-        if (false !== strpos(' ' . $div->getAttribute('class') . ' ', ' softwareversion-pinned ')) {
-            $hidden = false !== strpos(' ' . $div->getAttribute('class') . ' ', ' d-none ');
+        $class = ' ' . $div->getAttribute('class') . ' ';
+        if (false === strpos($class, ' softwareversion-pinned ')
+            || false === strpos($class, ' d-none ')
+        ) {
+            continue;
+        }
+        foreach ($div->getElementsByTagName('input') as $in) {
+            if ('version' === $in->getAttribute('name')) {
+                $hidden = true;
+            }
         }
     }
     return [$names, $hidden];

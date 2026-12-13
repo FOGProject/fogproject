@@ -626,13 +626,16 @@ function ratchetEmitterScan($php, array $passThrough = [])
         }
         // A readonly display outside any form: makeInput( 'class', 'inventory-...
         // (the Group inventory tab also names three of them 'pu-N', 'other1-N'
-        // and 'other2-N', one set per member host). The readonly argument (a
-        // trailing true) is required for those three, so a writable one is
-        // still scanned. 'inventory-' is skipped as it always was.
+        // and 'other2-N', one set per member host). Those three are skipped
+        // only in the readonly shape the inventory tab uses: an empty $extra
+        // (argument 11) followed by readonly true (argument 12). A trailing
+        // true alone is not enough -- in a 7-argument call it is `required`,
+        // on a writable input -- so such a call is still scanned.
+        // 'inventory-' is skipped as it always was.
         if ($isCall && (
             1 === preg_match('/^\( (?:\'[^\']*\'|"[^"]*") , [\'"]inventory-/', $joined)
             || 1 === preg_match(
-                '/^\( (?:\'[^\']*\'|"[^"]*") , [\'"](?:pu|other1|other2)-.*, true \)$/s',
+                '/^\( (?:\'[^\']*\'|"[^"]*") , [\'"](?:pu|other1|other2)-.*, (?:\'\'|"") , true \)$/s',
                 $joined
             )
         )) {
@@ -1633,6 +1636,11 @@ $t->check(
     ))
     && 1 === count(ratchetEmitterScan(
         'function a() { return self::makeInput("c", \'pu-x\', "", "text", "pu-x", $v, false, false, -1, -1, "", false); }'
+    ))
+    // A trailing true in the `required` position (argument 7) is a
+    // writable input, not the readonly shape.
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu-x\', "", "text", "pu-x", $v, true); }'
     ))
 );
 $t->check(
