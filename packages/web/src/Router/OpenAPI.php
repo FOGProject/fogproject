@@ -1227,7 +1227,11 @@ class OpenAPI extends FOGBase
         $shape = self::_getterShape($class);
         foreach ($shape['retype'] as $property => $override) {
             if (isset($properties[$property])) {
-                unset($properties[$property]['type'], $properties[$property]['nullable']);
+                unset(
+                    $properties[$property]['type'],
+                    $properties[$property]['nullable'],
+                    $properties[$property]['maxLength']
+                );
                 $properties[$property] = $override + $properties[$property];
             }
         }
@@ -1352,6 +1356,61 @@ class OpenAPI extends FOGBase
     {
         $shape = ['drop' => [], 'retype' => [], 'fields' => []];
         $single = _('Returned on a single GET only.');
+        // Keys that Route::getter() and the list grid add and that no model
+        // declares. The contract walk (tests/openapi-contract-v1.test.php)
+        // closes every v1 object, so an undeclared key fails it. No `type`,
+        // as for the model's own computed fields: they are built inline and
+        // there is no type source to read.
+        $extras = [
+            'filedeletequeue' => ['taskstateicon', 'taskstatename'],
+            'group' => ['members', 'grants', 'grants_list', 'hostcount'],
+            'history' => ['summary'],
+            'host' => ['image', 'archname', 'macs', 'pingstatuscode', 'pingstatustext', 'sbstatecode', 'sbenrollfresh', 'groups_list', 'primac_vendor'],
+            'image' => ['imagetypename', 'imageparttypename', 'archname', 'osname', 'storagegroupname'],
+            'inventory' => ['hostname', 'memory'],
+            'macaddressassociation' => ['mac_vendor'],
+            'plugin' => ['hash'],
+            'pxemenuoptions' => ['regMenuText', 'networks'],
+            'scheduledtask' => ['group', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
+            'storagenode' => ['storagegroupName', 'clientload'],
+            'site' => ['hostcount', 'usercount', 'groupcount', 'usergroupcount'],
+            'snapin' => ['storagegroupname'],
+            'snapintask' => ['hostID', 'hostname', 'hostLink', 'taskstateicon', 'taskstatename', 'snapinname', 'diff', 'host'],
+            'storagegroup' => ['masternode', 'totalclients', 'totalsupportedclients'],
+            'tasklog' => ['statename', 'summary'],
+            'usertracking' => ['summary'],
+        ];
+        foreach ($extras[$class] ?? [] as $field) {
+            $shape['fields'][$field] = [
+                'readOnly' => true,
+                'x-fog-computed' => true,
+                'description' => _(
+                    'Computed field. Returned by the API but not a column, '
+                    . 'and not settable.'
+                )
+            ];
+        }
+        // The list grid replaces these columns with display text. The column
+        // type (a varchar(20), a char(1)) does not describe it.
+        if ('host' === $class) {
+            $shape['retype']['pingstatus'] = [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => _(
+                    'The ping state. A list row carries an HTML badge here.'
+                )
+            ];
+        }
+        if ('scheduledtask' === $class) {
+            $shape['retype']['isActive'] = [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => _(
+                    'Whether the task is active. A list row carries "Yes" or '
+                    . '"No".'
+                )
+            ];
+        }
         if ('tasktype' === $class) {
             foreach ([
                 'isSnapinTasking',
@@ -1393,8 +1452,9 @@ class OpenAPI extends FOGBase
                 ],
                 'description' => _(
                     'The image id as a string in a list, an empty string when '
-                    . 'the session has none. A single GET replaces it with '
-                    . 'the embedded image object; the id is then in imageID.'
+                    . 'the session has none. A single GET of a session that '
+                    . 'has an image replaces it with the embedded image '
+                    . 'object; the id is then in imageID.'
                 )
             ];
             $shape['fields']['imageID'] = $idString + [
@@ -3493,26 +3553,6 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * @return array
-     */
-    private static function _messageResponse()
-    {
-        return [
-            '200' => [
-                'description' => _('Success.'),
-                'content' => [
-                    'application/json' => [
-                        'schema' => [
-                            'type' => 'object',
-                            'properties' => ['msg' => ['type' => 'string']]
-                        ]
-                    ]
-                ]
-            ]
-        ];
-    }
-
-    /**
      * A 409, for a request that is well formed but cannot be applied to the
      * resource in its current state.
      *
@@ -3832,7 +3872,12 @@ class OpenAPI extends FOGBase
                         . 'shape follows the requested fields: a scalar '
                         . 'when a single column is projected, an object '
                         . 'when several are.'),
-                    'items' => ['type' => 'object']
+                    // The ids route sends integers, so `object` alone was
+                    // wrong for it (the contract walk found it). No `type`:
+                    // an integer, a string or an object, by the projection.
+                    'items' => [
+                        'description' => _('An integer, a string or an object.')
+                    ]
                 ]
             ]
         ];
@@ -5850,7 +5895,28 @@ class OpenAPI extends FOGBase
                         . 'integer caps results PER CLASS, not overall, and this '
                         . 'route is not paged -- there is no nextUrl to follow. '
                         . 'Also reachable as /search.'),
-                    $json(['type' => 'object'], _('Grouped matches.'))
+                    $json(['type' => 'object'], _('Grouped matches.')),
+                    [],
+                    [],
+                    'SearchPath'
+                ),
+                // The route is GET|POST (Route::unisearch(), the same handler
+                // and the same `unisearch` permission as the other three). On
+                // the path form the term and the optional limit come from the
+                // path, and the handler reads no body.
+                'post' => self::_op(
+                    '',
+                    'unisearch',
+                    _('Search every class at once (path form, POST)'),
+                    _('The same search as the GET path form: the term is in '
+                        . 'the path and an optional trailing integer caps '
+                        . 'results PER CLASS, not overall. No request body is '
+                        . 'read. This route is not paged. Also reachable as '
+                        . '/search.'),
+                    $json(['type' => 'object'], _('Grouped matches.')),
+                    [],
+                    [],
+                    'SearchPathPost'
                 )
             ],
             '/settings/cache' => [
@@ -5868,7 +5934,15 @@ class OpenAPI extends FOGBase
                     'settingsCacheFlush',
                     _('Flush the settings cache'),
                     '',
-                    self::_messageResponse()
+                    // Route::settingsCacheFlush() answers `status`, not a
+                    // `msg` (the contract walk found the mismatch).
+                    $json(
+                        [
+                            'type' => 'object',
+                            'properties' => ['status' => ['type' => 'string']]
+                        ],
+                        _('Flushed.')
+                    )
                 )
             ],
             '/settings/cache/refresh' => [
@@ -5877,7 +5951,16 @@ class OpenAPI extends FOGBase
                     'settingsCacheRefresh',
                     _('Refresh the settings cache'),
                     '',
-                    self::_messageResponse()
+                    $json(
+                        [
+                            'type' => 'object',
+                            'properties' => [
+                                'status' => ['type' => 'string'],
+                                'count' => ['type' => 'integer']
+                            ]
+                        ],
+                        _('Refreshed. `count` is the number of settings read.')
+                    )
                 )
             ],
             '/snapin/createwithfile' => ['post' => self::_snapinCreateWithFileOp()],
@@ -6049,7 +6132,17 @@ class OpenAPI extends FOGBase
                     'webhookdelete',
                     _('Delete a webhook endpoint'),
                     _('Also deletes its deliveries and attempts.'),
-                    self::_messageResponse()
+                    // The answer names the deleted id as well as the msg.
+                    ['200' => [
+                        'description' => _('Success.'),
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'id' => ['type' => 'integer'],
+                                'msg' => ['type' => 'string']
+                            ]
+                        ]]]
+                    ]]
                     + self::_errorResponse('404', $notOwned)
                 )
             ],
@@ -6634,20 +6727,23 @@ class OpenAPI extends FOGBase
                     . 'as a trailing path segment (/{class}/list/field=value), '
                     . 'which wins when both are sent. Operators: write '
                     . 'field[gt|gte|lt|lte|ne|like]=value. A date column '
-                    . 'takes Y-m-d or Y-m-d H:i:s. ne leaves out rows where '
+                    . 'takes Y-m-d or Y-m-d H:i:s. On a class with a '
+                    . 'createdTime field, such as host, a date window is '
+                    . 'createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01. '
+                    . 'ne leaves out rows where '
                     . 'the field is NULL. like turns each * into %. Two '
                     . 'operators on one key are ANDed together. The names and '
                     . 'ids routes refuse operators. A bad operator or date '
                     . 'answers 400 `validation.invalid` (422 on /api/v1).'
                 ),
                 'examples' => [
-                    'dateWindow' => [
-                        'summary' => _('Rows created in January 2026'),
-                        'value' => 'createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01'
+                    'range' => [
+                        'summary' => _('Rows whose id is in a range'),
+                        'value' => 'id[gte]=1&id[lt]=100'
                     ],
                     'equality' => [
-                        'summary' => _('Rows whose name is exactly one value'),
-                        'value' => 'name=lab-pc-01'
+                        'summary' => _('Rows whose id is exactly one value'),
+                        'value' => 'id=1'
                     ]
                 ]
             ],
@@ -6656,7 +6752,7 @@ class OpenAPI extends FOGBase
                 'in' => 'query',
                 'required' => false,
                 'schema' => ['type' => 'string'],
-                'example' => '-createdTime,name',
+                'example' => '-id',
                 'description' => _(
                     'Order of the rows, as field names joined with commas. '
                     . 'Put - before a name for descending order: a,-b. At '
@@ -6672,7 +6768,7 @@ class OpenAPI extends FOGBase
                 'in' => 'query',
                 'required' => false,
                 'schema' => ['type' => 'string'],
-                'example' => 'name,mac',
+                'example' => 'id',
                 'description' => _(
                     'Keep only these fields in each returned row, as field '
                     . 'names joined with commas. The id is always included. '

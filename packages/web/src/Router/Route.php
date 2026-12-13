@@ -5293,10 +5293,17 @@ class Route extends FOGBase
      */
     public static function userprefs()
     {
+        $prefs = (new UserPrefManager())->fetchAll(
+            (int)self::$FOGUser->get('id')
+        );
+        // The document says `prefs` is an object (key => value). PHP encodes
+        // an empty map as [], so a user with no preference got an array. v1
+        // sends {}. The unversioned answer stays as it was.
+        if (Problem::$strict && !count((array)$prefs)) {
+            $prefs = new \stdClass();
+        }
         self::$data = [
-            'prefs' => (new UserPrefManager())->fetchAll(
-                (int)self::$FOGUser->get('id')
-            ),
+            'prefs' => $prefs,
             'msg' => _('success')
         ];
     }
@@ -13866,13 +13873,21 @@ class Route extends FOGBase
                     ];
                     break;
                 case 'multicastsession':
+                    $mcImage = self::embed(
+                        $classname,
+                        'image',
+                        $class->get('imagename')
+                    );
+                    // A session with no image embedded an Image with every
+                    // field null, which the document does not describe. v1
+                    // sends the empty string the list sends. Unversioned
+                    // keeps the embedded object.
+                    if (Problem::$strict && '' === trim((string)$class->get('image'))) {
+                        $mcImage = '';
+                    }
                     $serialExtras = [
                         'imageID' => $class->get('image'),
-                        'image' => self::embed(
-                            $classname,
-                            'image',
-                            $class->get('imagename')
-                        ),
+                        'image' => $mcImage,
                         'state' => self::embed(
                             $classname,
                             'state',

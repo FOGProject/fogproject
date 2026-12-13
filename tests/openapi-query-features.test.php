@@ -47,8 +47,10 @@ foreach (['sort', 'fields', 'cursor'] as $name) {
     $t->check("$name has a description and a string schema", '' !== (string)($p['description'] ?? '') && 'string' === ($p['schema']['type'] ?? null));
     $t->check("$name is optional", false === ($p['required'] ?? true));
 }
-$t->check('sort has the example -createdTime,name', '-createdTime,name' === ($common['sort']['example'] ?? null));
-$t->check('fields has the example name,mac', 'name,mac' === ($common['fields']['example'] ?? null));
+// id is the one key every class declares (openapi-contract-routes proves the
+// router accepts the example on every class).
+$t->check('sort has the example -id', '-id' === ($common['sort']['example'] ?? null));
+$t->check('fields has the example id', 'id' === ($common['fields']['example'] ?? null));
 $t->check('cursor example is the empty first page', '' === ($common['cursor']['example'] ?? null));
 $t->check('the sort description names the limit and the id', false !== strpos($common['sort']['description'], 'At most 5') && false !== strpos($common['sort']['description'], 'id is always the last'));
 $t->check('the cursor description says it cannot go with start', false !== strpos($common['cursor']['description'], 'Do not send it with start'));
@@ -65,7 +67,14 @@ $example = '';
 foreach ((array)($common['filter']['examples'] ?? []) as $e) {
     $example .= ' ' . ($e['value'] ?? '');
 }
-$t->check('the filter has the date window example', false !== strpos($example, 'createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01'));
+// The shared examples use id, the one key every class declares. The date
+// window is prose, written for a class that has createdTime.
+$t->check('the filter has the id range example', false !== strpos($example, 'id[gte]=1&id[lt]=100'));
+$t->check(
+    'the filter description gives the date window for a class with createdTime',
+    false !== strpos($fd, 'createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01')
+        && false !== strpos($fd, 'such as host')
+);
 
 // Which operation gets which parameter.
 $host = $doc['paths']['/host'];
