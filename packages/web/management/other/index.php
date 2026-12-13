@@ -445,7 +445,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                         <?php endif; ?>
                         <ul class="nav sidebar-menu flex-column">
                             <li class="nav-header"><?= _('RESOURCES'); ?></li>
-                            <li class="nav-item"><a class="nav-link" href="https://sourceforge.net/donate/index.php?group_id=201099" target="_blank"><i class="nav-icon fas fa-money-bill-1"></i><p><?= _('Donate'); ?></p></a></li>
+                            <li class="nav-item"><a class="nav-link" href="https://fogproject.org/donate" target="_blank"><i class="nav-icon fas fa-money-bill-1"></i><p><?= _('Donate'); ?></p></a></li>
                             <li class="nav-item"><a class="nav-link" href="https://news.fogproject.org" target="_blank"><i class="nav-icon fas fa-bullhorn"></i><p><?= _('News'); ?></p></a></li>
                             <li class="nav-item"><a class="nav-link" href="https://forums.fogproject.org" target="_blank"><i class="nav-icon fas fa-users"></i><p><?= _('Forums'); ?></p></a></li>
                             <li class="nav-item"><a class="nav-link" href="https://docs.fogproject.org" target="_blank"><i class="nav-icon fas fa-book"></i><p><?= _('Documentation'); ?></p></a></li>
