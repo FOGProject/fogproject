@@ -1366,6 +1366,26 @@ abstract class FOGController extends FOGBase
                     continue; // omit id column entirely
                 }
                 list($val, $writeNull) = $bound;
+                // #2760: a caller that set() NULL on a nullable column asked
+                // for NULL. get() above read it as '' and _bindValue() mapped
+                // that to '' for a string column, so NULL was stored as ''.
+                // The raw value is read from the data, not through get(), and
+                // is bound as a real NULL, the way an emptied nullable *id is.
+                // Only a column the caller set: an unset one on a new row is
+                // not dirty and keeps the handling above (GH-1946). An
+                // explicit '' is not NULL and is still bound as '' (6b1c9f6f9d:
+                // NULL and '' are a change). NOT NULL columns are left alone,
+                // and so are the two columns _bindValue() fills in.
+                if (isset($this->dirty[$key])
+                    && strtolower($key) !== 'id'
+                    && !in_array($key, ['createdBy', 'createdTime'], true)
+                    && array_key_exists($key, $this->data)
+                    && null === $this->data[$key]
+                    && self::columnIsNullable($this->databaseTable, $column)
+                ) {
+                    $val = null;
+                    $writeNull = true;
+                }
                 // An existing row can be CLEARED: a nullable *id column the
                 // caller emptied binds NULL, where a new row leaves it out
                 // and lets the server's NULL default apply. Omitted here, the

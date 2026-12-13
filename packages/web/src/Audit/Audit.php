@@ -493,6 +493,15 @@ class Audit extends FOGBase
                 $pair[0] ?? null,
                 $pair[1] ?? null
             );
+            // #2760: save() now writes a NULL a caller sets on a nullable
+            // column, so an AuditChange value set to NULL stays NULL. A NULL
+            // there means "redacted" to the audit page and the edit conflict
+            // history. So an unredacted value is stored as text, with NULL
+            // as '', as it was before.
+            if (!$values['redacted']) {
+                $values['old'] = (string)$values['old'];
+                $values['new'] = (string)$values['new'];
+            }
             try {
                 $change = (new AuditChange())
                     ->set('auditID', (int)$audit->get('id'))
