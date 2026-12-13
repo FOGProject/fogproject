@@ -146,10 +146,10 @@ class PDODB extends DatabaseManager
         \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
         \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
         \PDO::ATTR_EMULATE_PREPARES => false,
-
-        // Keep unbuffered by default (what you had).
-        // Cursor closing below prevents SQLSTATE[HY000] 2014 in most cases.
-        \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false
+        // Unbuffered by default: _connect() adds the buffered-query option.
+        // It is not written here because PDO::MYSQL_ATTR_USE_BUFFERED_QUERY
+        // is deprecated from PHP 8.5, and a static default is evaluated the
+        // moment this class loads, so every request would emit the notice.
     ];
 
     /**
@@ -311,11 +311,19 @@ class PDODB extends DatabaseManager
                     $host
                 );
             }
+            // Keep unbuffered by default. Cursor closing prevents
+            // SQLSTATE[HY000] 2014 in most cases. The attribute is read
+            // through Pdo\Mysql where it exists (PHP 8.4+), so PHP 8.5 emits
+            // no deprecation; the value is the same either way (Mysqldump
+            // does the same). A caller's own value wins (left operand of +).
+            $buffered = \defined('Pdo\Mysql::ATTR_USE_BUFFERED_QUERY')
+                ? \constant('Pdo\Mysql::ATTR_USE_BUFFERED_QUERY')
+                : \constant('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY');
             self::$_link = new \PDO(
                 $dsn,
                 $user,
                 $pass,
-                self::$_options
+                self::$_options + [$buffered => false]
             );
             if (self::$_link && !self::currentDb($this)) {
                 if (preg_match('#schema#', self::$querystring)) {
