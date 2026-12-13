@@ -186,12 +186,29 @@ $t->check(
 );
 
 // A changed byte: size and mtime kept, so only a forced pass can see it.
+// The cache also keys on ctime, which a test cannot set: the rewrite moves
+// it to "now". In the same second as the last write the key is unchanged
+// and the pass is a cache hit; under load the clock can cross a second, and
+// then the cache rightly reads the bytes again. Assert whichever case the
+// clock produced, so the check never depends on timing.
+clearstatcache();
+$ctimeBefore = filectime($other . '/d1.img');
 put($other . '/d1.img', str_repeat('A', 4999) . 'Z', $old);
+clearstatcache();
+$ctimeSame = $ctimeBefore === filectime($other . '/d1.img');
 $r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, false, false, $mf);
-$t->check(
-    'a byte changed with the same size and mtime is a cache hit, as designed',
-    'verified' === $r['state']
-);
+if ($ctimeSame) {
+    $t->check(
+        'a byte changed with the same size, mtime and ctime is a cache hit, as designed',
+        'verified' === $r['state']
+    );
+} else {
+    $t->check(
+        'a byte changed with a new ctime is read again and reported',
+        'failed' === $r['state']
+            && [['path' => 'd1.img', 'problem' => 'checksum']] === $r['failures']
+    );
+}
 $r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, true, false, $mf);
 $t->check(
     'a requested (forced) verify reads the bytes again and reports the checksum',
