@@ -1,12 +1,13 @@
 <?php
 /**
- * Shared parts of the per-page edit-field database tests (#2748 slice 3a).
+ * Shared parts of the per-page edit-field database tests (#2748 slices 3a, 3b).
  *
- * tests/edit-field-printer-db.test.php, edit-field-image-db.test.php and
- * edit-field-snapin-db.test.php prove, against a real database and through
- * the page's own edit() and editPost(), that each data-fog-field tag on an
- * edit input names the column the input writes. The host test
- * (edit-field-host-db.test.php) keeps its own copy of these helpers.
+ * tests/edit-field-host-db.test.php, edit-field-printer-db.test.php,
+ * edit-field-image-db.test.php, edit-field-snapin-db.test.php,
+ * edit-field-storagenode-db.test.php and edit-field-ipxe-db.test.php prove,
+ * against a real database and through the page's own edit() and editPost(),
+ * that each data-fog-field tag on an edit input names the column the input
+ * writes.
  *
  * The unit is one element, not one name: a name repeated across sections or
  * a radio set is posted once per element that a browser would post.
@@ -239,7 +240,8 @@ function efdElements(\DOMElement $form)
             $value = null;
             if ('select' === $tag) {
                 foreach ($el->getElementsByTagName('option') as $opt) {
-                    if (null === $value) {
+                    // A multiple select with no option selected posts nothing.
+                    if (null === $value && !$el->hasAttribute('multiple')) {
                         $value = $opt->hasAttribute('value') ? $opt->getAttribute('value') : $opt->textContent;
                     }
                     if ($opt->hasAttribute('selected')) {
@@ -329,16 +331,41 @@ function efdChanged(array $rows, $index, array $known = [])
 }
 
 /**
+ * A POST array as a browser sends it: a name that ends in [] arrives as an
+ * array under the name without the brackets (a multiple select, a checkbox
+ * list). Any other name is posted as it is.
+ *
+ * @param array $post name => value
+ *
+ * @return array
+ */
+function efdBrowserPost(array $post)
+{
+    $out = [];
+    foreach ($post as $name => $value) {
+        if ('[]' === substr($name, -2)) {
+            $out[substr($name, 0, -2)] = (array)$value;
+        } else {
+            $out[$name] = $value;
+        }
+    }
+    return $out;
+}
+
+/**
  * One real edit POST of a page.
  *
  * @param string $class the stubbed page class
  * @param string $node  the page's node
  * @param string $tab   the tab id
  * @param array  $post  the POST fields
+ * @param object $page  set to the page that ran, for a test that reads its
+ *                      model afterward
+ * @param-out object $page
  *
  * @return array [status, error]
  */
-function efdPost($class, $node, $tab, array $post)
+function efdPost($class, $node, $tab, array $post, &$page = null)
 {
     efdRequest($node, $tab, $post);
     $page = new $class();
@@ -349,8 +376,46 @@ function efdPost($class, $node, $tab, array $post)
     } catch (EfdSent $sent) {
         $status = $sent->status;
         $error = (string)($sent->body['error'] ?? '');
+        // The whole response, for a test that checks what a 409 shows.
+        $GLOBALS['efd_last_body'] = json_encode($sent->body);
     }
     return [$status, $error];
+}
+
+/**
+ * The edit baseline the rendered page carries, as the browser posts it back
+ * in fog_base: the hashes of the row as it loaded, under this session's key.
+ *
+ * @param string $class the stubbed page class
+ * @param string $node  the page's node
+ *
+ * @return array the decoded baseline with the node and id the page names
+ */
+function efdBaseline($class, $node)
+{
+    $el = efdParse(efdRender($class, $node))->getElementById('fog-edit-base');
+    if (null === $el) {
+        throw new \RuntimeException('the edit page carries no baseline');
+    }
+    return ['node' => $node, 'id' => 1] + (array)json_decode($el->textContent, true);
+}
+
+/**
+ * The columns of a list of model keys, sorted.
+ *
+ * @param array $keys the model keys
+ * @param array $map  the model's $databaseFields
+ *
+ * @return array
+ */
+function efdColumns(array $keys, array $map)
+{
+    $out = [];
+    foreach ($keys as $key) {
+        $out[] = $map[$key];
+    }
+    sort($out);
+    return $out;
 }
 
 /**
