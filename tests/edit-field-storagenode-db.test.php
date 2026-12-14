@@ -383,9 +383,9 @@ foreach ([true, false] as $checked) {
             $pdo,
             $checked,
             'storagenode-general',
-            // A changed address, user or SSH port needs the password typed
+            // A changed address, user, SSH port or FTP port needs the password typed
             // again; it is typed here at its stored value, so it writes nothing.
-            array_merge(efdChanged($rows, $i, $known), in_array($r['name'], ['ip', 'user', 'sshport'], true) ? ['pass' => 'efpass'] : [])
+            array_merge(efdChanged($rows, $i, $known), in_array($r['name'], ['ip', 'user', 'sshport', 'ftpport'], true) ? ['pass' => 'efpass'] : [])
         );
         $shown = ' ['. ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
         if (null !== $tag) {
@@ -703,7 +703,7 @@ $t->check(
     "target guard: a typed password with a changed SSH port saves and is the one sent [$status $error]",
     202 === $status && ['efpass-typed'] === array_values(array_unique(EfnCountingSsh::$passwords))
 );
-foreach (['ip' => '127.0.0.2', 'user' => 'efuser-other'] as $name => $value) {
+foreach (['ip' => '127.0.0.2', 'user' => 'efuser-other', 'ftpport' => '2199'] as $name => $value) {
     EfnCountingSsh::$passwords = [];
     list($status, $error) = efnSecretPost($pdo, [$name => $value, 'pass' => '']);
     $t->check("target guard: a blank password with a changed $name is refused (400) [$status $error]", 400 === $status && 0 === EfnCountingSsh::sent());

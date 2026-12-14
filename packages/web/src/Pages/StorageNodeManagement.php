@@ -1542,17 +1542,19 @@ class StorageNodeManagement extends FOGPage
         $sshPort = self::_postPort('sshport', _('SSH Port'));
         $ftpPort = self::_postPort('ftpport', _('FTP Port'));
         // The stored password never goes to a changed target: with the
-        // field blank, a new address, user or SSH port is refused before
-        // any connection is made.
+        // field blank, a new address, user, SSH port or FTP port is refused
+        // before any connection is made. Replication sends the password to
+        // ip:ftpport, so a new FTP port is a new target too.
         if ($passKept
             && (
                 $ip !== (string)$this->obj->get('ip')
                 || $user !== (string)$this->obj->get('user')
                 || (int)$sshPort !== (int)$this->obj->get('sshport')
+                || (int)$ftpPort !== (int)$this->obj->get('ftpport')
             )
         ) {
             throw new \Exception(
-                _('Type the password again to change the node address, user or SSH port.')
+                _('Type the password again to change the node address, user, SSH port or FTP port.')
             );
         }
         // Before the connection checks: a refusal needs no network.
