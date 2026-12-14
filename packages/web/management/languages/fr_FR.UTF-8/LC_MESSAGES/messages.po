@@ -971,6 +971,14 @@ msgstr "Un hôte existe déjà sous ce nom !"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "Un groupe de sous-réseaux utilise déjà ce groupe."
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "Un groupe de sous-réseaux utilise déjà ce groupe."
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Un hôte ayant reçu une image pendant cette période est considéré comme à jour. Pour les autres, le délai est calculé à partir de la date de fin."
 
@@ -3255,6 +3263,10 @@ msgstr "Source des paquets Chocolatey"
 
 #, fuzzy
 msgid "Choose a group"
+msgstr "images vers un groupe de stockage"
+
+#, fuzzy
+msgid "Choose a group."
 msgstr "images vers un groupe de stockage"
 
 #, fuzzy
@@ -6751,6 +6763,10 @@ msgstr "Hôte ajouté !"
 msgid "Host devices"
 msgstr "Présentation du système"
 
+#, fuzzy
+msgid "Host group"
+msgstr "Nombre d'hôtes"
+
 msgid "Host has no active task to cancel"
 msgstr "L'hôte n'a aucune tâche active à annuler."
 
@@ -9560,6 +9576,14 @@ msgid "No group exists with that ID"
 msgstr "Aucun groupe n'existe avec cet identifiant."
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "La préférence a été enregistrée."
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "La préférence a été enregistrée."
+
+#, fuzzy
 msgid "No group matches."
 msgstr "Correspondances regroupées."
 
@@ -11611,6 +11635,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "Échec de l'installation du plugin"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "Échec de l'installation du plugin"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "accès"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -11626,6 +11658,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "groupe"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "Forcer le démarrage réseau via HTTPS"
 
@@ -11634,6 +11670,9 @@ msgid "Pull into storage group"
 msgstr "snapins vers un groupe de stockage"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -13461,6 +13500,10 @@ msgid "Show password"
 msgstr "Afficher le mot de passe"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "Utilisateur inexistant."
+
+#, fuzzy
 msgid "Show source images"
 msgstr "Utilisateur inexistant."
 
@@ -13987,6 +14030,10 @@ msgstr "Description courte de cet élément."
 
 msgid "Source"
 msgstr "Source"
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "Échec du déploiement d'images"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -15867,6 +15914,10 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The import failed: %s."
 msgstr "L'importation a échoué !"
 
+#, fuzzy
+msgid "The import is not available."
+msgstr "La ressource n'est pas annulable."
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -16735,6 +16786,10 @@ msgid "The source does not list this image."
 msgstr "Le fichier n'existe pas."
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr " | Cela ne veut pas le nœud maître"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "Aucun groupe de stockage n'est associé à cette image."
 
@@ -16757,6 +16812,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "L'autorité de certification racine importée a été supprimée."
+
 #, fuzzy, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr "L’archive ne s’est pas extraite comme prévu."
@@ -16778,6 +16837,10 @@ msgstr "La liste des logiciels signalés est plus longue que ce que le serveur p
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "n'existe pas et ne peut être créé"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "n'existe pas et ne peut être créé"
 
 msgid "The stable machine key, such as host.not_found or validation.required."

@@ -987,6 +987,14 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
@@ -3488,6 +3496,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Choose a group"
+msgstr "bildet ab zu einer Speichergruppe"
+
+#, fuzzy
+msgid "Choose a group."
 msgstr "bildet ab zu einer Speichergruppe"
 
 #, fuzzy
@@ -7348,6 +7360,10 @@ msgstr "Host hinzugefügt"
 msgid "Host devices"
 msgstr "Systemübersicht"
 
+#, fuzzy
+msgid "Host group"
+msgstr "Host Init"
+
 msgid "Host has no active task to cancel"
 msgstr ""
 
@@ -10473,6 +10489,14 @@ msgid "No group exists with that ID"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "Standard ist deaktiviert"
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "Standard ist deaktiviert"
+
+#, fuzzy
 msgid "No group matches."
 msgstr "Host Standort"
 
@@ -12706,6 +12730,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "fehlgeschlagen"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "fehlgeschlagen"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "Zugang"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -12721,6 +12753,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "Gruppe"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "Neustarten"
 
@@ -12729,6 +12765,9 @@ msgid "Pull into storage group"
 msgstr "Snapins einer Speichergruppe zu"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -14681,6 +14720,10 @@ msgid "Show password"
 msgstr "Passwort ändern"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "Image wird nicht synchronisiert"
+
+#, fuzzy
 msgid "Show source images"
 msgstr "Image wird nicht synchronisiert"
 
@@ -15287,6 +15330,10 @@ msgstr ""
 
 msgid "Source"
 msgstr ""
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "Laden fehlgeschlagen: %s"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -17300,6 +17347,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The import failed: %s."
 msgstr "Image aktualisiert"
 
+#, fuzzy
+msgid "The import is not available."
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -18172,6 +18223,10 @@ msgid "The source does not list this image."
 msgstr "Diese Methode ist nicht vorhanden"
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr " | Dies ist nicht der Master-Knoten"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
@@ -18194,6 +18249,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
 #, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr ""
@@ -18215,6 +18274,10 @@ msgstr "Image ist geschützt und kann nicht gelöscht werden"
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "Image ist geschützt und kann nicht gelöscht werden"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "Image ist geschützt und kann nicht gelöscht werden"
 
 msgid "The stable machine key, such as host.not_found or validation.required."
