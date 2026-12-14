@@ -242,6 +242,27 @@ class Authorization extends FOGBase
             'exclude' => 'firmware.approve',
             'clear' => 'firmware.approve'
         ],
+        // The Remote FOG Servers page (ADR 0055, slice 3b). Every sub is
+        // listed, so the sub map and not the naming convention decides. Edit
+        // covers the pin confirm, the token and the image actions. Pick also
+        // creates an image, so it needs image.create too: that check is in
+        // the handler, because one route holds one permission.
+        'remoteserver' => [
+            '' => 'remoteserver.view',
+            'list' => 'remoteserver.view',
+            'getremoteserverlist' => 'remoteserver.view',
+            'getremoteimages' => 'remoteserver.view',
+            'addserver' => 'remoteserver.create',
+            'confirmpin' => 'remoteserver.edit',
+            'settoken' => 'remoteserver.edit',
+            'editserver' => 'remoteserver.edit',
+            'pullnow' => 'remoteserver.edit',
+            'setauto' => 'remoteserver.edit',
+            'accept' => 'remoteserver.edit',
+            'unlink' => 'remoteserver.edit',
+            'pick' => 'remoteserver.edit',
+            'deleteserver' => 'remoteserver.delete'
+        ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
             // group.create: adding existing hosts to existing groups is an
@@ -980,6 +1001,12 @@ class Authorization extends FOGBase
             // step seeds it, so only '*' holders get it until an
             // administrator grants it.
             'fossecret' => ['view', 'create', 'edit', 'delete'],
+            // Remote FOG Servers (ADR 0055, slice 3b). A row holds the API
+            // token of another FOG server, and a pick pulls that server's
+            // image bytes onto this one. No schema step seeds it, so only
+            // '*' holders get it until an administrator grants it. Pick also
+            // needs image.create (see SUB_OVERRIDES).
+            'remoteserver' => ['view', 'create', 'edit', 'delete'],
             // Storage Sync (#2322). syncpath.edit decides which storage
             // group's root-run scripts replace which other groups', so it
             // equals admin. No schema step seeds it, so only '*' holders get

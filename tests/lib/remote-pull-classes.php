@@ -1,0 +1,99 @@
+<?php
+/**
+ * The classes of the remote pull database tests that extend FOG classes.
+ *
+ * Included by rpfBoot() in tests/lib/remote-pull-fixture.php after the test
+ * harness has booted, because a class that extends a FOG class cannot be
+ * declared before the autoloader exists. Not a test.
+ */
+
+use FOG\Service\ImagePull;
+use FOG\Service\ImagePullRemoteSource;
+use FOG\Service\RemotePull;
+
+/**
+ * The real remote source with a watch on the task check.
+ */
+class RpfSource extends ImagePullRemoteSource
+{
+    /** @var callable|null fn(int $imageID): ?bool replaces the answer when it returns non-null */
+    public static $taskHook = null;
+    /** @var list<int> the images' imageEnabled at each task check */
+    public static $enabledAtCheck = [];
+
+    /**
+     * Forgets the recorded checks.
+     *
+     * @return void
+     */
+    public static function forget(): void
+    {
+        self::$enabledAtCheck = [];
+    }
+
+    protected function taskActive(int $imageID): bool
+    {
+        $row = RemotePull::rows('SELECT `imageEnabled` FROM `images` WHERE `imageID` = :i', [':i' => $imageID]);
+        self::$enabledAtCheck[] = (int)($row[0]['imageEnabled'] ?? -1);
+        if (null !== self::$taskHook) {
+            $answer = (self::$taskHook)($imageID);
+            if (null !== $answer) {
+                return (bool)$answer;
+            }
+        }
+        return parent::taskActive($imageID);
+    }
+}
+
+/**
+ * The real pass with the machine's own lookups replaced: the master is the
+ * fixture node, and the token needs no key file.
+ */
+class RpfRemote extends RemotePull
+{
+    /** @var object|null the local master node */
+    public static $master = null;
+    /** @var string what remotePin() answers */
+    public static $livePin = '';
+
+    protected function master(int $groupID)
+    {
+        return 1 === $groupID ? self::$master : null;
+    }
+    protected function token(array $server): ?string
+    {
+        return RPF_API_TOKEN;
+    }
+    protected function remotePin(string $url): string
+    {
+        return self::$livePin;
+    }
+    protected function source(array $srv, array $link, array $grant, $target): ImagePullRemoteSource
+    {
+        return new RpfSource($this, $srv, $link, $grant, $target);
+    }
+}
+
+/**
+ * The real puller with the node side switched off and the child chosen.
+ */
+class RpfPull extends ImagePull
+{
+    /** @var array|null the child's argv, or null for the shipped script */
+    public static $command = null;
+    /** @var string the shipped child script */
+    public static $script = '';
+
+    protected function imageIDs(int $groupID): array
+    {
+        return [];
+    }
+    protected function remote(): RemotePull
+    {
+        return new RpfRemote($this);
+    }
+    protected function childCommand(): array
+    {
+        return self::$command ?? [PHP_BINARY, self::$script];
+    }
+}

@@ -18,7 +18,6 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageVerificationManager;
-use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Router\Route;
 use FOG\Util\ImageChunker;
@@ -62,6 +61,13 @@ class ImagePull extends FOGBase
      * @var string
      */
     const PULL_DIR = '.fog-pull';
+    /**
+     * The bytes that must stay free on the storage root on top of the files
+     * a pull fetches. The same value as the child's FREE_RESERVE.
+     *
+     * @var int
+     */
+    const FREE_RESERVE = 268435456;
     /**
      * The longest a machine's pull pass starts new images and files, in
      * seconds.
@@ -153,6 +159,13 @@ class ImagePull extends FOGBase
      * @var int
      */
     private $_passStart = 0;
+    /**
+     * The storage roots of the pass: root => ['node' => a record of it,
+     * 'keep' => the step-2 image ids whose staged files stay].
+     *
+     * @var array
+     */
+    private $_roots = [];
     /**
      * The storage account, or null when there is none.
      *
@@ -269,27 +282,158 @@ class ImagePull extends FOGBase
     public function run(array $nodes): void
     {
         $this->_passStart = $this->now();
-        foreach ($nodes as $node) {
-            $keep = [];
-            // The sweep runs on an exception too (a database error in
-            // record(), say): it empties every .fog-pull/<id> but a paused
-            // one, and a child still running is killed first.
-            try {
-                if (!$this->_timeUp()) {
-                    $keep = $this->pullNode($node);
-                }
-            } finally {
-                $this->_killChild();
-                $this->sweep($node, $keep);
+        $this->_roots = [];
+        // The sweep runs once for each storage root, after both passes, and
+        // on an exception too (a database error in record(), say): it
+        // empties every .fog-pull/<id> but a kept one, and a child still
+        // running is killed first.
+        try {
+            foreach ($nodes as $node) {
+                $this->noteRoot($node);
+                $root = self::sweepKey($node);
+                // A node the time bound skipped keeps the staged files of
+                // every image it would pull.
+                $this->_roots[$root]['keep'] = array_merge(
+                    $this->_roots[$root]['keep'],
+                    $this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node)
+                );
+            }
+            // The pull from independent FOG servers (ADR 0055). It runs when
+            // no node pulls too.
+            if (!$this->_timeUp()) {
+                $this->remotePass();
+            }
+        } finally {
+            $this->_killChild();
+            foreach ($this->_roots as $root => $entry) {
+                $this->sweep($entry['node'], array_merge($entry['keep'], $this->remoteKeep((string)$root)));
             }
         }
+    }
+    /**
+     * The storage root of a record: its ftppath without a trailing slash.
+     * Two records with one root share one sweep.
+     *
+     * @param object $node The record.
+     *
+     * @return string
+     */
+    public static function rootOf($node): string
+    {
+        $root = rtrim((string)$node->ftppath, '/');
+        return '' === $root ? '/' : $root;
+    }
+    /**
+     * The key of a storage root in the sweep: the real path of the ftppath,
+     * so a folder and a symlink to it are one root; the rootOf() text when
+     * the path does not resolve.
+     *
+     * @param object $node The record.
+     *
+     * @return string
+     */
+    public static function sweepKey($node): string
+    {
+        $real = realpath((string)$node->ftppath);
+        return false === $real ? self::rootOf($node) : $real;
+    }
+    /**
+     * Notes a record whose storage root the sweep must visit. A record of a
+     * root that is already noted adds nothing.
+     *
+     * @param object $node The record: ftppath, name.
+     *
+     * @return void
+     */
+    public function noteRoot($node): void
+    {
+        $root = self::sweepKey($node);
+        if (!isset($this->_roots[$root])) {
+            $this->_roots[$root] = ['node' => $node, 'keep' => []];
+        }
+    }
+    /**
+     * The ids of the images a record pulls now.
+     *
+     * @param object $node The record.
+     *
+     * @return array
+     */
+    public function eligibleIDs($node): array
+    {
+        $ids = [];
+        foreach ($this->imageIDs((int)$node->storagegroupID) as $imageID) {
+            if ($this->eligible((int)$node->id, (int)$imageID)) {
+                $ids[] = (int)$imageID;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * The values of the Verified row a finished pull records, for a source.
+     *
+     * @param int         $generation The generation the copy is verified at.
+     * @param int         $started    When the image started, Unix seconds.
+     * @param int         $clock      The pass's clock now, Unix seconds.
+     * @param string|null $readAt     The oldest read time of the copy.
+     *
+     * @return array the fields of ImageVerificationManager::record()
+     */
+    public static function verifiedValues(int $generation, int $started, int $clock, $readAt): array
+    {
+        $now = self::storageNow();
+        return [
+            'generation' => $generation,
+            'state' => ImageIntegrity::VERIFIED,
+            'lastAttempt' => $now,
+            'duration' => max(0, $clock - $started),
+            'failures' => ImageIntegrity::encodeFailures([]),
+            'message' => '',
+            'lastSuccess' => $now,
+            'lastSuccessGeneration' => $generation,
+            'readAt' => null === $readAt ? $now : min($readAt, $now),
+            'repairAt' => null,
+            'repairAttempts' => 0
+        ];
+    }
+    /**
+     * Logs one line of the pass, for the remote pass.
+     *
+     * @param string $line The line, without the leading mark.
+     *
+     * @return void
+     */
+    public function line(string $line): void
+    {
+        $this->_line($line);
+    }
+    /**
+     * The clock of the pass, in Unix seconds.
+     *
+     * @return int
+     */
+    public function clock(): int
+    {
+        return $this->now();
+    }
+    /**
+     * Whether the pass has run PULL_PASS_SECONDS.
+     *
+     * @return bool
+     */
+    public function timeUp(): bool
+    {
+        return $this->_timeUp();
     }
     /**
      * Pulls the eligible images of one record, by id.
      *
      * @param object $node The record: id, name, ftppath, storagegroupID.
      *
-     * @return array the ids of a paused image, whose temporary folder stays
+     * @return array the ids whose temporary folder stays: every eligible
+     *               image whose result was not done or failed (a cut, a
+     *               pause or a stop keeps its staged files), and the eligible
+     *               images after a paused one, which this pass did not reach
      */
     public function pullNode($node): array
     {
@@ -297,28 +441,93 @@ class ImagePull extends FOGBase
         if (null === $master) {
             return [];
         }
+        $keep = [];
+        $paused = false;
         foreach ($this->imageIDs((int)$node->storagegroupID) as $imageID) {
             if (!$this->eligible((int)$node->id, (int)$imageID)) {
                 continue;
             }
-            $result = $this->pullImage($node, $master, (int)$imageID);
-            if ('paused' === $result) {
-                return [(int)$imageID];
+            if ($paused) {
+                $keep[] = (int)$imageID;
+                continue;
             }
+            $result = $this->pullImage(
+                $node,
+                new ImagePullNodeSource(
+                    $node,
+                    $master,
+                    (int)$imageID,
+                    [
+                        'now' => function (): int {
+                            return $this->now();
+                        },
+                        'secret' => function (): string {
+                            return $this->secret();
+                        },
+                        'eligible' => function (int $nodeID, int $id): bool {
+                            return $this->eligible($nodeID, $id);
+                        },
+                        'record' => function (int $id, int $nodeID, array $values): void {
+                            $this->record($id, $nodeID, $values);
+                        }
+                    ]
+                ),
+                (int)$imageID
+            );
+            if (!in_array($result, ['done', 'failed'], true)) {
+                $keep[] = (int)$imageID;
+            }
+            // A cut ends one image; a pause ends the pass.
+            $paused = 'paused' === $result;
         }
-        return [];
+        return $keep;
+    }
+    /**
+     * The pass of ADR 0055: the images pulled from independent FOG servers.
+     * A test replaces it.
+     *
+     * @return void
+     */
+    protected function remotePass(): void
+    {
+        $this->remote()->pass();
+    }
+    /**
+     * The local image ids the remote pass keeps staged files for on a
+     * storage root: the linked images that are pulling or moving there
+     * (ADR 0055, decision 11). The sweep of a root keeps these with the ids
+     * pullNode() returns. A test replaces it.
+     *
+     * @param string $root The storage root.
+     *
+     * @return array
+     */
+    protected function remoteKeep(string $root): array
+    {
+        return $this->remote()->keepIds($root);
+    }
+    /**
+     * The remote pass of this puller. A test replaces it.
+     *
+     * @return RemotePull
+     */
+    protected function remote(): RemotePull
+    {
+        return new RemotePull($this);
     }
     /**
      * Pulls one image: the manifest, the child's listing, each needed file,
-     * and the result.
+     * and the result. The same for a node pull and a remote pull: the source
+     * makes the requests and records the results.
      *
-     * @param object $node    The record that pulls.
-     * @param array  $master  The group's master (StorageNode::groupMasterRow()).
-     * @param int    $imageID The image.
+     * @param object          $target  The record that holds the image: id,
+     *                                 ftppath, storagegroupID.
+     * @param ImagePullSource $src     Where the bytes come from.
+     * @param int             $imageID The local image.
      *
-     * @return string done, failed, paused or stopped
+     * @return string done, failed, cut, paused, waiting or stopped
      */
-    public function pullImage($node, array $master, int $imageID): string
+    public function pullImage($target, ImagePullSource $src, int $imageID): string
     {
         $started = $this->now();
         $image = $this->imageRow($imageID);
@@ -336,22 +545,24 @@ class ImagePull extends FOGBase
             $refusal = sprintf(_('Not syncing %1$s %2$s: the image pull helper is not installed.'), 'Image', $name);
         }
         if ('' !== $refusal) {
-            return $this->_failed($node, $imageID, $name, $generation, $refusal, $started);
+            return $this->_failed($src, $name, $generation, $refusal, $started);
         }
-        $folder = ImageVerify::imageFolder((string)$node->ftppath, (string)$image['path']);
+        $folder = ImageVerify::imageFolder((string)$target->ftppath, (string)$image['path']);
         if (null === $folder) {
-            return $this->_failed($node, $imageID, $name, $generation, _('The image path cannot be used'), $started);
+            return $this->_failed($src, $name, $generation, _('The image path cannot be used'), $started);
         }
         // The manifest.
         $body = '';
-        $answer = $this->_request(
-            $node,
-            $master,
+        $tooBig = false;
+        $answer = $src->request(
             'manifest',
-            $imageID,
             '',
-            function ($chunk, $status) use (&$body) {
-                if (200 !== $status || strlen($body) + strlen($chunk) > self::MANIFEST_MAX) {
+            function ($chunk, $status) use (&$body, &$tooBig) {
+                if (200 !== $status) {
+                    return false;
+                }
+                if (strlen($body) + strlen($chunk) > self::MANIFEST_MAX) {
+                    $tooBig = true;
                     return false;
                 }
                 $body .= $chunk;
@@ -359,21 +570,30 @@ class ImagePull extends FOGBase
             }
         );
         if (200 !== $answer['status'] || '' !== $answer['error']) {
+            // The network or the server dropping the request is a cut, and
+            // the staged files stay (ADR 0055 D10). A refusal, or a body
+            // that is too large, fails the image.
             return $this->_failed(
-                $node,
-                $imageID,
+                $src,
                 $name,
                 $generation,
-                sprintf(_('The manifest request failed: %s'), self::_httpReason($answer)),
-                $started
+                !$tooBig && self::isCut($answer) && $src->pausesOnCut()
+                    ? sprintf(_('Paused: the manifest request failed (%s). The next pass resumes the pull.'), self::_httpReason($answer))
+                    : sprintf(_('The manifest request failed: %s'), self::_httpReason($answer)),
+                $started,
+                !$tooBig && self::isCut($answer)
             );
+        }
+        $refused = $src->checkManifest($body);
+        if (null !== $refused) {
+            return $this->_failed($src, $name, $generation, $refused, $started);
         }
         $manifest = json_decode($body, true);
         $files = is_array($manifest) ? ($manifest['files'] ?? null) : null;
         if (!is_array($files) || !isset($manifest['generation'])
             || !is_int($manifest['generation'])
         ) {
-            return $this->_failed($node, $imageID, $name, $generation, _('The manifest cannot be read'), $started);
+            return $this->_failed($src, $name, $generation, _('The manifest cannot be read'), $started);
         }
         $generation = (int)$manifest['generation'];
         $sizes = [];
@@ -385,20 +605,20 @@ class ImagePull extends FOGBase
                 || 1 !== preg_match('/^[0-9a-f]{64}$/', $file['sha256'])
                 || isset($sizes[$path])
             ) {
-                return $this->_failed($node, $imageID, $name, $generation, _('The manifest names a path that is not safe'), $started);
+                return $this->_failed($src, $name, $generation, _('The manifest names a path that is not safe'), $started);
             }
             $sizes[$path] = $file['size'];
         }
         // The cached hash rows, read only: a lookup never touches the file.
         $cached = [];
         foreach (array_keys($sizes) as $path) {
-            $row = $this->lookupHash((int)$node->id, FileHashCache::remoteKey($folder, '', (string)$path));
+            $row = $this->lookupHash((int)$target->id, FileHashCache::remoteKey($folder, '', (string)$path));
             if (null !== $row) {
                 $cached[(string)$path] = $row;
             }
         }
         if (!$this->_startChild()) {
-            return $this->_failed($node, $imageID, $name, $generation, _('The image pull helper could not be started'), $started);
+            return $this->_failed($src, $name, $generation, _('The image pull helper could not be started'), $started);
         }
         $kept = 0;
         $fetched = 0;
@@ -411,11 +631,11 @@ class ImagePull extends FOGBase
                     [
                         'job' => [
                             'image' => $imageID,
-                            'root' => (string)$node->ftppath,
+                            'root' => (string)$target->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
                             'cached' => (object)$cached,
-                            'sources' => $this->chunkSources($node, $imageID, (string)$image['path']),
+                            'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile()
                         ]
                     ],
@@ -437,7 +657,27 @@ class ImagePull extends FOGBase
                     break;
                 }
                 if (isset($msg['failed'])) {
-                    return $this->_failed($node, $imageID, $name, $generation, (string)$msg['failed'], $started);
+                    return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
+                }
+                if (isset($msg['nospace']) && is_array($msg['nospace'])) {
+                    // The child kept the staged files and exits 0; no
+                    // in-place fallback.
+                    return $this->_failed(
+                        $src,
+                        $name,
+                        $generation,
+                        sprintf(
+                            _('Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free'),
+                            addcslashes((string)$target->ftppath, "\0..\37\177"),
+                            self::formatByteSize((int)($msg['nospace']['need'] ?? 0) + self::FREE_RESERVE),
+                            self::formatByteSize((int)($msg['nospace']['free'] ?? 0))
+                        ),
+                        $started
+                    );
+                }
+                if (isset($msg['staged']) && isset($sizes[(string)$msg['staged']])) {
+                    // Checked in the temporary folder by an earlier pass.
+                    continue;
                 }
                 if (isset($msg['need']) && isset($sizes[(string)$msg['need']])) {
                     $needs[] = (string)$msg['need'];
@@ -445,7 +685,7 @@ class ImagePull extends FOGBase
                 }
                 if (isset($msg['have']) && isset($sizes[(string)$msg['have']])) {
                     $path = (string)$msg['have'];
-                    $this->_store($node, $folder, $path, $msg);
+                    $this->_store($target, $folder, $path, $msg);
                     $row = $cached[$path] ?? null;
                     $at = null !== $row
                         && (int)$row['size'] === (int)$msg['size']
@@ -465,7 +705,7 @@ class ImagePull extends FOGBase
                     $this->_endChild();
                     return $this->_paused($name);
                 }
-                if (!$this->eligible((int)$node->id, $imageID)) {
+                if (!$src->eligible()) {
                     $this->_endChild();
                     return $this->_stopped($name);
                 }
@@ -474,7 +714,7 @@ class ImagePull extends FOGBase
                 // whole, once.
                 $why = 'nolocal';
                 $msg = isset($chunkable[$path]) && $sizes[$path] > 0
-                    ? $this->_pullChunked($node, $master, $imageID, $path, $sizes[$path], $why)
+                    ? $this->_pullChunked($src, $path, $sizes[$path], $why)
                     : null;
                 if (null === $msg) {
                     // One line says why chunk mode was skipped. An empty
@@ -482,10 +722,14 @@ class ImagePull extends FOGBase
                     if ($sizes[$path] > 0) {
                         $this->_line($this->_wholeReason($name, $path, $why));
                     }
-                    $failure = $this->_sendFile($node, $master, $imageID, $path, $sizes[$path]);
+                    $cut = false;
+                    $failure = $this->_sendFile($src, $path, $sizes[$path], $cut);
                     if (null !== $failure) {
+                        // Closing the child's input ends a frame it has
+                        // begun: it removes that part file, keeps the
+                        // staged ones and exits.
                         $this->_endChild();
-                        return $this->_failed($node, $imageID, $name, $generation, $failure, $started);
+                        return $this->_failed($src, $name, $generation, $failure, $started, $cut);
                     }
                     $msg = $this->_readMessage();
                 }
@@ -493,8 +737,7 @@ class ImagePull extends FOGBase
                     $last = $this->_readMessage();
                     $this->_endChild();
                     return $this->_failed(
-                        $node,
-                        $imageID,
+                        $src,
                         $name,
                         $generation,
                         (string)($last['failed'] ?? $msg['message'] ?? ''),
@@ -504,8 +747,7 @@ class ImagePull extends FOGBase
                 if (!isset($msg['wrote']) || $path !== (string)$msg['wrote']) {
                     throw new \RuntimeException('an unexpected reply', self::CRASH);
                 }
-                $this->_store($node, $folder, $path, $msg);
-                $fetched++;
+                // Staged only: the hash row comes with the "moved" line.
                 if (isset($msg['local'])) {
                     $this->_line(
                         sprintf(
@@ -520,10 +762,43 @@ class ImagePull extends FOGBase
                     );
                 }
             }
+            // Every file is staged. The gate is the source's: a node pull
+            // sets its row and goes on (ADR 0055 D8, amended); a remote pull
+            // disables the image and waits when a task uses it.
             $msg = $this->_readMessage();
             if (isset($msg['failed'])) {
                 $this->_endChild();
-                return $this->_failed($node, $imageID, $name, $generation, (string)$msg['failed'], $started);
+                return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
+            }
+            if (!isset($msg['ready']) || !is_array($msg['ready'])) {
+                throw new \RuntimeException('an unexpected reply', self::CRASH);
+            }
+            if (!$src->eligible()) {
+                $this->_endChild();
+                return $this->_stopped($name);
+            }
+            if (!$src->beforeMove(
+                (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
+            )) {
+                // The image is in use. Input that ends at the gate keeps the
+                // staged files, and the next pass asks again.
+                $this->_endChild();
+                $this->_line(sprintf(_('Image %s: waiting, a task uses the image'), $name));
+                return 'waiting';
+            }
+            $this->_writeAll(json_encode(['move' => true]) . "\n");
+            for (;;) {
+                $msg = $this->_readMessage();
+                if (isset($msg['moved']) && isset($sizes[(string)$msg['moved']])) {
+                    $this->_store($target, $folder, (string)$msg['moved'], $msg);
+                    $fetched++;
+                    continue;
+                }
+                break;
+            }
+            if (isset($msg['failed'])) {
+                $this->_endChild();
+                return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
             }
             if (empty($msg['done'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
@@ -538,35 +813,26 @@ class ImagePull extends FOGBase
             }
             $this->_killChild();
             return $this->_failed(
-                $node,
-                $imageID,
+                $src,
                 $name,
                 $generation,
                 sprintf(_('Image pull helper stopped: %s'), $e->getMessage()),
                 $started
             );
         }
-        if (!$this->eligible((int)$node->id, $imageID)) {
+        $byPath = [];
+        foreach ($files as $file) {
+            $byPath[(string)$file['path']] = ['size' => (int)$file['size'], 'sha256' => (string)$file['sha256']];
+        }
+        // A source that is no longer eligible records nothing.
+        $result = $src->done(
+            $generation,
+            $byPath,
+            ['started' => $started, 'readAt' => $readAt, 'fetched' => $fetched, 'kept' => $kept]
+        );
+        if ('done' !== $result) {
             return $this->_stopped($name);
         }
-        $now = self::storageNow();
-        $this->record(
-            $imageID,
-            (int)$node->id,
-            [
-                'generation' => $generation,
-                'state' => ImageIntegrity::VERIFIED,
-                'lastAttempt' => $now,
-                'duration' => max(0, $this->now() - $started),
-                'failures' => ImageIntegrity::encodeFailures([]),
-                'message' => '',
-                'lastSuccess' => $now,
-                'lastSuccessGeneration' => $generation,
-                'readAt' => null === $readAt ? $now : min($readAt, $now),
-                'repairAt' => null,
-                'repairAttempts' => 0
-            ]
-        );
         $this->_line(
             sprintf(
                 _('Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept'),
@@ -829,6 +1095,14 @@ class ImagePull extends FOGBase
      */
     private function _store($node, string $folder, string $path, array $msg): void
     {
+        // A stat taken in the current second cannot tell a later same-size
+        // rewrite in that second from this file, so no row is stored: the
+        // next pass hashes the file and stores then. Same reason as
+        // FileHashCache::YOUNG_SECONDS, which guards that cache's own rows.
+        $second = $this->statSecond();
+        if ((int)($msg['ctime'] ?? 0) >= $second || (int)($msg['mtime'] ?? 0) >= $second) {
+            return;
+        }
         $this->storeHash(
             (int)$node->id,
             FileHashCache::remoteKey($folder, '', $path),
@@ -839,6 +1113,16 @@ class ImagePull extends FOGBase
                 'sha256' => (string)($msg['sha256'] ?? '')
             ]
         );
+    }
+    /**
+     * The current second, as a file stat measures it. It is separate from
+     * now(): a test clock for the pass must not move it. A test replaces it.
+     *
+     * @return int
+     */
+    protected function statSecond(): int
+    {
+        return time();
     }
     /**
      * Whether the pass has run PULL_PASS_SECONDS.
@@ -888,122 +1172,77 @@ class ImagePull extends FOGBase
      * Ends an image as failed: Failed is recorded while the image is still
      * eligible; otherwise nothing is written.
      *
-     * @param object $node       The record.
-     * @param int    $imageID    The image.
-     * @param string $name       The image name, escaped.
-     * @param int    $generation The manifest's generation, or the image's.
-     * @param string $message    Why, one line.
-     * @param int    $started    When the image started.
+     * @param ImagePullSource $src        The source, which writes the row.
+     * @param string          $name       The image name, escaped.
+     * @param int             $generation The manifest's generation, or the
+     *                                    image's.
+     * @param string          $message    Why, one line.
+     * @param int             $started    When the image started.
+     * @param bool            $cut        True for a pull the network cut
+     *                                    (isCut()): the row and the line are
+     *                                    the same, the result differs, and
+     *                                    the staged files stay.
      *
-     * @return string failed or stopped
+     * @return string failed, cut or stopped
      */
-    private function _failed($node, int $imageID, string $name, int $generation, string $message, int $started): string
-    {
+    private function _failed(
+        ImagePullSource $src,
+        string $name,
+        int $generation,
+        string $message,
+        int $started,
+        bool $cut = false
+    ): string {
         $this->_killChild();
-        if (!$this->eligible((int)$node->id, $imageID)) {
+        $message = addcslashes($message, "\0..\37\177");
+        $result = $cut
+            ? $src->cut($message, $generation, $started)
+            : $src->failed($message, $generation, $started);
+        if ('stopped' === $result) {
             return $this->_stopped($name);
         }
-        $message = addcslashes($message, "\0..\37\177");
-        $this->record(
-            $imageID,
-            (int)$node->id,
-            [
-                'generation' => $generation,
-                'state' => ImageIntegrity::FAILED,
-                'lastAttempt' => self::storageNow(),
-                'duration' => max(0, $this->now() - $started),
-                'failures' => ImageIntegrity::encodeFailures([]),
-                'message' => mb_substr($message, 0, 1000)
-            ]
+        // A source that shows a cut as a pause already says "Paused:" in the
+        // message, so the line carries the message alone.
+        $this->_line(
+            $cut && $src->pausesOnCut()
+                ? sprintf(_('Image %1$s: %2$s'), $name, $message)
+                : sprintf(_('Image %1$s: pull failed: %2$s'), $name, $message)
         );
-        $this->_line(sprintf(_('Image %1$s: pull failed: %2$s'), $name, $message));
-        return 'failed';
+        return $result;
     }
     /**
-     * One signed request to the master's content.php. The MAC is made just
-     * before the request is sent.
+     * Whether a failed request is a cut (ADR 0055 D8): the network or the
+     * server dropped it, so the staged files stay and a later pass resumes.
+     * A curl error number, status 0 or a 5xx status is a cut. A 4xx status
+     * is not, even when curl reports an error number (it does when the body
+     * handler aborts a 4xx answer): a refused request fails the image.
      *
-     * @param object   $node    The record that pulls.
-     * @param array    $master  The group's master.
-     * @param string   $op      manifest, file or index.
-     * @param int      $imageID The image.
-     * @param string   $path    The file path; '' for the manifest.
-     * @param callable $onBody  fn(string $chunk, int $status): bool.
-     * @param array    $extra   More curl options, such as CURLOPT_RANGE.
+     * @param array $answer status, errno.
      *
-     * @return array status, error, headers
+     * @return bool
      */
-    private function _request(
-        $node,
-        array $master,
-        string $op,
-        int $imageID,
-        string $path,
-        callable $onBody,
-        array $extra = []
-    ): array {
-        $query = [
-            'op' => $op,
-            'imageid' => (string)$imageID,
-            'nodeid' => (string)(int)$master['ngmID']
-        ];
-        if ('manifest' !== $op) {
-            $query['path'] = $path;
+    public static function isCut(array $answer): bool
+    {
+        $status = (int)($answer['status'] ?? 0);
+        if ($status >= 400 && $status < 500) {
+            return false;
         }
-        $url = ContentToken::urlFor(
-            trim((string)$master['ngmHostname']),
-            (string)$master['ngmWebroot']
-        ) . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
-        $time = (string)$this->now();
-        $id = (string)(int)$node->id;
-        // The master refuses a source address that is not this record's ip
-        // (ContentEndpoint::_nodeRequest()). Send from that address, so a
-        // node with more than one address is not refused with 403.
-        $sourceIP = trim((string)$node->ip);
-        $mac = ContentEndpoint::nodeMac(
-            $this->secret(),
-            $op,
-            $query['imageid'],
-            $query['nodeid'],
-            $path,
-            $id,
-            $time
-        );
-        $options = [
-            CURLOPT_PINNEDPUBLICKEY => 'sha256//' . trim((string)$master['ngmTlsPin']),
-            // The pin is the check (ADR 0046): a node's certificate is
-            // signed by the installer's CA, which no CA bundle carries.
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
-            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
-            CURLOPT_LOW_SPEED_LIMIT => self::LOW_SPEED_LIMIT,
-            CURLOPT_LOW_SPEED_TIME => self::LOW_SPEED_TIME,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_INTERFACE => $sourceIP,
-            CURLOPT_HTTPHEADER => [
-                'X-FOG-Node-Id: ' . $id,
-                'X-FOG-Node-Time: ' . $time,
-                'X-FOG-Node-Mac: ' . $mac
-            ]
-        ] + $extra;
+        return 0 !== (int)($answer['errno'] ?? 0) || 0 === $status || $status >= 500;
+    }
+    /**
+     * One HTTP request through the test seam or curl. Both sources send their
+     * requests here, so a test replaces the outside world in one place.
+     *
+     * @param string   $url     The URL.
+     * @param array    $options The curl options.
+     * @param callable $onBody  fn(string $chunk, int $status): bool.
+     *
+     * @return array status, error, errno, headers
+     */
+    public static function fetch(string $url, array $options, callable $onBody): array
+    {
         $fetcher = self::$fetcher ?: [self::class, 'curlFetch'];
-        $answer = (array)$fetcher($url, $options, $onBody);
-        $error = (string)($answer['error'] ?? '');
-        // curl cannot bind: the registered address is not on this machine.
-        // The reason stays untranslated, as curl's own errors do: it goes
-        // inside one translated sentence (_httpReason()).
-        if (self::CURL_BIND_FAILED === (int)($answer['errno'] ?? 0)) {
-            $error = sprintf(
-                'cannot send from %1$s, the registered address of this node, because it is not an address of this machine (%2$s)',
-                addcslashes($sourceIP, "\0..\37\177"),
-                $error
-            );
-        }
-        return [
-            'status' => (int)($answer['status'] ?? 0),
-            'error' => $error,
-            'headers' => (array)($answer['headers'] ?? [])
-        ];
+        return (array)$fetcher($url, $options, $onBody);
     }
     /**
      * The default request: curl, with the body handed to $onBody as it
@@ -1119,9 +1358,7 @@ class ImagePull extends FOGBase
      * it to the child, and answers each run the child asks for with a Range
      * request. Nothing here opens a path under the storage tree.
      *
-     * @param object $node    The record.
-     * @param array  $master  The group's master.
-     * @param int    $imageID The image.
+     * @param ImagePullSource $src The source.
      * @param string $path    The manifest path.
      * @param int    $size    The manifest size.
      * @param string $why     Set when this returns null: noindex, refused,
@@ -1132,7 +1369,7 @@ class ImagePull extends FOGBase
      *                    index, no shared local chunk, an abandoned range
      *                    or a mismatch
      */
-    private function _pullChunked($node, array $master, int $imageID, string $path, int $size, string &$why): ?array
+    private function _pullChunked(ImagePullSource $src, string $path, int $size, string &$why): ?array
     {
         // The index goes to a stream, never a string: a large index spools to
         // a file, so memory stays small whatever the file size.
@@ -1142,11 +1379,8 @@ class ImagePull extends FOGBase
             return null;
         }
         $held = 0;
-        $answer = $this->_request(
-            $node,
-            $master,
+        $answer = $src->request(
             'index',
-            $imageID,
             $path,
             function ($chunk, $status) use ($spool, &$held) {
                 if (200 !== $status || $held + strlen($chunk) > $this->indexMax()
@@ -1196,7 +1430,7 @@ class ImagePull extends FOGBase
             ) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
-            $bytes = $this->_fetchRange($node, $master, $imageID, $path, $offset, $length, $size);
+            $bytes = $this->_fetchRange($src, $path, $offset, $length, $size);
             if (null === $bytes) {
                 $this->_writeAll(json_encode(['abandon' => $path], JSON_UNESCAPED_SLASHES) . "\n");
                 $why = 'abandoned';
@@ -1215,9 +1449,7 @@ class ImagePull extends FOGBase
      * held (at most ImageChunker::RANGE_MAX), so nothing reaches the child until the
      * whole answer is checked. A 200 is aborted at its first body piece.
      *
-     * @param object $node    The record.
-     * @param array  $master  The group's master.
-     * @param int    $imageID The image.
+     * @param ImagePullSource $src The source.
      * @param string $path    The manifest path.
      * @param int    $offset  The first byte.
      * @param int    $length  How many bytes.
@@ -1225,15 +1457,12 @@ class ImagePull extends FOGBase
      *
      * @return string|null the bytes; null when the answer is not right
      */
-    private function _fetchRange($node, array $master, int $imageID, string $path, int $offset, int $length, int $size): ?string
+    private function _fetchRange(ImagePullSource $src, string $path, int $offset, int $length, int $size): ?string
     {
         $end = $offset + $length - 1;
         $got = '';
-        $answer = $this->_request(
-            $node,
-            $master,
+        $answer = $src->request(
             'file',
-            $imageID,
             $path,
             function ($chunk, $status) use (&$got, $length) {
                 if (206 !== $status || strlen($got) + strlen($chunk) > $length) {
@@ -1257,26 +1486,24 @@ class ImagePull extends FOGBase
      * Streams one file to the child: the frame line, then exactly the size
      * in bytes, as the body arrives.
      *
-     * @param object $node    The record.
-     * @param array  $master  The group's master.
-     * @param int    $imageID The image.
+     * @param ImagePullSource $src The source.
      * @param string $path    The manifest path.
      * @param int    $size    The manifest size.
+     * @param bool   $cut    Set when this returns a message for a cut
+     *                        (isCut()), before or in the body.
      *
      * @return string|null a failure message for an HTTP error before any
-     *                     byte was sent; null when the frame was sent whole
+     *                     byte was sent, or for a cut body; null when the
+     *                     frame was sent whole
      */
-    private function _sendFile($node, array $master, int $imageID, string $path, int $size): ?string
+    private function _sendFile(ImagePullSource $src, string $path, int $size, bool &$cut): ?string
     {
         $sent = 0;
         $started = false;
         $tooLong = false;
         $frame = json_encode(['file' => $path, 'size' => $size], JSON_UNESCAPED_SLASHES) . "\n";
-        $answer = $this->_request(
-            $node,
-            $master,
+        $answer = $src->request(
             'file',
-            $imageID,
             $path,
             function ($chunk, $status) use (&$sent, &$started, &$tooLong, $size, $frame) {
                 if (200 !== $status) {
@@ -1299,16 +1526,46 @@ class ImagePull extends FOGBase
             throw new \RuntimeException('the HTTP body was too long', self::CRASH);
         }
         if (!$started && 200 !== $answer['status']) {
-            return sprintf(_('The request for %1$s failed: %2$s'), $path, self::_httpReason($answer));
+            $cut = self::isCut($answer);
+            return $this->_requestMessage($src, $path, $answer, $cut);
         }
         if (0 === $size && !$started && '' === $answer['error']) {
             $this->_writeAll($frame);
             return null;
         }
         if ($sent !== $size) {
+            // A body that curl ended with an error is a cut: the frame is
+            // left open and the caller closes the child's input.
+            if (self::isCut($answer) && '' !== $answer['error']) {
+                $cut = true;
+                return $this->_requestMessage($src, $path, $answer, true);
+            }
             throw new \RuntimeException('the HTTP body was short', self::CRASH);
         }
         return null;
+    }
+    /**
+     * The message of a failed file request. A cut of a pull from another FOG
+     * server is shown as paused (its link stays pulling); the node pull keeps
+     * its Failed row text.
+     *
+     * @param ImagePullSource $src    The source.
+     * @param string          $path   The file.
+     * @param array           $answer The answer.
+     * @param bool            $cut    Whether the request was cut.
+     *
+     * @return string
+     */
+    private function _requestMessage(ImagePullSource $src, string $path, array $answer, bool $cut): string
+    {
+        if (!$cut || !$src->pausesOnCut()) {
+            return sprintf(_('The request for %1$s failed: %2$s'), $path, self::_httpReason($answer));
+        }
+        return sprintf(
+            _('Paused: the request for %1$s failed (%2$s). The next pass resumes the pull.'),
+            $path,
+            self::_httpReason($answer)
+        );
     }
     /**
      * Starts the child with its stdin and stdout as pipes.

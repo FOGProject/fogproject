@@ -1,0 +1,711 @@
+<?php
+/**
+ * The Remote FOG Servers page against a scratch database (ADR 0055, slice 3b, S4).
+ *
+ * The REAL page (FOG\Pages\RemoteServerManagement) and the REAL database. Its
+ * two outside calls are replaced: the source server answers at
+ * ImagePull::$fetcher, and the key a source presents comes from a static the
+ * test sets (FosTlsPin::remotePin() has its own test, tests/fos-tls-pin.test.php).
+ *
+ * THE RISK. The page decides who this machine trusts and where an API token
+ * goes. A token sent to a key nobody confirmed, a token stored for a source
+ * that never accepted it, or a user without the node reaching a sub, would
+ * each hand image bytes or a credential to the wrong party. This pins:
+ *
+ *  - permission: the node is in the registry and seeded to no role; every
+ *    page sub has an explicit mapping, on both verbs; a user without the node
+ *    is refused on EVERY sub of the map; Pick without image.create is refused
+ *    and creates nothing; the generic subs of FOGPage are the page's own
+ *    refusals;
+ *  - the order of trust: the token is refused before the pin is confirmed (no
+ *    request leaves, no cipher is stored); a wrong pin confirms nothing; with
+ *    no remote.key the token is refused; the cipher is stored only after a
+ *    pinned 200, is not the token, and is never in any answer or list;
+ *  - the pick: the path rules, a name that exists (409 with the name), the
+ *    rows (allowRemotePull 0, isEnabled 0, riWasEnabled), a primary group;
+ *  - the lock (decision 7): Image::save refuses isEnabled = 1 on a linked
+ *    image that never pulled, through the page's save path and through a real
+ *    API PUT, and allows it once the image is unlinked.
+ *
+ * Needs FOG_TEST_DSN and php-cgi; skips without FOG_TEST_DSN.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=13504' php tests/remote-server-page-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+// The API PUT runs this file again as a php-cgi child.
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP remote server page DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+// The key file lives in a directory this test owns. Before boot, so init.php's
+// own default does not take the name.
+$rspKeyRoot = (string)tempnam(sys_get_temp_dir(), 'fog-rsp-key-');
+unlink($rspKeyRoot);
+define('FOG_PKI_DIR', $rspKeyRoot);
+$rspKeyFile = $rspKeyRoot . '/secrets/remote.key';
+mkdir($rspKeyRoot . '/secrets', 0700, true);
+file_put_contents($rspKeyFile, str_repeat('0123456789abcdef', 4));
+register_shutdown_function(function () use ($rspKeyFile, $rspKeyRoot) {
+    @unlink($rspKeyFile);
+    @rmdir($rspKeyRoot . '/secrets');
+    @rmdir($rspKeyRoot);
+});
+
+// rawRequestParam() reads filter_input(), which the CLI answers with null.
+require_once __DIR__ . '/lib/filter-input-fixture.php';
+require_once __DIR__ . '/lib/remote-pull-fixture.php';
+
+use FOG\Auth\Authorization;
+use FOG\Items\Image;
+use FOG\Items\User;
+use FOG\Pages\ImageManagement;
+use FOG\Pages\RemoteServerManagement;
+use FOG\Service\ImagePull;
+use FOG\Util\RemoteSecret;
+
+$ctx = rpfBoot('rspage');
+// RspSent, RspPage and RspImagePage extend FOG classes: declared after boot.
+require_once __DIR__ . '/lib/remote-server-page-classes.php';
+$t = new FogChecks();
+$pdo = $ctx['pdo'];
+$root = $ctx['root'];
+$world = $ctx['world'];
+$pdo->exec("SET SESSION sql_mode = ''");
+
+const RSP_PIN_A = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const RSP_PIN_B = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';
+const RSP_URL = 'https://src.example.test/fog';
+
+// ---------------------------------------------------------------------------
+// The world: a group whose master is on this machine, one that is not, a
+// second user, and the source's answers.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$member = $pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, '
+    . '`ngmHostname`, `ngmIsEnabled`, `ngmUser`, `ngmPass`) VALUES (?, \'1\', ?, ?, ?, ?, \'1\', \'u\', \'p\')'
+);
+$member->execute(['master1', 1, $root, $root, '10.254.254.1']);
+$member->execute(['master2', 2, '/elsewhere', '/elsewhere', '10.254.254.99']);
+FogTestHarness::setStatic('FOGBase', 'ips', ['10.254.254.1']);
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'limited', 'x')");
+$pdo->exec("INSERT INTO `os` (`osID`, `osName`) VALUES (2, 'Windows')");
+
+/**
+ * The permissions each user holds.
+ */
+$setPerms = function (array $perms) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => $perms]);
+};
+$actAs = function (int $id) {
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($id));
+};
+$setPerms([]);
+
+// The source answers through the world; a grant carries the image definition.
+$imageDef = [
+    'name' => 'win11', 'description' => 'the source description', 'osID' => 'Windows', 'imageTypeID' => 'Single Disk',
+    'imagePartitionTypeID' => 'Everything', 'format' => '0', 'compress' => '6', 'isEnabled' => '1',
+];
+// The requests the source saw. An object, so a reset and the fetcher's writes are one value.
+$seen = new RspSeen();
+ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef, $seen) {
+    $bearer = '';
+    foreach ((array)($options[CURLOPT_HTTPHEADER] ?? []) as $h) {
+        if (0 === strpos($h, 'Authorization: Bearer ')) {
+            $bearer = substr($h, strlen('Authorization: Bearer '));
+        }
+    }
+    $seen->add([
+        'method' => (string)($options[CURLOPT_CUSTOMREQUEST] ?? 'GET'),
+        'url' => $url,
+        'bearer' => $bearer,
+        'pin' => (string)($options[CURLOPT_PINNEDPUBLICKEY] ?? ''),
+    ]);
+    $path = (string)parse_url($url, PHP_URL_PATH);
+    if (1 === preg_match('#/api/v1/imagetransfer/\d+$#', $path)) {
+        $captured = '';
+        $answer = $world->handle(
+            $url,
+            $options,
+            function ($chunk, $status) use (&$captured) {
+                $captured .= $chunk;
+                return true;
+            }
+        );
+        if (201 === (int)$answer['status']) {
+            $doc = json_decode($captured, true);
+            $doc['image'] = $imageDef;
+            $captured = (string)json_encode($doc);
+        }
+        $ok = $onBody($captured, (int)$answer['status']);
+        return ['status' => $answer['status'], 'error' => $ok ? '' : 'write', 'errno' => $ok ? 0 : 23, 'headers' => []];
+    }
+    return $world->handle($url, $options, $onBody);
+};
+$world->generation = 2;
+$world->files = ['A.img' => str_repeat('a2', 40), 'B.img' => str_repeat('b2', 50)];
+
+/**
+ * Calls a page method with a request, as the dispatcher would.
+ *
+ * @return array status, body
+ */
+$call = function (string $method, array $post = [], array $get = []) {
+    efdRequest('remoteserver', '', $post);
+    $_GET = $get;
+    $GLOBALS['filter_input_fixture'][INPUT_POST] = $post;
+    $GLOBALS['filter_input_fixture'][INPUT_GET] = $get;
+    ob_start();
+    try {
+        (new RspPage())->{$method}();
+        ob_end_clean();
+        return [0, []];
+    } catch (RspSent $sent) {
+        ob_end_clean();
+        return [$sent->status, $sent->body];
+    }
+};
+$server = function (int $id = 1) use ($pdo): array {
+    return rpfRow($pdo, "SELECT * FROM remoteServers WHERE rsID = $id");
+};
+// A stored cipher is NULL or the empty text (the model writes '' for no value).
+$noCipher = function (array $row): bool {
+    return null === $row['rsTokenCipher'] || '' === $row['rsTokenCipher'];
+};
+$count = function (string $table) use ($pdo): int {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+};
+// Saves the general tab of an image, as the image page's editPost() does. The
+// id is the picked image's (efdPost() always names image 1).
+$pickedImageID = 0;
+$savePage = function (array $post) use (&$pickedImageID): array {
+    efdRequest('image', 'image-general', $post);
+    $GLOBALS['id'] = $pickedImageID;
+    $page = new RspImagePage();
+    try {
+        $page->editPost();
+    } catch (EfdSent $sent) {
+        return [$sent->status, (string)($sent->body['error'] ?? '')];
+    }
+    return [0, ''];
+};
+
+// ---------------------------------------------------------------------------
+// 1. Permission.
+// ---------------------------------------------------------------------------
+$registry = Authorization::registry();
+$t->check(
+    'the registry names remoteserver with view, create, edit and delete',
+    ['view', 'create', 'edit', 'delete'] === ($registry['remoteserver'] ?? null)
+);
+$schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
+$t->check(
+    'no schema step seeds a remoteserver permission to a role',
+    0 === preg_match('/[\'"]remoteserver\.[a-z*]+[\'"]/', $schema)
+);
+
+$expected = [
+    '' => 'remoteserver.view', 'list' => 'remoteserver.view', 'getremoteserverlist' => 'remoteserver.view',
+    'getremoteimages' => 'remoteserver.view', 'addserver' => 'remoteserver.create',
+    'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
+    'pullnow' => 'remoteserver.edit', 'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
+    'unlink' => 'remoteserver.edit', 'pick' => 'remoteserver.edit', 'deleteserver' => 'remoteserver.delete',
+];
+// By reflection, so a missing node reads as an empty map and not as a static fact.
+$overrides = (array)(new \ReflectionClass(Authorization::class))->getConstant('SUB_OVERRIDES');
+$map = (array)($overrides['remoteserver'] ?? []);
+$t->check('the sub map holds exactly the expected subs', $expected === $map);
+$wrong = [];
+foreach ($expected as $sub => $perm) {
+    foreach ([false, true] as $isPost) {
+        if (Authorization::resolvePagePermission('remoteserver', $sub, $isPost) !== $perm) {
+            $wrong[] = $sub . ($isPost ? ' POST' : ' GET');
+        }
+    }
+}
+$t->check('every sub resolves to its mapped permission on both verbs: ' . implode(',', $wrong), [] === $wrong);
+
+// Every sub the page declares has a mapping; the rest are its refusals.
+$refusals = [
+    'export', 'getexportlist', 'exportall', 'exportjson', 'exportrow', 'import', 'importpost', 'importtext', 'delete',
+    'deletemulti', 'adinfo', 'kernelfetch', 'initrdfetch', 'configure', 'authorize', 'requestclientinfo', 'clearaes',
+    'clearpmtasks', 'wakeemup', 'newpmdisplay', 'unisearch',
+];
+$unmapped = [];
+$inherited = [];
+$harmless = [
+    '__construct', 'index', 'set', 'get', '__toString', 'render', 'process', 'buildHeaderRow', 'buildRow',
+    'indexDivDisplay', 'getSpecialCrons', 'getKernels', 'getInitrds', 'adFieldsToDisplay', 'orderBy',
+];
+foreach ((new \ReflectionClass(RemoteServerManagement::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $m) {
+    $owner = $m->getDeclaringClass()->getName();
+    if ($m->isStatic() || in_array($m->getName(), $harmless, true)) {
+        continue;
+    }
+    if (RemoteServerManagement::class !== $owner) {
+        $inherited[] = $m->getName();
+        continue;
+    }
+    $sub = strtolower(preg_replace('/Post$/', '', $m->getName()));
+    if (!isset($map[$sub]) && !in_array($sub, $refusals, true) && !in_array(strtolower($m->getName()), $refusals, true)) {
+        $unmapped[] = $m->getName();
+    }
+}
+$t->check('every public sub the page declares is mapped or refused: ' . implode(',', $unmapped), [] === $unmapped);
+$t->check('no public FOGPage sub is inherited unrefused: ' . implode(',', $inherited), [] === $inherited);
+
+// A user without the node is refused on EVERY sub of the map, both verbs.
+$setPerms(['image.create', 'image.view', 'host.view']);
+$granted = [];
+foreach (array_keys($map) as $sub) {
+    foreach ([false, true] as $isPost) {
+        if (Authorization::can(Authorization::resolvePagePermission('remoteserver', $sub, $isPost), 2)) {
+            $granted[] = $sub;
+        }
+    }
+}
+$t->check('a user without remoteserver is refused on every sub of the map: ' . implode(',', $granted), [] === $granted);
+// And the grants are per action: view alone reaches the view subs only.
+$setPerms(['remoteserver.view']);
+$reach = [];
+foreach (array_keys($map) as $sub) {
+    if (Authorization::can(Authorization::resolvePagePermission('remoteserver', $sub, true), 2)) {
+        $reach[] = $sub;
+    }
+}
+sort($reach);
+$t->check(
+    'remoteserver.view alone reaches the view subs and no other',
+    ['', 'getremoteimages', 'getremoteserverlist', 'list'] === $reach
+);
+$t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
+
+// The generic subs answer 404 and write nothing.
+$rowsBefore = [$count('remoteServers'), $count('remoteImages')];
+$bad = [];
+foreach (['export', 'getExportList', 'exportAll', 'import', 'importPost', 'delete', 'deletemulti', 'unisearch', 'clearAES'] as $method) {
+    list($status) = $call($method, ['id' => 1]);
+    if (404 !== $status) {
+        $bad[] = $method . '=' . $status;
+    }
+}
+$t->check('the generic subs answer 404: ' . implode(',', $bad), [] === $bad);
+$t->check('and wrote nothing', $rowsBefore === [$count('remoteServers'), $count('remoteImages')]);
+
+// ---------------------------------------------------------------------------
+// 2. Add server: nothing is trusted yet.
+// ---------------------------------------------------------------------------
+RspPage::$pin = RSP_PIN_A;
+list($status) = $call('addserverPost', ['name' => 'src', 'url' => 'http://src.example.test/fog', 'groupid' => 1]);
+$t->check('add: an http address is refused', 400 === $status && 0 === $count('remoteServers'));
+list($status) = $call('addserverPost', ['name' => 'src', 'url' => 'https://127.0.0.1/fog', 'groupid' => 1]);
+$t->check('add: a loopback address is refused', 400 === $status && 0 === $count('remoteServers'));
+list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 2]);
+$t->check('add: a group whose master is not on this machine is refused', 409 === $status && 0 === $count('remoteServers'));
+RspPage::$pin = '';
+list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 1]);
+$t->check('add: a source whose key cannot be read is refused, nothing saved', 502 === $status && 0 === $count('remoteServers'));
+RspPage::$pin = RSP_PIN_A;
+list($status, $body) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL . '/', 'groupid' => 1]);
+$s = $server();
+$t->check(
+    'add: the key is kept as the PENDING pin; no pin is confirmed, no token is stored',
+    202 === $status && RSP_PIN_A === ($body['pin'] ?? '') && 'src' === $s['rsName'] && RSP_URL === $s['rsURL']
+    && '' === $s['rsPin'] && RSP_PIN_A === $s['rsPendingPin'] && $noCipher($s) && 1 === (int)$s['rsStorageGroupID']
+);
+list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 1]);
+$t->check('add: a second server of the same name is refused', 409 === $status && 1 === $count('remoteServers'));
+
+// ---------------------------------------------------------------------------
+// 3. The token is refused before the pin is confirmed.
+// ---------------------------------------------------------------------------
+$seen->reset();
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$t->check('token before the pin is confirmed: refused (409)', 409 === $status);
+$t->check('token before the pin is confirmed: no request left this machine', 0 === count($seen->all()));
+$t->check('token before the pin is confirmed: no cipher is stored', $noCipher($server()));
+$t->check('token before the pin is confirmed: the answer does not hold the token', false === strpos((string)json_encode($body), RPF_API_TOKEN));
+
+// ---------------------------------------------------------------------------
+// 4. Confirm the pin.
+// ---------------------------------------------------------------------------
+list($status) = $call('confirmpinPost', ['id' => 1, 'pin' => RSP_PIN_B]);
+$t->check('confirm: a pin that is not the pending one confirms nothing', 409 === $status && '' === $server()['rsPin'] && RSP_PIN_A === $server()['rsPendingPin']);
+list($status) = $call('confirmpinPost', ['id' => 1, 'pin' => '']);
+$t->check('confirm: an empty pin confirms nothing', 409 === $status && '' === $server()['rsPin']);
+list($status) = $call('confirmpinPost', ['id' => 1, 'pin' => ' ' . RSP_PIN_A . "\n"]);
+$s = $server();
+$t->check(
+    'confirm: the pending pin (trimmed) becomes the pin, and the pending pin is cleared',
+    202 === $status && RSP_PIN_A === $s['rsPin'] && '' === $s['rsPendingPin']
+);
+list($status) = $call('confirmpinPost', ['id' => 1, 'pin' => RSP_PIN_A]);
+$t->check('confirm: with nothing pending, nothing is confirmed', 409 === $status);
+
+// ---------------------------------------------------------------------------
+// 5. Save the token.
+// ---------------------------------------------------------------------------
+$keyText = (string)file_get_contents($rspKeyFile);
+unlink($rspKeyFile);
+$seen->reset();
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$t->check('token: with no remote.key it is refused, naming the file', 500 === $status && false !== strpos((string)($body['error'] ?? ''), 'remote.key is missing'));
+$t->check('token: with no remote.key no request left and no cipher is stored', 0 === count($seen->all()) && $noCipher($server()));
+file_put_contents($rspKeyFile, $keyText);
+
+$seen->reset();
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => 'wrong-token']);
+$t->check('token: a source that refuses it (401) stores nothing', 409 === $status && $noCipher($server()));
+$t->check(
+    'token: the test request is pinned to the confirmed pin and carries the token as the Bearer',
+    1 === count($seen->all()) && 'sha256//' . RSP_PIN_A === $seen->all()[0]['pin'] && 'wrong-token' === $seen->all()[0]['bearer'] && 'GET' === $seen->all()[0]['method']
+);
+$t->check('token: the refusal does not hold the token', false === strpos((string)json_encode($body), 'wrong-token'));
+$world->listErrno = 7;
+$world->listError = 'Failed to connect to src.example.test port 443';
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$t->check('token: an unreachable source stores nothing', 502 === $status && $noCipher($server()));
+$world->listErrno = 0;
+$world->listStatus = 500;
+list($status) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$t->check('token: a 500 from the source stores nothing', 502 === $status && $noCipher($server()));
+$world->listStatus = 200;
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$cipher = (string)$server()['rsTokenCipher'];
+$t->check('token: a pinned 200 stores a cipher', 202 === $status && '' !== $cipher);
+$t->check('token: the cipher is not the token and decrypts to it', RPF_API_TOKEN !== $cipher && false === strpos($cipher, RPF_API_TOKEN) && RPF_API_TOKEN === RemoteSecret::decrypt($cipher));
+$t->check('token: the answer does not hold the token or the cipher', false === strpos((string)json_encode($body), RPF_API_TOKEN) && false === strpos((string)json_encode($body), $cipher));
+list($status, $body) = $call('getRemoteServerList');
+$t->check(
+    'the list holds the state and no token or cipher',
+    200 === $status && 'ready' === ($body['data'][0]['state'] ?? '') && true === ($body['data'][0]['hasToken'] ?? null)
+    && false === strpos((string)json_encode($body), $cipher) && false === strpos((string)json_encode($body), RPF_API_TOKEN)
+);
+$t->check('the contact is recorded on a good test', '' !== (string)$server()['rsLastContact'] && '' === $server()['rsLastError']);
+$audit = '';
+foreach (['history', 'auditLog', 'auditChange'] as $table) {
+    $audit .= json_encode($pdo->query("SELECT * FROM `$table`")->fetchAll(\PDO::FETCH_ASSOC));
+}
+$t->check('no history or audit row holds the token', '' !== $audit && false === strpos($audit, RPF_API_TOKEN));
+$t->check('no history or audit row holds the cipher (the ORM save writes the audit)', false === strpos($audit, $cipher));
+
+// ---------------------------------------------------------------------------
+// 6. Edit, and the source's images.
+// ---------------------------------------------------------------------------
+list($status) = $call('editserverPost', ['id' => 1, 'name' => 'source one', 'enabled' => 1]);
+$s = $server();
+$t->check('edit: a new name saves and keeps the pin and the token', 202 === $status && 'source one' === $s['rsName'] && RSP_PIN_A === $s['rsPin'] && $cipher === $s['rsTokenCipher']);
+list($status) = $call('editserverPost', ['id' => 1, 'groupid' => 2]);
+$t->check('edit: a group with no local master is refused', 409 === $status && 1 === (int)$server()['rsStorageGroupID']);
+
+$seen->reset();
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$row = $body['data'][0] ?? [];
+$t->check(
+    'images: the live list is asked pinned, with the saved token, and a row has the defaults',
+    200 === $status && 1 === count($seen->all()) && 'sha256//' . RSP_PIN_A === $seen->all()[0]['pin'] && RPF_API_TOKEN === $seen->all()[0]['bearer']
+    && 41 === ($row['id'] ?? 0) && 'win11' === ($row['defaultName'] ?? '') && 'win11' === ($row['defaultPath'] ?? '') && true === ($row['transferable'] ?? null)
+);
+
+// ---------------------------------------------------------------------------
+// 7. Pick.
+// ---------------------------------------------------------------------------
+$pick = ['id' => 1, 'remoteid' => 41, 'name' => 'win11', 'path' => 'win11', 'auto' => 1];
+$setPerms(['remoteserver.*']);
+$actAs(2);
+$imagesBefore = $count('images');
+list($status) = $call('pickPost', $pick);
+$t->check(
+    'pick without image.create is refused and creates nothing',
+    403 === $status && $imagesBefore === $count('images') && 0 === $count('remoteImages')
+);
+$setPerms(['remoteserver.*', 'image.create']);
+list($status) = $call('pickPost', ['path' => 'a/b'] + $pick);
+$t->check('pick: a path with a / is refused', 409 === $status && 0 === $count('images'));
+foreach (['dev', 'postdownloadscripts', 'postinitscripts', '.fog-pull', '.chunks', '..', ''] as $reserved) {
+    list($status) = $call('pickPost', ['path' => $reserved] + $pick);
+    $t->check("pick: the path '$reserved' is refused", in_array($status, [409, 400], true) && 0 === $count('images'));
+}
+mkdir($root . '/taken', 0755, true);
+list($status) = $call('pickPost', ['path' => 'taken'] + $pick);
+$t->check('pick: a folder that exists on the storage node is refused', 409 === $status && 0 === $count('images'));
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (900, 'other', 'usedpath', 1, 1, 1)");
+list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
+$t->check('pick: another image\'s path is refused', 409 === $status && 1 === $count('images'));
+list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
+$t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
+// images.imageName is varchar(40): a longer name is refused, naming the limit.
+list($status, $body) = $call('pickPost', ['name' => str_repeat('n', 45)] + $pick);
+$t->check(
+    'pick: a name over 40 characters is 409 and the answer names the limit',
+    409 === $status && false !== strpos((string)($body['error'] ?? ''), '40') && 1 === $count('images') && 0 === $count('remoteImages')
+);
+list($status, $body) = $call('pickPost', ['name' => str_repeat('n', 40)] + $pick);
+$t->check('pick: a 40 character name passes the name check', 202 === $status);
+$pdo->exec('DELETE FROM remoteImages');
+$pdo->exec("DELETE FROM images WHERE imageName = '" . str_repeat('n', 40) . "'");
+// The proposed name is cut to 40 characters, and a clash suffix fits inside 40.
+$world->name = str_repeat('x', 45);
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$proposed = (string)($body['data'][0]['defaultName'] ?? '');
+$t->check('images: a 45 character source name is proposed as its first 40 characters', 200 === $status && str_repeat('x', 40) === $proposed);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (901, '" . str_repeat('x', 40) . "', 'xpath', 1, 1, 1)");
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$proposed = (string)($body['data'][0]['defaultName'] ?? '');
+$t->check(
+    'images: a clash suffix fits inside 40 characters',
+    200 === $status && 40 === strlen($proposed) && str_repeat('x', 36) . ' (2)' === $proposed
+);
+$pdo->exec('DELETE FROM images WHERE imageID = 901');
+$world->name = 'win11';
+$imageDef['osID'] = 'No Such OS';
+list($status, $body) = $call('pickPost', $pick);
+$t->check(
+    'pick: an operating system this server lacks is 409 naming it, nothing created',
+    409 === $status && false !== strpos((string)($body['error'] ?? ''), 'No Such OS') && 1 === $count('images') && 0 === $count('remoteImages')
+);
+$imageDef['osID'] = 'Windows';
+foreach (['imageTypeID' => 'No Such Type', 'imagePartitionTypeID' => 'No Such Partition'] as $key => $missing) {
+    $was = $imageDef[$key];
+    $imageDef[$key] = $missing;
+    list($status, $body) = $call('pickPost', $pick);
+    $t->check("pick: a missing $key is 409 naming it", 409 === $status && false !== strpos((string)($body['error'] ?? ''), $missing) && 1 === $count('images'));
+    $imageDef[$key] = $was;
+}
+$imageDef['osID'] = 'Windows';
+list($status) = $call('pickPost', ['remoteid' => 99] + $pick);
+$t->check('pick: an image the source does not list is refused', 404 === $status && 1 === $count('images'));
+$world->grantStatus = 409;
+list($status) = $call('pickPost', $pick);
+$t->check('pick: a source that refuses the grant creates nothing', 409 === $status && 1 === $count('images'));
+$world->grantStatus = 201;
+
+$seen->reset();
+list($status, $body) = $call('pickPost', $pick);
+$imageID = (int)($body['imageid'] ?? 0);
+$pickedImageID = $imageID;
+$img = rpfRow($pdo, "SELECT * FROM images WHERE imageID = $imageID");
+$link = rpfRow($pdo, 'SELECT * FROM remoteImages');
+$t->check('pick: it answers 202 with the new image id', 202 === $status && $imageID > 900 - 1 && '' !== (string)($img['imageName'] ?? ''));
+$t->check(
+    'pick: the image is disabled, does not allow a remote pull, and takes the source definition',
+    'win11' === $img['imageName'] && 'win11' === $img['imagePath'] && 0 === (int)$img['imageEnabled'] && 0 === (int)$img['imageAllowRemotePull']
+    && 'the source description' === $img['imageDesc'] && 2 === (int)$img['imageOSID']
+);
+$t->check(
+    'pick: the link is requested and auto, keeps the source enabled flag, and is new',
+    $imageID === (int)$link['riLocalImageID'] && 41 === (int)$link['riRemoteImageID'] && 'win11' === $link['riRemoteName']
+    && 1 === (int)$link['riAuto'] && 1 === (int)$link['riPullRequested'] && 1 === (int)$link['riWasEnabled'] && 'new' === $link['riState']
+    && null === $link['riLastSuccess']
+);
+$assoc = rpfRow($pdo, "SELECT * FROM imageGroupAssoc WHERE igaImageID = $imageID");
+$t->check('pick: the image replicates like any image (imageReplicate keeps its default, 1)', 1 === (int)$img['imageReplicate']);
+$t->check('pick: the storage group is associated and primary', 1 === (int)($assoc['igaStorageGroupID'] ?? 0) && 1 === (int)($assoc['igaPrimary'] ?? 0));
+$t->check(
+    'pick: the grant request is pinned to the confirmed pin',
+    in_array('sha256//' . RSP_PIN_A, array_column($seen->all(), 'pin'), true) && [] === array_diff(array_column($seen->all(), 'pin'), ['sha256//' . RSP_PIN_A])
+);
+list($status) = $call('pickPost', $pick);
+$t->check('pick: the same image twice is refused', 409 === $status && 1 === $count('remoteImages'));
+
+// ---------------------------------------------------------------------------
+// 8. The lock (decision 7): the page's save path, and an API PUT.
+// ---------------------------------------------------------------------------
+$actAs(1);
+$post = [
+    'image' => 'win11', 'description' => 'd', 'os' => '2', 'path' => 'win11', 'imagetype' => '1', 'imagepartitiontype' => '1',
+    'compression' => '6', 'imagemanage' => '0', 'isEnabled' => '1',
+];
+list($status, $error) = $savePage($post);
+$enabled = (int)$pdo->query("SELECT imageEnabled FROM images WHERE imageID = $imageID")->fetchColumn();
+$t->check(
+    'lock: the image page refuses to enable a linked image that never pulled, and the row stays disabled',
+    $status >= 400 && 0 === $enabled && false !== strpos($error, 'stays disabled until its first pull finishes')
+);
+$check = (new Image($imageID))->set('isEnabled', 1);
+$refused = false;
+try {
+    $check->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = 400 === $e->getCode();
+}
+$t->check('lock: Image::save refuses it too, with code 400', $refused);
+
+// The API PUT, through the real router, against its own scratch database.
+$api = wsafeSetup();
+$apiPdo = wsafePdo($api);
+$apiPdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single Disk', 'n')");
+$apiPdo->exec("INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) VALUES (1, 'Everything', 'all')");
+$apiPdo->exec(
+    "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`, `imageEnabled`) "
+    . "VALUES (5, 'pulled', 'pulled', 1, 1, 1, 0), (6, 'plain', 'plain', 1, 1, 1, 0)"
+);
+$apiPdo->exec(
+    "INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`) VALUES (1, 's', 'https://src.example.test/fog')"
+);
+$apiPdo->exec(
+    "INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riState`) VALUES (1, 41, 5, 'new')"
+);
+$put = function (int $id, array $body) use ($api) {
+    return wsafeRequest(__FILE__, $api, 'PUT', '/fog/api/v1/image/' . $id, json_encode($body));
+};
+$r = $put(5, ['isEnabled' => 1]);
+$t->check(
+    'lock: an API PUT of isEnabled = 1 on a linked image that never pulled is refused (400), the row stays disabled',
+    400 === $r['status'] && 0 === (int)$apiPdo->query('SELECT imageEnabled FROM images WHERE imageID = 5')->fetchColumn()
+);
+$r = $put(6, ['isEnabled' => 1]);
+$t->check(
+    'lock control: the same PUT on an unlinked image succeeds',
+    200 === $r['status'] && 1 === (int)$apiPdo->query('SELECT imageEnabled FROM images WHERE imageID = 6')->fetchColumn()
+);
+$apiPdo->exec("UPDATE remoteImages SET riLastSuccess = NOW(), riState = 'moving'");
+$r = $put(5, ['isEnabled' => 1]);
+$t->check('lock: an API PUT is refused while the link is moving, even after a first pull', 400 === $r['status']);
+$apiPdo->exec("UPDATE remoteImages SET riState = 'idle'");
+$r = $put(5, ['isEnabled' => 1]);
+$t->check('lock: an API PUT is allowed once the link is idle after a pull', 200 === $r['status']);
+
+// ---------------------------------------------------------------------------
+// 9. Link actions, edit of the address, delete.
+// ---------------------------------------------------------------------------
+$linkID = (int)$link['riID'];
+list($status) = $call('setautoPost', ['link' => $linkID, 'auto' => 0]);
+$t->check('setauto: clears the auto flag', 202 === $status && 0 === (int)rpfRow($pdo, "SELECT riAuto FROM remoteImages WHERE riID = $linkID")['riAuto']);
+$pdo->exec("UPDATE remoteImages SET riPullRequested = 0 WHERE riID = $linkID");
+list($status) = $call('pullnowPost', ['link' => $linkID]);
+$t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
+list($status) = $call('pullnowPost', ['link' => $linkID]);
+$t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$t->check('accept: a local copy with no verified file list is refused', 409 === $status);
+$gen1 = ['A.img' => str_repeat('a1', 40)];
+$pdo->exec("UPDATE images SET imageGeneration = 3 WHERE imageID = $imageID");
+(new \FOG\Managers\ImageManifestFileManager())->replace($imageID, 3, ['A.img' => ['size' => 80, 'sha256' => hash('sha256', $gen1['A.img'])]]);
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
+$t->check(
+    'accept: the link records the local copy as it is, is idle, and asks for a pull',
+    202 === $status && 3 === (int)$l['riLocalGeneration'] && 64 === strlen($l['riManifestSha256']) && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']
+);
+// A new address is refused while an image is linked: its source id means
+// nothing on another server. Nothing changes, and the key is not even read.
+$prevResolver = \FOG\Service\RemotePull::$resolver;
+\FOG\Service\RemotePull::$resolver = function ($host) {
+    return in_array($host, ['src.example.test', 'other.example.test'], true) ? ['198.51.100.7'] : [];
+};
+RspPage::$pin = RSP_PIN_B;
+$before = $server();
+list($status, $body) = $call('editserverPost', ['id' => 1, 'url' => 'https://other.example.test/fog']);
+$t->check(
+    'edit: a new address is refused (409) while an image is linked, and the answer says to unlink',
+    409 === $status && false !== strpos((string)($body['error'] ?? ''), 'Unlink') && $before === $server()
+);
+list($status) = $call('editserverPost', ['id' => 1, 'name' => 'renamed', 'enabled' => 1]);
+$t->check('edit: a new name is still allowed while an image is linked', 202 === $status && 'renamed' === $server()['rsName']);
+// A server whose host no longer resolves and whose group is gone can still be
+// renamed and disabled: only a changed address or group is checked.
+$keepGroup = (int)$server()['rsStorageGroupID'];
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 999 WHERE rsID = 1');
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+\FOG\Service\RemotePull::$resolver = function ($host) {
+    return [];
+};
+list($status) = $call('editserverPost', ['id' => 1, 'name' => 'renamed twice', 'enabled' => 0]);
+$t->check(
+    'edit: a server with an unresolvable host and a deleted group can still be renamed and disabled',
+    202 === $status && 'renamed twice' === $server()['rsName'] && 0 === (int)$server()['rsEnabled']
+);
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+$pdo->exec("UPDATE remoteServers SET rsStorageGroupID = $keepGroup, rsEnabled = 1, rsName = 'renamed' WHERE rsID = 1");
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+\FOG\Service\RemotePull::$resolver = $prevResolver;
+list($status) = $call('unlinkPost', ['link' => $linkID]);
+$t->check('unlink: the link goes and the image stays', 202 === $status && 0 === $count('remoteImages') && 1 === (int)$pdo->query("SELECT COUNT(*) FROM images WHERE imageID = $imageID")->fetchColumn());
+list($status) = $savePage($post);
+$t->check('lock: once unlinked the image page enables the image', 1 === (int)$pdo->query("SELECT imageEnabled FROM images WHERE imageID = $imageID")->fetchColumn());
+
+// A new address drops the pin and the token and keeps the new key as pending.
+RspPage::$pin = RSP_PIN_B;
+list($status) = $call('editserverPost', ['id' => 1, 'url' => 'https://other.example.test/fog']);
+$t->check('edit: an address nobody resolves is refused and nothing changes', 400 === $status && RSP_PIN_A === $server()['rsPin']);
+\FOG\Service\RemotePull::$resolver = function ($host) {
+    return in_array($host, ['src.example.test', 'other.example.test'], true) ? ['198.51.100.7'] : [];
+};
+list($status) = $call('editserverPost', ['id' => 1, 'url' => 'https://other.example.test/fog']);
+$s = $server();
+$t->check(
+    'edit: a new address drops the confirmed pin and the token, and keeps the new key as the pending pin',
+    202 === $status && '' === $s['rsPin'] && $noCipher($s) && RSP_PIN_B === $s['rsPendingPin'] && 'https://other.example.test/fog' === $s['rsURL']
+);
+
+// Delete: needs the confirmation, and the images stay.
+$pdo->exec("INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`) VALUES (1, 7, $imageID)");
+list($status) = $call('deleteserverPost', ['id' => 1]);
+$t->check('delete: without the confirmation nothing is deleted', 400 === $status && 1 === $count('remoteServers'));
+// A server delete that fails rolls the link deletes back.
+$pdo->exec(
+    "CREATE TRIGGER rsp_refuse_delete BEFORE DELETE ON remoteServers FOR EACH ROW "
+    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'"
+);
+list($status) = $call('deleteserverPost', ['id' => 1, 'confirmdel' => 1]);
+$pdo->exec('DROP TRIGGER rsp_refuse_delete');
+$t->check(
+    'delete: a server destroy that fails leaves the links in place',
+    202 !== $status && 1 === $count('remoteServers') && 1 === $count('remoteImages')
+);
+// A link delete that fails rolls the server and the other links back too.
+$pdo->exec("INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`) VALUES (1, 8, 900)");
+$pdo->exec(
+    "CREATE TRIGGER rsp_refuse_link_delete BEFORE DELETE ON remoteImages FOR EACH ROW "
+    . "BEGIN IF OLD.riRemoteImageID = 8 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+);
+list($status) = $call('deleteserverPost', ['id' => 1, 'confirmdel' => 1]);
+$pdo->exec('DROP TRIGGER rsp_refuse_link_delete');
+$t->check(
+    'delete: a link destroy that fails leaves the server and both links in place',
+    202 !== $status && 1 === $count('remoteServers') && 2 === $count('remoteImages')
+);
+$pdo->exec('DELETE FROM `remoteImages` WHERE `riRemoteImageID` = 8');
+list($status, $body) = $call('deleteserverPost', ['id' => 1, 'confirmdel' => 1]);
+$t->check(
+    'delete: the server and its links go, the image stays',
+    202 === $status && 0 === $count('remoteServers') && 0 === $count('remoteImages')
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM images WHERE imageID = $imageID")->fetchColumn()
+);
+
+// The page markup: every button follows the repo's colors and sides.
+ob_start();
+efdRequest('remoteserver', '', []);
+$page = new RspPage();
+$page->index();
+$html = ob_get_clean();
+$t->check('the index page renders the add card with a primary Add server on the right', false !== strpos($html, 'id="remoteserver-add" class="btn btn-primary float-end"'));
+$t->check('the pull modal has a Cancel on the left and a primary Pull on the right', false !== strpos($html, 'btn btn-outline-secondary float-start') && false !== strpos($html, 'id="remoteserver-pull-commit" class="btn btn-primary float-end"'));
+$t->check(
+    'the page labels a pulling link that has a message Paused, and hands the JS the link states',
+    false !== strpos($html, 'data-state-paused="Paused"')
+    && false !== strpos($html, 'linkPulling') && false !== strpos($html, 'linkMoving') && false !== strpos($html, 'linkConflict')
+);
+$t->check('the index page carries no token or pin', false === strpos($html, RPF_API_TOKEN) && false === strpos($html, RSP_PIN_A));
+
+$t->finish();

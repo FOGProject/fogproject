@@ -9,6 +9,36 @@ the puller's admin confirms.
 
 This is step 3 of ADR 0046, for #2497.
 
+## Amended 2026-12-14
+
+This replaces the rule "disable the image for the whole download" in D8 and
+D9 with a staged swap. The maintainer approved it on 2026-12-14 ("yes, do the
+staged swap in 3b"). It applies to the step 2 node pull as well, because both
+pulls share the child process (#2810). A node pull is a behavior change: a
+node now needs free space for the changed files of a generation, plus 256 MiB.
+A pull that stops before the move leaves the old generation whole.
+
+The maintainer also approved, on 2026-12-14 ("yes, add the remoteserver
+permission"), the `remoteserver` permission node. No role holds it after an
+upgrade. The Pick action also needs `image.create`.
+
+Build changes against the text below:
+
+- `remoteImages` also holds `riPullGeneration`, `riPullRequested`,
+  `riLastAttempt` and `riCreated`. `remoteServers` holds `rsPin`,
+  `rsPendingPin`, `rsTokenCipher`, `rsStorageGroupID`, `rsEnabled`,
+  `rsLastContact`, `rsUnreachableSince`, `rsLastError` and `rsCreated`.
+- The schema step is 562. The foreign keys are in group 20.
+- The verification state `pulling` is shown in the UI. The API reports it as
+  `notverified` (D8).
+- A picked image starts with `isEnabled = 0` and `allowRemotePull = 0`. The
+  first successful pull restores `isEnabled` from `riWasEnabled`, which holds
+  the source's value.
+- `Image::save()` refuses `isEnabled = 1` on a linked image while `riState` is
+  `moving` or the image was never pulled (`riLastSuccess` is NULL).
+- The puller has no REST route. `RemoteServer` and `RemoteImage` are not in
+  `Route::$validClasses`. `rsTokenCipher` is in the sensitive-field map.
+
 ## Context
 
 ADR 0046 step 3 reads: "A pull from an independent server. This is
@@ -299,26 +329,57 @@ source object that `ImagePull` takes in place of the master row:
 | Image ids | One id on both ends | The local id for the folder and the record, the remote id for the grant |
 | Result record | The source's generation into `imageVerifications` | See below |
 
-**A cut pull must not leave a deployable mixed image.** `_place()` puts each
-checked file in place as it goes. A verification row alone does not stop a
-deploy: `DeployPolicy` refuses an unverified copy only in Require Verified
-mode. So the pull uses the gate that every mode honors:
+**A pull stages its files and swaps them in last (amended 2026-12-14).** The
+pull no longer writes into the live image folder while it downloads. It
+works in three phases, in the shared child (`FOGSyncReplicator/imagepull.php`):
 
-- Before the first file of a new generation goes in place, FOG records the
-  image's `isEnabled` value in `riWasEnabled` and sets `isEnabled = 0`.
-  `Host::createImagePackage()` then refuses a deploy with "Image is not
-  enabled".
-- Then FOG checks for an active task on the image. If one exists, it puts
-  `isEnabled` back and waits for the next pass. The disable comes first, so
-  no task can be created between the check and the disable.
-- While `riState` is `pulling`, the image edit page and the API refuse to
-  set `isEnabled = 1` on the image.
-- It also sets the local master's verification row to `pulling`, so the
-  Integrity tab says why.
-- A cut pull leaves both. The next pass that reaches the source resumes it.
+- **Stage.** The child lists each manifest file as `have` (live and right),
+  `staged` (kept from an earlier pass) or `need`. It fetches each `need` file
+  into `<root>/.fog-pull/<localImageId>/` and checks it there. A staged file
+  stays only if its sidecar path and size match the manifest and its SHA-256
+  matches again at the next listing. The child does not trust a stat compare.
+  Chunk reuse still reads the old live files, which stay in place until the
+  move.
+- **Gate.** Before the first fetch, the child compares the free space under
+  the storage root with the size of the `need` files plus 256 MiB
+  (`FREE_RESERVE`). With too little space, the image fails with a message that
+  names the space needed and the space free. There is no fallback to an
+  in-place pull. When every file is staged and checked, the child reports
+  `ready` and waits for the parent to answer `move`.
+- **Move.** The child renames each staged file into place, then removes the
+  files that the manifest does not name, then removes its staging folder. A
+  move is idempotent: a file already moved is `have` on a re-run.
+
+For the remote pull, the parent answers `move` through `beforeMove()`:
+
+- If `riState` is not `moving`, FOG records the image's `isEnabled` value in
+  `riWasEnabled` and sets `isEnabled = 0` and `riState = moving`. A resume
+  never overwrites `riWasEnabled`. `Host::createImagePackage()` then refuses a
+  deploy with "Image is not enabled".
+- Then FOG checks for an active task on the image (a task or a multicast
+  session). If one exists, it puts `isEnabled` back to the value it read, sets
+  `riState` back to `pulling` with the message "Waiting: a task uses this
+  image", and waits for the next pass. The disable comes first, so no task can
+  be created between the check and the disable. A first pull reads `0`, so a
+  wait leaves the empty image disabled.
+- It sets the local master's verification row to `pulling`, so the Integrity
+  tab says why.
+- While `riState` is `moving`, or the image was never pulled, the image edit
+  page and the API refuse to set `isEnabled = 1` on the image.
 - The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
-- The test cuts a pull after one file, then checks that a deploy task for
-  the image is refused.
+
+The step 2 node pull stages the same way (#2810). Its gate has no disable and
+no task check: the parent sets the node's verification row to `pulling` and
+answers `move`.
+
+**Tests.** The cut-pull test (`tests/remote-pull-cut-db.test.php`) stages one
+changed file, then cuts the pull. The live folder still holds the old
+generation, the image is enabled, and `Host::createImagePackage()` accepts a
+deploy for it. A resume then fetches the rest, moves the files, bumps the
+generation and restores `isEnabled`. A second case kills the pull after the
+first move: the image stays disabled and `moving`, and the next pass finishes.
+Run against the child from before the amendment, the "live file is the old
+generation" check fails.
 
 **The result.** When every file is checked, one transaction:
 
@@ -349,14 +410,31 @@ pass reads the list route only. It mints no grant.
   count. The page says "Unreachable since <time>".
 - A pin mismatch, a 401 or a 403 is a real failure. It shows on the server
   record and on each linked image.
-- A cut pull keeps its `.fog-pull/<id>` folder, its `pulling` row, and the
-  image disabled (D8). The image cannot be deployed until the pull finishes.
-  An unlink in this state keeps the image disabled, and the page says that
-  its folder holds files of two generations.
-  The next pass that reaches the source resumes it. Files already in place
-  and checked come back as `have`. A partial file is fetched again from its
-  start. The chunk pull already limits that cost, so `Range` resume inside a
-  file is not part of this design.
+- A cut pull (amended 2026-12-14) keeps the old copy whole, enabled and
+  deployable. It keeps its `.fog-pull/<id>` folder and its `pulling` row,
+  with the message "Paused: ...". A cut is a curl error, status 0, a 5xx
+  during a fetch, or a network error on the manifest request. The next pass
+  that reaches the source resumes it. A staged file comes back as `staged`
+  and is checked again. A partial `.part` file is deleted and fetched again
+  from its start. The chunk pull already limits that cost, so `Range` resume
+  inside a file is not part of this design.
+- A cut during the move phase leaves the image disabled, `riState = moving`
+  and `riWasEnabled` kept. The image cannot be deployed until a pass finishes
+  the moves. An unlink in this state keeps the image disabled, and the page
+  says that its folder holds files of two generations.
+- A size or hash mismatch, an unsafe manifest, a 401 or a 403 fails the image
+  and removes its staging. A 401 or a 404 from `content.php` gets one new
+  grant, and a second 401 fails the image. The source also gets a new grant
+  when the token expires in 120 seconds or less. A new grant with another
+  generation or manifest pauses the pull and keeps the staging, and the next
+  pass resumes from the staged files that still match.
+- A failed pull records its generation in `riPullGeneration`. A link with
+  `riAuto = 1` in state `failed` runs again only when the source lists
+  another generation. **Pull now** runs it at any time. A cut pull is not a
+  failure and runs again every pass.
+- The address of a server cannot change while images are linked to it. An
+  edit of the address of an unlinked server drops its confirmed pin and its
+  token. The admin confirms the new pin and enters the token again.
 
 ### D10. Groups and hosts are a second slice
 
@@ -424,7 +502,18 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `ContentToken::nodeOffer()` | The offer checks, now reachable with no task. `_offer()` keeps its task checks first. |
 | The puller's request code | A source's certificate, when it matches the pin the admin confirmed. |
 | The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
-| The image save path (UI and API) | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while it is `pulling`. |
+| The image save path (UI and API), amended 2026-12-14 | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while `riState` is `moving` or `riLastSuccess` is NULL. |
+| `Authorization` registry, `remoteserver` node, with its sub map (amended 2026-12-14) | A new node, deny by default and seeded to no role. `*` holders have it. A user needs it for every sub of the Remote FOG Servers page. The maintainer approved it on 2026-12-14 ("yes, add the remoteserver permission"). |
+| `RemoteServerManagement::pick()` (amended 2026-12-14) | Narrows: Pick needs `image.create` as well as `remoteserver.edit`. Approved with the node on 2026-12-14. |
+| `RemoteServerManagement::confirmpin()` | The posted pin must equal `rsPendingPin`. No token is stored or sent before it. |
+| `RemoteServerManagement::settoken()` | A token is stored only after a pinned 200 from the source. It is refused with no `remote.key`. |
+| `FosTlsPin::remotePin()` | Reads the pin of a non-local certificate. It is the input of the first-use trust. It never speaks HTTP. |
+| `ImagePullRemoteSource::request()`, and the list and grant calls in `RemotePull` | A certificate that matches the confirmed pin (list, grant) or the grant's pin (content). |
+| `RemotePull::urlAllowed()`, `UrlGuard::addressClass()` | Narrows: https, no userinfo, no loopback, link-local or unspecified address. |
+| `ImagePullRemoteSource::checkManifest()` | The manifest body must match the SHA-256 in the grant. |
+| `RemotePull::localPathAllowed()`, `RemotePull::conflict()`, `RemotePull::localMaster()` | Narrow: a safe local folder, no overwrite of local work, a target on this machine. |
+| `ImagePullRemoteSource::beforeMove()` | Disables the image, checks for tasks, and restores. |
+| The child's `_staged()` (amended 2026-12-14) | Accepts a staged file when its sidecar path and size match the manifest and its SHA-256 matches. |
 
 ## Paths around the checks
 
@@ -459,9 +548,20 @@ cannot mint a grant. The grant route takes a Bearer token only (D3).
   `ImageIntegrity::derive()`. The OpenAPI state enum is closed (ADR 0050
   §5), so the API reports `pulling` as `notverified`. The release notes
   name the state.
-- A pull of a new generation disables the image until it finishes. On a
-  portable server that is unplugged mid-pull, the image stays disabled
-  offline. That is the intended cost: a mixed image is worse.
+- A pull needs free space for the changed files of the new generation plus
+  256 MiB, on the storage root of the target. This holds for the step 2 node
+  pull as well (#2810). With less space, the pull fails with a message and
+  changes nothing. A node that used to pull in place needs that space now.
+  A recapture changes almost every file, so in practice the headroom is about
+  the size of the largest image. The master already needs that headroom to
+  capture the image. The rejected alternative for the node pull, in place
+  with the node skipped for deploys while it pulls, needs no space, but it
+  changes which node serves a host during every replication and is a deploy
+  routing change. A nearly full node fails loud and keeps serving its old,
+  whole copy, which is the safer failure.
+- The image is disabled only during the move phase. A portable server that
+  is unplugged mid-download keeps the old copy, enabled. One unplugged
+  mid-move keeps the image disabled until the next pass finishes the moves.
 - Each `content.php` request with a transfer token costs the
   `contentTransfers` lookup and the API token check.
 
@@ -486,7 +586,8 @@ page).
 | A new sync engine for independent servers. | ADR 0046 says step 3 is replication pointed at a remote server. `ImagePull` already does the hard parts: the child, the chunks, the checks, the resume. |
 | Push from the source. | It needs the source to hold the puller's credential, and it can forward an image the puller's admin did not ask for. |
 | The source's path is used as is. | The recursive removal of extra files would then run on a folder that another install chose, such as `dev`. |
-| Stage every file and swap the folder at the end. | It needs twice the image's space on a small portable disk. The `pulling` state gives the same safety. |
+| Stage the changed files and move them in last. | **Chosen (amended 2026-12-14).** It needs space for the changed files only, plus 256 MiB, not twice the image. The first draft of this row was wrong: it priced a copy of the whole image. |
+| Write in place and disable the image for the whole download. | Rejected (the original design). A cut pull leaves a disabled image with a mixed folder, which a portable server cannot repair offline. |
 | Trust a public CA instead of a pin. | Most FOG servers use the installer's own CA. One rule for both cases is simpler, and a pin also stops a mis-issued public certificate. |
 | Wait for ADR 0054 client credentials. | Not built. A scoped token works now, and a record can move to a client later. |
 | Block capture on a linked image. | A new gate on capture. The comparison in D7 already stops a pull from overwriting local work. |

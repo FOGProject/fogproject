@@ -432,6 +432,27 @@ class UrlGuard
     }
 
     /**
+     * The class of one address in text form, with an IPv4-mapped IPv6 address
+     * taken as its IPv4 address.
+     *
+     * The one rule check() uses, for a caller that has the address already
+     * (the puller of ADR 0055 resolves the name itself and pins the address).
+     *
+     * @param string $ip An IPv4 or IPv6 address.
+     *
+     * @return string|null loopback, linklocal, unspecified, private or public;
+     *                     null when $ip is not an address.
+     */
+    public static function addressClass($ip)
+    {
+        $bin = filter_var($ip, FILTER_VALIDATE_IP) ? @inet_pton($ip) : false;
+        if (false === $bin) {
+            return null;
+        }
+        return self::_classify(self::_unmap($bin));
+    }
+
+    /**
      * Turns an address that carries an IPv4 address into that IPv4 address.
      *
      * @param string $bin A packed address, 4 or 16 bytes.
