@@ -437,6 +437,10 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // The archive tier (schema 558, #2331). satellite, CASCADE: a row belongs
+    // to its image and to the node that holds the archive.
+    'imageArchive.iaImageID',
+    'imageArchive.iaNodeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',
