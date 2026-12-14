@@ -798,6 +798,12 @@ msgstr "Ein LDAP mit diesem Namen ist bereits vorhanden!"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -1235,6 +1241,15 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 #, fuzzy
 msgid "A snapin already exists with this name!"
 msgstr "Ein Snapin mit diesem Namen ist bereits vorhanden!"
+
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+msgid "A snapin entry needs a detection rule."
+msgstr ""
+
+msgid "A snapin entry needs an install snapin."
+msgstr ""
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr ""
@@ -2094,6 +2109,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr ""
+
 #, fuzzy
 msgid "An address is required"
 msgstr "%s ist erforderlich"
@@ -2194,6 +2212,10 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "Eine Rolle mit diesem Namen ist bereits vorhanden!"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4645,6 +4667,14 @@ msgid "Details"
 msgstr "Details"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "Wählen Sie einen Crontyp"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "Plugin-Name"
+
+#, fuzzy
 msgid "Device"
 msgstr "Service"
 
@@ -6074,6 +6104,10 @@ msgstr "Zerstören des Speicherknotens fehlgeschlagen"
 #, fuzzy
 msgid "File uploaded to storage node!"
 msgstr "Zerstören des Speicherknotens fehlgeschlagen"
+
+#, fuzzy
+msgid "File version"
+msgstr "Version"
 
 #, fuzzy
 msgid "Files Deleted List"
@@ -7950,6 +7984,10 @@ msgid "Install selected"
 msgstr "Ausgewählte löschen"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "Plugins installieren"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "Download fehlgeschlagen"
 
@@ -9195,10 +9233,6 @@ msgstr "MAC-Format ist ungültig"
 msgid "MAC Update Fail"
 msgstr "Modulupdate fehlgeschlagen"
 
-#, fuzzy
-msgid "MAC address is already in use by another host"
-msgstr "Die MAC-Adresse wird bereits von einem andern Host verwendet"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -9208,6 +9242,9 @@ msgstr ""
 #, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "Netzwerk-Installer"
+
+msgid "MSI product code"
+msgstr ""
 
 #, fuzzy
 msgid "Machine Details"
@@ -11060,6 +11097,9 @@ msgstr "Drucker-Update fehlgeschlagen!"
 msgid "Online"
 msgstr ""
 
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
+
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
@@ -12476,6 +12516,10 @@ msgid "Registration profile updated!"
 msgstr "Zugriffskontrollen"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "Zerstörung fehlgeschlagen: %s"
+
+#, fuzzy
 msgid "Relay"
 msgstr "Verzögert"
 
@@ -12930,6 +12974,14 @@ msgstr ""
 msgid "Reverse"
 msgstr ""
 
+#, fuzzy
+msgid "Revision"
+msgstr "Version"
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
+
 msgid "Revoke"
 msgstr ""
 
@@ -13368,6 +13420,10 @@ msgstr ""
 
 msgid "Scopes"
 msgstr ""
+
+#, fuzzy
+msgid "Script"
+msgstr "Beschreibung"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -14434,6 +14490,10 @@ msgstr "genutzte Snapins"
 #, fuzzy
 msgid "Snapin added!"
 msgstr "Snapin hinzugefügt"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "Snapin Paketdatei"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -15992,7 +16052,7 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr ""
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
 #, fuzzy
@@ -16124,6 +16184,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "Task-Typ ist nicht gültig"
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -18522,6 +18586,10 @@ msgstr "Plugins installieren"
 msgid "Uninstall selected"
 msgstr "Ausgewählte löschen"
 
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "Installierte Plugins"
+
 msgid "Unit"
 msgstr ""
 
@@ -19463,7 +19531,7 @@ msgstr "Windows Keys"
 msgid "Windows Product key"
 msgstr "Host Produktschlüssel"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 msgid "Windows keys is a plugin that associates product keys"
@@ -21736,6 +21804,10 @@ msgstr[1] "Keine Zahl"
 #~ msgid "Login accepted"
 #~ msgstr "Laden fehlgeschlagen: %s"
 
+#, fuzzy
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "Die MAC-Adresse wird bereits von einem andern Host verwendet"
+
 #~ msgid "Main Menu"
 #~ msgstr "Hauptmenü"
 
@@ -21972,10 +22044,6 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "Snapin Log"
 #~ msgstr "Snapin-Log"
-
-#, fuzzy
-#~ msgid "Snapin Pack File"
-#~ msgstr "Snapin Paketdatei"
 
 #~ msgid "Snapin Path"
 #~ msgstr "Snapin-Pfad"

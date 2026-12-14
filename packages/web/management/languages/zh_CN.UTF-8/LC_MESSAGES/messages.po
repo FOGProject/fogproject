@@ -803,6 +803,12 @@ msgstr "图像已经存在具有此名称！"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -1239,6 +1245,15 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A snapin already exists with this name!"
 msgstr "图像已经存在具有此名称！"
+
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+msgid "A snapin entry needs a detection rule."
+msgstr ""
+
+msgid "A snapin entry needs an install snapin."
+msgstr ""
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr ""
@@ -2096,6 +2111,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "发生未知上传错误。返回代码："
 
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr ""
+
 #, fuzzy
 msgid "An address is required"
 msgstr "%s是必需的"
@@ -2195,6 +2213,10 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "图像已经存在具有此名称！"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4644,6 +4666,14 @@ msgid "Details"
 msgstr "管理单元返回详细"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "选择一个cron类型"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "插件名称"
+
+#, fuzzy
 msgid "Device"
 msgstr "服务"
 
@@ -6071,6 +6101,10 @@ msgstr "未能摧毁存储节点"
 #, fuzzy
 msgid "File uploaded to storage node!"
 msgstr "未能摧毁存储节点"
+
+#, fuzzy
+msgid "File version"
+msgstr "版"
 
 #, fuzzy
 msgid "Files Deleted List"
@@ -7946,6 +7980,10 @@ msgid "Install selected"
 msgstr "删除所选"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "安装插件"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "下载失败"
 
@@ -9188,10 +9226,6 @@ msgstr "MAC格式无效"
 msgid "MAC Update Fail"
 msgstr "集团创建失败"
 
-#, fuzzy
-msgid "MAC address is already in use by another host"
-msgstr "MAC地址已被其他主机使用"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -9201,6 +9235,9 @@ msgstr ""
 #, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "网络打印机"
+
+msgid "MSI product code"
+msgstr ""
 
 #, fuzzy
 msgid "Machine Details"
@@ -11050,6 +11087,9 @@ msgstr "打印机更新失败！"
 msgid "Online"
 msgstr ""
 
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
+
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
@@ -12463,6 +12503,10 @@ msgid "Registration profile updated!"
 msgstr "所有访问控制"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "摧毁失败： %s"
+
+#, fuzzy
 msgid "Relay"
 msgstr "延迟"
 
@@ -12917,6 +12961,14 @@ msgstr ""
 msgid "Reverse"
 msgstr ""
 
+#, fuzzy
+msgid "Revision"
+msgstr "版"
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "事件必须是字符串"
+
 msgid "Revoke"
 msgstr ""
 
@@ -13355,6 +13407,10 @@ msgstr ""
 
 msgid "Scopes"
 msgstr ""
+
+#, fuzzy
+msgid "Script"
+msgstr "描述"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -14421,6 +14477,10 @@ msgstr "Snapins"
 #, fuzzy
 msgid "Snapin added!"
 msgstr "管理单元名称"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "文件管理单元"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -15976,7 +16036,7 @@ msgstr "无法读取临时文件"
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr ""
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
 #, fuzzy
@@ -16108,6 +16168,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "任务类型无效"
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -18505,6 +18569,10 @@ msgstr "安装插件"
 msgid "Uninstall selected"
 msgstr "删除所选"
 
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "已安装的插件"
+
 msgid "Unit"
 msgstr ""
 
@@ -19445,7 +19513,7 @@ msgstr "Windows 8的"
 msgid "Windows Product key"
 msgstr "主机产品密钥"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 #, fuzzy
@@ -21670,6 +21738,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Login accepted"
 #~ msgstr "加载失败： %s"
 
+#, fuzzy
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "MAC地址已被其他主机使用"
+
 #~ msgid "Main Menu"
 #~ msgstr "主菜单"
 
@@ -21881,10 +21953,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Snapin Log"
 #~ msgstr "日志管理单元"
-
-#, fuzzy
-#~ msgid "Snapin Pack File"
-#~ msgstr "文件管理单元"
 
 #~ msgid "Snapin Path"
 #~ msgstr "管理单元路径"

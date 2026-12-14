@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
+use FOG\Items\ImageArchive;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
@@ -837,29 +838,121 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
-        if ($moved && !self::$FOGSSH->delete($backup)) {
-            // Deliberately NOT fatal. By this line the rename above has
-            // already put the captured image at its final path -- the capture
-            // succeeded, and all that is left is removing the previous copy.
-            // Failing the task for that trades a stale directory (disk, which
-            // an admin can reclaim) for a task stuck short of Complete after a
-            // good capture (an hour of imaging, which nobody can reclaim).
-            //
-            // It is not silent either: the run is marked PARTIAL, so the audit
-            // trail names the leftover and says the capture itself was fine.
-            // The likeliest cause is ownership -- .movetmp inherits the
-            // permissions of whatever it was renamed from, and a root-owned
-            // directory cannot be emptied by the storage node's user.
-            Audit::markOutcome(
-                Audit::PARTIAL,
-                sprintf(
-                    '%s: %s',
-                    // Untranslated: the Audit Log shows this text as stored
-                    // (ADR 0021).
-                    'Image captured; previous copy needs manual removal',
-                    $backup
-                )
+        // The archive tier (#2331): with IMAGEARCHIVEGENERATIONS above 0 the
+        // replaced generation is handed to the node's .chunks/pending folder
+        // instead of being deleted, and the node's FOGImageVerify ingests it
+        // later. Only a rename on the same filesystem, so the capture task
+        // ends as fast as it does today. The generation is the one BEFORE
+        // this capture's increment below: it names the copy that was just
+        // replaced. With the setting absent or 0 nothing here runs, and the
+        // delete below is today's behavior.
+        //
+        // Never fatal, for the reason of the delete below: the capture has
+        // landed. Any failure here falls back to that delete and marks the
+        // run PARTIAL, naming the archive step. A folder that is already
+        // pending for this image and generation is never overwritten.
+        // $leftover is where the previous copy is NOW, for the delete below:
+        // the .movetmp path, or the pending path when a failed archive could
+        // not put it back.
+        $archived = false;
+        $archiveError = '';
+        $leftover = $backup;
+        if ($moved && (int)self::getSetting('IMAGEARCHIVEGENERATIONS') > 0) {
+            $archiveGen = (int)$this->Image->get('generation');
+            $pendingRel = sprintf(
+                '.chunks/pending/%s.gen%d',
+                $this->Image->get('path'),
+                $archiveGen
             );
+            $pendingAbs = sprintf(
+                '%s/%s',
+                $this->StorageNode->get('ftppath'),
+                $pendingRel
+            );
+            if (self::$FOGSSH->exists($pendingAbs)) {
+                $archiveError = 'a pending folder for this generation exists';
+            } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
+                && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
+            ) {
+                $archiveError = 'the pending folder could not be created';
+            } elseif (!self::$FOGSSH->sftp_rename($backup, $pendingAbs)) {
+                $archiveError = 'the previous copy could not be moved';
+            } else {
+                // save() returns false on some failures instead of
+                // throwing, so both are checked.
+                try {
+                    $archived = false !== (new ImageArchive())
+                        ->set('imageID', (int)$this->Image->get('id'))
+                        ->set('generation', $archiveGen)
+                        ->set('nodeID', (int)$this->StorageNode->get('id'))
+                        ->set('state', 'pending')
+                        ->set('pendingPath', $pendingRel)
+                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
+                        ->save();
+                    if (!$archived) {
+                        $archiveError = 'the archive row was not saved';
+                    }
+                } catch (\Throwable $e) {
+                    // An exception with no message must still record a PARTIAL.
+                    $archiveError = $e->getMessage() ?: 'the archive row was not saved';
+                }
+                // A folder with no row is never ingested. Put it back, so
+                // the delete below treats it like any other copy. When it
+                // cannot be put back, the pending path is where it is.
+                if (!$archived
+                    && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
+                ) {
+                    $leftover = $pendingAbs;
+                }
+            }
+        }
+        if ($moved && !$archived) {
+            $deleted = self::$FOGSSH->delete($leftover);
+            if ('' !== $archiveError) {
+                // One message for the archive step and the delete together,
+                // written after the delete so it says what happened to the
+                // copy. Untranslated, as below.
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    $deleted
+                        ? sprintf(
+                            '%s: %s',
+                            'Image captured; the previous copy was not archived and is deleted',
+                            $archiveError
+                        )
+                        : sprintf(
+                            '%s: %s (%s)',
+                            'Image captured; the previous copy was not archived and needs manual removal',
+                            $leftover,
+                            $archiveError
+                        )
+                );
+            } elseif (!$deleted) {
+                // Deliberately NOT fatal. By this line the rename above has
+                // already put the captured image at its final path -- the
+                // capture succeeded, and all that is left is removing the
+                // previous copy. Failing the task for that trades a stale
+                // directory (disk, which an admin can reclaim) for a task
+                // stuck short of Complete after a good capture (an hour of
+                // imaging, which nobody can reclaim).
+                //
+                // It is not silent either: the run is marked PARTIAL, so the
+                // audit trail names the leftover and says the capture itself
+                // was fine. The likeliest cause is ownership -- .movetmp
+                // inherits the permissions of whatever it was renamed from,
+                // and a root-owned directory cannot be emptied by the storage
+                // node's user.
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf(
+                        '%s: %s',
+                        // Untranslated: the Audit Log shows this text as
+                        // stored (ADR 0021).
+                        'Image captured; previous copy needs manual removal',
+                        $backup
+                    )
+                );
+            }
         }
         self::$FOGSSH->sftp_chmod($dest, 0775);
         // Sector size, read out of the image's own sfdisk dump while the

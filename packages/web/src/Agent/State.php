@@ -131,6 +131,9 @@ class State extends FOGBase
         // an agentReleaseArtifacts row; payload() serves only the file for
         // the version the host is told to run.
         'update' => Update::class,
+        // The snapins of a host's own snapin software entries (#2793). The
+        // id is a snapin id; SoftwareSet::payloadSnapin() decides.
+        'software' => SoftwareSet::class,
     ];
 
     /**

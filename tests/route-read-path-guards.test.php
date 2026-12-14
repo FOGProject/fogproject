@@ -1517,11 +1517,13 @@ siteScenario($db, ['siteCount' => 0], [7 => ['*']]);
  *
  * @return int
  */
-function expandCost($db, $rows)
+function expandCost($db, $rows, &$sql = [])
 {
     $db->pdo->rowCount = $rows;
     $db->pdo->countValue = $rows;
     $before = count($db->log) + count($db->pdo->log);
+    $fromLog = count($db->log);
+    $fromPdo = count($db->pdo->log);
     try {
         Route::asValue(
             function () {
@@ -1532,13 +1534,23 @@ function expandCost($db, $rows)
         // Statements, not payload.
     }
     Route::$data = [];
+    $sql = array_merge(array_slice($db->log, $fromLog), array_slice($db->pdo->log, $fromPdo));
     return count($db->log) + count($db->pdo->log) - $before;
 }
 
 $small = expandCost($db, 2);
-$large = expandCost($db, 10);
+$large = expandCost($db, 10, $largeSql);
 $perRow = ($large - $small) / 8;
-$t->check('the expand branch actually ran', Route::expandRequested() && $large > $small);
+// Proof that the expand branch ran: it loads the page's relations in one
+// joined statement (`hosts`.*,`hostMAC`.*,...), which a plain list never
+// issues. Not "$large > $small": once an absent setting stopped costing a
+// query per log line (#2782), the expanded list costs the same statements at
+// any page size, which is the goal below.
+$t->check(
+    'the expand branch actually ran',
+    Route::expandRequested()
+        && count(preg_grep('/^\s*SELECT `hosts`\.\*,`hostMAC`\.\*/', $largeSql)) > 0
+);
 $t->check(
     sprintf('?expand does not cost a query per row (%.1f statements/row)', $perRow),
     $perRow < 10

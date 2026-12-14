@@ -15861,6 +15861,72 @@ $this->schema[] = [
     . "'FOG Linux Service TTY Output')",
 ];
 // 558
+$this->schema[] = [
+    // The archive tier (#2331). One row per archived generation of an image,
+    // and per capture that is waiting to be archived. A capture with
+    // IMAGEARCHIVEGENERATIONS above 0 moves the replaced generation to the
+    // storage node's .chunks/pending folder (TaskQueue::_moveUpload()) and
+    // writes the row, with iaState `pending` and iaPendingPath relative to
+    // the node's ftppath. iaState is pending, archived or broken.
+    // iaNodeID is the storage node that holds the archive. The setting is
+    // not added here: it ships with the restore, so nobody can turn the
+    // archive on before something restores it. The foreign keys are declared
+    // in commons/schema-constraints.php (group 17). iaNodeID leads no unique
+    // key, so it has its own key, and so the foreign key adds no index the
+    // manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `imageArchive` ( "
+    . "`iaID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`iaImageID` int(11) NOT NULL, "
+    . "`iaGeneration` int(11) NOT NULL, "
+    . "`iaNodeID` int(11) NOT NULL, "
+    . "`iaState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`iaPendingPath` varchar(255) NOT NULL DEFAULT '', "
+    . "`iaBytes` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iaCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`iaID`), "
+    . "UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), "
+    . "KEY `iaNodeID` (`iaNodeID`), "
+    . "KEY `iaState` (`iaState`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 559
+$this->schema[] = [
+    // The snapin backend of a software entry (#2793). A snapin runs once; the
+    // entry is checked at every drift check, so it carries its own detection
+    // rule and revision. swInstallSnapinID and swUninstallSnapinID name the
+    // snapins that install and remove the package. NULL means no snapin, never
+    // 0: a foreign key accepts NULL and nothing else as "no reference". The
+    // foreign keys are declared in commons/schema-constraints.php (group 18)
+    // with SET NULL: deleting a snapin must not delete the entry. swDetectType
+    // is registry, fileversion, msi or script; swDetectValue is the rule's
+    // value; a higher swRevision re-runs the install snapin. Every column is
+    // ignored by an entry on any other backend.
+    "ALTER TABLE `software` "
+    . "ADD COLUMN `swInstallSnapinID` int(11) DEFAULT NULL, "
+    . "ADD COLUMN `swUninstallSnapinID` int(11) DEFAULT NULL, "
+    . "ADD COLUMN `swDetectType` varchar(16) NOT NULL DEFAULT '', "
+    . "ADD COLUMN `swDetectValue` text DEFAULT NULL, "
+    . "ADD COLUMN `swRevision` int(10) unsigned NOT NULL DEFAULT 0",
+    // Each key is its own statement, as taskMulticastSessionID's is. On an
+    // upgrade from 1.5, a reconcile in an earlier step adds the columns from
+    // the manifest first. The ADD COLUMN above then fails with 1060, which the
+    // updater tolerates, and a key in the same statement would be skipped.
+    "ALTER TABLE `software` "
+    . "ADD KEY `swInstallSnapinID` (`swInstallSnapinID`)",
+    "ALTER TABLE `software` "
+    . "ADD KEY `swUninstallSnapinID` (`swUninstallSnapinID`)",
+];
+// 560
+// The foreign keys for the columns step 559 just added, per ADR 0031, group
+// eighteen. Nothing to sweep first: the columns are new, so no row holds an
+// id.
+$this->schema[] =
+    function () {
+        \FOG\Db\SchemaReconciler::applyConstraints(18);
+
+        return true;
+    };
+// 561
 // OAuth 2.0 client credentials (ADR 0054). Additive only. The foreign keys are
 // declared in commons/schema-constraints.php (group 18). The column is guarded
 // on its own, for the reason steps 312, 314, 360 and 555 are: an install that

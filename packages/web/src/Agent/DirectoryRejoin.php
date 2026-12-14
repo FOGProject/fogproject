@@ -47,6 +47,12 @@ class DirectoryRejoin extends FOGBase
     const KEPT_AFTER_ATTEMPT = ['observation', 'observed_at', 'check_dc', 'workgroup'];
 
     /**
+     * The state keys that record who cleared which attempt, and from what
+     * phase. clearReview() and a dropped plan write them.
+     */
+    const CLEARED_KEYS = ['cleared_attempt', 'cleared_phase', 'cleared_by', 'cleared_at'];
+
+    /**
      * Decodes and validates a stored config or state value.
      *
      * @param mixed $raw the stored JSON; anything but a string is refused

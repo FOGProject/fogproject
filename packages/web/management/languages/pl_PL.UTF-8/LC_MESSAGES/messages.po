@@ -806,6 +806,12 @@ msgstr "Konfiguracja LDAP o tej nazwie już istnieje!"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "Certyfikat PEM z kluczem albo plik PKCS#12 (.p12/.pfx) zawierający oba elementy. Można podać pełny łańcuch — najpierw certyfikat końcowy; certyfikaty pośrednie zostaną rozdzielone automatycznie."
 
@@ -1214,6 +1220,17 @@ msgstr "Lokalizacja o tej nazwie już istnieje!"
 
 msgid "A snapin already exists with this name!"
 msgstr "Pakiet o tej nazwie już istnieje!"
+
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+#, fuzzy
+msgid "A snapin entry needs a detection rule."
+msgstr "Przypięty wpis wymaga wersji."
+
+#, fuzzy
+msgid "A snapin entry needs an install snapin."
+msgstr "Przypięty wpis wymaga wersji."
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, również dodanych później. Samo przyznanie nie uruchamia go — wdrożenie wykonaj z karty Zadania."
@@ -1958,6 +1975,10 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Wystąpił błąd SQL"
 
+#, fuzzy
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr "Przypięty wpis wymaga wersji."
+
 msgid "An address is required"
 msgstr "Wymagany jest adres"
 
@@ -2053,6 +2074,10 @@ msgstr "Inny obiekt ma już tę nazwę. Klasy, w których nazwy nie muszą być 
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Inny rekord nadal odwołuje się do tego obiektu i baza odmówiła usunięcia. Komunikat wskazuje zależność; ponów po jej usunięciu lub zmianie."
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "Inny profil używa już tego identyfikatora."
 
 #, fuzzy, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4269,6 +4294,14 @@ msgid "Details"
 msgstr "Szczegóły"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "Wybierz typ harmonogramu cron"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "Mechanizm retencji danych"
+
+#, fuzzy
 msgid "Device"
 msgstr "Usługa"
 
@@ -5563,6 +5596,10 @@ msgstr "Plik przesłano do węzła magazynu i podpisano ponownie dla Secure Boot
 
 msgid "File uploaded to storage node!"
 msgstr "Przesłano plik do węzła magazynu!"
+
+#, fuzzy
+msgid "File version"
+msgstr "Dowolna wersja"
 
 msgid "Files Deleted List"
 msgstr "Lista usuniętych plików"
@@ -7221,6 +7258,10 @@ msgid "Install selected"
 msgstr "Zainstaluj wybrane"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "Zainstaluj wtyczkę"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "Pobierz agenta FOG"
 
@@ -8328,9 +8369,6 @@ msgstr "Nieprawidłowy format MAC"
 msgid "MAC Update Fail"
 msgstr "Aktualizacja MAC nie powiodła się"
 
-msgid "MAC address is already in use by another host"
-msgstr "Adres MAC jest już używany przez inny komputer"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -8339,6 +8377,9 @@ msgstr "NAWIGACJA GŁÓWNA"
 
 msgid "MSI -- Network Installer"
 msgstr "MSI — instalator sieciowy"
+
+msgid "MSI product code"
+msgstr ""
 
 msgid "Machine Details"
 msgstr "Szczegóły maszyny"
@@ -10027,6 +10068,9 @@ msgstr "Jeden zapisany filtr."
 msgid "Online"
 msgstr "Dostępny"
 
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
+
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
@@ -11290,6 +11334,10 @@ msgid "Registration profile updated!"
 msgstr "Zaktualizowano profil rejestracji!"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "Nie udało się zniszczyć"
+
+#, fuzzy
 msgid "Relay"
 msgstr "Opóźnione"
 
@@ -11717,6 +11765,14 @@ msgstr "Odwróć"
 msgid "Reverse"
 msgstr "Odwróć"
 
+#, fuzzy
+msgid "Revision"
+msgstr "Rozstrzygnięto."
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "Następny numer musi być nieujemną liczbą całkowitą."
+
 msgid "Revoke"
 msgstr "Unieważnij"
 
@@ -12108,6 +12164,10 @@ msgstr "Zakres"
 
 msgid "Scopes"
 msgstr "Zakresy uprawnień"
+
+#, fuzzy
+msgid "Script"
+msgstr "Skrypt VB"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -13070,6 +13130,10 @@ msgstr "Pakiet używany"
 
 msgid "Snapin added!"
 msgstr "Dodano: pakiet!"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "Pakiet zbiorczy"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -14472,7 +14536,8 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Zestawienia obejmują wszystkie zinwentaryzowane komputery. Przedział wybiera inwentaryzacje zapisane w jego granicach."
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+#, fuzzy
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to plik jednego zadania własnego komputera; pobranie oznacza zadanie jako trwające. Jedna trasa obsługuje wszystkie rodzaje danych. Taka sama kontrola jak przy poll."
 
 msgid "The cached manifest is missing on the FOG server"
@@ -14601,6 +14666,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "Pożądany stan: rewizja, możliwości i osobny blok dla każdej wymienionej możliwości. Brak, jeśli agent jest aktualny."
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "Ta nazwa jest zbyt długa"
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -16935,6 +17004,10 @@ msgstr "Odinstalowanie wtyczek nie powiodło się!"
 msgid "Uninstall selected"
 msgstr "Odinstaluj wybrane"
 
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "Odinstaluj"
+
 msgid "Unit"
 msgstr ""
 
@@ -17783,7 +17856,8 @@ msgstr "Klucze Windows"
 msgid "Windows Product key"
 msgstr "Klucz produktu Windows"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+#, fuzzy
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr "Jeśli są obsługiwane, zapytania katalogowe Windows deklarują directory-join-target-v1 i directory-task-operations-v1."
 
 msgid "Windows keys is a plugin that associates product keys"
@@ -19442,6 +19516,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Log contents."
 #~ msgstr "Zawartość dziennika."
+
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "Adres MAC jest już używany przez inny komputer"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu główne"

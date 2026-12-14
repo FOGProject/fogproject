@@ -136,6 +136,9 @@ class SoftwareManagement extends FOGPage
      * @param string $state   the posted state
      * @param string $backend the posted backend
      * @param string $versionPolicy the posted version policy
+     * @param array  $snapin        installSnapin, uninstallSnapin,
+     *                              detectType, detectValue and revision as
+     *                              posted
      *
      * @throws \Exception on the first thing wrong
      *
@@ -147,7 +150,8 @@ class SoftwareManagement extends FOGPage
         $timeout,
         $state,
         $backend,
-        $versionPolicy
+        $versionPolicy,
+        array $snapin
     ) {
         if ('' === $name) {
             throw new \Exception(_('Please enter a software name.'));
@@ -175,6 +179,103 @@ class SoftwareManagement extends FOGPage
         ) {
             throw new \Exception(Software::pinRefusal());
         }
+        $why = Software::revisionRefusal($snapin['revision'] ?? '');
+        if (null !== $why) {
+            throw new \Exception($why);
+        }
+        if (Software::BACKEND_SNAPIN !== $backend) {
+            return;
+        }
+        // The same rules, and the same messages, as Software::save().
+        // A new entry checks both change-gated rules. On an edit they run
+        // only when the post changes what they guard, so the page agrees
+        // with save() for an entry whose snapin was deleted.
+        $install = Software::snapinID($snapin['installSnapin'] ?? null);
+        $uninstall = Software::snapinID($snapin['uninstallSnapin'] ?? null);
+        $old = [];
+        $selfID = 0;
+        if (null !== $this->obj && (int)$this->obj->get('id') > 0) {
+            $selfID = (int)$this->obj->get('id');
+            $old = [
+                'backend' => (string)$this->obj->get('backend'),
+                'state' => (string)$this->obj->get('state'),
+                'installSnapin' => $this->obj->get('installSnapin'),
+                'uninstallSnapin' => $this->obj->get('uninstallSnapin')
+            ];
+        }
+        $why = Software::snapinEntryRefusal(
+            [
+                'backend' => $backend,
+                'package' => $package,
+                'version' => 'latest' === $versionPolicy ? 'latest' : '',
+                'state' => $state,
+                'installSnapin' => $install,
+                'uninstallSnapin' => $uninstall,
+                'detectType' => $snapin['detectType'] ?? '',
+                'detectValue' => $snapin['detectValue'] ?? ''
+            ],
+            $old,
+            $selfID
+        );
+        if (null !== $why) {
+            throw new \Exception($why);
+        }
+    }
+    /**
+     * The five snapin backend fields as posted.
+     *
+     * @return array installSnapin, uninstallSnapin, detectType,
+     *               detectValue, revision
+     */
+    private function _snapinPost()
+    {
+        return [
+            'installSnapin' => trim(
+                (string)filter_input(INPUT_POST, 'installSnapin')
+            ),
+            'uninstallSnapin' => trim(
+                (string)filter_input(INPUT_POST, 'uninstallSnapin')
+            ),
+            'detectType' => trim((string)filter_input(INPUT_POST, 'detectType')),
+            'detectValue' => (string)filter_input(INPUT_POST, 'detectValue'),
+            'revision' => trim((string)filter_input(INPUT_POST, 'revision'))
+        ];
+    }
+    /**
+     * The select of snapins a snapin entry can run, by name. The empty
+     * option posts '', which save() stores as NULL, "no snapin". A disabled
+     * snapin is offered only while it is the one selected, so a save does
+     * not clear it.
+     *
+     * @param string $name     the field name
+     * @param mixed  $selected the selected snapin id
+     * @param string $none     the label of the empty option
+     *
+     * @return string
+     */
+    private static function _snapinSelect($name, $selected, $none)
+    {
+        $selected = (int)$selected;
+        $html = '<select class="form-control" id="' . \Initiator::e($name)
+            . '" name="' . \Initiator::e($name) . '"'
+            // The field name is the model key (#2748).
+            . self::fogField($name) . '>'
+            . '<option value="">- ' . \Initiator::e($none) . ' -</option>';
+        foreach ((array)Route::getList('snapin') as $Snapin) {
+            $id = (int)$Snapin->id;
+            $disabled = isset($Snapin->isEnabled) && !$Snapin->isEnabled;
+            if ($disabled && $id !== $selected) {
+                continue;
+            }
+            $label = $disabled
+                ? sprintf(_('%s (disabled)'), (string)$Snapin->name)
+                : (string)$Snapin->name;
+            $html .= '<option value="' . \Initiator::e($id) . '"'
+                . ($id === $selected ? ' selected' : '')
+                . '>' . \Initiator::e($label . ' - (' . $id . ')')
+                . '</option>';
+        }
+        return $html . '</select>';
     }
     /**
      * Builds the field list shared by the create form and the General edit
@@ -184,7 +285,9 @@ class SoftwareManagement extends FOGPage
      * @param array $v values keyed name/description/backend/package/
      *                 versionPolicy/version/state/source/args/timeout/
      *                 returnCodes/enabledChecked/stopSnapinsChecked/
-     *                 cacheChecked, plus the optional cacheStatus HTML
+     *                 cacheChecked/installSnapin/uninstallSnapin/
+     *                 detectType/detectValue/revision, plus the optional
+     *                 cacheStatus HTML
      *
      * @return array
      */
@@ -196,6 +299,22 @@ class SoftwareManagement extends FOGPage
             'present' => _('Present'),
             'absent' => _('Absent')
         ];
+        // One option per type the model accepts, so a new type in
+        // Software::DETECT_TYPES cannot be missing here; an unlabeled one
+        // shows its own name.
+        $detectLabels = [
+            'registry' => _('Registry value'),
+            'fileversion' => _('File version'),
+            'msi' => _('MSI product code'),
+            'script' => _('Script')
+        ];
+        $detectTypeOptions = array_merge(
+            array_combine(Software::DETECT_TYPES, Software::DETECT_TYPES),
+            array_intersect_key(
+                $detectLabels,
+                array_flip(Software::DETECT_TYPES)
+            )
+        );
         $versionPolicyOptions = [
             '' => _('Any version'),
             'latest' => _('Latest (upgrade at each check)'),
@@ -435,7 +554,76 @@ class SoftwareManagement extends FOGPage
                 . 'network can download a cached file.'
             )
             . '</p>'
-            . ($v['cacheStatus'] ?? '')
+            . ($v['cacheStatus'] ?? ''),
+            // The snapin backend (#2793): the package is a snapin the entry
+            // runs, held to its own detection rule and revision.
+            self::makeLabel(
+                $labelClass,
+                'installSnapin',
+                _('Install snapin')
+            ) => self::_snapinSelect(
+                'installSnapin',
+                $v['installSnapin'],
+                _('Please select an option')
+            )
+            . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'uninstallSnapin',
+                _('Uninstall snapin')
+            ) => self::_snapinSelect(
+                'uninstallSnapin',
+                $v['uninstallSnapin'],
+                _('None')
+            )
+            . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'detectType',
+                _('Detection type')
+            ) => self::selectForm(
+                'detectType',
+                $detectTypeOptions,
+                $v['detectType'],
+                true,
+                '',
+                false,
+                self::fogField('detectType')
+            )
+            . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'detectValue',
+                _('Detection value')
+            ) => self::makeTextarea(
+                'form-control softwaredetectvalue-input',
+                'detectValue',
+                '',
+                'detectValue',
+                $v['detectValue'],
+                false,
+                false,
+                'rows="5"' . self::fogField('detectValue')
+            )
+            . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'revision',
+                _('Revision')
+            ) => self::makeInput(
+                'form-control softwarerevision-input',
+                'revision',
+                '0',
+                'number',
+                'revision',
+                $v['revision'],
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('revision')
+            )
+            . '<p class="form-text">' . _('Snapin backend only.') . '</p>'
         ];
     }
     /**
@@ -523,7 +711,12 @@ class SoftwareManagement extends FOGPage
                 ),
                 'cacheChecked' => (
                     isset($_POST['cache']) ? 'checked' : ''
-                )
+                ),
+                'installSnapin' => filter_input(INPUT_POST, 'installSnapin'),
+                'uninstallSnapin' => filter_input(INPUT_POST, 'uninstallSnapin'),
+                'detectType' => (string)filter_input(INPUT_POST, 'detectType'),
+                'detectValue' => filter_input(INPUT_POST, 'detectValue'),
+                'revision' => (filter_input(INPUT_POST, 'revision') ?: '0')
             ]
         );
     }
@@ -589,6 +782,7 @@ class SoftwareManagement extends FOGPage
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $stopSnapins = (int)isset($_POST['stopSnapins']);
                 $cache = (int)isset($_POST['cache']);
+                $snapin = $this->_snapinPost();
 
                 $this->_validateSoftwarePost(
                     $name,
@@ -596,7 +790,8 @@ class SoftwareManagement extends FOGPage
                     $timeout,
                     $state,
                     $backend,
-                    $versionPolicy
+                    $versionPolicy,
+                    $snapin
                 );
                 if ((new SoftwareManager())->exists($name)) {
                     throw new \Exception(
@@ -619,6 +814,11 @@ class SoftwareManagement extends FOGPage
                     ->set('isEnabled', $isEnabled)
                     ->set('stopSnapins', $stopSnapins)
                     ->set('cache', $cache)
+                    ->set('installSnapin', $snapin['installSnapin'])
+                    ->set('uninstallSnapin', $snapin['uninstallSnapin'])
+                    ->set('detectType', $snapin['detectType'])
+                    ->set('detectValue', $snapin['detectValue'])
+                    ->set('revision', (int)$snapin['revision'])
                     ->set('createdBy', self::$FOGUser->get('name'));
                 if (!self::savePlainInsert($Software, _('Add software failed!'))) {
                     $serverFault = true;
@@ -696,7 +896,27 @@ class SoftwareManagement extends FOGPage
                 'enabledChecked' => ($isEnabled ? 'checked' : ''),
                 'stopSnapinsChecked' => ($stopSnapins ? 'checked' : ''),
                 'cacheChecked' => ($cache ? 'checked' : ''),
-                'cacheStatus' => $this->_cacheStatus((int)$this->obj->get('id'))
+                'cacheStatus' => $this->_cacheStatus((int)$this->obj->get('id')),
+                'installSnapin' => (
+                    filter_input(INPUT_POST, 'installSnapin') ?:
+                    $this->obj->get('installSnapin')
+                ),
+                'uninstallSnapin' => (
+                    filter_input(INPUT_POST, 'uninstallSnapin') ?:
+                    $this->obj->get('uninstallSnapin')
+                ),
+                'detectType' => (
+                    filter_input(INPUT_POST, 'detectType') ?:
+                    $this->obj->get('detectType')
+                ),
+                'detectValue' => (
+                    filter_input(INPUT_POST, 'detectValue') ?:
+                    $this->obj->get('detectValue')
+                ),
+                'revision' => (
+                    filter_input(INPUT_POST, 'revision') ?:
+                    $this->obj->get('revision')
+                )
             ]
         );
 
@@ -751,6 +971,7 @@ class SoftwareManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $stopSnapins = (int)isset($_POST['stopSnapins']);
         $cache = (int)isset($_POST['cache']);
+        $snapin = $this->_snapinPost();
 
         $this->_validateSoftwarePost(
             $name,
@@ -758,7 +979,8 @@ class SoftwareManagement extends FOGPage
             $timeout,
             $state,
             $backend,
-            $versionPolicy
+            $versionPolicy,
+            $snapin
         );
         $exists = (new SoftwareManager())->exists($name);
         if ($name != $this->obj->get('name')
@@ -783,7 +1005,12 @@ class SoftwareManagement extends FOGPage
             ->set('returnCodes', $returnCodes)
             ->set('isEnabled', $isEnabled)
             ->set('stopSnapins', $stopSnapins)
-            ->set('cache', $cache);
+            ->set('cache', $cache)
+            ->set('installSnapin', $snapin['installSnapin'])
+            ->set('uninstallSnapin', $snapin['uninstallSnapin'])
+            ->set('detectType', $snapin['detectType'])
+            ->set('detectValue', $snapin['detectValue'])
+            ->set('revision', (int)$snapin['revision']);
     }
     /**
      * Present the hosts list.

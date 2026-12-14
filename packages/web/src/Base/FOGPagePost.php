@@ -24,11 +24,14 @@
 
 namespace FOG\Base;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Exception\EditConflict;
+use FOG\Exception\ServerFault;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
 
@@ -497,6 +500,11 @@ trait FOGPagePost
                 ]
             );
         } catch (\Exception $e) {
+            // A ServerFault from below the build closure (siteAddPost's
+            // failed write) is the server's fault, as on the edit path.
+            if ($e instanceof ServerFault) {
+                $serverFault = true;
+            }
             $code = (
                 $serverFault ?
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
@@ -661,6 +669,11 @@ trait FOGPagePost
             }
             $msg = json_encode($body);
         } catch (\Exception $e) {
+            // A ServerFault comes from below the build closure, which cannot
+            // reach the flag, so the flag is set here.
+            if ($e instanceof ServerFault) {
+                $serverFault = true;
+            }
             // An EditConflict (#2693): another user changed what this user
             // changed. Not a server fault.
             $code = (
@@ -1014,23 +1027,84 @@ trait FOGPagePost
             return;
         }
 
-        Route::deletemass($route, [$field => $objectID]);
-        if ($siteID < 1) {
-            return;
+        // Every check runs before the first write (#2791). A post that
+        // names a deleted site is refused with the memberships untouched;
+        // the delete used to run first and a refused post then left the
+        // object in no site at all.
+        $this->assertPostedSiteExists();
+
+        // One transaction for the replace: if the insert fails after the
+        // delete, the delete rolls back and the old membership stands.
+        try {
+            self::$DB->transaction(
+                function () use ($route, $field, $manager, $objectID, $siteID) {
+                    // asValue() raises Route's rethrow depth, so a failed
+                    // delete throws out of the transaction, which then rolls
+                    // back. Left alone, the router answers and exits inside
+                    // the open transaction: the rollback is skipped, and the
+                    // FAILED audit outcome it writes first dies with the
+                    // connection.
+                    Route::asValue(
+                        function () use ($route, $field, $objectID) {
+                            Route::deletemass($route, [$field => $objectID]);
+                        }
+                    );
+                    if ($siteID < 1) {
+                        return;
+                    }
+                    self::getClass($manager)
+                        ->insertBatch(
+                            [$field, 'siteID'],
+                            [[$objectID, $siteID]]
+                        );
+                }
+            );
+        } catch (\Throwable $e) {
+            // After the rollback, so the outcome the router would have
+            // written before it exited is written on a connection that
+            // commits it.
+            Audit::markOutcome(Audit::FAILED, $e->getMessage());
+            // Under asValue() the router's failed call throws its ENCODED
+            // response body as the message. A toast shows that text, so
+            // show the 'error' text alone. A server.* code stays a 500, as
+            // the router would have answered it.
+            // A failed insert throws the driver's own error, which names the
+            // SQL. That goes to the log, and the toast gets the generic text.
+            if ($e instanceof \PDOException) {
+                Problem::logInternal($e, 'siteTabPost');
+                throw new ServerFault(Problem::genericText(), 0, $e);
+            }
+            $body = json_decode($e->getMessage(), true);
+            if (is_array($body) && isset($body['error'])) {
+                $class = 0 === strpos((string)($body['code'] ?? ''), 'server.')
+                    ? ServerFault::class
+                    : \Exception::class;
+                throw new $class((string)$body['error'], 0, $e);
+            }
+            throw $e;
         }
-        // Guard against pointing at a site that no longer exists: the
-        // membership tables carry no foreign keys, and a stale row would
-        // otherwise sit there granting scope for an id that could later be
-        // reused by a different site.
-        $site = new Site($siteID);
-        if (!$site->isValid()) {
+    }
+    /**
+     * Refuses a post whose Site field names a site that does not exist.
+     *
+     * One check for the edit tab and the create forms. The create forms
+     * call it before the object is inserted, so a refused post creates
+     * nothing (#2791). A blank or absent field passes.
+     *
+     * The membership tables carry no foreign keys, and a stale row would
+     * otherwise sit there granting scope for an id that could later be
+     * reused by a different site.
+     *
+     * @throws \Exception When the posted site does not exist.
+     *
+     * @return void
+     */
+    protected function assertPostedSiteExists()
+    {
+        $siteID = (int)filter_input(INPUT_POST, 'site');
+        if ($siteID > 0 && !(new Site($siteID))->isValid()) {
             throw new \Exception(_('The selected site no longer exists'));
         }
-        self::getClass($manager)
-            ->insertBatch(
-                [$field, 'siteID'],
-                [[$objectID, $siteID]]
-            );
     }
     /**
      * Applies the create form's Site field to the object just created.

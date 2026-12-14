@@ -341,8 +341,14 @@ function cfwIsolate()
         }
         preg_match('/port=(\d+)/', $dsn, $p);
         $sock = $work . '/db.sock';
+        // `nodelay` sets TCP_NODELAY on socat's TCP side, as mysqlnd does on
+        // its own TCP sockets. Without it, Nagle's algorithm holds a small
+        // write until the server's delayed ACK (~40 ms), and the client
+        // writes small packets back to back (a statement close, then the
+        // next prepare). In CI every statement cost ~40 ms of idle wait, so
+        // a walk request took ~4 s instead of ~0.2 s (#2782).
         $proc = proc_open(
-            ['socat', 'UNIX-LISTEN:' . $sock . ',fork,mode=0700', 'TCP:' . $h[1] . ':' . ($p[1] ?? '3306')],
+            ['socat', 'UNIX-LISTEN:' . $sock . ',fork,mode=0700', 'TCP:' . $h[1] . ':' . ($p[1] ?? '3306') . ',nodelay'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes
         );

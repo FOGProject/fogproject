@@ -789,6 +789,12 @@ msgstr ""
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -1176,6 +1182,15 @@ msgid "A site already exists with this name!"
 msgstr ""
 
 msgid "A snapin already exists with this name!"
+msgstr ""
+
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+msgid "A snapin entry needs a detection rule."
+msgstr ""
+
+msgid "A snapin entry needs an install snapin."
 msgstr ""
 
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
@@ -1907,6 +1922,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr ""
 
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr ""
+
 msgid "An address is required"
 msgstr ""
 
@@ -1998,6 +2016,9 @@ msgid "Another object already has this name. Classes whose names need not be uni
 msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
+msgstr ""
+
+msgid "Another snapin entry already uses this package id."
 msgstr ""
 
 #, php-format
@@ -4107,6 +4128,12 @@ msgstr ""
 msgid "Details"
 msgstr ""
 
+msgid "Detection type"
+msgstr ""
+
+msgid "Detection value"
+msgstr ""
+
 msgid "Device"
 msgstr ""
 
@@ -5340,6 +5367,9 @@ msgid "File uploaded to storage node and re-signed for Secure Boot!"
 msgstr ""
 
 msgid "File uploaded to storage node!"
+msgstr ""
+
+msgid "File version"
 msgstr ""
 
 msgid "Files Deleted List"
@@ -6936,6 +6966,9 @@ msgstr ""
 msgid "Install selected"
 msgstr ""
 
+msgid "Install snapin"
+msgstr ""
+
 msgid "Install the FOG Agent"
 msgstr ""
 
@@ -8007,9 +8040,6 @@ msgstr ""
 msgid "MAC Update Fail"
 msgstr ""
 
-msgid "MAC address is already in use by another host"
-msgstr ""
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -8017,6 +8047,9 @@ msgid "MAIN NAVIGATION"
 msgstr ""
 
 msgid "MSI -- Network Installer"
+msgstr ""
+
+msgid "MSI product code"
 msgstr ""
 
 msgid "Machine Details"
@@ -9603,6 +9636,9 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
+
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
@@ -10825,6 +10861,9 @@ msgstr ""
 msgid "Registration profile updated!"
 msgstr ""
 
+msgid "Registry value"
+msgstr ""
+
 msgid "Relay"
 msgstr ""
 
@@ -11225,6 +11264,12 @@ msgstr ""
 msgid "Reverse"
 msgstr ""
 
+msgid "Revision"
+msgstr ""
+
+msgid "Revision must be a whole number, zero or more."
+msgstr ""
+
 msgid "Revoke"
 msgstr ""
 
@@ -11606,6 +11651,9 @@ msgid "Scope"
 msgstr ""
 
 msgid "Scopes"
+msgstr ""
+
+msgid "Script"
 msgstr ""
 
 msgid "Script Create Fail"
@@ -12504,6 +12552,9 @@ msgid "Snapin Used"
 msgstr ""
 
 msgid "Snapin added!"
+msgstr ""
+
+msgid "Snapin backend only."
 msgstr ""
 
 msgid "Snapin files with a hash"
@@ -13829,7 +13880,7 @@ msgstr ""
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr ""
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
 msgid "The cached manifest is missing on the FOG server"
@@ -13946,6 +13997,9 @@ msgid "The deploy starts as soon as the PIN is entered. The disk checks still ru
 msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
+msgstr ""
+
+msgid "The detection rule is too long."
 msgstr ""
 
 #, php-format
@@ -16124,6 +16178,9 @@ msgstr ""
 msgid "Uninstall selected"
 msgstr ""
 
+msgid "Uninstall snapin"
+msgstr ""
+
 msgid "Unit"
 msgstr ""
 
@@ -16942,7 +16999,7 @@ msgstr ""
 msgid "Windows Product key"
 msgstr ""
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 msgid "Windows keys is a plugin that associates product keys"

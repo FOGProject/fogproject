@@ -888,6 +888,19 @@ return [
                 'husLastSeen' => 'datetime DEFAULT NULL',
             ],
         ],
+        'imageArchive' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'iaID' => 'int(11) NOT NULL',
+                'iaImageID' => 'int(11) NOT NULL',
+                'iaGeneration' => 'int(11) NOT NULL',
+                'iaNodeID' => 'int(11) NOT NULL',
+                'iaState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'iaPendingPath' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'iaBytes' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iaCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'imageGroupAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageGroupAssoc` ( `igaID` mediumint(9) NOT NULL AUTO_INCREMENT, `igaImageID` int(11) NOT NULL, `igaStorageGroupID` int(11) NOT NULL, `igaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`igaID`), UNIQUE KEY `igaImageID` (`igaImageID`,`igaStorageGroupID`), UNIQUE KEY `igaImageID_2` (`igaImageID`,`igaStorageGroupID`), KEY `fk_imageGroupAssoc_igaStorageGroupID` (`igaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1688,7 +1701,7 @@ return [
             ],
         ],
         'software' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `software` ( `swID` int(11) NOT NULL AUTO_INCREMENT, `swName` varchar(200) NOT NULL, `swDesc` longtext NOT NULL DEFAULT \'\', `swBackend` varchar(16) NOT NULL DEFAULT \'choco\', `swPackage` varchar(255) NOT NULL, `swVersion` varchar(64) NOT NULL DEFAULT \'\', `swState` varchar(8) NOT NULL DEFAULT \'present\', `swSource` varchar(255) NOT NULL DEFAULT \'\', `swArgs` varchar(255) NOT NULL DEFAULT \'\', `swTimeout` int(11) NOT NULL DEFAULT 900, `swReturnCodes` text DEFAULT NULL, `swEnabled` tinyint(1) NOT NULL DEFAULT 1, `swCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `swCreator` varchar(50) NOT NULL DEFAULT \'\', `swStopSnapins` tinyint(1) NOT NULL DEFAULT 0, `swCache` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`swID`), UNIQUE KEY `swName` (`swName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `software` ( `swID` int(11) NOT NULL AUTO_INCREMENT, `swName` varchar(200) NOT NULL, `swDesc` longtext NOT NULL DEFAULT \'\', `swBackend` varchar(16) NOT NULL DEFAULT \'choco\', `swPackage` varchar(255) NOT NULL, `swVersion` varchar(64) NOT NULL DEFAULT \'\', `swState` varchar(8) NOT NULL DEFAULT \'present\', `swSource` varchar(255) NOT NULL DEFAULT \'\', `swArgs` varchar(255) NOT NULL DEFAULT \'\', `swTimeout` int(11) NOT NULL DEFAULT 900, `swReturnCodes` text DEFAULT NULL, `swEnabled` tinyint(1) NOT NULL DEFAULT 1, `swCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `swCreator` varchar(50) NOT NULL DEFAULT \'\', `swStopSnapins` tinyint(1) NOT NULL DEFAULT 0, `swCache` tinyint(1) NOT NULL DEFAULT 0, `swInstallSnapinID` int(11) DEFAULT NULL, `swUninstallSnapinID` int(11) DEFAULT NULL, `swDetectType` varchar(16) NOT NULL DEFAULT \'\', `swDetectValue` text DEFAULT NULL, `swRevision` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`swID`), UNIQUE KEY `swName` (`swName`), KEY `swInstallSnapinID` (`swInstallSnapinID`), KEY `swUninstallSnapinID` (`swUninstallSnapinID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'swID' => 'int(11) NOT NULL',
                 'swName' => 'varchar(200) NOT NULL',
@@ -1706,6 +1719,11 @@ return [
                 'swCreator' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'swStopSnapins' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'swCache' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'swInstallSnapinID' => 'int(11) DEFAULT NULL',
+                'swUninstallSnapinID' => 'int(11) DEFAULT NULL',
+                'swDetectType' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'swDetectValue' => 'text DEFAULT NULL',
+                'swRevision' => 'int(10) unsigned NOT NULL DEFAULT 0',
             ],
         ],
         'softwareAssoc' => [

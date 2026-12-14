@@ -7615,10 +7615,15 @@ class Route extends FOGBase
             'nosearch'
         );
         // The same for ordering: a DataTables order[] on a column whose value
-        // is hidden for some rows is a way to read it. See order().
+        // is hidden for some rows, or that the emitter strips, ranks the
+        // rows by it and so is a way to read it. Both lists are flagged.
+        // See order().
         return self::_flagColumns(
             $columns,
-            self::_hiddenValueFields($classname),
+            array_merge(
+                self::unfilterableFields($classname),
+                self::_hiddenValueFields($classname)
+            ),
             'noorder'
         );
     }
@@ -10380,6 +10385,19 @@ class Route extends FOGBase
         self::_assertEditListsInScope($class, $classname, $vars);
         switch ($classname) {
             case 'host':
+                // Before any write below: a MAC another host owns refuses
+                // the edit with 409 and leaves the host as it was (#2763).
+                if (isset($vars->macs)) {
+                    $class->assertMacsFree(
+                        array_diff((array)$vars->macs, $class->getMyMacs()),
+                        'macs'
+                    );
+                }
+                if (isset($vars->primac)
+                    && $vars->primac != $class->get('mac')
+                ) {
+                    $class->assertMacsFree((array)$vars->primac, 'primac');
+                }
                 if (isset($vars->macs)) {
                     $macsToAdd = array_diff(
                         (array)$vars->macs,
@@ -11895,6 +11913,9 @@ class Route extends FOGBase
             // The body of an update is the saved object, shaped as a v1 read.
             self::_armV1('single', $classname);
             self::indiv($classname, $id);
+        } catch (DuplicateKey $e) {
+            // A MAC another host owns (#2763): nothing was written.
+            self::_sendDuplicate($e);
         } catch (\Exception $e) {
             self::_sendCaught($e);
         } finally {
@@ -12459,6 +12480,17 @@ class Route extends FOGBase
         self::_assertListsInScope($vars);
         switch ($classname) {
             case 'host':
+                // A MAC another host owns refuses the create with 409,
+                // before the host row is written and with the field that
+                // carried it, since the three are merged below (#2763).
+                foreach (['primac', 'mac', 'macs'] as $macField) {
+                    if (isset($vars->$macField)) {
+                        $class->assertMacsFree(
+                            (array)$vars->$macField,
+                            $macField
+                        );
+                    }
+                }
                 if (isset($vars->mac)) {
                     $vars->macs = array_merge(
                         (array)$vars->mac,
@@ -17291,15 +17323,31 @@ class Route extends FOGBase
         $classes = json_decode(
             Route::getData()
         );
+        // One MAC belongs to one host: a MAC list for two or more hosts
+        // would give the same MAC to each, moving it from the first to the
+        // next. Refused before any write (#2763).
+        if ('host' === $classname
+            && isset($vars->macs)
+            && count(Host::parseMacList((array)$vars->macs)) > 0
+            && count($classes->data) > 1
+        ) {
+            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+        }
         // Every object's references, before the first one is saved: a
         // refusal on the second object must not leave the first changed.
         foreach ($classes->data as $row) {
+            $copy = self::getClass($classname, $row->id);
             self::_assertEditReferences(
-                self::getClass($classname, $row->id),
+                $copy,
                 $classname,
                 $classVars,
                 $vars
             );
+            // A MAC another host owns refuses the whole bulk edit with 409,
+            // before the first object is written (#2763).
+            if ('host' === $classname && isset($vars->macs)) {
+                $copy->assertMacsFree((array)$vars->macs, 'macs');
+            }
         }
         // The task-type gate and the storage-group rule read the values
         // after the body is applied, so they run on an unsaved copy of every

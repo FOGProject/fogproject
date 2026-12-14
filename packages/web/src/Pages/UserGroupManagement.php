@@ -152,6 +152,8 @@ class UserGroupManagement extends FOGPage
                         _('A user group already exists with this name!')
                     );
                 }
+                // Before the insert, so a refused post creates nothing.
+                $this->assertPostedSiteExists();
                 $UserGroup = (new UserGroup())
                     ->set('name', $usergroup)
                     ->set('description', $description);

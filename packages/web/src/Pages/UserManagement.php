@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
 use FOG\Items\OAuthClient;
 use FOG\Items\User;
@@ -375,6 +376,8 @@ class UserManagement extends FOGPage
                     _('A username already exists with this name!')
                 );
             }
+            // Before the insert, so a refused post creates nothing.
+            $this->assertPostedSiteExists();
             $User = (new User())
                 ->set('name', $user)
                 ->set('password', $password)
@@ -398,6 +401,10 @@ class UserManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            // A failed site write in siteAddPost is the server's fault.
+            if ($e instanceof ServerFault) {
+                $serverFault = true;
+            }
             $code = (
                 $serverFault ?
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :

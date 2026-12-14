@@ -138,13 +138,15 @@ $primeCache = function () use ($cacheKey) {
         [$cacheKey => ['value' => '5', 'ts' => time()]]
     );
 };
-$cached = function () use ($cacheKey) {
+// The primed '5' must be gone. A later read may cache what the database
+// answers, including null for a missing row (#2782), so that is not stale.
+$primedStillCached = function () use ($cacheKey) {
     $c = FogTestHarness::getStatic('FOGBase', '_settingsCache');
-    return is_array($c) && array_key_exists($cacheKey, $c);
+    return is_array($c) && isset($c[$cacheKey]) && '5' === $c[$cacheKey]['value'];
 };
 $primeCache();
 $name();
-$t->check('a claim drops the cached counter value', !$cached());
+$t->check('a claim drops the cached counter value', !$primedStillCached());
 
 // The claim cannot be made: the row is missing, or the UPDATE errors.
 foreach (['missing', 'error'] as $mode) {
@@ -172,7 +174,7 @@ foreach (['missing', 'error'] as $mode) {
         is_file($logFile)
             && false !== strpos((string) file_get_contents($logFile), 'atomically')
     );
-    $t->check("$mode: the fallback drops the cached value", !$cached());
+    $t->check("$mode: the fallback drops the cached value", !$primedStillCached());
 }
 
 $t->finish();

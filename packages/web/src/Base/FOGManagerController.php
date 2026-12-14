@@ -743,8 +743,9 @@ abstract class FOGManagerController extends FOGBase
             // of this one is removeFromQuery. Sorting by a header could
             // therefore sort by a different column. Refs GH-956.
             // A column Route marked 'noorder' holds a value hidden for some
-            // rows (a sensitive setting's value). Ordering by it would
-            // confirm a guess the response never shows, so it is skipped.
+            // rows (a sensitive setting's value) or stripped from every row
+            // (a stored credential). Ordering by it would rank values the
+            // response never shows, so it is skipped.
             $requested = self::columnFor($columns, $requestColumn['data']);
             if (null !== $requested && !empty($requested['noorder'])) {
                 continue;

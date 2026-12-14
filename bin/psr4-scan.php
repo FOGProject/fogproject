@@ -531,6 +531,9 @@ const TABLE = [
     // The 409 a create answers when it hits a unique key (#2756). It extends
     // \Exception, which RULES does not place.
     'DuplicateKey' => 'Exception',
+    // The 500 a page post answers when a write fails below its build
+    // closure (#2791). It extends \Exception, which RULES does not place.
+    'ServerFault' => 'Exception',
     // Outbound webhooks (ADR 0051 section 6). Both are static. The outbox
     // extends FOGBase only for the database handle and the fault log, and
     // the box extends nothing (it calls FOGBase::aesencrypt()), so no RULES
