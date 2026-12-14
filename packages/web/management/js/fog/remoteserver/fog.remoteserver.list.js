@@ -140,12 +140,14 @@
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
         + '" data-enabled="' + e(s.enabled) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
-        + '<div class="card-body">' + status(s) + stateSection(s) + '</div>'
+        + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
+        + stateSection(s) + '</div>'
         + '<div class="card-footer">'
         + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
     root.html(html);
@@ -239,6 +241,26 @@
 
   root.on('click', '.remoteserver-show-images', function() {
     showImages($(this).closest('.remoteserver-card'));
+  });
+
+  // Test: one line per check, with an icon for ok, warn and fail.
+  root.on('click', '.remoteserver-test-run', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-test'),
+      icons = {
+        ok: 'fa-check text-success', warn: 'fa-exclamation-triangle text-warning', fail: 'fa-times text-danger'
+      };
+    btn.prop('disabled', true);
+    get('testServer&id=' + encodeURIComponent(card.data('id')), function(err, res) {
+      var html = '';
+      btn.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.each(res.data || [], function(i, c) {
+        html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message) + '</li>';
+      });
+      box.html(html);
+    });
   });
 
   // Slice 3c: the source's host groups, each with a one-shot Pull group.

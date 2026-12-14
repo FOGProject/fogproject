@@ -46,6 +46,8 @@ class RpfWorld
     public $listed = true;
     /** @var array class => the body of the source's /{class}/export */
     public $exports = [];
+    /** @var string[] export classes the token may not read: the source answers 403 */
+    public $exportDenied = [];
     /** @var int the list's HTTP status */
     public $listStatus = 200;
     /** @var int the list's curl error number */
