@@ -573,8 +573,8 @@ class Snapin extends FOGController
             // call, as the 409 a unique key gives. `sName` is the only
             // unique key of `snapins` (`sFilePath` has none), so this check
             // is what produces the 409 for a shared file name.
-            // A group whose master node has the same IP and snapin path as
-            // this upload's node is the same place, so it counts too.
+            // A group with any node at the same IP and snapin path as this
+            // upload's node is the same place, so it counts too.
             if (self::_fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }

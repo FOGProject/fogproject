@@ -448,6 +448,58 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
     $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
 
+    // Row 22, one rule per case of _fileNamedAtLocation(). Each case holds
+    // snapin 77, which names $file, and an upload to group 1 must answer 409
+    // with the bytes and the row unchanged. A case differs from the cases
+    // above in one thing only, so a change to the matching rule turns that
+    // case red and no other.
+    //   a. no group row: the snapin is on the lowest group id (1).
+    //   b. the other group's matching node is a non-master and disabled member.
+    //   c. the snapin paths differ only in leading/trailing slashes.
+    //   d. the lookup fails (the association table is gone): refuse, 409.
+    $nodeSql = static function ($master, $enabled, $path) {
+        return 'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, '
+            . '`ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) '
+            . "VALUES ('node2', '$master', 2, '/images', '/images', '$path', '$enabled', '127.0.0.1', 'u', 'p')";
+    };
+    foreach (
+        [
+            'a snapin with no group row' => [null, null],
+            'a non-master disabled node of another group' => [2, $nodeSql(0, 0, '/opt/fog/snapin')],
+            'a node path that differs by slashes' => [2, $nodeSql(1, 1, '/opt/fog/snapin/')],
+            'a lookup that fails' => [1, null],
+        ] as $what => $case
+    ) {
+        $pdo->exec('DELETE FROM `snapins`');
+        $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+        $pdo->exec("INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'other')");
+        if (null !== $case[1]) {
+            $pdo->exec($case[1]);
+        }
+        $pdo->prepare("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (77, 'ruleowner', ?, '')")->execute([$file]);
+        if (null !== $case[0]) {
+            $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (77, ' . (int)$case[0] . ', 1)');
+        }
+        $setFiles(['/opt/fog/snapin/' . $file => 'OWNER-BYTES']);
+        $before = $dump('snapins');
+        $failing = 'a lookup that fails' === $what;
+        if ($failing) {
+            $pdo->exec('RENAME TABLE `snapinGroupAssoc` TO `snapinGroupAssocGone`');
+        }
+        $r = $upload($prefix, $random('rulename-'), $file, null, ['storagegroup' => '1']);
+        if ($failing) {
+            $pdo->exec('RENAME TABLE `snapinGroupAssocGone` TO `snapinGroupAssoc`');
+        }
+        $body = json_decode($r['body'], true) ?: [];
+        $t->check("$label createwithfile: $what answers 409 resource.duplicate [" . $r['status'] . ']', 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
+        $t->check("$label createwithfile: that 409 names the field file ($what)", ['file'] === $fieldsOf($body));
+        $t->check("$label createwithfile: the other snapin's bytes are unchanged ($what)", ['/opt/fog/snapin/' . $file => 'OWNER-BYTES'] === $getFiles());
+        $t->check("$label createwithfile: the other snapin's row is unchanged and no row was added ($what)", $before === $dump('snapins'));
+        $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
+        $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
+    }
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+
     // The query must match the name exactly. '%', '*' and '_' are wildcards
     // to a LIKE and to the router's filter rewrite; a file name that holds
     // one must not 409 a different file. An upload name is cleaned to
