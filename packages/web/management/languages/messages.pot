@@ -15040,11 +15040,11 @@ msgstr ""
 msgid "The image name %s has a control character."
 msgstr ""
 
-msgid "The image or the generation changed while the request ran. Nothing was restored."
-msgstr ""
-
 #, php-format
 msgid "The image name must be 1 to %d characters."
+msgstr ""
+
+msgid "The image or the generation changed while the request ran. Nothing was restored."
 msgstr ""
 
 #, php-format
