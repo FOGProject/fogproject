@@ -111,7 +111,9 @@ const RECORD = [
     'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
-    'Role' => [6, 'edit', []],
+    // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
+    // checkbox, which only a state with a task type draws (the 'tasktypes' state).
+    'Role' => [0, 'edit', []],
     'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
     'Software' => [0, 'edit', []],
@@ -120,7 +122,7 @@ const RECORD = [
     'SyncPath' => [0, 'edit', []],
     // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
     'UserGroup' => [0, 'edit', []],
-    'User' => [9, 'edit', []],
+    'User' => [0, 'edit', []],
 ];
 
 // The pinned opt-out allowlist, RATCHET_OPTOUTS: per page class, each input
@@ -270,6 +272,13 @@ function ratchetExtraStates()
             'permissions' => [
                 ['permissions' => ['host.view', 'host.edit', '*']],
                 'the permission matrix with granted permissions'
+            ],
+            // The fake database holds no task types, so tasktype[] was never
+            // drawn (#2748 slice 4c). A statement that holds the table name
+            // answers these rows.
+            'tasktypes' => [
+                ['@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]],
+                'the Task Types tab with one task type and its checkbox'
             ]
         ],
         'Group' => [
@@ -898,6 +907,33 @@ function ratchetScanPlans()
                 'FOG\\Pages\\SoftwareManagement'
             ],
             ['edit', 'softwareGeneral', '_fieldsFor', '_snapinSelect']
+        ],
+        // Slice 4c. Role's General tab and its create form share
+        // _networksInput(); only the edit call passes $extra. The Permissions
+        // and Task Types tabs draw their own inputs, which all opt out.
+        'Role' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['_networksInput' => ['$extra']],
+                'FOG\\Pages\\RoleManagement'
+            ],
+            ['edit', 'roleGeneral', 'rolePermission', 'roleTaskType', '_networksInput']
+        ],
+        // User's tabs are each one method, and share nothing with the create
+        // form (it has its own _addFields()).
+        'User' => [
+            [
+                ['edit'],
+                [
+                    '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
+                    '/^_userBearerTokens$/' => 'the Bearer token card: its inputs sit in a'
+                        . ' modal outside any form and post to the token endpoint, not sub=edit'
+                ],
+                [],
+                'FOG\\Pages\\UserManagement'
+            ],
+            ['edit', 'userGeneral', 'userChangePW', 'userAPI']
         ]
     ];
 }
@@ -1996,14 +2032,17 @@ foreach ($classes as $class => $model) {
             $t->check("Host: a render drew an input declared $tag", in_array($tag, $declared, true));
         }
     }
-    // A secret is never declared: a 409 on it must show no value.
+    // A secret is never declared: a 409 on it must show no value. Every
+    // declared key of every page is checked against the redaction registry
+    // (Redaction::isSensitive: the declared secrets and the credential-shaped
+    // names), not against a list of names that this file keeps.
+    foreach (array_unique($declared) as $key) {
+        $t->check(
+            "$class: declared key $key is not a redaction secret (a secret opts out)",
+            !\FOG\Auth\Redaction::isSensitive($model, $key)
+        );
+    }
     if ('StorageNode' === $class) {
-        foreach (['pass', 'key'] as $secret) {
-            $t->check(
-                "StorageNode: no input is declared $secret (a secret opts out)",
-                !in_array($secret, $declared, true)
-            );
-        }
         $t->check(
             'StorageNode: a render drew the pass and apikey opt-outs',
             in_array('pass', $optOut, true) && in_array('apikey', $optOut, true)
@@ -2033,11 +2072,22 @@ foreach ($classes as $class => $model) {
     // Slice 4b opt-outs: a render must have drawn each, and none is declared.
     foreach ([
         'Group' => ['andHosts', 'action', 'pmaddod', 'pmadd'],
-        'RegProfile' => ['nextnumber', 'nextnumbershown']
+        'RegProfile' => ['nextnumber', 'nextnumbershown'],
+        // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
+        'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
+        'User' => ['password', 'password_name', 'apitoken']
     ][$class] ?? [] as $name) {
         $t->check(
             "$class: a render drew the $name opt-out, and none declares it",
             in_array($name, $optOut, true) && !in_array($name, $declared, true)
+        );
+    }
+    // User authsource is two inputs: the read-only display opts out, and
+    // returnlocal is declared authsource. Both must have been drawn.
+    if ('User' === $class) {
+        $t->check(
+            'User: a render drew the authsource display opt-out and the declared returnlocal',
+            in_array('authsource', $optOut, true) && in_array('authsource', $declared, true)
         );
     }
     if ('StorageNode' === $class) {
@@ -2075,7 +2125,11 @@ foreach ($classes as $class => $model) {
         'RegProfile' => ['name', 'slug', 'description', 'mask', 'imageID', 'productKey',
             'deploy', 'enabled', 'manageMenu'],
         'Software' => ['name', 'description', 'backend', 'package', 'version', 'state',
-            'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache']
+            'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache'],
+        // Slice 4c. returnlocal is declared authsource, and the render needs
+        // an account with an auth source to draw it.
+        'Role' => ['name', 'description', 'allowednetworks'],
+        'User' => ['name', 'display', 'apionly', 'api', 'authsource']
     ][$class] ?? [] as $tag) {
         $t->check("$class: a render drew an input declared $tag", in_array($tag, $declared, true));
     }

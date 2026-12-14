@@ -472,6 +472,7 @@ class UserManagement extends FOGPage
                 . ' '
                 . _('It must be between 3 and 50 characters.')
                 . '"'
+                . self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -485,7 +486,10 @@ class UserManagement extends FOGPage
                 'display',
                 $display,
                 false,
-                false
+                false,
+                -1,
+                -1,
+                self::fogField('display')
             )
         ];
 
@@ -523,6 +527,7 @@ class UserManagement extends FOGPage
             -1,
             -1,
             ($this->obj->isAPIOnly() ? ' checked' : '')
+                . self::fogField('apionly')
         );
 
         /*
@@ -552,7 +557,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true
             );
             /*
@@ -603,7 +608,8 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                isset($_POST['returnlocal']) ? ' checked' : ''
+                (isset($_POST['returnlocal']) ? ' checked' : '')
+                    . self::fogField('authsource')
             );
         }
 
@@ -734,6 +740,7 @@ class UserManagement extends FOGPage
                 . '" requirements="'
                 . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
+                . self::fogNoField()
             )
             . '</div>',
             self::makeLabel(
@@ -755,7 +762,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'beEqualTo="password"'
+                'beEqualTo="password"' . self::fogNoField()
             )
             . '</div>'
         ];
@@ -881,7 +888,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $apienabled
+                $apienabled . self::fogField('api')
             ),
             self::makeLabel(
                 $labelClass,
@@ -899,7 +906,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                '',
+                self::fogNoField(),
                 true,
                 false
             )

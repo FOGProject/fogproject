@@ -8046,7 +8046,12 @@ function fogEditConflictAfter(after, base, res, tab) {
       return;
     }
     if (input.is(':checkbox')) {
-      input.prop('checked', c.theirs === '1').trigger('change');
+      // Tick the box only for a boolean pair: theirs '1' and yours '0'. A
+      // checkbox can be declared on a text column (User returnlocal is
+      // declared authsource), where a stored '1' is a value and not a tick:
+      // ticking would clear that column on the next Update. Any other pair
+      // un-ticks. A boolean column binds '0' or '1' on every page.
+      input.prop('checked', c.theirs === '1' && c.yours === '0').trigger('change');
       base.fields[c.field] = c.theirsHash;
       return;
     }

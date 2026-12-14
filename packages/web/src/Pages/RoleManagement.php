@@ -124,17 +124,23 @@ class RoleManagement extends FOGPage
      * makeTextarea() escapes the value; the help text is escaped here.
      *
      * @param string $value The list to show, one entry per line.
+     * @param string $extra Raw attribute text for the textarea, such as
+     *                      fogField('allowednetworks'). The create form
+     *                      passes none.
      *
      * @return string
      */
-    private static function _networksInput($value)
+    private static function _networksInput($value, $extra = '')
     {
         return self::makeTextarea(
             'form-control roleallowednetworks-input',
             'allowednetworks',
             '10.0.0.0/24, 192.168.1.50',
             'allowednetworks',
-            $value
+            $value,
+            false,
+            false,
+            $extra
         )
             . '<small class="form-text text-muted d-block">'
             . \Initiator::e(
@@ -292,7 +298,11 @@ class RoleManagement extends FOGPage
                 'text',
                 'role',
                 $role,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -303,13 +313,19 @@ class RoleManagement extends FOGPage
                 'description',
                 _('Role Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
                 'allowednetworks',
                 _('Allowed Networks')
-            ) => self::_networksInput($allowednetworks)
+            ) => self::_networksInput(
+                $allowednetworks,
+                self::fogField('allowednetworks')
+            )
         ];
 
         $buttons = self::makeButton(
@@ -423,7 +439,7 @@ class RoleManagement extends FOGPage
             false,
             -1,
             -1,
-            ($hasStar ? 'checked' : '')
+            ($hasStar ? 'checked' : '') . self::fogNoField()
         );
         echo self::makeLabel(
             'form-check-label',
@@ -466,7 +482,7 @@ class RoleManagement extends FOGPage
                         false,
                         -1,
                         -1,
-                        ($checked ? 'checked' : '')
+                        ($checked ? 'checked' : '') . self::fogNoField()
                     );
                 }
                 echo '</td>';
@@ -689,6 +705,7 @@ class RoleManagement extends FOGPage
             -1,
             -1,
             ($hasAll ? 'checked' : '') . ($hasStar ? ' disabled' : '')
+                . self::fogNoField()
         );
         echo self::makeLabel(
             'form-check-label',
@@ -722,6 +739,7 @@ class RoleManagement extends FOGPage
                 -1,
                 -1,
                 ($checked ? 'checked' : '') . ($hasStar ? ' disabled' : '')
+                    . self::fogNoField()
             );
             echo '</td>';
             echo '<td>'

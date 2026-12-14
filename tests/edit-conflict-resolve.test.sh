@@ -424,6 +424,31 @@ s = run([R409(body([boxConflict])), ROK], [['theirs']]);
 check('checkbox: take theirs unchecks it to their 0', box.checked === false);
 check('checkbox: its value attribute is left alone', box.value === 'on');
 check('checkbox: the baseline becomes theirsHash', s.base.fields.description === 'Tdescription');
+// A boolean pair: they ticked it (1) and this user left it unticked (0). The
+// box loaded ticked and this user unticked it, so it counts as changed.
+box.defaultChecked = true;
+box.checked = false;
+boxConflict.theirs = '1';
+boxConflict.yours = '0';
+s = run([R409(body([boxConflict])), ROK], [['theirs']]);
+check('checkbox, boolean pair theirs 1 / yours 0: take theirs ticks it', box.checked === true);
+// A checkbox declared on a TEXT column (User returnlocal is declared
+// authsource): theirs is a value, not a tick. Ticking it would clear the
+// column on the next Update, so it stays unticked for every other pair.
+for (const pair of [['oidc', ''], ['1', ''], ['1', '1'], ['oidc', '0'], ['0', '0']]) {
+  box.checked = false;
+  boxConflict.theirs = pair[0];
+  boxConflict.yours = pair[1];
+  s = run([R409(body([boxConflict])), ROK], [['theirs']]);
+  check('checkbox on a text column, theirs "' + pair[0] + '" / yours "' + pair[1] + '": take theirs leaves it unticked', box.checked === false);
+}
+// A box this user ticked un-ticks for a non-boolean pair too.
+box.defaultChecked = false;
+box.checked = true;
+boxConflict.theirs = '1';
+boxConflict.yours = '';
+s = run([R409(body([boxConflict])), ROK], [['theirs']]);
+check('checkbox on a text column, theirs "1" / yours "": a ticked box is un-ticked', box.checked === false);
 fakeInputs = [];
 
 // ---- what counts as changed -----------------------------------------------
