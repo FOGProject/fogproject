@@ -71,13 +71,15 @@ $chunker = new \FOG\Util\ImageChunker($root);
 // supervisor forks a new worker with an empty child slot, and this child
 // must not run beside the next one. Each long loop checks at a safe point.
 $startPpid = function_exists('posix_getppid') ? (int)posix_getppid() : 0;
+// One text for both stops; the tests match on "the service is gone".
+$goneMessage = "Chunk index stopped: the service is gone\n";
 // A worker that died before this line leaves init or a subreaper as the
 // parent, and the later checks would never see a change. The service names
 // its pid in FOG_CHUNK_PARENT: another parent now means it is gone already.
 // setpriv execs this script, so the parent is the worker itself.
 $named = getenv('FOG_CHUNK_PARENT');
 if (false !== $named && '' !== $named && (int)$named !== $startPpid) {
-    fwrite(STDERR, "Chunk index stopped: the service is gone\n");
+    fwrite(STDERR, $goneMessage);
     exit(1);
 }
 $chunker->stopWithParent($startPpid);
@@ -103,7 +105,7 @@ if ('sweep' === $command && 4 === count($args)) {
 } elseif ('index' === $command && count($args) > 5) {
     foreach (array_slice($args, 5) as $file) {
         if ($chunker->parentGone()) {
-            fwrite(STDERR, "Chunk index stopped: the service is gone\n");
+            fwrite(STDERR, $goneMessage);
             exit(1);
         }
         $chunker->indexFile((string)$args[4], (string)$file);
