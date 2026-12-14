@@ -120,7 +120,8 @@ const RATCHET_OPTOUTS = [
     // Slice 4c. The password secrets never carry a declaration, so a 409
     // shows none of them. returnlocal is declared authsource and is not
     // listed here. The legacy token is a write-only secret and is declared
-    // (token, #2776): see WRITE_ONLY_SECRETS in the ratchet.
+    // (token, #2776): see the const WRITE_ONLY_SECRETS in
+    // tests/edit-field-ratchet.test.php.
     'User' => [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
         'password_name' => ['the password confirm box, never read', 'none'],

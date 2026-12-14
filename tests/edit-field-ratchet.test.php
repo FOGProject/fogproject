@@ -140,6 +140,17 @@ const RATCHET_MODEL = [
 ];
 
 /**
+ * The write-only secrets (#2765, #2776), by lower-case model: model keys that
+ * a page renders empty and writes only when a value is typed. They are
+ * declared (data-fog-field), unlike the other secrets that opt out, and the
+ * "a declared key is not a redaction secret" rule excuses them.
+ */
+const WRITE_ONLY_SECRETS = [
+    'storagenode' => ['pass', 'key'],
+    'user' => ['token']
+];
+
+/**
  * The tabs of a class at zero that a render cannot reach, each with the code
  * that draws it and the reason it holds no input (#2748 slice 3b). A tab is
  * listed here only when its source draws no input at all, which the test
@@ -2046,10 +2057,7 @@ foreach ($classes as $class => $model) {
     // field and _editConflictEntry() strips the value (a secret entry).
     $copied = array_merge(
         \FOG\Auth\Redaction::COPIED_VALUE_SECRETS[strtolower($model)] ?? [],
-        [
-            'storagenode' => ['pass', 'key'],
-            'user' => ['token']
-        ][strtolower($model)] ?? []
+        WRITE_ONLY_SECRETS[strtolower($model)] ?? []
     );
     foreach (array_unique($declared) as $key) {
         if (in_array(strtolower($key), $copied, true)) {

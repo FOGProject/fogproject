@@ -846,13 +846,18 @@ class StorageNodeManagement extends FOGPage
         // empty and an empty post keeps the stored value, so a stored
         // secret never reaches the page source. The placeholder says so
         // only when a value is stored.
+        // Each text is in a variable once: the placeholder and the data-*
+        // attribute that fog.storagenode.edit.js swaps in read the same one.
+        $unchangedText = _('Unchanged - type to replace');
+        $passEmptyText = _('Password');
+        $keyEmptyText = _('Leave empty unless this node is its own FOG server');
         $passPlaceholder = '' !== (string)$this->obj->get('pass')
-            ? _('Unchanged - type to replace')
-            : _('Password');
+            ? $unchangedText
+            : $passEmptyText;
         $hasKey = '' !== (string)$this->obj->get('key');
         $apikeyPlaceholder = $hasKey
-            ? _('Unchanged - type to replace')
-            : _('Leave empty unless this node is its own FOG server');
+            ? $unchangedText
+            : $keyEmptyText;
         $isgren = isset($_POST['isGraphEnabled']) ?:
             $this->obj->get('isGraphEnabled');
         $isen = isset($_POST['isEnabled']) ?:
@@ -1389,18 +1394,26 @@ class StorageNodeManagement extends FOGPage
                 'pass',
                 _('Node Service Account Password')
             ) => '<div class="input-group">'
-            . self::makeInput(
-                'form-control storagenodepass-input',
-                'pass',
-                $passPlaceholder,
-                'password',
-                'pass',
-                '',
-                '' === (string)$this->obj->get('pass'),
-                false,
-                -1,
-                -1,
-                self::fogField('pass')
+            // new-password stops a browser from filling the saved login in
+            // here. makeInput() emits autocomplete="off"; it is swapped.
+            . str_replace(
+                'autocomplete="off"',
+                'autocomplete="new-password"',
+                self::makeInput(
+                    'form-control storagenodepass-input',
+                    'pass',
+                    $passPlaceholder,
+                    'password',
+                    'pass',
+                    '',
+                    '' === (string)$this->obj->get('pass'),
+                    false,
+                    -1,
+                    -1,
+                    self::fogField('pass')
+                    . ' data-stored-placeholder="'
+                    . \Initiator::e($unchangedText) . '"'
+                )
             )
             . '</div>'
             . '<div class="form-text">'
@@ -1426,18 +1439,22 @@ class StorageNodeManagement extends FOGPage
                 $labelClass,
                 'apikey',
                 _('Node API Signing Key')
-            ) => self::makeInput(
-                'form-control storagenodeapikey-input',
-                'apikey',
-                $apikeyPlaceholder,
-                'text',
-                'apikey',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                self::fogField('key')
+            ) => str_replace(
+                'autocomplete="off"',
+                'autocomplete="new-password"',
+                self::makeInput(
+                    'form-control storagenodeapikey-input',
+                    'apikey',
+                    $apikeyPlaceholder,
+                    'text',
+                    'apikey',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogField('key')
+                )
             )
             // Remove node key mirrors IpxeManagement's Remove password: a
             // small outline button, type="button" so Enter in a field never
@@ -1450,11 +1467,9 @@ class StorageNodeManagement extends FOGPage
                 'btn btn-sm btn-outline-danger',
                 'type="button"' . ($hasKey ? '' : ' style="display:none"')
                 . ' data-stored-placeholder="'
-                . \Initiator::e(_('Unchanged - type to replace')) . '"'
+                . \Initiator::e($unchangedText) . '"'
                 . ' data-placeholder="'
-                . \Initiator::e(
-                    _('Leave empty unless this node is its own FOG server')
-                ) . '"'
+                . \Initiator::e($keyEmptyText) . '"'
             )
             . '</div>'
             . '<div class="form-text">'
@@ -1519,12 +1534,27 @@ class StorageNodeManagement extends FOGPage
         $pass = trim(
             (string)filter_input(INPUT_POST, 'pass')
         );
-        if ('' === $pass) {
+        $passKept = '' === $pass;
+        if ($passKept) {
             $pass = (string)$this->obj->get('pass');
         }
         // Read before any connection check: they use the posted ssh port.
         $sshPort = self::_postPort('sshport', _('SSH Port'));
         $ftpPort = self::_postPort('ftpport', _('FTP Port'));
+        // The stored password never goes to a changed target: with the
+        // field blank, a new address, user or SSH port is refused before
+        // any connection is made.
+        if ($passKept
+            && (
+                $ip !== (string)$this->obj->get('ip')
+                || $user !== (string)$this->obj->get('user')
+                || (int)$sshPort !== (int)$this->obj->get('sshport')
+            )
+        ) {
+            throw new \Exception(
+                _('Type the password again to change the node address, user or SSH port.')
+            );
+        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
         // Three unrelated things can fail here -- the node can be off the

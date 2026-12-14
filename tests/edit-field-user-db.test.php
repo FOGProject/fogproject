@@ -353,6 +353,8 @@ $t->check(
     "token write-only: a blank save after another admin set a token keeps theirs [$status $error]",
     202 === $status && EFU_OTHER_TOKEN === $stored
 );
+// No failed-save case other than the 409 below: userAPIPost() only sets two
+// values and never throws, so a refused save here is a conflict.
 // The other way round: a typed value over a changed token is a 409 that names
 // the field and carries no value.
 list($status, $error, $stored, $body) = efuTokenPost($pdo, ['apitoken' => base64_encode('efmytokenvalue')], EFU_OTHER_TOKEN);

@@ -11,6 +11,7 @@
 
     var generalForm = $('#storagenode-general-form'),
         keyInput = $('#apikey'),
+        passInput = $('#pass'),
         removeKeyBtn = $('#clear-node-key'),
         // True while the post that removes the node key is in flight.
         clearingKey = false;
@@ -24,12 +25,19 @@
             if (clearingKey) {
                 removeKeyBtn.hide();
                 keyInput.attr('placeholder', removeKeyBtn.data('placeholder'));
-            } else if (keyInput.val() !== '') {
+            } else if ($.trim(keyInput.val()) !== '') {
                 removeKeyBtn.show();
                 keyInput.attr('placeholder', removeKeyBtn.data('storedPlaceholder'));
             }
             clearingKey = false;
             keyInput.val('');
+            // The password is stored now (it was required only while none
+            // was): empty the field and say it is unchanged.
+            if ($.trim(passInput.val()) !== '') {
+                passInput.attr('placeholder', passInput.data('storedPlaceholder'))
+                    .prop('required', false);
+            }
+            passInput.val('');
         }
     });
 

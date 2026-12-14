@@ -68,11 +68,27 @@ class EfnCountingSsh extends \FOG\Net\FOGSSH
 {
     public static $connects = 0;
     /**
+     * The password each attempt carried, in order.
+     *
+     * @var string[]
+     */
+    public static $passwords = [];
+    /**
+     * How many attempts have carried a password since the list was cleared.
+     *
+     * @return int
+     */
+    public static function sent()
+    {
+        return count(self::$passwords);
+    }
+    /**
      * @return object|false
      */
     public function connect($host = '', $port = 0, $autologin = true, $connectmethod = 'ssh2_connect')
     {
         self::$connects++;
+        self::$passwords[] = (string)($this->password ?? '');
         return false;
     }
 }
@@ -367,9 +383,11 @@ foreach ([true, false] as $checked) {
             $pdo,
             $checked,
             'storagenode-general',
-            efdChanged($rows, $i, $known)
+            // A changed address, user or SSH port needs the password typed
+            // again; it is typed here at its stored value, so it writes nothing.
+            array_merge(efdChanged($rows, $i, $known), in_array($r['name'], ['ip', 'user', 'sshport'], true) ? ['pass' => 'efpass'] : [])
         );
-        $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
+        $shown = ' ['. ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
         if (null !== $tag) {
             $want = efdColumns([$tag], $map);
             $t->check("$label writes exactly " . implode(',', $want) . " ($tag)$shown", 202 === $status && $want === $changed);
@@ -569,6 +587,10 @@ foreach (['pass', 'apikey'] as $name) {
         null !== $el && '' === $el->getAttribute('value')
         && 'Unchanged - type to replace' === $el->getAttribute('placeholder')
     );
+    $t->check(
+        "write-only: the $name input asks the browser not to fill a saved login (new-password)",
+        null !== $el && 'new-password' === $el->getAttribute('autocomplete')
+    );
 }
 
 // (b) An empty post, and a post of spaces only, keep both secrets while
@@ -586,7 +608,7 @@ foreach (['empty' => '', 'blank' => '   '] as $label => $blank) {
 list($status, $error, $pass, $key) = efnSecretPost($pdo, ['pass' => 'efpass-new', 'apikey' => 'efkey-new']);
 $t->check("write-only: typed values replace both [$status $error]", 202 === $status && 'efpass-new' === $pass && 'efkey-new' === $key);
 
-// (2) Two at once: another admin sets new secrets after this page loaded, and
+// (d) Two at once: another admin sets new secrets after this page loaded, and
 // this user saves with both blank. The blank save is no change, so it does
 // not wipe or revert theirs, and no 409 is raised.
 list($status, $error, $pass, $key, $desc) = efnSecretPost(
@@ -599,7 +621,7 @@ $t->check(
     202 === $status && 'efpass-by-other' === $pass && 'efkey-by-other' === $key && 'desc blank-after-other' === $desc
 );
 
-// (d) The other way round: this user types a value after another admin
+// (e) The other way round: this user types a value after another admin
 // changed it. 409; each entry names its field and is a secret with no value.
 list($status, $error, $pass, $key, , $body) = efnSecretPost(
     $pdo,
@@ -629,7 +651,7 @@ foreach (['efpass-mine', 'efkey-mine', 'efpass-by-other', 'efkey-by-other', 'efp
     $t->check("write-only conflict: the body does not hold '$secret'", false === strpos($body, $secret));
 }
 
-// (3) A failed save leaves the stored secrets as they were: no name is an
+// (f) A failed save leaves the stored secrets as they were: no name is an
 // error before anything is written.
 list($status, $error, $pass, $key) = efnSecretPost(
     $pdo,
@@ -638,9 +660,12 @@ list($status, $error, $pass, $key) = efnSecretPost(
 $t->check("write-only: a refused save is not 202 [$status $error]", 202 !== $status && '' !== $error);
 $t->check('write-only: a refused save leaves both stored secrets', 'efpass' === $pass && 'efkey' === $key);
 
-// Remove node key: clearapikey empties the key on purpose, wins over a typed
-// key, and leaves the password alone. A blank save still keeps the key
-// (checked above). The button shows only while a key is stored.
+// (g) Remove node key: clearapikey empties the key on purpose, wins over a
+// typed key, and leaves the password alone. A blank save still keeps the key
+// (checked above). The button shows only while a key is stored. Who asks:
+// clearapikey is read in the same storagenodeGeneralPost() as the apikey
+// field, behind the same editPost() gate (checkAuthAndCSRF and the node's
+// edit permission), so it adds no path for a user who cannot edit the node.
 efnSeed($pdo, false, $seedPort);
 $btn = efdParse(efdRender(EfnPage::class, 'storagenode'))->getElementById('clear-node-key');
 $t->check(
@@ -659,5 +684,32 @@ list($status, $error, $pass, $key) = efnSecretPost($pdo, ['clearapikey' => '1', 
 $t->check("remove key: clearapikey empties the stored key and keeps the password [$status $error]", 202 === $status && '' === $key && 'efpass' === $pass);
 list($status, $error, $pass, $key) = efnSecretPost($pdo, ['clearapikey' => '1', 'apikey' => 'efkey-typed']);
 $t->check("remove key: clearapikey wins over a typed key [$status $error]", 202 === $status && '' === $key);
+
+// (h) The stored password never goes to a changed target. A listener makes
+// the probe on the new SSH port succeed, so the save reaches the SSH client
+// when it is allowed to. Blank password + changed port: refused (400), and no
+// attempt carries the stored password. Typed password + changed port: the
+// attempt carries the typed one. Blank password + same target: unchanged.
+$listener = stream_socket_server('tcp://127.0.0.1:0', $lerrno, $lerrstr);
+$listenPort = (int)substr(strrchr(stream_socket_get_name($listener, false), ':'), 1);
+EfnCountingSsh::$passwords = [];
+list($status, $error, $pass) = efnSecretPost($pdo, ['sshport' => (string)$listenPort, 'pass' => '']);
+$t->check("target guard: a blank password with a changed SSH port is refused (400) [$status $error]", 400 === $status && '' !== $error);
+$t->check('target guard: the stored password never reached the SSH client', 0 === EfnCountingSsh::sent());
+$t->check('target guard: the stored password is unchanged', 'efpass' === $pass);
+EfnCountingSsh::$passwords = [];
+list($status, $error) = efnSecretPost($pdo, ['sshport' => (string)$listenPort, 'pass' => 'efpass-typed']);
+$t->check(
+    "target guard: a typed password with a changed SSH port saves and is the one sent [$status $error]",
+    202 === $status && ['efpass-typed'] === array_values(array_unique(EfnCountingSsh::$passwords))
+);
+foreach (['ip' => '127.0.0.2', 'user' => 'efuser-other'] as $name => $value) {
+    EfnCountingSsh::$passwords = [];
+    list($status, $error) = efnSecretPost($pdo, [$name => $value, 'pass' => '']);
+    $t->check("target guard: a blank password with a changed $name is refused (400) [$status $error]", 400 === $status && 0 === EfnCountingSsh::sent());
+}
+list($status, $error) = efnSecretPost($pdo, ['description' => 'same target', 'pass' => '']);
+$t->check("target guard: a blank password with the same target still saves [$status $error]", 202 === $status);
+fclose($listener);
 
 $t->finish();
