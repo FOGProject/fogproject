@@ -303,6 +303,8 @@ function aivRun(string $script, array $args): array
     $status = proc_close($proc);
     $stderr = (string)file_get_contents($errFile);
     @unlink($errFile);
+    // The child changed the tree: drop this process's stat cache.
+    clearstatcache();
     return [$status, $stderr];
 }
 
@@ -331,6 +333,9 @@ function aivCycle(\FOGTestArchive\Svc $svc): ?array
     $svc->pass();
     $job = null === $svc->chunkIndexProc ? null : ($svc->chunkIndexProc['job'] ?? null);
     aivReap($svc);
+    // The child changed the tree: drop this process's stat cache, or a
+    // check can read a path the pass stat'ed before the child deleted it.
+    clearstatcache();
     return $job;
 }
 
