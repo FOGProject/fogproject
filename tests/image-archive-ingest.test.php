@@ -871,12 +871,22 @@ $t->check(
 );
 \FOGTestArchive\Svc::$clockShift = 2 * 86400;
 $job = aivCycle($svc);
+// One check per condition, so a failure names the one that broke.
 $t->check(
-    'once over 24 hours old, the sweep deletes it; a link is removed, never its target',
+    'once over 24 hours old, the pass starts a sweep (got ' . json_encode($job) . ')',
     ['kind' => 'sweep', 'ftppath' => $root] === $job
-        && !file_exists($root . '/.chunks/pending/img10.gen1')
-        && !is_link($root . '/.chunks/pending/lnk.gen1')
-        && 'not an image' === file_get_contents($work . '/elsewhere/secret')
+);
+$t->check(
+    'once over 24 hours old, the sweep deletes the orphan pending folder',
+    !file_exists($root . '/.chunks/pending/img10.gen1')
+);
+$t->check(
+    'once over 24 hours old, the sweep removes the orphan link',
+    !is_link($root . '/.chunks/pending/lnk.gen1')
+);
+$t->check(
+    'the sweep never touches the link target',
+    'not an image' === file_get_contents($work . '/elsewhere/secret')
 );
 \FOGTestArchive\Svc::$clockShift = 0;
 $t->check(
