@@ -117,12 +117,14 @@ const RATCHET_OPTOUTS = [
         'tasktypeall' => ['the all-task-types box writes a RolePermission row (another model)', 'tables: rolePermissions'],
         'tasktype[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions']
     ],
-    // Slice 4c. The secrets never carry a declaration, so a 409 shows none of
-    // them. returnlocal is declared authsource and is not listed here.
+    // Slice 4c. The password secrets never carry a declaration, so a 409
+    // shows none of them. returnlocal is declared authsource and is not
+    // listed here. The legacy token is a write-only secret and is declared
+    // (token, #2776): see the const WRITE_ONLY_SECRETS in
+    // tests/edit-field-ratchet.test.php.
     'User' => [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
         'password_name' => ['the password confirm box, never read', 'none'],
-        'apitoken' => ['a secret (the legacy token), never declared; the post writes only the token column', 'columns: token'],
         'authsource' => ['a read-only display, never read', 'none'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
@@ -143,8 +145,6 @@ const RATCHET_OPTOUTS = [
     // is declared on the General tab and opted out on the Addresses tab, so
     // the render check requires a declared `interface` too.
     'StorageNode' => [
-        'pass' => ['a secret, never declared; the post writes only the pass column', 'columns: pass'],
-        'apikey' => ['a secret, never declared; the post writes only the key column', 'columns: key'],
         'tlsPin' => ['shown disabled and never posted; service/nodecert.php writes the pin', 'none'],
         'addressaction' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         'removeaddresses[]' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],

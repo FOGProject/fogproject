@@ -140,6 +140,17 @@ const RATCHET_MODEL = [
 ];
 
 /**
+ * The write-only secrets (#2765, #2776), by lower-case model: model keys that
+ * a page renders empty and writes only when a value is typed. They are
+ * declared (data-fog-field), unlike the other secrets that opt out, and the
+ * "a declared key is not a redaction secret" rule excuses them.
+ */
+const WRITE_ONLY_SECRETS = [
+    'storagenode' => ['pass', 'key'],
+    'user' => ['token']
+];
+
+/**
  * The tabs of a class at zero that a render cannot reach, each with the code
  * that draws it and the reason it holds no input (#2748 slice 3b). A tab is
  * listed here only when its source draws no input at all, which the test
@@ -2041,7 +2052,13 @@ foreach ($classes as $class => $model) {
     // exception: they are ordinary edit fields that may embed a credential,
     // posted verbatim. They stay declared, so a stale edit of one still gets
     // a 409, and _editConflictEntry() withholds their values in that 409.
-    $copied = \FOG\Auth\Redaction::COPIED_VALUE_SECRETS[strtolower($model)] ?? [];
+    // WRITE_ONLY_SECRETS (#2765, #2776) are declared too: the page renders
+    // each empty and an empty post keeps the stored value, so a 409 names the
+    // field and _editConflictEntry() strips the value (a secret entry).
+    $copied = array_merge(
+        \FOG\Auth\Redaction::COPIED_VALUE_SECRETS[strtolower($model)] ?? [],
+        WRITE_ONLY_SECRETS[strtolower($model)] ?? []
+    );
     foreach (array_unique($declared) as $key) {
         if (in_array(strtolower($key), $copied, true)) {
             continue;
@@ -2053,8 +2070,9 @@ foreach ($classes as $class => $model) {
     }
     if ('StorageNode' === $class) {
         $t->check(
-            'StorageNode: a render drew the pass and apikey opt-outs',
-            in_array('pass', $optOut, true) && in_array('apikey', $optOut, true)
+            'StorageNode: a render drew pass and apikey as declared write-only secrets, and neither opts out',
+            in_array('pass', $declared, true) && in_array('key', $declared, true)
+            && !in_array('pass', $optOut, true) && !in_array('apikey', $optOut, true)
         );
     }
     if ('Ipxe' === $class) {
@@ -2084,7 +2102,7 @@ foreach ($classes as $class => $model) {
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
         'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
-        'User' => ['password', 'password_name', 'apitoken']
+        'User' => ['password', 'password_name']
     ][$class] ?? [] as $name) {
         $t->check(
             "$class: a render drew the $name opt-out, and none declares it",

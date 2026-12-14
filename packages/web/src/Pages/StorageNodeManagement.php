@@ -843,14 +843,22 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'user') ?:
             $this->obj->get('user')
         );
-        $pass = (
-            filter_input(INPUT_POST, 'pass') ?:
-            $this->obj->get('pass')
-        );
-        $apikey = (
-            filter_input(INPUT_POST, 'apikey') ?:
-            $this->obj->get('key')
-        );
+        // pass and the node key are write-only (#2765): the inputs render
+        // empty and an empty post keeps the stored value, so a stored
+        // secret never reaches the page source. The placeholder says so
+        // only when a value is stored.
+        // Each text is in a variable once: the placeholder and the data-*
+        // attribute that fog.storagenode.edit.js swaps in read the same one.
+        $unchangedText = _('Unchanged - type to replace');
+        $passEmptyText = _('Password');
+        $keyEmptyText = _('Leave empty unless this node is its own FOG server');
+        $passPlaceholder = '' !== (string)$this->obj->get('pass')
+            ? $unchangedText
+            : $passEmptyText;
+        $hasKey = '' !== (string)$this->obj->get('key');
+        $apikeyPlaceholder = $hasKey
+            ? $unchangedText
+            : $keyEmptyText;
         $isgren = isset($_POST['isGraphEnabled']) ?:
             $this->obj->get('isGraphEnabled');
         $isen = isset($_POST['isEnabled']) ?:
@@ -1361,9 +1369,10 @@ class StorageNodeManagement extends FOGPage
             // login. It is a service account on the node, not a FOG web user,
             // so it is named for what it is rather than for one protocol.
             //
-            // user declares its column. pass and apikey opt out (#2748): each
-            // is a secret, so a 409 never offers it as a field. apikey is
-            // written to the model key `key`.
+            // user, pass and apikey declare their columns. pass and apikey
+            // are write-only secrets (#2765): the input is empty, and a 409
+            // names the field without a value (_editConflictEntry() strips
+            // it). apikey is written to the model key `key`.
             self::makeLabel(
                 $labelClass,
                 'user',
@@ -1386,18 +1395,26 @@ class StorageNodeManagement extends FOGPage
                 'pass',
                 _('Node Service Account Password')
             ) => '<div class="input-group">'
-            . self::makeInput(
-                'form-control storagenodepass-input',
-                'pass',
-                _('Password'),
-                'password',
-                'pass',
-                $pass,
-                true,
-                false,
-                -1,
-                -1,
-                self::fogNoField()
+            // new-password stops a browser from filling the saved login in
+            // here. makeInput() emits autocomplete="off"; it is swapped.
+            . str_replace(
+                'autocomplete="off"',
+                'autocomplete="new-password"',
+                self::makeInput(
+                    'form-control storagenodepass-input',
+                    'pass',
+                    $passPlaceholder,
+                    'password',
+                    'pass',
+                    '',
+                    '' === (string)$this->obj->get('pass'),
+                    false,
+                    -1,
+                    -1,
+                    self::fogField('pass')
+                    . ' data-stored-placeholder="'
+                    . \Initiator::e($unchangedText) . '"'
+                )
             )
             . '</div>'
             . '<div class="form-text">'
@@ -1414,28 +1431,48 @@ class StorageNodeManagement extends FOGPage
             // this stays empty.
             //
             // A text input rather than a password one, deliberately: the
-            // whole point of the field is that the administrator has to
-            // read the value and set it as the peer's own
-            // FOG_NODE_API_KEY. A masked field cannot be transcribed. It
-            // is never emitted by the API -- 'key' is already in
-            // Route::$sensitiveAlwaysFields -- and this page is admin only.
+            // administrator types the value here and sets the same value as
+            // the peer's own FOG_NODE_API_KEY, and a masked field cannot be
+            // checked while typing. The stored value is never rendered
+            // (#2765): an empty post keeps it. It is never emitted by the
+            // API either -- 'key' is already in Route::$sensitiveAlwaysFields.
             self::makeLabel(
                 $labelClass,
                 'apikey',
                 _('Node API Signing Key')
-            ) => self::makeInput(
-                'form-control storagenodeapikey-input',
-                'apikey',
-                _('Leave empty unless this node is its own FOG server'),
-                'text',
-                'apikey',
-                $apikey,
-                false,
-                false,
-                -1,
-                -1,
-                self::fogNoField()
+            ) => str_replace(
+                'autocomplete="off"',
+                'autocomplete="new-password"',
+                self::makeInput(
+                    'form-control storagenodeapikey-input',
+                    'apikey',
+                    $apikeyPlaceholder,
+                    'text',
+                    'apikey',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogField('key')
+                )
             )
+            // Remove node key mirrors IpxeManagement's Remove password: a
+            // small outline button, type="button" so Enter in a field never
+            // presses it, hidden once no key is stored. fog.storagenode.edit.js
+            // saves the form with clearapikey set.
+            . '<div class="d-flex align-items-center gap-2 mt-1">'
+            . self::makeButton(
+                'clear-node-key',
+                _('Remove node key'),
+                'btn btn-sm btn-outline-danger',
+                'type="button"' . ($hasKey ? '' : ' style="display:none"')
+                . ' data-stored-placeholder="'
+                . \Initiator::e($unchangedText) . '"'
+                . ' data-placeholder="'
+                . \Initiator::e($keyEmptyText) . '"'
+            )
+            . '</div>'
             . '<div class="form-text">'
             . _(
                 'Only for a peer running its own FOG database. On that '
@@ -1493,12 +1530,34 @@ class StorageNodeManagement extends FOGPage
         $user = trim(
             (string)filter_input(INPUT_POST, 'user')
         );
+        // Write-only (#2765): an empty field keeps the stored password. The
+        // reachability check below signs in with the one that will be saved.
         $pass = trim(
             (string)filter_input(INPUT_POST, 'pass')
         );
+        $passKept = '' === $pass;
+        if ($passKept) {
+            $pass = (string)$this->obj->get('pass');
+        }
         // Read before any connection check: they use the posted ssh port.
         $sshPort = self::_postPort('sshport', _('SSH Port'));
         $ftpPort = self::_postPort('ftpport', _('FTP Port'));
+        // The stored password never goes to a changed target: with the
+        // field blank, a new address, user, SSH port or FTP port is refused
+        // before any connection is made. Replication sends the password to
+        // ip:ftpport, so a new FTP port is a new target too.
+        if ($passKept
+            && (
+                $ip !== (string)$this->obj->get('ip')
+                || $user !== (string)$this->obj->get('user')
+                || (int)$sshPort !== (int)$this->obj->get('sshport')
+                || (int)$ftpPort !== (int)$this->obj->get('ftpport')
+            )
+        ) {
+            throw new \Exception(
+                _('Type the password again to change the node address, user, SSH port or FTP port.')
+            );
+        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
         // Three unrelated things can fail here -- the node can be off the
@@ -1622,6 +1681,15 @@ class StorageNodeManagement extends FOGPage
         $helloInterval = (int)trim(
             (string)filter_input(INPUT_POST, 'helloInterval')
         );
+        // Write-only like pass: an empty field keeps the stored node key.
+        // Remove node key posts clearapikey, which wins over a typed key
+        // (as Ipxe's clearpassword does) and empties it on purpose.
+        $apikey = trim((string)filter_input(INPUT_POST, 'apikey'));
+        if (null !== filter_input(INPUT_POST, 'clearapikey')) {
+            $apikey = '';
+        } elseif ('' === $apikey) {
+            $apikey = (string)$this->obj->get('key');
+        }
         if (!$storagenode) {
             throw new \Exception(_('Storage Node Name is required'));
         }
@@ -1664,7 +1732,7 @@ class StorageNodeManagement extends FOGPage
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)
-            ->set('key', trim((string)filter_input(INPUT_POST, 'apikey')))
+            ->set('key', $apikey)
             ->set('bandwidth', $bandwidth)
             ->set('imagingBudget', $imagingBudget)
             ->set('sshport', $sshPort)

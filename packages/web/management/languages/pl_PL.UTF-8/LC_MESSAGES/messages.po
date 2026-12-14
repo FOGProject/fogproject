@@ -12237,6 +12237,10 @@ msgid "Remove link"
 msgstr "Usuń powiązanie"
 
 #, fuzzy
+msgid "Remove node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
 msgid "Remove password"
 msgstr "Pokaż hasło"
 
@@ -18268,6 +18272,9 @@ msgstr "Klucz musi być łańcuchem znaków lub indeksem"
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
+msgid "Type the password again to change the node address, user, SSH port or FTP port."
+msgstr ""
+
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr "Wpisz ten PIN w menu iPXE, w pozycji „Deploy Image by PIN” (Wdróż obraz za pomocą PIN-u). Pozwala on wdrożyć wyłącznie ten obraz."
 
@@ -18437,6 +18444,12 @@ msgstr "Niedostępny"
 
 msgid "Uncategorized"
 msgstr "Bez kategorii"
+
+msgid "Unchanged - type to replace"
+msgstr ""
+
+msgid "Unchanged - use Reset Token to replace"
+msgstr ""
 
 msgid "Unclassified"
 msgstr "Niesklasyfikowany"
