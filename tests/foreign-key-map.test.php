@@ -437,6 +437,10 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // OAuth client credentials (schema 562, ADR 0054). A client goes with its
+    // bound user, and a token a client issued goes with the client.
+    'oauthClients.ocUserID',
+    'apiTokens.atClientID',
     // The archive tier (schema 558, #2331). satellite, CASCADE: a row belongs
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',

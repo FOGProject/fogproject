@@ -58,18 +58,32 @@ class TokenScope
     private static $_scopes = null;
 
     /**
+     * Did the bound token come from an OAuth client (apiTokens.atClientID)?
+     *
+     * ADR 0054 D3. Request-scoped, like everything here: bind() sets it from
+     * the token row, clear() resets it, and it is never written to a shared
+     * cache. Authorization reads it to refuse the credential-management
+     * routes whatever the token's scopes say.
+     *
+     * @var bool
+     */
+    private static $_client = false;
+
+    /**
      * Binds a token's owner and scope list to this request.
      *
-     * @param int        $ownerID The token's owner.
-     * @param array|null $scopes  The scope list, null for no narrowing.
+     * @param int        $ownerID  The token's owner.
+     * @param array|null $scopes   The scope list, null for no narrowing.
+     * @param bool       $isClient Whether an OAuth client issued the token.
      *
      * @return void
      */
-    public static function bind($ownerID, $scopes)
+    public static function bind($ownerID, $scopes, $isClient = false)
     {
         self::$_bound = true;
         self::$_owner = (int)$ownerID;
         self::$_scopes = null === $scopes ? null : array_values($scopes);
+        self::$_client = (bool)$isClient;
     }
 
     /**
@@ -82,6 +96,24 @@ class TokenScope
         self::$_bound = false;
         self::$_owner = 0;
         self::$_scopes = null;
+        self::$_client = false;
+    }
+
+    /**
+     * Was the token this request came in on issued to an OAuth client?
+     *
+     * @param int|null $userID The user asked about. Null is the acting user.
+     *                         Another user's question is never answered with
+     *                         this request's token, as scopesFor() does not.
+     *
+     * @return bool
+     */
+    public static function isClientToken($userID = null)
+    {
+        if (!self::$_bound || !self::$_client) {
+            return false;
+        }
+        return null === $userID || (int)$userID === self::$_owner;
     }
 
     /**

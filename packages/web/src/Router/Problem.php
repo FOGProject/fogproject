@@ -290,12 +290,44 @@ class Problem
                 $what->getMessage(),
                 $what->getFile(),
                 $what->getLine(),
-                $what->getTraceAsString()
+                self::_traceWithoutArguments($what)
             );
         } else {
             $line .= (string)$what;
         }
         error_log($line);
+    }
+    /**
+     * The trace of a Throwable as getTraceAsString() lays it out, with no
+     * argument values.
+     *
+     * With zend.exception_ignore_args Off, getTraceAsString() prints the
+     * values passed to every frame. A Bearer token or a client secret that
+     * reached a function on the way down would then be in the error log. A
+     * frame here carries only file, line, class and function.
+     *
+     * @param \Throwable $e The failure.
+     *
+     * @return string
+     */
+    private static function _traceWithoutArguments(\Throwable $e)
+    {
+        $lines = [];
+        foreach ($e->getTrace() as $i => $frame) {
+            $lines[] = sprintf(
+                '#%d %s: %s%s%s()',
+                $i,
+                isset($frame['file'])
+                    ? $frame['file'] . '(' . (int)($frame['line'] ?? 0) . ')'
+                    : '[internal function]',
+                (string)($frame['class'] ?? ''),
+                (string)($frame['type'] ?? ''),
+                $frame['function']
+            );
+        }
+        $lines[] = '#' . count($lines) . ' {main}';
+
+        return implode("\n", $lines);
     }
     /**
      * Whether a decoded JSON value is an object, not a list or a scalar.

@@ -99,6 +99,7 @@ tasklog	(nothing)
 taskstate	(nothing)	
 tasktype	(nothing)	
 user	apitoken	userID
+user	oauthclient	userID
 user	roleuserassociation	userID
 user	siteusermember	userID
 user	usergroupmember	userID

@@ -27,6 +27,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
+use FOG\Items\OAuthClient;
 use FOG\Items\RecycleBin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
@@ -4171,7 +4172,10 @@ class FOGConfigurationPage extends FOGPage
                     : $token['lastUsed'],
                 // 'scopes' is null for a full-access token, else the list;
                 // 'expires' is "Never" or a date in the display zone.
-                'enabled' => $token['enabled'] ? 1 : 0
+                'enabled' => $token['enabled'] ? 1 : 0,
+                // A token an OAuth client's secret was exchanged for: the
+                // grid marks it, and the server refuses to enable it.
+                'oauth' => $token['clientID'] > 0 ? 1 : 0
             ] + TokenIssueForm::gridFields($token);
         }
 
@@ -6202,6 +6206,11 @@ class FOGConfigurationPage extends FOGPage
             'FOG_API_AUTH_FAIL_WINDOW' => ['min' => 1, 'max' => 86400],
             // The longest lifetime of a new API token (schema 556). 0 = no limit.
             'FOG_API_TOKEN_MAX_DAYS' => ['min' => 0, 'max' => 36500],
+            // The lifetime in seconds of an OAuth client's token (schema 562).
+            'FOG_OAUTH_TOKEN_TTL' => [
+                'min' => OAuthClient::MIN_TTL,
+                'max' => OAuthClient::MAX_TTL
+            ],
             // FOG View Settings
             'FOG_VIEW_DEFAULT_SCREEN' => ['set' => $viewvals],
             'FOG_DATA_RETURNED' => true,

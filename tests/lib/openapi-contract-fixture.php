@@ -55,7 +55,7 @@ const CFX_ROWS = 4;
 const CFX_DANGLING_IMAGE_ROW = 4;
 const CFX_DANGLING_IMAGE = '999999';
 /** Tables seeded besides the class tables: the fixed routes and the agent lists read them. */
-const CFX_EXTRA_TABLES = ['apiTokens', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers'];
+const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers'];
 /** Datetimes by row: k 1 after, k 2 before, k 3 inside the window. */
 const CFX_DATETIMES = [1 => '2026-09-15 12:00:00', 2 => '2026-05-20 12:00:00', 3 => '2026-06-01 01:30:00'];
 

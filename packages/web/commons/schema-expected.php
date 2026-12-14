@@ -232,7 +232,7 @@ return [
             ],
         ],
         'apiTokens' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `apiTokens` ( `atID` int(11) NOT NULL AUTO_INCREMENT, `atUserID` int(11) NOT NULL DEFAULT 0, `atName` varchar(255) NOT NULL DEFAULT \'\', `atHash` char(64) NOT NULL DEFAULT \'\', `atEnabled` tinyint(1) NOT NULL DEFAULT 1, `atCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `atCreatedBy` varchar(255) NOT NULL DEFAULT \'\', `atLastUsed` datetime DEFAULT NULL, `atScopes` text DEFAULT NULL, `atExpires` datetime DEFAULT NULL, PRIMARY KEY (`atID`), UNIQUE KEY `atHash` (`atHash`), KEY `atUserID` (`atUserID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `apiTokens` ( `atID` int(11) NOT NULL AUTO_INCREMENT, `atUserID` int(11) NOT NULL DEFAULT 0, `atName` varchar(255) NOT NULL DEFAULT \'\', `atHash` char(64) NOT NULL DEFAULT \'\', `atEnabled` tinyint(1) NOT NULL DEFAULT 1, `atCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `atCreatedBy` varchar(255) NOT NULL DEFAULT \'\', `atLastUsed` datetime DEFAULT NULL, `atScopes` text DEFAULT NULL, `atExpires` datetime DEFAULT NULL, `atClientID` int(11) DEFAULT NULL, PRIMARY KEY (`atID`), UNIQUE KEY `atHash` (`atHash`), KEY `atUserID` (`atUserID`), KEY `atClientID` (`atClientID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'atID' => 'int(11) NOT NULL',
                 'atUserID' => 'int(11) NOT NULL DEFAULT 0',
@@ -244,6 +244,7 @@ return [
                 'atLastUsed' => 'datetime DEFAULT NULL',
                 'atScopes' => 'text DEFAULT NULL',
                 'atExpires' => 'datetime DEFAULT NULL',
+                'atClientID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'architectures' => [
@@ -1310,6 +1311,21 @@ return [
             'columns' => [
                 'neID' => 'int(11) NOT NULL',
                 'neName' => 'varchar(255) NOT NULL',
+            ],
+        ],
+        'oauthClients' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `oauthClients` ( `ocID` int(11) NOT NULL AUTO_INCREMENT, `ocClientID` varchar(64) NOT NULL, `ocSecretHash` char(64) NOT NULL DEFAULT \'\', `ocUserID` int(11) NOT NULL, `ocName` varchar(255) NOT NULL DEFAULT \'\', `ocScopes` text NOT NULL, `ocEnabled` tinyint(1) NOT NULL DEFAULT 1, `ocCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `ocCreatedBy` varchar(255) NOT NULL DEFAULT \'\', `ocLastUsed` datetime DEFAULT NULL, PRIMARY KEY (`ocID`), UNIQUE KEY `ocClientID` (`ocClientID`), KEY `ocUserID` (`ocUserID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ocID' => 'int(11) NOT NULL',
+                'ocClientID' => 'varchar(64) NOT NULL',
+                'ocSecretHash' => 'char(64) NOT NULL DEFAULT \'\'',
+                'ocUserID' => 'int(11) NOT NULL',
+                'ocName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'ocScopes' => 'text NOT NULL',
+                'ocEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'ocCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'ocCreatedBy' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'ocLastUsed' => 'datetime DEFAULT NULL',
             ],
         ],
         'os' => [

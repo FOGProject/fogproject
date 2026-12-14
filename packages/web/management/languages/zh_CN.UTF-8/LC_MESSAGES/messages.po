@@ -262,6 +262,18 @@ msgstr[1] ""
 msgid "%d certificates in this file"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d client(s) deleted."
+msgstr "已删除"
+
+#, fuzzy, php-format
+msgid "%d client(s) disabled."
+msgstr "图片未启用"
+
+#, fuzzy, php-format
+msgid "%d client(s) enabled."
+msgstr "图片未启用"
+
 #, php-format
 msgid "%d day"
 msgid_plural "%d days"
@@ -869,6 +881,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "图像名是必需的！"
 
+msgid "A client cannot hold a permission that manages users, user groups, roles, API tokens or OAuth clients."
+msgstr ""
+
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
@@ -1010,6 +1025,10 @@ msgstr "图像已经存在具有此名称！"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+#, php-format
+msgid "A machine client exchanges its client ID and secret for a short-lived Bearer token at %s. Each token acts with this user's roles, limited to the permissions listed here."
+msgstr ""
+
 #, fuzzy
 msgid "A matching item already exists"
 msgstr "打印机已经存在"
@@ -1076,6 +1095,13 @@ msgstr ""
 #, fuzzy
 msgid "A page of results."
 msgstr "列表中的所有%s"
+
+#, fuzzy
+msgid "A parameter must be a single value."
+msgstr "事件必须是字符串"
+
+msgid "A parameter was sent more than once."
+msgstr ""
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -2103,6 +2129,9 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
+msgstr ""
+
 #, fuzzy
 msgid "An OU already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -2111,6 +2140,9 @@ msgid "An OpenAPI document."
 msgstr ""
 
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
+
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 #, fuzzy
@@ -3575,14 +3607,31 @@ msgstr "设置"
 msgid "Client Version"
 msgstr "CPU版本"
 
+#, fuzzy
+msgid "Client authentication failed."
+msgstr "服务器连接出错"
+
 msgid "Client communication certificate"
+msgstr ""
+
+msgid "Client credentials must not be sent in the query string."
 msgstr ""
 
 #, fuzzy
 msgid "Client hostname"
 msgstr "客户管理"
 
+#, fuzzy
+msgid "Client secret"
+msgstr "设置"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user."
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
@@ -3703,6 +3752,10 @@ msgstr "发生未知上传错误。返回代码："
 msgid "Confirm revoke"
 msgstr "任务无效"
 
+#, fuzzy
+msgid "Confirm rotate"
+msgstr "任务无效"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
 
@@ -3812,6 +3865,10 @@ msgstr "无法更新"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Could not create the client!"
 msgstr "无法创建管理单元工作"
 
 #, fuzzy
@@ -3952,6 +4009,10 @@ msgid "Could not replace the existing %s. Is %s writable?"
 msgstr ""
 
 #, fuzzy
+msgid "Could not rotate the secret!"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
 msgid "Could not save that preference"
 msgstr "无法读取tmp文件。"
 
@@ -4019,6 +4080,10 @@ msgstr ""
 
 msgid "Create"
 msgstr "创建"
+
+#, fuzzy
+msgid "Create Client"
+msgstr "新建%s"
 
 msgid "Create Enrollment Token"
 msgstr ""
@@ -4198,6 +4263,10 @@ msgstr "新建%s"
 #, fuzzy
 msgid "Create a webhook endpoint"
 msgstr "新建管理单元"
+
+#, fuzzy
+msgid "Create an OAuth client"
+msgstr "无关联的节点"
 
 #, fuzzy
 msgid "Create host"
@@ -5413,6 +5482,9 @@ msgstr ""
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+msgid "Exchange client credentials for an access token"
+msgstr ""
+
 #, fuzzy
 msgid "Exclude selected"
 msgstr "删除所选"
@@ -6524,6 +6596,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give the client a name saying what it is for."
 msgstr ""
 
 msgid "Give the endpoint a URL."
@@ -10715,6 +10790,10 @@ msgid "None in the last year"
 msgstr ""
 
 #, fuzzy
+msgid "None of the requested scopes may be granted."
+msgstr "在任务主机"
+
+#, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "在任务主机"
 
@@ -11011,6 +11090,34 @@ msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_
 msgstr ""
 
 #, fuzzy
+msgid "OAuth Client Created"
+msgstr "设置"
+
+#, fuzzy
+msgid "OAuth Client Failed"
+msgstr "FTP连接失败"
+
+#, fuzzy
+msgid "OAuth Client Updated"
+msgstr "服务更新！"
+
+#, fuzzy
+msgid "OAuth Clients"
+msgstr "FOG客户维基"
+
+#, fuzzy
+msgid "OAuth Clients Deleted"
+msgstr "无法删除文件"
+
+#, fuzzy
+msgid "OAuth Clients Updated"
+msgstr "FTP连接失败"
+
+#, fuzzy
+msgid "OAuth client created!"
+msgstr "会话名称"
+
+#, fuzzy
 msgid "OS"
 msgstr "O / S"
 
@@ -11257,7 +11364,13 @@ msgstr ""
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
 
+msgid "Only the client_credentials grant is supported."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only when no Authorization header is sent."
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -13686,6 +13799,10 @@ msgid "Seconds to wait before the same request is tried again. Sent with a 429, 
 msgstr ""
 
 #, fuzzy
+msgid "Seconds until the token expires."
+msgstr "FTP连接失败"
+
+#, fuzzy
 msgid "Seconds."
 msgstr "图标"
 
@@ -13728,6 +13845,10 @@ msgstr "打印机更新！"
 #, fuzzy
 msgid "Secret name"
 msgstr "LDAP服务器名称"
+
+#, fuzzy
+msgid "Secret rotated!"
+msgstr "打印机更新！"
 
 #, fuzzy
 msgid "Secret updated!"
@@ -13837,6 +13958,10 @@ msgstr "选择一个有效的图像"
 msgid "Select at least one item to restore."
 msgstr ""
 
+#, fuzzy
+msgid "Select one client to rotate."
+msgstr "历史管理单元"
+
 msgid "Select the secret and copy it by hand."
 msgstr ""
 
@@ -13865,6 +13990,9 @@ msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
+msgstr ""
+
+msgid "Send the client credentials one way: an Authorization header or the request body, not both."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
@@ -14749,6 +14877,9 @@ msgid "Source"
 msgstr ""
 
 msgid "Space variable must be boolean"
+msgstr ""
+
+msgid "Space-separated scopes, a subset of the client's. Absent means all of them."
 msgstr ""
 
 msgid "Specified download URL not allowed!"
@@ -15819,6 +15950,10 @@ msgstr ""
 msgid "The %s package is not installed and could not be built from source."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The %s permission."
+msgstr "版"
+
 #, php-format
 msgid "The %s section of the file has the wrong shape."
 msgstr ""
@@ -15979,6 +16114,12 @@ msgstr ""
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
+msgid "The OAuth 2.0 client credentials grant (RFC 6749 section 4.4), and no other grant. Not signed in: the client authenticates with its client ID and secret, as an Authorization: Basic header or as client_id and client_secret in the form body, never both, and never in the query string. The access token is an ordinary Bearer token that acts as the API-only user the client is bound to. The 400 and 401 bodies are the RFC 6749 section 5.2 error object, not the Problem document, so an OAuth client library can parse them; every other error is a Problem. Every answer carries Cache-Control: no-store. A failed sign-in counts against the source address and client ID: past the limit the answer is 429, even for the correct secret. A client may hold 100 live tokens; the 101st request answers 429 with Retry-After."
+msgstr ""
+
+msgid "The OAuth 2.0 token endpoint: the client credentials grant."
+msgstr ""
+
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
 
@@ -16055,6 +16196,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The URL points at this server (%s)"
 msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The access token."
+msgstr "访问令牌"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
@@ -16211,6 +16356,9 @@ msgstr ""
 #, fuzzy
 msgid "The certificate was refused"
 msgstr "没有文件被上传"
+
+msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
+msgstr ""
 
 msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
 msgstr ""
@@ -16465,6 +16613,10 @@ msgstr ""
 #, fuzzy
 msgid "The grant."
 msgstr "CPU计数"
+
+#, fuzzy
+msgid "The grant_type parameter is required."
+msgstr "图像名是必需的！"
 
 #, fuzzy
 msgid "The grid key."
@@ -16786,6 +16938,9 @@ msgstr "方法不存在"
 msgid "The most VLANs are already defined."
 msgstr "打印机已经存在"
 
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgstr ""
+
 #, fuzzy
 msgid "The most scopes are already defined."
 msgstr "打印机已经存在"
@@ -16896,6 +17051,9 @@ msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
+msgstr ""
+
+msgid "The old secret stops working at once, and every token this client already holds is disabled."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -17129,8 +17287,15 @@ msgid "The request body is not a JSON object."
 msgstr ""
 
 #, fuzzy
+msgid "The request body is too large."
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "The request body must be a JSON object"
 msgstr "任务类型无效"
+
+msgid "The request body must be application/x-www-form-urlencoded."
+msgstr ""
 
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
@@ -17223,6 +17388,10 @@ msgid "The schedule needs five fields: minute, hour, day of month, month and day
 msgstr ""
 
 #, fuzzy
+msgid "The scope is outside what this client may request."
+msgstr "发现主机没有活动任务"
+
+#, fuzzy
 msgid "The scope was deleted."
 msgstr "没有文件被上传"
 
@@ -17232,6 +17401,10 @@ msgstr "捐款将被禁用"
 
 #, fuzzy
 msgid "The scope was enabled."
+msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "The scopes granted, space-separated."
 msgstr "没有文件被上传"
 
 #, fuzzy
@@ -17322,6 +17495,9 @@ msgstr ""
 #, fuzzy
 msgid "The server is busy"
 msgstr "打印机更新失败！"
+
+msgid "The server limits how long an API token may live, so none can be issued."
+msgstr ""
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr ""
@@ -17773,6 +17949,9 @@ msgstr ""
 msgid "This cannot be undone."
 msgstr "无法读取临时文件"
 
+msgid "This cannot be undone. Every token the client issued is deleted with it."
+msgstr ""
+
 msgid "This change would leave no user with administrator access."
 msgstr ""
 
@@ -17782,6 +17961,9 @@ msgstr ""
 #, fuzzy
 msgid "This client already has a reservation."
 msgstr "图像已经存在具有此名称！"
+
+msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr ""
@@ -18046,6 +18228,9 @@ msgid "This is the only time it will be shown. Hand it to the person or service 
 msgstr ""
 
 msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr ""
+
+msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr ""
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
@@ -19770,6 +19955,9 @@ msgstr ""
 msgid "You are only allowed to assign"
 msgstr "您只能分配"
 
+msgid "You cannot rotate or enable a client that holds more than you do."
+msgstr ""
+
 msgid "You do not have permission to access this item."
 msgstr ""
 
@@ -19786,6 +19974,10 @@ msgstr "没有连接到数据库"
 
 msgid "You do not have permission to change LDAP group associations."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to change OAuth clients."
+msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to change boot files."
@@ -19810,7 +20002,15 @@ msgid "You do not have permission to change the server names."
 msgstr "没有连接到数据库"
 
 #, fuzzy
+msgid "You do not have permission to create OAuth clients."
+msgstr "没有连接到数据库"
+
+#, fuzzy
 msgid "You do not have permission to create groups."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to delete OAuth clients."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -19860,6 +20060,10 @@ msgstr ""
 msgid "You do not have permission to manage VLANs."
 msgstr "没有连接到数据库"
 
+#, fuzzy
+msgid "You do not have permission to manage this user."
+msgstr "没有连接到数据库"
+
 msgid "You do not have permission to perform this action."
 msgstr ""
 
@@ -19899,6 +20103,10 @@ msgstr "没有连接到数据库"
 
 msgid "You do not have permission to view API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to view OAuth clients."
+msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
@@ -20535,6 +20743,9 @@ msgid "initrd (Initial Ramdisk) Update"
 msgstr ""
 
 msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
+msgstr ""
+
+msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
 msgstr ""
 
 #, php-format
@@ -21228,6 +21439,9 @@ msgstr ""
 msgid "weekday"
 msgstr ""
 
+msgid "what this client is for"
+msgstr ""
+
 msgid "what this endpoint is for"
 msgstr ""
 
@@ -21487,10 +21701,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Create New Host Ext"
 #~ msgstr "新建%s"
-
-#, fuzzy
-#~ msgid "Create and associate"
-#~ msgstr "无关联的节点"
 
 #, fuzzy
 #~ msgid "Currently imported"
