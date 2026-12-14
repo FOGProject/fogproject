@@ -2418,6 +2418,14 @@ msgstr ""
 msgid "Archive file changed during the read"
 msgstr " | File or path cannot be reached"
 
+#, fuzzy
+msgid "Archive folder claimed by another FOG server"
+msgstr " | File or path cannot be reached"
+
+#, php-format
+msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
+msgstr ""
+
 #, php-format
 msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
 msgstr ""
@@ -2439,6 +2447,12 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "Image updated"
+
+msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
+msgstr ""
+
+msgid "Archive step skipped: this machine has no id"
+msgstr ""
 
 #, php-format
 msgid "Archive sweep done for %s"
