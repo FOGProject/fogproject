@@ -2628,6 +2628,16 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+msgid "Archived"
+msgstr ""
+
+#, fuzzy
+msgid "Archived Generations"
+msgstr "Keine Datei wurde hochgeladen"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2974,6 +2984,9 @@ msgstr "Aktualisieren des Broadcasts fehlgeschlagen!"
 #, fuzzy
 msgid "Broadcast updated!"
 msgstr "Broadcast aktualisiert"
+
+msgid "Broken"
+msgstr ""
 
 msgid "Browse"
 msgstr "browse"
@@ -3520,6 +3533,10 @@ msgstr ""
 
 msgid "Checked"
 msgstr ""
+
+#, fuzzy
+msgid "Checked against"
+msgstr "Speicherknotenname"
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
@@ -4904,6 +4921,9 @@ msgstr "Host-Registrierung"
 msgid "Delete associated hosts"
 msgstr "Ausgewählte löschen"
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete permanently"
 msgstr "Löschen fehlgeschlagen"
@@ -4970,6 +4990,10 @@ msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr ""
+
+#, fuzzy
+msgid "Deleting"
+msgstr "Löschen"
 
 #, fuzzy
 msgid "Deleting remote file"
@@ -6804,6 +6828,13 @@ msgstr ""
 
 #, fuzzy
 msgid "Generation"
+msgstr "Host-Registrierung"
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "Generations"
 msgstr "Host-Registrierung"
 
 #, fuzzy
@@ -10392,6 +10423,10 @@ msgid "New Address"
 msgstr "IP-Adresse"
 
 #, fuzzy
+msgid "New image"
+msgstr "Image"
+
+#, fuzzy
 msgid "New key must be a string"
 msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
@@ -10501,6 +10536,10 @@ msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy
+msgid "No archived generations."
+msgstr "Host-Registrierung"
 
 #, fuzzy
 msgid "No attempts were made yet."
@@ -10824,6 +10863,10 @@ msgstr ""
 
 msgid "No request is pending."
 msgstr ""
+
+#, fuzzy
+msgid "No restore requests."
+msgstr "%s ist erforderlich"
 
 #, fuzzy
 msgid "No role assigned"
@@ -12258,6 +12301,10 @@ msgstr ""
 msgid "Placement"
 msgstr "Task-Management"
 
+#, fuzzy
+msgid "Placing"
+msgstr "Task-Management"
+
 msgid "Platform"
 msgstr ""
 
@@ -13652,6 +13699,10 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore"
+msgstr "Registrierte Hosts"
+
+#, fuzzy
 msgid "Restore Failed"
 msgstr "Zerstörung fehlgeschlagen: %s"
 
@@ -13667,6 +13718,10 @@ msgstr "Zerstörung fehlgeschlagen: %s"
 msgid "Restore Partly Done"
 msgstr "Client-Version"
 
+#, fuzzy
+msgid "Restore Requests"
+msgstr "%s ist erforderlich"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -13676,6 +13731,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -19822,6 +19880,10 @@ msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to load the generations of this image."
+msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
@@ -20670,6 +20732,9 @@ msgstr "Warten auf die Verfügbarkeit von MySQL"
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -20848,6 +20913,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -21453,6 +21521,10 @@ msgstr "ist offen, aber ist vor kurzem für diesen Host fehlgeschlagen"
 msgid "but there are"
 msgstr "Es gibt"
 
+#, fuzzy
+msgid "capture manifest"
+msgstr "Export vollständig"
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr ""
 
@@ -22031,6 +22103,10 @@ msgstr ""
 #, fuzzy
 msgid "never reported"
 msgstr "Inventar"
+
+#, fuzzy
+msgid "no capture manifest"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 msgid "no enabled master node answered the probe"
 msgstr ""

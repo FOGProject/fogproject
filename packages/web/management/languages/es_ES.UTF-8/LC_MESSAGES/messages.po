@@ -2637,6 +2637,16 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+msgid "Archived"
+msgstr ""
+
+#, fuzzy
+msgid "Archived Generations"
+msgstr "Ningún archivo fue subido"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2985,6 +2995,9 @@ msgstr "Servicio de Actualización!"
 #, fuzzy
 msgid "Broadcast updated!"
 msgstr "Servicio de Actualización!"
+
+msgid "Broken"
+msgstr ""
 
 msgid "Browse"
 msgstr ""
@@ -3530,6 +3543,10 @@ msgstr ""
 
 msgid "Checked"
 msgstr ""
+
+#, fuzzy
+msgid "Checked against"
+msgstr "nodo de almacenamiento"
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
@@ -4918,6 +4935,9 @@ msgstr "Lista de host"
 msgid "Delete associated hosts"
 msgstr "Eliminar seleccionado"
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete permanently"
 msgstr "Eliminar los datos del archivo"
@@ -4985,6 +5005,10 @@ msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr ""
+
+#, fuzzy
+msgid "Deleting"
+msgstr "Borrar"
 
 #, fuzzy
 msgid "Deleting remote file"
@@ -6827,6 +6851,13 @@ msgstr ""
 
 #, fuzzy
 msgid "Generation"
+msgstr "Lista de host"
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "Generations"
 msgstr "Lista de host"
 
 #, fuzzy
@@ -10455,6 +10486,10 @@ msgid "New Address"
 msgstr "Dirección IP ha cambiado"
 
 #, fuzzy
+msgid "New image"
+msgstr "Imagen"
+
+#, fuzzy
 msgid "New key must be a string"
 msgstr "Evento debe ser una cadena"
 
@@ -10564,6 +10599,10 @@ msgstr "No hay snapins asociados con este anfitrión"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Ningún archivo fue subido"
+
+#, fuzzy
+msgid "No archived generations."
+msgstr "Lista de host"
 
 #, fuzzy
 msgid "No attempts were made yet."
@@ -10889,6 +10928,10 @@ msgstr ""
 
 msgid "No request is pending."
 msgstr ""
+
+#, fuzzy
+msgid "No restore requests."
+msgstr "%s se requiere"
 
 #, fuzzy
 msgid "No role assigned"
@@ -12320,6 +12363,10 @@ msgstr ""
 msgid "Placement"
 msgstr "Gestión de usuarios"
 
+#, fuzzy
+msgid "Placing"
+msgstr "Gestión de usuarios"
+
 msgid "Platform"
 msgstr ""
 
@@ -13721,6 +13768,10 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore"
+msgstr "Registrado"
+
+#, fuzzy
 msgid "Restore Failed"
 msgstr "Destruir fallado: %s"
 
@@ -13736,6 +13787,10 @@ msgstr "Destruir fallado: %s"
 msgid "Restore Partly Done"
 msgstr "Versión de la CPU"
 
+#, fuzzy
+msgid "Restore Requests"
+msgstr "%s se requiere"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -13745,6 +13800,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -19896,6 +19954,10 @@ msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to load the generations of this image."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "No se puede abrir archivo para lectura"
 
@@ -20747,6 +20809,9 @@ msgstr ""
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -20924,6 +20989,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -21527,6 +21595,10 @@ msgstr "No se ha definido de este alojamiento imagen"
 msgid "but there are"
 msgstr "Existen"
 
+#, fuzzy
+msgid "capture manifest"
+msgstr "impresora iPrint"
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr ""
 
@@ -22102,6 +22174,10 @@ msgstr ""
 #, fuzzy
 msgid "never reported"
 msgstr "ID de inventario"
+
+#, fuzzy
+msgid "no capture manifest"
+msgstr "No se pudo crear Complemento de empleo"
 
 msgid "no enabled master node answered the probe"
 msgstr ""

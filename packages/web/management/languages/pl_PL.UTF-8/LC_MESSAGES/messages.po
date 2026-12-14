@@ -2480,6 +2480,17 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+#, fuzzy
+msgid "Archived"
+msgstr "Architektura"
+
+#, fuzzy
+msgid "Archived Generations"
+msgstr "Archiwum zawiera dowiązanie."
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2787,6 +2798,9 @@ msgstr "Aktualizacja rozgłoszenia nie powiodła się!"
 
 msgid "Broadcast updated!"
 msgstr "Zaktualizowano: rozgłaszanie!"
+
+msgid "Broken"
+msgstr ""
 
 msgid "Browse"
 msgstr "Przeglądaj"
@@ -3276,6 +3290,10 @@ msgid "Check this value against what the enrollment tool shows before confirming
 msgstr "Przed zatwierdzeniem porównaj tę wartość z danymi narzędzia rejestracyjnego, niezależnie od tego, czy certyfikat dostarczono na USB, czy przez sieć. To chroni przed zaufaniem niewłaściwemu kluczowi."
 
 msgid "Checked"
+msgstr "Sprawdzono"
+
+#, fuzzy
+msgid "Checked against"
 msgstr "Sprawdzono"
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
@@ -4546,6 +4564,9 @@ msgstr "Wdróż po rejestracji"
 msgid "Delete associated hosts"
 msgstr "Usuń powiązane komputery"
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete permanently"
 msgstr "Błąd usuwania"
@@ -4611,6 +4632,10 @@ msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr "Usuwa instancję agenta dla systemu operacyjnego podanego w treści żądania, przez co agent przy następnym połączeniu przestaje się uwierzytelniać. Otwarte rekordy oprogramowania tej instancji zostają zamknięte. Rejestracja klucza wraca do stanu oczekiwania z powodem seat-removed i tylko administrator może ją ponownie zatwierdzić. Pozostałe instancje agentów tego komputera pozostają bez zmian. Rejestrowane w dzienniku audytu jako agent.seat.remove."
+
+#, fuzzy
+msgid "Deleting"
+msgstr "Usuń"
 
 msgid "Deleting remote file"
 msgstr "Usuwanie pliku zdalnego"
@@ -6277,6 +6302,13 @@ msgstr "Wygenerowanie kolejnego żądania utworzy nowy klucz i zastąpi poprzedn
 
 #, fuzzy
 msgid "Generation"
+msgstr "Rejestracja komputera"
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "Generations"
 msgstr "Rejestracja komputera"
 
 #, fuzzy
@@ -9454,6 +9486,10 @@ msgstr "Nowy"
 msgid "New Address"
 msgstr "Nowy adres"
 
+#, fuzzy
+msgid "New image"
+msgstr "obraz"
+
 msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
 
@@ -9553,6 +9589,10 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
+
+#, fuzzy
+msgid "No archived generations."
+msgstr "Nie istnieje taki token."
 
 #, fuzzy
 msgid "No attempts were made yet."
@@ -9851,6 +9891,10 @@ msgstr "Nie podano treści raportu"
 
 msgid "No request is pending."
 msgstr "Brak oczekującego żądania."
+
+#, fuzzy
+msgid "No restore requests."
+msgstr "to żądanie"
 
 msgid "No role assigned"
 msgstr "Nie przypisano roli"
@@ -11193,6 +11237,10 @@ msgstr "Przypięty — każdy komputer uruchamia FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Umiejscowienie"
 
+#, fuzzy
+msgid "Placing"
+msgstr "Umiejscowienie"
+
 msgid "Platform"
 msgstr "Platforma"
 
@@ -12450,6 +12498,10 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr "Uruchamia ponownie wybrane komputery. Podobnie jak wyłączenie, klient FOG wykonuje to przy następnym zgłoszeniu."
 
 #, fuzzy
+msgid "Restore"
+msgstr "Uruchom ponownie"
+
+#, fuzzy
 msgid "Restore Failed"
 msgstr "Nie udało się zniszczyć"
 
@@ -12465,6 +12517,10 @@ msgstr "Nie udało się zniszczyć"
 msgid "Restore Partly Done"
 msgstr "Docelowa wersja agenta"
 
+#, fuzzy
+msgid "Restore Requests"
+msgstr "to żądanie"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -12474,6 +12530,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -18263,6 +18322,10 @@ msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to load the generations of this image."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
@@ -19021,6 +19084,9 @@ msgstr "Oczekiwanie na dostępność MySQL"
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -19195,6 +19261,9 @@ msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr "Jeśli do komputera przypisano oprogramowanie, ten pakiet zostanie uruchomiony przed nim, a nie po nim. Użyj tej opcji dla pakietu, którego działanie zostałoby zablokowane przez zainstalowane oprogramowanie, np. skryptu PowerShell blokowanego po instalacji oprogramowania zabezpieczającego. Wymaga FOG Agent w wersji 0.1.27 lub nowszej."
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
+msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
 msgstr ""
@@ -19759,6 +19828,10 @@ msgstr "ale ostatnio wystąpił błąd na tym komputerze"
 msgid "but there are"
 msgstr "ale istnieją"
 
+#, fuzzy
+msgid "capture manifest"
+msgstr "Przechwytywanie obrazu zakończone"
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr "przechwycony, zanim FOG śledził tę informację, lub przez wersję FOS, której zrzut partycji nie miał pola rozmiaru sektora. Zostanie ustawione przy kolejnym przechwytywaniu tego obrazu."
 
@@ -20274,6 +20347,10 @@ msgstr "nigdy"
 
 msgid "never reported"
 msgstr "nigdy nie zgłoszono"
+
+#, fuzzy
+msgid "no capture manifest"
+msgstr "pliki w manifeście"
 
 msgid "no enabled master node answered the probe"
 msgstr "żaden włączony węzeł główny nie odpowiedział na test"
