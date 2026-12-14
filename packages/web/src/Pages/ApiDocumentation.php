@@ -82,6 +82,15 @@ class ApiDocumentation extends FOGPage
             Route::webrootbase()
         );
 
+        // The v1 document, built the way $specUrl is.
+        $v1Url = sprintf(
+            '%s://%s%s%s/system/openapi',
+            self::$httpproto,
+            self::$httphost,
+            Route::webrootbase(),
+            Route::API_V1_SEGMENT
+        );
+
         if (!$apiEnabled) {
             /**
              * The whole API tree redirects away when it is disabled, so the
@@ -122,6 +131,23 @@ class ApiDocumentation extends FOGPage
             sprintf(
                 '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
                 htmlentities($specUrl, ENT_QUOTES, 'utf-8')
+            )
+        );
+        echo '</p>';
+        // Webhooks and request examples are in the v1 document only, and it
+        // is OpenAPI 3.1, which this reference renders slowly (see
+        // OpenAPI::OAS_VERSION), so the page stays on the unversioned one.
+        echo '<p>';
+        printf(
+            _(
+                // translators: %s is a URL.
+                'This page shows the unversioned OpenAPI 3.0.3 document. '
+                . 'The v1 document, OpenAPI 3.1 with webhooks and request '
+                . 'examples, is at %s.'
+            ),
+            sprintf(
+                '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
+                \Initiator::e($v1Url)
             )
         );
         echo '</p>';

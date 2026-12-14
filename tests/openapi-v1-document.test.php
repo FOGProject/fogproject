@@ -315,6 +315,70 @@ openapi_each_schema($old, function ($s) use (&$oldNullables) {
 });
 $t->check('unversioned: still spells nullable the 3.0 way', $oldNullables > 20);
 
+// Phase 7 A15 (b): every operation, and every webhook operation, has at least
+// one tag, and every tag used is declared in the top-level `tags`. (c) Bearer
+// is the first security scheme and the first requirement. Both documents.
+$checkTagsAndBearer = function (array $doc) {
+    $declared = array_column($doc['tags'], 'name');
+    $untagged = [];
+    $undeclared = [];
+    foreach (['paths', 'webhooks'] as $group) {
+        foreach (($doc[$group] ?? []) as $path => $item) {
+            foreach ($item as $method => $op) {
+                if (!is_array($op) || 'parameters' === $method) {
+                    continue;
+                }
+                if ([] === ($op['tags'] ?? [])) {
+                    $untagged[] = strtoupper($method) . " $path";
+                }
+                foreach (($op['tags'] ?? []) as $tag) {
+                    if (!in_array($tag, $declared, true)) {
+                        $undeclared[] = "$tag ($method $path)";
+                    }
+                }
+            }
+        }
+    }
+    return [
+        'untagged' => $untagged,
+        'undeclared' => $undeclared,
+        'bearerFirst' => 'bearerAuth' === array_key_first($doc['components']['securitySchemes'])
+            && ['bearerAuth' => []] === $doc['security'][0]
+    ];
+};
+foreach (['v1' => $v1, 'unversioned' => $old] as $which => $doc) {
+    $r = $checkTagsAndBearer($doc);
+    $t->check("$which: every operation has a tag" . ($r['untagged'] ? ' (first: ' . $r['untagged'][0] . ')' : ''), [] === $r['untagged']);
+    if ('v1' === $which) {
+        $t->check("$which: every tag used is declared in tags" . ($r['undeclared'] ? ' (first: ' . $r['undeclared'][0] . ')' : ''), [] === $r['undeclared']);
+    } else {
+        // The unversioned document is frozen (ADR 0050): six fixed-route tags
+        // were never declared in it. The v1 document declares them. This pins
+        // the six, so a seventh fails and a declared one is a deliberate edit.
+        $used = array_unique(array_map(static function ($u) {
+            return explode(' ', $u)[0];
+        }, $r['undeclared']));
+        sort($used);
+        $t->check(
+            "$which: the undeclared tags are the six known ones (found: " . implode(',', $used) . ')',
+            ['bootpin', 'initrd', 'kernel', 'logfile', 'network', 'settingscache'] === $used
+        );
+    }
+    $t->check("$which: bearerAuth is the first security scheme and the first requirement", $r['bearerFirst']);
+}
+// The checker must be able to say no.
+$broken = $v1;
+unset($broken['paths']['/host']['get']['tags']);
+$broken['paths']['/host']['post']['tags'] = ['no-such-tag'];
+$r = $checkTagsAndBearer($broken);
+$t->check('the tag check refuses an untagged operation and an undeclared tag', ['GET /host'] === $r['untagged'] && 1 === count($r['undeclared']));
+$broken = $v1;
+$broken['components']['securitySchemes'] = array_reverse($broken['components']['securitySchemes'], true);
+$t->check('the Bearer check refuses a reordered securitySchemes', !$checkTagsAndBearer($broken)['bearerFirst']);
+$broken = $v1;
+$broken['security'] = array_reverse($broken['security']);
+$t->check('the Bearer check refuses a reordered security list', !$checkTagsAndBearer($broken)['bearerFirst']);
+
 // The request decides.
 \FOG\Router\Problem::setStrict(true);
 $byRequest = \FOG\Router\OpenAPI::document();

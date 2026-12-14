@@ -2,9 +2,13 @@
 /**
  * Every Schema Object position of an OpenAPI document, found structurally.
  *
+ * Keep in step with OpenAPI::_to31(): the walk and the converter must have
+ * the same roots. openapi-31-conversion.test.php checks that this reaches
+ * one node from each root kind.
+ *
  * The roots are the ones OpenAPI::_to31() converts: components.schemas.*,
  * components.parameters.*.schema, components.headers.*.schema and, in each
- * path item and operation, parameters[].schema, requestBody.content.*.schema,
+ * path item, webhook and operation, parameters[].schema, requestBody.content.*.schema,
  * responses.*.content.*.schema and responses.*.headers.*.schema. Inside a
  * schema it follows properties.* (values), items, additionalProperties,
  * allOf, anyOf, oneOf and not, and never enum, example, examples, default or
@@ -86,14 +90,16 @@ function openapi_each_schema(array $doc, callable $visit)
             }
         }
     };
-    foreach (($doc['paths'] ?? []) as $path => $item) {
-        if (!is_array($item)) {
-            continue;
-        }
-        $operation($item, "/paths/$path");
-        foreach ($item as $method => $op) {
-            if (is_array($op) && 'parameters' !== $method) {
-                $operation($op, "/paths/$path/$method");
+    foreach (['paths', 'webhooks'] as $group) {
+        foreach (($doc[$group] ?? []) as $path => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $operation($item, "/$group/$path");
+            foreach ($item as $method => $op) {
+                if (is_array($op) && 'parameters' !== $method) {
+                    $operation($op, "/$group/$path/$method");
+                }
             }
         }
     }

@@ -4,7 +4,7 @@
  *
  * Hand-built fixtures, one per rule:
  *  (a) a oneOf of bare scalar types with disjoint types is one `type` array;
- *      an overlapping or non-bare oneOf is left alone;
+ *      an overlapping bare oneOf is an anyOf; a non-bare oneOf is left alone;
  *  (b) nullable beside a type makes the type an array with 'null'; an enum
  *      gains null once;
  *  (c) nullable beside a $ref or a composition becomes anyOf [inner, null],
@@ -51,8 +51,14 @@ $t->check(
         ===$conv(['oneOf' => [['type' => 'boolean'], ['type' => 'string']], 'description' => 'd'])
 );
 $t->check(
-    '(a) integer and number overlap: the oneOf stays',
-    isset($conv(['oneOf' => [['type' => 'integer'], ['type' => 'number']]])['oneOf'])
+    '(a) integer and number overlap: the oneOf becomes an anyOf',
+    ['anyOf' => [['type' => 'integer'], ['type' => 'number']]]
+        === $conv(['oneOf' => [['type' => 'integer'], ['type' => 'number']]])
+);
+$t->check(
+    '(a) two arms of one type overlap too: anyOf',
+    ['anyOf' => [['type' => 'string'], ['type' => 'string']]]
+        === $conv(['oneOf' => [['type' => 'string'], ['type' => 'string']]])
 );
 $t->check(
     '(a) an arm with a sibling keyword is not bare: the oneOf stays',
@@ -103,9 +109,24 @@ $t->check(
         === $conv(['allOf' => [['$ref' => '#/components/schemas/X']], 'nullable' => true, 'readOnly' => true])
 );
 $t->check(
-    '(c) nullable oneOf that stays a oneOf: it moves inside',
-    ['anyOf' => [['oneOf' => [['type' => 'integer'], ['type' => 'number']]], ['type' => 'null']]]
+    '(c) nullable overlapping oneOf: it is an anyOf first, then moves inside',
+    ['anyOf' => [['anyOf' => [['type' => 'integer'], ['type' => 'number']]], ['type' => 'null']]]
         === $conv(['oneOf' => [['type' => 'integer'], ['type' => 'number']], 'nullable' => true])
+);
+$t->check(
+    '(c) nullable non-bare oneOf stays a oneOf and moves inside',
+    ['anyOf' => [['oneOf' => [['$ref' => '#/components/schemas/X'], ['type' => 'integer']]], ['type' => 'null']]]
+        === $conv(['oneOf' => [['$ref' => '#/components/schemas/X'], ['type' => 'integer']], 'nullable' => true])
+);
+$t->check(
+    '(c) an enum beside the composition moves in with it, so null is not rejected',
+    ['readOnly' => true, 'anyOf' => [['allOf' => [['$ref' => '#/components/schemas/X']], 'enum' => ['a']], ['type' => 'null']]]
+        === $conv(['allOf' => [['$ref' => '#/components/schemas/X']], 'enum' => ['a'], 'nullable' => true, 'readOnly' => true])
+);
+$t->check(
+    '(c) a const beside the composition moves in with it',
+    ['anyOf' => [['$ref' => '#/components/schemas/X', 'const' => 'a'], ['type' => 'null']]]
+        === $conv(['$ref' => '#/components/schemas/X', 'const' => 'a', 'nullable' => true])
 );
 $t->check(
     '(c) nullable anyOf: the anyOf moves inside',
@@ -225,6 +246,15 @@ $in = [
             ],
         ],
     ],
+    'webhooks' => [
+        'evt' => [
+            'post' => [
+                'parameters' => [['name' => 'X-W', 'in' => 'header', 'schema' => $n]],
+                'requestBody' => ['content' => ['application/json' => ['schema' => $n]]],
+                'responses' => ['2XX' => ['description' => 'ok']],
+            ],
+        ],
+    ],
 ];
 $out = $to31->invoke(null, $in);
 $want = [
@@ -236,12 +266,34 @@ $want = [
     $out['paths']['/a/{id}']['post']['requestBody']['content']['application/json']['schema'],
     $out['paths']['/a/{id}']['post']['responses']['200']['content']['application/json']['schema'],
     $out['paths']['/a/{id}']['post']['responses']['200']['headers']['X-H']['schema'],
+    $out['webhooks']['evt']['post']['parameters'][0]['schema'],
+    $out['webhooks']['evt']['post']['requestBody']['content']['application/json']['schema'],
 ];
 $all = true;
 foreach ($want as $w) {
     $all = $all && $c === $w;
 }
 $t->check('every root of the walk is converted', $all);
+// The test helper's walk has the same roots: it must reach a node from each.
+require_once __DIR__ . '/lib/openapi-schema-nodes.php';
+$seen = [];
+openapi_each_schema($in, function ($s, $ptr) use (&$seen) {
+    foreach (['/components/schemas/', '/components/parameters/', '/components/headers/', '/paths/', '/webhooks/'] as $root) {
+        if (0 === strpos($ptr, $root)) {
+            $seen[$root] = ($seen[$root] ?? 0) + 1;
+        }
+    }
+    foreach (['/requestBody/content/', '/responses/200/content/', '/responses/200/headers/', '/parameters/'] as $part) {
+        if (false !== strpos($ptr, $part) && 0 === strpos($ptr, '/paths/')) {
+            $seen['paths' . $part] = true;
+        }
+    }
+});
+$t->check(
+    'the test helper walk reaches every root kind (schemas, parameters, headers, path request, response content and headers, webhooks)',
+    5 === count(array_intersect_key($seen, array_flip(['/components/schemas/', '/components/parameters/', '/components/headers/', '/paths/', '/webhooks/'])))
+        && count($seen) === 9
+);
 $t->check('a $ref response is passed over', ['$ref' => '#/components/responses/NotFound'] === $out['paths']['/a/{id}']['post']['responses']['404']);
 
 // Idempotent
