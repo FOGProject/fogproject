@@ -101,6 +101,10 @@ class DupFakeSsh
     public function sftp_rename($from, $to)
     {
         $this->note('rename ' . $from . ' ' . $to);
+        // SNAP_SSH_FAIL_RENAME: the move of the upload into place fails.
+        if ('1' === (string)getenv('SNAP_SSH_FAIL_RENAME') && false !== strpos($from, '.fogupload-')) {
+            return false;
+        }
         $files = $this->files();
         // SFTP rename does not overwrite.
         if (!array_key_exists($from, $files) || array_key_exists($to, $files)) {
@@ -258,10 +262,10 @@ $getFiles = static function () use ($sshFs) {
     return json_decode((string)file_get_contents($sshFs), true) ?: [];
 };
 $setFiles([]);
-$upload = static function ($prefix, $name, $file, $race, $extra = []) use ($req, $multipart, $sshLog, $sshFs) {
+$upload = static function ($prefix, $name, $file, $race, $extra = [], $env = []) use ($req, $multipart, $sshLog, $sshFs) {
     file_put_contents($sshLog, '');
     list($type, $body) = $multipart(['snapin' => $name] + $extra, $file, 'payload-' . $file);
-    $headers = ['CONTENT_TYPE' => $type, 'SNAP_SSH_LOG' => $sshLog, 'SNAP_SSH_FS' => $sshFs];
+    $headers = ['CONTENT_TYPE' => $type, 'SNAP_SSH_LOG' => $sshLog, 'SNAP_SSH_FS' => $sshFs] + $env;
     if (null !== $race) {
         $headers['SNAP_DUP_RACE'] = json_encode($race);
     }
@@ -347,6 +351,69 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
     $t->check("$label createwithfile: the same file on another group is allowed", in_array($r['status'], $v1 ? [201] : [200, 201], true));
     $pdo->exec("DELETE FROM `nfsGroups` WHERE `ngID` = 2");
+
+    // Row 22, other group, same place: group 2's master node has the same IP
+    // and snapin path as group 1's, so snapin 77 on group 2 owns the bytes at
+    // the path an upload to group 1 would write. 409, and the bytes stay.
+    $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'other')");
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, '
+        . '`ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) '
+        . "VALUES ('node2', '1', 2, '/images', '/images', '/opt/fog/snapin', '1', '127.0.0.1', 'u', 'p')"
+    );
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (77, 2, 1)');
+    $setFiles(['/opt/fog/snapin/' . $file => 'OWNER-BYTES']);
+    $before = $dump('snapins');
+    $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check("$label createwithfile: a file named on another group at the same place answers 409 resource.duplicate", 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
+    $t->check("$label createwithfile: that 409 names the field file", ['file'] === $fieldsOf($body));
+    $t->check("$label createwithfile: that snapin's bytes are unchanged", ['/opt/fog/snapin/' . $file => 'OWNER-BYTES'] === $getFiles());
+    $t->check("$label createwithfile: and no row was added", $before === $dump('snapins'));
+
+    // The same basename on a group whose node is somewhere else is allowed.
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmSnapinPath` = '/opt/fog/elsewhere' WHERE `ngmGroupID` = 2");
+    $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
+    $t->check("$label createwithfile: the same file on a group at another location is allowed", in_array($r['status'], $v1 ? [201] : [200, 201], true));
+    $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
+    $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
+
+    // The query must match the name exactly. '%', '*' and '_' are wildcards
+    // to a LIKE and to the router's filter rewrite; a file name that holds
+    // one must not 409 a different file. An upload name is cleaned to
+    // [-\w.] first, so the stored name is the other way round too: a row
+    // that holds '%' and '*' must not match a cleaned name.
+    $pdo->exec('DELETE FROM `snapins`');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $pdo->prepare("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (78, 'dash', 'a-b-c.bin', '')")->execute();
+    $pdo->prepare("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (79, 'wild', 'x%y*z.bin', '')")->execute();
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (78, 1, 1), (79, 1, 1)');
+    $r = $upload($prefix, $random('wildname-'), 'a%b*c.bin', null, ['storagegroup' => '1']);
+    $t->check("$label createwithfile: a file name with % and * does not 409 a different file", in_array($r['status'], $v1 ? [201] : [200, 201], true));
+    $r = $upload($prefix, $random('wildname-'), 'x_y_z.bin', null, ['storagegroup' => '1']);
+    $t->check("$label createwithfile: a stored name with % and * does not 409 a different file", in_array($r['status'], $v1 ? [201] : [200, 201], true));
+    $pdo->exec('DELETE FROM `snapins`');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $setFiles([]);
+
+    // The move into place fails after the row was saved: no row, no
+    // association, no temporary file, and a file already at the final name
+    // is back where it was.
+    $file = $random('failmove-') . '.bin';
+    $setFiles(['/opt/fog/snapin/' . $file => 'ORPHAN']);
+    $r = $upload($prefix, $random('failname-'), $file, null, ['storagegroup' => '1'], ['SNAP_SSH_FAIL_RENAME' => '1']);
+    $t->check("$label createwithfile: a failed move into place answers an error [" . $r['status'] . ']', $r['status'] >= 400);
+    $t->check("$label createwithfile: a failed move leaves no snapin row", 0 === $count('snapins'));
+    $t->check("$label createwithfile: a failed move leaves no association row", 0 === $count('snapinGroupAssoc'));
+    $t->check(
+        "$label createwithfile: a failed move leaves no temporary file and the old file in place",
+        ['/opt/fog/snapin/' . $file => 'ORPHAN'] === $getFiles()
+    );
+    $setFiles([]);
 
     // No rival: the create still works, and the upload takes the place of a
     // file no snapin row names, through a temporary name.

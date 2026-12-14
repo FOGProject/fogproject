@@ -8078,9 +8078,10 @@ class OpenAPI extends FOGBase
             _('multipart/form-data, not JSON. The file goes to the master '
                 . 'storage node of the group given, and FOGSyncReplicator '
                 . 'propagates it to the rest of the group on its normal '
-                . 'cycle. A file already present under the same basename is '
-                . 'overwritten, matching the UI. Names matching /ssl/i are '
-                . 'refused -- that path is reserved.'),
+                . 'cycle. The file name must not be named by another snapin '
+                . 'stored in the same place (409 `resource.duplicate`, field '
+                . '`file`); a file that no snapin names is replaced. Names '
+                . 'matching /ssl/i are refused -- that path is reserved.'),
             [
                 '201' => [
                     'description' => _('Created. The body is the new snapin, '
@@ -8094,7 +8095,8 @@ class OpenAPI extends FOGBase
                     ]
                 ] : []),
                 '409' => [
-                    'description' => ltrim(self::_duplicateResource()),
+                    'description' => ltrim(self::_duplicateResource())
+                        . ' ' . _('The fields are `name` and `file`.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

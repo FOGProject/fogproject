@@ -573,11 +573,10 @@ class Snapin extends FOGController
             // call, as the 409 a unique key gives. `sName` is the only
             // unique key of `snapins` (`sFilePath` has none), so this check
             // is what produces the 409 for a shared file name.
-            foreach (Route::getIds('snapin', ['file' => $snapinfile]) ?: [] as $otherId) {
-                $groups = (new Snapin($otherId))->get('storagegroups');
-                if (in_array($storagegroup, array_map('intval', (array)$groups), true)) {
-                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
-                }
+            // A group whose master node has the same IP and snapin path as
+            // this upload's node is the same place, so it counts too.
+            if (self::_fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
         }
         if ($uploadfile && (int)($files['snapinfile']['error'] ?? 0) > 0) {
@@ -675,10 +674,57 @@ class Snapin extends FOGController
             throw new SnapinSaveException(_('Add snapin failed!'));
         }
         if ($uploadfile) {
-            self::_moveIntoPlace($StorageNode, $tmp, $dest);
+            try {
+                self::_moveIntoPlace($StorageNode, $tmp, $dest);
+            } catch (\Throwable $e) {
+                // A row with no file at its name and no primary group is
+                // worse than no row: take the row and the temporary file
+                // off, then answer the error.
+                $Snapin->destroy();
+                self::_removeTempFile($StorageNode, $tmp);
+                throw $e;
+            }
         }
         self::setPrimaryGroup($storagegroup, $Snapin->get('id'));
         return $Snapin;
+    }
+    /**
+     * Whether a snapin row names a file where an upload would put it. A row
+     * counts when it is on the same storage group, or on a group whose master
+     * node has the same IP and the same snapin path as the upload's node.
+     * The name is already cleaned to [-\w.] by sanitizeSnapinFileName(), so
+     * no '%' or '*' reaches the query's filter as a wildcard.
+     *
+     * @param string $snapinfile   the sanitized file name
+     * @param int    $storagegroup the group the upload goes to
+     * @param object $StorageNode  that group's master node
+     *
+     * @return bool
+     */
+    private static function _fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)
+    {
+        $ip = (string)$StorageNode->get('ip');
+        $path = trim((string)$StorageNode->get('snapinpath'), '/');
+        foreach (Route::getIds('snapin', ['file' => $snapinfile]) ?: [] as $otherId) {
+            $Other = new Snapin($otherId);
+            foreach (array_map('intval', (array)$Other->get('storagegroups')) as $groupId) {
+                if ($groupId === (int)$storagegroup) {
+                    return true;
+                }
+                try {
+                    $OtherNode = (new StorageGroup($groupId))->getMasterStorageNode();
+                } catch (\Throwable $e) {
+                    // No master node: that group has no location to share.
+                    continue;
+                }
+                if ((string)$OtherNode->get('ip') === $ip
+                    && trim((string)$OtherNode->get('snapinpath'), '/') === $path
+                ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     /**
      * Removes the temporary file uploadAndCreate() put on a node, after its
@@ -719,21 +765,21 @@ class Snapin extends FOGController
      */
     private static function _moveIntoPlace($StorageNode, $tmp, $dest)
     {
+        $failure = new \RuntimeException(
+            sprintf(
+                _('Failed to move the uploaded snapin file into place. It remains at: %s'),
+                $tmp
+            )
+        );
         if (!self::_connectSftp($StorageNode)) {
-            throw new \RuntimeException(
-                _('Failed to move the uploaded snapin file into place, it remains at')
-                . ': ' . $tmp
-            );
+            throw $failure;
         }
         $aside = null;
         if (self::$FOGSSH->exists($dest)) {
             $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
             if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
                 self::$FOGSSH->disconnect();
-                throw new \RuntimeException(
-                    _('Failed to move the uploaded snapin file into place, it remains at')
-                    . ': ' . $tmp
-                );
+                throw $failure;
             }
         }
         if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
@@ -741,10 +787,7 @@ class Snapin extends FOGController
                 self::$FOGSSH->sftp_rename($aside, $dest);
             }
             self::$FOGSSH->disconnect();
-            throw new \RuntimeException(
-                _('Failed to move the uploaded snapin file into place, it remains at')
-                . ': ' . $tmp
-            );
+            throw $failure;
         }
         if (null !== $aside) {
             self::$FOGSSH->unlinkFile($aside);
@@ -753,7 +796,8 @@ class Snapin extends FOGController
     }
     /**
      * Opens the SSH connection to a node and starts SFTP on it. The one
-     * connection setup that uploadAndCreate() and _removeUploadedFile() share.
+     * connection setup that uploadAndCreate(), _removeTempFile() and
+     * _moveIntoPlace() share.
      *
      * @param object $StorageNode the node
      *

@@ -69,18 +69,12 @@ abstract class FOGPage extends FOGBase
     const IMPORT_MAX_UPLOAD_BYTES = 67108864;
     /**
      * How many rows importText() checks for a restricted caller at one time,
-     * before it imports any row.
+     * before it imports any row. A property, not a constant, because a test
+     * lowers it to use a small chunk.
      *
      * @var int
      */
-    const IMPORT_CHECK_CHUNK_ROWS = 500;
-    /**
-     * The chunk size importText() uses. A property so a test can use a small
-     * one; it starts at the constant.
-     *
-     * @var int
-     */
-    protected static $importCheckChunkRows = self::IMPORT_CHECK_CHUNK_ROWS;
+    protected static $importCheckChunkRows = 500;
     /**
      * Name of the page
      *
@@ -6202,7 +6196,7 @@ abstract class FOGPage extends FOGBase
                         $headerMap['associations'] :
                         null) :
                     $assocIndex;
-                // Scorecard row 53: the rows are checked IMPORT_CHECK_CHUNK_ROWS
+                // Scorecard row 53: the rows are checked $importCheckChunkRows
                 // at a time, not all held in memory. A chunk that fails the
                 // check throws at once, before any row is applied, so the
                 // import fails closed. Then the reader goes back to where it

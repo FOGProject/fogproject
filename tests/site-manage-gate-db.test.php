@@ -794,6 +794,8 @@ foreach ([false, true] as $asJson) {
     $t->check("host import ($form, every chunk passes): answers 202 [$status]", 202 === $status);
     $t->check("host import ($form, every chunk passes): every row imported", count($rows) === count(smgHosts($pdo)[0]));
 }
+// Back to the shipped chunk size for the rest of the file.
+FogTestHarness::setStatic('FOGPage', 'importCheckChunkRows', 500);
 
 // The upload size bound: a file over the constant is refused where the PHP
 // upload limit is checked, and a small file opens.
