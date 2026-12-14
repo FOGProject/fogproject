@@ -75,6 +75,25 @@ class Product_Keys extends ReportManagement
         // needs the rows as data and Route hands its payload back encoded.
         // getList() re-encodes; that round trip costs a fraction of the
         // query it wraps and buys one read path instead of two.
-        return (array) json_decode(Route::getData(), true);
+        $payload = (array) json_decode(Route::getData(), true);
+        // The report exists to show productKey, so that one field stays.
+        // listem() returns host rows whole, and the other host secrets
+        // (prev_sec_tok is one it leaves in) must not reach the browser
+        // or the CSV, so they go the way the REST emitter removes them.
+        // A host with no key keeps a null productKey, so every row has the
+        // key the grid column and the CSV column-pick read.
+        $keys = [];
+        foreach ((array) ($payload['data'] ?? []) as $i => $row) {
+            $keys[$i] = array_key_exists('productKey', (array) $row)
+                ? $row['productKey']
+                : null;
+        }
+        $payload = (array) Route::stripSensitivePayload($payload);
+        foreach ($keys as $i => $key) {
+            if (isset($payload['data'][$i])) {
+                $payload['data'][$i]['productKey'] = $key;
+            }
+        }
+        return $payload;
     }
 }

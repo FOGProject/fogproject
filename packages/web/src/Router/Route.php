@@ -7500,10 +7500,15 @@ class Route extends FOGBase
             'nosearch'
         );
         // The same for ordering: a DataTables order[] on a column whose value
-        // is hidden for some rows is a way to read it. See order().
+        // is hidden for some rows, or that the emitter strips, ranks the
+        // rows by it and so is a way to read it. Both lists are flagged.
+        // See order().
         return self::_flagColumns(
             $columns,
-            self::_hiddenValueFields($classname),
+            array_merge(
+                self::unfilterableFields($classname),
+                self::_hiddenValueFields($classname)
+            ),
             'noorder'
         );
     }

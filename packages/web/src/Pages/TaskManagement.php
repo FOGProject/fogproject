@@ -2202,9 +2202,17 @@ class TaskManagement extends FOGPage
             ];
             unset($real);
         }
+        // The joined host and node columns skip every field the REST
+        // emitter strips, the rule FOGPage::_buildExportColumns() uses.
+        $hostSecrets = Route::unfilterableFields('host');
+        $nodeSecrets = Route::unfilterableFields('storagenode');
         foreach ((new HostManager())
             ->getColumns() as $common => &$real
         ) {
+            if (in_array($common, $hostSecrets, true)) {
+                unset($real);
+                continue;
+            }
             $columns[] = [
                 'db' => $real,
                 'dt' => 'host' . $common
@@ -2241,6 +2249,10 @@ class TaskManagement extends FOGPage
         foreach ((new StorageNodeManager())
             ->getColumns() as $common => &$real
         ) {
+            if (in_array($common, $nodeSecrets, true)) {
+                unset($real);
+                continue;
+            }
             $columns[] = [
                 'db' => $real,
                 'dt' => 'storagenode' . $common
