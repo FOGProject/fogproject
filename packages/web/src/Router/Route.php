@@ -17917,11 +17917,17 @@ class Route extends FOGBase
      *
      * _buildSql() compiles a '%' in a scalar filter value to LIKE, so an id
      * of '%' would name every row of the class and the bulk edit would write
-     * them all. An absent ids is an empty list: nothing matches, as before.
-     * Every element of a list must be a whole number (_isWholeId()); an int
-     * of 0 or less is kept and matches nothing, as before. Anything else
-     * answers 400, with nothing read or written. The exception reaches
-     * joining()'s _sendCaught(), as the other join refusals do.
+     * them all. Every input that matched correctly before still does:
+     * - an absent ids, or a scalar '' or null, is an empty list: nothing
+     *   matches;
+     * - a bare whole id (int or digit string) is the list of that one id;
+     * - an element or scalar that is a float with no fraction (7.0) is that
+     *   int, because the equality filter matched it before;
+     * - an int of 0 or less is kept and matches nothing.
+     * Any other element or scalar (_isWholeId() and the float above are the
+     * whole numbers) answers 400, with nothing read or written. The
+     * exception reaches joining()'s _sendCaught(), as the other join
+     * refusals do.
      *
      * @param object $vars The decoded request body.
      *
@@ -17931,18 +17937,27 @@ class Route extends FOGBase
      */
     private static function _joinIds($vars)
     {
+        // `??` turns an absent or null ids into [] already.
         $raw = $vars->ids ?? [];
+        if ('' === $raw) {
+            $raw = [];
+        } elseif (!is_array($raw)) {
+            $raw = [$raw];
+        }
         $ids = [];
-        if (is_array($raw)) {
-            foreach ($raw as $id) {
-                if (!self::_isWholeId($id)) {
-                    $ids = null;
-                    break;
-                }
-                $ids[] = (int)$id;
+        foreach ($raw as $id) {
+            if (is_float($id)
+                && is_finite($id)
+                && floor($id) === $id
+                && abs($id) < PHP_INT_MAX
+            ) {
+                $id = (int)$id;
             }
-        } else {
-            $ids = null;
+            if (!self::_isWholeId($id)) {
+                $ids = null;
+                break;
+            }
+            $ids[] = (int)$id;
         }
         if (null === $ids) {
             throw new \Exception(

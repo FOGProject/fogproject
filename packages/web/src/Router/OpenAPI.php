@@ -3597,9 +3597,9 @@ class OpenAPI extends FOGBase
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
-                        self::_bodyNotObject() . ' ' . _('Or an id is not a '
-                            . 'whole number, such as "%". Nothing is read or '
-                            . 'written.')
+                        self::_bodyNotObject() . ' ' . _('Or ids holds an id '
+                            . 'that is not a whole number, such as "%". '
+                            . 'Nothing is read or written.')
                     )
                     + ('host' === $class
                         ? self::_errorResponse(
@@ -4806,11 +4806,13 @@ class OpenAPI extends FOGBase
                 'ids' => [
                     'type' => 'array',
                     'items' => ['type' => 'integer'],
-                    'description' => _('The objects to apply these values '
-                        . 'to. A string of digits, such as "7", is also '
-                        . 'accepted. An empty or absent list matches nothing '
-                        . 'and edits nothing. A value that is not a whole '
-                        . 'number, such as "%", answers 400.')
+                    'description' => _('A list of whole numbers: the objects '
+                        . 'to apply these values to. A string of digits, '
+                        . 'such as "7", and a whole float, such as 7.0, are '
+                        . 'also accepted, and so is a single whole id in '
+                        . 'place of the list. An empty or absent list '
+                        . 'matches nothing and edits nothing. An id that is '
+                        . 'not a whole number, such as "%", answers 400.')
                 ]
             ]
         ];

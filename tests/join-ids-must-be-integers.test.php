@@ -9,11 +9,15 @@
  *
  * What this pins, driving _joiningUpdate() against a fake database:
  *
- *   1. ids of ["%"], ["*"], [], ["1a"], [0], [-1], a bare string "%", a
- *      number and an absent ids are refused with a 400.
+ *   1. A value that is not a whole number is refused with a 400: ["%"],
+ *      ["*"], ["1a"], ["-1"], [" 1"], [1, "%"], "%", [1.5], 1.5, a bool, a
+ *      null element and a nested array.
  *   2. A refusal reads and writes nothing: no SELECT on `users` and no write.
- *   3. [1, "2"] is accepted and the join runs (control: the guard is not a
- *      blanket refusal).
+ *   3. Every input that worked before still works. Absent, [], "" and null
+ *      match nothing (`1=0`, no write). [0] and [-1] bind 0 and -1. [1, "2"],
+ *      ["007"], 5, "5" and [7.0] are accepted and write.
+ *   4. Group::addImage() refuses "%" and clears the image for false.
+ *   5. POST /group/join looks a name up with IN, never LIKE.
  *
  * DB-free. FogTestHarness::fakeDb() logs every prepared statement.
  *
@@ -37,7 +41,12 @@ $cols = $userVars['databaseFields'];
 // listem() reads through the PDO layer. Name the id so the row survives.
 $db->pdo->rowCount = 1;
 $db->pdo->countValue = 0;
-$db->pdo->rowFactory = function ($columns, $n) use ($cols) {
+$db->pdo->rowFactory = function ($columns, $n) use ($cols, $db) {
+    // prepare() logs the statement before it builds the rows. A statement
+    // that matches nothing (`WHERE 1=0`) answers no row, as a real server.
+    if (false !== strpos((string)end($db->pdo->log), '1=0')) {
+        return null;
+    }
     $row = [];
     foreach ($columns as $col) {
         $row[$col] = '';
@@ -101,12 +110,23 @@ $join = function ($body) use ($classVars, $db, $writes) {
         $code = (int)$e->getCode();
     }
     $reads = 0;
+    $noMatch = 0;
     foreach (array_slice($db->pdo->log, $from) as $sql) {
         if (false !== strpos($sql, '`users`')) {
             $reads++;
         }
+        if (false !== strpos($sql, '1=0')) {
+            $noMatch++;
+        }
     }
-    return [$msg, $code, $reads, count($writes)];
+    return [
+        $msg,
+        $code,
+        $reads,
+        count($writes),
+        $noMatch,
+        implode("\n", array_slice($db->pdo->log, $from))
+    ];
 };
 
 // A value that is not a whole number is refused before any read or write.
@@ -118,7 +138,8 @@ $refused = [
     'ids [" 1"]' => ['ids' => [' 1'], 'display' => 'x'],
     'ids [1, "%"]' => ['ids' => [1, '%'], 'display' => 'x'],
     'ids "%" (a string)' => ['ids' => '%', 'display' => 'x'],
-    'ids 5 (a number)' => ['ids' => 5, 'display' => 'x'],
+    'ids 1.5 (a scalar)' => ['ids' => 1.5, 'display' => 'x'],
+    'ids true (a scalar)' => ['ids' => true, 'display' => 'x'],
     'ids [1.5]' => ['ids' => [1.5], 'display' => 'x'],
     'ids [true]' => ['ids' => [true], 'display' => 'x'],
     'ids [null]' => ['ids' => [null], 'display' => 'x'],
@@ -131,22 +152,42 @@ foreach ($refused as $label => $body) {
     $t->check("$label writes nothing (writes $nWrites)", 0 === $nWrites);
 }
 
-// Absent, empty and non-positive ints keep the old answer: no error. The
-// fake database answers id 1 to any read, so only the code is pinned here.
+// Absent, empty, '' and null keep the old answer: no error, nothing matches
+// (the empty IN compiles to `1=0`), nothing is written.
 foreach ([
     'ids absent' => ['display' => 'x'],
     'ids []' => ['ids' => [], 'display' => 'x'],
-    'ids [0]' => ['ids' => [0], 'display' => 'x'],
-    'ids [-1]' => ['ids' => [-1], 'display' => 'x'],
+    'ids ""' => ['ids' => '', 'display' => 'x'],
+    'ids null' => ['ids' => null, 'display' => 'x'],
 ] as $label => $body) {
-    list($msg, $code) = $join($body);
+    list($msg, $code, , $nWrites, $noMatch) = $join($body);
     $t->check("$label is not refused (code $code, '$msg')", 0 === $code);
+    $t->check("$label matches nothing (1=0 in $noMatch statements)", $noMatch > 0);
+    $t->check("$label writes nothing (writes $nWrites)", 0 === $nWrites);
 }
 
-// Control: whole numbers, as int or digit string, run the join and write.
+// Ints of 0 or less are kept and bound as given: they match no row.
+foreach ([
+    'ids [0]' => [0, 0],
+    'ids [-1]' => [-1, -1],
+] as $label => $pair) {
+    list($msg, $code, , , , $sqlText) = $join(['ids' => [$pair[0]], 'display' => 'x']);
+    $t->check("$label is not refused (code $code, '$msg')", 0 === $code);
+    $t->check(
+        "$label reads with IN ('{$pair[1]}')",
+        false !== strpos($sqlText, "IN ('{$pair[1]}')")
+    );
+}
+
+// Control: whole numbers run the join and write. A bare whole id is a list
+// of one; a whole float is that int.
 foreach ([
     'ids [1, "2"]' => [1, '2'],
     'ids ["007"]' => ['007'],
+    'ids 5' => 5,
+    'ids "5"' => '5',
+    'ids [7.0]' => [7.0],
+    'ids 7.0' => 7.0,
 ] as $label => $ids) {
     list($msg, $code, $reads, $nWrites) = $join(['ids' => $ids, 'display' => 'Whole']);
     $t->check("$label is accepted (code $code, '$msg')", 0 === $code && '' === $msg);
@@ -165,6 +206,17 @@ try {
 $t->check(
     "Group::addImage('%') is refused (got '$groupRefused')",
     false !== strpos($groupRefused, 'Select a valid image')
+);
+// false cleared the image before, as null and '' do. It is not refused.
+$falseRefused = '';
+try {
+    (new FOG\Items\Group())->addImage(false);
+} catch (\Throwable $e) {
+    $falseRefused = $e->getMessage();
+}
+$t->check(
+    "Group::addImage(false) is not refused (got '$falseRefused')",
+    false === strpos($falseRefused, 'Select a valid image')
 );
 
 // POST /group/join looks an existing name up exactly. A scalar '%' compiled

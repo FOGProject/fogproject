@@ -1140,8 +1140,8 @@ class Group extends FOGController
     /**
      * Add image to all hosts.
      *
-     * @param int|string|null $imageID the image id to associate; a request
-     *                                 body can send any string
+     * @param int|string|bool|null $imageID the image id to associate; a
+     *                                      request body can send any value
      *
      * @throws Exception
      *
@@ -1149,10 +1149,10 @@ class Group extends FOGController
      */
     public function addImage($imageID)
     {
-        // An empty value clears the image. Anything else must be a whole
-        // number: '%' is not numeric, so it skipped the check below and was
-        // written as the imageID (#2843).
-        if (null !== $imageID && '' !== $imageID
+        // An empty value (null, '' or false) clears the image. Anything else
+        // must be a whole number: '%' is not numeric, so it skipped the
+        // check below and was written as the imageID (#2843).
+        if (null !== $imageID && '' !== $imageID && false !== $imageID
             && !is_int($imageID)
             && !ctype_digit((string)$imageID)
         ) {
