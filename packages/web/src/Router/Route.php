@@ -17669,10 +17669,14 @@ class Route extends FOGBase
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
 
+            // Scorecard row 40: a class with no `name` field answers
+            // {"data": []}, as it always did, but without reading the
+            // missing key and without the query that read made fail.
+            $nameColumn = $classVars['databaseFields']['name'] ?? null;
             $sql = 'SELECT `'
                 . $classVars['databaseFields']['id']
                 . '`,`'
-                . $classVars['databaseFields']['name']
+                . (string)$nameColumn
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -17712,7 +17716,9 @@ class Route extends FOGBase
                 )
             );
             // false from get() (a failed query) reads as an empty list. See ids().
-            $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+            $vals = null === $nameColumn
+                ? []
+                : (self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: []);
             // Same value oracle listem() answers per row, and worse here:
             // this route returns only id and name, so there is no value for
             // maskSensitiveSetting() to strip and the row's mere presence IS

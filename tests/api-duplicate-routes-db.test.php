@@ -69,9 +69,48 @@ class DupFakeSsh
         return $this;
     }
 
+    /**
+     * The node's files: path => bytes, kept in a JSON file the test seeds and
+     * reads, because each request is a new child process.
+     *
+     * @return array
+     */
+    private function files()
+    {
+        $fs = (string)getenv('SNAP_SSH_FS');
+        if ('' === $fs) {
+            return [];
+        }
+
+        return json_decode((string)file_get_contents($fs), true) ?: [];
+    }
+
+    private function saveFiles(array $files)
+    {
+        $fs = (string)getenv('SNAP_SSH_FS');
+        if ('' !== $fs) {
+            file_put_contents($fs, json_encode($files));
+        }
+    }
+
     public function exists($path)
     {
-        return false;
+        return array_key_exists($path, $this->files());
+    }
+
+    public function sftp_rename($from, $to)
+    {
+        $this->note('rename ' . $from . ' ' . $to);
+        $files = $this->files();
+        // SFTP rename does not overwrite.
+        if (!array_key_exists($from, $files) || array_key_exists($to, $files)) {
+            return false;
+        }
+        $files[$to] = $files[$from];
+        unset($files[$from]);
+        $this->saveFiles($files);
+
+        return true;
     }
 
     public function sftp_mkdir($dir)
@@ -84,6 +123,9 @@ class DupFakeSsh
     public function unlinkFile($path)
     {
         $this->note('unlink ' . $path);
+        $files = $this->files();
+        unset($files[$path]);
+        $this->saveFiles($files);
 
         return true;
     }
@@ -91,6 +133,9 @@ class DupFakeSsh
     public function put($src, $dest)
     {
         $this->note('put ' . $dest);
+        $files = $this->files();
+        $files[$dest] = (string)file_get_contents($src);
+        $this->saveFiles($files);
         if (is_array($this->race)) {
             wsafePdo((string)getenv('SNAP_REAL_DB'))
                 ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
@@ -204,10 +249,19 @@ $multipart = static function (array $fields, $fileName, $content) {
 
     return ['multipart/form-data; boundary=' . $boundary, $body];
 };
-$upload = static function ($prefix, $name, $file, $race) use ($req, $multipart, $sshLog) {
+$sshFs = tempnam(sys_get_temp_dir(), 'fog-dup-fs-');
+// The node's files, path => bytes. Each request starts from what this holds.
+$setFiles = static function (array $files) use ($sshFs) {
+    file_put_contents($sshFs, json_encode($files));
+};
+$getFiles = static function () use ($sshFs) {
+    return json_decode((string)file_get_contents($sshFs), true) ?: [];
+};
+$setFiles([]);
+$upload = static function ($prefix, $name, $file, $race, $extra = []) use ($req, $multipart, $sshLog, $sshFs) {
     file_put_contents($sshLog, '');
-    list($type, $body) = $multipart(['snapin' => $name], $file, 'payload-' . $file);
-    $headers = ['CONTENT_TYPE' => $type, 'SNAP_SSH_LOG' => $sshLog];
+    list($type, $body) = $multipart(['snapin' => $name] + $extra, $file, 'payload-' . $file);
+    $headers = ['CONTENT_TYPE' => $type, 'SNAP_SSH_LOG' => $sshLog, 'SNAP_SSH_FS' => $sshFs];
     if (null !== $race) {
         $headers['SNAP_DUP_RACE'] = json_encode($race);
     }
@@ -250,22 +304,64 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     );
     $t->check("$label createwithfile: no association row was written", 0 === $count('snapinGroupAssoc'));
 
-    // A rival row that names the same file keeps it: it needs the file.
+    // A rival row that names the same file keeps it: it needs the file. The
+    // rival lands during the upload, so the pre-check cannot see it. The
+    // refused create takes only its own temporary file off the node.
     $pdo->exec('DELETE FROM `snapins`');
     $rival = $random('rival-');
     $file = $random('shared-') . '.bin';
+    $setFiles(['/opt/fog/snapin/' . $file => 'RIVAL-BYTES']);
     $r = $upload($prefix, $rival, $file, ['name' => $rival, 'file' => $file]);
     $t->check("$label createwithfile: a rival on the same file answers 409", 409 === $r['status']);
     $t->check(
-        "$label createwithfile: a file the rival row names is not removed",
-        false === strpos((string)file_get_contents($sshLog), 'unlink')
+        "$label createwithfile: a file the rival row names keeps its bytes",
+        ['/opt/fog/snapin/' . $file => 'RIVAL-BYTES'] === $getFiles()
+    );
+    $t->check(
+        "$label createwithfile: the final name is never unlinked",
+        false === strpos((string)file_get_contents($sshLog), 'unlink /opt/fog/snapin/' . $file . "\n")
     );
 
-    // No rival: the create still works.
+    // Row 22: another snapin row names the same file on this group. The
+    // create is refused 409 before any node call, and that snapin's file
+    // keeps its bytes.
     $pdo->exec('DELETE FROM `snapins`');
-    $ok = $upload($prefix, $random('fresh-'), $random('ok-') . '.bin', null);
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $file = $random('owned-') . '.bin';
+    $pdo->prepare("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (77, 'owner', ?, '')")->execute([$file]);
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (77, 1, 1)');
+    $setFiles(['/opt/fog/snapin/' . $file => 'OWNER-BYTES']);
+    $before = $dump('snapins');
+    $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check("$label createwithfile: a file another snapin names answers 409 resource.duplicate", 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
+    $t->check("$label createwithfile: errors[] names the field file", ['file'] === $fieldsOf($body));
+    $t->check("$label createwithfile: that refusal made no node call", '' === (string)file_get_contents($sshLog));
+    $t->check("$label createwithfile: the other snapin's file keeps its bytes", ['/opt/fog/snapin/' . $file => 'OWNER-BYTES'] === $getFiles());
+    $t->check("$label createwithfile: and no row was added", $before === $dump('snapins'));
+
+    // The same file name on another group is not a collision.
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $pdo->exec("INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'other')");
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (77, 2, 1)');
+    $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
+    $t->check("$label createwithfile: the same file on another group is allowed", in_array($r['status'], $v1 ? [201] : [200, 201], true));
+    $pdo->exec("DELETE FROM `nfsGroups` WHERE `ngID` = 2");
+
+    // No rival: the create still works, and the upload takes the place of a
+    // file no snapin row names, through a temporary name.
+    $pdo->exec('DELETE FROM `snapins`');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $file = $random('ok-') . '.bin';
+    $setFiles(['/opt/fog/snapin/' . $file => 'ORPHAN']);
+    $ok = $upload($prefix, $random('fresh-'), $file, null);
     $t->check("$label createwithfile: with no rival it answers " . ($v1 ? '201' : '200 or 201'), in_array($ok['status'], $v1 ? [201] : [200, 201], true));
     $t->check("$label createwithfile: and stores the row", 1 === $count('snapins'));
+    $t->check(
+        "$label createwithfile: the uploaded bytes are at the final name, with no temporary file left",
+        ['/opt/fog/snapin/' . $file => 'payload-' . $file] === $getFiles()
+    );
+    $setFiles([]);
 }
 
 // b. import ------------------------------------------------------------------
@@ -331,4 +427,5 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
 }
 
 @unlink($sshLog);
+@unlink($sshFs);
 $t->finish();

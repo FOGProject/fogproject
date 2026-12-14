@@ -483,14 +483,17 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
 foreach (['list', 'count', 'names', 'ids'] as $route) {
     list($line, $sql, , $raw) = readRestCall($route, 'snapinassociation');
     list($n, $hit) = readFragmentCount($sql, 'read', 'snapinAssoc', 'saHostID');
+    // snapinassociation has no `name` field, so names answers {"data": []}
+    // with no query at all (scorecard row 40): nothing to narrow.
+    $none = 'names' === $route;
     $checks->check(
         "1. bounded $route of snapinassociation runs (got: $line)",
-        0 === strpos($line, 'ALLOWED') && $n > 0
+        0 === strpos($line, 'ALLOWED') && ($none ? 0 === $n : $n > 0)
     );
     $checks->check(
         "1. bounded $route of snapinassociation: every query ($n) carries the"
         . " owner fragment on hostID ($hit)",
-        $n > 0 && $hit === $n
+        $none ? 0 === $n : ($n > 0 && $hit === $n)
     );
 }
 // The row query and the count query of a list are both narrowed.
@@ -658,7 +661,7 @@ foreach (['star', 'nosites'] as $who) {
         $checks->check(
             "7. $who: $route of snapinassociation has no owner fragment"
             . " ($n queries, $hit with it)",
-            0 === strpos($line, 'ALLOWED') && $n > 0 && 0 === $hit
+            0 === strpos($line, 'ALLOWED') && ('names' === $route ? 0 === $n : $n > 0) && 0 === $hit
         );
     }
     list($line) = readRestCall('indiv', 'snapinassociation', 12, $who);
@@ -767,25 +770,31 @@ $checks->check(
 // --- 11. ids and names qualify the correlated outer column -----------------
 
 foreach (['ids', 'names'] as $route) {
+    // Neither class has a `name` field, so names answers {"data": []} with no
+    // query (scorecard row 40): there is no column to qualify.
     list($line, $sql) = readRestCall($route, 'snapintask');
     $text = implode("\n", array_column($sql, 1));
     $checks->check(
         "11. bounded $route of snapintask qualifies the job column ($line)",
-        0 === strpos($line, 'ALLOWED') && false !== strpos(
-            $text,
-            '(SELECT `sjHostID` FROM `snapinJobs` WHERE `sjID` = `snapinTasks`.`stJobID`)'
-        )
+        0 === strpos($line, 'ALLOWED') && ('names' === $route
+            ? false === strpos($text, '`snapinTasks`')
+            : false !== strpos(
+                $text,
+                '(SELECT `sjHostID` FROM `snapinJobs` WHERE `sjID` = `snapinTasks`.`stJobID`)'
+            ))
     );
     list($line, $sql) = readRestCall($route, 'multicastsessionassociation');
     $text = implode("\n", array_column($sql, 1));
     $checks->check(
         "11. bounded $route of multicastsessionassociation qualifies the task"
         . " column ($line)",
-        0 === strpos($line, 'ALLOWED') && false !== strpos(
-            $text,
-            '(SELECT `taskHostID` FROM `tasks` WHERE `taskID` = '
-            . '`multicastSessionsAssoc`.`tID`)'
-        )
+        0 === strpos($line, 'ALLOWED') && ('names' === $route
+            ? false === strpos($text, '`multicastSessionsAssoc`')
+            : false !== strpos(
+                $text,
+                '(SELECT `taskHostID` FROM `tasks` WHERE `taskID` = '
+                . '`multicastSessionsAssoc`.`tID`)'
+            ))
     );
 }
 
@@ -795,8 +804,10 @@ list($line, $sql, $caps) = readRestCall('nestednames', 'snapinassociation');
 list($nNest, $hitNest) = readFragmentCount($sql, 'getNames', 'snapinAssoc', 'saHostID');
 list($nOwn, $hitOwn) = readFragmentCount($sql, 'listem', 'snapinAssoc', 'saHostID');
 $checks->check(
+    // snapinassociation has no `name` field: getNames() runs no query on it
+    // (scorecard row 40), so there is nothing to carry a fragment.
     "12. the nested getNames() read ran ($line, $nNest queries)",
-    0 === strpos($line, 'ALLOWED') && $nNest > 0
+    0 === strpos($line, 'ALLOWED') && 0 === $nNest
 );
 $checks->check(
     "12. the nested getNames() builds SQL with no owner fragment ($hitNest)",
