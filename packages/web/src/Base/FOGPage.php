@@ -1677,6 +1677,30 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * Removes the secret fields from a list grid's JSON payload.
+     *
+     * Uses the same Route::stripSensitivePayload() the REST emitter uses,
+     * so both tiers (list payload: tier 1 and tier 2) and plugin-declared
+     * fields apply. A payload that does not decode to an array is returned
+     * unchanged.
+     *
+     * @param string $json The grid payload from Route::getData().
+     *
+     * @return string
+     */
+    protected static function stripGridPayload($json)
+    {
+        $payload = json_decode((string)$json, true);
+        if (!is_array($payload)) {
+            return $json;
+        }
+        return json_encode(
+            Route::stripSensitivePayload($payload),
+            JSON_UNESCAPED_UNICODE
+        );
+    }
+
+    /**
      * Page default index
      *
      * @return void
@@ -1723,7 +1747,14 @@ abstract class FOGPage extends FOGBase
                     );
                     $data = Route::getData();
                 }
-                echo $data;
+                // Strip last: after the hook and after the scope re-list, so
+                // neither can hand back a field the strip removed and no
+                // path skips it. listem() returns rows whole on purpose
+                // (LDAP bind, StorageGroup, the Product Keys report read the
+                // values), so the grid emitter is where they leave. Without
+                // this the storagenode grid sent every node's FTP pass and
+                // key to any storagenode.view holder.
+                echo self::stripGridPayload($data);
                 exit;
             }
             if ($node == 'ipxe') {
