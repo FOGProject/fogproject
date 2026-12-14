@@ -27,7 +27,7 @@
 require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('copied-value-secrets-redaction');
-FogTestHarness::fakeDb();
+$db = FogTestHarness::fakeDb();
 
 use FOG\Auth\Redaction;
 use FOG\Items\Printer;
@@ -73,6 +73,32 @@ foreach ($cases as list($key, $cls, $field, $secret)) {
     );
 }
 
+// The real caller: Audit::changes() stores a redacted row, with no value.
+$bound = [];
+$db->responder = function ($sql, $params) use (&$bound) {
+    if (0 === strpos($sql, 'INSERT INTO `auditChange`')) {
+        $bound[] = $params;
+    }
+    return null;
+};
+$header = (new \FOG\Items\AuditLog())->set('id', 5);
+\FOG\Audit\Audit::changes(
+    $header,
+    new Snapin(),
+    7,
+    ['runWithArgs' => ['-pw old-hunter2', '-pw new-hunter2']]
+);
+$stored = json_encode($bound);
+$t->check(
+    'Audit::changes() writes a row for the Snapin runWithArgs change',
+    '[]' !== $stored
+);
+$t->check(
+    'the Snapin runWithArgs audit row is redacted and carries no value',
+    false === strpos($stored, 'hunter2')
+    && false !== strpos($stored, ':acRedacted_insert":1')
+);
+
 // An ordinary field of the same models is still recorded.
 $t->check(
     'printer.name is still recorded',
@@ -87,10 +113,9 @@ $emitted = [
     'pxemenuoptions' => ['params' => 'p', 'name' => 'x'],
 ];
 foreach ($emitted as $class => $row) {
-    $stripped = Route::stripSensitive($class, $row);
     $t->check(
-        "$class: single GET and list payloads are byte-identical",
-        $row === $stripped
+        "$class: a single GET payload (always tier only) is byte-identical",
+        $row === Route::stripSensitive($class, $row, true)
     );
     $t->check(
         "$class: a list payload (both tiers) is byte-identical",

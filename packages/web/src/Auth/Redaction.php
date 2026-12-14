@@ -43,7 +43,8 @@ use FOG\Router\Route;
  * not anyone remembered to declare it, and the cost of forgetting is a
  * redacted field rather than a leaked one.
  *
- * THREE LAYERS, because one was what failed:
+ * THREE LAYERS, because one was what failed, plus a fourth list that is not
+ * a layer of Route's emit tiers (item 4):
  *
  *   1. CREDENTIAL_PATTERN over the friendly key. Modeled directly on
  *      Route::SENSITIVE_SETTING_PATTERN, which exists so a credential
@@ -62,6 +63,11 @@ use FOG\Router\Route;
  *   3. tests/audit-redaction-coverage.test.php, which walks every model and
  *      fails on a key that matches the pattern and is classified nowhere. A
  *      new credential column is caught by CI, not by memory.
+ *   4. COPIED_VALUE_SECRETS, for values that may embed a credential and
+ *      match neither the pattern nor Route's registry (Printer uri, Snapin
+ *      args and runWithArgs, PXEMenuOptions params). It is a copy-site list
+ *      only: values() and the edit-conflict entry read it. It is NOT a
+ *      Route emit tier, so API reads, filters and exports keep the values.
  *
  * TIER-2 SEMANTICS FOR BOTH TIERS. Route's tier 1 is stripped from lists and
  * kept on a single GET; it holds list-only state such as host.sec_time, not
