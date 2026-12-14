@@ -189,7 +189,7 @@ unchanged. A 1.x consumer therefore works against 2.0 with no change.
 
 | Part | In the 1.x subset |
 |---|---|
-| Wire events | `task.completed`, `task.failed`, `task.canceled`. No other event is sent |
+| Wire events | `task.completed`, `task.failed`, `task.canceled`. No other event is sent, except `webhook.test`: `POST /webhook/{id}/test` delivers one to that endpoint, with `data: {endpoint}` and the same headers and signature. The v1 OpenAPI document lists all four under `webhooks` |
 | Catalog (Decision 1) | Unchanged. The other names stay reserved for 2.0 or a later 1.x |
 | Payload rules (Decision 1) | All of them: `id`, `type`, `occurredAt` (UTC with `Z`), `data` with ids only, no secret |
 | Delivery contract (Decision 2) | All of it: event id, headers, signing string, 300 s replay window, 10 s timeout, the retry schedule, no redirects, TLS verification on, the delivery log, pause after 50 dead deliveries, dual-secret rotation for 24 hours |

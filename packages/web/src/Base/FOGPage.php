@@ -2916,14 +2916,7 @@ abstract class FOGPage extends FOGBase
                 ]
             );
             // 403 for "and hosts" without host.delete (#2550).
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
         }
         $this->jsonSend($code, $msg);
     }
@@ -4622,14 +4615,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $hook = "{$ucnode}_DELETE_FAIL";
             // 403 for "and hosts" without host.delete (#2550).
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
@@ -5916,10 +5902,10 @@ abstract class FOGPage extends FOGBase
      */
     protected static function importFailure(\Exception $e, bool $serverFault): array
     {
+        // A refusal the import's own gates gave the code 403 (a site check)
+        // stays a 403 and not a 400.
         return [
-            $serverFault ?
-            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::failureCode($e, $serverFault),
             [
                 'error' => $e->getMessage(),
                 'title' => _('Import Failed')
@@ -6096,7 +6082,14 @@ abstract class FOGPage extends FOGBase
             // length limit: with 1000, a longer row (a host with many
             // fields) was cut and its tail came back as a broken extra row.
             // A JSON row is the next prepared one; false ends the file.
-            $nextRow = function () use ($fh, $isJson, &$jsonRows, &$jsonNext) {
+            // The site check below reads every row ahead of the import and
+            // then replaces this reader with one over those rows, in order.
+            $nextRow = function () use (
+                $fh,
+                $isJson,
+                &$jsonRows,
+                &$jsonNext
+            ) {
                 if (!$isJson) {
                     return fgetcsv($fh, 0, ',');
                 }
@@ -6147,6 +6140,60 @@ abstract class FOGPage extends FOGBase
             // When the first row was a header we consumed it above; otherwise
             // it is the first data row and must still be processed. JSON
             // rows are all still unread, as its header is built, not read.
+            // A restricted user may put a host only in a site they belong to,
+            // never the catch-all (Site::assertCanManage()). Every row's site
+            // is checked before any row is applied, so a refusal (403)
+            // writes nothing: the lenient row loop below would otherwise turn
+            // a refused add into a warning and report the import as done.
+            if ($isHost
+                && isset($assocConfig['site'])
+                && !Authorization::isUnrestricted()
+            ) {
+                $assocCol = $headerMode ?
+                    (isset($headerMap['associations']) ?
+                        $headerMap['associations'] :
+                        null) :
+                    $assocIndex;
+                $rest = [];
+                while (false !== ($row = $nextRow())) {
+                    $rest[] = $row;
+                }
+                $bufferAt = 0;
+                $nextRow = function () use ($rest, &$bufferAt) {
+                    return isset($rest[$bufferAt]) ?
+                        $rest[$bufferAt++] :
+                        false;
+                };
+                $checkRows = $rest;
+                if (!$headerMode && !$isJson && false !== $firstRow) {
+                    array_unshift($checkRows, $firstRow);
+                }
+                $wantedSites = [];
+                foreach ($checkRows as $checkRow) {
+                    if (null === $assocCol
+                        || !is_array($checkRow)
+                        || !isset($checkRow[$assocCol])
+                    ) {
+                        continue;
+                    }
+                    $parsed = self::parseAssociationCell($checkRow[$assocCol]);
+                    if (!isset($parsed['site'])) {
+                        continue;
+                    }
+                    $unresolvedSites = [];
+                    $siteIds = self::resolveAssociationIds(
+                        $assocConfig['site']['class'],
+                        $assocConfig['site']['namefield'],
+                        $parsed['site'],
+                        $unresolvedSites
+                    );
+                    // applyHostSite() uses only the first id of a row.
+                    if (count($siteIds) > 0) {
+                        $wantedSites[] = $siteIds[0];
+                    }
+                }
+                Site::assertCanManage($wantedSites, 'host.create');
+            }
             $data = ($headerMode || $isJson) ? $nextRow() : $firstRow;
             while ($data !== false) {
                 $rowNum++;

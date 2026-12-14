@@ -377,7 +377,7 @@ class UserManagement extends FOGPage
                 );
             }
             // Before the insert, so a refused post creates nothing.
-            $this->assertPostedSiteExists();
+            $this->assertPostedSiteAllowed('user');
             $User = (new User())
                 ->set('name', $user)
                 ->set('password', $password)
@@ -405,11 +405,8 @@ class UserManagement extends FOGPage
             if ($e instanceof ServerFault) {
                 $serverFault = true;
             }
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            // Code 403 is a refusal (a site the user may not manage).
+            $code = self::failureCode($e, $serverFault);
             $hook = 'USER_ADD_FAIL';
             $msg = json_encode(
                 [

@@ -991,6 +991,9 @@ msgstr ""
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
+msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -1342,12 +1345,37 @@ msgid "A sync item with this name exists."
 msgstr "使用此名称的主机名已经存在。"
 
 #, fuzzy
+msgid "A task completed"
+msgstr "已被破坏"
+
+#, fuzzy
+msgid "A task failed"
+msgstr "加载失败： %s"
+
+msgid "A task failed, or can never run, or a hostless task never reported. `data.stateID` says which state it moved to."
+msgstr ""
+
+msgid "A task moved to Complete."
+msgstr ""
+
+#, fuzzy
 msgid "A task state already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
 msgid "A task type already exists with this name!"
 msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "A task was canceled"
+msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "A task was canceled."
+msgstr "加载失败： %s"
+
+msgid "A test delivery"
+msgstr ""
 
 msgid "A test message is queued. The sender sends it on its next pass."
 msgstr ""
@@ -1485,6 +1513,10 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 msgid "Accepted for v6."
+msgstr ""
+
+#, php-format
+msgid "Accepted. Answer within %d seconds."
 msgstr ""
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
@@ -2183,6 +2215,9 @@ msgid "An expiry is required. The token approves enrollments until it is spent o
 msgstr ""
 
 msgid "An http or https URL. It must pass the URL guard."
+msgstr ""
+
+msgid "An id that matches no object is skipped: nothing is written for it and the answer is still 202."
 msgstr ""
 
 msgid "An image already exists with this name!"
@@ -3576,6 +3611,14 @@ msgstr "调度"
 msgid "Clear selected"
 msgstr "删除所选"
 
+#, fuzzy
+msgid "Cleared the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Cleared the catch-all site (site deleted)"
+msgstr "无法创建管理单元工作"
+
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
@@ -3876,6 +3919,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Could not apply %s: %s"
 msgstr "无法更新"
+
+#, fuzzy
+msgid "Could not check for the catch-all site, so the change is refused"
+msgstr "无法创建管理单元工作"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
@@ -4348,6 +4395,10 @@ msgstr ""
 
 msgid "Created. The body is the new snapin, the same shape as GET /snapin/{id}."
 msgstr ""
+
+#, fuzzy
+msgid "Creating an item adds it to the boot menu."
+msgstr "事件必须是字符串"
 
 msgid "Credentials"
 msgstr ""
@@ -11094,6 +11145,9 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+msgid "Null for a task that has no host."
+msgstr ""
+
 msgid "Null when this is the first page."
 msgstr ""
 
@@ -11359,6 +11413,14 @@ msgstr "您只能分配"
 #, fuzzy
 msgid "Only an administrator may grant full access."
 msgstr "修改组"
+
+#, fuzzy
+msgid "Only an unrestricted user can change the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Only an unrestricted user can delete the catch-all site"
+msgstr "无法创建管理单元工作"
 
 msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
 msgstr ""
@@ -12686,8 +12748,35 @@ msgstr ""
 msgid "Refused"
 msgstr ""
 
+#, fuzzy
+msgid "Refused: could not check for the catch-all site"
+msgstr "无法创建管理单元工作"
+
 msgid "Refused: the change to this retention window could not be recorded in the audit log, and shortening a window that cannot be recorded is exactly what the audit log is for"
 msgstr ""
+
+msgid "Refused: the site is not one of the caller's sites"
+msgstr ""
+
+#, php-format
+msgid "Refused: tried to add %s %d, which the caller cannot see"
+msgstr ""
+
+#, fuzzy
+msgid "Refused: tried to change the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Refused: tried to clear the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Refused: tried to delete the catch-all site"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Refused: tried to set the catch-all site"
+msgstr "无法创建管理单元工作"
 
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
@@ -13019,6 +13108,9 @@ msgid "Requested. The FOGNetworkServices service applies it. Then you have %d se
 msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
+msgstr ""
+
+msgid "Requests FOG sends to a registered webhook endpoint."
 msgstr ""
 
 #, fuzzy
@@ -14015,6 +14107,9 @@ msgstr ""
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr ""
 
+msgid "Sent once when a client calls `POST /webhook/{id}/test`, to that endpoint only. It carries no task: `data.endpoint` is the endpoint id."
+msgstr ""
+
 msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
 msgstr ""
 
@@ -14223,6 +14318,10 @@ msgstr "服务更新失败"
 #, fuzzy
 msgid "Set on all"
 msgstr "服务更新失败"
+
+#, fuzzy
+msgid "Set the catch-all site"
+msgstr "无法创建管理单元工作"
 
 msgid "Set the options on Windows DHCP and others."
 msgstr ""
@@ -14483,6 +14582,9 @@ msgstr "存储节点创建"
 #, fuzzy
 msgid "Site added!"
 msgstr "打印机名称"
+
+msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
 
 #, fuzzy
 msgid "Site only"
@@ -16318,6 +16420,10 @@ msgstr ""
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr ""
 
+#, php-format
+msgid "The body of a `%s` delivery (ADR 0051 Decision 1). A consumer must ignore a member it does not know: a later release can add keys."
+msgstr ""
+
 #, fuzzy
 msgid "The boot directory cannot be read."
 msgstr "|文件或无法达成通道"
@@ -16515,10 +16621,26 @@ msgstr "不复存在"
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
+msgid "The event id, the same as `id` in the body. It is the same on every retry and for every endpoint that gets the event, so dedupe on it."
+msgstr ""
+
+#, fuzzy
+msgid "The event id. Dedupe on it."
+msgstr "打印机更新失败！"
+
 msgid "The events must be a list of task.completed, task.failed, task.canceled or task.*."
 msgstr ""
 
 msgid "The events to send. An empty list is every event."
+msgstr ""
+
+msgid "The example names no existing record; set the ids before sending."
+msgstr ""
+
+msgid "The example values are placeholders. Edit them before you send the request."
+msgstr ""
+
+msgid "The example values are placeholders. Edit them before you send the request. Sending it creates an account that can sign in."
 msgstr ""
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
@@ -16672,6 +16794,10 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
+#, fuzzy
+msgid "The id of the endpoint the test is for."
+msgstr "有此服务器上没有组。"
+
 msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
 msgstr ""
 
@@ -16711,6 +16837,9 @@ msgid "The identity provider sent no %s claim"
 msgstr ""
 
 msgid "The identity provider sent no code"
+msgstr ""
+
+msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
 #, fuzzy
@@ -17817,6 +17946,10 @@ msgstr "有此服务器上没有组。"
 msgid "The winget source has no version"
 msgstr ""
 
+#, fuzzy
+msgid "The wire name of the event."
+msgstr "无法读取临时文件"
+
 msgid "Their value"
 msgstr ""
 
@@ -18330,6 +18463,11 @@ msgstr ""
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
+#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
+#, php-format
+msgid "This page shows the unversioned OpenAPI %1$s document. The v1 document, OpenAPI %2$s with webhooks and request examples, is at %3$s."
+msgstr ""
+
 #, php-format
 msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
@@ -18672,6 +18810,10 @@ msgstr "存储组更新"
 msgid "Transport to the master storage node failed, or the row would not save after the file had landed."
 msgstr ""
 
+#, php-format
+msgid "Treated as a failed attempt and retried: %s (ADR 0051). Each delay varies by up to %d%% either way. Any status that is not 2xx, a redirect, a timeout and a refused connection all count. After the last retry the delivery is dead. After %d dead deliveries in a row the endpoint is paused: FOG sends it nothing until a client resumes it with `paused: false` on `PUT /webhook/{id}`."
+msgstr ""
+
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
 msgstr ""
 
@@ -18736,6 +18878,9 @@ msgid "UEFI, state unreadable"
 msgstr ""
 
 msgid "URL"
+msgstr ""
+
+msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
@@ -18953,6 +19098,9 @@ msgstr ""
 #, fuzzy
 msgid "Unit of time must be a string"
 msgstr "事件必须是字符串"
+
+msgid "Unix seconds at the time of this attempt. A retry carries a new value."
+msgstr ""
 
 msgid "Unknown"
 msgstr "未知"
@@ -19526,6 +19674,9 @@ msgstr "加载失败： %s"
 msgid "Verify an image on every storage node"
 msgstr ""
 
+msgid "Verify every delivery before you trust it. The body is JSON, with `Content-Type: application/json`. The signature header is `v1=` and the lowercase hex HMAC-SHA256 of the string `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`, keyed with the endpoint secret. Use the raw bytes you received, not a re-encoded copy. In the 24 hours after a secret rotation the header holds two `v1=` values, comma separated, the current secret first. Accept the delivery if one of them matches. Compare in constant time. Reject a timestamp more than 300 seconds from your clock. FOG does not follow redirects. Delivery is at least once: dedupe on `X-FOG-Delivery`."
+msgstr ""
+
 msgid "Version"
 msgstr "版"
 
@@ -19969,6 +20120,12 @@ msgstr ""
 msgid "You are only allowed to assign"
 msgstr "您只能分配"
 
+msgid "You can add only the objects you can see to a site"
+msgstr ""
+
+msgid "You can change only the sites you belong to"
+msgstr ""
+
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
 
@@ -20211,6 +20368,9 @@ msgid "`imagetransfer.not_verified`: no node holds a verified copy of the curren
 msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
+msgstr ""
+
+msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"

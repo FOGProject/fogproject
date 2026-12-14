@@ -68,6 +68,10 @@ version and does not nest.
 - They are **not** marked deprecated in 1.x. A Deprecation header on every
   call would be noise to every existing script. **Provisional.**
 - They are documented as the second entry in `servers[]`.
+- A fix that narrows access, and answers with a status the route already
+  documents (403, 404, 409), is not a contract break. It needs a row in the
+  release notes' status-code table. Examples: the duplicate create answers
+  409 (#2756), and the catch-all and site management gate answers 403 (#2748).
 
 ### 3. What `v1` adds over the unversioned routes
 
@@ -147,6 +151,13 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
 - `servers[0]` is `<webroot>api/v1`. `servers[1]` is the bare webroot,
   described as the frozen unversioned contract. A generator uses
   `servers[0]`, so a newly generated client targets v1.
+- Amended 2026-12-14 (1.7.2): the v1 document is OpenAPI 3.1.0. A dialect
+  change is allowed here because section 9 leaves v1 unfrozen until
+  1.7.2. The unversioned document stays 3.0.3, because it is frozen. One pass,
+  `OpenAPI::_to31()`, respells the generator's 3.0 output for v1 only. The
+  v1 `info.version` is `1.1.0`: the additions are the 3.1 dialect, a
+  top-level `webhooks` (ADR 0051 Decision 6) and request examples. The
+  API Documentation page keeps rendering the unversioned document.
 
 ### 8. The 2.0 stance
 

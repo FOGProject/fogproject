@@ -276,13 +276,19 @@ class BundleManagement extends FOGPage
     /**
      * Builds the field list shared by the create form and the General tab.
      *
-     * @param array $v values keyed name and description
+     * @param array $v    values keyed name and description
+     * @param bool  $edit true on the General tab: each input then declares the
+     *                    model key it writes (#2748). The create form passes
+     *                    nothing, and its markup does not change.
      *
      * @return array
      */
-    private function _fieldsFor(array $v)
+    private function _fieldsFor(array $v, $edit = false)
     {
         $labelClass = 'col-sm-3 col-form-label';
+        $f = static function ($key) use ($edit) {
+            return $edit ? self::fogField($key) : '';
+        };
         return [
             self::makeLabel(
                 $labelClass,
@@ -295,7 +301,11 @@ class BundleManagement extends FOGPage
                 'text',
                 'bundle',
                 $v['name'],
-                true
+                true,
+                false,
+                -1,
+                -1,
+                $f('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -306,7 +316,10 @@ class BundleManagement extends FOGPage
                 'description',
                 _('Description'),
                 'description',
-                $v['description']
+                $v['description'],
+                false,
+                false,
+                $f('description')
             )
         ];
     }
@@ -410,7 +423,8 @@ class BundleManagement extends FOGPage
                     filter_input(INPUT_POST, 'description') ?:
                     $this->obj->get('description')
                 )
-            ]
+            ],
+            true
         );
         $buttons = self::makeButton(
             'general-send',

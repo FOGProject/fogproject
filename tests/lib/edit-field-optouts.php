@@ -1,0 +1,180 @@
+<?php
+/**
+ * The pinned opt-out allowlist of the edit-field identity work (#2748).
+ *
+ * Read by tests/edit-field-ratchet.test.php, and, through efdOptOut() in
+ * tests/lib/edit-field-db.php, by the per-page database tests.
+ *
+ * Per page class, every input name that may carry fogNoField(). An entry is
+ * [reason, writes]:
+ *
+ *   reason: why the input is not declared.
+ *   writes: what a post of that input may write, as one string:
+ *             'none'                      writes nothing
+ *             'columns: a, b'             columns of the edited row; each name
+ *                                         is a model key, or a raw column name
+ *                                         when the column has no model key
+ *             'tables: x, y'              rows of other tables
+ *             'columns: a; tables: x'     both
+ *           The per-page database tests assert exactly this (slice 4a pages);
+ *           the ratchet checks the grammar of every entry.
+ *
+ * An opt-out input that is not on its page's list fails the ratchet, so a new
+ * opt-out is a visible edit to this file. A class with an opt-out input and no
+ * entry fails too (the check fails closed): give it a list, or an empty array.
+ *
+ * The rule: an input is DECLARED when it has one column it chiefly writes.
+ * Its side effects are listed, not hidden: Snapin snapinfileexist is declared
+ * file, and the post also writes hash and size; Printer printertype is
+ * declared config, and the post also writes port when the port is blank. An
+ * input is OPTED OUT when it writes no column, several columns equally, a
+ * secret, or a different model, or when it is posted to another sub.
+ *
+ * The Host list is the set the page opts out today; the reasons come from the
+ * comments beside each input in HostManagement. The `writes` of the slice 2
+ * and 3 pages come from their reasons and from their own database tests.
+ */
+
+const RATCHET_OPTOUTS = [
+    'Host' => [
+        'key' => ['the product key is resolved against the stored one before it is written', 'columns: productKey'],
+        'lastping' => ['server-owned, shown disabled, never posted', 'none'],
+        'agentcheckin' => ['server-owned, shown disabled, never posted', 'none'],
+        'agentupdatestate' => ['server-owned, shown disabled, never posted', 'none'],
+        'agentseats' => ['server-owned, shown disabled, never posted', 'none'],
+        'sbstate' => ['server-owned report of the machine, no editable rendering (ADR 0029)', 'none'],
+        'sbenrollfresh' => ['server-owned, shown read-only', 'none'],
+        'newMac' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
+        'newMacDesc' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
+        'macadd' => ['posts a MAC action, not a host column', 'tables: hostMAC'],
+        'macdescMac' => ['the MAC row editor writes a hostMAC row, not a host column', 'tables: hostMAC'],
+        'macdescDesc' => ['the MAC row editor writes a hostMAC row, not a host column', 'tables: hostMAC'],
+        'macdescHost' => ['the MAC row editor writes a hostMAC row, not a host column', 'tables: hostMAC'],
+        'domainpassword' => ['a secret, never declared', 'columns: ADPass'],
+        // DirectoryRejoin::configure() writes hostDirectory and cancels the
+        // owner's PREPARED placement rows (directoryPlacementIntent).
+        'rejoin_allow_create' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent, hostDirectory'],
+        'rejoin_clear_review' => ['posts a directory operation, not a host column', 'tables: hostDirectory'],
+        'rejoin_clear_attempt' => ['posts a directory operation, not a host column', 'tables: hostDirectory'],
+        // DirectoryPlacementIntent::clearIntentReview() cancels one placement row.
+        'rejoin_clear_intent' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent'],
+        'rejoin_clear_intent_guid' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent'],
+        'rejoin_retry' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent, hostDirectory'],
+        'rejoin_confirm_target' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent, hostDirectory'],
+        'rejoin_target_guid' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent, hostDirectory'],
+        'rejoin_settings_present' => ['posts a directory operation, not a host column', 'tables: directoryPlacementIntent, hostDirectory'],
+        'scheduleCronMin' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronHour' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronDOM' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronMonth' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronDOW' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'pmadd' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'action' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'pu' => ['writes the Inventory row (another model)', 'tables: inventory'],
+        'other1' => ['writes the Inventory row (another model)', 'tables: inventory'],
+        'other2' => ['writes the Inventory row (another model)', 'tables: inventory'],
+        'tme' => ['writes the HostAutoLogout row (another model)', 'tables: hostAutoLogOut'],
+        'site' => ['the site tab writes the site association (another model)', 'tables: siteHostMembers']
+    ],
+    'Group' => [
+        'scheduleCronMin' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronHour' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronDOM' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronMonth' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'scheduleCronDOW' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'pmadd' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'action' => ['writes a powerManagement row (another model)', 'tables: powerManagement'],
+        'site' => ['the site tab writes the site association (another model)', 'tables: siteGroupMembers']
+    ],
+    'UserGroup' => [
+        'site' => ['the site tab writes the site association (another model)', 'tables: siteUserGroupMembers']
+    ],
+    'User' => [
+        'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
+    ],
+    'Image' => [
+        'andFile' => ['the delete confirm box, posted to sub=delete', 'none']
+    ],
+    'Printer' => [
+        'printercopy' => ['fills the other inputs in the browser, writes no column', 'none']
+    ],
+    'Snapin' => [
+        'andFile' => ['the delete confirm box, posted to sub=delete', 'none'],
+        'argTypes' => ['the template picker only pre-fills the command fields in the browser', 'none'],
+        'snapinfile' => ['a file upload: the post turns it into file, hash and size', 'columns: file, hash, size'],
+        'action' => ['the radios set two columns, reboot and shutdown', 'columns: reboot, shutdown'],
+        'snapincmd' => ['a read-only display of the built command', 'none']
+    ],
+    // Slice 3b. The names are per page, not per form: StorageNode `interface`
+    // is declared on the General tab and opted out on the Addresses tab, so
+    // the render check requires a declared `interface` too.
+    'StorageNode' => [
+        'pass' => ['a secret, never declared; the post writes only the pass column', 'columns: pass'],
+        'apikey' => ['a secret, never declared; the post writes only the key column', 'columns: key'],
+        'tlsPin' => ['shown disabled and never posted; service/nodecert.php writes the pin', 'none'],
+        'addressaction' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
+        'removeaddresses[]' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
+        'address' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
+        // The allowlist is by name, so this entry would also excuse an
+        // undeclared General `interface`. It does not: the General `interface`
+        // is guarded by the declared-names list in the render check, which
+        // requires it to be declared. The entry covers the Addresses tab only.
+        'interface' => ['on the Addresses tab only: it writes a nodeAddress row (another model)', 'tables: nodeAddresses']
+    ],
+    'Ipxe' => [
+        'menupassword' => ['a secret held in a separate store (PxeMenuPassword), not a column', 'tables: pxeMenuPasswords'],
+        'networks[]' => ['a scope association written to its own table, not a column', 'tables: pxeMenuScopes']
+    ],
+    // Slice 4a.
+    'Site' => [
+        'catchall' => [
+            'not a $databaseFields key: Site::makeCatchAll() writes siteCatchAll, clears the previous catch-all site and audits the change',
+            'columns: siteCatchAll; tables: auditChange, auditLog'
+        ]
+    ]
+];
+
+/**
+ * Parse a `writes` string.
+ *
+ * @param mixed $writes the entry's writes value
+ *
+ * @return array|null ['columns' => sorted names, 'tables' => sorted names], or
+ *                    null when the value is not a string in the grammar
+ */
+function efoParseWrites($writes)
+{
+    if (!is_string($writes)) {
+        return null;
+    }
+    if ('none' === $writes) {
+        return ['columns' => [], 'tables' => []];
+    }
+    $out = ['columns' => [], 'tables' => []];
+    foreach (explode('; ', $writes) as $part) {
+        if (1 !== preg_match('/^(columns|tables): (\w+(?:, \w+)*)$/', $part, $m)) {
+            return null;
+        }
+        if ([] !== $out[$m[1]]) {
+            return null;
+        }
+        $out[$m[1]] = explode(', ', $m[2]);
+        sort($out[$m[1]]);
+    }
+    return $out;
+}
+
+/**
+ * Is an allowlist entry a [reason, writes] pair, with a reason and a writes
+ * value in the grammar?
+ *
+ * @param mixed $entry the entry
+ *
+ * @return bool
+ */
+function efoEntryOk($entry)
+{
+    return is_array($entry) && 2 === count($entry)
+        && is_string($entry[0] ?? null) && '' !== trim($entry[0])
+        && null !== efoParseWrites($entry[1] ?? null);
+}
