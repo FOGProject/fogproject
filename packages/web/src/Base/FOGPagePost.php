@@ -60,8 +60,10 @@ trait FOGPagePost
         if ($withConflict && $e instanceof EditConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
-        // A taken unique value is a 409 here, as on the API.
-        if ($e instanceof DuplicateKey) {
+        // A taken unique value on an edit save is a 409, as on the API.
+        // Only the edit path passes $withConflict, so create, delete and
+        // import keep their status.
+        if ($withConflict && $e instanceof DuplicateKey) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
