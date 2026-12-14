@@ -39,6 +39,9 @@ class AuditSlotRaceStatement extends \PDOStatement
     /** @var callable|null */
     public static $after = null;
 
+    /** @var string The statement text that fires the hook. */
+    public static $match = 'INSERT INTO `apiRateLimits`';
+
     /**
      * @param array|null $params The parameters.
      *
@@ -48,7 +51,7 @@ class AuditSlotRaceStatement extends \PDOStatement
     public function execute($params = null)
     {
         $ok = parent::execute($params);
-        if (null !== self::$after && false !== strpos($this->queryString, 'INSERT INTO `apiRateLimits`')) {
+        if (null !== self::$after && false !== strpos($this->queryString, self::$match)) {
             $hook = self::$after;
             self::$after = null;
             $hook();
@@ -174,6 +177,50 @@ $pdo->prepare('UPDATE `apiRateLimits` SET `rlKey` = ?, `rlWindow` = ? WHERE `rlK
     ->execute([$prefix . ($cur - 180), $cur - 180, $prefix . $cur]);
 $second = RateLimit::auditSlot('203.0.113.13', 'error=invalid_client', 0);
 $t->check('a second writer in a later window does not count the first carry again (' . json_encode($second) . ')', 0 === $second);
+
+// ---- The carry counts a row only when its own DELETE, at the count it read,
+// removed it. A rival lands between the writer's SELECT and its DELETE.
+$carryRace = static function ($ip, callable $rival) use ($pdo, $seed, $use, $connA, $connB) {
+    $pdo->exec('DELETE FROM `apiRateLimits`');
+    $now = time();
+    $cur = $now - ($now % 60);
+    $prefix = FogTestHarness::callStatic('FOG\Router\RateLimit', '_auditPrefix', [$ip, 'error=invalid_client', 0]);
+    $old = $prefix . ($cur - 60);
+    $seed->execute([$old, $cur - 60, 4]);
+    AuditSlotRaceStatement::$match = 'SELECT `rlKey`';
+    AuditSlotRaceStatement::$after = static function () use ($connB, $rival, $old) {
+        $rival($connB, $old);
+    };
+    $use($connA);
+    $carried = RateLimit::auditSlot($ip, 'error=invalid_client', 0);
+    AuditSlotRaceStatement::$after = null;
+    AuditSlotRaceStatement::$match = 'INSERT INTO `apiRateLimits`';
+    $left = $pdo->prepare('SELECT `rlCount` FROM `apiRateLimits` WHERE `rlKey` = ?');
+    $left->execute([$old]);
+
+    return [$carried, $left->fetchColumn(), $prefix, $cur];
+};
+$minute();
+// A late request of the old window adds one after the writer read the row.
+list($carried, $left, $prefix, $cur) = $carryRace('203.0.113.14', static function ($conn, $key) {
+    $conn->prepare('UPDATE `apiRateLimits` SET `rlCount` = `rlCount` + 1 WHERE `rlKey` = ?')->execute([$key]);
+});
+$t->check(
+    'a row that grew after the read is not counted and is left in place (carried '
+    . json_encode($carried) . ', row count ' . json_encode($left) . ')',
+    0 === $carried && 5 === (int)$left
+);
+// The next writer, as if a minute passed, carries that row once.
+$pdo->prepare('UPDATE `apiRateLimits` SET `rlKey` = ?, `rlWindow` = ? WHERE `rlKey` = ?')
+    ->execute([$prefix . ($cur - 180), $cur - 180, $prefix . $cur]);
+$use($connA);
+$next = RateLimit::auditSlot('203.0.113.14', 'error=invalid_client', 0);
+$t->check('the next writer carries the grown row once (5 - 1 = 4, got ' . json_encode($next) . ')', 4 === $next);
+// Another writer deletes the row after this writer read it.
+list($carried) = $carryRace('203.0.113.15', static function ($conn, $key) {
+    $conn->prepare('DELETE FROM `apiRateLimits` WHERE `rlKey` = ?')->execute([$key]);
+});
+$t->check('a row another writer deleted after the read is not counted (got ' . json_encode($carried) . ')', 0 === $carried);
 
 // ---- The key holds the client row id.
 $pdo->exec('DELETE FROM `apiRateLimits`');
