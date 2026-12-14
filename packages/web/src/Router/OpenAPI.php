@@ -5497,8 +5497,14 @@ class OpenAPI extends FOGBase
                                 ]
                             ]]]
                         ],
+                        '400' => [
+                            'description' => _('The new image name or path is not valid.')
+                        ],
                         '404' => [
                             'description' => _('No such image, or the generation is not archived.')
+                        ],
+                        '500' => [
+                            'description' => _('The new image or the restore request could not be saved. Nothing is left behind.')
                         ]
                     ] + self::_conflictResponse(
                         _('The archive is not on the master node of the '

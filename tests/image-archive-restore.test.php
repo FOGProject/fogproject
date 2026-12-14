@@ -141,6 +141,12 @@ $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.ph
 foreach ($manifest['tables'] as $table) {
     $pdo->exec($table['create']);
 }
+// The manifest holds the tables, not the foreign keys. Section 7a needs the
+// one that makes the request row refuse a source image that is gone.
+$pdo->exec(
+    'ALTER TABLE `imageRestore` ADD CONSTRAINT `fk_iar_source` FOREIGN KEY (`irSourceImageID`) '
+    . 'REFERENCES `images` (`imageID`) ON DELETE CASCADE'
+);
 wsafeSeed($pdo);
 
 $t = new FogChecks();
@@ -173,8 +179,15 @@ $image->execute([2, $long, 'long', 'long one', '1']);
 $image->execute([3, 'scoped', 'scoped', 'denied', '1']);
 $image->execute([9, 'path holder', 'src_gen8', '', '1']);
 $image->execute([10, 'src (generation 7)', 'name_holder', '', '1']);
+// Images for the races and the path edges: 20 is the source a rival deletes
+// or archives away mid-request, 21 has a trailing slash on its path, 22 has a
+// control character in its path, which Image::save() refuses with a 400.
+$image->execute([20, 'race', 'race', '', '1']);
+$image->execute([21, 'slash', 'slash/', '', '1']);
+$image->execute([22, 'ctl', "ct\nl", '', '1']);
+$image->execute([23, 'race2', 'race2', '', '1']);
 $assoc = $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, ?, ?)');
-foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1]] as $a) {
+foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1], [20, 1, 1], [21, 1, 1], [22, 1, 1], [23, 1, 1]] as $a) {
     $assoc->execute($a);
 }
 $archive = $pdo->prepare(
@@ -201,6 +214,10 @@ foreach (
         [3, 2, 5, 'archived', 10],
         [3, 3, 5, 'archived', 10],
         [3, 4, 5, 'archived', 10],
+        [20, 1, 5, 'archived', 10],
+        [23, 1, 5, 'archived', 10],
+        [21, 1, 5, 'archived', 10],
+        [22, 1, 5, 'archived', 10],
     ] as $row
 ) {
     $archive->execute($row);
@@ -519,7 +536,7 @@ $t->check(
 );
 
 // 6. The page subs: the permission each resolves to, and the real handlers.
-$page = static function ($method, $image, $gen) use ($db) {
+$page = static function ($method, $image, $gen, array $extra = []) use ($db) {
     // GET: CSRF::requireForStateChanging() skips it by design, and the CSRF
     // check is not what is under test. The handlers are called directly.
     $r = apiRouteRun(
@@ -536,7 +553,7 @@ $page = static function ($method, $image, $gen) use ($db) {
                 // before the scope listener is asked.
                 'IAR_GEN' => (string)$gen, 'SNAP_PERMS' => 'image.view,image.create,image.delete',
                 'IAR_DENY_IMAGE' => '3',
-            ]
+            ] + $extra
         )
     );
     $out = json_decode(strrchr("\n" . $r['body'], "\n") ?: '', true);
@@ -621,5 +638,80 @@ foreach (['generations', 'restoregeneration', 'deletegeneration'] as $sub) {
     $p = $page($sub, 1, 1);
     $t->check("page $sub by GET answers 405 and writes nothing", 405 === ($p['code'] ?? 0));
 }
+
+// 7. Races and edges of the restore request.
+$findImage = $pdo->prepare('SELECT COUNT(*) FROM `images` WHERE `imageName` = ?');
+// Image 20's own group row stays when section 7a deletes the image (the
+// scratch table has no key), so it is not an orphan of the code under test.
+$noOrphanGroups = static function () use ($pdo) {
+    return 0 === (int)$pdo->query(
+        'SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaImageID` <> 20 '
+        . 'AND `igaImageID` NOT IN (SELECT `imageID` FROM `images`)'
+    )->fetchColumn();
+};
+$insertRestore = '/INSERT INTO `?imageRestore`?/i';
+
+// 7a. The source image is deleted after the validity check and before the
+// request row is inserted. The row insert throws (the foreign key). The new
+// image is destroyed and the answer is a 409, not a 500 with an orphan.
+$imagesBefore = $count('images');
+$rowsBefore = $count('imageRestore');
+$r = $as(
+    'create',
+    'POST',
+    $base . '20/generations/1/restore',
+    ['SNAP_RACE_MATCH' => $insertRestore, 'SNAP_RACE_SQL' => 'DELETE FROM `images` WHERE `imageID` = 20']
+);
+$findImage->execute(['race (generation 1)']);
+$t->check(
+    'race: the source image deleted mid-request answers 409, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    409 === $r['status']
+);
+$t->check(
+    'race: no new image is left (only the source went), no orphan group row, no restore row',
+    0 === (int)$findImage->fetchColumn() && $imagesBefore - 1 === $count('images')
+        && $rowsBefore === $count('imageRestore') && $noOrphanGroups()
+);
+
+// 7b. The generation is marked deleting after the archived check and before
+// the request row is inserted. The row is deleted, the new image destroyed.
+$imagesBefore = $count('images');
+$rowsBefore = $count('imageRestore');
+$auditBefore = count($audit('image.generation.restore.requested'));
+$r = $as(
+    'create',
+    'POST',
+    $base . '23/generations/1/restore',
+    ['SNAP_RACE_MATCH' => $insertRestore, 'SNAP_RACE_SQL' => "UPDATE `imageArchive` SET `iaState` = 'deleting' WHERE `iaImageID` = 23 AND `iaGeneration` = 1"]
+);
+$t->check(
+    'race: a generation marked deleting mid-request answers 409, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    409 === $r['status']
+);
+$t->check(
+    'race: the request row and the new image are removed, and nothing is audited',
+    $imagesBefore === $count('images') && $rowsBefore === $count('imageRestore')
+        && $noOrphanGroups() && $auditBefore === count($audit('image.generation.restore.requested'))
+);
+
+// 7c. A trailing slash on the source path: `slash/` gives `slash_gen1`.
+$r = $as('create', 'POST', $base . '21/generations/1/restore');
+$body = $json($r);
+$new->execute([(int)($body['imageID'] ?? 0)]);
+$img = $new->fetch(\PDO::FETCH_ASSOC) ?: [];
+$t->check(
+    'path: a source path with a trailing slash gets a sibling path, got ' . $r['status'] . ' ' . ($img['imagePath'] ?? ''),
+    202 === $r['status'] && 'slash_gen1' === ($img['imagePath'] ?? '')
+);
+
+// 7d. A derived path that Image::save() refuses is a 400 on REST and on the
+// page sub, and leaves nothing behind.
+$imagesBefore = $count('images');
+$rowsBefore = $count('imageRestore');
+$r = $as('create', 'POST', $base . '22/generations/1/restore');
+$t->check('REST: a path Image::save() refuses is 400, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), 400 === $r['status']);
+$p = $page('restoregenerationPost', 22, 1);
+$t->check('page: a path Image::save() refuses is 400, got ' . ($p['code'] ?? '?'), 400 === ($p['code'] ?? 0));
+$t->check('400: nothing was written', $imagesBefore === $count('images') && $rowsBefore === $count('imageRestore') && $noOrphanGroups());
 
 $t->finish();

@@ -25,6 +25,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * The request side of the archive tier (#2331, S3).
@@ -160,7 +161,7 @@ class ImageGenerations extends FOGBase
         if ('pending' === $row['state']) {
             throw new \Exception(
                 _('This generation is still being archived.'),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         // The statement re-checks the state and the restores, so a rival
@@ -168,7 +169,7 @@ class ImageGenerations extends FOGBase
         if (!$archives->markDeleting((int)$imageID, (int)$generation)) {
             throw new \Exception(
                 _('A restore of this generation is queued or running.'),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         return $answer;
@@ -197,7 +198,7 @@ class ImageGenerations extends FOGBase
         if ('archived' !== $row['state']) {
             throw new \Exception(
                 _('This generation is not archived.'),
-                404
+                HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
         // Replication copies only from the master of the primary group, so
@@ -214,7 +215,7 @@ class ImageGenerations extends FOGBase
                     . 'the primary storage group of this image.'),
                     (string)$Node->get('name')
                 ),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         $suffix = sprintf(' (generation %d)', (int)$generation);
@@ -223,18 +224,21 @@ class ImageGenerations extends FOGBase
             0,
             max(0, self::NAME_MAX - mb_strlen($suffix))
         ) . $suffix;
-        $path = (string)$Image->get('path') . sprintf('_gen%d', (int)$generation);
+        // No trailing slash on the source path: `win10/` + `_gen3` would
+        // name a folder inside the source image, not a sibling of it.
+        $path = rtrim((string)$Image->get('path'), '/')
+            . sprintf('_gen%d', (int)$generation);
         $manager = new ImageManager();
         if ($manager->exists($name)) {
             throw new \Exception(
                 _('An image already exists with this name!'),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         if ($manager->exists($path, '', 'path')) {
             throw new \Exception(
                 _('The path requested is already in use by another image!'),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
@@ -257,11 +261,14 @@ class ImageGenerations extends FOGBase
         } catch (DuplicateKey $e) {
             throw new \Exception(
                 _('Add image failed!') . ' ' . $e->sentence(),
-                409
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         if (!$saved) {
-            throw new \Exception(_('Add image failed!'), 500);
+            throw new \Exception(
+                _('Add image failed!'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         $newID = (int)$New->get('id');
         Image::setPrimaryGroup((int)$primary->get('id'), $newID);
@@ -271,10 +278,45 @@ class ImageGenerations extends FOGBase
             ->set('newImageID', $newID)
             ->set('state', 'queued')
             ->set('created', self::storageNow());
-        if (!$Restore->save()) {
+        // The row insert can throw (the foreign key, when the source image
+        // was deleted since the check above) as well as answer false.
+        $failure = null;
+        try {
+            if (!$Restore->save()) {
+                $failure = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            }
+        } catch (\Exception $e) {
+            $failure = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        if (null === $failure) {
+            // Read the generation again, now that the row exists. A delete
+            // either sees the row (markDeleting() refuses while a restore is
+            // queued) or this read sees `deleting`.
+            $again = self::_findArchiveRow(
+                new ImageArchiveManager(),
+                $imageID,
+                $generation
+            );
+            if (null === $again || 'archived' !== $again['state']) {
+                $Restore->destroy();
+                $failure = HTTPResponseCodes::HTTP_CONFLICT;
+            }
+        }
+        if (null !== $failure) {
             // No request row: the disabled image would never be filled.
             $New->destroy();
-            throw new \Exception(_('Add image failed!'), 500);
+            if (HTTPResponseCodes::HTTP_CONFLICT !== $failure
+                && !(new Image($imageID))->isValid()
+            ) {
+                $failure = HTTPResponseCodes::HTTP_CONFLICT;
+            }
+            throw new \Exception(
+                HTTPResponseCodes::HTTP_CONFLICT === $failure
+                    ? _('The image or the generation changed while the '
+                        . 'request ran. Nothing was restored.')
+                    : _('Add image failed!'),
+                $failure
+            );
         }
         return [
             'title' => _('Restore Generation'),
@@ -302,11 +344,34 @@ class ImageGenerations extends FOGBase
         $imageID,
         $generation
     ) {
+        $row = self::_findArchiveRow($archives, $imageID, $generation);
+        if (null === $row) {
+            throw new \Exception(
+                _('No such generation.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $row;
+    }
+    /**
+     * The archive row of one generation, or null when it has none.
+     *
+     * @param ImageArchiveManager $archives   The manager.
+     * @param int                 $imageID    The image.
+     * @param int                 $generation The generation.
+     *
+     * @return array|null a forImage() row
+     */
+    private static function _findArchiveRow(
+        ImageArchiveManager $archives,
+        $imageID,
+        $generation
+    ) {
         foreach ($archives->forImage((int)$imageID) as $row) {
             if ($row['generation'] === (int)$generation) {
                 return $row;
             }
         }
-        throw new \Exception(_('No such generation.'), 404);
+        return null;
     }
 }

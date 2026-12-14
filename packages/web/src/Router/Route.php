@@ -6756,29 +6756,15 @@ class Route extends FOGBase
      */
     public static function imageRestore($id, $gen)
     {
-        Authorization::requireApiObjectScope('image', (int)$id);
-        $Image = new Image((int)$id);
-        if (!$Image->isValid()) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound('image')
-            );
-        }
-        try {
-            $body = ImageGenerations::requestRestore($Image, (int)$gen);
-        } catch (\Exception $e) {
-            self::_generationRefusal($e);
-            return;
-        }
         // As the page does (ImageManagement::restoregenerationPost()).
-        Audit::record(
-            ImageGenerations::restoreAuditRow(
-                (int)$id,
-                $Image->get('name'),
-                (int)$gen
-            )
+        self::_generationRequest(
+            $id,
+            $gen,
+            function ($Image) use ($gen) {
+                return ImageGenerations::requestRestore($Image, (int)$gen);
+            },
+            [ImageGenerations::class, 'restoreAuditRow']
         );
-        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
     }
     /**
      * Asks for one archived generation to be deleted. The service removes it
@@ -6791,6 +6777,29 @@ class Route extends FOGBase
      */
     public static function imageGenerationDelete($id, $gen)
     {
+        // As the page does (ImageManagement::deletegenerationPost()).
+        self::_generationRequest(
+            $id,
+            $gen,
+            function ($Image) use ($id, $gen) {
+                return ImageGenerations::requestDelete((int)$id, (int)$gen);
+            },
+            [ImageGenerations::class, 'deleteAuditRow']
+        );
+    }
+    /**
+     * The shared body of imageRestore() and imageGenerationDelete(): scope
+     * check, load the image (404), run the work, audit it, answer 202.
+     *
+     * @param int      $id    the image
+     * @param int      $gen   the generation
+     * @param callable $work  takes the Image, returns the 202 body
+     * @param callable $audit builds the audit row from (id, name, generation)
+     *
+     * @return void
+     */
+    private static function _generationRequest($id, $gen, callable $work, callable $audit)
+    {
         Authorization::requireApiObjectScope('image', (int)$id);
         $Image = new Image((int)$id);
         if (!$Image->isValid()) {
@@ -6800,23 +6809,17 @@ class Route extends FOGBase
             );
         }
         try {
-            $body = ImageGenerations::requestDelete((int)$id, (int)$gen);
+            $body = $work($Image);
         } catch (\Exception $e) {
             self::_generationRefusal($e);
             return;
         }
-        // As the page does (ImageManagement::deletegenerationPost()).
-        Audit::record(
-            ImageGenerations::deleteAuditRow(
-                (int)$id,
-                $Image->get('name'),
-                (int)$gen
-            )
-        );
+        Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
         self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
     }
     /**
      * Answers a refusal of ImageGenerations: its exception code is the status.
+     * A 400 (Image::save() refusing the derived name or path) stays a 400.
      *
      * @param \Exception $e the refusal
      *
@@ -6825,7 +6828,11 @@ class Route extends FOGBase
     private static function _generationRefusal(\Exception $e)
     {
         $status = (int)$e->getCode();
-        $names = [404 => 'not_found', 409 => 'conflict'];
+        $names = [
+            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
+            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
+            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
+        ];
         if (!isset($names[$status])) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
