@@ -64,6 +64,7 @@ class ImageRestore extends FOGController
     protected $databaseFieldsRequired = [
         'sourceImageID',
         'newImageID',
+        'generation',
         'created'
     ];
 }
