@@ -3277,7 +3277,7 @@ abstract class FOGBase
         if (!($encoded = pack('H*', $data[1]))) {
             return '';
         }
-        if (!$key && $data[2]) {
+        if (!$key && ($data[2] ?? '')) {
             if (!($key = pack('H*', $data[2]))) {
                 return '';
             }
@@ -3292,11 +3292,17 @@ abstract class FOGBase
             OPENSSL_RAW_DATA | OPENSSL_NO_PADDING,
             $iv
         );
+        // A value openssl cannot decrypt answers '' like the other bad input
+        // above. It used to echo the error and exit, which ended whatever
+        // request called it: a whole REST list or grid for one bad row, a
+        // client endpoint, or a daemon loop (#2796). The openssl error goes
+        // to the PHP error log; it names the failure, never the value.
         if (!$decipher) {
-            echo json_encode(
-                ['error' => openssl_error_string()]
+            error_log(
+                'FOG aesdecrypt: openssl_decrypt failed: '
+                . (string)openssl_error_string()
             );
-            exit;
+            return '';
         }
 
         return trim($decipher);

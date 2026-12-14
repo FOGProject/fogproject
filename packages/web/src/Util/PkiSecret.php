@@ -71,9 +71,9 @@ class PkiSecret
     /**
      * Decrypts one value sealed under the key in one file of secrets/.
      *
-     * The shape is checked first, because aesdecrypt() answers a malformed
-     * ciphertext with exit(). CBC with no padding returns garbage under a
-     * wrong key rather than failing, so the caller still proves the result
+     * The shape is checked first, so a malformed value answers null, not
+     * the '' that aesdecrypt() gives for any value it cannot decrypt. CBC
+     * with no padding returns garbage under a wrong key rather than failing, so the caller still proves the result
      * (a hash, a strict decode) before it trusts it.
      *
      * @param string $file   The key file name.

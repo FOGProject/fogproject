@@ -14,7 +14,7 @@
  *   - a good key round-trips a secret, and the ciphertext is not the secret
  *   - decrypt() answers null for text that is not a ciphertext, or when the
  *     key is gone, instead of reaching aesdecrypt(), whose answer to a
- *     malformed one is exit()
+ *     malformed one is '' (it was exit() before #2796)
  *   - the same secret encrypts to a different ciphertext each time (random
  *     IV) and hash() is the sha256 of it
  *

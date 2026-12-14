@@ -16,7 +16,7 @@
  *   - a good key round-trips a token, and the ciphertext is not the token
  *   - decrypt() answers null for text that is not a ciphertext, or when the
  *     key is gone, instead of reaching aesdecrypt(), whose answer to a
- *     malformed one is exit()
+ *     malformed one is '' (it was exit() before #2796)
  *   - the same token encrypts to a different ciphertext each time (random IV)
  *
  * The installer's key helper is pinned in tests/remote-key.test.sh.
