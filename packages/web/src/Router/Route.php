@@ -15519,8 +15519,21 @@ class Route extends FOGBase
             foreach ($getFields as $field) {
                 $realFields[$field] = $classVars['databaseFields'][$field];
             }
+            // A setting secret is per ROW, not per column, so `value` cannot
+            // be refused above the way a host's sec_tok is. Select the
+            // setting NAME beside it, drop every row isSensitiveSetting()
+            // matches, then project only the fields the caller asked for.
+            // The output shape is unchanged and an ordinary value still
+            // answers. Off-request does the same: the row is dropped, and
+            // the drop is logged. No sendResponse(), so a daemon never exits.
+            $dropSensitive = 'setting' === $classname
+                && isset($realFields['value']);
+            $selectCols = array_values($realFields);
+            if ($dropSensitive) {
+                $selectCols[] = $classVars['databaseFields']['name'];
+            }
             $sql = 'SELECT `'
-                . implode('`,`', array_unique(array_values($realFields)))
+                . implode('`,`', array_unique($selectCols))
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -15564,7 +15577,17 @@ class Route extends FOGBase
             // during the schema step has no tables yet). `?: []` reads that
             // as an empty list; (array)false would be [false].
             $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+            $dropped = 0;
             foreach ($vals as &$val) {
+                if ($dropSensitive
+                    && self::isSensitiveSetting(
+                        (string)($val[$classVars['databaseFields']['name']] ?? '')
+                    )
+                ) {
+                    $dropped++;
+                    unset($val);
+                    continue;
+                }
                 if (is_array($getField)) {
                     $row = [];
                     foreach ($realFields as $field => $real) {
@@ -15575,6 +15598,14 @@ class Route extends FOGBase
                     $data[] = $val[$realFields[$getField]];
                 }
                 unset($val);
+            }
+            if ($dropped > 0 && 'cli' === PHP_SAPI) {
+                self::error(
+                    sprintf(
+                        'Route::ids: dropped %d sensitive setting value(s).',
+                        $dropped
+                    )
+                );
             }
             // Wrapped in `data`, like every list route already is. See
             // OpenAPI::_rawArrayResponse() for why a bare top-level array
