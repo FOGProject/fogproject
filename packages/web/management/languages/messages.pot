@@ -11603,6 +11603,9 @@ msgstr ""
 msgid "Remove link"
 msgstr ""
 
+msgid "Remove node key"
+msgstr ""
+
 msgid "Remove password"
 msgstr ""
 
@@ -17200,6 +17203,9 @@ msgstr ""
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
+msgid "Type the password again to change the node address, user, SSH port or FTP port."
+msgstr ""
+
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
 
@@ -17352,6 +17358,12 @@ msgid "Unavailable"
 msgstr ""
 
 msgid "Uncategorized"
+msgstr ""
+
+msgid "Unchanged - type to replace"
+msgstr ""
+
+msgid "Unchanged - use Reset Token to replace"
 msgstr ""
 
 msgid "Unclassified"

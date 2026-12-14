@@ -12256,6 +12256,10 @@ msgid "Remove link"
 msgstr "Échec de la suppression"
 
 #, fuzzy
+msgid "Remove node key"
+msgstr "Échec de la suppression"
+
+#, fuzzy
 msgid "Remove password"
 msgstr "Afficher le mot de passe"
 
@@ -18299,6 +18303,9 @@ msgstr "La clé doit être une chaîne de caractères ou un index"
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
+msgid "Type the password again to change the node address, user, SSH port or FTP port."
+msgstr ""
+
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
 
@@ -18464,6 +18471,12 @@ msgstr "Indisponible"
 
 msgid "Uncategorized"
 msgstr "Non classé"
+
+msgid "Unchanged - type to replace"
+msgstr ""
+
+msgid "Unchanged - use Reset Token to replace"
+msgstr ""
 
 msgid "Unclassified"
 msgstr "Non classifié"
