@@ -10,7 +10,7 @@
  *
  *   - no key file, an empty file, a short key and a non-hex key all read as
  *     null, and encrypt() refuses (fail closed) instead of reaching
- *     aesencrypt(), whose answer to a bad key is exit()
+ *     aesencrypt(), which throws on a bad key (#2830)
  *   - a good key round-trips a secret, and the ciphertext is not the secret
  *   - decrypt() answers null for text that is not a ciphertext, or when the
  *     key is gone, instead of reaching aesdecrypt(), whose answer to a

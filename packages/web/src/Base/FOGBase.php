@@ -3199,6 +3199,8 @@ abstract class FOGBase
      * @param string $key     the key to use if false will generate own
      * @param string $enctype the type of encryption to use
      *
+     * @throws \RuntimeException when the key is the wrong length or openssl fails
+     *
      * @return string
      */
     public static function aesencrypt(
@@ -3206,20 +3208,17 @@ abstract class FOGBase
         $key = false,
         $enctype = 'aes-256-cbc'
     ) {
+        // It throws and does not return '': an empty ciphertext would be
+        // stored as a secret or sent as an empty client reply. It used to
+        // echo the error and exit, which ended the whole request (#2830).
         $iv_size = openssl_cipher_iv_length($enctype);
         $key = self::hex2bin($key);
         if (mb_strlen($key, '8bit') !== ($iv_size * 2)) {
-            echo json_encode(
-                ['error' => _('Needs a 256-bit key!')]
-            );
-            exit;
+            throw new \RuntimeException(_('Needs a 256-bit key!'));
         }
         $iv = openssl_random_pseudo_bytes($iv_size, $cstrong);
         if (!$iv) {
-            echo json_encode(
-                ['error' => openssl_error_string()]
-            );
-            exit;
+            throw new \RuntimeException((string)openssl_error_string());
         }
 
         // Pad the plaintext
@@ -3239,10 +3238,7 @@ abstract class FOGBase
             $iv
         );
         if (!$cipher) {
-            echo json_encode(
-                ['error' => openssl_error_string()]
-            );
-            exit;
+            throw new \RuntimeException((string)openssl_error_string());
         }
         $iv = bin2hex($iv);
         $cipher = bin2hex($cipher);

@@ -20,8 +20,8 @@ use FOG\Base\FOGBase;
  *
  * The installer's _ensureSecretKey() makes each file once: 64 hex characters
  * in secrets/ under FOG_PKI_DIR, and never overwrites it. The text is checked
- * here because aesencrypt() answers a bad key with exit(), which a request or
- * a daemon must never reach.
+ * here because aesencrypt() throws on a bad key (#2830, it used to exit()),
+ * and a request or a daemon must not hit that.
  *
  * @category PkiSecret
  * @package  FOGProject
@@ -57,7 +57,8 @@ class PkiSecret
      * @param string $file  The key file name, for example "remote.key".
      * @param string $plain The value.
      *
-     * @return string|null The ciphertext, or null when there is no key.
+     * @return string|null The ciphertext, or null when there is no key or
+     *                     the encrypt failed.
      */
     public static function seal($file, $plain)
     {
@@ -65,7 +66,13 @@ class PkiSecret
         if (null === $key) {
             return null;
         }
-        return FOGBase::aesencrypt((string)$plain, $key, self::CIPHER);
+        // aesencrypt() throws when openssl fails (#2830); null is this
+        // method's "nothing sealed" answer, so a caller needs no catch.
+        try {
+            return FOGBase::aesencrypt((string)$plain, $key, self::CIPHER);
+        } catch (\RuntimeException $e) {
+            return null;
+        }
     }
 
     /**
