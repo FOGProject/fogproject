@@ -523,4 +523,53 @@ class RateLimit extends FOGBase
             self::_failOpen($e);
         }
     }
+    /**
+     * Decides whether an unauthenticated endpoint writes an audit row for a
+     * refused request (ADR 0054 D7, scorecard row 48).
+     *
+     * One row per address, reason and minute. The first request of a window
+     * writes its row; the rest are counted in the same `apiRateLimits` row
+     * (key a:<ip>:<hash of the reason>), and the first request of a LATER
+     * window carries that count into its own row. The audit log is never
+     * read. Only a hash of the reason is stored: no credential, client id
+     * or secret reaches the table.
+     *
+     * @param string $ip     REMOTE_ADDR (User::requestAddress()). '' is
+     *                       never deduplicated.
+     * @param string $reason The fixed refusal reason, e.g. error=invalid_client.
+     *
+     * @return int|null null: this request is counted and writes no row. An
+     *                  int: write the row, carrying that many suppressed
+     *                  requests of the earlier window. A limiter error
+     *                  writes the row (0).
+     */
+    public static function auditSlot($ip, $reason)
+    {
+        if ('' === $ip) {
+            return 0;
+        }
+        try {
+            $key = 'a:' . $ip . ':' . substr(hash('sha256', (string)$reason), 0, 32);
+            $now = time();
+            $start = $now - ($now % self::MINUTE);
+            $statement = self::$DB->link()->prepare(
+                'SELECT `rlWindow`, `rlCount` FROM `apiRateLimits` WHERE `rlKey` = :key'
+            );
+            $statement->execute([':key' => $key]);
+            $prev = $statement->fetch(\PDO::FETCH_ASSOC);
+            $statement->closeCursor();
+            if (self::_add($key, self::MINUTE, $now) > 1) {
+                return null;
+            }
+            if (is_array($prev) && (int)$prev['rlWindow'] < $start) {
+                return max(0, (int)$prev['rlCount'] - 1);
+            }
+
+            return 0;
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+
+            return 0;
+        }
+    }
 }

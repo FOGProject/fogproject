@@ -692,7 +692,8 @@ class OAuthToken extends FOGBase
     /**
      * Writes the audit row of one token request.
      *
-     * One per request. The secret is never recorded. The client id is a
+     * One per request, except a refusal: that is one per address, reason and
+     * minute (RateLimit::auditSlot()). The secret is never recorded. The client id is a
      * public value and is recorded only for a client that exists: a presented
      * id that matches no client is a credential somebody typed, and is not
      * written down (the rule Route::_testBearer() states for a bad token).
@@ -706,6 +707,18 @@ class OAuthToken extends FOGBase
      */
     private static function _audit($type, $outcome, $client, $text)
     {
+        // D7: a refusal row is written once per address, reason and minute,
+        // counted through the rate-limit store. The next window's row
+        // carries the count of the requests it did not write.
+        if (Audit::OAUTH_TOKEN_REFUSED === $type) {
+            $suppressed = RateLimit::auditSlot(User::requestAddress(), $text);
+            if (null === $suppressed) {
+                return;
+            }
+            if ($suppressed > 0) {
+                $text .= ' suppressed=' . $suppressed;
+            }
+        }
         $row = [
             'type' => $type,
             'outcome' => $outcome,

@@ -181,6 +181,7 @@ Yes, for a narrow and real gain, stated with its limit.
 - **The network rule.** The role's allowed-networks check (`Route.php` ~1750) never runs on an unauthenticated route. So the endpoint calls it for the bound user at issue. A network the user's role refuses answers `invalid_client`.
 - `uAllowAPI` is not read, which is consistent with ADR 0052.
 - **The audit.** Every token request writes an audit row, with the result or error code and the client id, never the secret. That includes a request the failed-credential limit answers 429. The anonymous-bucket 429 writes no row (scorecard row 48). A presented id that matches no client is not written down.
+- **Audit dedupe (2026-12-14).** A refusal row is written once per source address, reason and minute. The endpoint is unauthenticated, so one caller could otherwise write one row for every bad request, bounded only by the anonymous rate limit. The first refusal of a key writes its row. The later ones are counted in the existing `apiRateLimits` store (key `a:<ip>:<hash of the reason>`, fixed window), never by reading the audit log. The first row of the next minute carries the count as `suppressed=<n>`. The address is `User::requestAddress()`, the same one the rate limiter uses. The store holds no client id, secret or credential.
 
 ### D8. OpenAPI
 

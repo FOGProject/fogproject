@@ -329,7 +329,29 @@ $t->check('a client with the right secret and a good state still works afterward
 $t->check('an unknown presented id is not written to the audit log', 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%doesnotexist%' OR `alSubjectLabel` LIKE '%doesnotexist%'"));
 $t->check('no secret is in the audit log', 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%wrong%' OR `alText` LIKE '%" . OC_SECRET_A . "%'"));
 $t->check('the limiter table holds a hash prefix, never an id or a secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%wrong%'"));
-$t->check('every invalid_client wrote one refused audit row', 8 <= $audit('oauth.token.refused'));
+$t->check('invalid_client refusals wrote a refused audit row (deduplicated per address, reason and minute, D7)', 1 <= $audit('oauth.token.refused'));
+
+// D7 audit dedupe (scorecard row 48): one refusal row per address, reason and
+// minute, counted in apiRateLimits; the next window's row carries the count.
+$refusedRows = static function ($like = '%') use ($count) {
+    return $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alText` LIKE '$like'");
+};
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
+$ipA = ['REMOTE_ADDR' => '198.51.100.1'];
+$ipB = ['REMOTE_ADDR' => '198.51.100.2'];
+$dedupeBase = $refusedRows('%error=unsupported_grant_type%');
+for ($i = 0; $i < 5; $i++) {
+    $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
+}
+$t->check('(a) five bad requests from one address in one minute write one row', $dedupeBase + 1 === $refusedRows('%error=unsupported_grant_type%'));
+$t->check('...and the row has no suppressed count yet', 0 === $refusedRows('%suppressed=%'));
+$t->check('(b) a second address in the same minute writes its own row', $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipB)['status'] >= 400 && $dedupeBase + 2 === $refusedRows('%error=unsupported_grant_type%'));
+$t->check('the store key holds no client id or secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%' AND (`rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%unsupported%')"));
+// Move the first address's window back one minute: the next request is the
+// first of a new window and carries the four it did not write.
+$pdo->exec("UPDATE `apiRateLimits` SET `rlWindow` = `rlWindow` - 60 WHERE `rlKey` LIKE 'a:198.51.100.1:%'");
+$tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
+$t->check('(a) the next window writes a row carrying suppressed=4', $dedupeBase + 3 === $refusedRows('%error=unsupported_grant_type%') && 1 === $refusedRows('%error=unsupported_grant_type suppressed=4%'));
 
 // ---------------------------------------------------------------------------
 // Methods and paths: 405 problem document, 404 unversioned, the API switch.
@@ -371,6 +393,7 @@ $r21 = $tok($grant, $basic(OC_ID_A, 'bad21'));
 $t->check('the 21st bad secret answers 429', 429 === $r21['status']);
 $t->check('...as a problem document, rate_limit.auth_failures, with Retry-After', 'application/problem+json' === $r21['type'] && 'rate_limit.auth_failures' === ($json($r21)['code'] ?? '') && isset($r21['headers']['retry-after']));
 $t->check('...and no-store', 'no-store' === ($r21['headers']['cache-control'] ?? ''));
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
 $refusedBefore = $audit('oauth.token.refused');
 $failCountBefore = $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'");
 $good = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
@@ -381,6 +404,7 @@ $t->check('...but the 429 wrote one refused audit row naming the client (U1)', $
 for ($i = 0; $i < 20; $i++) {
     $tok($grant, $basic('fogc_neverseen', 'x' . $i));
 }
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
 $mark = $audit('oauth.token.refused');
 $t->check('a 429 for an id that matches no client is audited without that id (U1)', 429 === $tok($grant, $basic('fogc_neverseen', 'x'))['status'] && $mark + 1 === $audit('oauth.token.refused') && 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%neverseen%' OR `alSubjectLabel` LIKE '%neverseen%'"));
 $goodBody = $tok($grant . '&client_id=' . OC_ID_A . '&client_secret=' . urlencode(OC_SECRET_A));
