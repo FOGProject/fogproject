@@ -45,6 +45,29 @@ $wires = ['task.completed', 'task.failed', 'task.canceled', 'webhook.test'];
 $hooks = $v1['webhooks'] ?? [];
 $t->check('the v1 document has the four webhooks, in order', $wires === array_keys($hooks));
 $t->check('the unversioned document has no webhooks', !isset($old['webhooks']));
+// #2818: the delivery times are date-time on v1 only (ADR 0050 freezes the
+// unversioned document). v1 is 3.1: nullable is a type array or an anyOf null arm.
+$deliveryOf = static function ($doc) {
+    $p = $doc['components']['schemas']['WebhookDelivery']['properties'];
+    return [$p['nextAttempt'], $p['attempts']['items']['properties']['time']];
+};
+$nullable31 = static function ($n) {
+    return (is_array($n['type'] ?? null) && in_array('null', $n['type'], true))
+        || [] !== array_filter((array)($n['anyOf'] ?? []), static function ($a) {
+            return 'null' === ($a['type'] ?? null);
+        });
+};
+list($v1Next, $v1Time) = $deliveryOf($v1);
+list($oldNext, $oldTime) = $deliveryOf($old);
+$t->check(
+    'v1 WebhookDelivery nextAttempt and attempts[].time are nullable date-time',
+    'date-time' === ($v1Next['format'] ?? null) && $nullable31($v1Next)
+    && 'date-time' === ($v1Time['format'] ?? null) && $nullable31($v1Time)
+);
+$t->check(
+    'the unversioned WebhookDelivery times stay a plain string (no format)',
+    !isset($oldNext['format']) && !isset($oldTime['format']) && 'string' === $oldTime['type']
+);
 $t->check(
     'the names are the sender\'s constants',
     $wires === [

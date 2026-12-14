@@ -7943,7 +7943,11 @@ class OpenAPI extends FOGBase
                     'items' => [
                         'type' => 'object',
                         'properties' => [
-                            'time' => ['type' => 'string'],
+                            // v1 sends zoned RFC 3339, null in the storage
+                            // boundary window; the unversioned document is
+                            // frozen (ADR 0050) and keeps the plain string.
+                            'time' => ['type' => 'string']
+                                + (self::$_v1 ? ['format' => 'date-time', 'nullable' => true] : []),
                             'status' => ['type' => 'integer', 'description' => _('The HTTP status, or 0 when no answer came.')],
                             'durationMs' => ['type' => 'integer'],
                             'error' => [
@@ -7958,7 +7962,9 @@ class OpenAPI extends FOGBase
                         ]
                     ]
                 ],
-                'nextAttempt' => ['type' => 'string', 'nullable' => true],
+                'nextAttempt' => ['type' => 'string']
+                    + (self::$_v1 ? ['format' => 'date-time'] : [])
+                    + ['nullable' => true],
                 'lastStatus' => ['type' => 'integer', 'nullable' => true],
                 'lastDurationMs' => ['type' => 'integer', 'nullable' => true],
                 'lastResponse' => [
