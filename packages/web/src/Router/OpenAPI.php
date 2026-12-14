@@ -793,8 +793,8 @@ class OpenAPI extends FOGBase
     /**
      * A hand-written request example, only where the sampler's value is wrong
      * or unsafe: the four webhook deliveries (a real state id for each
-     * event), a task create, a task on an object, and an import. Everything
-     * else is sampled. An entry stays only when the example would be unsafe to
+     * event), a task create, a task on an object, an import, a lease import,
+     * a seat removal and the two agent bodies. Everything else is sampled. An entry stays only when the example would be unsafe to
      * send unedited, or wrong in a way the schema cannot say (an import's
      * `type` must be its own class). Removing any other entry kept
      * tests/openapi-v1-examples.test.php green.
@@ -833,6 +833,32 @@ class OpenAPI extends FOGBase
                 'id' => $uuid, 'type' => \FOG\Webhook\Endpoints::TEST_WIRE,
                 'occurredAt' => $at, 'data' => ['endpoint' => 1]
             ];
+            // The bodies below are hand-written because the sampler's values
+            // are wrong for them: "example" is not an address, an os, or an
+            // identity (keys of Enrollment::IDENTITY_MAP, and `macs`). A
+            // documentation MAC and address (RFC 7042, RFC 5737).
+            $mac = '00:00:5e:00:53:01';
+            $exact['POST /network/leases/import'] = [
+                'source' => 'dhcp-1',
+                'leases' => [[
+                    'family' => 'v4',
+                    'address' => '192.0.2.50',
+                    'mac' => $mac,
+                    'hostname' => 'example',
+                    'expires' => $at
+                ]]
+            ];
+            $exact['POST /host/{id}/seat/remove'] = ['os' => 'windows'];
+            $exact['POST /agent/v1/enroll'] = [
+                'protocol' => 1,
+                'agent_version' => '1.0.0',
+                'os' => 'windows',
+                'arch' => 'amd64',
+                'hostname' => 'example',
+                'identity' => ['system_uuid' => $uuid, 'macs' => [$mac]],
+                'csr_pem' => '<csr-pem>'
+            ];
+            $exact['POST /agent/v1/renew'] = ['csr_pem' => '<csr-pem>'];
             // Complete (4), so the row never runs, and Hardware Inventory.
             // The sampler gives Queued (1), which a host would pick up.
             $exact['POST /task'] = [
