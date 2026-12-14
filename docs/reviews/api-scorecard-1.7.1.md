@@ -99,6 +99,7 @@ Ranked by how soon a real integration hits them.
 | 41 | `GET /logfiles/{id}` was documented as an object. It sends the node's log file paths, or `""` for an offline node | A generated client fails on every answer | Fixed in the document on both prefixes (`oneOf`: array of strings, or string). The route did not change | `OpenAPI.php` `_fixedPaths()` |
 | 42 | `?expand` on a to-many token adds `<token>_total` and `<token>_truncated`, which the schema did not name | A closed v1 object failed on a documented request | Fixed in the document on both prefixes: the counters are `readOnly` computed properties | `OpenAPI.php` `_getterShape()` |
 | 43 | `POST /group/join` with a truthy `hosts` that is not an array (for example `"abc"`) throws a `TypeError` on PHP 8 that `catch (\Exception)` misses | The request answers 500 instead of a 400 | Open, not changed: the unversioned route is frozen, and this predates the contract tests | `Route::_joiningCreate()` |
+| 44 | The API does not enforce HTTPS: a Bearer token, and from ADR 0054 a client secret at `oauth/token`, is accepted over plain HTTP | A credential can cross the network in clear text when a site serves the API over HTTP | Open, recorded by ADR 0054; same as Bearer today | `Route` (no scheme check) |
 
 Items 1, 3 (fire points), 4, 7 and 9 can ship in 1.7.x without breaking
 anyone. Items 2, 5, 6 and 8 need `/api/v1/` (while it has no consumers) or a v2.

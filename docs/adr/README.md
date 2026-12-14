@@ -70,3 +70,4 @@ Status is summarized here and stated in full in each file.
 | 0051 | [Events are a catalog, and webhooks are a 2.0 contract](0051-events-are-a-catalog-and-webhooks-are-a-2-0-contract.md) | proposed |
 | 0052 | [A token carries a subset of its owner's permissions](0052-a-token-carries-a-subset-of-its-owners-permissions.md) | proposed |
 | 0053 | [FOG reports on its own job and does not manage other systems](0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md) | accepted |
+| 0054 | [Machine clients exchange a secret for a short-lived token](0054-machine-clients-exchange-a-secret-for-a-short-lived-token.md) | accepted |

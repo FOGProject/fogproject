@@ -349,7 +349,7 @@ parameter it may want. List this in the PR body.
 | Force every token to re-issue on upgrade. | Breaks every integration. See D2. |
 | Make `resolve()` honor `uAllowAPI`. | Reverses ADR 0027 and breaks tokens for accounts whose `uAllowAPI` is off today. Needs its own decision. |
 | Authenticate the OpenAPI document with no setting. | Rejected on 2026-12-10, then chosen on 2026-12-11. See D8. |
-| OAuth 2.0 scopes through an IdP. | ADR 0027 rejected FOG as an authorization server. Revisit with a 2.0 resource-server design. |
+| OAuth 2.0 scopes through an IdP. | ADR 0027 rejected FOG as an authorization server. Revisit with a 2.0 resource-server design. Still rejected: ADR 0054 (2026-12-14) issues tokens with these scopes, not an IdP's. |
 | Scope filter in `Route` only. | Misses the inline `can()` and `assertCan()` checks in handlers. |
 
 ## Open questions
