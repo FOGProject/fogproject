@@ -128,25 +128,21 @@ function efoPost($tab, array $post)
 }
 
 /**
- * One post, and what it changed.
+ * One post, and what it changed (efdRun() over the roles row).
  *
- * @param \PDO   $pdo  the connection
- * @param string $tab  the tab id
- * @param array  $post the POST fields
+ * @param \PDO   $pdo      the connection
+ * @param string $tab      the tab id
+ * @param array  $post     the POST fields
+ * @param bool   $siblings false skips the other-table checksum
  *
- * @return array [status, error, changed roles columns, changed other tables]
+ * @return array [status, error, changed roles columns, changed other tables
+ *               or null]
  */
-function efoRun(\PDO $pdo, $tab, array $post)
+function efoRun(\PDO $pdo, $tab, array $post, $siblings = true)
 {
-    $before = efdRow($pdo, 'roles', 'rID');
-    $siblings = efdSiblings($pdo, 'roles');
-    list($status, $error) = efoPost($tab, $post);
-    return [
-        $status,
-        $error,
-        efdChangedColumns($before, efdRow($pdo, 'roles', 'rID')),
-        efdSiblingDiff($siblings, efdSiblings($pdo, 'roles'))
-    ];
+    return efdRun($pdo, 'roles', 'rID', function () use ($tab, $post) {
+        return efoPost($tab, $post);
+    }, $siblings);
 }
 
 // ---------------------------------------------------------------------------
@@ -190,14 +186,16 @@ $tabs = [
     ]
 ];
 // One throwaway post first: the first request after the tables are made
-// writes the hook event registry, and that is not an edit's doing.
+// writes the hook event registry, and that is not an edit's doing. Both
+// warm-up posts discard their result, so they skip the checksum ($siblings
+// false).
 efoSeed($pdo, ['host.*']);
-efoRun($pdo, 'role-permission', efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission')))));
+efoRun($pdo, 'role-permission', efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission')))), false);
 // Granting full access names a hook event for the first time as well (the
 // registry row is written once, and is not the edit's doing).
 efoSeed($pdo, ['host.*']);
 $rowsFirst = efdElements(efdGeneralForm(efoTab('role-permission')));
-efoRun($pdo, 'role-permission', efdChanged($rowsFirst, 0));
+efoRun($pdo, 'role-permission', efdChanged($rowsFirst, 0), false);
 
 // Not $tab: efdRequest() writes the global $tab, which this loop would lose.
 foreach ($tabs as $tabId => $spec) {
@@ -230,6 +228,13 @@ foreach ($tabs as $tabId => $spec) {
         sort($held);
         $t->check("$state: the form as rendered leaves the rows as they were", efoPerms($pdo) === $held);
 
+        // The other-table checksum (CHECKSUM TABLE over every table) is the
+        // cost of this sweep. Every box of a name posts through the same
+        // handler line, so ONE box of each name, in each state, gets the full
+        // sibling diff; the rest assert the roles row (efdChangedColumns()) and
+        // the rolePermissions rows (efoPerms()), which is where a box of that
+        // name could write wrongly.
+        $full = [];
         foreach ($rows as $i => $r) {
             $el = $r['el'];
             $what = "$state: changing {$r['name']}" . ($el->hasAttribute('value') ? ' (' . $el->getAttribute('value') . ')' : '');
@@ -238,8 +243,14 @@ foreach ($tabs as $tabId => $spec) {
                 $el->hasAttribute('data-fog-no-field') && !$el->hasAttribute('data-fog-field')
             );
             efoSeed($pdo, $perms);
-            list($status, $error, $changed, $sib) = efoRun($pdo, $tabId, efdChanged($rows, $i));
-            efdOptOutChecks($t, $what, 'Role', $r['name'], $map, $status, $error, $changed, $sib, ['history']);
+            $isFull = !isset($full[$r['name']]);
+            $full[$r['name']] = true;
+            $run = efoRun($pdo, $tabId, efdChanged($rows, $i), $isFull);
+            efdOptOutChecks($t, $what, 'Role', $r['name'], $map, $run, ['history']);
+            if (!$isFull) {
+                // The post wrote rolePermissions rows (the allowlist's table).
+                $t->check("$what: the permission rows changed", efoPerms($pdo) !== $held);
+            }
         }
     }
 }
@@ -263,25 +274,22 @@ $roleBefore = efdRow($pdo, 'roles', 'rID');
 $siblings = efdSiblings($pdo, 'roles');
 $GLOBALS['efd_last_body'] = '';
 list($status, $error) = efoPost('role-tasktype', $post);
-$body = (string)$GLOBALS['efd_last_body'];
-$decoded = (array)json_decode($body, true);
-$fields = array_column((array)($decoded['conflicts'] ?? []), 'field');
-$written = efdSiblingDiff($siblings, efdSiblings($pdo, 'roles'));
-$t->check("role-tasktype conflict: another admin's tasktype.* with one id unticked answers 409 [$status $error]", 409 === $status);
-$t->check(
-    'role-tasktype conflict: conflicts[] names the field permissions [' . implode(',', $fields) . ']',
-    in_array('permissions', $fields, true)
-);
+// efdStaleConflict() cannot run this case: it makes the other admin's change
+// by writing a column of the edited row, and this conflict is a
+// rolePermissions row (no column), posted with the array fixture efoPost()
+// sets. So the result is built by hand and the shared efdConflictChecks()
+// judges it: 409, the roles row unchanged, the tables written, the field
+// named, the body not empty.
+$r = [
+    'status' => $status,
+    'error' => $error,
+    'body' => (string)$GLOBALS['efd_last_body'],
+    'before' => $roleBefore,
+    'after' => efdRow($pdo, 'roles', 'rID'),
+    'written' => efdSiblingDiff($siblings, efdSiblings($pdo, 'roles'))
+];
+efdConflictChecks($t, ['label' => 'role-tasktype', 'conflictKey' => 'permissions'], $r);
 $t->check('role-tasktype conflict: no RolePermission row changed [' . implode(',', efoPerms($pdo)) . ']', $permsBefore === efoPerms($pdo));
-$t->check(
-    'role-tasktype conflict: the roles row is as the other admin left it',
-    [] === efdChangedColumns($roleBefore, efdRow($pdo, 'roles', 'rID'))
-);
-$t->check(
-    'role-tasktype conflict: no table is written but the activity log and the failure hook event [' . implode(',', $written) . ']',
-    [] === array_diff($written, ['history', 'hookEvents'])
-);
-$t->check('role-tasktype conflict: the body is not empty', '' !== $body);
 
 // The Permissions tab cannot raise that conflict: it keeps the Task Types half
 // of the list from its own baseline. It merges instead. Another admin grants

@@ -192,14 +192,13 @@ foreach (['password', 'password_name'] as $name) {
     // this post, and a valid password is needed for any save, so the confirm
     // box's own write is judged by what the stored hash holds.
     $post = ['password' => $newPassword, 'password_name' => 'password' === $name ? $newPassword : $confirm];
-    $before = efdRow($pdo, 'users', 'uId');
-    $siblings = efdSiblings($pdo, 'users');
-    list($status, $error) = efdPost(EfuPage::class, 'user', 'user-changepw', $post);
-    $changed = efdChangedColumns($before, efdRow($pdo, 'users', 'uId'));
-    $sib = efdSiblingDiff($siblings, efdSiblings($pdo, 'users'));
+    $run = efdRun($pdo, 'users', 'uId', function () use ($post) {
+        return efdPost(EfuPage::class, 'user', 'user-changepw', $post);
+    });
+    list($status, $error, $changed, $sib) = $run;
     $stored = (string)efdRow($pdo, 'users', 'uId')['uPass'];
     if ('password' === $name) {
-        efdOptOutChecks($t, 'user password: changing password', 'User', $name, $map, $status, $error, $changed, $sib, ['history']);
+        efdOptOutChecks($t, 'user password: changing password', 'User', $name, $map, $run, ['history']);
         $t->check('user password: the stored password is a hash that verifies', password_verify($newPassword, $stored));
     } else {
         // The allowlist says password_name writes nothing. A valid password
@@ -262,9 +261,6 @@ efdConflictChecks($t, $api, efdStaleConflict($pdo, $api), $secrets);
 // reports the field as a secret with no value, writes nothing, and the body
 // holds no plaintext, no hash and no hash prefix.
 $pwConflict = $pwTab + [
-    'model' => 'User',
-    'table' => 'users',
-    'idCol' => 'uId',
     'conflictKey' => 'password',
     'conflictInput' => 'password',
     'conflictOther' => $efuOtherHash,
@@ -286,7 +282,10 @@ $entries = array_values(array_filter(
         return 'password' === ($c['field'] ?? null);
     }
 ));
-$t->check('user password conflict: one conflicts[] entry names the field password', 1 === count($entries));
+$t->check(
+    'user password conflict: one conflicts[] entry names the field password',
+    1 === count(array_keys(efdConflictFields($r['body']), 'password', true))
+);
 $t->check(
     'user password conflict: the entry is a secret with no yours and no theirs',
     1 === count($entries) && true === ($entries[0]['secret'] ?? null)
