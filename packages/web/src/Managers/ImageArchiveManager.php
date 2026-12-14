@@ -254,6 +254,45 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
+     * The archive status of some nodes, for the storage overviews (S4).
+     *
+     * One row per node that holds any imageArchive row, in any state. A node
+     * with no row is left out, so the caller can tell "no archive" from "an
+     * archive with nothing kept yet".
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @return array nodeID => ['kept' => archived rows, 'size' => their
+     *               iaBytes summed and formatted, 'pending' => pending rows]
+     */
+    public function nodeSummaries(array $nodeIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        if (!$nodeIDs) {
+            return [];
+        }
+        // The ids are cast to int above, so they are safe to write inline.
+        $rows = self::$DB->query(
+            'SELECT `iaNodeID` AS `node`, '
+            . "SUM(`iaState` = 'archived') AS `kept`, "
+            . "SUM(CASE WHEN `iaState` = 'archived' THEN `iaBytes` ELSE 0 END) AS `bytes`, "
+            . "SUM(`iaState` = 'pending') AS `pending` "
+            . 'FROM `imageArchive` WHERE `iaNodeID` IN ('
+            . implode(',', $nodeIDs) . ') GROUP BY `iaNodeID`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int)$row['node']] = [
+                'kept' => (int)$row['kept'],
+                'size' => self::formatByteSize((int)$row['bytes']),
+                'pending' => (int)$row['pending']
+            ];
+        }
+        return $out;
+    }
+    /**
      * Marks one generation `deleting`, so S2 removes it (S3).
      *
      * One statement, so the checks and the write cannot be split by a

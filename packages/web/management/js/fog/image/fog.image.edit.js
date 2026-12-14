@@ -382,6 +382,163 @@
         );
     });
 
+    // ---------------------------------------------------------------
+    // GENERATIONS TAB (#2331, S4). The rows load from the generations sub
+    // when the tab opens, and again after a Restore or a Delete. The text and
+    // the permission flags come from PHP in data attributes. There is no
+    // polling: the service works a request on its own schedule, and opening
+    // the tab again shows the result.
+    var genTable = $('#image-generations-table'),
+        genI18n = genTable.data('i18n') || {},
+        genCanRestore = String(genTable.data('can-restore')) === '1',
+        genCanDelete = String(genTable.data('can-delete')) === '1',
+        genOff = String(genTable.data('history-off')) === '1',
+        restoreTable = $('#image-restores-table'),
+        genTab = $('a[data-bs-toggle="tab"][href="#image-generations"]'),
+        genSeq = 0;
+
+    function genHead(headings) {
+        var html = '';
+        $.each(headings || [], function(i, h) {
+            html += '<th>' + $.escapeHtml(h) + '</th>';
+        });
+        return '<tr>' + html + '</tr>';
+    }
+
+    // A label from one of the i18n maps; an unknown key shows as itself.
+    function genLabel(map, key) {
+        return $.escapeHtml((map || {})[key] || key || '');
+    }
+
+    function genButtons(r) {
+        var gen = parseInt(r.generation, 10) || 0, html = '';
+        // Destructive on the left, the primary action on the right.
+        if (genCanDelete && (r.state === 'archived' || r.state === 'broken')) {
+            html += '<button type="button" '
+                + 'class="btn btn-danger btn-sm image-generation-delete" '
+                + 'data-generation="' + gen + '">'
+                + $.escapeHtml(genI18n['delete'] || '') + '</button> ';
+        }
+        if (genCanRestore && r.state === 'archived') {
+            html += '<button type="button" '
+                + 'class="btn btn-primary btn-sm image-generation-restore" '
+                + 'data-generation="' + gen + '">'
+                + $.escapeHtml(genI18n.restore || '') + '</button>';
+        }
+        return html;
+    }
+
+    function renderGenerations(data) {
+        var i18n = genI18n, html = '', restores = '';
+        $.each(data.generations || [], function(i, r) {
+            html += '<tr><td>' + String(parseInt(r.generation, 10) || 0)
+                + '</td><td>' + genLabel(i18n.states, r.state)
+                // A pending generation is not chunked yet: no size.
+                + '</td><td>' + (r.state === 'pending' ? '' : $.escapeHtml(r.size || ''))
+                + '</td><td>' + genLabel(i18n.checked, r.checked)
+                + '</td><td>' + $.escapeHtml(r.created || '')
+                + '</td><td class="text-end text-nowrap">' + genButtons(r)
+                + '</td></tr>';
+        });
+        if (html === '') {
+            html = '<tr><td colspan="6" class="text-muted">'
+                + $.escapeHtml(i18n.empty || '')
+                + (genOff ? '<br/><a href="?node=about&sub=settings&search='
+                    + 'IMAGEARCHIVEGENERATIONS">' + $.escapeHtml(i18n.off || '')
+                    + '</a>' : '')
+                + '</td></tr>';
+        }
+        genTable.find('thead').html(genHead(i18n.generationHeadings));
+        genTable.find('tbody').html(html);
+        $.each(data.restores || [], function(i, r) {
+            var newID = parseInt(r.imageID, 10) || 0;
+            restores += '<tr><td>' + String(parseInt(r.generation, 10) || 0)
+                + '</td><td>' + (newID ? '<a href="?node=image&sub=edit&id='
+                    + newID + '">' + String(newID) + '</a>' : '')
+                + '</td><td>' + genLabel(i18n.restoreStates, r.state)
+                + '</td><td>' + genLabel(i18n.checked, r.checked)
+                + '</td><td>' + $.escapeHtml(r.message || '')
+                + '</td><td>' + $.escapeHtml(r.created || '')
+                + '</td></tr>';
+        });
+        if (restores === '') {
+            restores = '<tr><td colspan="6" class="text-muted">'
+                + $.escapeHtml(i18n.noRestores || '') + '</td></tr>';
+        }
+        restoreTable.find('thead').html(genHead(i18n.restoreHeadings));
+        restoreTable.find('tbody').html(restores);
+    }
+
+    // Deliberately not $.apiCall: that raises a toast on every answer, and
+    // this load runs each time the tab opens. Only the newest answer draws.
+    // NOT "id", for the reason the boot PIN request gives above.
+    function loadGenerations() {
+        var mySeq = ++genSeq;
+        $.ajax({
+            type: 'POST',
+            url: '../management/index.php?node=' + Common.node + '&sub=generations',
+            data: {imageid: Common.id},
+            dataType: 'json',
+            success: function(data) {
+                if (mySeq === genSeq) {
+                    renderGenerations(data || {});
+                }
+            },
+            error: function() {
+                if (mySeq !== genSeq) {
+                    return;
+                }
+                genTable.find('tbody').html(
+                    '<tr><td colspan="6" class="text-danger">'
+                    + $.escapeHtml(genI18n.loadFail || '') + '</td></tr>'
+                );
+            }
+        });
+    }
+
+    // Restore and Delete post through $.apiCall, which shows the server's
+    // answer as a toast. The table redraws after either answer: a refusal
+    // (409) usually means the row changed state under the page.
+    function generationAction(sub, btn) {
+        var gen = parseInt(btn.data('generation'), 10) || 0;
+        btn.prop('disabled', true);
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            {imageid: Common.id, generation: gen},
+            function() {
+                loadGenerations();
+            }
+        );
+    }
+
+    if (genTable.length) {
+        genTab.on('shown.bs.tab', loadGenerations);
+        genTable.on('click', '.image-generation-restore', function(e) {
+            e.preventDefault();
+            generationAction('restoregeneration', $(this));
+        });
+        genTable.on('click', '.image-generation-delete', function(e) {
+            e.preventDefault();
+            var gen = parseInt($(this).data('generation'), 10) || 0;
+            if (!window.confirm(
+                String(genI18n.confirmDelete || '').replace('{generation}', gen)
+            )) {
+                return;
+            }
+            generationAction('deletegeneration', $(this));
+        });
+        // A link to #image-generations opens the tab, which loads it. A tab
+        // already open fires no shown event, so it loads here.
+        if (window.location.hash === '#image-generations') {
+            if ($('#image-generations').hasClass('active')) {
+                loadGenerations();
+            } else {
+                genTab.tab('show');
+            }
+        }
+    }
+
     if (Common.search && Common.search.length > 0) {
         imageStoragegroupsTable.search(Common.search).draw();
         imageHostsTable.search(Common.search).draw();
