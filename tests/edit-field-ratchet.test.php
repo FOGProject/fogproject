@@ -927,8 +927,9 @@ function ratchetScanPlans()
                 ['edit'],
                 [
                     '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
-                    '/^_userBearerTokens$/' => 'the Bearer token card: its inputs sit in a'
-                        . ' modal outside any form and post to the token endpoint, not sub=edit'
+                    '/^_user(?:BearerTokens|OAuthClients)$/' => 'the Bearer token and OAuth'
+                        . ' client cards: their inputs sit in a modal outside any form and'
+                        . ' post to the token endpoints, not sub=edit'
                 ],
                 [],
                 'FOG\\Pages\\UserManagement'
