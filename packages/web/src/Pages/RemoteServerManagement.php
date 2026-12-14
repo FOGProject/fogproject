@@ -1116,20 +1116,38 @@ class RemoteServerManagement extends FOGPage
                     );
                 }
                 // Pull group reads both exports. A name no one has answers
-                // 404 when the token may read the class, 401 or 403 if not.
+                // 404 with an error body when the token may read the class;
+                // a 401 or 403 (409 here) when it may not. Anything else, such
+                // as a source that ignores ?group=, cannot be judged.
                 $probe = bin2hex(random_bytes(16));
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
-                        self::_request($row, $token, '/api/v1/' . $class . '/export?group=' . $probe, 'GET', 404, 65536);
-                        $add('ok', 'source', sprintf(_('The token can read %s for Pull group.'), $perm));
-                    } catch (\Exception $e) {
-                        $add(
-                            'warn',
-                            'source',
-                            sprintf(_('The token cannot read %s. Only Pull group needs it.'), $perm),
-                            sprintf(_('On the source, give the token\'s user %s.'), $perm),
-                            $sourceUsers
+                        $answer = json_decode(
+                            self::_request($row, $token, '/api/v1/' . $class . '/export?group=' . $probe, 'GET', 404, 65536),
+                            true
                         );
+                        if (is_array($answer) && isset($answer['error'])) {
+                            $add('ok', 'source', sprintf(_('The token can read %s for Pull group.'), $perm));
+                        } else {
+                            $add('warn', 'source', sprintf(_('The source did not answer as expected for %s. Pull group may not work.'), $perm));
+                        }
+                    } catch (\Exception $e) {
+                        if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                            $add(
+                                'warn',
+                                'source',
+                                sprintf(_('The token cannot read %s. Only Pull group needs it.'), $perm),
+                                sprintf(_('On the source, give the token\'s user %s.'), $perm),
+                                $sourceUsers
+                            );
+                        } else {
+                            $add(
+                                'warn',
+                                'source',
+                                sprintf(_('%1$s could not be checked: %2$s'), $perm, $e->getMessage()),
+                                _('A source on an older FOG release cannot be checked for this. Update the source.')
+                            );
+                        }
                     }
                 }
             }

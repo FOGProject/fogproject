@@ -151,7 +151,7 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
         }
         // A source on this slice answers 404 for a group it does not have.
         parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
-        if (isset($query['group']) && 'lab' !== $query['group']) {
+        if (!$world->ignoreGroupFilter && isset($query['group']) && 'lab' !== $query['group']) {
             $onBody('{"error":"No group has this name."}', 404);
             return ['status' => 404, 'error' => '', 'errno' => 0, 'headers' => []];
         }
@@ -855,13 +855,20 @@ $texts = function (array $body): string {
 };
 $setPerms(['remoteserver.view']);
 RspPage::$pin = RSP_PIN_A;
-$before = $server(9);
+$snapshot = function () use ($pdo, $server): array {
+    $out = ['row' => $server(9)];
+    foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
+        $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+    }
+    return $out;
+};
+$before = $snapshot();
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
     200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
 );
-$t->check('test: it changes nothing on the server row', $before === $server(9));
+$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -876,10 +883,24 @@ $t->check(
 );
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
+$seen->reset();
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$bearers = array_filter(array_column($seen->all(), 'bearer'));
 $t->check(
     'test: a changed pin fails, and the token is not sent to that key',
-    200 === $status && 'fail' === ($levels($body)[0] ?? '') && 3 === count($levels($body))
+    200 === $status && 'fail' === ($levels($body)[0] ?? '') && [] === $bearers
+);
+// A source that ignores ?group= answers 200 with every row: that is not
+// read as a refusal, and the fix names the older release.
+RspPage::$pin = RSP_PIN_A;
+$world->ignoreGroupFilter = true;
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$world->ignoreGroupFilter = false;
+$groupCheck = $body['data'][2] ?? [];
+$t->check(
+    'test: a source that ignores ?group= is not called a refusal of group.view',
+    'warn' === ($groupCheck['level'] ?? '') && false === strpos((string)($groupCheck['message'] ?? ''), 'cannot read')
+    && false !== strpos((string)($groupCheck['fix'] ?? ''), 'older FOG release')
 );
 RspPage::$pin = RSP_PIN_A;
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
