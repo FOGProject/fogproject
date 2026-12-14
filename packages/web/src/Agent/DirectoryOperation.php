@@ -466,6 +466,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
             return !empty($s['attempt_id']) && 'verified' !== ($s['phase'] ?? '')
                 ? ('ready' === $s['phase'] ? ['phase' => 'blocked', 'reason' => 'rejoin_disabled'] : DirectoryRejoin::publicState($s)) : null;
         }
+        $cleared = self::clearedFailure($host, $local, $s);
         if (!in_array($local['phase'], ['none','verified'], true)) {
             $matching = self::localMatches($local, $s);
             if ('awaiting_reboot' === $local['phase'] && $matching && 'verified' === ($s['phase'] ?? '')) {
@@ -478,7 +479,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 && ($local['host_id'] ?? 0) === (int)$host->get('id')
                 && ($local['fingerprint'] ?? '') === Seat::directoryFingerprint((int)$host->get('id'))
                 && in_array($s['phase'] ?? '', ['', 'ready', 'verified'], true);
-            if (!$explicitRetry && (!$matching || in_array($s['phase'] ?? '', ['', 'ready','verified'], true))) {
+            if (!$explicitRetry && !$cleared && (!$matching || in_array($s['phase'] ?? '', ['', 'ready','verified'], true))) {
                 return ['phase' => 'blocked', 'reason' => 'directory_local_operation_requires_review'];
             }
         }
@@ -536,7 +537,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                     return self::plan($host, $body);
                 }
             }
-            return DirectoryRejoin::publicState($s);
+            return self::withClear(DirectoryRejoin::publicState($s), $s, $cleared);
         }
         $o = $s['observation'] ?? [];
         if (!self::observationFresh($host, $c, $s)) {
@@ -643,14 +644,61 @@ class DirectoryOperation extends \FOG\Base\FOGBase
             'placement_hold' => true,
             'trigger_task_id' => $task, 'last_deploy_task_id' => (int)($s['last_deploy_task_id'] ?? 0),
             'observation' => $o, 'observed_at' => $s['observed_at'], 'check_dc' => $s['check_dc'] ?? ''];
-        return DirectoryRejoin::change($host, function (&$config, &$state, $principal) use ($saved, $p) {
+        if ($cleared) {
+            // The agent may still hold the cleared failure at the next poll,
+            // so the ready plan keeps the operator's clear (forum 18363).
+            $p += array_intersect_key($s, array_flip(['cleared_attempt','cleared_phase','cleared_by','cleared_at']));
+        }
+        return DirectoryRejoin::change($host, function (&$config, &$state, $principal) use ($saved, $p, $cleared) {
             if ($config !== $saved['config'] || $state !== $saved['state'] || $principal['directoryFingerprint'] !== $p['fingerprint']
                 || !self::_callerOwns($p['fingerprint'])) {
                 throw new \RuntimeException('rejoin_plan_changed', 409);
             }
             $state = $p;
-            return DirectoryRejoin::publicState($p);
+            return self::withClear(DirectoryRejoin::publicState($p), $p, $cleared);
         });
+    }
+
+    /**
+     * Whether the agent's local marker is a failed attempt that an operator
+     * cleared with "Clear directory operation review" (forum 18363). A
+     * failed attempt returned a native error code, and the operator's clear
+     * is the review it needed. The server has no attempt now, or only the
+     * ready plan made after that clear.
+     *
+     * @param Host  $host  the host
+     * @param array $local the agent's directory_attempt summary
+     * @param array $s     the stored state
+     *
+     * @return bool
+     */
+    private static function clearedFailure(Host $host, array $local, array $s)
+    {
+        return 'failed' === $local['phase']
+            && 'failed' === ($s['cleared_phase'] ?? '')
+            && '' !== (string)($s['cleared_attempt'] ?? '')
+            && ($local['attempt_id'] ?? '') === $s['cleared_attempt']
+            && ($local['host_id'] ?? 0) === (int)$host->get('id')
+            && ($local['fingerprint'] ?? '') === Seat::directoryFingerprint((int)$host->get('id'))
+            && (empty($s['attempt_id']) || 'ready' === ($s['phase'] ?? ''));
+    }
+
+    /**
+     * Adds the cleared attempt to a ready plan, so the agent may archive the
+     * failed marker the operator cleared, and only that one.
+     *
+     * @param array|null $public  the plan as publicState() gives it
+     * @param array      $s       the stored state the plan came from
+     * @param bool       $cleared what clearedFailure() answered
+     *
+     * @return array|null
+     */
+    private static function withClear($public, array $s, $cleared)
+    {
+        if (!$cleared || !is_array($public) || 'ready' !== ($public['phase'] ?? '')) {
+            return $public;
+        }
+        return $public + ['cleared_attempt' => (string)$s['cleared_attempt']];
     }
 
     /**
