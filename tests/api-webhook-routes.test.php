@@ -366,7 +366,11 @@ foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
     // date-time); the unversioned wire (ADR 0050) keeps the stored string.
     $wire = $v1 ? '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/' : '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/';
     $t->check("{$prefix} attempts[].time is " . ($v1 ? 'zoned ISO-8601 (...Z)' : 'the stored string'), 1 === preg_match($wire, (string)($list[0]['time'] ?? '')) && 1 === preg_match($wire, (string)($list[1]['time'] ?? '')));
-    $t->check("{$prefix} nextAttempt is " . ($v1 ? 'zoned ISO-8601 (...Z)' : 'the stored string') . ' for a pending delivery', 1 === preg_match($wire, (string)($rows[0]['nextAttempt'] ?? '')) && (!$v1 ? '2026-03-04 05:06:07' === $rows[0]['nextAttempt'] : true));
+    if ($v1) {
+        $t->check("{$prefix} nextAttempt is zoned ISO-8601 (...Z) for a pending delivery", 1 === preg_match($wire, (string)($rows[0]['nextAttempt'] ?? '')));
+    } else {
+        $t->check("{$prefix} nextAttempt is the stored string for a pending delivery", '2026-03-04 05:06:07' === ($rows[0]['nextAttempt'] ?? null));
+    }
     $t->check("{$prefix} a delivery with no attempt has an empty attempts list", [] === ($rows[0]['attempts'] ?? null));
     $t->check("{$prefix} a delivery with no attempt has null last status and duration", array_key_exists('lastStatus', $rows[0] ?? []) && null === $rows[0]['lastStatus'] && null === $rows[0]['lastDurationMs']);
 }

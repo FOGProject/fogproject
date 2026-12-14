@@ -53,9 +53,11 @@ $deliveryOf = static function ($doc) {
 };
 $nullable31 = static function ($n) {
     return (is_array($n['type'] ?? null) && in_array('null', $n['type'], true))
-        || [] !== array_filter((array)($n['anyOf'] ?? []), static function ($a) {
+        // An anyOf null arm counts only on a node with no `type` of its own
+        // (the _to31() rule (c) shape).
+        || (!isset($n['type']) && [] !== array_filter((array)($n['anyOf'] ?? []), static function ($a) {
             return 'null' === ($a['type'] ?? null);
-        });
+        }));
 };
 list($v1Next, $v1Time) = $deliveryOf($v1);
 list($oldNext, $oldTime) = $deliveryOf($old);

@@ -7929,6 +7929,15 @@ class OpenAPI extends FOGBase
             'description' => _('The plaintext signing secret, 64 hex '
                 . 'characters. It is in this answer only.')
         ];
+        // v1 sends zoned RFC 3339, null in the storage boundary window; the
+        // unversioned document is frozen (ADR 0050) and keeps the plain string.
+        $attemptTime = ['type' => 'string'];
+        $nextAttempt = ['type' => 'string', 'nullable' => true];
+        if (self::$_v1) {
+            $attemptTime['format'] = 'date-time';
+            $attemptTime['nullable'] = true;
+            $nextAttempt['format'] = 'date-time';
+        }
         $delivery = [
             'type' => 'object',
             'properties' => [
@@ -7943,11 +7952,7 @@ class OpenAPI extends FOGBase
                     'items' => [
                         'type' => 'object',
                         'properties' => [
-                            // v1 sends zoned RFC 3339, null in the storage
-                            // boundary window; the unversioned document is
-                            // frozen (ADR 0050) and keeps the plain string.
-                            'time' => ['type' => 'string']
-                                + (self::$_v1 ? ['format' => 'date-time', 'nullable' => true] : []),
+                            'time' => $attemptTime,
                             'status' => ['type' => 'integer', 'description' => _('The HTTP status, or 0 when no answer came.')],
                             'durationMs' => ['type' => 'integer'],
                             'error' => [
@@ -7962,9 +7967,7 @@ class OpenAPI extends FOGBase
                         ]
                     ]
                 ],
-                'nextAttempt' => ['type' => 'string']
-                    + (self::$_v1 ? ['format' => 'date-time'] : [])
-                    + ['nullable' => true],
+                'nextAttempt' => $nextAttempt,
                 'lastStatus' => ['type' => 'integer', 'nullable' => true],
                 'lastDurationMs' => ['type' => 'integer', 'nullable' => true],
                 'lastResponse' => [

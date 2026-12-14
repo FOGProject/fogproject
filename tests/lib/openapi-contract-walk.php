@@ -1466,8 +1466,10 @@ $scan = static function ($node, $path) use (&$scan, &$notNullable) {
     $type = $node['type'] ?? null;
     // _to31() rule (c) spells a nullable date-time as a sibling anyOf with a
     // null arm: {format: date-time, anyOf: [{type: string}, {type: 'null'}]}.
+    // Only a node with no `type` of its own counts: a sibling scalar type
+    // beside an anyOf null arm is not what rule (c) emits, so it is flagged.
     $nullArm = false;
-    foreach ((array)($node['anyOf'] ?? []) as $arm) {
+    foreach (null === $type ? (array)($node['anyOf'] ?? []) : [] as $arm) {
         $armType = is_array($arm) ? ($arm['type'] ?? null) : null;
         if ('null' === $armType
             || (is_array($armType) && in_array('null', $armType, true))

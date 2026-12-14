@@ -7428,12 +7428,10 @@ class Route extends FOGBase
     {
         $ctx = self::_v1Context();
         foreach ($rows as &$row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            foreach ((array)($row['attempts'] ?? []) as $i => $attempt) {
+            // Endpoints::deliveries() always sets 'attempts' to an array.
+            foreach ($row['attempts'] as $i => $attempt) {
                 $row['attempts'][$i]['time'] = V1Shape::dateTimeOut(
-                    $attempt['time'] ?? null,
+                    $attempt['time'],
                     V1Shape::DATETIME,
                     $ctx
                 );
