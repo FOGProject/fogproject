@@ -125,6 +125,9 @@ eval(
     . "    public \$archiveFailed = [];\n"
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
+    . "    public \$restoreFollow = null;\n"
+    . "    public function waitDbReady() {}\n"
+    . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
@@ -144,6 +147,8 @@ eval(
     . "    protected function _myNodes() { return self::\$nodes; }\n"
     . "    private function _verifyNode(\$n) {}\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
+    // What waitUntilDue() does after its reap.
+    . "    public function follow() { \$this->_restoreFollow(); }\n"
     . \FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
@@ -155,6 +160,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreExpected') . "\n"
@@ -824,6 +830,299 @@ $sweepUp();
 $row = arbRestoreRow($pdo, $r['restoreID']);
 $t->check('deletion: the queued restore of the deleting generation ends failed (not archived), got ' . json_encode($row), 'failed' === $row[0]);
 $t->check('deletion: after the restore ended, the generation is removed', !is_dir($root . '/.chunks/fog-arbA/archive/7/20') && null === arbGenState($pdo, 7, 20));
+
+// ---------------------------------------------------------------------------
+// 6b. A write error is cause `other`, not `file`.
+// ---------------------------------------------------------------------------
+$g[22] = $mk('g22');
+$archiveGen(22, $g[22], true);
+// The child runs under a file size limit of 100 blocks, with SIGXFSZ ignored,
+// so the 400000 byte image file cannot be written: write() fails with EFBIG,
+// as it does on a full disk. The small result file still fits.
+$limited = proc_open(
+    ['sh', '-c', 'ulimit -f 100; trap "" XFSZ; exec "$@"', 'sh', PHP_BINARY, $script, $classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '22', '9101'],
+    [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $limitedPipes,
+    sys_get_temp_dir(),
+    ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'LANG' => 'C']
+);
+fwrite($limitedPipes[0], arbExpectedJson($g[22]));
+fclose($limitedPipes[0]);
+$limitedRc = proc_close($limited);
+clearstatcache();
+$result = ImageArchiveStore::readRestoreResult($root, $serverDir, 9101);
+$t->check(
+    'write error: a restore that cannot write is cause other, got ' . json_encode($result) . ' exit ' . $limitedRc,
+    null !== $result && false === $result['ok'] && 'other' === $result['cause']
+);
+// A missing, extra or different file stays `file` (the negative cases above
+// check 'file' for a tampered row, a missing recipe and an extra recipe).
+
+// ---------------------------------------------------------------------------
+// 6c. The sweep removes a crashed temp result file of an id it deletes.
+// ---------------------------------------------------------------------------
+@mkdir($restoreDir, 0755, true);
+file_put_contents($restoreDir . '/9101.result.json.4242.tmp', 'crashed');
+file_put_contents($restoreDir . '/9102.result.json.4243.tmp', 'crashed, nothing else of this id');
+$t->check('temp result: the crashed temp files are there before the sweep', is_file($restoreDir . '/9101.result.json.4242.tmp') && is_file($restoreDir . '/9102.result.json.4243.tmp'));
+$sweepUp();
+$t->check(
+    'temp result: the sweep removed both, the id with a result and the id with only a temp file, left ' . json_encode($leftOver()),
+    !file_exists($restoreDir . '/9101.result.json.4242.tmp') && !file_exists($restoreDir . '/9102.result.json.4243.tmp') && [] === $leftOver()
+);
+// A live restore keeps its temp files: id 9103 is a queued row.
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageDesc`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageCompress`, `imageFormat`, `imageEnabled`) VALUES (5151, 'live', 'live', '', 1, 2, 3, 9, 4, 0)");
+$pdo->exec("INSERT INTO `imageRestore` (`irID`, `irSourceImageID`, `irGeneration`, `irNewImageID`, `irState`, `irCreated`) VALUES (9103, 7, 22, 5151, 'running', '2030-01-01 10:00:00')");
+file_put_contents($restoreDir . '/9103.result.json.4244.tmp', 'a live restore');
+// The child alone, not a pass: a pass would fail this running row (no result).
+$keepLive = (new ImageArchiveManager())->keepList([3]);
+list($rc) = arbRun($script, array_merge([$classFile, $root, 'archive-sweep', $serverDir, 'arbA', '--keep'], $keepLive, ['--delete-pending']));
+$t->check('temp result: a sweep that is not told the id keeps the temp file of a live restore', 0 === $rc && is_file($restoreDir . '/9103.result.json.4244.tmp'));
+$pdo->exec('DELETE FROM `imageRestore` WHERE `irID` = 9103');
+$sweepUp();
+
+// ---------------------------------------------------------------------------
+// 6d. The next restore step runs when the child is reaped, not a pass later.
+// ---------------------------------------------------------------------------
+$g[23] = $mk('g23');
+$archiveGen(23, $g[23], true);
+$r = $request(23);
+$svc->pass();
+$first = null === $svc->chunkIndexProc ? null : ($svc->chunkIndexProc['job']['kind'] ?? null);
+$kindsSeen = [(string)$first];
+// What waitUntilDue() does on every look: reap, then the follow-up.
+for ($i = 0; $i < 6000; $i++) {
+    $svc->reapChunkIndex();
+    $svc->follow();
+    if (null !== $svc->chunkIndexProc) {
+        $kindsSeen[] = (string)($svc->chunkIndexProc['job']['kind'] ?? '');
+    }
+    $row = arbRestoreRow($pdo, $r['restoreID']);
+    if (null === $row || in_array($row[0], ['done', 'failed'], true)) {
+        break;
+    }
+    if (null === $svc->chunkIndexProc && null === $svc->restoreFollow) {
+        break;
+    }
+    usleep(5000);
+}
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'cadence: one pass plus reaps takes a restore from queued to done, got ' . json_encode($row) . ' ' . json_encode(array_values(array_unique($kindsSeen))),
+    'done' === $row[0] && 1 === arbImageEnabled($pdo, $r['imageID']) && $g[23] === arbReadTree($root . '/img7_gen23')
+);
+$t->check(
+    'cadence: the look reaps and then follows up, before it waits',
+    1 === preg_match('/\$this->reapChunkIndex\(\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_restoreFollow\(\);\s*(?:\/\/[^\n]*\n\s*)*parent::waitUntilDue/', \FogTestHarness::liftMethod($verifySrc, 'waitUntilDue'))
+);
+$sweepUp();
+
+// ---------------------------------------------------------------------------
+// 6e. A child stops when its service worker is gone, in every mode.
+// ---------------------------------------------------------------------------
+/**
+ * [state, parent id] of a process from /proc; null when it is gone.
+ */
+function arbProc(int $pid): ?array
+{
+    $stat = @file_get_contents('/proc/' . $pid . '/stat');
+    if (false === $stat || false === ($close = strrpos($stat, ')'))) {
+        return null;
+    }
+    $f = explode(' ', trim(substr($stat, $close + 1)));
+    return 'Z' === $f[0] ? null : [$f[0], (int)$f[1]];
+}
+
+/**
+ * Runs chunk-index.php under a parent (a shell) that this function kills
+ * once the child shows $ready: the child is stopped, its parent is killed,
+ * the payload is delivered, and the child is let go. The child's start
+ * parent is then gone, so every mode must end by itself.
+ *
+ * @return array ['ready', 'reparented', 'gone', 'stderr']
+ */
+function arbOrphan(string $script, array $args, callable $ready, ?string $payload = null): array
+{
+    $base = sys_get_temp_dir() . '/arb-orphan-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    // The shell's standard input is a pipe this function holds the write end
+    // of; "<&0" hands it to the child, so the child sees no end of input
+    // until the write end is closed.
+    $parent = proc_open(
+        array_merge(['sh', '-c', '"$@" <&0 2>"$ERRF" & echo $! >"$PIDF"; wait', 'sh', PHP_BINARY, $script], $args),
+        [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        sys_get_temp_dir(),
+        ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'LANG' => 'C', 'ERRF' => $base . '.err', 'PIDF' => $base . '.pid']
+    );
+    $writer = $pipes[0];
+    $parentPid = (int)proc_get_status($parent)['pid'];
+    $childPid = 0;
+    for ($i = 0; $i < 1000 && $childPid < 1; $i++) {
+        $childPid = (int)@file_get_contents($base . '.pid');
+        usleep(10000);
+    }
+    $isReady = false;
+    for ($i = 0; $i < 6000 && $childPid > 0 && !$isReady; $i++) {
+        $isReady = $ready($childPid);
+        if (!$isReady) {
+            usleep(5000);
+        }
+    }
+    $out = ['ready' => $isReady, 'reparented' => false, 'gone' => false, 'stderr' => ''];
+    if ($isReady) {
+        posix_kill($childPid, 19);
+        posix_kill($parentPid, 9);
+        // proc_close() would close the write end too: wait for the end first.
+        for ($i = 0; $i < 500 && proc_get_status($parent)['running']; $i++) {
+            usleep(10000);
+        }
+        $now = arbProc($childPid);
+        $out['reparented'] = null !== $now && $parentPid !== $now[1];
+        fwrite($writer, (string)$payload);
+        fclose($writer);
+        proc_close($parent);
+        posix_kill($childPid, 18);
+        for ($i = 0; $i < 6000 && !$out['gone']; $i++) {
+            $out['gone'] = null === arbProc($childPid);
+            if (!$out['gone']) {
+                usleep(10000);
+            }
+        }
+    } else {
+        posix_kill($parentPid, 9);
+        proc_close($parent);
+    }
+    if (null !== arbProc($childPid) && $childPid > 0) {
+        // Still there: say what it was doing, then end it.
+        $out['state'] = json_encode(arbProc($childPid)) . ' ' . trim((string)@file_get_contents('/proc/' . $childPid . '/wchan'))
+            . ' ' . (string)@readlink('/proc/' . $childPid . '/fd/0');
+        posix_kill($childPid, 9);
+    }
+    $out['stderr'] = (string)@file_get_contents($base . '.err');
+    foreach (['.pid', '.err'] as $ext) {
+        @unlink($base . $ext);
+    }
+    return $out;
+}
+
+$storeCount = function () use ($root) {
+    return count((array)glob($root . '/.chunks/fog-arbA/store/*/*/*'));
+};
+
+// Ingest: stopped while it chunks its first file.
+$bigFiles = [
+    'd1.mbr' => arbSeeded('arb-orphan-mbr-', 512),
+    'd1p1.img' => arbSeeded('arb-orphan-p1-', 12000000),
+    'd1p2.img' => arbSeeded('arb-orphan-p2-', 12000000),
+];
+arbPutFiles($root . '/.chunks/fog-arbA/pending/img7.gen30', $bigFiles);
+$baseline = $storeCount();
+$o = arbOrphan(
+    $script,
+    [$classFile, $root, 'archive-ingest', $serverDir, 'arbA', '.chunks/fog-arbA/pending/img7.gen30', '7', '30'],
+    function ($pid) use ($storeCount, $baseline) {
+        return $storeCount() > $baseline;
+    }
+);
+clearstatcache();
+$t->check('orphan ingest: the child was running its work, and its parent is gone', $o['ready'] && $o['reparented']);
+$t->check('orphan ingest: the child ended by itself, got ' . json_encode($o), $o['gone'] && false !== strpos($o['stderr'], 'the service is gone'));
+$t->check(
+    'orphan ingest: no .done and no partial recipe folder, and the pending folder is whole',
+    !file_exists($root . '/.chunks/fog-arbA/archive/7/30/.done')
+        && !is_dir($root . '/.chunks/fog-arbA/archive/7/30')
+        && $bigFiles === arbReadTree($root . '/.chunks/fog-arbA/pending/img7.gen30')
+);
+list($rc) = arbRun($script, [$classFile, $root, 'archive-ingest', $serverDir, 'arbA', '.chunks/fog-arbA/pending/img7.gen30', '7', '30']);
+$t->check('orphan ingest: the next ingest of the same folder completes', 0 === $rc && is_file($root . '/.chunks/fog-arbA/archive/7/30/.done'));
+
+// Sweep: stopped while it deletes the unneeded chunks of the store.
+$junk = $root . '/.chunks/fog-arbA/store/ab/cd';
+mkdir($junk, 0755, true);
+for ($i = 0; $i < 20000; $i++) {
+    touch(sprintf('%s/abcd%060x', $junk, $i));
+}
+$junkCount = function () use ($junk) {
+    return count((array)scandir($junk)) - 2;
+};
+$keepAll = (new ImageArchiveManager())->keepList([3]);
+$o = arbOrphan(
+    $script,
+    array_merge([$classFile, $root, 'archive-sweep', $serverDir, 'arbA', '--keep'], $keepAll, ['--delete-pending']),
+    function ($pid) use ($junkCount) {
+        return $junkCount() < 20000;
+    }
+);
+clearstatcache();
+$left = is_dir($junk) ? $junkCount() : 0;
+$t->check('orphan sweep: the child was deleting, and its parent is gone', $o['ready'] && $o['reparented']);
+$t->check('orphan sweep: the child ended by itself, got ' . json_encode($o), $o['gone'] && false !== strpos($o['stderr'], 'the service is gone'));
+$t->check('orphan sweep: it stopped part way, with ' . $left . ' of 20000 left', $left > 0 && $left < 20000);
+list($rc) = arbRun($script, array_merge([$classFile, $root, 'archive-sweep', $serverDir, 'arbA', '--keep'], $keepAll, ['--delete-pending']));
+$t->check('orphan sweep: the next sweep finishes the job', 0 === $rc && !is_dir($junk));
+
+// Restore: stopped before its first file; no result, no temp folder.
+$g[24] = $mk('g24');
+$archiveGen(24, $g[24], true);
+$o = arbOrphan(
+    $script,
+    [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '24', '9110'],
+    function ($pid) {
+        static $sleeping = 0;
+        $p = arbProc($pid);
+        $cmd = (string)@file_get_contents('/proc/' . $pid . '/cmdline');
+        // The child is PHP itself (not the shell that opens its input) and
+        // sleeps: it waits for the list on its standard input.
+        if (null !== $p && 'S' === $p[0] && false !== strpos($cmd, 'archive-restore') && 0 === strpos(basename((string)@readlink('/proc/' . $pid . '/exe')), 'php')) {
+            $sleeping++;
+        } else {
+            $sleeping = 0;
+        }
+        usleep(20000);
+        return $sleeping >= 5;
+    },
+    arbExpectedJson($g[24])
+);
+clearstatcache();
+$t->check('orphan restore: the child was waiting for its list, and its parent is gone', $o['ready'] && $o['reparented']);
+$t->check('orphan restore: the child ended by itself, got ' . json_encode($o), $o['gone'] && false !== strpos($o['stderr'], 'the service is gone'));
+$t->check(
+    'orphan restore: no result file and no temp folder',
+    null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9110) && [] === array_values(array_filter($leftOver(), function ($n) {
+        return 0 === strpos((string)$n, '9110');
+    }))
+);
+list($rc) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '24', '9110'], arbExpectedJson($g[24]));
+$t->check('orphan restore: the next restore of the generation completes', 0 === $rc && true === (ImageArchiveStore::readRestoreResult($root, $serverDir, 9110)['ok'] ?? false));
+
+// Place and the chunk index stop with the parent too. The same objects, with
+// a parent id that no process has, so the parent is gone from the first check.
+$store = new ImageArchiveStore($root, $serverDir);
+$store->stopWithParent(2147483647);
+$placed = $store->place(9110, 'img7_gen24x');
+$t->check(
+    'orphan place: place() with the parent gone leaves the rebuilt folder where it is',
+    false === $placed && $store->errorCount() > 0 && !file_exists($root . '/img7_gen24x') && is_dir($restoreDir . '/9110')
+);
+$sweepUp();
+
+mkdir($root . '/imgidx');
+file_put_contents($root . '/imgidx/d1p1.img', arbSeeded('arb-idx-', 3000000));
+$chunker = new ImageChunker($root, function ($line) {
+});
+$chunker->stopWithParent(2147483647);
+$t->check(
+    'orphan index: indexFile() with the parent gone writes no index',
+    null === $chunker->indexFile('imgidx', 'd1p1.img') && $chunker->errorCount() > 0 && !is_file($root . '/.chunks/index/imgidx/d1p1.img.idx')
+);
+$made = (new ImageChunker($root, function ($line) {
+}))->indexFile('imgidx', 'd1p1.img');
+$t->check('orphan index: the same call with a live parent writes the index', is_array($made) && is_file($root . '/.chunks/index/imgidx/d1p1.img.idx'));
+unlink($root . '/imgidx/d1p1.img');
+$t->check('orphan index: sweep() with the parent gone deletes no index', 0 === $chunker->sweep() && is_file($root . '/.chunks/index/imgidx/d1p1.img.idx'));
+$t->check('orphan index: the same sweep with a live parent deletes the stale index', 1 === (new ImageChunker($root, function ($line) {
+}))->sweep());
+@rmdir($root . '/imgidx');
 
 // ---------------------------------------------------------------------------
 // 7. A folder another machine owns gets no restore work.

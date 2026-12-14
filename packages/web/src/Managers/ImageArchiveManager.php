@@ -110,7 +110,7 @@ class ImageArchiveManager extends FOGManagerController
             "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive`"
             . " WHERE (`iaState` <> 'deleting' OR EXISTS (SELECT 1 FROM `imageRestore`"
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
-            . " AND `irState` IN ('queued', 'running', 'placing')))"
+            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . ')))'
             . ' AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
@@ -201,7 +201,7 @@ class ImageArchiveManager extends FOGManagerController
             // Never a generation with a restore queued, running or placing.
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
-            . " AND `irState` IN ('queued', 'running', 'placing'))"
+            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
         );
         $mark->execute($ids);
         return $mark->rowCount();
@@ -274,7 +274,7 @@ class ImageArchiveManager extends FOGManagerController
             . " AND `iaState` IN ('archived', 'broken')"
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = ? AND `irGeneration` = ?'
-            . " AND `irState` IN ('queued', 'running', 'placing'))"
+            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
         );
         $st->execute(
             [(int)$imageID, (int)$generation, (int)$imageID, (int)$generation]

@@ -67,6 +67,11 @@ if (!\FOG\Util\ImageChunker::isSupported()) {
 $root = (string)($args[2] ?? '');
 $command = (string)($args[3] ?? '');
 $chunker = new \FOG\Util\ImageChunker($root);
+// Every mode stops when the service worker that started it is gone: the
+// supervisor forks a new worker with an empty child slot, and this child
+// must not run beside the next one. Each long loop checks at a safe point.
+$startPpid = function_exists('posix_getppid') ? (int)posix_getppid() : 0;
+$chunker->stopWithParent($startPpid);
 // The archive modes (#2331, S2) take the archive class from beside the
 // class file, by its installed name, and not a link to one.
 $archive = null;
@@ -78,6 +83,7 @@ if (0 === strpos($command, 'archive-')) {
     }
     require $archiveFile;
     $archive = new \FOG\Util\ImageArchiveStore($root, (string)($args[4] ?? ''));
+    $archive->stopWithParent($startPpid);
 }
 // archive-sweep's lists: --keep <imageID/gen>... --delete-pending <path>...
 $keepAt = array_search('--keep', $args, true);
@@ -87,6 +93,10 @@ if ('sweep' === $command && 4 === count($args)) {
     $chunker->sweep();
 } elseif ('index' === $command && count($args) > 5) {
     foreach (array_slice($args, 5) as $file) {
+        if ($chunker->parentGone()) {
+            fwrite(STDERR, "Chunk index stopped: the service is gone\n");
+            exit(1);
+        }
         $chunker->indexFile((string)$args[4], (string)$file);
     }
 } elseif (null !== $archive

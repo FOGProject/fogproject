@@ -186,6 +186,7 @@ eval(
     . "    public \$archiveFailed = [];\n"
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
+    . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"

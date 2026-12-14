@@ -195,6 +195,14 @@ class ImageVerify extends FOGService
      */
     private $_archiveLast = '';
     /**
+     * The job of the last restore or place child that was reaped, until
+     * _restoreFollow() ran the next step of that ftppath. Set by the reap,
+     * which does no database work.
+     *
+     * @var array|null
+     */
+    protected $restoreFollow = null;
+    /**
      * The nodes of this pass with every index current, which are due a
      * sweep: node id => ['ftppath' => string, 'label' => the node label,
      * escaped]. The sweep starts at the end
@@ -754,6 +762,9 @@ class ImageVerify extends FOGService
         // The look only reaps the chunk-index child: it never starts one
         // and never waits for one (#2487).
         $this->reapChunkIndex();
+        // A restore or place child that ended: its next step runs now, not
+        // a pass from now (S3). Still one child at a time.
+        $this->_restoreFollow();
         parent::waitUntilDue($nextrun);
         if (time() < $this->_nextRequestTick) {
             return;
@@ -1194,8 +1205,10 @@ class ImageVerify extends FOGService
         if (!ImageChunker::isSupported()) {
             return;
         }
-        // A child that ended frees its place first.
+        // A child that ended frees its place first. The pass itself settles
+        // and starts the restore steps, so a pending follow-up is moot.
         $this->reapChunkIndex();
+        $this->restoreFollow = null;
         $paths = [];
         foreach ($nodes as $StorageNode) {
             $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
@@ -1576,7 +1589,7 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($restores, $row, _('Nothing to check against'));
                 continue;
             }
-            $seen = ImageArchiveStore::folderMatches($ftppath, (string)$New->get('path'), $want[0]);
+            $seen = ImageArchiveStore::folderMatches($ftppath, (string)$New->get('path'), $want['files']);
             if (null === $seen) {
                 $this->_restoreFail($restores, $row, _('The placed files do not match the expected files'));
                 continue;
@@ -1587,7 +1600,7 @@ class ImageVerify extends FOGService
                     $row['newImageID'],
                     (int)$New->get('generation'),
                     $seen,
-                    $want[1]
+                    $want['checked']
                 );
                 self::outall(
                     sprintf(
@@ -1638,9 +1651,10 @@ class ImageVerify extends FOGService
      * @param string $ftppath   The ftppath.
      * @param string $serverDir The per-server archive folder.
      *
-     * @return array|null [path => ['size' => int|null, 'sha256' => string],
-     *                    'manifest' or 'ingest']; null when there is
-     *                    nothing, which fails the restore
+     * @return array|null ['files' => [path => ['size' => int|null,
+     *                    'sha256' => string]], 'checked' => 'manifest' or
+     *                    'ingest']; null when there is nothing, which fails
+     *                    the restore
      */
     private function _restoreExpected(array $row, $ftppath, $serverDir)
     {
@@ -1653,13 +1667,13 @@ class ImageVerify extends FOGService
             $expected[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
         }
         if (count($expected) > 0) {
-            return [$expected, 'manifest'];
+            return ['files' => $expected, 'checked' => 'manifest'];
         }
         $done = ImageArchiveStore::readDone($ftppath, $serverDir, $row['sourceImageID'], $row['generation']);
         foreach ((null === $done ? [] : $done['files']) as $path => $sha) {
             $expected[(string)$path] = ['size' => null, 'sha256' => (string)$sha];
         }
-        return count($expected) > 0 ? [$expected, 'ingest'] : null;
+        return count($expected) > 0 ? ['files' => $expected, 'checked' => 'ingest'] : null;
     }
     /**
      * Starts the next restore job of an ftppath (S3): the Place of a
@@ -1729,7 +1743,7 @@ class ImageVerify extends FOGService
                 continue;
             }
             $list = [];
-            foreach ($want[0] as $path => $info) {
+            foreach ($want['files'] as $path => $info) {
                 $list[] = ['path' => (string)$path, 'size' => $info['size'], 'sha256' => $info['sha256']];
             }
             if (!$restores->move($row['id'], 'queued', 'running')) {
@@ -1757,6 +1771,49 @@ class ImageVerify extends FOGService
             return $started;
         }
         return false;
+    }
+    /**
+     * Runs the next step of a restore right after its child was reaped (S3):
+     * the restart rules, then the start of the next job. It needs the
+     * database, so it runs from the look, after the wait, and never from
+     * the reap. At most one child starts. Ingest and sweep stay on the pass.
+     *
+     * @return void
+     */
+    protected function _restoreFollow()
+    {
+        $job = $this->restoreFollow;
+        if (null === $job || null !== $this->chunkIndexProc) {
+            return;
+        }
+        $this->restoreFollow = null;
+        $this->waitDbReady();
+        try {
+            $uuid = (string)self::getSetting('FOG_UUID');
+            $ftppath = (string)$job['ftppath'];
+            $serverDir = ImageArchiveStore::serverDir($uuid);
+            $nodeIDs = [];
+            foreach ($this->_myNodes() as $StorageNode) {
+                if ((string)$StorageNode->ftppath === $ftppath) {
+                    $nodeIDs[] = (int)$StorageNode->id;
+                }
+            }
+            if (count($nodeIDs) > 0 && '' !== $serverDir && $serverDir === $job['serverDir']) {
+                $archives = new ImageArchiveManager();
+                $this->_restoreSettle($archives, $ftppath, $serverDir, $nodeIDs);
+                if (null === $this->chunkIndexProc) {
+                    $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs);
+                }
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+        $this->releaseDbWhileIdle();
     }
     /**
      * The log lines of one restore child (S3): each a whole message.
@@ -2142,6 +2199,11 @@ class ImageVerify extends FOGService
         $this->chunkIndexProc = null;
         $job = $child['job'] ?? null;
         $ingest = is_array($job) && 'ingest' === $job['kind'];
+        // A restore or place step ended, whatever its exit: the next step
+        // of that restore is due (see _restoreFollow()). A flag only.
+        if (is_array($job) && in_array($job['kind'], ['restore', 'place'], true)) {
+            $this->restoreFollow = $job;
+        }
         // An ingest that wrote .done forgets the last sweep's inputs, here
         // as well as in the settle, and whatever its exit (it exits 1 when
         // only the pending folder delete failed): the row can be removed by

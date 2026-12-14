@@ -35,6 +35,23 @@ class ImageRestoreManager extends FOGManagerController
      */
     public $tablename = 'imageRestore';
     /**
+     * The states of a restore that is not over: it holds its generation
+     * (retention and delete skip it) and its temp folder.
+     *
+     * @var string[]
+     */
+    const OPEN_STATES = ['queued', 'running', 'placing'];
+    /**
+     * OPEN_STATES as the inside of a SQL IN (...) list: 'queued', ...
+     * The values are constants of this class, never input.
+     *
+     * @return string
+     */
+    public static function openStatesSql()
+    {
+        return "'" . implode("', '", self::OPEN_STATES) . "'";
+    }
+    /**
      * The restores in some states whose archive is on some nodes, oldest
      * first (the rebuild, S3).
      *
@@ -105,7 +122,7 @@ class ImageRestoreManager extends FOGManagerController
     {
         self::$DB->link()->prepare(
             "UPDATE `imageRestore` SET `irState` = 'failed', `irMessage` = ?"
-            . " WHERE `irID` = ? AND `irState` IN ('queued', 'running', 'placing')"
+            . ' WHERE `irID` = ? AND `irState` IN (' . self::openStatesSql() . ')'
         )->execute([mb_substr((string)$message, 0, 255), (int)$id]);
     }
     /**
@@ -120,7 +137,7 @@ class ImageRestoreManager extends FOGManagerController
     {
         self::$DB->link()->prepare(
             "UPDATE `imageRestore` SET `irState` = 'failed', `irMessage` = ?"
-            . " WHERE `irState` IN ('queued', 'running', 'placing')"
+            . ' WHERE `irState` IN (' . self::openStatesSql() . ')'
             . ' AND NOT EXISTS (SELECT 1 FROM `imageArchive`'
             . ' WHERE `iaImageID` = `irSourceImageID` AND `iaGeneration` = `irGeneration`)'
         )->execute([mb_substr((string)$message, 0, 255)]);

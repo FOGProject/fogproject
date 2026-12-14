@@ -155,13 +155,18 @@ class ImageArchiveStore
      */
     const RESTORE_DIR = 'restore';
     /**
-     * The most bytes of a result file or an expected list a reader takes.
+     * The most bytes of the expected list that chunk-index.php reads from
+     * stdin in archive-restore mode.
      *
      * @var int
      */
     const RESTORE_MAX = 268435456;
     /**
      * The cause codes of a failed rebuild, carried by the exception code.
+     * Only a file that is missing, extra or different is `file`; a store
+     * chunk is `chunk`; a write error or anything else is `other`.
+     * CAUSE_WRITE is a write error, reported as `other`. CAUSE_ABORT means
+     * the service is gone: no result is written.
      *
      * @var int
      */
@@ -169,9 +174,10 @@ class ImageArchiveStore
     const CAUSE_CHUNK = 1;
     const CAUSE_FILE = 2;
     const CAUSE_ABORT = 3;
+    const CAUSE_WRITE = 4;
     /**
-     * The id of the parent process when this one started; a restore stops
-     * when the parent is gone (the service stopped).
+     * The id of the parent process the child started under; 0 when this
+     * object does not stop with its parent (see stopWithParent()).
      *
      * @var int
      */
@@ -189,10 +195,35 @@ class ImageArchiveStore
     {
         $real = realpath($root);
         $this->_serverDir = $serverDir;
-        $this->_parentPid = function_exists('posix_getppid') ? (int)posix_getppid() : 0;
         $this->_realRoot = false === $real || !is_dir($real) || !self::validServerDir($serverDir)
             ? null
             : $real;
+    }
+    /**
+     * Makes every long loop stop when the parent (the service worker) is
+     * gone; see ImageChunker::stopWithParent(). chunk-index.php calls it
+     * first, in every archive mode.
+     *
+     * @param int $pid The parent's id at the start; 0 turns the check off.
+     *
+     * @return void
+     */
+    public function stopWithParent(int $pid): void
+    {
+        $this->_parentPid = $pid;
+    }
+    /**
+     * Throws when the parent is gone, at a safe point of a loop.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException with the code CAUSE_ABORT
+     */
+    private function _checkParent(): void
+    {
+        if (ImageChunker::parentChanged($this->_parentPid)) {
+            throw new \RuntimeException(_('Archive stopped: the service is gone'), self::CAUSE_ABORT);
+        }
     }
     /**
      * Whether a name is a per-server folder: "fog-" and at least one of
@@ -693,12 +724,15 @@ class ImageArchiveStore
         }
         try {
             $files = [];
-            $this->_walk($pending, '', $files);
+            self::_walk($pending, '', $files);
             ksort($files, SORT_STRING);
             $synced = [];
             $bytes = 0;
             $shas = [];
             foreach ($files as $rel => $abs) {
+                // The service is gone: the catch below deletes the partial
+                // recipe folder, and the pending folder stays for the next try.
+                $this->_checkParent();
                 list($shas[$rel], $added) = $this->_ingestFile(
                     $abs,
                     (string)$rel,
@@ -791,20 +825,29 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        if (null !== $archive) {
-            $this->_dropRecipes($archive, $keep);
+        // Each delete is whole, so a stop between two leaves a consistent
+        // tree: the next sweep finishes.
+        try {
+            if (null !== $archive) {
+                $this->_dropRecipes($archive, $keep);
+            }
+            foreach ($deletePending as $rel) {
+                $this->_checkParent();
+                $this->_dropPending((string)$rel);
+            }
+            $this->_dropRestores($deleteRestore);
+        } catch (\RuntimeException $e) {
+            $this->_errors++;
+            $this->_log($e->getMessage());
+            return false;
         }
-        foreach ($deletePending as $rel) {
-            $this->_dropPending((string)$rel);
-        }
-        $this->_dropRestores($deleteRestore);
         if ($this->_errors > 0) {
             return false;
         }
         try {
             $recipes = [];
             if (null !== $archive) {
-                $this->_walk($archive, '', $recipes, true);
+                self::_walk($archive, '', $recipes, true);
             }
             $recipes = array_filter(
                 $recipes,
@@ -817,6 +860,7 @@ class ImageArchiveStore
             // Every recipe is read whole before any store file is deleted.
             $lines = 0;
             foreach ($recipes as $idx) {
+                $this->_checkParent();
                 foreach (self::recipeChunks($idx) as $chunk) {
                     $lines++;
                 }
@@ -829,6 +873,7 @@ class ImageArchiveStore
             for ($part = 0; null !== $store && $part < $parts; $part++) {
                 $needed = [];
                 foreach ($recipes as $idx) {
+                    $this->_checkParent();
                     foreach (self::recipeChunks($idx) as $chunk) {
                         if ((int)hexdec(substr($chunk[2], 0, 2)) % $parts === $part) {
                             $needed[(string)hex2bin($chunk[2])] = true;
@@ -857,11 +902,19 @@ class ImageArchiveStore
      */
     public static function validNewPath(string $rel): bool
     {
-        if ('' === $rel
-            || '/' === $rel[0]
-            || 0 === strpos($rel, ImageChunker::CHUNK_DIR)
-            || 1 === preg_match('/[\x00-\x1f\x7f]/', $rel)
-        ) {
+        return self::validRelPath($rel) && 0 !== strpos($rel, ImageChunker::CHUNK_DIR);
+    }
+    /**
+     * Whether a path is relative and plain: not empty, no leading "/", no
+     * empty, "." or ".." part and no control character.
+     *
+     * @param string $rel The path.
+     *
+     * @return bool
+     */
+    public static function validRelPath(string $rel): bool
+    {
+        if ('' === $rel || '/' === $rel[0] || 1 === preg_match('/[\x00-\x1f\x7f]/', $rel)) {
             return false;
         }
         foreach (explode('/', $rel) as $part) {
@@ -920,7 +973,7 @@ class ImageArchiveStore
         }
         $ids = [];
         foreach (self::_names($dir) ?? [] as $name) {
-            if (1 === preg_match('/^([0-9]+)(?:\.result\.json)?$/D', $name, $m)) {
+            if (1 === preg_match('/^([0-9]+)(?:\.result\.json(?:\.[0-9]+\.tmp)?)?$/D', $name, $m)) {
                 $ids[(int)$m[1]] = true;
             }
         }
@@ -957,7 +1010,7 @@ class ImageArchiveStore
         }
         $files = [];
         try {
-            (new self($root, 'fog-x'))->_walk($path, '', $files, true);
+            self::_walk($path, '', $files, true);
         } catch (\RuntimeException $e) {
             return null;
         }
@@ -1086,7 +1139,7 @@ class ImageArchiveStore
             throw new \RuntimeException(_('Archive recipe folder is missing or refused'), self::CAUSE_FILE);
         }
         $found = [];
-        $this->_walk($recipeDir, '', $found, true);
+        self::_walk($recipeDir, '', $found, true);
         $recipes = [];
         foreach ($found as $rel => $abs) {
             if ('.idx' === substr((string)$rel, -4)) {
@@ -1109,12 +1162,9 @@ class ImageArchiveStore
         $touched = [];
         foreach ($recipes as $rel => $idx) {
             $rel = (string)$rel;
-            foreach (explode('/', $rel) as $part) {
-                if ('' === $part || '.' === $part || '..' === $part
-                    || 1 === preg_match('/[\x00-\x1f\x7f]/', $rel)
-                ) {
-                    throw new \RuntimeException(_('Archive path refused') . ': ' . $rel, self::CAUSE_FILE);
-                }
+            $this->_checkParent();
+            if (!self::validRelPath($rel)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $rel, self::CAUSE_FILE);
             }
             $dirs = explode('/', $rel);
             $name = (string)array_pop($dirs);
@@ -1130,23 +1180,28 @@ class ImageArchiveStore
             $size = 0;
             try {
                 foreach (self::recipeChunks($idx) as $chunk) {
-                    if ($this->_parentPid > 0 && function_exists('posix_getppid')
-                        && (int)posix_getppid() !== $this->_parentPid
-                    ) {
-                        throw new \RuntimeException(_('Archive restore stopped: the service is gone'), self::CAUSE_ABORT);
-                    }
+                    $this->_checkParent();
                     $bytes = $this->_readChunk($chunk[2], $chunk[1]);
-                    self::_put($out, $bytes, $rel);
+                    // A write error (a full disk) is `other`, not `file`.
+                    try {
+                        self::_put($out, $bytes, $rel);
+                    } catch (\RuntimeException $w) {
+                        throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE);
+                    }
                     hash_update($ctx, $bytes);
                     $size += $chunk[1];
                 }
-                self::_close($out, $rel);
+                try {
+                    self::_close($out, $rel);
+                } catch (\RuntimeException $w) {
+                    throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE);
+                }
                 $out = null;
             } catch (\RuntimeException $e) {
                 if (is_resource($out)) {
                     fclose($out);
                 }
-                if (in_array($e->getCode(), [self::CAUSE_CHUNK, self::CAUSE_ABORT], true)) {
+                if (in_array($e->getCode(), [self::CAUSE_CHUNK, self::CAUSE_ABORT, self::CAUSE_WRITE], true)) {
                     throw $e;
                 }
                 // An unreadable recipe leaves its file unproven.
@@ -1252,6 +1307,12 @@ class ImageArchiveStore
             $this->_fail(_('Archive place already exists'), $newPath);
             return false;
         }
+        // The service is gone: the rebuilt folder stays; the next service
+        // decides from the row (placing without the files is failed).
+        if (ImageChunker::parentChanged($this->_parentPid)) {
+            $this->_fail(_('Archive stopped: the service is gone'), $newPath);
+            return false;
+        }
         if (!@rename($temp, $target)) {
             $this->_fail(_('Archive cannot move the folder'), $newPath);
             return false;
@@ -1261,7 +1322,8 @@ class ImageArchiveStore
         return true;
     }
     /**
-     * Deletes restore/<id>/ and restore/<id>.result.json for each id.
+     * Deletes restore/<id>/, restore/<id>.result.json and a crashed
+     * restore/<id>.result.json.<pid>.tmp for each id.
      *
      * @param string[] $ids The restore ids.
      *
@@ -1280,9 +1342,20 @@ class ImageArchiveStore
         if (null === $dir) {
             return;
         }
+        // The names of the restore folder, once: the folder, the result
+        // file, and the temp file of a result write a crash cut off
+        // (<id>.result.json.<pid>.tmp).
+        $want = [];
         foreach ($ids as $id) {
-            $this->_dropOrFail($dir . '/' . (int)$id);
-            $this->_dropOrFail($dir . '/' . (int)$id . '.result.json');
+            $want[(int)$id] = true;
+        }
+        foreach (self::_names($dir) ?? [] as $name) {
+            $this->_checkParent();
+            if (1 === preg_match('/^([0-9]+)(?:\.result\.json(?:\.[0-9]+\.tmp)?)?$/D', $name, $m)
+                && isset($want[(int)$m[1]])
+            ) {
+                $this->_dropOrFail($dir . '/' . $name);
+            }
         }
     }
     /**
@@ -1384,7 +1457,9 @@ class ImageArchiveStore
             $shaAt = strrpos($line, ImageChunker::ZERO_SHA);
             self::_put($out, $line, $tmp);
             // chunks() logs nothing: it throws on a read error.
-            $chunks = (new ImageChunker((string)$this->_realRoot))->chunks($abs);
+            $chunker = new ImageChunker((string)$this->_realRoot);
+            $chunker->stopWithParent($this->_parentPid);
+            $chunks = $chunker->chunks($abs);
             $buffer = '';
             $total = 0;
             $added = 0;
@@ -1594,6 +1669,7 @@ class ImageArchiveStore
                 continue;
             }
             foreach (self::_names($path) ?? [] as $gen) {
+                $this->_checkParent();
                 if (!isset($keep[$image . '/' . $gen])) {
                     $this->_dropOrFail($path . '/' . $gen);
                 }
@@ -1653,6 +1729,7 @@ class ImageArchiveStore
                     continue;
                 }
                 foreach (self::_names($dirB) ?? [] as $name) {
+                    $this->_checkParent();
                     $file = $dirB . '/' . $name;
                     clearstatcache();
                     if (is_link($file) || !is_file($file)) {
@@ -1726,7 +1803,7 @@ class ImageArchiveStore
      *
      * @throws \RuntimeException when a folder cannot be read
      */
-    private function _walk(string $dir, string $rel, array &$files, bool $strict = false): void
+    private static function _walk(string $dir, string $rel, array &$files, bool $strict = false): void
     {
         $names = self::_names($dir);
         if (null === $names) {
@@ -1746,7 +1823,7 @@ class ImageArchiveStore
                 continue;
             }
             if (is_dir($path)) {
-                $this->_walk($path, $sub, $files, $strict);
+                self::_walk($path, $sub, $files, $strict);
             } elseif (is_file($path)) {
                 $files[$sub] = $path;
             }

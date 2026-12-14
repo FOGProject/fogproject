@@ -871,6 +871,7 @@ eval(
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
+    . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
     . "    public \$_chunk32Logged = false;\n"
