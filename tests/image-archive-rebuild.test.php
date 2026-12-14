@@ -951,10 +951,12 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
     $sigKill = defined('SIGKILL') ? SIGKILL : 9;
     $base = sys_get_temp_dir() . '/arb-orphan-' . getmypid() . '-' . bin2hex(random_bytes(4));
     // The shell's standard input is a pipe this function holds the write end
-    // of; "<&0" hands it to the child, so the child sees no end of input
-    // until the write end is closed.
+    // of; the child gets it, so it sees no end of input until the write end
+    // is closed. dash (Ubuntu's sh) sets a background job's input to
+    // /dev/null before its own redirections, so "<&0" would copy /dev/null:
+    // the pipe goes to fd 3 first, and the job reads that.
     $parent = proc_open(
-        array_merge(['sh', '-c', '"$@" <&0 2>"$ERRF" & echo $! >"$PIDF"; wait', 'sh', PHP_BINARY, $script], $args),
+        array_merge(['sh', '-c', 'exec 3<&0; "$@" <&3 3<&- 2>"$ERRF" & echo $! >"$PIDF"; wait', 'sh', PHP_BINARY, $script], $args),
         [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         sys_get_temp_dir(),
