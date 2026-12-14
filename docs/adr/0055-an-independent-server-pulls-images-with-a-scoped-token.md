@@ -18,130 +18,185 @@ network's FOG server, and then takes it to a classroom with no uplink. Today
 the admin loads it by hand: JSON export, JSON import, rsync of the image
 folder, and then Verify.
 
-What exists on `dev-branch`, and what this design reuses:
+What exists on `dev-branch`:
 
 | Part | Where | What it does |
 |---|---|---|
 | The content service | `service/content.php`, `ContentEndpoint` | Serves `op=manifest`, `op=file` and `op=index` for one image from the node that holds it. A task token (step 1) or a signed node request (step 2) authorizes a read. |
-| The node offer | `ContentToken::_offer()` | Picks the node, its URL and its pin. It needs `serveHttps = 1`, a pin, and a verified row for the image's current generation on that node. |
+| The node offer | `ContentToken::_offer()` (private) | Gives a node's URL and pin for a deploy task. It needs a deploy task on that node, `serveHttps = 1`, a pin, and a verified row for the image's current generation. |
 | The pull | `ImagePull`, `FOGSyncReplicator/imagepull.php` | Fetches the manifest, keeps the files that match, fetches the rest (from chunks when an index exists), checks each one, and removes the files the manifest does not name. A child process writes, as the storage account. A paused pull resumes in the next cycle. |
-| Scoped tokens | ADR 0052, `APIToken`, `TokenScope` | A Bearer token carries a subset of its owner's permissions and an optional expiry. The site boundary of the owner applies. |
+| Scoped tokens | ADR 0052, `APIToken`, `TokenScope` | A Bearer token carries a subset of its owner's permissions and an optional expiry. The owner's site boundary applies. |
 | A key outside the database | `SecretBox`, `PkiSecret` | Encrypts a secret that FOG must send, with a key file under the PKI root. A database dump holds no usable secret. |
 | Export of one class | `GET /{class}/export` | A JSON document. References go by name. |
 
-What does not exist:
+What step 2 assumes, and step 3 cannot:
 
-- No credential lets a caller from outside the install read image content.
-  The task token needs a task. The node request needs the shared storage
-  password and a registered address.
-- No route tells an outside caller which node holds an image, or which pin
-  that node has.
-- The puller has no record of a remote server, and no record of where a
-  local image came from.
+- **One database.** `ImagePull::eligible()` calls `StorageNode::pullEligible()`,
+  which refuses a master and needs the master's verified row. The image id is
+  the same on both ends. The result row is the source's generation.
+- **A shared secret.** `_request()` signs with `FOG_STORAGENODE_MYSQLPASS` and
+  sends `X-FOG-Node-*` headers from the node's registered address. A foreign
+  server must never see that MAC: it could guess the storage password
+  offline.
+- **A path from the same install.** `_deleteExtra` removes, recursively, every
+  file under the image folder that the manifest does not name. With one
+  database, the folder is one an admin of this install chose.
+- **No manifest on the puller.** Step 2 writes no `imageManifestFiles` rows.
+  Only `ImageVerify` does.
+- **A file goes live as soon as it is checked.** `_place()` renames each file
+  into the image folder. A cut pull leaves a folder with files of two
+  generations.
+
+So step 3 reuses the child, the chunk pull and the checks. It replaces the
+eligibility, the request, the id mapping, the path choice and the result
+record. D8 names each seam.
 
 ## Decision
 
 ### D1. Pull only
 
 The server that wants an image pulls it. No server pushes to an independent
-server. The source server does not know the puller, and it keeps no record of
-it apart from the token that its admin issued.
+server. The source does not know the puller. It keeps no record of it apart
+from the token its admin issued and the grants that token minted.
 
 So a server never forwards an image to a third server by itself. An image
 reaches a server only when that server's admin asked for it, with a token
 that the source's admin issued. This answers the "no unintended bridge"
 requirement in #2497.
 
-### D2. The credential is an ADR 0052 token with one new permission
+### D2. The credential is an ADR 0052 token with one new permission node
 
 - The source's admin creates an API-only user (`uAPIOnly = 1`) and a Bearer
-  token for it. The token scope is `image.transfer`.
-- `image.transfer` is a new action on the `image` node. It is added to the
-  permission registry next to `view`, `create`, `edit`, `delete` and `task`.
-  No role has it by default. A holder of `image.*` or `*` has it.
+  token for it, scoped to `imagetransfer.pull`.
+- `imagetransfer` is a new node in the permission registry, with one action,
+  `pull`. This follows `bootpin.reveal` and `firmware.approve`: a separate
+  power gets its own node. No schema step seeds it. Only a holder of `*` has
+  it until an admin grants it to a role.
+- It is a new node, not `image.transfer`. A role or a token that holds
+  `image.*` today must not gain the bytes of every image on upgrade.
 - The token reads the images that its owner's site scope allows (ADR 0052
-  D7). An admin who wants to share some images and not others puts them in a
-  site and gives the user that site.
+  D7). On a source with sites, the user must be in the image's site, even
+  with role `*`.
 - An expiry on the token is the source admin's choice. It is not required.
 - ADR 0054 (client credentials) is accepted but not built. When it ships, a
   remote server record can hold a client id and a secret in place of a token.
   This design does not wait for it.
 
-`image.view` is not enough, and it is not required. A read of an image's
-bytes is a different power from a read of its row. A reporting token must not
-be able to download every image.
+### D3. Two new routes on the source, on `/api/v1` only
 
-### D3. Two new routes on the source
-
-Both are on `/api/v1` only (ADR 0050). Both need `image.transfer`.
+Both need `imagetransfer.pull`.
 
 | Route | Answer |
 |---|---|
-| `GET /api/v1/image/transfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when a node holds a verified copy of its current generation and serves HTTPS. |
-| `POST /api/v1/image/{id}/transfer` | A transfer grant for one image (D4). POST, because it writes a token row. |
+| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). |
+| `POST /api/v1/imagetransfer/{id}` | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
 
-The grant body:
+**The grant route takes a Bearer API token only.** A session, basic auth or
+the legacy token pair answers 401 with `auth.bearer_required` and
+`WWW-Authenticate: Bearer` (RFC 6750 §3). A grant must
+name the API token that minted it, so that `content.php` can check that
+token on every request (D4).
+
+**The grant body:**
 
 | Field | Meaning |
 |---|---|
-| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. |
+| `image` | The image's definition, in the shape that `GET /image/export` emits for one row. References go by name. The puller ignores its `path` (D7). |
 | `generation` | The generation that the grant reads. |
 | `manifest` | The SHA-256 of the manifest body that the node serves for that generation. |
-| `url`, `pin` | The node's content URL and its TLS pin, from `ContentToken::_offer()`. |
+| `url`, `pin` | The chosen node's content URL and TLS pin. |
 | `token` | The transfer token (D4). |
-| `expires` | The token's expiry, ISO 8601. |
+| `expires` | The token's expiry, RFC 3339 with a zone (ADR 0050 §9). |
 
-An image with no verified copy on a serving node answers 409 with a problem
-document (ADR 0049) that says why. There is no fallback to another transport.
+The response carries `Cache-Control: no-store`.
 
-Both routes go into `OpenAPI::_classPaths()` in the same commit.
+**Errors** are ADR 0049 problem documents:
+
+| Status | Code | When |
+|---|---|---|
+| 404 | the standard not-found code | No such image, or an image outside the caller's site. The two are not told apart. |
+| 409 | `imagetransfer.not_verified` | No node holds a verified copy of the current generation. |
+| 409 | `imagetransfer.no_serving_node` | A verified copy exists, but no node that holds it has `serveHttps` and a pin. |
+
+There is no fallback to another transport.
+
+**Routing.** ADR 0050 §1 sends both prefixes through one route table. A new
+path under `/image/...` would change a frozen unversioned answer, because
+`GET /image/transfer` matches the list route today. So the class is a new
+name, `imagetransfer`, that no unversioned route owns. Its routes are
+dispatched only when the request version is 1. An unversioned request to
+`/imagetransfer` answers 404, and a test pins that. `OpenAPI::_fixedPaths()`
+lists both, with a per-operation `servers` entry for `/api/v1`.
+
+### D3a. The grant names one node, chosen by a rule with no task
+
+- A new public `ContentToken::nodeOffer(Image, StorageNode)` holds the
+  checks of `_offer()` that do not need a task: `serveHttps`, an address, a
+  pin, a verified row for the current generation. `_offer()` calls it after
+  its task checks, so the deploy path is unchanged.
+- The node is the master of the image's primary storage group, when it
+  passes `nodeOffer()`. Otherwise it is the lowest node id that passes. The
+  source chooses; the puller does not.
+- The puller must reach that node's registered address on port 443. A source
+  admin whose nodes sit behind NAT sets the master as the serving node.
 
 ### D4. A transfer token reads one image generation from one node
 
 - The grant mints a token of 64 hex characters from `random_bytes(32)`, as
   the task token is. The source stores only its SHA-256.
-- A new table on the source, `contentTransfers`: `ctID`, `ctTokenHash`,
-  `ctImageID`, `ctGeneration`, `ctNodeID`, `ctAPITokenID`, `ctExpires`,
-  `ctCreated`.
-- The token lives for one hour. A pull pass mints a new grant for each image
-  it starts. A pull that runs past the hour asks for a new grant and goes on.
+- A new table on the source, `contentTransfers`: `ctID`, `ctTokenHash`
+  (UNIQUE), `ctImageID`, `ctGeneration`, `ctNodeID`, `ctAPITokenID`
+  (NOT NULL), `ctExpires`, `ctCreated`.
+- The token lives for one hour. A pull that runs past the hour asks for a new
+  grant and goes on.
 - `content.php` accepts the token on its Bearer path. When no live task holds
   the token, it looks the hash up in `contentTransfers`. The token then reads
-  `op=manifest`, `op=file` and `op=index` for that image, at that generation,
-  on that node only. `op=index` is allowed so that the chunk pull (#2331)
-  works across servers.
-- On each request, `content.php` also checks that the API token that minted
-  the grant still resolves: enabled, not expired, owner present, owner still
-  holds `image.transfer`. So a revoked API token stops every transfer it
-  started, at the next request.
-- A new generation on the source does not change a grant. The old grant reads
-  the old generation until the node no longer has it, and then answers 404.
-  The puller then asks for a new grant.
-- FOGSyncReplicator removes expired rows at the start of each cycle.
+  `op=manifest`, `op=file` and `op=index` for that image, at `ctGeneration`,
+  on that node only. It reads `ctGeneration`, not the image's current
+  generation. `op=index` lets the chunk pull (#2331) work across servers.
+- **On every request, `content.php` checks the minting API token again,** in
+  the same way a request with that token is checked:
+  - the token resolves (`APIToken::lookup()`: enabled, not expired, owner
+    present);
+  - the owner's permissions intersected with `atScopes` still cover
+    `imagetransfer.pull`;
+  - the image is still inside the owner's site scope.
+  Any failed lookup or error answers 401. It fails closed.
+- So a revoked API token, a narrowed scope or a site change stops every
+  transfer that the token started, at the next request.
+- A capture on the source purges the older manifest rows
+  (`ImageManifestFileManager::purgeOlder()`). A grant for the old generation
+  then answers 404, and the puller asks for a new grant.
+- FOGSyncReplicator on the source removes expired rows at the start of each
+  cycle.
 
-The API token never reaches a node. The node sees only a short-lived token
-that reads one image.
+The API token never reaches a node. A node sees only a short-lived token that
+reads one image generation.
 
 ### D5. The puller trusts the source by a pin that its admin confirms
 
 - A new table on the puller, `remoteServers`: `rsID`, `rsName`, `rsURL`,
   `rsPin`, `rsTokenCipher`, `rsStorageGroupID`, `rsEnabled`,
   `rsLastContact`, `rsLastError`.
-- The admin enters the URL and the token. FOG connects, reads the source's
-  certificate, and shows its SHA-256 SPKI pin. The admin compares it with the
-  pin on the source's own FOG Configuration page and confirms. Only then does
-  FOG store the record.
-- The source's FOG Configuration page gets a read-only line that shows this
-  server's pin. That pin is the one `MasterPin` already computes.
-- Every request to the source pins `rsPin`, as step 2 pins the master. A
-  public CA is not consulted. A source behind a Let's Encrypt certificate is
-  pinned the same way.
+- The admin enters the URL. FOG connects **with no `Authorization` header**,
+  reads the certificate, and shows its SHA-256 SPKI pin. The admin compares
+  it with the pin on the source's own FOG Configuration page and confirms.
+  Only then does FOG ask for the token, and only then does it send the token,
+  pinned, for the connect test.
+- The source's FOG Configuration page gets a read-only line that shows the
+  pin of its configured web URL (`FosTlsPin::localPin()`). That is the
+  certificate the puller meets. `MasterPin` is not used: it pins the master
+  record's address, which can differ behind a proxy or a name-based vhost.
+- Every request to the source pins `rsPin`. A public CA is not consulted. A
+  source behind a Let's Encrypt certificate is pinned the same way.
 - A changed pin stops every pull from that source. The record shows both pins
   and needs the admin to confirm again. A source that renews its certificate
   with a new key therefore needs that step on every puller.
 - The token is stored encrypted with a new key file, `remote.key`, under the
   PKI root. The installer makes it once, as it makes `webhook.key`. It is not
   in the database or in `.fogsettings`.
+- `rsLastError` stores curl's error or the problem code. It never stores a
+  response body.
 
 ### D6. The source names the hash; the node is not trusted for integrity
 
@@ -154,69 +209,146 @@ fails the image.
 The node pin comes from the same reply, so the node is as trusted as the
 source's main server.
 
+The puller checks the grant's `url` before it uses it:
+
+- the scheme is `https`, with no user information;
+- the path ends in `service/content.php`;
+- the host is not a loopback, link-local or unspecified address, in any
+  form, IPv4-mapped included.
+
 ### D7. A pulled image is a local image with a link to its origin
 
-- A new table on the puller, `remoteImages`: `riID`, `riRemoteServerID`,
-  `riRemoteImageID`, `riRemoteName`, `riLocalImageID`, `riRemoteGeneration`,
-  `riLocalGeneration`, `riAuto`, `riState`, `riMessage`, `riLastSuccess`.
-- The admin opens a remote server, sees its transferable images, and picks
-  one. FOG asks for a grant, and creates a local image row from the grant's
-  `image` definition. The by-name references (OS, image type, partition type)
-  resolve against the local tables. The local image belongs to
-  `rsStorageGroupID`.
-- `riAuto = 1` means the pull pass checks the source every cycle and pulls a
-  new generation. `riAuto = 0` means a pull runs only on **Pull now**.
-- The image edit page shows "Pulled from <server> (<remote name>)". It does
-  not block an edit or a capture.
+**A new table on the puller, `remoteImages`:** `riID`, `riRemoteServerID`,
+`riRemoteImageID`, `riRemoteName`, `riLocalImageID` (UNIQUE),
+`riRemoteGeneration`, `riLocalGeneration`, `riManifestSha256`, `riAuto`,
+`riWasEnabled`, `riState`, `riMessage`, `riLastSuccess`. (`riRemoteServerID`,
+`riRemoteImageID`) is UNIQUE.
 
-**The pull never overwrites local work.**
+**Pick.** The admin opens a remote server, sees its transferable images, and
+picks one. FOG asks for a grant. In one transaction, it creates a local image
+row from the grant's `image` definition, its `imageGroupAssoc` row to
+`rsStorageGroupID`, and its `remoteImages` row. The by-name references (OS,
+image type, partition type) resolve against the local tables.
+
+**The puller chooses the local path.** The source's `path` is a suggestion
+only. The local path:
+
+- is one folder name, with no `/`;
+- is not a reserved name under the storage root (`dev`,
+  `postdownloadscripts`, `postinitscripts`, `.fog-pull`, and any other name
+  that `Image::save()` refuses);
+- is not a folder that exists already;
+- is not the path of another image.
+
+The default is the source's name, made safe. A clash adds a suffix, and the
+admin sees the result before the pick runs.
+
+**`riAuto`.** `1` means the pull pass checks the source every cycle and pulls
+a new generation. `0` means a pull runs only on **Pull now**.
+
+**The image edit page** shows "Pulled from <server> (<remote name>)". It does
+not block an edit or a capture.
+
+**The pull never overwrites local work.** Before a pull of a new source
+generation, FOG compares the local image with what it last pulled: the local
+generation against `riLocalGeneration`, and the local manifest's SHA-256
+against `riManifestSha256`. Verify does not change the generation, so the
+manifest comparison is what catches a changed file.
 
 | Case | Result |
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
-| A local image already uses the same path | Refused at pick time: Conflict. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
-| The linked local image has a new local generation since the last pull (a local capture, a local Verify of changed files) | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
-| The source no longer offers the image (404, 403, or not transferable) | The local image stays as it is. State: Gone at source. Nothing is deleted. |
+| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
+| The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
 
-Step 2 removes files that the manifest does not name. That stays, and it
-stays inside the linked image's own folder. Local-only images are outside its
-reach.
+The removal of files that the manifest does not name stays. It runs only
+inside a linked image's own folder, which the puller chose.
 
-### D8. The pull runs in FOGSyncReplicator, on the machine that holds the storage
+### D8. The pull runs in FOGSyncReplicator, through named seams of ImagePull
 
 - A new pass, after the step 2 node pass, in the same time budget
   (`ImagePull::PULL_PASS_SECONDS`).
-- The target is the master of `rsStorageGroupID`. That node must be on the
-  machine that runs the daemon, because the pull child writes to a local
-  path. The remote server form refuses a group whose master is elsewhere.
-- The pass reuses `ImagePull`: the child that runs as the storage account,
-  the `.fog-pull/<id>` folder, the chunk pull, the pause and the resume. The
-  difference is the source of the URL, the pin and the credential.
-- After a pull, the local master holds a verified copy at the new local
-  generation, with manifest rows from the source's manifest. Replication then
-  carries it to the group's other nodes, by step 2 or by FTP.
-- When `riAuto = 1` and the source's generation is the one already pulled,
-  the pass reads the list route only. It mints no grant.
+- The target is the master of `rsStorageGroupID`. It must be on the machine
+  that runs the daemon, because the pull child writes to a local path. The
+  remote server form refuses a group whose master is elsewhere.
+
+**The seams.** A remote pull reuses the child, the `.fog-pull/<id>` folder,
+the chunk pull and the file checks. These parts are replaced, through a
+source object that `ImagePull` takes in place of the master row:
+
+| Seam | Step 2 | Step 3 |
+|---|---|---|
+| Eligibility | `StorageNode::pullEligible()` | `riAuto` or **Pull now**, the target is local, no Conflict, and the server is enabled |
+| Request | HMAC headers, `CURLOPT_INTERFACE`, the master's pin | `Authorization: Bearer <transfer token>`, the grant's pin, no interface binding. **No `X-FOG-Node-*` header and no MAC.** A test asserts this. |
+| Image ids | One id on both ends | The local id for the folder and the record, the remote id for the grant |
+| Result record | The source's generation into `imageVerifications` | See below |
+
+**A cut pull must not leave a deployable mixed image.** `_place()` puts each
+checked file in place as it goes. A verification row alone does not stop a
+deploy: `DeployPolicy` refuses an unverified copy only in Require Verified
+mode. So the pull uses the gate that every mode honors:
+
+- Before the first file of a new generation goes in place, FOG records the
+  image's `isEnabled` value in `riWasEnabled` and sets `isEnabled = 0`.
+  `Host::createImagePackage()` then refuses a deploy with "Image is not
+  enabled".
+- Then FOG checks for an active task on the image. If one exists, it puts
+  `isEnabled` back and waits for the next pass. The disable comes first, so
+  no task can be created between the check and the disable.
+- While `riState` is `pulling`, the image edit page and the API refuse to
+  set `isEnabled = 1` on the image.
+- It also sets the local master's verification row to `pulling`, so the
+  Integrity tab says why.
+- A cut pull leaves both. The next pass that reaches the source resumes it.
+- The result transaction (below) puts `isEnabled` back to `riWasEnabled`.
+- The test cuts a pull after one file, then checks that a deploy task for
+  the image is refused.
+
+**The result.** When every file is checked, one transaction:
+
+- increases the local image's generation by one;
+- writes the source's manifest rows under the new local generation;
+- calls `purgeOlder()` for the image;
+- writes the local master's verification row as `verified` at the new
+  generation;
+- puts the image's `isEnabled` back to `riWasEnabled`;
+- sets `riLocalGeneration`, `riRemoteGeneration`, `riManifestSha256` and
+  `riLastSuccess`.
+
+Replication then carries the image to the group's other nodes, by step 2 or
+by FTP.
+
+**One sweep per storage root.** The step 2 pass and the step 3 pass can use
+the same storage root. Each sweep would remove the other's paused folder. So
+the daemon runs one sweep per root, after both passes, with the union of
+both keep lists.
+
+When `riAuto = 1` and the source's generation is the one already pulled, the
+pass reads the list route only. It mints no grant.
 
 ### D9. An unreachable source is an expected state
 
-- A failure to connect (DNS, no route, connect timeout) sets
-  `rsLastError` and keeps `rsLastContact`. It changes no image state and adds
-  no failure count. The page says "Unreachable since <time>".
-- A pin mismatch, a 401, or a 403 is a real failure. It shows on the server
+- A failure to connect (DNS, no route, connect timeout) sets `rsLastError`
+  and keeps `rsLastContact`. It changes no image state and adds no failure
+  count. The page says "Unreachable since <time>".
+- A pin mismatch, a 401 or a 403 is a real failure. It shows on the server
   record and on each linked image.
-- A pull cut off part way keeps its `.fog-pull/<id>` folder. The next pass
-  that reaches the source resumes it: files already written and checked come
-  back as `have`. A partial file is fetched again from its start. The chunk
-  pull already limits that cost, so `Range` resume inside a file is not part
-  of this design.
+- A cut pull keeps its `.fog-pull/<id>` folder, its `pulling` row, and the
+  image disabled (D8). The image cannot be deployed until the pull finishes.
+  An unlink in this state keeps the image disabled, and the page says that
+  its folder holds files of two generations.
+  The next pass that reaches the source resumes it. Files already in place
+  and checked come back as `have`. A partial file is fetched again from its
+  start. The chunk pull already limits that cost, so `Range` resume inside a
+  file is not part of this design.
 
 ### D10. Groups and hosts are a second slice
 
-Tom told the #2497 reporter that step 3 also carries hosts and groups. This
-design does it with the export and import that exist, and no new sync engine:
+The #2497 reply of 2026-12-06 says step 3 also carries hosts and groups.
+This design does it with the export and import that exist, and no new sync
+engine:
 
 - **Pull group** on a remote server fetches the source's group and its hosts
   through `GET /api/v1/group/export` and `GET /api/v1/host/export`, and runs
@@ -231,8 +363,8 @@ This slice ships after D1 to D9.
 
 ### Out of scope
 
-These requests from #2497 are not in this design. Tom declined them in his
-reply of 2026-12-06:
+These requests from #2497 are not in this design. The reply of 2026-12-06
+declined them:
 
 - automatic network detection and selection of a source;
 - per-interface traffic rules and interface isolation checks;
@@ -247,18 +379,20 @@ and one curl option. It is added when a tester reports the need.
 ## Preconditions
 
 A default install does nothing new. Every item below must be set before a
-pull works. Each one fails with a message, not silently, except where the
-table says otherwise.
+pull works. Each one fails with a message.
 
 | Side | Precondition | Default | If it is missing |
 |---|---|---|---|
-| Source | `FOG_API_ENABLED` | on | The routes answer as for any API call with the API off. |
-| Source | An API-only user with `image.transfer`, and a token scoped to it | none | The connect test answers 401 or 403. |
-| Source | The image is verified at its current generation on a node | not verified | The list shows `transferable: false`; the grant answers 409. |
-| Source | That node has **Serve images over HTTPS** (`serveHttps`) and a pin | off | Same as above. |
-| Source | The puller can reach the node's registered address on port 443 | | The pull fails with curl's connect error. A node behind NAT, or on a private address that the puller cannot route to, cannot serve this pull. |
-| Puller | `remote.key` exists | made by the installer that ships this | The remote server form refuses to store a token. |
+| Source | `FOG_API_ENABLED` | on | The routes answer as any API call does with the API off. |
+| Source | An API-only user whose role holds `imagetransfer.pull`, and a Bearer token scoped to it | none | The connect test answers 401 or 403. |
+| Source | With sites: the user is in the image's site | | The image is not listed, and the grant answers 404. |
+| Source | The image is verified at its current generation on a node | not verified | `transferable: false`; the grant answers 409 `imagetransfer.not_verified`. |
+| Source | That node has **Serve images over HTTPS** (`serveHttps`) and a pin | off | The grant answers 409 `imagetransfer.no_serving_node`. |
+| Puller | It reaches the source's web URL over HTTPS | | Unreachable (D9). |
+| Puller | It reaches the serving node's registered address on port 443 | | The pull fails with curl's connect error. |
+| Puller | `remote.key` exists | made by the installer that ships this | The form refuses to store a token. |
 | Puller | The master of the target group is on this machine | | The form refuses the group. |
+| Puller | `.fog-pull` is on the same file system as the storage root | true on a default install | The image fails with the step 2 placement message. |
 | Puller | The pull helper (step 2) is installed | installed | The image fails with the step 2 message. |
 
 **The handshake, and its silent failure.** The source sends `manifest` in
@@ -270,9 +404,12 @@ manifest whose hash differs from the grant and expects the image to fail.
 
 | Function | What now passes that did not before |
 |---|---|
-| `ContentEndpoint::handle()`, Bearer path | A transfer token from `contentTransfers`, for its one image, generation and node. Before, only a live task's token. |
-| `Authorization` registry and `resolveApiPermission()` | `image.transfer`, a new action, required by the two new routes. |
+| `ContentEndpoint::handle()`, Bearer path | A transfer token from `contentTransfers`, for its one image, generation and node, while its minting API token still passes (D4). Before, only a live task's token. |
+| The grant route | A Bearer token that holds `imagetransfer.pull` mints a transfer token. This is a new credential path. |
+| `Authorization` registry and `resolveApiPermission()` | `imagetransfer.pull`, a new node, required by both routes. |
+| `ContentToken::nodeOffer()` | The offer checks, now reachable with no task. `_offer()` keeps its task checks first. |
 | The puller's request code | A source's certificate, when it matches the pin the admin confirmed. |
+| The image save path (UI and API) | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while it is `pulling`. |
 
 ## Paths around the checks
 
@@ -282,33 +419,45 @@ below goes around one of them.
 
 | Path | Gap | Decision for Tom |
 |---|---|---|
-| The first connect | The pin is trusted on first use. An admin who does not compare it with the source's page can confirm an attacker's pin. | Show both pins side by side and require the confirm. No stronger check without a shared CA. |
-| A stolen portable server | Root on the puller has both the database and `remote.key`, so it has the token. | The source revokes the token. The docs say so. Expiry on the token limits the window. |
-| A leaked transfer token | It reads one generation of one image, from one node, for up to an hour. | Accept. Same shape as the task token. |
-| The legacy credentials | The `fog-api-token` pair and basic auth carry the owner's full permissions (ADR 0052 D9). A caller with them and `image.transfer` can mint grants. | Accept, as ADR 0052 D9 does. They need the same permission. |
+| The first connect | The pin is trusted on first use. An admin who does not compare it with the source's page can confirm an attacker's pin. The token is not sent before the confirm, so the attacker gets the token only if the admin confirms the wrong pin. | Show both pins and require the confirm. No stronger check without a shared CA. |
+| `*` holders | A role with `*` holds `imagetransfer.pull` on upgrade. A full-scope Bearer token of such an owner can mint grants. | Accept. `*` already holds the SQL export and every storage password. Name it in the release notes. |
+| A stolen portable server | Root on the puller has both the database and `remote.key`, so it has the token. | The source revokes the token. The docs say so. An expiry limits the window. |
+| A leaked transfer token | It reads one generation of one image, from one node, for up to an hour, until the minting token is revoked. | Accept. Same shape as the task token. |
 | A source admin | The source's admin controls what the grant names. A hostile source can serve a bad image with a matching manifest. | Accept. The puller's admin chose to trust that source. The image row shows where it came from. |
+
+The legacy credentials (the `fog-api-token` pair, basic auth, a session)
+cannot mint a grant. The grant route takes a Bearer token only (D3).
 
 ## Consequences
 
 - The portable server in #2497 loads images with one click per image, and
   keeps them current with `riAuto` while it is connected.
 - A local image is never changed by a pull unless the admin linked it.
-- Two new tables on each side, one new permission, two routes, one key file.
-- The source's content service now serves callers from outside the install.
-  The node offer and the token checks are the same code as step 1, so the
-  attack surface is one more token type, not a new endpoint.
-- Every request costs one more lookup on `content.php` when the task lookup
-  misses: the `contentTransfers` row and the minting API token.
+- New on the source: one table, one permission node, two routes, one public
+  helper, one change to the `content.php` Bearer path.
+- New on the puller: two tables, one key file, the pages, one pass, and a
+  source seam in `ImagePull`.
+- A new verification state, `pulling`, which every reader of
+  `imageVerifications` must treat as not verified. `DeployPolicy` already
+  treats any state but `verified` that way, and so does
+  `ImageIntegrity::derive()`. The OpenAPI state enum is closed (ADR 0050
+  §5), so the API reports `pulling` as `notverified`. The release notes
+  name the state.
+- A pull of a new generation disables the image until it finishes. On a
+  portable server that is unplugged mid-pull, the image stays disabled
+  offline. That is the intended cost: a mixed image is worse.
+- Each `content.php` request with a transfer token costs the
+  `contentTransfers` lookup and the API token check.
 
 ## Slices
 
 | Slice | Contents |
 |---|---|
-| 3a, source | `image.transfer`, the two routes, `contentTransfers`, the `content.php` Bearer change, the pin line on FOG Configuration, OpenAPI. |
-| 3b, puller | `remote.key` in the installer, `remoteServers`, `remoteImages`, the pages, the pull pass. |
+| 3a, source | `imagetransfer.pull`, the two routes and their v1-only dispatch, `contentTransfers`, `nodeOffer()`, the `content.php` Bearer change, the pin line on FOG Configuration, OpenAPI. |
+| 3b, puller | `remote.key` in the installer, `remoteServers`, `remoteImages`, the pages, the `ImagePull` source seam, the `pulling` state, the one-sweep-per-root change, the pull pass. |
 | 3c | D10, groups and hosts. |
 
-3a and 3b ship as one release, because neither does anything alone. Each
+3a and 3b ship in one release, because neither does anything alone. Each
 slice ships with its docs (fog-docs `management/web/` and a `kb/reference/`
 page).
 
@@ -317,9 +466,11 @@ page).
 | Alternative | Why not |
 |---|---|
 | The node accepts the API token directly. | The long-lived token then reaches every serving node and its logs. The grant keeps it on the main server. |
-| `image.view` authorizes the transfer. | A read-only reporting token could download every image. |
-| A new sync engine for independent servers. | ADR 0046 says step 3 is replication pointed at a remote server. `ImagePull` already does the hard parts: the child, the chunks, the resume. |
+| `image.view`, or a new action on `image`, authorizes the transfer. | `image.view` lets a reporting token download every image. A new action on `image` reaches every holder of `image.*` on upgrade. |
+| A new sync engine for independent servers. | ADR 0046 says step 3 is replication pointed at a remote server. `ImagePull` already does the hard parts: the child, the chunks, the checks, the resume. |
 | Push from the source. | It needs the source to hold the puller's credential, and it can forward an image the puller's admin did not ask for. |
+| The source's path is used as is. | The recursive removal of extra files would then run on a folder that another install chose, such as `dev`. |
+| Stage every file and swap the folder at the end. | It needs twice the image's space on a small portable disk. The `pulling` state gives the same safety. |
 | Trust a public CA instead of a pin. | Most FOG servers use the installer's own CA. One rule for both cases is simpler, and a pin also stops a mis-issued public certificate. |
 | Wait for ADR 0054 client credentials. | Not built. A scoped token works now, and a record can move to a client later. |
-| Block capture on a linked image. | A new gate on capture. The generation check in D7 already stops the pull from overwriting local work. |
+| Block capture on a linked image. | A new gate on capture. The comparison in D7 already stops a pull from overwriting local work. |
