@@ -342,13 +342,17 @@ $pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
 $ipA = ['REMOTE_ADDR' => '198.51.100.1'];
 $ipB = ['REMOTE_ADDR' => '198.51.100.2'];
 $dedupeBase = $refusedRows('%error=unsupported_grant_type%');
+// Earlier cases refuse too, and one that crosses a minute writes its own
+// suppressed=<n> row. Count only the rows this case adds.
+$suppressedBase = $refusedRows('%suppressed=%');
+$carryBase = $refusedRows('%error=unsupported_grant_type suppressed=4%');
 // The five requests must not straddle a minute: a new window writes a row.
 $align(60, 30);
 for ($i = 0; $i < 5; $i++) {
     $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
 }
 $t->check('(a) five bad requests from one address in one minute write one row', $dedupeBase + 1 === $refusedRows('%error=unsupported_grant_type%'));
-$t->check('...and the row has no suppressed count yet', 0 === $refusedRows('%suppressed=%'));
+$t->check('...and the row has no suppressed count yet', $suppressedBase === $refusedRows('%suppressed=%'));
 $t->check('(b) a second address in the same minute writes its own row', $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipB)['status'] >= 400 && $dedupeBase + 2 === $refusedRows('%error=unsupported_grant_type%'));
 $t->check('the store key holds no client id or secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%' AND (`rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%unsupported%')"));
 // Move the first address's window back one minute: the next request is the
@@ -357,7 +361,7 @@ $t->check('the store key holds no client id or secret', 0 === $count("SELECT COU
 // (the rlKey assignment runs first and reads the old rlWindow).
 $pdo->exec("UPDATE `apiRateLimits` SET `rlKey` = CONCAT(LEFT(`rlKey`, CHAR_LENGTH(`rlKey`) - 10), `rlWindow` - 60), `rlWindow` = `rlWindow` - 60 WHERE `rlKey` LIKE 'a:198.51.100.1:%'");
 $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
-$t->check('(a) the next window writes a row carrying suppressed=4', $dedupeBase + 3 === $refusedRows('%error=unsupported_grant_type%') && 1 === $refusedRows('%error=unsupported_grant_type suppressed=4%'));
+$t->check('(a) the next window writes a row carrying suppressed=4', $dedupeBase + 3 === $refusedRows('%error=unsupported_grant_type%') && $carryBase + 1 === $refusedRows('%error=unsupported_grant_type suppressed=4%'));
 
 // The key holds the client's row id: two real clients refused for the same
 // reason from one address in one minute are two rows.
