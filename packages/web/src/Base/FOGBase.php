@@ -4138,7 +4138,22 @@ abstract class FOGBase
             // has already logged the cause.
             if (!is_array($rows)) {
                 $rows = [];
+            } elseif (empty(self::$DB->error)) {
+                // A key with no row is cached as null, under the same TTL and
+                // flush rules as a value. Without this every read of an absent
+                // key went to the database: info() reads FOG_LOG_INFO on each
+                // log line, and on a database without that row one API request
+                // ran ~200 identical queries. Only after a read that worked:
+                // a failed execute() can still leave fetch() an empty set, and
+                // ->error is what records the failure (FOGController reads it
+                // the same way). A failed read caches nothing and is retried.
+                // Per process only: the shared web file holds rows, never
+                // absence.
+                foreach ($missing as $k) {
+                    self::$_settingsCache[$k] = ['value' => null, 'ts' => $now];
+                }
             }
+            // Overwrites the null placeholders above for every key that has a row.
             foreach ($rows as $row) {
                 self::$_settingsCache[$row['settingKey']] = [
                     'value' => trim(

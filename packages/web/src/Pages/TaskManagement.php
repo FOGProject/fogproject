@@ -919,7 +919,6 @@ class TaskManagement extends FOGPage
             ),
             'failNone' => _('No error report was recorded for this task.'),
             'copied' => _('Copied'),
-            'copy' => _('Copy'),
             'retryNone' => _('No host can be retried.'),
             'retryOpen' => _('Open the new session')
         ];

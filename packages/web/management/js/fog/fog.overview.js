@@ -76,6 +76,9 @@
             // A response for an item the user has since left is dropped.
             paneSeq = 0,
             listSeq = 0,
+            // The last list answer drawn. A poll that brings the same answer
+            // does not redraw, so the focus and the hover in the list stay.
+            lastList = '',
             // The only badge classes an item may ask for.
             BADGE_CLASSES = ['text-bg-danger', 'text-bg-warning', 'text-bg-secondary'];
 
@@ -191,6 +194,11 @@
 
         function loadList(refresh) {
             var seq = ++listSeq;
+            // A search or filter load must draw. A poll can overtake it and
+            // drop its answer, so the poll must not skip as "unchanged".
+            if (refresh !== true) {
+                lastList = '';
+            }
             $.ajax({
                 url: '../management/index.php?node=' + node + '&sub=' + listSub,
                 data: $.extend(
@@ -200,9 +208,15 @@
                 dataType: 'json',
                 success: function(data) {
                     // Drop an answer a newer request has overtaken.
-                    if (seq === listSeq) {
-                        renderList(data, refresh === true);
+                    if (seq !== listSeq) {
+                        return;
                     }
+                    var json = JSON.stringify(data);
+                    if (refresh === true && json === lastList) {
+                        return;
+                    }
+                    lastList = json;
+                    renderList(data, refresh === true);
                 }
             });
         }
