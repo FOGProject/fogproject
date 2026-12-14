@@ -83,6 +83,12 @@ class RemoteServerManagement extends FOGPage
      */
     const IMAGE_NAME_MAX = 40;
     /**
+     * The largest group or host export read from a source, in bytes.
+     *
+     * @var int
+     */
+    const EXPORT_MAX = 33554432;
+    /**
      * Initializes the page.
      */
     public function __construct()
@@ -190,6 +196,10 @@ class RemoteServerManagement extends FOGPage
                     'confirm-new-pin' => _('Confirm new pin'),
                     'save-token' => _('Save token and test'),
                     'show-images' => _('Show source images'),
+                    'show-groups' => _('Show source groups'),
+                    'pull-group' => _('Pull group'),
+                    'col-group' => _('Host group'),
+                    'confirm-pull-group' => _('Pull this group and its hosts? A group or host whose name exists here is skipped.'),
                     'pull' => _('Pull'),
                     'pull-now' => _('Pull now'),
                     'accept' => _('Accept source copy'),
@@ -997,6 +1007,121 @@ class RemoteServerManagement extends FOGPage
         }
     }
     /**
+     * Serves the names of the host groups a source exports (slice 3c).
+     *
+     * The token needs group.view on the source. A live, pinned request.
+     *
+     * @return void
+     */
+    public function getRemoteGroups()
+    {
+        header('Content-type: application/json');
+        try {
+            $row = self::_serverRow((int)self::requestParam('id', 0));
+            $token = self::_readyToken($row);
+            $data = [];
+            foreach (self::_exportRowsOf($row, $token, 'group', '') as $group) {
+                $name = (string)($group['name'] ?? '');
+                if ('' !== $name) {
+                    $data[] = ['name' => $name];
+                }
+            }
+            static::jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                (string)json_encode(['data' => $data])
+            );
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Source Groups Fail'));
+        }
+    }
+    /**
+     * Dispatch anchor for sub=pullgroup. A GET never does the work.
+     *
+     * @return void
+     */
+    public function pullgroup()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Pulls one host group and its hosts from a source (ADR 0055 D10).
+     *
+     * One-shot. The source's group/export and host/export, narrowed to the
+     * group, go through this server's own import, group first so the hosts
+     * join it. The import skips a name that exists and never overwrites.
+     * Needs remoteserver.edit (the route) AND group.create and host.create
+     * (here), the permissions the two imports need.
+     *
+     * @return void
+     */
+    public function pullgroupPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            if (Authorization::refuses('group.create')
+                || Authorization::refuses('host.create')
+            ) {
+                throw new \Exception(
+                    _('You do not have permission to perform this action.'),
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            $row = self::_serverRow((int)self::requestParam('id', 0));
+            $token = self::_readyToken($row);
+            $name = trim((string)self::requestParam('group', ''));
+            if ('' === $name) {
+                throw new \Exception(
+                    _('Choose a group.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $groups = self::_exportRowsOf($row, $token, 'group', $name);
+            $hosts = self::_exportRowsOf($row, $token, 'host', $name);
+            $messages = [];
+            foreach (['group' => $groups, 'host' => $hosts] as $class => $rows) {
+                if ([] === $rows) {
+                    continue;
+                }
+                // The name-to-id maps are per request. Two imports run in this
+                // one, so each starts cold and sees the rows the first wrote.
+                self::$associationMaps = [];
+                $page = Route::importExportPage($class, 'import');
+                if (null === $page) {
+                    throw new \Exception(
+                        _('The import is not available.'),
+                        HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    );
+                }
+                list($code, $answer) = $page->importText(
+                    (string)json_encode(
+                        ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
+                    ),
+                    true
+                );
+                if ($code >= 400) {
+                    throw new \Exception(
+                        (string)($answer['error'] ?? _('The import failed.')),
+                        $code
+                    );
+                }
+                $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
+            }
+            Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
+            static::jsonSend(
+                HTTPResponseCodes::HTTP_ACCEPTED,
+                (string)json_encode(
+                    [
+                        'msg' => trim(implode(' ', array_filter($messages))),
+                        'title' => _('Pull Group Success')
+                    ]
+                )
+            );
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Pull Group Fail'));
+        }
+    }
+    /**
      * Refuses the generic export. No export of this node is offered.
      *
      * @return void
@@ -1445,6 +1570,43 @@ class RemoteServerManagement extends FOGPage
             );
         }
         return $body;
+    }
+    /**
+     * The rows of a source's fog-export document for one class.
+     *
+     * @param array  $row   The remoteServers row.
+     * @param string $token The token in the clear.
+     * @param string $class 'group' or 'host'.
+     * @param string $group A group name to narrow to, or '' for every row.
+     *
+     * @throws \Exception When the document cannot be read, or the source
+     *                    cut it short: a part of a group is never imported.
+     *
+     * @return array
+     */
+    private static function _exportRowsOf(array $row, string $token, string $class, string $group): array
+    {
+        $path = '/api/v1/' . $class . '/export'
+            . ('' === $group ? '' : '?group=' . rawurlencode($group));
+        $doc = json_decode(
+            self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX),
+            true
+        );
+        if (!is_array($doc) || 'fog-export' !== ($doc['format'] ?? null)
+            || !is_array($doc['rows'] ?? null)
+        ) {
+            throw new \Exception(
+                _('The source server sent an export that cannot be read.'),
+                HTTPResponseCodes::HTTP_BAD_GATEWAY
+            );
+        }
+        if (!empty($doc['truncated']) && '' !== $group) {
+            throw new \Exception(
+                _('The source server cut the export short. Nothing was imported.'),
+                HTTPResponseCodes::HTTP_BAD_GATEWAY
+            );
+        }
+        return array_values(array_filter($doc['rows'], 'is_array'));
     }
     /**
      * The images a source lists.

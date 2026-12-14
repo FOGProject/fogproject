@@ -24,6 +24,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
+use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
@@ -7660,7 +7661,28 @@ class Route extends FOGBase
                 return;
             }
             $truncated = false;
-            $document = $page->exportJson(strtolower((string)$class), $truncated);
+            $scope = strtolower((string)$class);
+            // ?group=<name> narrows a host export to the group's hosts and a
+            // group export to the group (ADR 0055 D10). An unknown name is a
+            // 404, never an export of every row.
+            $groupName = trim((string)filter_input(INPUT_GET, 'group'));
+            if ('' !== $groupName && in_array($scope, ['host', 'group'], true)) {
+                $st = self::$DB->link()->prepare(
+                    'SELECT `groupID` FROM `groups` WHERE `groupName` = :n LIMIT 1'
+                );
+                $st->execute([':n' => $groupName]);
+                $groupID = (int)$st->fetchColumn();
+                if ($groupID < 1) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        json_encode(['error' => _('No group has this name.')])
+                    );
+                    return;
+                }
+                $document = FOGPage::exportGroupJson($page, $scope, $groupID, $truncated);
+            } else {
+                $document = $page->exportJson($scope, $truncated);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
             return;

@@ -93,7 +93,7 @@
         + '<input type="password" class="form-control remoteserver-token" '
         + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
     } else {
-      html += '<div class="remoteserver-images"></div>';
+      html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>';
     }
     return html;
   }
@@ -107,8 +107,11 @@
       return '<button class="btn btn-primary float-end remoteserver-save-token">'
         + e(t('save-token')) + '</button>';
     }
+    // Bare floats: the primary is emitted first and lands rightmost.
     return '<button class="btn btn-primary float-end remoteserver-show-images">'
-      + e(t('show-images')) + '</button>';
+      + e(t('show-images')) + '</button>'
+      + '<button class="btn btn-secondary float-end me-2 remoteserver-show-groups">'
+      + e(t('show-groups')) + '</button>';
   }
 
   function status(s) {
@@ -236,6 +239,36 @@
 
   root.on('click', '.remoteserver-show-images', function() {
     showImages($(this).closest('.remoteserver-card'));
+  });
+
+  // Slice 3c: the source's host groups, each with a one-shot Pull group.
+  root.on('click', '.remoteserver-show-groups', function() {
+    var card = $(this).closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    get('getRemoteGroups&id=' + encodeURIComponent(card.data('id')), function(err, res) {
+      var html = '';
+      if (err) {
+        return;
+      }
+      html = '<table class="table table-bordered"><thead><tr><th>' + e(t('col-group'))
+        + '</th><th></th></tr></thead><tbody>';
+      $.each(res.data || [], function(i, g) {
+        html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
+          + '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
+          + e(t('pull-group')) + '</button></td></tr>';
+      });
+      box.html(html + '</tbody></table>');
+    });
+  });
+
+  root.on('click', '.remoteserver-pull-group', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card');
+    if (!window.confirm(t('confirm-pull-group'))) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post('pullgroup', {id: card.data('id'), group: btn.closest('tr').attr('data-group')}, function() {
+      btn.prop('disabled', false);
+    });
   });
 
   root.on('click', '.remoteserver-delete', function() {

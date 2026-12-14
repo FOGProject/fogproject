@@ -139,6 +139,15 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
         'pin' => (string)($options[CURLOPT_PINNEDPUBLICKEY] ?? ''),
     ]);
     $path = (string)parse_url($url, PHP_URL_PATH);
+    // Slice 3c: the source's group and host exports, from $world->exports.
+    if (1 === preg_match('#/api/v1/(group|host)/export$#', $path, $m)) {
+        if (RPF_API_TOKEN !== $bearer) {
+            $onBody('x', 401);
+            return ['status' => 401, 'error' => '', 'errno' => 0, 'headers' => []];
+        }
+        $ok = $onBody((string)($world->exports[$m[1]] ?? ''), 200);
+        return ['status' => 200, 'error' => $ok ? '' : 'write', 'errno' => $ok ? 0 : 23, 'headers' => []];
+    }
     if (1 === preg_match('#/api/v1/imagetransfer/\d+$#', $path)) {
         $captured = '';
         $answer = $world->handle(
@@ -223,7 +232,8 @@ $t->check(
 
 $expected = [
     '' => 'remoteserver.view', 'list' => 'remoteserver.view', 'getremoteserverlist' => 'remoteserver.view',
-    'getremoteimages' => 'remoteserver.view', 'addserver' => 'remoteserver.create',
+    'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
+    'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
     'unlink' => 'remoteserver.edit', 'pick' => 'remoteserver.edit', 'deleteserver' => 'remoteserver.delete',
@@ -293,7 +303,7 @@ foreach (array_keys($map) as $sub) {
 sort($reach);
 $t->check(
     'remoteserver.view alone reaches the view subs and no other',
-    ['', 'getremoteimages', 'getremoteserverlist', 'list'] === $reach
+    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list'] === $reach
 );
 $t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
 
@@ -713,6 +723,87 @@ $t->check(
     202 === $status && 0 === $count('remoteServers') && 0 === $count('remoteImages')
     && 1 === (int)$pdo->query("SELECT COUNT(*) FROM images WHERE imageID = $imageID")->fetchColumn()
 );
+
+// ---------------------------------------------------------------------------
+// Slice 3c (ADR 0055 D10): Pull group. The source's documents are this
+// server's own real export, narrowed by ?group= (the source side), of a group
+// "lab" with pc1 and pc2 and a host pc9 outside it. The rows are then removed
+// and pulled back through the page.
+// ---------------------------------------------------------------------------
+$actAs(1);
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (71, 'lab')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (81, 'pc1'), (82, 'pc2'), (89, 'pc9')");
+$pdo->exec(
+    "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES "
+    . "(81, 'aa:bb:cc:00:00:01', 1), (82, 'aa:bb:cc:00:00:02', 1), (89, 'aa:bb:cc:00:00:09', 1)"
+);
+$pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 71), (82, 71)");
+$exported = [];
+foreach (['group', 'host'] as $cls) {
+    $truncatedDoc = false;
+    $exportPage = \FOG\Router\Route::importExportPage($cls, 'export');
+    $exported[$cls] = \FOG\Base\FOGPage::exportGroupJson($exportPage, $cls, 71, $truncatedDoc);
+}
+$names = function (string $doc): array {
+    $out = array_map(function ($r) {
+        return (string)$r['name'];
+    }, (array)(json_decode($doc, true)['rows'] ?? []));
+    sort($out);
+    return $out;
+};
+$t->check('source: the group export narrowed to lab is lab alone', ['lab'] === $names($exported['group']));
+$t->check('source: the host export narrowed to lab is its hosts, not pc9', ['pc1', 'pc2'] === $names($exported['host']));
+$pdo->exec('DELETE FROM `groupMembers`');
+$pdo->exec('DELETE FROM `hostMAC` WHERE `hmHostID` IN (81, 82, 89)');
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (81, 82, 89)');
+$pdo->exec('DELETE FROM `groups` WHERE `groupID` = 71');
+$world->exports = $exported;
+$pdo->exec(
+    "INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`, `rsPin`, `rsTokenCipher`, `rsStorageGroupID`) VALUES "
+    . "(9, 'src9', '" . RSP_URL . "', '" . RSP_PIN_A . "', " . $pdo->quote(RemoteSecret::encrypt(RPF_API_TOKEN)) . ', 1)'
+);
+$actAs(2);
+$setPerms(['remoteserver.*']);
+list($status, $body) = $call('getRemoteGroups', [], ['id' => 9]);
+$t->check('groups: the list names the source groups', 200 === $status && [['name' => 'lab']] === ($body['data'] ?? null));
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group without group.create and host.create is refused and imports nothing',
+    403 === $status && 0 === $count('hosts') && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+);
+$setPerms(['remoteserver.*', 'group.create', 'host.create']);
+$seen->reset();
+list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$members = $pdo->query(
+    "SELECT h.hostName FROM hosts h JOIN groupMembers m ON m.gmHostID = h.hostID "
+    . "JOIN `groups` g ON g.groupID = m.gmGroupID WHERE g.groupName = 'lab' ORDER BY h.hostName"
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
+$urls = array_column($seen->all(), 'url');
+$t->check(
+    'pull group asks the source for the narrowed exports, with the token',
+    in_array(RSP_URL . '/api/v1/group/export?group=lab', $urls, true)
+    && in_array(RSP_URL . '/api/v1/host/export?group=lab', $urls, true)
+    && [RPF_API_TOKEN] === array_values(array_unique(array_column($seen->all(), 'bearer')))
+);
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group again skips the names that exist and adds nothing',
+    202 === $status && 2 === $count('hosts') && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+);
+$cut = json_decode($exported['host'], true);
+$cut['truncated'] = true;
+$world->exports['host'] = (string)json_encode($cut);
+$pdo->exec('DELETE FROM `groupMembers`');
+$pdo->exec('DELETE FROM `hostMAC`');
+$pdo->exec('DELETE FROM `hosts`');
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'a host export the source cut short imports nothing, the group neither',
+    502 === $status && 0 === $count('hosts') && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+);
+$pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
 // The page markup: every button follows the repo's colors and sides.
 ob_start();

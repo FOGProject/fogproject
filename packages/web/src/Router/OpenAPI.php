@@ -3483,7 +3483,20 @@ class OpenAPI extends FOGBase
                                 ]
                             ]
                         ]
-                    ]
+                    ] + (in_array($class, ['host', 'group'], true)
+                        ? ['404' => ['description' => _('No group has the name in group.')]]
+                        : []),
+                    in_array($class, ['host', 'group'], true)
+                        ? [[
+                            'name' => 'group',
+                            'in' => 'query',
+                            'required' => false,
+                            'description' => 'host' === $class
+                                ? _('A host group name. Only the hosts in that group.')
+                                : _('A host group name. Only that group.'),
+                            'schema' => ['type' => 'string']
+                        ]]
+                        : []
                 )
             ];
             $paths['/' . $class . '/import'] = [
