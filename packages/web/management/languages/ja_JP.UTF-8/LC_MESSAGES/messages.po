@@ -1163,6 +1163,9 @@ msgstr "必須のデータベースフィールドが空です"
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
+msgid "A restore of this generation is queued or running."
+msgstr ""
+
 msgid "A revoked token can never approve an enrollment again."
 msgstr "失効したトークンでは、再びエージェントの登録を承認することはできません。"
 
@@ -2340,6 +2343,10 @@ msgid "Archive cannot delete the folder"
 msgstr "一時ファイルを作成できませんでした。"
 
 #, fuzzy
+msgid "Archive cannot move the folder"
+msgstr "ディレクトリを読み取れません"
+
+#, fuzzy
 msgid "Archive cannot read the file"
 msgstr "一時ファイルを読み取れませんでした。"
 
@@ -2364,12 +2371,20 @@ msgid "Archive file changed during the read"
 msgstr "ファイルを読み取れません"
 
 #, fuzzy
+msgid "Archive file does not match the expected one"
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
+
+#, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "ファイルを読み取れません"
 
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy
+msgid "Archive has a recipe that is not expected"
+msgstr "ファイルを読み取れません"
 
 #, php-format
 msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
@@ -2383,8 +2398,22 @@ msgid "Archive pending folder is missing or refused"
 msgstr ""
 
 #, fuzzy
+msgid "Archive place already exists"
+msgstr "このプリンター名は既に存在します"
+
+#, fuzzy
 msgid "Archive recipe cannot be read"
 msgstr "ファイルを読み取れません"
+
+msgid "Archive recipe folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe is missing"
+msgstr "保存済みフィルター。"
+
+msgid "Archive restore folder is missing or not rebuilt"
+msgstr ""
 
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
@@ -2398,6 +2427,15 @@ msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive stopped: the service is gone"
+msgstr ""
+
+msgid "Archive store chunk is missing"
+msgstr ""
+
+msgid "Archive store chunk is wrong"
 msgstr ""
 
 #, php-format
@@ -3363,6 +3401,10 @@ msgstr ""
 #, php-format
 msgid "Chunk index started for the sweep on node %s"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index stopped: the service is gone"
+msgstr "一時ファイルを読み取れませんでした。"
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
@@ -4439,6 +4481,14 @@ msgstr "削除に失敗しました"
 msgid "Delete Failed"
 msgstr "削除に失敗しました"
 
+#, fuzzy
+msgid "Delete Generation"
+msgstr "ホスト登録"
+
+#, fuzzy
+msgid "Delete Generation Failed"
+msgstr "ホスト登録"
+
 msgid "Delete MAC Fail"
 msgstr "MAC アドレスの削除に失敗しました"
 
@@ -4468,6 +4518,10 @@ msgstr "すべての履歴をクリア"
 #, fuzzy, php-format
 msgid "Delete all history of %s in this storage group? This cannot be undone."
 msgstr "この操作は元に戻せません。"
+
+#, fuzzy
+msgid "Delete an archived generation"
+msgstr "ホスト登録"
 
 msgid "Delete associated hosts"
 msgstr "関連付けられたホストを削除"
@@ -4540,6 +4594,10 @@ msgstr ""
 
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
+
+#, fuzzy, php-format
+msgid "Deletion of generation %d requested."
+msgstr "使用中の証明書"
 
 msgid "Deliveries"
 msgstr ""
@@ -6207,6 +6265,10 @@ msgstr "別の署名要求を生成すると、新しい鍵が生成され、現
 
 #, fuzzy
 msgid "Generation"
+msgstr "生成"
+
+#, fuzzy
+msgid "Generations Failed"
 msgstr "生成"
 
 msgid "Generic LDAP"
@@ -8573,6 +8635,10 @@ msgstr "MAC アドレス一覧"
 msgid "List rows only; absent from a single GET."
 msgstr ""
 
+#, fuzzy
+msgid "List the archived generations of an image"
+msgstr "ノードがイメージの配布元になります"
+
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
@@ -8598,6 +8664,9 @@ msgstr ""
 
 msgid "Lists"
 msgstr "一覧"
+
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgstr ""
 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
@@ -8821,6 +8890,9 @@ msgstr "既定に設定"
 msgid "Make primary"
 msgstr "プライマリに設定"
 
+msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
+msgstr ""
+
 #, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "新しい iPXE メニューエントリを作成"
@@ -8876,6 +8948,9 @@ msgstr "失敗として記録したタスク:"
 #, fuzzy
 msgid "Marked no report, task"
 msgstr "失敗として記録したタスク:"
+
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgstr ""
 
 msgid "Mass Edit Fail"
 msgstr "一括編集に失敗しました"
@@ -9949,6 +10024,10 @@ msgstr "ブートディレクトリに該当するファイルがありません
 msgid "No such filter"
 msgstr "該当するフィルターがありません"
 
+#, fuzzy
+msgid "No such generation."
+msgstr "該当するトークンが存在しません。"
+
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
@@ -9956,7 +10035,14 @@ msgstr ""
 msgid "No such host."
 msgstr "該当するユーザーが存在しません。"
 
+#, fuzzy
+msgid "No such image or generation."
+msgstr "イメージ全般"
+
 msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
+
+msgid "No such image, or the generation is not archived."
 msgstr ""
 
 #, fuzzy
@@ -10353,6 +10439,10 @@ msgid "Nothing needs it day to day. Restore it only to issue a new intermediate,
 msgstr "通常の運用では必要ありません。新しい中間証明書、または新しいストレージノード用の証明書を発行する場合にのみ復元してください。"
 
 msgid "Nothing to age out"
+msgstr "期限切れによる削除対象はありません"
+
+#, fuzzy
+msgid "Nothing to check against"
 msgstr "期限切れによる削除対象はありません"
 
 msgid "Nothing to do on Storage Node Named"
@@ -12263,6 +12353,10 @@ msgstr "要求済み"
 msgid "Requested By"
 msgstr "要求済み"
 
+#, fuzzy
+msgid "Requested."
+msgstr "要求済み"
+
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
 msgstr ""
@@ -12369,12 +12463,43 @@ msgid "Restore Failed"
 msgstr "設定に失敗しました"
 
 #, fuzzy
+msgid "Restore Generation"
+msgstr "生成"
+
+#, fuzzy
+msgid "Restore Generation Failed"
+msgstr "設定に失敗しました"
+
+#, fuzzy
 msgid "Restore Partly Done"
 msgstr "目標エージェントバージョン"
+
+msgid "Restore an archived generation as a new image"
+msgstr ""
+
+#, php-format
+msgid "Restore child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restore of generation %d requested."
+msgstr "使用中の証明書"
 
 #, fuzzy
 msgid "Restore selected"
 msgstr "選択した項目を削除"
+
+#, php-format
+msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 #, fuzzy
 msgid "Restore this version"
@@ -12391,6 +12516,10 @@ msgstr "再起動"
 #, fuzzy, php-format
 msgid "Restored %s."
 msgstr "再起動"
+
+#, php-format
+msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
+msgstr ""
 
 msgid "Result"
 msgstr "結果"
@@ -15338,8 +15467,19 @@ msgstr "アーカイブに %s が含まれていません。"
 msgid "The archive is larger than the %s limit."
 msgstr "アーカイブのサイズが上限の %s を超えています。"
 
+msgid "The archive is not on the master node of the primary storage group, an image with the new name or path exists, or the image or the generation changed while the request ran."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The archive is on %s, which is not the master node of the primary storage group of this image."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
 msgid "The archive must hold exactly one plugin directory."
 msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
+
+#, fuzzy
+msgid "The archived generation is gone"
+msgstr "アーカイブにリンクが含まれています。"
 
 #, fuzzy
 msgid "The bearer token expired."
@@ -15494,6 +15634,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+#, fuzzy
+msgid "The database refused the result"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 msgid "The database refused the update; nothing was changed"
@@ -15705,6 +15849,20 @@ msgid "The full path %s has a folder named .ssh."
 msgstr "インデックス %d のファイルにファイル名が設定されていません"
 
 #, fuzzy
+msgid "The generation is not archived"
+msgstr "現在のユーザーが無効です。"
+
+msgid "The generation is pending, or a restore of it is queued, running or placing."
+msgstr ""
+
+#, fuzzy
+msgid "The generation number."
+msgstr "個人設定をクリアしました。"
+
+msgid "The generations and the restore requests."
+msgstr ""
+
+#, fuzzy
 msgid "The grant."
 msgstr "件数。"
 
@@ -15843,6 +16001,10 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 #, fuzzy, php-format
 msgid "The image name must be 1 to %d characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The image or the generation changed while the request ran. Nothing was restored."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
@@ -16163,6 +16325,21 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy
+msgid "The new image is gone"
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "The new image name or path is not valid."
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "The new image or the restore request could not be saved. Nothing is left behind."
+msgstr "レコードを書き込めませんでした。"
+
+msgid "The new image or the source image is gone"
+msgstr ""
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""
@@ -16351,6 +16528,10 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
+#, fuzzy
+msgid "The placed files do not match the expected files"
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
+
 msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
@@ -16503,6 +16684,10 @@ msgstr "個人設定をクリアしました。"
 
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+#, fuzzy
+msgid "The restore was interrupted"
+msgstr "証明書が拒否されました"
 
 msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
@@ -17260,6 +17445,14 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "This generation is not archived."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "This generation is still being archived."
+msgstr "保存済みフィルター。"
 
 #, fuzzy
 msgid "This group does not exist."
@@ -20249,6 +20442,10 @@ msgstr ""
 #, fuzzy
 msgid "removed"
 msgstr "削除済み"
+
+#, php-format
+msgid "restore of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 msgid "row(s)"
 msgstr "行"

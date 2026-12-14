@@ -8,9 +8,11 @@
  *   php chunk-index.php <class file> <ftppath> index <image path> <file>...
  *   php chunk-index.php <class file> <ftppath> sweep
  *   php chunk-index.php <class file> <ftppath> archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>
- *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...
+ *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]
+ *   php chunk-index.php <class file> <ftppath> archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>   (expected list as JSON on stdin)
+ *   php chunk-index.php <class file> <ftppath> archive-place <server dir> <FOG_UUID> <restore id> <new path>
  *
- * The archive modes are the archive tier (#2331, S2): see ImageArchiveStore.
+ * The archive modes are the archive tier (#2331, S2, S3): see ImageArchiveStore.
  * <server dir> is the per-server folder below .chunks ("fog-<ID>"); the
  * archive reads, writes and deletes nothing outside it. FOGImageVerify
  * checks the claim on the folder before it starts either mode; each mode
@@ -65,6 +67,22 @@ if (!\FOG\Util\ImageChunker::isSupported()) {
 $root = (string)($args[2] ?? '');
 $command = (string)($args[3] ?? '');
 $chunker = new \FOG\Util\ImageChunker($root);
+// Every mode stops when the service worker that started it is gone: the
+// supervisor forks a new worker with an empty child slot, and this child
+// must not run beside the next one. Each long loop checks at a safe point.
+$startPpid = function_exists('posix_getppid') ? (int)posix_getppid() : 0;
+// One text for both stops; the tests match on "the service is gone".
+$goneMessage = "Chunk index stopped: the service is gone\n";
+// A worker that died before this line leaves init or a subreaper as the
+// parent, and the later checks would never see a change. The service names
+// its pid in FOG_CHUNK_PARENT: another parent now means it is gone already.
+// setpriv execs this script, so the parent is the worker itself.
+$named = getenv('FOG_CHUNK_PARENT');
+if (false !== $named && '' !== $named && (int)$named !== $startPpid) {
+    fwrite(STDERR, $goneMessage);
+    exit(1);
+}
+$chunker->stopWithParent($startPpid);
 // The archive modes (#2331, S2) take the archive class from beside the
 // class file, by its installed name, and not a link to one.
 $archive = null;
@@ -76,14 +94,20 @@ if (0 === strpos($command, 'archive-')) {
     }
     require $archiveFile;
     $archive = new \FOG\Util\ImageArchiveStore($root, (string)($args[4] ?? ''));
+    $archive->stopWithParent($startPpid);
 }
 // archive-sweep's lists: --keep <imageID/gen>... --delete-pending <path>...
 $keepAt = array_search('--keep', $args, true);
 $pendingAt = array_search('--delete-pending', $args, true);
+$restoreAt = array_search('--delete-restore', $args, true);
 if ('sweep' === $command && 4 === count($args)) {
     $chunker->sweep();
 } elseif ('index' === $command && count($args) > 5) {
     foreach (array_slice($args, 5) as $file) {
+        if ($chunker->parentGone()) {
+            fwrite(STDERR, $goneMessage);
+            exit(1);
+        }
         $chunker->indexFile((string)$args[4], (string)$file);
     }
 } elseif (null !== $archive
@@ -109,10 +133,57 @@ if ('sweep' === $command && 4 === count($args)) {
     // A sweep claims the folder too: it deletes chunks, so it must be the
     // one machine that owns it. Another machine's folder is left alone.
     if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        // --delete-restore <irID>... (S3) follows the pending list.
+        $listEnd = is_int($restoreAt) && $restoreAt > $pendingAt ? $restoreAt : count($args);
         $archive->sweep(
             array_map('strval', array_slice($args, 7, $pendingAt - 7)),
-            array_map('strval', array_slice($args, $pendingAt + 1))
+            array_map('strval', array_slice($args, $pendingAt + 1, $listEnd - $pendingAt - 1)),
+            is_int($restoreAt) && $restoreAt > $pendingAt
+                ? array_map('strval', array_slice($args, $restoreAt + 1))
+                : []
         );
+    }
+} elseif (null !== $archive
+    && 'archive-restore' === $command
+    && 9 === count($args)
+    && ctype_digit((string)$args[6])
+    && ctype_digit((string)$args[7])
+    && ctype_digit((string)$args[8])
+) {
+    // The expected list is JSON on stdin: [{"path", "size", "sha256"}].
+    // size is null when the list comes from the ingest's .done, which holds
+    // no sizes. This child opens no database.
+    if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        $list = json_decode((string)stream_get_contents(STDIN, \FOG\Util\ImageArchiveStore::RESTORE_MAX + 1), true);
+        $expected = [];
+        $valid = is_array($list) && count($list) > 0;
+        foreach ($valid ? $list : [] as $entry) {
+            if (!is_array($entry)
+                || !is_string($entry['path'] ?? null)
+                || '' === $entry['path']
+                || isset($expected[$entry['path']])
+                || !(null === ($entry['size'] ?? null) || (is_int($entry['size']) && $entry['size'] >= 0))
+                || 1 !== preg_match('/^[0-9a-f]{64}$/D', (string)($entry['sha256'] ?? ''))
+            ) {
+                $valid = false;
+                break;
+            }
+            $expected[$entry['path']] = ['size' => $entry['size'] ?? null, 'sha256' => (string)$entry['sha256']];
+        }
+        if ($valid) {
+            $archive->restore((int)$args[6], (int)$args[7], (int)$args[8], $expected);
+        } else {
+            fwrite(STDERR, "Archive restore refused the expected list\n");
+            exit(1);
+        }
+    }
+} elseif (null !== $archive
+    && 'archive-place' === $command
+    && 8 === count($args)
+    && ctype_digit((string)$args[6])
+) {
+    if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        $archive->place((int)$args[6], (string)$args[7]);
     }
 } else {
     fwrite(
@@ -120,7 +191,9 @@ if ('sweep' === $command && 4 === count($args)) {
         'Usage: chunk-index.php <class file> <ftppath>'
         . ' index <image path> <file>... | sweep'
         . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
-        . " | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...\n"
+        . ' | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]'
+        . ' | archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>'
+        . " | archive-place <server dir> <FOG_UUID> <restore id> <new path>\n"
     );
     exit(2);
 }

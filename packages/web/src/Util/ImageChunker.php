@@ -180,6 +180,50 @@ class ImageChunker
      */
     private $_errors = 0;
     /**
+     * The id of the parent process the child started under; 0 when the
+     * object does not stop with its parent (see stopWithParent()).
+     *
+     * @var int
+     */
+    private $_parentPid = 0;
+    /**
+     * Makes a long run stop when its parent is gone. chunk-index.php runs as
+     * a child of the service worker. When the worker dies, the supervisor
+     * forks a new one with an empty child slot, and a child still running
+     * from the old worker would break the one-child rule. Every loop of a
+     * child checks parentGone() and stops at a safe point.
+     *
+     * @param int $pid The parent's id at the start; 0 turns the check off.
+     *
+     * @return void
+     */
+    public function stopWithParent(int $pid): void
+    {
+        $this->_parentPid = $pid;
+    }
+    /**
+     * Whether the parent process is not the one the child started under.
+     * The child's own parent changes only when the parent exits.
+     *
+     * @param int $startPid The parent's id at the start; 0 never gone.
+     *
+     * @return bool
+     */
+    public static function parentChanged(int $startPid): bool
+    {
+        return $startPid > 0 && function_exists('posix_getppid')
+            && (int)posix_getppid() !== $startPid;
+    }
+    /**
+     * Whether this object was told to stop with its parent and it is gone.
+     *
+     * @return bool
+     */
+    public function parentGone(): bool
+    {
+        return self::parentChanged($this->_parentPid);
+    }
+    /**
      * Sets the root.
      *
      * @param string        $root   The node's ftppath.
@@ -324,6 +368,11 @@ class ImageChunker
         $h = 0;
         try {
             for (;;) {
+                // A block is 1 MiB: the check costs nothing, and the caller
+                // (indexFile(), ingest) cleans up what it wrote.
+                if ($this->parentGone()) {
+                    throw new \RuntimeException(_('Chunk index stopped: the service is gone'));
+                }
                 $block = fread($fh, self::BLOCK);
                 if (false === $block) {
                     throw self::_pathError(_('Chunk index cannot read the file'), $path);
@@ -749,6 +798,11 @@ class ImageChunker
         sort($names, SORT_STRING);
         $deleted = 0;
         foreach ($names as $name) {
+            // The service is gone: stop. What is left goes with the next sweep.
+            if ($this->parentGone()) {
+                $this->_fail(_('Chunk index stopped: the service is gone'), $dir);
+                return $deleted;
+            }
             $path = $dir . '/' . $name;
             $sub = '' === $rel ? $name : $rel . '/' . $name;
             clearstatcache();

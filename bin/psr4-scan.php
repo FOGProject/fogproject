@@ -181,6 +181,10 @@ const TABLE = [
     // chunk-index.php requires it beside ImageChunker by its installed path,
     // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
     'ImageArchiveStore' => 'Util',
+    // The list, delete and restore of archived generations (#2807), shared by
+    // the REST routes and the image page. It extends only FOGBase, which no
+    // RULES ancestry rule places. Util: no entity, no page.
+    'ImageGenerations' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.

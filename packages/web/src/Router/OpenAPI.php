@@ -3947,6 +3947,9 @@ class OpenAPI extends FOGBase
             'imagepin' => 'IssuePin',
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
+            'imagegenerations' => 'ListGenerations',
+            'imagerestore' => 'RestoreGeneration',
+            'imagegenerationdelete' => 'DeleteGeneration',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -4013,6 +4016,9 @@ class OpenAPI extends FOGBase
             'imagepin' => 'Image',
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
+            'imagegenerations' => 'Image',
+            'imagerestore' => 'Image',
+            'imagegenerationdelete' => 'Image',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -4193,6 +4199,22 @@ class OpenAPI extends FOGBase
             'name' => 'id',
             'in' => 'path',
             'required' => true,
+            'schema' => ['type' => 'integer']
+        ];
+    }
+
+    /**
+     * The path parameter of an archived generation of an image.
+     *
+     * @return array
+     */
+    private static function _generationParameter()
+    {
+        return [
+            'name' => 'gen',
+            'in' => 'path',
+            'required' => true,
+            'description' => _('The generation number.'),
             'schema' => ['type' => 'integer']
         ];
     }
@@ -6505,6 +6527,139 @@ class OpenAPI extends FOGBase
                         '404' => ['description' => _('No such image.')]
                     ],
                     [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/generations' => [
+                'get' => self::_op(
+                    '',
+                    'imagegenerations',
+                    _('List the archived generations of an image'),
+                    _('Lists the older generations of the image that the '
+                        . 'archive tier keeps as chunks, and the requests to '
+                        . 'restore them. `state` is pending, archived, '
+                        . 'deleting or broken. `checked` is `manifest` when '
+                        . 'the generation has a capture manifest, else '
+                        . '`ingest` (the checksums recorded when it was '
+                        . 'archived). A restore `state` is queued, running, '
+                        . 'placing, done or failed. Needs image.view.'),
+                    [
+                        '200' => [
+                            'description' => _('The generations and the restore requests.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'generations' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'generation' => ['type' => 'integer'],
+                                                'state' => ['type' => 'string'],
+                                                'bytes' => ['type' => 'integer'],
+                                                'size' => ['type' => 'string'],
+                                                'created' => ['type' => 'string'],
+                                                'checked' => [
+                                                    'type' => 'string',
+                                                    'enum' => ['manifest', 'ingest']
+                                                ]
+                                            ]
+                                        ]
+                                    ],
+                                    'restores' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'id' => ['type' => 'integer'],
+                                                'generation' => ['type' => 'integer'],
+                                                'imageID' => ['type' => 'integer'],
+                                                'state' => ['type' => 'string'],
+                                                'checked' => ['type' => 'string'],
+                                                'message' => ['type' => 'string'],
+                                                'created' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ],
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/generations/{gen}/restore' => [
+                'post' => self::_op(
+                    '',
+                    'imagerestore',
+                    _('Restore an archived generation as a new image'),
+                    _('Makes a new, disabled image named `<name> (generation '
+                        . 'N)` with the path `<path>_genN`, the same '
+                        . 'settings and the same storage groups, and queues '
+                        . 'a restore. The service rebuilds every file from '
+                        . 'the archive, checks each one, and enables the new '
+                        . 'image only when every check passes. Read '
+                        . '`GET /image/{id}/generations` for the result. '
+                        . 'Needs image.create.'),
+                    [
+                        '202' => [
+                            'description' => _('Requested.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'title' => ['type' => 'string'],
+                                    'msg' => ['type' => 'string'],
+                                    'restoreID' => ['type' => 'integer'],
+                                    'imageID' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '400' => [
+                            'description' => _('The new image name or path is not valid.')
+                        ],
+                        '404' => [
+                            'description' => _('No such image, or the generation is not archived.')
+                        ],
+                        '500' => [
+                            'description' => _('The new image or the restore request could not be saved. Nothing is left behind.')
+                        ]
+                    ] + self::_conflictResponse(
+                        _('The archive is not on the master node of the '
+                            . 'primary storage group, an image with the '
+                            . 'new name or path exists, or the image or the '
+                            . 'generation changed while the request ran.')
+                    ),
+                    [self::_idParameter(), self::_generationParameter()]
+                )
+            ],
+            '/image/{id}/generations/{gen}' => [
+                'delete' => self::_op(
+                    '',
+                    'imagegenerationdelete',
+                    _('Delete an archived generation'),
+                    _('Marks the generation `deleting`. The service removes '
+                        . 'it on its next pass. A request for a generation '
+                        . 'that is already `deleting` answers 202 again. '
+                        . 'Needs image.delete.'),
+                    [
+                        '202' => [
+                            'description' => _('Requested.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'title' => ['type' => 'string'],
+                                    'msg' => ['type' => 'string']
+                                ]
+                            ]]]
+                        ],
+                        '404' => [
+                            'description' => _('No such image or generation.')
+                        ]
+                    ] + self::_conflictResponse(
+                        _('The generation is pending, or a restore of it is '
+                            . 'queued, running or placing.')
+                    ),
+                    [self::_idParameter(), self::_generationParameter()]
                 )
             ],
             '/network/leases/import' => [

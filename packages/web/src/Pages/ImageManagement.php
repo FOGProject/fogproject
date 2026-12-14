@@ -36,6 +36,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -1696,6 +1697,181 @@ class ImageManagement extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Verify Image Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=generations. A GET never does the work. See
+     * verifyimage() for why the base method must exist.
+     *
+     * @return void
+     */
+    public function generations()
+    {
+        $this->_postOnly(_('Generations Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=restoregeneration. A GET never does the work.
+     *
+     * @return void
+     */
+    public function restoregeneration()
+    {
+        $this->_postOnly(_('Restore Generation Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=deletegeneration. A GET never does the work.
+     *
+     * @return void
+     */
+    public function deletegeneration()
+    {
+        $this->_postOnly(_('Delete Generation Failed'));
+    }
+    /**
+     * Answers 405 for a generation sub reached by GET.
+     *
+     * @param string $title the failure title
+     *
+     * @return void
+     */
+    private function _postOnly($title)
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => $title
+                ]
+            )
+        );
+    }
+    /**
+     * The generation a restore or delete click posts.
+     *
+     * @return int
+     */
+    protected function _postedGeneration()
+    {
+        return (int)filter_input(INPUT_POST, 'generation', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The archived generations and restore requests of an image.
+     *
+     * The route-level permission is image.view (Authorization::SUB_OVERRIDES).
+     * Nothing is written, so no audit row.
+     *
+     * @return void
+     */
+    public function generationsPost()
+    {
+        $this->_generationSub(
+            _('Generations Failed'),
+            function ($Image, $id) {
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    ImageGenerations::listFor($id)
+                ];
+            }
+        );
+    }
+    /**
+     * Asks for an archived generation to be restored as a new image.
+     *
+     * The route-level permission is image.create.
+     *
+     * @return void
+     */
+    public function restoregenerationPost()
+    {
+        $this->_generationSub(
+            _('Restore Generation Failed'),
+            function ($Image, $id) {
+                $generation = $this->_postedGeneration();
+                $body = ImageGenerations::requestRestore($Image, $generation);
+                // The request gets its own row, as verifyimagePost() does.
+                Audit::record(
+                    ImageGenerations::restoreAuditRow(
+                        $id,
+                        $Image->get('name'),
+                        $generation
+                    )
+                );
+                return [HTTPResponseCodes::HTTP_ACCEPTED, $body];
+            }
+        );
+    }
+    /**
+     * Asks for an archived generation to be deleted.
+     *
+     * The route-level permission is image.delete.
+     *
+     * @return void
+     */
+    public function deletegenerationPost()
+    {
+        $this->_generationSub(
+            _('Delete Generation Failed'),
+            function ($Image, $id) {
+                $generation = $this->_postedGeneration();
+                $body = ImageGenerations::requestDelete($id, $generation);
+                Audit::record(
+                    ImageGenerations::deleteAuditRow(
+                        $id,
+                        $Image->get('name'),
+                        $generation
+                    )
+                );
+                return [HTTPResponseCodes::HTTP_ACCEPTED, $body];
+            }
+        );
+    }
+    /**
+     * Runs one generation sub: auth and CSRF, then the scope of the posted
+     * image, then the work, and answers with its JSON.
+     *
+     * An image this user cannot see (site scope) is answered like a missing
+     * image, as verifyimagePost() does: objectInScope() is the predicate
+     * behind requireApiObjectScope(), which guards the REST routes. The
+     * permission alone is not the scope. The image is loaded only after the
+     * scope check.
+     *
+     * @param string   $failTitle the title of a refusal
+     * @param callable $work      function (Image, int id): [code, body]
+     *
+     * @return void
+     */
+    private function _generationSub($failTitle, callable $work)
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $id = $this->_postedImageID();
+            $Image = null;
+            if ($id < 1
+                || !Authorization::objectInScope('image', $id)
+                || !($Image = new Image($id))->isValid()
+            ) {
+                throw new \Exception(
+                    _('No such image.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            list($code, $body) = $work($Image, $id);
+            $msg = json_encode($body);
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => $failTitle
                 ]
             );
         }
