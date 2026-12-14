@@ -1024,9 +1024,13 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("router $label: no host row was created [$hosts]", 0 === $hosts);
     $siteRows = (int)$rpdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn();
     $t->check("router $label: no host site row was written [$siteRows]", 0 === $siteRows);
-    $denied = $rpdo->query(
+    // The driver returns alSubjectID as an int on some servers and as a
+    // string on others (MariaDB 11.8), so compare it as an int.
+    $denied = array_map(static function ($row) {
+        return [$row[0], (int)$row[1]];
+    }, $rpdo->query(
         "SELECT `alOutcome`, `alSubjectID` FROM `auditLog` WHERE `alType` = 'site.manage' ORDER BY `alID`"
-    )->fetchAll(\PDO::FETCH_NUM);
+    )->fetchAll(\PDO::FETCH_NUM));
     $t->check("router $label: one DENIED site.manage row for site 3 [" . json_encode($denied) . ']', [['denied', 3]] === $denied);
 }
 
