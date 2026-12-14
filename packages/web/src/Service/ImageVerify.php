@@ -1798,7 +1798,12 @@ class ImageVerify extends FOGService
                     $nodeIDs[] = (int)$StorageNode->id;
                 }
             }
-            if (count($nodeIDs) > 0 && '' !== $serverDir && $serverDir === $job['serverDir']) {
+            // The same claim check as the pass: a folder another machine
+            // claimed since the pass gets no restore work from here either,
+            // or each queued restore would start, be refused and fail.
+            if (count($nodeIDs) > 0 && '' !== $serverDir && $serverDir === $job['serverDir']
+                && null === ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())
+            ) {
                 $archives = new ImageArchiveManager();
                 $this->_restoreSettle($archives, $ftppath, $serverDir, $nodeIDs);
                 if (null === $this->chunkIndexProc) {
@@ -2115,7 +2120,9 @@ class ImageVerify extends FOGService
             ],
             $pipes,
             null,
-            static::_runAsEnv($runAs)
+            // The worker's own pid: a child whose worker died before it
+            // first read its parent sees another parent and stops at once.
+            static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
         );
         if (!is_resource($proc)) {
             self::outall(sprintf(' * %s', $log['failed']));

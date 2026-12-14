@@ -943,6 +943,11 @@ function arbProc(int $pid): ?array
  */
 function arbOrphan(string $script, array $args, callable $ready, ?string $payload = null): array
 {
+    // Named signals: the numbers differ by CPU (19/18 are SIGSTOP/SIGCONT
+    // only on x86 and ARM). pcntl defines them when it is loaded.
+    $sigStop = defined('SIGSTOP') ? SIGSTOP : 19;
+    $sigCont = defined('SIGCONT') ? SIGCONT : 18;
+    $sigKill = defined('SIGKILL') ? SIGKILL : 9;
     $base = sys_get_temp_dir() . '/arb-orphan-' . getmypid() . '-' . bin2hex(random_bytes(4));
     // The shell's standard input is a pipe this function holds the write end
     // of; "<&0" hands it to the child, so the child sees no end of input
@@ -961,6 +966,15 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
         $childPid = (int)@file_get_contents($base . '.pid');
         usleep(10000);
     }
+    // A test that dies while the child is stopped and reparented would leave
+    // it stopped forever: end it on the way out.
+    if ($childPid > 0) {
+        register_shutdown_function(static function () use ($childPid, $sigKill) {
+            if (null !== arbProc($childPid)) {
+                posix_kill($childPid, $sigKill);
+            }
+        });
+    }
     $isReady = false;
     for ($i = 0; $i < 6000 && $childPid > 0 && !$isReady; $i++) {
         $isReady = $ready($childPid);
@@ -970,8 +984,8 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
     }
     $out = ['ready' => $isReady, 'reparented' => false, 'gone' => false, 'stderr' => ''];
     if ($isReady) {
-        posix_kill($childPid, 19);
-        posix_kill($parentPid, 9);
+        posix_kill($childPid, $sigStop);
+        posix_kill($parentPid, $sigKill);
         // proc_close() would close the write end too: wait for the end first.
         for ($i = 0; $i < 500 && proc_get_status($parent)['running']; $i++) {
             usleep(10000);
@@ -981,7 +995,7 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
         fwrite($writer, (string)$payload);
         fclose($writer);
         proc_close($parent);
-        posix_kill($childPid, 18);
+        posix_kill($childPid, $sigCont);
         for ($i = 0; $i < 6000 && !$out['gone']; $i++) {
             $out['gone'] = null === arbProc($childPid);
             if (!$out['gone']) {
@@ -989,14 +1003,14 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
             }
         }
     } else {
-        posix_kill($parentPid, 9);
+        posix_kill($parentPid, $sigKill);
         proc_close($parent);
     }
     if (null !== arbProc($childPid) && $childPid > 0) {
         // Still there: say what it was doing, then end it.
         $out['state'] = json_encode(arbProc($childPid)) . ' ' . trim((string)@file_get_contents('/proc/' . $childPid . '/wchan'))
             . ' ' . (string)@readlink('/proc/' . $childPid . '/fd/0');
-        posix_kill($childPid, 9);
+        posix_kill($childPid, $sigKill);
     }
     $out['stderr'] = (string)@file_get_contents($base . '.err');
     foreach (['.pid', '.err'] as $ext) {
@@ -1139,6 +1153,35 @@ for ($i = 0; $i < 3; $i++) {
 $t->check(
     'claim: a folder another machine owns gets no restore child and no row change',
     [null, null, null] === $jobs && $before === arbRestoreRow($pdo, $r['restoreID'])
+);
+// The follow-up after a reap checks the claim as the pass does: a folder
+// claimed since the pass gets no settle and no child from there either.
+$svc->restoreFollow = ['ftppath' => $root, 'serverDir' => $serverDir];
+$svc->follow();
+$t->check(
+    'claim: the follow-up after a reap starts no child and changes no row on a folder another machine owns',
+    null === $svc->chunkIndexProc && $before === arbRestoreRow($pdo, $r['restoreID'])
+);
+// A child whose worker died before the child first read its parent: the
+// service names its pid in FOG_CHUNK_PARENT, and another parent stops it.
+$named = static function (string $pid) use ($script, $classFile, $root) {
+    $p = proc_open(
+        [PHP_BINARY, $script, $classFile, $root, 'sweep'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['PATH' => '/usr/bin:/bin', 'FOG_CHUNK_PARENT' => $pid]
+    );
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    return [proc_close($p), (string)$err];
+};
+list($rc, $err) = $named((string)getmypid());
+$t->check('parent: a child started by the pid it was told runs, got ' . $rc . ' ' . trim($err), 0 === $rc);
+list($rc, $err) = $named('1');
+$t->check(
+    'parent: a child whose named parent is not its parent stops at once, got ' . $rc . ' ' . trim($err),
+    0 !== $rc && false !== strpos($err, 'the service is gone')
 );
 list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '21', (string)$r['restoreID']], arbExpectedJson($g[21]));
 $t->check('claim: the restore child itself refuses a folder another machine owns', 0 !== $rc && !is_dir($restoreDir . '/' . $r['restoreID']));

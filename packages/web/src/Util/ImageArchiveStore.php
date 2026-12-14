@@ -155,6 +155,15 @@ class ImageArchiveStore
      */
     const RESTORE_DIR = 'restore';
     /**
+     * The names in restore/ that belong to one restore id: the temp folder
+     * <irID>, its result <irID>.result.json, and a result temp file a crash
+     * left, <irID>.result.json.<pid>.tmp. The listing and the delete both
+     * use it, so they agree on what an id owns.
+     *
+     * @var string
+     */
+    const RESTORE_NAME = '/^([0-9]+)(?:\.result\.json(?:\.[0-9]+\.tmp)?)?$/D';
+    /**
      * The most bytes of the expected list that chunk-index.php reads from
      * stdin in archive-restore mode.
      *
@@ -973,7 +982,7 @@ class ImageArchiveStore
         }
         $ids = [];
         foreach (self::_names($dir) ?? [] as $name) {
-            if (1 === preg_match('/^([0-9]+)(?:\.result\.json(?:\.[0-9]+\.tmp)?)?$/D', $name, $m)) {
+            if (1 === preg_match(self::RESTORE_NAME, $name, $m)) {
                 $ids[(int)$m[1]] = true;
             }
         }
@@ -1186,7 +1195,7 @@ class ImageArchiveStore
                     try {
                         self::_put($out, $bytes, $rel);
                     } catch (\RuntimeException $w) {
-                        throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE);
+                        throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE, $w);
                     }
                     hash_update($ctx, $bytes);
                     $size += $chunk[1];
@@ -1194,7 +1203,7 @@ class ImageArchiveStore
                 try {
                     self::_close($out, $rel);
                 } catch (\RuntimeException $w) {
-                    throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE);
+                    throw new \RuntimeException($w->getMessage(), self::CAUSE_WRITE, $w);
                 }
                 $out = null;
             } catch (\RuntimeException $e) {
@@ -1351,7 +1360,7 @@ class ImageArchiveStore
         }
         foreach (self::_names($dir) ?? [] as $name) {
             $this->_checkParent();
-            if (1 === preg_match('/^([0-9]+)(?:\.result\.json(?:\.[0-9]+\.tmp)?)?$/D', $name, $m)
+            if (1 === preg_match(self::RESTORE_NAME, $name, $m)
                 && isset($want[(int)$m[1]])
             ) {
                 $this->_dropOrFail($dir . '/' . $name);

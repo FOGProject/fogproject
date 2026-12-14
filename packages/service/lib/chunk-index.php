@@ -71,6 +71,15 @@ $chunker = new \FOG\Util\ImageChunker($root);
 // supervisor forks a new worker with an empty child slot, and this child
 // must not run beside the next one. Each long loop checks at a safe point.
 $startPpid = function_exists('posix_getppid') ? (int)posix_getppid() : 0;
+// A worker that died before this line leaves init or a subreaper as the
+// parent, and the later checks would never see a change. The service names
+// its pid in FOG_CHUNK_PARENT: another parent now means it is gone already.
+// setpriv execs this script, so the parent is the worker itself.
+$named = getenv('FOG_CHUNK_PARENT');
+if (false !== $named && '' !== $named && (int)$named !== $startPpid) {
+    fwrite(STDERR, "Chunk index stopped: the service is gone\n");
+    exit(1);
+}
 $chunker->stopWithParent($startPpid);
 // The archive modes (#2331, S2) take the archive class from beside the
 // class file, by its installed name, and not a link to one.

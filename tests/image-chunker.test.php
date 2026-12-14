@@ -1316,7 +1316,8 @@ $t->check(
     'startChunkIndex(): proc_open() of an argv array through setpriv --init-groups, the clean environment of _runAsEnv(), via _runAsAccount() and _setprivPath()',
     1 === preg_match('/\$cmd = array_merge\(\s*\[\s*\$setpriv,\s*\'--reuid=\' \. \$runAs\[\'uid\'\],\s*\'--regid=\' \. \$runAs\[\'gid\'\],\s*\'--init-groups\',\s*\'--\',/', $start)
         && 1 === preg_match('/proc_open\(\s*\$cmd,/', $start)
-        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\)/s', $start)
+        // The clean environment, plus only the worker's pid (#2331, S3).
+        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\+\s*\[\'FOG_CHUNK_PARENT\' => \(string\)getmypid\(\)\]\s*\)/s', $start)
         && false !== strpos($start, 'static::_runAsAccount()')
         && false !== strpos($start, 'static::_setprivPath()')
 );
