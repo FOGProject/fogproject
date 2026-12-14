@@ -371,7 +371,8 @@ class OAuthToken extends FOGBase
         // Names are compared as PHP names them (_pairs()), so client.secret
         // and "client secret" are the parameter client_secret.
         foreach (self::_pairs((string)($request['query'] ?? '')) as $pair) {
-            if (in_array($pair[0], ['client_id', 'client_secret'], true)) {
+            [$name] = $pair;
+            if (in_array($name, ['client_id', 'client_secret'], true)) {
                 $out['error'] = _('Client credentials must not be sent in the query string.');
                 return $out;
             }
@@ -406,21 +407,22 @@ class OAuthToken extends FOGBase
             // RFC 6749 section 3.2: a parameter sent without a value is
             // treated as if it was omitted. Dropped before the duplicate
             // check, so an empty copy is neither a duplicate nor "sent".
-            if ('' === $pair[1]) {
+            [$name, $value, $isArray] = $pair;
+            if ('' === $value) {
                 continue;
             }
-            if ($pair[2]) {
+            if ($isArray) {
                 // "a[]" or "a[x]": PHP makes it an array, and every
                 // parameter of this endpoint is a single value.
                 $out['error'] = _('A parameter must be a single value.');
                 return $out;
             }
-            if (array_key_exists($pair[0], $out['params'])) {
+            if (array_key_exists($name, $out['params'])) {
                 // A parameter given twice (section 3.2).
                 $out['error'] = _('A parameter was sent more than once.');
                 return $out;
             }
-            $out['params'][$pair[0]] = $pair[1];
+            $out['params'][$name] = $value;
         }
         return $out;
     }

@@ -559,9 +559,9 @@ $t->check('a client token passes the gate to mint an agent enrollment token', 40
 $t->check('...and to decide an enrollment', 403 !== $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
 $t->check('...while the person token, same owner and scope, passes that gate', 403 !== $api('/fog/agent/token', $person, 'POST', '{}')['status']);
 $t->check('...and the person token passes the approve gate too', 403 !== $api('/fog/agent/enrollment/1/approve', $person, 'POST', '{}')['status']);
-// The boot PIN and webhook secret routes are gated on task.task and
-// webhook.*, which the owner must hold for the person control to mean
-// anything: without them a person token would also get 403.
+// The boot PIN and webhook secret routes are open to a client token the
+// same way: task.task and webhook.* are the control. The owner must hold
+// them, or both tokens would get 403 from the scope check instead.
 $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (20, 'task.task'), (20, 'webhook.create'), (20, 'webhook.edit')");
 foreach (
     [
@@ -571,8 +571,8 @@ foreach (
         'a webhook secret rotation' => ['/fog/api/v1/webhook/1/rotate', 'POST', '{}']
     ] as $what => $route
 ) {
-    $t->check("a client token is refused {$what} (403)", 403 === $api($route[0], $token, $route[1], $route[2])['status']);
-    $t->check("...while the person token, same owner and scope, passes that gate ({$what})", 403 !== $api($route[0], $person, $route[1], $route[2])['status']);
+    $t->check("a client token passes the gate for {$what}", 403 !== $api($route[0], $token, $route[1], $route[2])['status']);
+    $t->check("...and so does the person token, same owner and scope ({$what})", 403 !== $api($route[0], $person, $route[1], $route[2])['status']);
 }
 $pdo->exec("DELETE FROM `rolePermissions` WHERE `rpRoleID` = 20 AND `rpName` IN ('task.task', 'webhook.create', 'webhook.edit')");
 

@@ -129,7 +129,7 @@ Yes, for a narrow and real gain, stated with its limit.
 - **The bound user must be API-only** (`uAPIOnly = 1`). A client for any other user is refused. A UI password would be a second way into the same permissions.
 - **A client always names its scopes.**
   - NULL (full scope) is refused.
-  - A scope that equals, or lies under, `*`, `apitoken`, `oauthclient`, `user`, `usergroup` or `role` is refused, so a client can never mint or widen a credential, or change who holds which permission. (Group membership grants roles, so `usergroup` is on the list.)
+  - A scope that equals, or lies under, `*`, `apitoken`, `oauthclient`, `user`, `usergroup` or `role` is refused. So a client can never manage an API token, a client or a user, or change who holds which permission. (Group membership grants roles, so `usergroup` is on the list.)
   - The check is a new public wrapper over `APIToken::_checkScopes()`. The bound user and the creating user must both hold each scope (ADR 0052 D1 and D3).
 - **At issue.**
   - A request may name a subset of the client's scopes. With no `scope`, the token gets all of them. A scope that the client's list does not cover (`Authorization::covers()`) is `invalid_scope`.
@@ -138,7 +138,7 @@ Yes, for a narrow and real gain, stated with its limit.
   - That is not the main control: `TokenScope::bind()` still narrows by the owner's permissions on every request.
 - **At request time.**
   - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. The refusal covers writes only: the `view` permission of those nodes is not refused. Those routes are the API token, OAuth client, user, user group and role writes.
-  - A second list, `Authorization::CLIENT_DENIED_ROUTES`, denies whole routes by name to the same tokens, whatever their scopes. It holds `multicastsessionpin`, `imagepin`, `webhookcreate` and `webhookrotate`. Each one creates a machine credential: a boot PIN or a webhook signing secret. They are gated on `task.task` and `webhook.*`, which a machine client may hold, so the node deny cannot reach them. `bootpinrevoke` and `webhookdelete` stay open, because they only narrow. Agent enrollment is deliberately open (decided 2026-12-14): a client token that holds `host.create` and `host.edit` may mint an agent enrollment token and approve or deny an enrollment, because a provisioning client enrolling agents is what those scopes grant. The scope is the control. `requireApiPermission()` reads the list.
+  - Machine credentials outside those nodes are open to a client token that holds their scope (decided 2026-12-14). With `host.create` and `host.edit`, it may mint an agent enrollment token. It may also approve or deny an enrollment. With `task.task`, it may mint a boot PIN. With `webhook.create` or `webhook.edit`, it may create a webhook or rotate its signing secret. A person token with the same scopes can do the same. The scope is the control, so there is no route deny list.
   - A new request-scoped flag in `TokenScope` carries this. `Route::_testBearer()` sets it from `atClientID` when it calls `bind()`. `TokenScope::clear()` resets it. `Authorization` reads it. The flag is never written to a shared cache.
   - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach them.
 

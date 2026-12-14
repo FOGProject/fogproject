@@ -642,26 +642,6 @@ class Authorization extends FOGBase
         'role'
     ];
     /**
-     * API routes a token an OAuth client issued may never call, whatever its
-     * scopes (ADR 0054 D3). Each route here creates a machine credential:
-     * a boot PIN (multicastsessionpin, imagepin) or a webhook signing secret
-     * (webhookcreate, webhookrotate). They are gated on task.task and
-     * webhook.*, which a machine client may hold, so CLIENT_EXCLUDED_NODES
-     * cannot cover them. bootpinrevoke and webhookdelete only narrow, so
-     * they stay open. Agent enrollment (agenttokenmint and
-     * agentenrollmentdecide) is deliberately not here: a provisioning
-     * client enrolling agents is a use the host.create and host.edit
-     * scopes are meant to grant. requireApiPermission() reads this.
-     *
-     * @var array
-     */
-    const CLIENT_DENIED_ROUTES = [
-        'multicastsessionpin',
-        'imagepin',
-        'webhookcreate',
-        'webhookrotate'
-    ];
-    /**
      * Whether a permission name is in a reserved namespace that no role may
      * hold: 'adminonly' or 'unmapped', bare or as a prefix, any case.
      *
@@ -2348,15 +2328,7 @@ class Authorization extends FOGBase
             $routeName,
             (string)($_SERVER['REQUEST_METHOD'] ?? 'GET')
         );
-        // ADR 0054 D3: the routes in CLIENT_DENIED_ROUTES are refused to a
-        // token an OAuth client issued, whatever its scopes; the node deny
-        // in can() cannot reach them.
-        $clientDenied = in_array(
-            (string)$routeName,
-            self::CLIENT_DENIED_ROUTES,
-            true
-        ) && TokenScope::isClientToken();
-        if (!$clientDenied && self::can($perm)) {
+        if (self::can($perm)) {
             self::_auditGate($perm, Audit::ALLOWED, 'api', $class, $id);
             return;
         }
