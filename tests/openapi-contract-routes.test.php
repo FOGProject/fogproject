@@ -108,6 +108,16 @@ const CONTRACT_UNVERSIONED_REFUSED = [
 ];
 
 /**
+ * Routes that exist on /api/v1 only (ADR 0055, D3): the handler answers 404
+ * on the unversioned prefix, so the unversioned document does not list them.
+ * The v1 document does.
+ */
+const CONTRACT_V1_ONLY = [
+    'GET imagetransferlist' => true,
+    'POST imagetransfergrant' => true,
+];
+
+/**
  * Documented query parameters the router refuses, and why. Key:
  * "<name> <path>". Empty: the router refuses none. An entry is a signed
  * exception, not a way to silence a failure.
@@ -595,6 +605,13 @@ foreach ([false, true] as $v1) {
             $t->check(
                 "unversioned: registered $key is refused by the unversioned router, so that document does not list it",
                 isset($undocByKey[$key]) && in_array('/oauth/token', $undocumented, true) && !isset($docByKey[$key])
+            );
+            continue;
+        }
+        if (isset(CONTRACT_V1_ONLY[$key])) {
+            $t->check(
+                "$label: registered $key is documented on v1 only",
+                $v1 ? [] === $undocumented : count($undocumented) > 0 && !isset($docByKey[$key])
             );
             continue;
         }

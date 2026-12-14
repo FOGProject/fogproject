@@ -196,6 +196,12 @@ const CFW_NO_2XX = [
     'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400 unversioned, 422 on v1). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
 /**
+ * CFW_NO_2XX for operations only the v1 document lists. The same rule.
+ */
+const CFW_NO_2XX_V1 = [
+    'POST /imagetransfer/{id}' => 'A grant needs a node that serves the image over HTTPS and answers the live TLS pin probe (ContentToken::nodeOffer()). The walk runs with no network, so every grant is refused (404 or 409). tests/api-imagetransfer-db.test.php checks the 201 body.',
+];
+/**
  * PHP warnings, notices and deprecations a walked operation may log, with the
  * pattern of the line and the reason. Any other one is a finding. May only
  * shrink: an entry whose line never appears fails until it is removed.
@@ -1077,6 +1083,21 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, &$hook, $doc
     // child defines (apiRouteRigHook()).
     $r = yield from $walk('GET', '/system/export', '/system/export');
     $probes['system export'] = $r['status'] . ' ' . ($r['headers']['content-type'] ?? '') . ' ' . (false !== strpos($r['body'], 'CREATE TABLE') ? 'CREATE TABLE' : 'no dump');
+    // The image transfer routes (ADR 0055): v1 only and Bearer only. The list
+    // with the walk's Bearer token, the same list on the walk's legacy token
+    // pair (401), and a grant for a seeded image. No seeded image has a
+    // verified copy on a serving node, so the grant answers a refusal. A
+    // token it did mint is a create-once secret.
+    if (isset($doc['paths']['/imagetransfer'])) {
+        $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+        yield from $walk('GET', '/imagetransfer', '/imagetransfer', null, $bearer);
+        $probes['imagetransfer without Bearer'] = (yield from $walk('GET', '/imagetransfer', '/imagetransfer'))['status'];
+        $r = yield from $walk('POST', '/imagetransfer/{id}', '/imagetransfer/' . $rowIds('images')[0], null, $bearer);
+        if (201 === $r['status'] && is_object($r['json'])) {
+            $allow->by[(string)($r['json']->token ?? '')] = 'POST /imagetransfer/{id}';
+            unset($allow->by['']);
+        }
+    }
     // The agent management routes: unversioned only (the v1 router answers 404
     // for /agent/*, and the v1 document does not list them).
     if (isset($doc['paths']['/agent/tokens'])) {
@@ -1326,11 +1347,12 @@ sort($never2xx);
 $noSuccess = array_map(static function ($line) {
     return preg_replace('/ \[.*$/', '', $line);
 }, $never2xx);
+$no2xx = CFW_NO_2XX + ($cfg['versioned'] ? CFW_NO_2XX_V1 : []);
 $t->check(
     'the operations that never answered 2xx are the pinned ones (unexpected: '
-    . implode('; ', array_diff($noSuccess, array_keys(CFW_NO_2XX))) . '; now fine: '
-    . implode('; ', array_diff(array_keys(CFW_NO_2XX), $noSuccess)) . ')',
-    !count(array_diff($noSuccess, array_keys(CFW_NO_2XX))) && !count(array_diff(array_keys(CFW_NO_2XX), $noSuccess))
+    . implode('; ', array_diff($noSuccess, array_keys($no2xx))) . '; now fine: '
+    . implode('; ', array_diff(array_keys($no2xx), $noSuccess)) . ')',
+    !count(array_diff($noSuccess, array_keys($no2xx))) && !count(array_diff(array_keys($no2xx), $noSuccess))
 );
 
 // ---- the log-warning allow-list may only shrink: an entry whose line never
@@ -1400,6 +1422,12 @@ foreach ($classes as $class => $info) {
 $t->check('every class that documents ?expand was read with it (' . count($documentsExpand) . '; missing: ' . implode(', ', array_diff($documentsExpand, array_keys($expanded))) . ')', count($documentsExpand) > 0 && !count(array_diff($documentsExpand, array_keys($expanded))));
 // The fixed-file routes, and the session whose image does not exist.
 $t->check('GET /bandwidth/{dev} read the fake interface (' . ($probes['bandwidth'] ?? 'not walked') . ')', 1 === preg_match('/^200 \{"dev":"cfwnet0","rx":[0-9.]+,"tx":[0-9.]+\}$/', (string)($probes['bandwidth'] ?? '')));
+if ($cfg['versioned'] && !count($only)) {
+    $t->check(
+        'GET /imagetransfer on the legacy token pair answers 401 (got ' . json_encode($probes['imagetransfer without Bearer'] ?? null) . ')',
+        401 === ($probes['imagetransfer without Bearer'] ?? null)
+    );
+}
 $t->check('GET /system/export answered a SQL dump (' . ($probes['system export'] ?? 'not walked') . ')', 1 === preg_match('#^200 text/plain.* CREATE TABLE$#', (string)($probes['system export'] ?? '')));
 // v1 sends '' for an image that is missing, as the list does; the unversioned
 // route keeps the embedded object it always sent.

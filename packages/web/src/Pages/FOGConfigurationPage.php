@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\Mysqldump;
 use FOG\Exception\UploadException;
@@ -844,7 +845,32 @@ class FOGConfigurationPage extends FOGPage
         $dir = (string) ($custom['dir'] ?? '');
         $managed = !empty($status['externally_managed_leaf']);
 
-        $body = '<p class="form-text">' . _(
+        // The pin an independent FOG server's admin compares before it trusts
+        // this server (ADR 0055, D5). It is the key served at the configured
+        // https web URL, the certificate that server will meet. MasterPin is
+        // not used: it pins the master record's address, which can differ
+        // behind a proxy or a name-based vhost. user-select-all so one click
+        // takes the whole pin, which exists to be compared or pasted.
+        $pin = FosTlsPin::localPin(
+            sprintf(
+                'https://%s/%s/',
+                self::urlHost((string)self::getSetting('FOG_WEB_HOST')),
+                self::webrootPath()
+            )
+        );
+        $body = '<p><strong>' . _('TLS pin for remote FOG servers') . '</strong> '
+            . ('' !== $pin
+                ? '<span class="font-monospace user-select-all">'
+                    . \Initiator::e($pin) . '</span>'
+                : '<span class="text-muted">' . \Initiator::e(
+                    _(
+                        'Not available: the web server does not serve HTTPS '
+                        . 'on this address'
+                    )
+                ) . '</span>')
+            . '</p>';
+
+        $body .= '<p class="form-text">' . _(
             'FOG issues its own web server certificate. If you would rather it '
             . 'served one of yours -- from an ACME client, your corporate CA, or '
             . 'a purchased certificate -- there are three ways to say so, and the '

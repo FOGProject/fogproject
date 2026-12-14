@@ -15927,6 +15927,46 @@ $this->schema[] =
         return true;
     };
 // 561
+// The column is guarded as step 555's are: an install that crossed between
+// branches may already carry it.
+$columnimageAllowRemotePull = array_filter(
+    (array)DatabaseManager::getColumns('images', 'imageAllowRemotePull')
+);
+$step561 = [
+    // Transfer tokens for an independent server's pull (ADR 0055, D4). The
+    // grant route stores the sha256 of the token it minted, never the token.
+    // ctAPITokenID names the API token that minted it: content.php checks
+    // that token again on every request, so revoking it ends the transfer.
+    // The foreign keys are declared in commons/schema-constraints.php (group
+    // 19). Each foreign key column has its own key, so the foreign keys add
+    // no index the manifest does not list. ctExpires is always a real
+    // datetime, never ''. An expired row is removed by FOGSyncReplicator.
+    "CREATE TABLE IF NOT EXISTS `contentTransfers` ( "
+    . "`ctID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`ctTokenHash` char(64) NOT NULL, "
+    . "`ctImageID` int(11) NOT NULL, "
+    . "`ctGeneration` int(11) NOT NULL, "
+    . "`ctNodeID` int(11) NOT NULL, "
+    . "`ctAPITokenID` int(11) NOT NULL, "
+    . "`ctExpires` datetime NOT NULL, "
+    . "`ctCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`ctID`), "
+    . "UNIQUE KEY `ctTokenHash` (`ctTokenHash`), "
+    . "KEY `ctImageID` (`ctImageID`), "
+    . "KEY `ctNodeID` (`ctNodeID`), "
+    . "KEY `ctAPITokenID` (`ctAPITokenID`), "
+    . "KEY `ctExpires` (`ctExpires`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// Allow remote pull (ADR 0055, D2): a transfer token reads only an image
+// whose box is ticked. 0 for every existing image, so nothing is shared on
+// upgrade. Never NULL, never ''.
+if (!count($columnimageAllowRemotePull ?: [])) {
+    $step561[] = "ALTER TABLE `images` "
+        . "ADD COLUMN `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0";
+}
+$this->schema[] = $step561;
+// 562
 // OAuth 2.0 client credentials (ADR 0054). Additive only. The foreign keys are
 // declared in commons/schema-constraints.php (group 18). The column is guarded
 // on its own, for the reason steps 312, 314, 360 and 555 are: an install that

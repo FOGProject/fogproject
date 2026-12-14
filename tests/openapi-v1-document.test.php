@@ -192,9 +192,13 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
+// And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
+// and the unversioned prefix answers 404, so only the v1 document lists them.
+$v1Only = ['/imagetransfer', '/imagetransfer/{id}'];
 $t->check(
     'both documents list the same paths',
-    array_values(array_diff(array_keys($v1['paths']), ['/oauth/token'])) === array_values(array_diff(array_keys($old['paths']), $agentOnly))
+    array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
+        === array_values(array_diff(array_keys($old['paths']), $agentOnly))
 );
 $t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
 $t->check(
@@ -237,6 +241,11 @@ $t->check(
 );
 $t->check('...while its 429 and 500 stay Problem documents', isset($tokenOp['responses']['429']['content']['application/problem+json']) && isset($tokenOp['responses']['500']['content']['application/problem+json']));
 $t->check('the token operation needs no security', [] === ($tokenOp['security'] ?? null));
+$t->check(
+    'the image transfer paths are in the v1 document and not in the unversioned one',
+    [] === array_diff($v1Only, array_keys($v1['paths']))
+    && [] === array_intersect($v1Only, array_keys($old['paths']))
+);
 $t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 5);
 // The refused-create note sits on the response whose status it names: the 400
 // unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the

@@ -55,7 +55,7 @@ const CFX_ROWS = 4;
 const CFX_DANGLING_IMAGE_ROW = 4;
 const CFX_DANGLING_IMAGE = '999999';
 /** Tables seeded besides the class tables: the fixed routes and the agent lists read them. */
-const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken'];
+const CFX_EXTRA_TABLES = ['apiTokens', 'oauthClients', 'webhookEndpoints', 'webhookEvents', 'webhookDeliveries', 'webhookAttempts', 'savedFilters', 'userPrefs', 'agentEnrollment', 'agentEnrollToken', 'contentTransfers'];
 /** Datetimes by row: k 1 after, k 2 before, k 3 inside the window. */
 const CFX_DATETIMES = [1 => '2026-09-15 12:00:00', 2 => '2026-05-20 12:00:00', 3 => '2026-06-01 01:30:00'];
 
@@ -783,7 +783,9 @@ const CFX_SECRET_EXEMPT_COUNT = 6;
 /** Secret-looking columns of tables the fixture does not seed. May only shrink. */
 const CFX_SECRET_UNSEEDED_COUNT = 15;
 /** Secret-looking columns that cannot hold a canary (type, foreign key). May only shrink. */
-const CFX_SECRET_CANNOT_COUNT = 5;
+// 6 since contentTransfers is seeded (ADR 0055): its ctTokenHash now carries
+// a canary, and ctAPITokenID is a foreign key, an id and not a secret.
+const CFX_SECRET_CANNOT_COUNT = 6;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted

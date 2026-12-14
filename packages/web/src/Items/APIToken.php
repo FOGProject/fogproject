@@ -838,21 +838,45 @@ class APIToken extends FOGController
         $row = (new APIToken())
             ->set('hash', self::hashToken($token))
             ->load('hash');
-        if (!$row->isValid()) {
+        $refusal = $row->refusal();
+        if (null !== $refusal) {
+            $reason = $refusal;
             return null;
+        }
+        $reason = null;
+        $row->touch();
+        return $row;
+    }
+
+    /**
+     * Why this loaded token row is unusable, or null when it is usable.
+     *
+     * lookup() and content.php's transfer-token check (ADR 0055, D4) both
+     * call this, so the two cannot drift. The order is the point. An unknown
+     * row, a disabled token and a token whose owner is gone all answer
+     * 'invalid'. Expiry is checked LAST, so a token that is both disabled and
+     * expired says 'invalid' and the expiry reason is only given for a token
+     * that would otherwise work.
+     *
+     * @return string|null 'invalid', 'expired', or null.
+     */
+    public function refusal()
+    {
+        if (!$this->isValid()) {
+            return 'invalid';
         }
         // The per-token kill switch. Independent of users.uAllowAPI, which
         // governs fog-user-token and is not consulted here (ADR 0027).
-        if ('1' !== (string)$row->get('enabled')) {
-            return null;
+        if ('1' !== (string)$this->get('enabled')) {
+            return 'invalid';
         }
-        $user = new User((int)$row->get('userID'));
+        $user = new User((int)$this->get('userID'));
         if (!$user->isValid()) {
             // The owner is gone but the token is not. Destroying a user is
             // supposed to destroy its tokens; refuse rather than authenticate
             // as nobody, so a missed cascade fails closed instead of leaving
             // a working ownerless credential.
-            return null;
+            return 'invalid';
         }
         // ADR 0054 D6, the fail-closed net behind the disable, delete and
         // rotate transactions. A token an OAuth client issued stops working
@@ -860,26 +884,23 @@ class APIToken extends FOGController
         // longer API-only, even if the cascade or the transaction that
         // should have disabled the row never ran. A token a person minted
         // (no client) is untouched.
-        $clientID = (int)$row->get('clientID');
+        $clientID = (int)$this->get('clientID');
         if ($clientID > 0) {
             $client = new OAuthClient($clientID);
             if (!$client->isValid()
                 || '1' !== (string)$client->get('enabled')
                 || !$user->isAPIOnly()
             ) {
-                return null;
+                return 'invalid';
             }
         }
-        $expires = $row->expires();
+        $expires = $this->expires();
         if (null !== $expires
             && strtotime($expires) <= strtotime(self::storageNow())
         ) {
-            $reason = 'expired';
-            return null;
+            return 'expired';
         }
-        $reason = null;
-        $row->touch();
-        return $row;
+        return null;
     }
 
     /**

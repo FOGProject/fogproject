@@ -51,6 +51,14 @@ use FOG\Router\Route;
 abstract class FOGReplicator extends FOGService
 {
     /**
+     * The database user a storage-node install connects as: the schema
+     * default of FOG_STORAGENODE_MYSQLUSER, which the installer also writes
+     * for a node (lib/common/input.sh).
+     *
+     * @var string
+     */
+    const STORAGE_NODE_DB_USER = 'fogstorage';
+    /**
      * Is the service globally enabled.
      *
      * @var int
@@ -240,6 +248,7 @@ abstract class FOGReplicator extends FOGService
      */
     private function _commonOutput()
     {
+        $this->_purgeExpiredTransfers();
         try {
             // Re-read every pass: a daemon must notice the setting being
             // turned off without needing a restart.
@@ -271,6 +280,52 @@ abstract class FOGReplicator extends FOGService
             self::outall(
                 sprintf(
                     ' * %s',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
+     * Removes the expired transfer tokens (ADR 0055, D4), at the start of a
+     * cycle, on the server that holds the main database.
+     *
+     * An expired row is already refused by content.php (it reads
+     * ctExpires > now), so this only keeps the table small. One statement.
+     * A storage-node install does not run it: it connects as the storage
+     * node database user (FOG_STORAGENODE_MYSQLUSER, which the installer
+     * grants no DELETE), and the nodes of a group would race to delete the
+     * same rows. The main server runs it, whether its database is local or
+     * on another host. A failure is logged and never ends the cycle.
+     *
+     * @return void
+     */
+    private function _purgeExpiredTransfers()
+    {
+        // The setting, or its default, marks a storage-node install.
+        $nodeUser = trim((string)self::getSetting('FOG_STORAGENODE_MYSQLUSER'));
+        if (!defined('DATABASE_USERNAME')
+            || in_array(
+                (string)DATABASE_USERNAME,
+                [$nodeUser, self::STORAGE_NODE_DB_USER],
+                true
+            )
+        ) {
+            return;
+        }
+        try {
+            $done = self::$DB->query(
+                'DELETE FROM `contentTransfers` WHERE `ctExpires` < :now',
+                [],
+                [':now' => self::storageNow()]
+            );
+            if (false === $done) {
+                throw new \RuntimeException(_('the query failed'));
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Removing expired transfer tokens failed'),
                     $e->getMessage()
                 )
             );

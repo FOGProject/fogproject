@@ -394,6 +394,27 @@ class ImageManagement extends FOGPage
                 -1,
                 -1,
                 'checked'
+            ),
+            // Off by default: nothing is shared until the admin ticks it.
+            self::makeLabel(
+                $labelClass,
+                'allowRemotePull',
+                _('Allow remote pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'image-allow-remote-pull-info',
+                    _(
+                        'An independent FOG server that holds an image'
+                        . ' transfer token can pull this image.'
+                    )
+                )
+            ) => self::makeInput(
+                'imageallowremotepull-input',
+                'allowRemotePull',
+                '',
+                'checkbox',
+                'allowRemotePull'
             )
         ];
     }
@@ -466,6 +487,7 @@ class ImageManagement extends FOGPage
                 );
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $toReplicate = (int)isset($_POST['toReplicate']);
+                $allowRemotePull = (int)isset($_POST['allowRemotePull']);
                 $compress = (int)trim(
                     (string)filter_input(INPUT_POST, 'compression')
                 );
@@ -511,6 +533,7 @@ class ImageManagement extends FOGPage
                     ->set('isEnabled', $isEnabled)
                     ->set('format', $imagemanage)
                     ->set('toReplicate', $toReplicate)
+                    ->set('allowRemotePull', $allowRemotePull)
                     ->addGroup($storagegroup);
                 if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                     $serverFault = true;
@@ -603,6 +626,10 @@ class ImageManagement extends FOGPage
         $torep = (
             isset($_POST['toReplicate']) ? 'checked' :
             ($this->obj->get('toReplicate') ? 'checked' : '')
+        );
+        $allowpull = (
+            isset($_POST['allowRemotePull']) ? 'checked' :
+            ($this->obj->get('allowRemotePull') ? 'checked' : '')
         );
         $compression = (int)(
             filter_input(INPUT_POST, 'compress') ?:
@@ -847,6 +874,32 @@ class ImageManagement extends FOGPage
                 -1,
                 -1,
                 $torep . self::fogField('toReplicate')
+            ),
+            self::makeLabel(
+                $labelClass,
+                'allowRemotePull',
+                _('Allow remote pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'image-allow-remote-pull-info',
+                    _(
+                        'An independent FOG server that holds an image'
+                        . ' transfer token can pull this image.'
+                    )
+                )
+            ) => self::makeInput(
+                'imageallowremotepull-input',
+                'allowRemotePull',
+                '',
+                'checkbox',
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $allowpull . self::fogField('allowRemotePull')
             )
         ];
 
@@ -912,6 +965,7 @@ class ImageManagement extends FOGPage
         $protected = (int)isset($_POST['isProtected']);
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
+        $allowRemotePull = (int)isset($_POST['allowRemotePull']);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
             (string)filter_input(INPUT_POST, 'compression')
@@ -938,7 +992,8 @@ class ImageManagement extends FOGPage
             ->set('protected', $protected)
             ->set('compress', $compress)
             ->set('isEnabled', $isEnabled)
-            ->set('toReplicate', $toReplicate);
+            ->set('toReplicate', $toReplicate)
+            ->set('allowRemotePull', $allowRemotePull);
     }
     /**
      * Display image storage groups.

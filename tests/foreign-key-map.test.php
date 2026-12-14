@@ -449,6 +449,11 @@ $expected = [
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
     'software.swUninstallSnapinID',
+    // Transfer tokens (schema 561, ADR 0055, D4). satellite, CASCADE: a row
+    // goes with its image, its serving node or the API token that minted it.
+    'contentTransfers.ctImageID',
+    'contentTransfers.ctNodeID',
+    'contentTransfers.ctAPITokenID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

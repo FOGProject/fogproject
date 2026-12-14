@@ -215,6 +215,13 @@ $storageRequired = [
     // so both stay bare on purpose.
     'apiidempotencykeys' => ['ikkey' => true],
     'apiratelimits' => ['rlkey' => true],
+    // Another raw-SQL store, not a model: Route::imageTransferGrant() writes
+    // it with one INSERT that always names the token hash, the generation and
+    // the expiry (ADR 0055, D4). A row without the hash could never match a
+    // token, and without the expiry it would never end, so they stay bare.
+    'contenttransfers' => [
+        'cttokenhash' => true, 'ctgeneration' => true, 'ctexpires' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [
