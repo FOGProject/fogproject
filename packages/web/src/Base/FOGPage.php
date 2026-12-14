@@ -60,6 +60,14 @@ abstract class FOGPage extends FOGBase
      */
     const OVERVIEW_CHART_DAYS = 30;
     /**
+     * How many rows importText() checks for a restricted caller at one time,
+     * before it imports any row. A property, not a constant, because a test
+     * lowers it to use a small chunk.
+     *
+     * @var int
+     */
+    protected static $importCheckChunkRows = 500;
+    /**
      * Name of the page
      *
      * @var string
@@ -6098,8 +6106,8 @@ abstract class FOGPage extends FOGBase
             // length limit: with 1000, a longer row (a host with many
             // fields) was cut and its tail came back as a broken extra row.
             // A JSON row is the next prepared one; false ends the file.
-            // The site check below reads every row ahead of the import and
-            // then replaces this reader with one over those rows, in order.
+            // The site check below reads the rows ahead of the import, in
+            // chunks, then puts this reader back where it was.
             $nextRow = function () use (
                 $fh,
                 $isJson,
@@ -6170,45 +6178,58 @@ abstract class FOGPage extends FOGBase
                         $headerMap['associations'] :
                         null) :
                     $assocIndex;
-                $rest = [];
-                while (false !== ($row = $nextRow())) {
-                    $rest[] = $row;
-                }
-                $bufferAt = 0;
-                $nextRow = function () use ($rest, &$bufferAt) {
-                    return isset($rest[$bufferAt]) ?
-                        $rest[$bufferAt++] :
-                        false;
+                // Scorecard row 53: the rows are checked $importCheckChunkRows
+                // at a time, not all held in memory. A chunk that fails the
+                // check throws at once, before any row is applied, so the
+                // import fails closed. Then the reader goes back to where it
+                // was and the loop below reads the same rows again.
+                $resumeAt = $isJson ? $jsonNext : ftell($fh);
+                $checkChunk = function (array $checkRows) use ($assocCol, $assocConfig) {
+                    $wantedSites = [];
+                    foreach ($checkRows as $checkRow) {
+                        if (null === $assocCol
+                            || !is_array($checkRow)
+                            || !isset($checkRow[$assocCol])
+                        ) {
+                            continue;
+                        }
+                        $parsed = self::parseAssociationCell($checkRow[$assocCol]);
+                        if (!isset($parsed['site'])) {
+                            continue;
+                        }
+                        $unresolvedSites = [];
+                        $siteIds = self::resolveAssociationIds(
+                            $assocConfig['site']['class'],
+                            $assocConfig['site']['namefield'],
+                            $parsed['site'],
+                            $unresolvedSites
+                        );
+                        // applyHostSite() uses only the first id of a row.
+                        if (count($siteIds) > 0) {
+                            $wantedSites[] = $siteIds[0];
+                        }
+                    }
+                    Site::assertCanManage($wantedSites, 'host.create');
                 };
-                $checkRows = $rest;
+                $chunk = [];
                 if (!$headerMode && !$isJson && false !== $firstRow) {
-                    array_unshift($checkRows, $firstRow);
+                    $chunk[] = $firstRow;
                 }
-                $wantedSites = [];
-                foreach ($checkRows as $checkRow) {
-                    if (null === $assocCol
-                        || !is_array($checkRow)
-                        || !isset($checkRow[$assocCol])
-                    ) {
-                        continue;
-                    }
-                    $parsed = self::parseAssociationCell($checkRow[$assocCol]);
-                    if (!isset($parsed['site'])) {
-                        continue;
-                    }
-                    $unresolvedSites = [];
-                    $siteIds = self::resolveAssociationIds(
-                        $assocConfig['site']['class'],
-                        $assocConfig['site']['namefield'],
-                        $parsed['site'],
-                        $unresolvedSites
-                    );
-                    // applyHostSite() uses only the first id of a row.
-                    if (count($siteIds) > 0) {
-                        $wantedSites[] = $siteIds[0];
+                while (false !== ($row = $nextRow())) {
+                    $chunk[] = $row;
+                    if (count($chunk) >= self::$importCheckChunkRows) {
+                        $checkChunk($chunk);
+                        $chunk = [];
                     }
                 }
-                Site::assertCanManage($wantedSites, 'host.create');
+                if (count($chunk) > 0) {
+                    $checkChunk($chunk);
+                }
+                if ($isJson) {
+                    $jsonNext = $resumeAt;
+                } else {
+                    fseek($fh, $resumeAt);
+                }
             }
             $data = ($headerMode || $isJson) ? $nextRow() : $firstRow;
             while ($data !== false) {

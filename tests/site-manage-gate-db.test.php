@@ -749,6 +749,54 @@ list($status, $body) = smgImport(
 $t->check('host import (JSON, a stranger\'s site in the second row): answers 403 [' . $status . ' ' . json_encode($body) . ']', 403 === $status);
 $t->check('host import (JSON): nothing written [' . json_encode(smgHosts($pdo)) . ']', [[], []] === smgHosts($pdo));
 
+// Scorecard row 53: the restricted pre-check reads the rows in chunks. More
+// rows than one chunk, the bad row in the last chunk: the import fails closed,
+// and not one row of the earlier chunks is imported. With every row in the
+// caller's own site, all rows import, so the rows are read again after the check.
+$chunkRows = 2;
+FogTestHarness::setStatic('FOGPage', 'importCheckChunkRows', $chunkRows);
+$bigRows = static function ($lastSite) use ($chunkRows) {
+    $rows = [];
+    for ($i = 1; $i <= $chunkRows + 3; $i++) {
+        $rows[] = sprintf('efbig%d,aa:bb:cd:%02x:%02x:%02x,site:%s', $i, $i >> 16, ($i >> 8) & 255, $i & 255, $i === $chunkRows + 3 ? $lastSite : 'efown');
+    }
+
+    return $rows;
+};
+foreach ([false, true] as $asJson) {
+    $form = $asJson ? 'JSON' : 'CSV';
+    smgSeed($pdo);
+    $pdo->exec('DELETE FROM `hosts`');
+    $pdo->exec('DELETE FROM `hostMAC`');
+    smgAs(SMG_RESTRICTED);
+    $rows = $bigRows('efother');
+    if ($asJson) {
+        $text = json_encode(array_map(static function ($r) {
+            list($n, $m, $a) = explode(',', $r);
+
+            return ['name' => $n, 'primac' => $m, 'associations' => $a];
+        }, $rows));
+    } else {
+        $text = $csvHead . implode("\n", $rows) . "\n";
+    }
+    list($status, $body) = smgImport($text, $asJson);
+    $t->check("host import ($form, a stranger's site in a later chunk): answers 403 [$status]", 403 === $status);
+    $t->check("host import ($form, a later chunk fails): nothing imported [" . json_encode(smgHosts($pdo)[0]) . ']', [[], []] === smgHosts($pdo));
+    $rows = $bigRows('efown');
+    $text = $asJson
+        ? json_encode(array_map(static function ($r) {
+            list($n, $m, $a) = explode(',', $r);
+
+            return ['name' => $n, 'primac' => $m, 'associations' => $a];
+        }, $rows))
+        : $csvHead . implode("\n", $rows) . "\n";
+    list($status, $body) = smgImport($text, $asJson);
+    $t->check("host import ($form, every chunk passes): answers 202 [$status]", 202 === $status);
+    $t->check("host import ($form, every chunk passes): every row imported", count($rows) === count(smgHosts($pdo)[0]));
+}
+// Back to the shipped chunk size for the rest of the file.
+FogTestHarness::setStatic('FOGPage', 'importCheckChunkRows', 500);
+
 // A restricted user who is NOT in the catch-all imports a host into their own
 // site. The new host is in no site yet, so Site::save() (G1) would refuse it
 // as an object the caller cannot see. Site::applyHostSite() writes the row

@@ -5851,6 +5851,10 @@ msgstr "Échec de la suppression du fichier snapin existant"
 msgid "Failed to move the uploaded snapin file into place, it remains at"
 msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
 
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place: %s"
+msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
+
 msgid "Failed to move uploaded file."
 msgstr "Impossible de déplacer le fichier téléversé."
 
@@ -15812,6 +15816,9 @@ msgstr "Les champs acceptés par une tâche en file d'attente. Wake-on-LAN corre
 msgid "The fields a validation failure names."
 msgstr ""
 
+msgid "The fields are `name` and `file`."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The file \"%s\" does not exist."
 msgstr "Le fichier n'existe pas."
@@ -20314,7 +20321,7 @@ msgid "multi-block MSZIP not supported"
 msgstr ""
 
 #, fuzzy
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. The file name must not be named by another snapin stored in the same place (409 `resource.duplicate`, field `file`); a file that no snapin names is replaced. Names matching /ssl/i are refused -- that path is reserved."
 msgstr "Le format multipart/form-data est utilisé, et non JSON. Le fichier est placé sur le nœud de stockage principal du groupe spécifié, puis FOGSnapinReplicator le propage aux autres nœuds du groupe selon son cycle normal. Tout fichier existant portant le même nom de base est écrasé, conformément à l'interface utilisateur. Les noms correspondant à /ssl/i sont refusés : ce chemin est réservé."
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."

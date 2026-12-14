@@ -454,6 +454,33 @@ function readFragmentCount(array $sql, $phase, $table, $col)
 }
 
 /**
+ * Like readFragmentCount(), for scheduledtask: its owner fragment is the
+ * stIsGroup CASE, not an IS NULL test on one column.
+ *
+ * @param array  $sql   readRestCall()'s [phase, sql] list
+ * @param string $phase the phase
+ *
+ * @return array [statements that read scheduledTasks, how many carry the CASE]
+ */
+function readCaseFragmentCount(array $sql, $phase)
+{
+    $n = 0;
+    $hit = 0;
+    foreach ($sql as list($p, $text)) {
+        if ($p !== $phase
+            || 1 !== preg_match('/^SELECT .*FROM `scheduledTasks`/', $text)
+        ) {
+            continue;
+        }
+        ++$n;
+        if (1 === preg_match('/`scheduledTasks`\.`stIsGroup` = 1 AND [^|]*siteGroupMembers/', $text)) {
+            ++$hit;
+        }
+    }
+    return [$n, $hit];
+}
+
+/**
  * True when a marker line is a 404 whose body code ends in not_found.
  *
  * @param string $line the child's marker line
@@ -483,16 +510,31 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
 foreach (['list', 'count', 'names', 'ids'] as $route) {
     list($line, $sql, , $raw) = readRestCall($route, 'snapinassociation');
     list($n, $hit) = readFragmentCount($sql, 'read', 'snapinAssoc', 'saHostID');
+    // snapinassociation has no `name` field, so names answers {"data": []}
+    // with no query at all (scorecard row 40): nothing to narrow.
+    $none = 'names' === $route;
     $checks->check(
         "1. bounded $route of snapinassociation runs (got: $line)",
-        0 === strpos($line, 'ALLOWED') && $n > 0
+        0 === strpos($line, 'ALLOWED') && ($none ? 0 === $n : $n > 0)
     );
     $checks->check(
         "1. bounded $route of snapinassociation: every query ($n) carries the"
         . " owner fragment on hostID ($hit)",
-        $n > 0 && $hit === $n
+        $none ? 0 === $n : ($n > 0 && $hit === $n)
     );
 }
+// scheduledtask has a name (stName), so its names route still runs a query,
+// and the query carries the owner fragment (the stIsGroup CASE).
+list($line, $sql) = readRestCall('names', 'scheduledtask');
+list($n, $hit) = readCaseFragmentCount($sql, 'read');
+$checks->check(
+    "1. bounded names of scheduledtask runs a query ($line, $n queries)",
+    0 === strpos($line, 'ALLOWED') && $n > 0
+);
+$checks->check(
+    "1. bounded names of scheduledtask: every query ($n) carries the owner fragment ($hit)",
+    $n > 0 && $hit === $n
+);
 // The row query and the count query of a list are both narrowed.
 list($line, $sql) = readRestCall('list', 'snapinassociation');
 $rowQ = 0;
@@ -658,9 +700,16 @@ foreach (['star', 'nosites'] as $who) {
         $checks->check(
             "7. $who: $route of snapinassociation has no owner fragment"
             . " ($n queries, $hit with it)",
-            0 === strpos($line, 'ALLOWED') && $n > 0 && 0 === $hit
+            0 === strpos($line, 'ALLOWED') && ('names' === $route ? 0 === $n : $n > 0) && 0 === $hit
         );
     }
+    list($line, $sql) = readRestCall('names', 'scheduledtask', 0, $who);
+    list($n, $hit) = readCaseFragmentCount($sql, 'read');
+    $checks->check(
+        "7. $who: names of scheduledtask has no owner fragment"
+        . " ($n queries, $hit with it)",
+        0 === strpos($line, 'ALLOWED') && $n > 0 && 0 === $hit
+    );
     list($line) = readRestCall('indiv', 'snapinassociation', 12, $who);
     $checks->check(
         "7. $who: snapinassociation/12 (host 5) is 200 ($line)",
@@ -767,25 +816,31 @@ $checks->check(
 // --- 11. ids and names qualify the correlated outer column -----------------
 
 foreach (['ids', 'names'] as $route) {
+    // Neither class has a `name` field, so names answers {"data": []} with no
+    // query (scorecard row 40): there is no column to qualify.
     list($line, $sql) = readRestCall($route, 'snapintask');
     $text = implode("\n", array_column($sql, 1));
     $checks->check(
         "11. bounded $route of snapintask qualifies the job column ($line)",
-        0 === strpos($line, 'ALLOWED') && false !== strpos(
-            $text,
-            '(SELECT `sjHostID` FROM `snapinJobs` WHERE `sjID` = `snapinTasks`.`stJobID`)'
-        )
+        0 === strpos($line, 'ALLOWED') && ('names' === $route
+            ? false === strpos($text, '`snapinTasks`')
+            : false !== strpos(
+                $text,
+                '(SELECT `sjHostID` FROM `snapinJobs` WHERE `sjID` = `snapinTasks`.`stJobID`)'
+            ))
     );
     list($line, $sql) = readRestCall($route, 'multicastsessionassociation');
     $text = implode("\n", array_column($sql, 1));
     $checks->check(
         "11. bounded $route of multicastsessionassociation qualifies the task"
         . " column ($line)",
-        0 === strpos($line, 'ALLOWED') && false !== strpos(
-            $text,
-            '(SELECT `taskHostID` FROM `tasks` WHERE `taskID` = '
-            . '`multicastSessionsAssoc`.`tID`)'
-        )
+        0 === strpos($line, 'ALLOWED') && ('names' === $route
+            ? false === strpos($text, '`multicastSessionsAssoc`')
+            : false !== strpos(
+                $text,
+                '(SELECT `taskHostID` FROM `tasks` WHERE `taskID` = '
+                . '`multicastSessionsAssoc`.`tID`)'
+            ))
     );
 }
 
@@ -795,8 +850,10 @@ list($line, $sql, $caps) = readRestCall('nestednames', 'snapinassociation');
 list($nNest, $hitNest) = readFragmentCount($sql, 'getNames', 'snapinAssoc', 'saHostID');
 list($nOwn, $hitOwn) = readFragmentCount($sql, 'listem', 'snapinAssoc', 'saHostID');
 $checks->check(
+    // snapinassociation has no `name` field: getNames() runs no query on it
+    // (scorecard row 40), so there is nothing to carry a fragment.
     "12. the nested getNames() read ran ($line, $nNest queries)",
-    0 === strpos($line, 'ALLOWED') && $nNest > 0
+    0 === strpos($line, 'ALLOWED') && 0 === $nNest
 );
 $checks->check(
     "12. the nested getNames() builds SQL with no owner fragment ($hitNest)",
@@ -810,6 +867,19 @@ $checks->check(
 $checks->check(
     "12. the route's own listem() after it is narrowed ($hitOwn of $nOwn)",
     $nOwn > 0 && $hitOwn === $nOwn
+);
+
+// scheduledtask has a name, so a nested getNames() on it runs a query, and
+// that query carries no owner fragment.
+list($line, $sql, $caps) = readRestCall('nestednames', 'scheduledtask');
+list($nNest, $hitNest) = readCaseFragmentCount($sql, 'getNames');
+$checks->check(
+    "12. the nested getNames() of scheduledtask ran ($line, $nNest queries)",
+    0 === strpos($line, 'ALLOWED') && $nNest > 0
+);
+$checks->check(
+    "12. the nested getNames() of scheduledtask builds SQL with no owner fragment ($hitNest)",
+    0 === $hitNest
 );
 
 // --- 13. agentwake: both host columns count --------------------------------
