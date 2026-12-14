@@ -215,34 +215,47 @@ class RateLimit extends FOGBase
     /**
      * Adds one to a bucket and reads it back.
      *
-     * One atomic statement does the add: a row from an older window restarts
-     * at 1, so two requests never lose a count.
+     * One atomic statement does the add and hands back THIS request's own
+     * count: the upsert stores LAST_INSERT_ID(<new count>), and the
+     * connection reads that value back. Two concurrent requests therefore
+     * get two different counts (a separate read could hand both the same
+     * one). A row from an older window restarts at 1, and the count it held
+     * is left in $previous by the same statement.
      *
-     * @param string $key    The bucket key.
-     * @param int    $window The window length in seconds.
-     * @param int    $now    The time.
+     * @param string   $key      The bucket key.
+     * @param int      $window   The window length in seconds.
+     * @param int      $now      The time.
+     * @param int|null $previous Set to the count of the older window this
+     *                           request replaced, or 0 when it replaced none.
+     * @param-out int $previous
      *
      * @throws \PDOException when the table cannot be used.
      *
      * @return int The count in the current window, this request included.
      */
-    private static function _add($key, $window, $now)
+    private static function _add($key, $window, $now, &$previous = null)
     {
         $start = $now - ($now % $window);
         $pdo = self::$DB->link();
+        // @fogRlPrev is connection-local. VALUES() is evaluated on both
+        // paths, so it resets the variable; only a window rollover sets it.
         $pdo->prepare(
             'INSERT INTO `apiRateLimits` (`rlKey`, `rlWindow`, `rlCount`) '
-            . 'VALUES (:key, :window, 1) '
+            . 'VALUES (:key, :window, LAST_INSERT_ID(1 + 0 * (@fogRlPrev := 0))) '
             . 'ON DUPLICATE KEY UPDATE '
-            . '`rlCount` = IF(`rlWindow` = VALUES(`rlWindow`), `rlCount` + 1, 1), '
+            . '`rlCount` = LAST_INSERT_ID(IF(`rlWindow` = VALUES(`rlWindow`), '
+            . '`rlCount` + 1, 1 + 0 * (@fogRlPrev := `rlCount`))), '
             . '`rlWindow` = VALUES(`rlWindow`)'
         )->execute([':key' => $key, ':window' => $start]);
-        $count = self::_read($key, $start);
+        $statement = $pdo->query('SELECT LAST_INSERT_ID() AS c, @fogRlPrev AS p');
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        $previous = (int)$row['p'];
         if (1 === random_int(1, self::PRUNE_ONE_IN)) {
             self::_prune($now);
         }
 
-        return $count;
+        return (int)$row['c'];
     }
     /**
      * Delete old bucket rows. Bounded, so one request never pays for a backlog.
@@ -524,48 +537,70 @@ class RateLimit extends FOGBase
         }
     }
     /**
+     * The bucket key of the refusal audit rows of one address, reason and
+     * client.
+     *
+     * Only a hash of the reason and the client's numeric row id is stored:
+     * no credential, client id or secret reaches the table. 2 + 45 (IPv6) +
+     * 1 + 32 is 80 characters, inside the 191 of the key column.
+     *
+     * @param string $ip          REMOTE_ADDR.
+     * @param string $reason      The fixed refusal reason.
+     * @param int    $clientRowId The client's row id, 0 when there is none.
+     *
+     * @return string
+     */
+    private static function _auditKey($ip, $reason, $clientRowId)
+    {
+        return 'a:' . $ip . ':'
+            . substr(hash('sha256', $reason . '|' . (int)$clientRowId), 0, 32);
+    }
+    /**
      * Decides whether an unauthenticated endpoint writes an audit row for a
      * refused request (ADR 0054 D7, scorecard row 48).
      *
-     * One row per address, reason and minute. The first request of a window
-     * writes its row; the rest are counted in the same `apiRateLimits` row
-     * (key a:<ip>:<hash of the reason>), and the first request of a LATER
-     * window carries that count into its own row. The audit log is never
-     * read. Only a hash of the reason is stored: no credential, client id
-     * or secret reaches the table.
+     * One row per address, client, reason and minute. The first request of a
+     * window writes its row; the rest are counted in the same `apiRateLimits`
+     * row (key a:<ip>:<hash of the reason and client>), and the first request
+     * of any LATER window carries that count into its own row. The request
+     * decides from its own atomic count (_add()), so exactly one request of a
+     * window writes the row. Limits of this design:
+     * - the count of the last window is lost when no later refusal with the
+     *   same key arrives within PRUNE_AGE (3600 s);
+     * - the key holds the address, so an IPv6 /64 that rotates addresses
+     *   gets a row per address;
+     * - it runs even when the rate limiter is disabled: the audit flood risk
+     *   does not depend on the limiter.
+     * The audit log is never read. Only a hash is stored.
      *
-     * @param string $ip     REMOTE_ADDR (User::requestAddress()). '' is
-     *                       never deduplicated.
-     * @param string $reason The fixed refusal reason, e.g. error=invalid_client.
+     * @param string $ip          REMOTE_ADDR (User::requestAddress()). '' is
+     *                            never deduplicated.
+     * @param string $reason      The fixed refusal reason, e.g.
+     *                            error=invalid_client.
+     * @param int    $clientRowId The client's row id, 0 when there is none.
      *
      * @return int|null null: this request is counted and writes no row. An
      *                  int: write the row, carrying that many suppressed
      *                  requests of the earlier window. A limiter error
      *                  writes the row (0).
      */
-    public static function auditSlot($ip, $reason)
+    public static function auditSlot($ip, $reason, $clientRowId = 0)
     {
         if ('' === $ip) {
             return 0;
         }
         try {
-            $key = 'a:' . $ip . ':' . substr(hash('sha256', (string)$reason), 0, 32);
-            $now = time();
-            $start = $now - ($now % self::MINUTE);
-            $statement = self::$DB->link()->prepare(
-                'SELECT `rlWindow`, `rlCount` FROM `apiRateLimits` WHERE `rlKey` = :key'
+            $count = self::_add(
+                self::_auditKey($ip, (string)$reason, $clientRowId),
+                self::MINUTE,
+                time(),
+                $carried
             );
-            $statement->execute([':key' => $key]);
-            $prev = $statement->fetch(\PDO::FETCH_ASSOC);
-            $statement->closeCursor();
-            if (self::_add($key, self::MINUTE, $now) > 1) {
+            if ($count > 1) {
                 return null;
             }
-            if (is_array($prev) && (int)$prev['rlWindow'] < $start) {
-                return max(0, (int)$prev['rlCount'] - 1);
-            }
 
-            return 0;
+            return max(0, $carried - 1);
         } catch (\Throwable $e) {
             self::_failOpen($e);
 

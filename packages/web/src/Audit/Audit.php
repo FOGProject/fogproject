@@ -104,8 +104,9 @@ class Audit extends FOGBase
     /*
      * OAuth client lifecycle and token requests (ADR 0054). The secret and
      * its hash are never recorded, only the client id. OAUTH_TOKEN_ISSUED and
-     * OAUTH_TOKEN_REFUSED are written by the token endpoint once per request,
-     * the refusal with the RFC 6749 error code in its text.
+     * OAUTH_TOKEN_REFUSED are written by the token endpoint, the refusal with
+     * the RFC 6749 error code in its text and once per address, client,
+     * reason and minute (ADR 0054 D7).
      */
     const OAUTH_CLIENT_CREATED = 'oauthclient.created';
     const OAUTH_CLIENT_ENABLED = 'oauthclient.enabled';
