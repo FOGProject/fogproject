@@ -41,8 +41,8 @@ class RemoteSecret
     /**
      * The key: 64 hex characters from the installer's key file.
      *
-     * The text is checked here because aesencrypt() answers a bad key with
-     * exit(), which a request or a daemon must never reach.
+     * The text is checked here because aesencrypt() throws on a bad key
+     * (#2830, it used to exit()), which a request or a daemon must not hit.
      *
      * @return string|null The key, or null when the file is missing,
      *                     unreadable or not 64 hex characters.

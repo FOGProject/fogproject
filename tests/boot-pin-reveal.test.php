@@ -202,8 +202,8 @@ $t->check(
     && $world->pins[$nokey['id']]['bpHash'] === hash('sha256', $nokey['pin'])
 );
 
-// A key that is not 64 hex characters is not a key. aesencrypt() answers one
-// with exit(), so it must never reach it.
+// A key that is not 64 hex characters is not a key. aesencrypt() throws on one
+// (#2830), so it must never reach it.
 foreach (['', 'abc', str_repeat('g', 64), str_repeat('a', 63), str_repeat('a', 66)] as $bad) {
     file_put_contents($keyFile, $bad . "\n");
     $t->check(

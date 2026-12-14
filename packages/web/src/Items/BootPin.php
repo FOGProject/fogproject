@@ -221,8 +221,8 @@ class BootPin extends FOGController
      * The Reveal PIN key: 64 hex characters from the installer's key file.
      *
      * The installer creates secrets/bootpin.key under the PKI root and never
-     * overwrites it. The text is checked here because aesencrypt() answers a
-     * bad key with exit(), which a request must never reach.
+     * overwrites it. The text is checked here because aesencrypt() throws on a
+     * bad key (#2830, it used to exit()), which a request must not hit.
      *
      * @return string|null The key, or null when the file is missing,
      *                     unreadable or not 64 hex characters.
@@ -237,7 +237,8 @@ class BootPin extends FOGController
      *
      * @param string $pin The PIN, as issue() drew it.
      *
-     * @return string|null The ciphertext, or null when there is no key.
+     * @return string|null The ciphertext, or null when there is no key or
+     *                     the encrypt failed.
      */
     public static function sealPin($pin)
     {

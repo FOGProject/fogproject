@@ -10,7 +10,7 @@
  *
  *   - no key file, an empty file, a short key and a non-hex key all read as
  *     null, and encrypt() refuses (fail closed) instead of reaching
- *     aesencrypt(), whose answer to a bad key is exit()
+ *     aesencrypt(), which throws on a bad key (#2830)
  *   - the key is read from remote.key and from no other file of secrets/: a
  *     webhook.key with a good key does not make it readable
  *   - a good key round-trips a token, and the ciphertext is not the token
