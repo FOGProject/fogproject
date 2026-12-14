@@ -4230,7 +4230,8 @@ abstract class FOGPage extends FOGBase
              *            method reads. A reset does not end it.
              *
              * '#!ihc' here is not recorded. It means sym_key was empty or
-             * the wrong length, which no working client sends. '#!ih' has no
+             * the wrong length, or the reply could not be encrypted under
+             * it (#2830), which no working client sends. '#!ih' has no
              * host to record against, and the other certDecrypt() errors are
              * faults on this server, not the client's.
              *
