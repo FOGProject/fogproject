@@ -53,6 +53,65 @@ $t->check(
     null !== $thrown && '' !== $thrown->getMessage()
 );
 
+// certEncrypt() with a stored client key of the wrong length answers '#!ihc'
+// (redo the key exchange), not the RuntimeException: sendData() echoes the
+// requestClientInfo payload, in the clear, beside any other error.
+class AesencryptThrowsProbe extends FOGBase
+{
+    /**
+     * Calls the protected certEncrypt().
+     *
+     * @param string $data the data
+     *
+     * @return string
+     */
+    public static function enc($data)
+    {
+        return self::certEncrypt($data);
+    }
+}
+// A Host whose constructor skips the database: only isValid() and the
+// pub_key are read.
+FOGBase::$Host = new class ($shortKey) extends \FOG\Items\Host {
+    /** @var string */
+    private $pubKey;
+    /**
+     * @param string $key the stored pub_key
+     */
+    public function __construct($key)
+    {
+        $this->pubKey = $key;
+    }
+    /**
+     * @return bool
+     */
+    public function isValid()
+    {
+        return true;
+    }
+    /**
+     * @param string $key the field
+     *
+     * @return string
+     */
+    public function get($key = '')
+    {
+        return 'pub_key' === $key ? $this->pubKey : '';
+    }
+};
+$certCode = null;
+ob_start();
+try {
+    AesencryptThrowsProbe::enc('{"ADPass":"secret"}');
+} catch (\RuntimeException $e) {
+    $certCode = 'RuntimeException';
+} catch (\Exception $e) {
+    $certCode = $e->getMessage();
+}
+$echoed = (string)ob_get_clean();
+$t->check("certEncrypt() with a short client key answers #!ihc [$certCode]", '#!ihc' === $certCode);
+$t->check("certEncrypt() echoes nothing [$echoed]", '' === $echoed);
+
 // A good round trip still works.
 $plain = 'Hunter2-pass';
 $goodKey = str_repeat('ab', 32);

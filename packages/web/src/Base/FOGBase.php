@@ -3208,7 +3208,8 @@ abstract class FOGBase
         $key = false,
         $enctype = 'aes-256-cbc'
     ) {
-        // It throws and does not return '': an empty ciphertext would be
+        // It throws, unlike aesdecrypt(), which answers '' for a value it
+        // cannot read. Here '' would be a ciphertext: it would be
         // stored as a secret or sent as an empty client reply. It used to
         // echo the error and exit, which ended the whole request (#2830).
         $iv_size = openssl_cipher_iv_length($enctype);
@@ -3218,7 +3219,9 @@ abstract class FOGBase
         }
         $iv = openssl_random_pseudo_bytes($iv_size, $cstrong);
         if (!$iv) {
-            throw new \RuntimeException((string)openssl_error_string());
+            throw new \RuntimeException(
+                (string)openssl_error_string() ?: 'Could not create an IV'
+            );
         }
 
         // Pad the plaintext
@@ -3238,7 +3241,9 @@ abstract class FOGBase
             $iv
         );
         if (!$cipher) {
-            throw new \RuntimeException((string)openssl_error_string());
+            throw new \RuntimeException(
+                (string)openssl_error_string() ?: 'Encryption failed'
+            );
         }
         $iv = bin2hex($iv);
         $cipher = bin2hex($cipher);
@@ -3321,7 +3326,18 @@ abstract class FOGBase
         if (!self::$Host->get('pub_key')) {
             throw new \Exception('#!ihc');
         }
-        return self::aesencrypt($data, self::$Host->get('pub_key'));
+        // A failed encrypt (a stored key of the wrong length, an openssl
+        // failure) answers '#!ihc', the same as a missing key: the client
+        // then redoes the key exchange. Not the RuntimeException itself:
+        // sendData()'s catch echoes the requestClientInfo payload beside any
+        // other error, and that payload holds the domain password and the
+        // product key in the clear (#2830).
+        try {
+            return self::aesencrypt($data, self::$Host->get('pub_key'));
+        } catch (\RuntimeException $e) {
+            error_log('FOG certEncrypt: ' . $e->getMessage());
+            throw new \Exception('#!ihc');
+        }
     }
     /**
      * Decrypts the information passed.
