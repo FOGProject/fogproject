@@ -959,6 +959,12 @@ msgstr ""
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+msgid "A host group name. Only that group."
+msgstr ""
+
+msgid "A host group name. Only the hosts in that group."
+msgstr ""
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
@@ -3123,6 +3129,9 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 msgid "Choose a group"
+msgstr ""
+
+msgid "Choose a group."
 msgstr ""
 
 msgid "Choose a profile file"
@@ -6429,6 +6438,9 @@ msgstr ""
 msgid "Host devices"
 msgstr ""
 
+msgid "Host group"
+msgstr ""
+
 msgid "Host has no active task to cancel"
 msgstr ""
 
@@ -9102,6 +9114,12 @@ msgstr ""
 msgid "No group exists with that ID"
 msgstr ""
 
+msgid "No group has the name in group."
+msgstr ""
+
+msgid "No group has this name."
+msgstr ""
+
 msgid "No group matches."
 msgstr ""
 
@@ -11027,6 +11045,12 @@ msgstr ""
 msgid "Pull Fail"
 msgstr ""
 
+msgid "Pull Group Fail"
+msgstr ""
+
+msgid "Pull Group Success"
+msgstr ""
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -11039,6 +11063,9 @@ msgstr ""
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull group"
+msgstr ""
+
 msgid "Pull images over HTTPS"
 msgstr ""
 
@@ -11046,6 +11073,9 @@ msgid "Pull into storage group"
 msgstr ""
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 msgid "Pull this image"
@@ -12720,6 +12750,9 @@ msgstr ""
 msgid "Show password"
 msgstr ""
 
+msgid "Show source groups"
+msgstr ""
+
 msgid "Show source images"
 msgstr ""
 
@@ -13229,6 +13262,9 @@ msgid "Some nice description, should be short."
 msgstr ""
 
 msgid "Source"
+msgstr ""
+
+msgid "Source Groups Fail"
 msgstr ""
 
 msgid "Source Images Fail"
@@ -14977,6 +15013,9 @@ msgstr ""
 msgid "The import failed: %s."
 msgstr ""
 
+msgid "The import is not available."
+msgstr ""
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -15779,6 +15818,9 @@ msgstr ""
 msgid "The source does not list this image."
 msgstr ""
 
+msgid "The source has no group with this name."
+msgstr ""
+
 msgid "The source has no verified copy of this image now."
 msgstr ""
 
@@ -15797,6 +15839,9 @@ msgid "The source refused a grant (HTTP %d). The image stays disabled until a pu
 msgstr ""
 
 msgid "The source sent a grant that cannot be used."
+msgstr ""
+
+msgid "The source server cut the export short. Nothing was imported."
 msgstr ""
 
 #, php-format
@@ -15818,6 +15863,9 @@ msgid "The source server sent a larger answer than this server accepts."
 msgstr ""
 
 msgid "The source server sent a list that cannot be read."
+msgstr ""
+
+msgid "The source server sent an export that cannot be read."
 msgstr ""
 
 msgid "The stable machine key, such as host.not_found or validation.required."

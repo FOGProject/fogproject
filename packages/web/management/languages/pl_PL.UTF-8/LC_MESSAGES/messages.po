@@ -984,6 +984,14 @@ msgstr "Komputer o tej nazwie już istnieje!"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "Inna grupa podsieci już korzysta z tej grupy."
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "Inna grupa podsieci już korzysta z tej grupy."
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Komputer, na którym wykonano obrazowanie w tym przedziale, uznaje się za aktualny. Pozostałe są oceniane względem daty końcowej."
 
@@ -3244,6 +3252,10 @@ msgstr "Źródło pakietów Chocolatey"
 
 #, fuzzy
 msgid "Choose a group"
+msgstr "obrazy do grupy magazynu"
+
+#, fuzzy
+msgid "Choose a group."
 msgstr "obrazy do grupy magazynu"
 
 #, fuzzy
@@ -6730,6 +6742,10 @@ msgstr "Dodano komputer!"
 msgid "Host devices"
 msgstr "Przegląd systemu"
 
+#, fuzzy
+msgid "Host group"
+msgstr "Liczba komputerów"
+
 msgid "Host has no active task to cancel"
 msgstr "Komputer nie ma aktywnego zadania do anulowania"
 
@@ -9520,6 +9536,14 @@ msgid "No group exists with that ID"
 msgstr "Nie istnieje grupa o takim ID"
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
 msgid "No group matches."
 msgstr "Wyniki pogrupowane."
 
@@ -11554,6 +11578,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "Instalacja wtyczki nie powiodła się"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "Instalacja wtyczki nie powiodła się"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "dostęp"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -11569,6 +11601,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "grupa"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "Wymuś rozruch sieciowy przez HTTPS"
 
@@ -11577,6 +11613,9 @@ msgid "Pull into storage group"
 msgstr "pakiety do grupy magazynu"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -13384,6 +13423,10 @@ msgid "Show password"
 msgstr "Pokaż hasło"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
 msgid "Show source images"
 msgstr "Nie istnieje taki obraz."
 
@@ -13907,6 +13950,10 @@ msgstr "Krótki, zrozumiały opis."
 
 msgid "Source"
 msgstr "Źródło"
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "Obrazowanie nie powiodło się"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -15779,6 +15826,10 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 msgid "The import failed: %s."
 msgstr "Import nie powiódł się!"
 
+#, fuzzy
+msgid "The import is not available."
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -16641,6 +16692,10 @@ msgid "The source does not list this image."
 msgstr "Obraz nie istnieje."
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "Do tego obrazu nie przypisano grup magazynów"
 
@@ -16663,6 +16718,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
 #, fuzzy, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
@@ -16684,6 +16743,10 @@ msgstr "Zgłoszona lista oprogramowania jest większa, niż serwer akceptuje."
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "nie istnieje i nie można utworzyć"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "nie istnieje i nie można utworzyć"
 
 msgid "The stable machine key, such as host.not_found or validation.required."
