@@ -142,6 +142,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Exception\\EditConflict' => __DIR__ . '/../..' . '/src/Exception/EditConflict.php',
         'FOG\\Exception\\MulticastSpeedSplitSuggested' => __DIR__ . '/../..' . '/src/Exception/MulticastSpeedSplitSuggested.php',
         'FOG\\Exception\\MulticastSplitRequired' => __DIR__ . '/../..' . '/src/Exception/MulticastSplitRequired.php',
+        'FOG\\Exception\\ServerFault' => __DIR__ . '/../..' . '/src/Exception/ServerFault.php',
         'FOG\\Exception\\SnapinSaveException' => __DIR__ . '/../..' . '/src/Exception/SnapinSaveException.php',
         'FOG\\Exception\\StorageScriptConflict' => __DIR__ . '/../..' . '/src/Exception/StorageScriptConflict.php',
         'FOG\\Exception\\UploadException' => __DIR__ . '/../..' . '/src/Exception/UploadException.php',

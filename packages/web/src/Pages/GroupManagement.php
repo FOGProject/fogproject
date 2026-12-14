@@ -222,6 +222,8 @@ class GroupManagement extends FOGPage
                         _('A group already exists with this name!')
                     );
                 }
+                // Before the insert, so a refused post creates nothing.
+                $this->assertPostedSiteExists();
                 $Group = (new Group())
                     ->set('name', $group)
                     ->set('description', $description)
