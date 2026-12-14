@@ -553,7 +553,7 @@ return [
     ['child' => 'webhookDeliveries', 'column' => 'wdlEndpointID', 'parent' => 'webhookEndpoints', 'pcolumn' => 'wepID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookAttempts', 'column' => 'watDeliveryID', 'parent' => 'webhookDeliveries', 'pcolumn' => 'wdlID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookEvents', 'column' => 'wevTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
-    // OAuth client credentials (schema 561, ADR 0054). A client is bound to
+    // OAuth client credentials (schema 562, ADR 0054). A client is bound to
     // its user and goes with the account (`satellite`, CASCADE, the call
     // apiTokens makes). A token a client issued belongs to that client, so
     // deleting the client deletes its tokens (D6). apiTokens.atClientID is
