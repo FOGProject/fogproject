@@ -53,18 +53,21 @@ $files = new \RecursiveIteratorIterator(
     new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
 );
 foreach ($files as $file) {
-    if ('php' !== $file->getExtension()) {
+    // lib/plugins holds installed plugins (ADR 0009, gitignored), not core:
+    // a checkout with plugins installed must not fail this gate.
+    $rel = substr($file->getPathname(), strlen($root) + 1);
+    if ('php' !== $file->getExtension() || 0 === strpos($rel, 'lib/plugins/')) {
         continue;
     }
     foreach (file($file->getPathname()) as $line) {
         $code = ltrim($line);
-        if ('*' === $code[0] || '//' === substr($code, 0, 2)) {
+        if ('' === $code || '*' === $code[0] || '//' === substr($code, 0, 2)) {
             continue;
         }
         if (false !== strpos($line, 'aesdecrypt(')
             && false === strpos($line, 'function aesdecrypt')
         ) {
-            $callers[substr($file->getPathname(), strlen($root) + 1)] = true;
+            $callers[$rel] = true;
         }
     }
 }

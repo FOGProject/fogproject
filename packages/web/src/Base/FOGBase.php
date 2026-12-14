@@ -3313,7 +3313,9 @@ abstract class FOGBase
             return $encdata;
         }
         $data = explode('|', $encdata);
-        if (!($iv = pack('H*', $data[0]))) {
+        // An IV of the wrong length is not a ciphertext of this cipher:
+        // openssl would pad it and warn (#2831).
+        if (!($iv = pack('H*', $data[0])) || strlen($iv) !== $iv_size) {
             return '';
         }
         if (!($encoded = pack('H*', $data[1]))) {
