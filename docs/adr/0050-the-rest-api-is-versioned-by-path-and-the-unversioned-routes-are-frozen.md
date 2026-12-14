@@ -8,6 +8,32 @@ marked **provisional** wait for review.
 Amended 2026-12-12 (section 9): v1 also carries the data-layer corrections,
 in 1.7.2. v1 is frozen from 1.7.2 on.
 
+## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
+
+Tom approved both status changes on 2026-12-14. They extend the exception in
+section 9 for a duplicate create. They are scorecard gaps 19 and 43.
+
+An update onto a unique value that another row holds used to answer 500
+`server.internal`. `FOGController::save()` swallowed MySQL error 1062 on an
+UPDATE and returned false. It now throws the same `DuplicateKey` as a create.
+`PUT` or `PATCH /{class}/{id}` and `PUT /{class}/join` answer 409
+`resource.duplicate` on both prefixes. A clash on the name keeps 409
+`request.conflict`. Another database error keeps 500. The update path also
+logged and recorded the value the caller sent, for example a token hash. It is
+now as quiet as the create path. Bulk `PUT /{class}/join` is not atomic: an
+object saved before the clash keeps its change (scorecard gap 66). The web edit
+pages answer 409 with the exception's sentence.
+
+`POST /group/join` with a `hosts` that is not a list used to throw a
+`TypeError` after the first group was created, and answered 500. A list is
+required. A non-empty string, a non-zero number, `true` or an object now
+answers 400 `validation.invalid` before any write. On v1 it answers 422, as
+every `validation.*` code does. `PUT /group/join` is unchanged.
+
+`POST /api/v1/task` answers 405 with `Allow: GET, HEAD`. The generic create of a
+task could never succeed. This is a v1 change and needs no exception. The
+unversioned route keeps its answer.
+
 ## Context
 
 The REST API has no version (`docs/reviews/api-review-2026-12-10.md`,
@@ -355,7 +381,8 @@ key, type or envelope change: an import row that hits a non-name unique key is
 now a per-row failure in the 202 warning (it overwrote the row and counted as a
 success), and the web UI Add pages show their own failure message ('Add X
 failed!', or 'Database Update Failed' on the storage group and sync path pages)
-with the field names as a 400 (they overwrote the row).
+with the field names as a 400 (they overwrote the row). The update sentence
+above is amended: see "Amended 2026-12-14" at the top of this record.
 
 **A second status change on the same code: a host write with a MAC another host
 owns (2026-12-13, #2763).** Tom approved it on 2026-12-13. `POST /host`, `PUT` or

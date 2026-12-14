@@ -13210,6 +13210,23 @@ class Route extends FOGBase
      */
     public static function create($class)
     {
+        // v1: a Task cannot be made by the generic create. The model
+        // requires an `id` that only the insert assigns, so every request
+        // answered validation.required. A task starts from a host or a
+        // group. Before the idempotency record, the body and any save. The
+        // route's permission has run already (401 and 403 come first). The
+        // unversioned route keeps its frozen answer.
+        if (Problem::$strict && 'task' === strtolower((string)$class)) {
+            if (!headers_sent()) {
+                header('Allow: GET, HEAD');
+            }
+            $message = _('A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task.');
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+                ['code' => 'request.method_not_allowed']
+            );
+        }
         // An Idempotency-Key makes a retry of this create safe: the same
         // key and request replays the first answer (see Idempotency).
         self::_idempotencyBegin();
@@ -18236,6 +18253,18 @@ class Route extends FOGBase
      */
     private static function _joiningCreate($classname, $classman, $vars)
     {
+        // `hosts` is a list or it is not sent. A scalar or an object made
+        // count() throw a TypeError on PHP 8, after the first group had
+        // been created. Refused here, before any write. A falsy value
+        // (null, false, "", 0, "0") stays the no-op it always was.
+        if (isset($vars->hosts) && $vars->hosts && !is_array($vars->hosts)) {
+            $message = _('hosts must be a list of host ids');
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('hosts', 'validation.invalid', $message)
+            );
+        }
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
         // Every name as the writer stores it (see _requestName()), all of

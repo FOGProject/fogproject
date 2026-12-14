@@ -1106,6 +1106,9 @@ msgstr "事件必须是字符串"
 msgid "A name must be defined if using the \"name\" property"
 msgstr ""
 
+msgid "A name that another object has answers `request.conflict`. Any other value that another row holds under a unique key, or a race for the same value, answers `resource.duplicate`, with each clashing field in `errors`. The body never holds the other row or the value."
+msgstr ""
+
 msgid "A name that is not already a group is created when you add. Remove only works on groups that exist."
 msgstr ""
 
@@ -1386,6 +1389,9 @@ msgid "A task failed"
 msgstr "加载失败： %s"
 
 msgid "A task failed, or can never run, or a hostless task never reported. `data.stateID` says which state it moved to."
+msgstr ""
+
+msgid "A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task."
 msgstr ""
 
 msgid "A task moved to Complete."
@@ -11458,6 +11464,10 @@ msgstr ""
 msgid "Nothing is listening on the port."
 msgstr "有此服务器上没有snapins。"
 
+#, fuzzy
+msgid "Nothing is written."
+msgstr "存储节点名称"
+
 msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
 msgstr ""
 
@@ -11606,6 +11616,9 @@ msgstr ""
 #, fuzzy
 msgid "Object"
 msgstr "目的"
+
+msgid "Objects saved before the clash keep the change. The rest are not changed."
+msgstr ""
 
 msgid "Observed OU"
 msgstr ""
@@ -11999,6 +12012,9 @@ msgid "PIN"
 msgstr ""
 
 msgid "PLUGIN OPTIONS"
+msgstr ""
+
+msgid "POST on this collection answers 405 `request.method_not_allowed` with `Allow: GET, HEAD`. Create a task through POST /api/v1/host/{id}/task or POST /api/v1/group/{id}/task."
 msgstr ""
 
 msgid "PXE Health"
@@ -21368,6 +21384,9 @@ msgstr ""
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr ""
 
+msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
+msgstr ""
+
 msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
 msgstr ""
 
@@ -21798,6 +21817,9 @@ msgstr "不复存在"
 #, fuzzy
 msgid "hosts"
 msgstr "主办"
+
+msgid "hosts must be a list of host ids"
+msgstr ""
 
 #, fuzzy
 msgid "hour"

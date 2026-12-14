@@ -5,6 +5,14 @@
 proposed, 2026-12-10. Implemented on `feat/api-error-envelope`. The
 decisions marked **provisional** wait for review.
 
+## Amended 2026-12-14 — `resource.duplicate` also answers an update
+
+The code `resource.duplicate` (409) is no longer only for a create. An update
+onto a unique value that another row holds answers it too, on both prefixes.
+`errors[]` names each clashing field. The body never holds the value or the
+other row. A name that is taken keeps `request.conflict`. See ADR 0050,
+"Amended 2026-12-14".
+
 ## Context
 
 The review of 2026-12-10 (`docs/reviews/api-review-2026-12-10.md`, claim 1)
