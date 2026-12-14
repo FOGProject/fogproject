@@ -1185,6 +1185,17 @@ msgstr "この名前のサイトは既に存在します！"
 msgid "A snapin already exists with this name!"
 msgstr "この名前のスナップインは既に存在します！"
 
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+#, fuzzy
+msgid "A snapin entry needs a detection rule."
+msgstr "固定した項目にはバージョンの指定が必要です。"
+
+#, fuzzy
+msgid "A snapin entry needs an install snapin."
+msgstr "固定した項目にはバージョンの指定が必要です。"
+
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "ここで割り当てたスナップインは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。割り当てただけでは実行されません。実行する場合は「タスク」タブから展開してください。"
 
@@ -1949,6 +1960,10 @@ msgid "An SQL error occurred"
 msgstr "SQL エラーが発生しました"
 
 #, fuzzy
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr "固定した項目にはバージョンの指定が必要です。"
+
+#, fuzzy
 msgid "An address is required"
 msgstr "MAC アドレスは必須です！"
 
@@ -2047,6 +2062,10 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "別のレコードがこのレコードを参照しているため、データベースが削除を拒否しました。メッセージに参照元が示されています。参照先を変更するか参照元を削除してから、再試行してください。"
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "この名前のロールは既に存在します！"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4281,6 +4300,14 @@ msgid "Details"
 msgstr "詳細"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "cron の種類を選択してください"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "ルール値"
+
+#, fuzzy
 msgid "Device"
 msgstr "サービス"
 
@@ -5586,6 +5613,10 @@ msgstr "ファイルをストレージノードへアップロードし、Secure
 
 msgid "File uploaded to storage node!"
 msgstr "ファイルをストレージノードへアップロードしました！"
+
+#, fuzzy
+msgid "File version"
+msgstr "すべてのバージョン"
 
 msgid "Files Deleted List"
 msgstr "削除済みファイル一覧"
@@ -7253,6 +7284,10 @@ msgid "Install selected"
 msgstr "選択した項目をインストール"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "プラグインをインストール"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "FOG エージェントをダウンロード"
 
@@ -8379,6 +8414,9 @@ msgstr "メインナビゲーション"
 
 msgid "MSI -- Network Installer"
 msgstr "MSI -- ネットワークインストーラー"
+
+msgid "MSI product code"
+msgstr ""
 
 msgid "Machine Details"
 msgstr "マシン詳細"
@@ -11405,6 +11443,10 @@ msgid "Registration profile updated!"
 msgstr "ロールを更新しました！"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "ルール値"
+
+#, fuzzy
 msgid "Relay"
 msgstr "遅延"
 
@@ -11841,6 +11883,14 @@ msgstr "逆順"
 msgid "Reverse"
 msgstr "逆順"
 
+#, fuzzy
+msgid "Revision"
+msgstr "判定済み。"
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "タイムアウトは 0 以上の整数秒で指定してください。"
+
 msgid "Revoke"
 msgstr "失効させる"
 
@@ -12240,6 +12290,10 @@ msgstr "スコープ"
 
 msgid "Scopes"
 msgstr "スコープ"
+
+#, fuzzy
+msgid "Script"
+msgstr "VBScript"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -13201,6 +13255,10 @@ msgstr "使用中のスナップイン"
 
 msgid "Snapin added!"
 msgstr "スナップインを追加しました！"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "スナップインパックファイル"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -14625,7 +14683,8 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "内訳の集計は、インベントリが取得されたすべてのマシンを対象とします。指定した期間内に記録されたインベントリが抽出されます。"
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+#, fuzzy
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr "各機能に属する項目の実データです。スナップインの場合は、ホスト自身のジョブに含まれる 1 タスク分のファイルを返し、その取得によってタスクが実行中になります。すべてのペイロード種別に共通のルートを使用し、認証条件はポーリングと同じです。"
 
 #, fuzzy
@@ -14758,6 +14817,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "目標状態です。リビジョン、機能一覧、および一覧にある各機能の設定ブロックを含みます。エージェントが最新の状態にある場合は含まれません。"
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "その名前は長すぎます"
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -17138,6 +17201,10 @@ msgstr "プラグインのアンインストールに失敗しました！"
 
 msgid "Uninstall selected"
 msgstr "選択した項目をアンインストール"
+
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "インストール"
 
 msgid "Unit"
 msgstr ""
@@ -21386,9 +21453,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Snapin Log"
 #~ msgstr "スナップインログ"
-
-#~ msgid "Snapin Pack File"
-#~ msgstr "スナップインパックファイル"
 
 #~ msgid "Snapin Path"
 #~ msgstr "スナップインパス"

@@ -4992,7 +4992,10 @@ class OpenAPI extends FOGBase
                     _('FOG Agent payload'),
                     _('The bytes behind one thing under a capability. For '
                         . 'snapin, the file for one task of the host\'s own '
-                        . 'job; fetching it marks the task in progress. One '
+                        . 'job; fetching it marks the task in progress. For '
+                        . 'software, the file of a snapin that one of the '
+                        . 'host\'s own snapin software entries runs; the id is '
+                        . 'a snapin id and nothing is marked. One '
                         . 'route for every kind of payload. Same gate as poll.'),
                     [
                         '200' => [
@@ -5008,7 +5011,7 @@ class OpenAPI extends FOGBase
                             'name' => 'capability',
                             'in' => 'path',
                             'required' => true,
-                            'schema' => ['type' => 'string', 'enum' => ['snapin']]
+                            'schema' => ['type' => 'string', 'enum' => ['snapin', 'software', 'update']]
                         ],
                         self::_idParameter()
                     ]
@@ -6237,8 +6240,11 @@ class OpenAPI extends FOGBase
                         . 'image from the chosen node, until it expires or '
                         . 'the API token that minted it is revoked.')
                 ],
+                // Nullable as every v1 date-time is (the rule of the v1
+                // document). The grant always sends a value.
                 'expires' => $string + [
                     'format' => 'date-time',
+                    'nullable' => true,
                     'description' => _('When the transfer token expires, '
                         . 'RFC 3339 in UTC.')
                 ]
@@ -6263,6 +6269,8 @@ class OpenAPI extends FOGBase
                 ]
             ]
         ];
+        $listPage = self::_listEnvelopeSchema();
+        $listPage['properties']['data']['items'] = $listItem;
         return [
             '/imagetransfer' => [
                 'get' => self::_op(
@@ -6274,17 +6282,13 @@ class OpenAPI extends FOGBase
                         . 'does not scope images; a plugin can. On /api/v1 '
                         . 'only.') . ' ' . $bearer,
                     [
+                        // The v1 list envelope (V1Shape::envelope() adds
+                        // page and links), with this route's rows.
                         '200' => [
                             'description' => _('The images.'),
-                            'content' => ['application/json' => ['schema' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'data' => [
-                                        'type' => 'array',
-                                        'items' => $listItem
-                                    ]
-                                ]
-                            ]]]
+                            'content' => ['application/json' => [
+                                'schema' => $listPage
+                            ]]
                         ]
                     ] + self::_errorResponse('401', $bearer)
                 )

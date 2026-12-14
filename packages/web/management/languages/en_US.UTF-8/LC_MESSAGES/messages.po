@@ -1246,6 +1246,15 @@ msgstr "An image already exists with this name!"
 msgid "A snapin already exists with this name!"
 msgstr "An image already exists with this name!"
 
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+msgid "A snapin entry needs a detection rule."
+msgstr ""
+
+msgid "A snapin entry needs an install snapin."
+msgstr ""
+
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr ""
 
@@ -2108,6 +2117,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Unknown upload error occurred.  Return code: "
 
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr ""
+
 #, fuzzy
 msgid "An address is required"
 msgstr "%s is required"
@@ -2210,6 +2222,10 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "An image already exists with this name!"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4658,6 +4674,14 @@ msgid "Details"
 msgstr "Snapin Return Detail"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "Select a cron type"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "Plugin Name"
+
+#, fuzzy
 msgid "Device"
 msgstr "Service"
 
@@ -6085,6 +6109,10 @@ msgstr "Failed to destroy Storage Node"
 #, fuzzy
 msgid "File uploaded to storage node!"
 msgstr "Failed to destroy Storage Node"
+
+#, fuzzy
+msgid "File version"
+msgstr "Version"
 
 #, fuzzy
 msgid "Files Deleted List"
@@ -7960,6 +7988,10 @@ msgid "Install selected"
 msgstr "Delete Selected"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "Install Plugins"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "Download Failed"
 
@@ -9227,6 +9259,9 @@ msgstr ""
 #, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "Network Printer"
+
+msgid "MSI product code"
+msgstr ""
 
 #, fuzzy
 msgid "Machine Details"
@@ -12518,6 +12553,10 @@ msgid "Registration profile updated!"
 msgstr "All Access Controls"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "Destroy failed: %s"
+
+#, fuzzy
 msgid "Relay"
 msgstr "Delayed"
 
@@ -12976,6 +13015,14 @@ msgstr ""
 msgid "Reverse"
 msgstr ""
 
+#, fuzzy
+msgid "Revision"
+msgstr "Version"
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "Event must be a string"
+
 msgid "Revoke"
 msgstr ""
 
@@ -13414,6 +13461,10 @@ msgstr ""
 
 msgid "Scopes"
 msgstr ""
+
+#, fuzzy
+msgid "Script"
+msgstr "Description"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -14480,6 +14531,10 @@ msgstr "Snapins"
 #, fuzzy
 msgid "Snapin added!"
 msgstr "Snapin Name"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "Snapin File"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -16045,7 +16100,7 @@ msgstr "Could not read temp file"
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr ""
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
 #, fuzzy
@@ -16180,6 +16235,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "Task type is not valid"
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -18614,6 +18673,10 @@ msgstr "Install Plugins"
 #, fuzzy
 msgid "Uninstall selected"
 msgstr "Delete Selected"
+
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "Installed Plugins"
 
 msgid "Unit"
 msgstr ""
@@ -22001,10 +22064,6 @@ msgstr[1] "Not a number"
 
 #~ msgid "Snapin Log"
 #~ msgstr "Snapin Log"
-
-#, fuzzy
-#~ msgid "Snapin Pack File"
-#~ msgstr "Snapin File"
 
 #~ msgid "Snapin Path"
 #~ msgstr "Snapin Path"

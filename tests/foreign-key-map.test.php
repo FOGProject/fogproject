@@ -441,7 +441,11 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
-    // Transfer tokens (schema 559, ADR 0055, D4). satellite, CASCADE: a row
+    // The snapins a software entry runs (schema 559, #2793). config, SET
+    // NULL: the entry stays when a snapin is deleted.
+    'software.swInstallSnapinID',
+    'software.swUninstallSnapinID',
+    // Transfer tokens (schema 561, ADR 0055, D4). satellite, CASCADE: a row
     // goes with its image, its serving node or the API token that minted it.
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
