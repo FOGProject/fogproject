@@ -2478,6 +2478,17 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+#, fuzzy
+msgid "Archived"
+msgstr "Architecture"
+
+#, fuzzy
+msgid "Archived Generations"
+msgstr "L'archive contient un lien."
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2794,6 +2805,9 @@ msgstr "La mise à jour de la diffusion a échoué !"
 
 msgid "Broadcast updated!"
 msgstr "Diffusion mise à jour !"
+
+msgid "Broken"
+msgstr ""
 
 msgid "Browse"
 msgstr "Parcourir"
@@ -3286,6 +3300,10 @@ msgid "Check this value against what the enrollment tool shows before confirming
 msgstr "Vérifiez cette valeur par rapport à celle affichée par l'outil d'inscription avant de confirmer, que le certificat ait été transmis au client via une clé USB ou par le réseau. Cette comparaison permet d'éviter qu'une clé incorrecte ne soit validée."
 
 msgid "Checked"
+msgstr "Vérifié"
+
+#, fuzzy
+msgid "Checked against"
 msgstr "Vérifié"
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
@@ -4559,6 +4577,9 @@ msgstr "Enregistrement de l'hôte"
 msgid "Delete associated hosts"
 msgstr "Supprimer les hôtes associés"
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete permanently"
 msgstr "Échec de la suppression"
@@ -4624,6 +4645,10 @@ msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr ""
+
+#, fuzzy
+msgid "Deleting"
+msgstr "Supprimer"
 
 msgid "Deleting remote file"
 msgstr "Suppression du fichier distant"
@@ -6296,6 +6321,13 @@ msgstr "Générer une nouvelle requête crée une nouvelle clé et remplace cell
 
 #, fuzzy
 msgid "Generation"
+msgstr "Enregistrement de l'hôte"
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "Generations"
 msgstr "Enregistrement de l'hôte"
 
 #, fuzzy
@@ -9489,6 +9521,10 @@ msgstr "Nouveau"
 msgid "New Address"
 msgstr "Adresse"
 
+#, fuzzy
+msgid "New image"
+msgstr "image"
+
 msgid "New key must be a string"
 msgstr "La nouvelle clé doit être une chaîne de caractères."
 
@@ -9592,6 +9628,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
+
+#, fuzzy
+msgid "No archived generations."
+msgstr "Jeton inexistant."
 
 #, fuzzy
 msgid "No attempts were made yet."
@@ -9891,6 +9931,10 @@ msgstr "Aucun texte de rapport fourni"
 
 msgid "No request is pending."
 msgstr "Aucune demande n'est en attente."
+
+#, fuzzy
+msgid "No restore requests."
+msgstr "cette demande"
 
 msgid "No role assigned"
 msgstr "Aucun rôle attribué"
@@ -11246,6 +11290,10 @@ msgstr "Version figée – chaque hôte utilise FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Emplacement"
 
+#, fuzzy
+msgid "Placing"
+msgstr "Emplacement"
+
 msgid "Platform"
 msgstr "Plate-forme"
 
@@ -12521,6 +12569,10 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr "Redémarre les machines sélectionnées. Comme pour l'arrêt complet, le client FOG effectue cette opération lors de sa prochaine connexion."
 
 #, fuzzy
+msgid "Restore"
+msgstr "Redémarrer"
+
+#, fuzzy
 msgid "Restore Failed"
 msgstr "Échec de la destruction"
 
@@ -12536,6 +12588,10 @@ msgstr "Échec de la destruction"
 msgid "Restore Partly Done"
 msgstr "Version de l'agent souhaitée"
 
+#, fuzzy
+msgid "Restore Requests"
+msgstr "cette demande"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -12545,6 +12601,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -18353,6 +18412,10 @@ msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to load the generations of this image."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
@@ -19114,6 +19177,9 @@ msgstr "En attente de la disponibilité de MySQL"
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -19287,6 +19353,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -19862,6 +19931,10 @@ msgstr "mais a récemment échoué pour cet hôte"
 msgid "but there are"
 msgstr "mais il y a"
 
+#, fuzzy
+msgid "capture manifest"
+msgstr "Capture terminée"
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr "Cette image a été capturée avant que FOG ne prenne en compte cette fonctionnalité, ou par une version de FOS dont le vidage de partition est antérieur au champ de taille de secteur. Cette valeur sera définie lors de la prochaine capture de cette image."
 
@@ -20375,6 +20448,10 @@ msgstr "jamais"
 
 msgid "never reported"
 msgstr "jamais signalé"
+
+#, fuzzy
+msgid "no capture manifest"
+msgstr "fichiers dans le manifeste"
 
 msgid "no enabled master node answered the probe"
 msgstr "Aucun nœud maître activé n'a répondu à la sonde"

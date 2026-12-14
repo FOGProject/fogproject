@@ -2461,6 +2461,17 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+#, fuzzy
+msgid "Archived"
+msgstr "アーキテクチャ"
+
+#, fuzzy
+msgid "Archived Generations"
+msgstr "アーカイブにリンクが含まれています。"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2776,6 +2787,9 @@ msgstr "ブロードキャストの更新に失敗しました！"
 
 msgid "Broadcast updated!"
 msgstr "ブロードキャストを更新しました！"
+
+msgid "Broken"
+msgstr ""
 
 msgid "Browse"
 msgstr "参照"
@@ -3268,6 +3282,10 @@ msgid "Check this value against what the enrollment tool shows before confirming
 msgstr "証明書を USB メモリでクライアントに渡した場合も、ネットワーク経由で渡した場合も、確定する前にこの値と登録ツールに表示された値を照合してください。この照合によって、誤った鍵を信頼してしまうことを防げます。"
 
 msgid "Checked"
+msgstr "確認済み"
+
+#, fuzzy
+msgid "Checked against"
 msgstr "確認済み"
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
@@ -4542,6 +4560,9 @@ msgstr "ホスト登録"
 msgid "Delete associated hosts"
 msgstr "関連付けられたホストを削除"
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete permanently"
 msgstr "削除に失敗しました"
@@ -4607,6 +4628,10 @@ msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr ""
+
+#, fuzzy
+msgid "Deleting"
+msgstr "削除"
 
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
@@ -6288,6 +6313,13 @@ msgstr "別の署名要求を生成すると、新しい鍵が生成され、現
 
 #, fuzzy
 msgid "Generation"
+msgstr "生成"
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "Generations"
 msgstr "生成"
 
 #, fuzzy
@@ -9486,6 +9518,10 @@ msgstr "新規"
 msgid "New Address"
 msgstr "アドレス"
 
+#, fuzzy
+msgid "New image"
+msgstr "イメージ"
+
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
 
@@ -9589,6 +9625,10 @@ msgstr "このグループにはまだホストが関連付けられていませ
 
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
+
+#, fuzzy
+msgid "No archived generations."
+msgstr "該当するトークンが存在しません。"
 
 #, fuzzy
 msgid "No attempts were made yet."
@@ -9890,6 +9930,10 @@ msgstr "レポートの本文が指定されていません"
 
 msgid "No request is pending."
 msgstr "保留中の要求はありません。"
+
+#, fuzzy
+msgid "No restore requests."
+msgstr "このリクエスト"
 
 msgid "No role assigned"
 msgstr "ロールが割り当てられていません"
@@ -11251,6 +11295,10 @@ msgstr "バージョン固定（すべてのホストで FOG_AGENT_DESIRED_VERSI
 msgid "Placement"
 msgstr "配置"
 
+#, fuzzy
+msgid "Placing"
+msgstr "配置"
+
 msgid "Platform"
 msgstr "プラットフォーム"
 
@@ -12527,6 +12575,10 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
 
 #, fuzzy
+msgid "Restore"
+msgstr "再起動"
+
+#, fuzzy
 msgid "Restore Failed"
 msgstr "設定に失敗しました"
 
@@ -12542,6 +12594,10 @@ msgstr "設定に失敗しました"
 msgid "Restore Partly Done"
 msgstr "目標エージェントバージョン"
 
+#, fuzzy
+msgid "Restore Requests"
+msgstr "このリクエスト"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -12551,6 +12607,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -18368,6 +18427,10 @@ msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to load the generations of this image."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "ネストされたグループの階層数を設定できません。"
 
@@ -19132,6 +19195,9 @@ msgstr "MySQL が利用可能になるまで待機しています"
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -19306,6 +19372,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -19882,6 +19951,10 @@ msgstr "ただし、このホストでは最近失敗しています"
 msgid "but there are"
 msgstr "ただし、次があります"
 
+#, fuzzy
+msgid "capture manifest"
+msgstr "キャプチャが完了しました"
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr "FOG がこの情報を記録し始める前、またはセクターサイズのフィールドが追加される前の FOS ビルドでパーティションをダンプしたときにキャプチャされたものです。次回このイメージをキャプチャした際に設定されます。"
 
@@ -20394,6 +20467,10 @@ msgstr "なし"
 
 msgid "never reported"
 msgstr "報告履歴なし"
+
+#, fuzzy
+msgid "no capture manifest"
+msgstr "マニフェスト内のファイル"
 
 msgid "no enabled master node answered the probe"
 msgstr "有効なマスターノードから確認要求への応答がありませんでした"

@@ -18,6 +18,7 @@ use FOG\Base\FOGPage;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\FOGSSH;
@@ -2192,6 +2193,25 @@ class StorageNodeManagement extends FOGPage
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Images in the Storage Group')
             . '</h4>';
+        // The archived generations this node keeps (#2331, S4), the same
+        // numbers as the Storage Group Overview. A node with no archive row
+        // shows no line.
+        $archive = (new ImageArchiveManager())->nodeSummaries([$nodeID]);
+        if (isset($archive[$nodeID])) {
+            echo '<span class="float-end text-muted small" '
+                . 'id="storagenode-overview-archive">'
+                . \Initiator::e(
+                    strtr(
+                        _('Archive: {kept} kept, {size}; {pending} waiting'),
+                        [
+                            '{kept}' => (string)$archive[$nodeID]['kept'],
+                            '{size}' => $archive[$nodeID]['size'],
+                            '{pending}' => (string)$archive[$nodeID]['pending']
+                        ]
+                    )
+                )
+                . '</span>';
+        }
         echo '</div>';
         echo '<div class="card-body">';
         echo '<table id="storagenode-overview-images" '

@@ -37,6 +37,21 @@
         return parts.length ? parts.join(' &middot; ') : '—';
     }
 
+    // The archived generations of one node (#2331), for example
+    // "Archive: 3 kept, 12.40 GiB; 1 waiting". The size comes formatted from
+    // the server. A node with no archive row sends null and shows nothing.
+    function archiveSummary(a, i18n) {
+        if (!a) {
+            return '';
+        }
+        return '<div class="small text-muted">' + $.escapeHtml(
+            String(i18n.archive || '')
+                .replace('{kept}', parseInt(a.kept, 10) || 0)
+                .replace('{size}', String(a.size || ''))
+                .replace('{pending}', parseInt(a.pending, 10) || 0)
+        ) + '</div>';
+    }
+
     function renderNodes(d, i18n) {
         var rows = '';
         $.each(d.nodes || [], function(i, n) {
@@ -49,7 +64,8 @@
                 + (parseInt(n.queued, 10) || 0) + ' / '
                 + (parseInt(n.max, 10) || 0) + '</td><td data-disk-id="' + id
                 + '">' + $.escapeHtml(disk[id] || '') + '</td><td>'
-                + integritySummary(n.integrity) + '</td></tr>';
+                + integritySummary(n.integrity)
+                + archiveSummary(n.archive, i18n) + '</td></tr>';
         });
         if (rows === '') {
             rows = '<tr><td colspan="6" class="text-muted">'

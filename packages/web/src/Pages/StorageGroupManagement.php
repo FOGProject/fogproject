@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageAssociationManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SnapinGroupAssociationManager;
@@ -1154,7 +1155,8 @@ class StorageGroupManagement extends FOGPage
             'yes' => _('Yes'),
             'no' => _('No'),
             'diskFree' => _('%s free of %s'),
-            'diskUnavailable' => _('Unavailable')
+            'diskUnavailable' => _('Unavailable'),
+            'archive' => _('Archive: {kept} kept, {size}; {pending} waiting')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=storagegroup&sub=edit&id=' . $groupID . '">'
@@ -1384,11 +1386,17 @@ class StorageGroupManagement extends FOGPage
      * message. A node with no image gets an empty list, which the script shows
      * as a dash.
      *
+     * Each node also gets its archive status (#2331, S4): the archived
+     * generations it keeps, their size, and the generations still waiting at
+     * full size. A node with no imageArchive row gets null, and the script
+     * draws nothing.
+     *
      * @param int   $groupID The storage group.
      * @param array $nodes   The list overviewGroupNodes() returns.
      *
      * @return array The same list, each node with 'integrity' =>
-     *               [[state, label, color, count], ...] in STATES order.
+     *               [[state, label, color, count], ...] in STATES order, and
+     *               'archive' => ['kept', 'size', 'pending'] or null.
      */
     public static function overviewNodeIntegrity($groupID, array $nodes)
     {
@@ -1410,7 +1418,11 @@ class StorageGroupManagement extends FOGPage
             array_column($nodes, 'id'),
             $imageIDs
         );
+        $archive = (new ImageArchiveManager())->nodeSummaries(
+            array_column($nodes, 'id')
+        );
         foreach ($nodes as &$node) {
+            $node['archive'] = $archive[$node['id']] ?? null;
             $summary = [];
             // STATES order keeps the summary the same on every redraw.
             foreach (array_keys(ImageIntegrity::STATES) as $state) {

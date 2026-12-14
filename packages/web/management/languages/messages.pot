@@ -2387,6 +2387,15 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+msgid "Archived"
+msgstr ""
+
+msgid "Archived Generations"
+msgstr ""
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
@@ -2681,6 +2690,9 @@ msgid "Broadcast update failed!"
 msgstr ""
 
 msgid "Broadcast updated!"
+msgstr ""
+
+msgid "Broken"
 msgstr ""
 
 msgid "Browse"
@@ -3148,6 +3160,9 @@ msgid "Check this value against what the enrollment tool shows before confirming
 msgstr ""
 
 msgid "Checked"
+msgstr ""
+
+msgid "Checked against"
 msgstr ""
 
 msgid "Checked at generation {checked}. The image is now at generation {current}."
@@ -4336,6 +4351,9 @@ msgstr ""
 msgid "Delete associated hosts"
 msgstr ""
 
+msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
 msgid "Delete permanently"
 msgstr ""
 
@@ -4392,6 +4410,9 @@ msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBI
 msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
+msgstr ""
+
+msgid "Deleting"
 msgstr ""
 
 msgid "Deleting remote file"
@@ -5981,6 +6002,12 @@ msgid "Generating another request makes a new key and replaces this one. A certi
 msgstr ""
 
 msgid "Generation"
+msgstr ""
+
+msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
+msgstr ""
+
+msgid "Generations"
 msgstr ""
 
 msgid "Generations Failed"
@@ -9031,6 +9058,9 @@ msgstr ""
 msgid "New Address"
 msgstr ""
 
+msgid "New image"
+msgstr ""
+
 msgid "New key must be a string"
 msgstr ""
 
@@ -9125,6 +9155,9 @@ msgid "No agent has reported a version yet."
 msgstr ""
 
 msgid "No archive was uploaded."
+msgstr ""
+
+msgid "No archived generations."
 msgstr ""
 
 msgid "No attempts were made yet."
@@ -9397,6 +9430,9 @@ msgid "No report text supplied"
 msgstr ""
 
 msgid "No request is pending."
+msgstr ""
+
+msgid "No restore requests."
 msgstr ""
 
 msgid "No role assigned"
@@ -10654,6 +10690,9 @@ msgstr ""
 msgid "Placement"
 msgstr ""
 
+msgid "Placing"
+msgstr ""
+
 msgid "Platform"
 msgstr ""
 
@@ -11846,6 +11885,9 @@ msgstr ""
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
 
+msgid "Restore"
+msgstr ""
+
 msgid "Restore Failed"
 msgstr ""
 
@@ -11858,6 +11900,9 @@ msgstr ""
 msgid "Restore Partly Done"
 msgstr ""
 
+msgid "Restore Requests"
+msgstr ""
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -11867,6 +11912,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
 
 #, php-format
@@ -17252,6 +17300,9 @@ msgstr ""
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
 
+msgid "Unable to load the generations of this image."
+msgstr ""
+
 msgid "Unable to load this group."
 msgstr ""
 
@@ -17973,6 +18024,9 @@ msgstr ""
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting to be chunked (full size)"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -18134,6 +18188,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -18672,6 +18729,9 @@ msgstr ""
 msgid "but there are"
 msgstr ""
 
+msgid "capture manifest"
+msgstr ""
+
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr ""
 
@@ -19174,6 +19234,9 @@ msgid "never"
 msgstr ""
 
 msgid "never reported"
+msgstr ""
+
+msgid "no capture manifest"
 msgstr ""
 
 msgid "no enabled master node answered the probe"

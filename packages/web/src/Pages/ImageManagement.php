@@ -1229,6 +1229,18 @@ class ImageManagement extends FOGPage
             }
         ];
 
+        // Generations (#2331, S4). The archived generations of the image and
+        // their restore requests. The tab reads through the generations sub
+        // (image.view); its Restore and Delete buttons are drawn only for a
+        // user who may create or delete images.
+        $tabData[] = [
+            'name' => _('Generations'),
+            'id' => 'image-generations',
+            'generator' => function () {
+                $this->imageGenerations();
+            }
+        ];
+
         // Boot PIN (#2213). A PIN deploys this image to any host that types
         // it at the iPXE menu, so the tab exists only for a user who may task.
         if (Authorization::can('task.task')) {
@@ -1604,6 +1616,113 @@ class ImageManagement extends FOGPage
             );
             echo '</div>';
         }
+        echo '</div>';
+    }
+    /**
+     * The text the Generations tab needs, translated here and not in JS.
+     *
+     * @return array
+     */
+    private static function _generationsI18n()
+    {
+        return [
+            // imageArchive.iaState
+            'states' => [
+                'pending' => _('Waiting to be chunked (full size)'),
+                'archived' => _('Archived'),
+                'broken' => _('Broken'),
+                'deleting' => _('Deleting')
+            ],
+            // imageRestore.irState
+            'restoreStates' => [
+                'queued' => _('Queued'),
+                'running' => _('Running'),
+                'placing' => _('Placing'),
+                'done' => _('Done'),
+                'failed' => _('Failed')
+            ],
+            // What the files were checked against: S3's `checked`.
+            'checked' => [
+                'manifest' => _('capture manifest'),
+                'ingest' => _('no capture manifest')
+            ],
+            'generationHeadings' => [
+                _('Generation'),
+                _('State'),
+                _('Size'),
+                _('Checked against'),
+                _('Created'),
+                ''
+            ],
+            'restoreHeadings' => [
+                _('Generation'),
+                _('New image'),
+                _('State'),
+                _('Checked against'),
+                _('Message'),
+                _('Created')
+            ],
+            'empty' => _('No archived generations.'),
+            'off' => _('Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration.'),
+            'noRestores' => _('No restore requests.'),
+            'loadFail' => _('Unable to load the generations of this image.'),
+            'restore' => _('Restore'),
+            'delete' => _('Delete'),
+            'confirmDelete' => _('Delete generation {generation} of this image? It cannot be restored afterward.')
+        ];
+    }
+    /**
+     * Creates the generations tab (#2331, S4): the archived generations of
+     * this image and the requests to restore one of them.
+     *
+     * The method draws two empty tables. fog.image.edit.js fills them from
+     * the generations sub when the tab opens, and its Restore and Delete
+     * buttons post the restoregeneration and deletegeneration subs. Those
+     * subs check the permission; the flags here only hide a button the user
+     * cannot use.
+     *
+     * @return void
+     */
+    public function imageGenerations()
+    {
+        // 0, or no settings row, archives no new generation (the setting's
+        // own description). History already kept still lists.
+        $off = (int)self::getSetting('IMAGEARCHIVEGENERATIONS') < 1;
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Archived Generations');
+        echo '</h4>';
+        echo '<br/>';
+        echo _('When an image is captured again, FOG keeps the replaced files as an archived generation.');
+        echo ' ';
+        echo _('Restore makes a new, disabled image from a generation.');
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        echo '<table id="image-generations-table" '
+            . 'class="table table-sm table-striped mb-0"'
+            . ' data-can-restore="'
+            . (Authorization::can('image.create') ? '1' : '0')
+            . '" data-can-delete="'
+            . (Authorization::can('image.delete') ? '1' : '0')
+            . '" data-history-off="' . ($off ? '1' : '0')
+            . '" data-i18n="'
+            . \Initiator::e((string)json_encode(self::_generationsI18n()))
+            . '">';
+        echo '<thead></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Restore Requests');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        echo '<table id="image-restores-table" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead></thead><tbody></tbody></table>';
+        echo '</div>';
         echo '</div>';
     }
     /**
