@@ -983,6 +983,9 @@ msgstr ""
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Komputer, na którym wykonano obrazowanie w tym przedziale, uznaje się za aktualny. Pozostałe są oceniane względem daty końcowej."
 
+msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -3315,6 +3318,14 @@ msgstr "Usuń harmonogramy z komputerów należących do grupy"
 msgid "Clear selected"
 msgstr "Usuń zaznaczone"
 
+#, fuzzy
+msgid "Cleared the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Cleared the catch-all site (site deleted)"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
@@ -3594,6 +3605,10 @@ msgstr "Prawa autorskie"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "Nie udało się zastosować %s: %s"
+
+#, fuzzy
+msgid "Could not check for the catch-all site, so the change is refused"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 msgid "Could not create the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
@@ -10328,6 +10343,14 @@ msgstr "Dozwolone jest tylko"
 msgid "Only an administrator may grant full access."
 msgstr "Pełny dostęp może nadać wyłącznie administrator."
 
+#, fuzzy
+msgid "Only an unrestricted user can change the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Only an unrestricted user can delete the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
 msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
 msgstr ""
 
@@ -11515,8 +11538,35 @@ msgstr ""
 msgid "Refused"
 msgstr "Odmówiono"
 
+#, fuzzy
+msgid "Refused: could not check for the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
 msgid "Refused: the change to this retention window could not be recorded in the audit log, and shortening a window that cannot be recorded is exactly what the audit log is for"
 msgstr "Odmówiono: nie udało się zapisać zmiany okresu przechowywania w dzienniku audytu, a właśnie takie zmiany muszą być w nim odnotowane"
+
+msgid "Refused: the site is not one of the caller's sites"
+msgstr ""
+
+#, php-format
+msgid "Refused: tried to add %s %d, which the caller cannot see"
+msgstr ""
+
+#, fuzzy
+msgid "Refused: tried to change the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Refused: tried to clear the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Refused: tried to delete the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Refused: tried to set the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr "Rejestruj — egzekwuj zgodność tożsamości; maszyna używająca adresu MAC innego komputera zostanie zarejestrowana jako nowa"
@@ -12935,6 +12985,10 @@ msgstr "Ustawienie nie powiodło się"
 msgid "Set on all"
 msgstr "Ustaw na wszystkich"
 
+#, fuzzy
+msgid "Set the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
 msgid "Set the options on Windows DHCP and others."
 msgstr ""
 
@@ -13164,6 +13218,9 @@ msgstr "Powiązania grup użytkowników z lokalizacjami"
 
 msgid "Site added!"
 msgstr "Dodano: lokalizacja!"
+
+msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
 
 #, fuzzy
 msgid "Site only"
@@ -18301,6 +18358,13 @@ msgstr "Oglądasz teraz FOG jako %s."
 
 msgid "You are only allowed to assign"
 msgstr "Możesz przypisać wyłącznie"
+
+msgid "You can add only the objects you can see to a site"
+msgstr ""
+
+#, fuzzy
+msgid "You can change only the sites you belong to"
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
