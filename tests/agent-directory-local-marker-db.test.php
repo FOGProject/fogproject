@@ -286,7 +286,7 @@ $clearedState = [
     'cleared_by' => 'local-marker-db-test',
     'cleared_at' => gmdate('c')
 ] + array_intersect_key($verifiedState, array_flip(FOG\Agent\DirectoryRejoin::KEPT_AFTER_ATTEMPT));
-$failedBody = ['directory_attempt' => [
+$failedBody = ['features' => [FOG\Agent\DirectoryOperation::CLEARED_FAILURE_FEATURE], 'directory_attempt' => [
     'phase' => 'failed',
     'attempt_id' => $clearedFailed,
     'host_id' => 7,
@@ -319,7 +319,8 @@ $t->check(
 $notCleared = [
     'another cleared attempt' => ['cleared_attempt' => str_repeat('d', 32)] + $clearedState,
     'cleared by a superseding plan' => ['cleared_phase' => 'ready'] + $clearedState,
-    'state removed by hand, no clear' => array_diff_key($clearedState, array_flip(['cleared_attempt','cleared_phase','cleared_by','cleared_at']))
+    'failed attempt FOG dropped after a newer Deploy' => ['cleared_by' => 'FOG'] + $clearedState,
+    'state removed by hand, no clear' => array_diff_key($clearedState, array_flip(FOG\Agent\DirectoryRejoin::CLEARED_KEYS))
 ];
 foreach ($notCleared as $label => $state) {
     $writeState->execute([json_encode($config), json_encode($state)]);
@@ -338,6 +339,16 @@ $refused = FOG\Agent\DirectoryOperation::plan($host, $otherKey);
 $t->check(
     'a cleared failure from another key stays blocked',
     'directory_local_operation_requires_review' === ($refused['reason'] ?? null)
+);
+// An agent that does not declare the feature cannot use the clear, so it
+// keeps the blocked answer, and no plan is stored for it.
+$olderAgent = $failedBody;
+unset($olderAgent['features']);
+$refused = FOG\Agent\DirectoryOperation::plan($host, $olderAgent);
+$t->check(
+    'an older agent with a cleared failure keeps the blocked answer and gets no plan',
+    'directory_local_operation_requires_review' === ($refused['reason'] ?? null)
+        && $clearedState === FOG\Agent\DirectoryRejoin::settings($host)['state']
 );
 
 // With no eligible Deploy, a workgroup PC that cannot reach a DC waits

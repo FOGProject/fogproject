@@ -33,6 +33,12 @@ use FOG\Items\Host;
 class DirectoryOperation extends \FOG\Base\FOGBase
 {
     const FEATURE = 'directory-task-operations-v1';
+
+    /**
+     * The poll feature of an agent that reads a plan's cleared_attempt and
+     * archives the failed marker it names (forum 18363).
+     */
+    const CLEARED_FAILURE_FEATURE = 'directory-cleared-failure-v1';
     const OBSERVATION_MAX_AGE = 600;
 
     /**
@@ -466,7 +472,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
             return !empty($s['attempt_id']) && 'verified' !== ($s['phase'] ?? '')
                 ? ('ready' === $s['phase'] ? ['phase' => 'blocked', 'reason' => 'rejoin_disabled'] : DirectoryRejoin::publicState($s)) : null;
         }
-        $cleared = self::clearedFailure($host, $local, $s);
+        $cleared = self::clearedFailure($host, $body, $local, $s);
         if (!in_array($local['phase'], ['none','verified'], true)) {
             $matching = self::localMatches($local, $s);
             if ('awaiting_reboot' === $local['phase'] && $matching && 'verified' === ($s['phase'] ?? '')) {
@@ -647,7 +653,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
         if ($cleared) {
             // The agent may still hold the cleared failure at the next poll,
             // so the ready plan keeps the operator's clear (forum 18363).
-            $p += array_intersect_key($s, array_flip(['cleared_attempt','cleared_phase','cleared_by','cleared_at']));
+            $p += array_intersect_key($s, array_flip(DirectoryRejoin::CLEARED_KEYS));
         }
         return DirectoryRejoin::change($host, function (&$config, &$state, $principal) use ($saved, $p, $cleared) {
             if ($config !== $saved['config'] || $state !== $saved['state'] || $principal['directoryFingerprint'] !== $p['fingerprint']
@@ -666,16 +672,24 @@ class DirectoryOperation extends \FOG\Base\FOGBase
      * is the review it needed. The server has no attempt now, or only the
      * ready plan made after that clear.
      *
+     * Only an agent that declares CLEARED_FAILURE_FEATURE gets past the
+     * block. An older agent cannot use the clear, so it keeps the blocked
+     * answer it always had. A drop by FOG itself (cleared_by FOG, after a
+     * newer Deploy) is no operator's review, so it never counts.
+     *
      * @param Host  $host  the host
+     * @param array $body  the decoded poll body
      * @param array $local the agent's directory_attempt summary
      * @param array $s     the stored state
      *
      * @return bool
      */
-    private static function clearedFailure(Host $host, array $local, array $s)
+    private static function clearedFailure(Host $host, array $body, array $local, array $s)
     {
         return 'failed' === $local['phase']
+            && in_array(self::CLEARED_FAILURE_FEATURE, (array)($body['features'] ?? []), true)
             && 'failed' === ($s['cleared_phase'] ?? '')
+            && 'FOG' !== ($s['cleared_by'] ?? 'FOG')
             && '' !== (string)($s['cleared_attempt'] ?? '')
             && ($local['attempt_id'] ?? '') === $s['cleared_attempt']
             && ($local['host_id'] ?? 0) === (int)$host->get('id')
