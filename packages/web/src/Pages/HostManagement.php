@@ -2232,6 +2232,7 @@ class HostManagement extends FOGPage
             filter_input(INPUT_POST, 'key') ?:
             ($this->obj->get('productKey') ?: '')
         );
+        // One decoder for every stored shape (#2831).
         $productKey = self::decodeStoredText($productKey);
         $key = self::productKeyMask($productKey);
         $kernel = (

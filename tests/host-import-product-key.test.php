@@ -5,8 +5,8 @@
  * THE BUG THIS GUARDS. importText() ran aesdecrypt() on the productkey cell
  * and then base64-decoded the RAW cell, not the decrypted value. A sealed key
  * ("iv|cipher|key") was stored as ciphertext, or as the decoded bytes of it.
- * HostnameChanger::json() reads the stored key the other way round, so the
- * import now decodes the decrypted value the same way.
+ * The import now reads the cell through FOGBase::decodeStoredText(), the one
+ * decoder every reader of a stored key uses.
  *
  * This drives the real FOGPage::importText() on the real host import page,
  * with a fake database, and reads the value the host INSERT binds.
@@ -22,6 +22,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/seal-text.php';
 
 use FOG\Router\Route;
 
@@ -39,53 +40,28 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$GLOBALS['hostInserts'] = [];
-$db->responder = function ($sql, $params) {
-    if (preg_match('/^\s*INSERT\s+INTO\s+`hosts`/i', $sql)) {
-        $GLOBALS['hostInserts'][] = $params;
-    }
-    return null;
-};
-
-/**
- * Seals a plain key the way FOG stores one: "iv|cipher|key", which is the
- * shape aesdecrypt() reads (its third part is the key, in hex).
- *
- * @param string $plain the text to seal
- *
- * @return string
- */
-function sealKey($plain)
-{
-    // aesdecrypt() decrypts with aes-128-cbc and a 16-byte key.
-    $keyHex = bin2hex(random_bytes(16));
-    $iv = random_bytes(16);
-    $padded = str_pad($plain, (int)(ceil(strlen($plain) / 16) * 16), "\0");
-    $cipher = openssl_encrypt(
-        $padded,
-        'aes-128-cbc',
-        hex2bin($keyHex),
-        OPENSSL_RAW_DATA | OPENSSL_NO_PADDING,
-        $iv
-    );
-    return bin2hex($iv) . '|' . bin2hex($cipher) . '|' . $keyHex;
-}
-
 /**
  * Imports one host row and answers the product key the INSERT bound.
  *
- * @param string $cell the productkey cell
- * @param string $mac  a MAC no other row uses
+ * @param FogFakeDb $db   the fake database
+ * @param string    $cell the productkey cell
+ * @param string    $mac  a MAC no other row uses
  *
  * @return string|null null when no INSERT carried a key
  */
-function importedKey($cell, $mac)
+function importedKey($db, $cell, $mac)
 {
-    $GLOBALS['hostInserts'] = [];
+    $inserts = [];
+    $db->responder = function ($sql, $params) use (&$inserts) {
+        if (preg_match('/^\s*INSERT\s+INTO\s+`hosts`/i', $sql)) {
+            $inserts[] = $params;
+        }
+        return null;
+    };
     $page = Route::importExportPage('host', 'import');
     $csv = "primac,name,productkey\n$mac,pk" . substr($mac, -2) . ",$cell\n";
     $page->importText($csv, false);
-    foreach ((array)$GLOBALS['hostInserts'] as $params) {
+    foreach ($inserts as $params) {
         foreach ($params as $name => $value) {
             if (false !== stripos((string)$name, 'productkey')) {
                 return (string)$value;
@@ -99,19 +75,23 @@ $plain = 'BCDFG-HJKMN-PQRTV-WXY23-46789';
 
 $t->check(
     'a sealed key imports as the plain key',
-    $plain === importedKey(sealKey($plain), '02:00:00:00:00:01')
+    $plain === importedKey($db, sealText($plain), '02:00:00:00:00:01')
 );
 $t->check(
     'a plain key imports unchanged',
-    $plain === importedKey($plain, '02:00:00:00:00:02')
+    $plain === importedKey($db, $plain, '02:00:00:00:00:02')
 );
 $t->check(
     'a base64 key imports as the plain key',
-    $plain === importedKey(base64_encode($plain), '02:00:00:00:00:03')
+    $plain === importedKey($db, base64_encode($plain), '02:00:00:00:00:03')
 );
 $t->check(
     'a sealed base64 key imports as the plain key',
-    $plain === importedKey(sealKey(base64_encode($plain)), '02:00:00:00:00:04')
+    $plain === importedKey(
+        $db,
+        sealText(base64_encode($plain)),
+        '02:00:00:00:00:04'
+    )
 );
 
 $t->finish();

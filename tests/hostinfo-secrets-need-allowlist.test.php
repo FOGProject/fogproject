@@ -86,17 +86,6 @@ class FOGCore
      */
     public static $inside = true;
     /**
-     * Decrypts nothing: the stub stores plain text.
-     *
-     * @param string $value the stored value
-     *
-     * @return string
-     */
-    public static function aesdecrypt($value)
-    {
-        return (string)$value;
-    }
-    /**
      * Decodes nothing: the stub stores plain text.
      *
      * @param string $value the stored value
