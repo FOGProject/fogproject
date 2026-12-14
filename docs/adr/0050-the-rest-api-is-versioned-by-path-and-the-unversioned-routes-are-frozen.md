@@ -346,6 +346,18 @@ success), and the web UI Add pages show their own failure message ('Add X
 failed!', or 'Database Update Failed' on the storage group and sync path pages)
 with the field names as a 400 (they overwrote the row).
 
+**A second status change on the same code: a host write with a MAC another host
+owns (2026-12-13, #2763).** Tom approved it on 2026-12-13. `POST /host`, `PUT` or
+`PATCH /host/{id}` and `PUT /host/join` used to move a MAC that another host
+owned to the host being written (an upsert on the unique `hmMAC`) and answer 200.
+Both prefixes now answer 409 `resource.duplicate`, with the field that carried the
+MAC (`mac`, `primac` or `macs`) in `errors[]`, and nothing written. A MAC the host
+already owns is not refused. A MAC belongs to one host, so `PUT /host/join` with
+`macs` for more than one id also answers 409. The non-REST writers (agent
+enrollment, client registration, boot registration, CSV import) keep moving an
+owned MAC (scorecard gap 44). A narrow race between two concurrent writes remains:
+the unique index is the last guard and its upsert is unchanged.
+
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
 `v2`. The section 5 table governs both prefixes from that release.
 
