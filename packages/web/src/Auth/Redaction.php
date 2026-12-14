@@ -165,6 +165,31 @@ class Redaction extends FOGBase
         ],
     ];
     /**
+     * Values that may embed a credential but are ordinary data on read.
+     *
+     * A printer URI can be ipp://user:pass@host, and a command line can carry
+     * a password. They do not match CREDENTIAL_PATTERN, and they are not in
+     * Route's tiers because the API, the filters and the export must keep
+     * returning them (the export round-trips through import).
+     *
+     * So they are redacted only where a value is copied into a record that
+     * another reader sees: the audit change row and the edit-conflict entry.
+     * This is deliberately NOT a Route emit tier. Nothing here changes what
+     * the API emits, what a request may filter on, or which columns export.
+     *
+     * Friendly keys, lowercased, per class (the same keys as $patternExempt).
+     *
+     * @var array class => [friendly keys]
+     */
+    const COPIED_VALUE_SECRETS = [
+        // The iPXE menu item's parameter text.
+        'pxemenuoptions' => ['params'],
+        // The snapin command line and the runner's arguments.
+        'snapin' => ['args', 'runwithargs'],
+        // The device URI.
+        'printer' => ['uri'],
+    ];
+    /**
      * Cached per-class union of both Route tiers.
      *
      * @var array|null
@@ -310,6 +335,13 @@ class Redaction extends FOGBase
         // The registry wins outright. A declared credential is a credential
         // even if somebody also, wrongly, exempted it.
         if (in_array($field, self::declaredFor($class), true)) {
+            return true;
+        }
+        if (in_array(
+            $field,
+            self::COPIED_VALUE_SECRETS[self::_key($class)] ?? [],
+            true
+        )) {
             return true;
         }
         if (self::isPatternExempt($class, $field)) {
