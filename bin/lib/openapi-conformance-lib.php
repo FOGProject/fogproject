@@ -19,6 +19,10 @@
  * $path is relative to the server base, for example "/host/12". A status of 0
  * means no response arrived and `error` says why.
  *
+ * The checker reads the unversioned document, which is OpenAPI 3.0 (`nullable`,
+ * `oneOf` of bare types). The v1 document is 3.1 (`type` arrays), which this
+ * file does not read: oac_type_problem() fails on a type array on purpose.
+ *
  * PHP version 7.4+
  *
  * @category Tools
@@ -334,6 +338,12 @@ function oac_type_problem(array $doc, $schema, $value)
     }
     if (!isset($schema['type'])) {
         return null;
+    }
+    if (is_array($schema['type'])) {
+        // A 3.1 type array. This checker reads the 3.0 document, so it has no
+        // rule for one: say so, rather than let (string) turn it into "Array"
+        // and let the default arm below accept every value.
+        return 'unsupported type array in the document: this checker reads OpenAPI 3.0';
     }
     $want = (string)$schema['type'];
     $ok = false;

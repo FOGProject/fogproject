@@ -17,6 +17,7 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Router\OpenAPI;
 use FOG\Router\Route;
 
 /**
@@ -82,6 +83,15 @@ class ApiDocumentation extends FOGPage
             Route::webrootbase()
         );
 
+        // The v1 document, built the way $specUrl is.
+        $v1Url = sprintf(
+            '%s://%s%s%s/system/openapi',
+            self::$httpproto,
+            self::$httphost,
+            Route::webrootbase(),
+            Route::API_V1_SEGMENT
+        );
+
         if (!$apiEnabled) {
             /**
              * The whole API tree redirects away when it is disabled, so the
@@ -122,6 +132,25 @@ class ApiDocumentation extends FOGPage
             sprintf(
                 '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
                 htmlentities($specUrl, ENT_QUOTES, 'utf-8')
+            )
+        );
+        echo '</p>';
+        // Webhooks and request examples are in the v1 document only, and it
+        // is OpenAPI 3.1, which this reference renders slowly (see
+        // OpenAPI::OAS_VERSION), so the page stays on the unversioned one.
+        echo '<p>';
+        printf(
+            _(
+                // translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
+                'This page shows the unversioned OpenAPI %1$s document. '
+                . 'The v1 document, OpenAPI %2$s with webhooks and request '
+                . 'examples, is at %3$s.'
+            ),
+            OpenAPI::OAS_VERSION,
+            OpenAPI::OAS_VERSION_V1,
+            sprintf(
+                '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
+                \Initiator::e($v1Url)
             )
         );
         echo '</p>';

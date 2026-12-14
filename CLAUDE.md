@@ -480,9 +480,14 @@ Two standing rules:
 
 - If a commit touches `route.class.php` and not `openapi.class.php`, say in the message why no
   spec change was needed. "It is generated" is not the answer for a non-CRUD route.
-- The document is **OAS 3.0.3, not 3.1** — nullable is `nullable: true` and a genuine union is
-  `_oneOfTypes()`, never `type: [x, 'null']`. The `OAS_VERSION` docblock explains why; that is a
-  decision to revisit, not to quietly extend.
+- The unversioned document is **OAS 3.0.3** (frozen); the v1 document is **OAS 3.1.0**, produced by
+  `OpenAPI::_to31()`, which is the only place `nullable` is respelled. Generator code keeps
+  writing 3.0: nullable is `nullable: true` and a genuine union is `_oneOfTypes()`, never
+  `type: [x, 'null']`. `_to31()` respells both for v1 only, so a schema never needs two spellings
+  and the unversioned document cannot drift. The 3.1-only keywords (`webhooks`,
+  `unevaluatedProperties`) are written only on v1 paths: never in a path or schema the
+  unversioned document also emits. The `OAS_VERSION` docblock explains why the unversioned one
+  stays 3.0.3.
 
 **Downstream consumers of the class list.** FogApi (`darksidemilk/FogApi`, the PowerShell module)
 keeps its *own* hardcoded copy of the 1.6 class list in `Private/Get-DynmicParam.ps1` for

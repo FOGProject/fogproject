@@ -1456,15 +1456,31 @@ $t->check(
 
 // ---- Tom's rule: every v1 date-time field is declared nullable (the
 // StorageEpoch window answers null for a value near the boundary).
+// The v1 document is OpenAPI 3.1, which spells nullable as a type array that
+// holds 'null'; 3.0's `nullable: true` is accepted too.
 $notNullable = [];
 $scan = static function ($node, $path) use (&$scan, &$notNullable) {
     if (!is_array($node)) {
         return;
     }
-    if ('date-time' === ($node['format'] ?? null) && empty($node['nullable'])) {
+    $type = $node['type'] ?? null;
+    if ('date-time' === ($node['format'] ?? null)
+        && empty($node['nullable'])
+        && !(is_array($type) && in_array('null', $type, true))
+    ) {
         $notNullable[] = $path;
     }
     foreach ($node as $key => $value) {
+        // A webhook event body is not served through the StorageEpoch
+        // window: Outbox::envelope() writes occurredAt as a UTC stamp that is
+        // never null. So the webhooks and their WebhookEvent* bodies are out
+        // of this rule's scope.
+        if ('#' === $path && 'webhooks' === $key) {
+            continue;
+        }
+        if ('#/components/schemas' === $path && 0 === strpos((string)$key, 'WebhookEvent')) {
+            continue;
+        }
         $scan($value, $path . '/' . $key);
     }
 };

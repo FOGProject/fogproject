@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\TokenIssueForm;
@@ -79,7 +80,10 @@ use FOG\Util\TokenIssueForm;
 class OpenAPI extends FOGBase
 {
     /**
-     * The OpenAPI specification version this document conforms to.
+     * The OpenAPI specification version the UNVERSIONED document conforms to.
+     * The v1 document is 3.1.0 (OAS_VERSION_V1), produced by _to31() from the
+     * same 3.0 spelling this generator writes. The unversioned document is
+     * frozen (ADR 0050), so it stays 3.0.3.
      *
      * 3.0.3 rather than 3.1.0, and the reason is that declaring 3.1 costs a
      * second of blocking main thread every time an operation is expanded in
@@ -104,9 +108,27 @@ class OpenAPI extends FOGBase
      *
      * The one real cost: `nullable` is deprecated in 3.1, so if this document
      * ever needs actual JSON Schema features, this decision has to be
-     * revisited rather than extended.
+     * revisited rather than extended. The v1 document is that revisit:
+     * _to31() is the only place 3.1 spelling is produced, and the Swagger UI
+     * resolver cost above is still measured for the unversioned document the
+     * API Documentation page renders.
      */
     const OAS_VERSION = '3.0.3';
+    /**
+     * The OpenAPI specification version of the v1 document. See _to31().
+     */
+    const OAS_VERSION_V1 = '3.1.0';
+    /**
+     * The id a request example gives to every record it refers to. No row
+     * has it (the largest signed 32-bit integer), so a Send changes nothing.
+     */
+    const NO_RECORD = 2147483647;
+    /**
+     * The Complete state of taskStates (step 4 of commons/schema.php). The
+     * hook-driven TaskState::getCompleteState() needs a booted server; an
+     * example that holds this state never runs.
+     */
+    const COMPLETE_STATE = 4;
     /**
      * The version of the REST contract this document describes (ADR 0050).
      * Not the FOG release: the minor part moves on an additive change, and
@@ -114,6 +136,12 @@ class OpenAPI extends FOGBase
      * info.x-fog-version.
      */
     const API_VERSION = '1.0.0';
+    /**
+     * The contract version of the v1 document. The minor moved for the
+     * additions of 1.7.2: `webhooks` and request examples. The unversioned
+     * document is frozen and keeps API_VERSION.
+     */
+    const API_VERSION_V1 = '1.1.0';
     /**
      * What an unversioned (frozen) timestamp looks like on the wire: the
      * MySQL text, not RFC 3339. A zero date is a valid value of it, and so is
@@ -157,7 +185,7 @@ class OpenAPI extends FOGBase
         $before = self::$_v1;
         self::$_v1 = null === $v1 ? (bool)Problem::$strict : (bool)$v1;
         try {
-            return [
+            $doc = [
                 'openapi' => self::OAS_VERSION,
                 'info' => self::_info(),
                 'servers' => self::_servers(),
@@ -172,9 +200,1052 @@ class OpenAPI extends FOGBase
                     'schemas' => self::_schemas()
                 ]
             ];
+            if (self::$_v1) {
+                $doc['openapi'] = self::OAS_VERSION_V1;
+                // Webhooks are a 3.1 construct, so only this document has
+                // them. Written in the generator's 3.0 spelling, they go
+                // through _to31() with everything else.
+                $doc['webhooks'] = self::_webhooks();
+                $doc = self::_to31($doc);
+                // After the conversion, so a sample reads the final schema.
+                $doc = self::_addRequestExamples($doc);
+                $doc['tags'] = self::_declareUsedTags($doc);
+            }
+            return $doc;
         } finally {
             self::$_v1 = $before;
         }
+    }
+
+    /**
+     * Respells a finished 3.0 document as 3.1, for the v1 document only.
+     *
+     * The generator writes 3.0 (`nullable: true`, `oneOf` of bare types)
+     * everywhere. This is the one place the 3.1 spelling is produced, so the
+     * unversioned document cannot drift and no schema needs two spellings.
+     *
+     * It is a structural walk, not a text scan. Roots are
+     * components.schemas.*, components.parameters.*.schema,
+     * components.headers.*.schema, and in every path and every webhook (and
+     * path item) the
+     * parameters[].schema, requestBody.content.*.schema,
+     * responses.*.content.*.schema and responses.*.headers.*.schema. A $ref
+     * is only a node: nothing is resolved. Inside a schema the walk descends
+     * through properties.* (the values), items, additionalProperties,
+     * allOf, anyOf, oneOf and not, and never into enum, example, examples,
+     * default or x-*, where a key named `nullable` is data.
+     *
+     * Per node, after its children, in order:
+     *  - a oneOf of bare {type: scalar} arms with disjoint types becomes one
+     *    `type` array, siblings kept; one whose types overlap (integer and
+     *    number) becomes an anyOf, which says "any of" as the 3.0 text meant;
+     *  - `nullable: true` beside a composition or $ref moves that content
+     *    (and a type, enum or const) into anyOf [inner, {type: null}] and
+     *    keeps the other siblings on
+     *    the outer node;
+     *  - `nullable: true` with a type makes `type` an array holding 'null',
+     *    and adds null to an `enum` that lacks it;
+     *  - `nullable` with neither a type nor a composition throws.
+     * `nullable` is always removed. Running it twice changes nothing.
+     *
+     * @param array $doc The finished document.
+     *
+     * @return array
+     */
+    private static function _to31(array $doc)
+    {
+        foreach (($doc['components']['schemas'] ?? []) as $name => $schema) {
+            if (is_array($schema)) {
+                self::_to31Schema($doc['components']['schemas'][$name], "/components/schemas/$name");
+            }
+        }
+        foreach (($doc['components']['parameters'] ?? []) as $name => $p) {
+            self::_to31Holder($doc['components']['parameters'][$name], "/components/parameters/$name");
+        }
+        foreach (($doc['components']['headers'] ?? []) as $name => $h) {
+            self::_to31Holder($doc['components']['headers'][$name], "/components/headers/$name");
+        }
+        foreach (['paths', 'webhooks'] as $group) {
+            foreach (($doc[$group] ?? []) as $path => $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $base = "/$group/" . str_replace(['~', '/'], ['~0', '~1'], $path);
+                self::_to31Operation($doc[$group][$path], $base);
+                foreach ($item as $method => $op) {
+                    if (is_array($op) && 'parameters' !== $method) {
+                        self::_to31Operation($doc[$group][$path][$method], "$base/$method");
+                    }
+                }
+            }
+        }
+        return $doc;
+    }
+
+    /**
+     * Converts the Schema Objects held directly by one operation or path
+     * item. See _to31().
+     *
+     * @param array  $op  The operation (or path item), by reference.
+     * @param string $ptr Its JSON pointer.
+     *
+     * @return void
+     */
+    private static function _to31Operation(array &$op, $ptr)
+    {
+        foreach (($op['parameters'] ?? []) as $i => $_) {
+            self::_to31Holder($op['parameters'][$i], "$ptr/parameters/$i");
+        }
+        foreach (($op['requestBody']['content'] ?? []) as $mt => $_) {
+            self::_to31Holder(
+                $op['requestBody']['content'][$mt],
+                "$ptr/requestBody/content/" . str_replace('/', '~1', $mt)
+            );
+        }
+        foreach (($op['responses'] ?? []) as $code => $resp) {
+            if (!is_array($resp)) {
+                continue;
+            }
+            foreach (($resp['content'] ?? []) as $mt => $_) {
+                self::_to31Holder(
+                    $op['responses'][$code]['content'][$mt],
+                    "$ptr/responses/$code/content/" . str_replace('/', '~1', $mt)
+                );
+            }
+            foreach (($resp['headers'] ?? []) as $hn => $_) {
+                self::_to31Holder($op['responses'][$code]['headers'][$hn], "$ptr/responses/$code/headers/$hn");
+            }
+        }
+    }
+
+    /**
+     * Converts the `schema` of a Parameter, Header or Media Type Object, if it
+     * has one. A $ref object has none and is passed over. See _to31().
+     *
+     * @param mixed  $holder The Parameter, Header or Media Type, by reference.
+     * @param string $ptr    Its JSON pointer.
+     *
+     * @return void
+     */
+    private static function _to31Holder(&$holder, $ptr)
+    {
+        if (is_array($holder) && isset($holder['schema']) && is_array($holder['schema'])) {
+            self::_to31Schema($holder['schema'], "$ptr/schema");
+        }
+    }
+
+    /**
+     * Converts one Schema Object and its sub-schemas in place. See _to31().
+     *
+     * @param array  $s   The schema, by reference.
+     * @param string $ptr Its JSON pointer, for the exception message.
+     *
+     * @return void
+     *
+     * @throws \LogicException On nullable with no type and no composition.
+     */
+    private static function _to31Schema(array &$s, $ptr)
+    {
+        // Children first, so every arm is already in its final spelling.
+        if (isset($s['properties']) && is_array($s['properties'])) {
+            foreach ($s['properties'] as $name => $_) {
+                if (is_array($s['properties'][$name])) {
+                    self::_to31Schema($s['properties'][$name], "$ptr/properties/$name");
+                }
+            }
+        }
+        foreach (['items', 'additionalProperties', 'not'] as $key) {
+            if (isset($s[$key]) && is_array($s[$key])) {
+                self::_to31Schema($s[$key], "$ptr/$key");
+            }
+        }
+        foreach (['allOf', 'anyOf', 'oneOf'] as $key) {
+            if (isset($s[$key]) && is_array($s[$key])) {
+                foreach ($s[$key] as $i => $_) {
+                    if (is_array($s[$key][$i])) {
+                        self::_to31Schema($s[$key][$i], "$ptr/$key/$i");
+                    }
+                }
+            }
+        }
+        // (a) A oneOf of bare, disjoint scalar types is one type array.
+        if (isset($s['oneOf']) && is_array($s['oneOf']) && !isset($s['type'])) {
+            $types = [];
+            $bare = [] !== $s['oneOf'];
+            foreach ($s['oneOf'] as $arm) {
+                if (!is_array($arm) || ['type'] !== array_keys($arm)
+                    || !is_string($arm['type'])
+                    || !in_array($arm['type'], ['string', 'number', 'integer', 'boolean', 'null'], true)
+                ) {
+                    $bare = false;
+                    break;
+                }
+                $types[] = $arm['type'];
+            }
+            $disjoint = count($types) === count(array_unique($types))
+                && !(in_array('integer', $types, true) && in_array('number', $types, true));
+            if ($bare && $disjoint) {
+                unset($s['oneOf']);
+                $s['type'] = $types;
+            } elseif ($bare) {
+                // integer and number both match 1, so a oneOf rejects it: the
+                // 3.0 text meant "any of", which is anyOf.
+                $s['anyOf'] = $s['oneOf'];
+                unset($s['oneOf']);
+            }
+        }
+        if (!array_key_exists('nullable', $s)) {
+            return;
+        }
+        $nullable = true === $s['nullable'];
+        unset($s['nullable']);
+        if (!$nullable) {
+            return;
+        }
+        $composition = ['$ref', 'allOf', 'anyOf', 'oneOf'];
+        $hasComposition = [] !== array_intersect($composition, array_keys($s));
+        if ($hasComposition) {
+            // (c) null is not a member of the composition, so it joins as
+            // an anyOf arm; a type, enum or const beside it would reject
+            // null, so they move with it.
+            $inner = [];
+            foreach (array_merge($composition, ['type', 'enum', 'const']) as $key) {
+                if (array_key_exists($key, $s)) {
+                    $inner[$key] = $s[$key];
+                    unset($s[$key]);
+                }
+            }
+            $s['anyOf'] = [$inner, ['type' => 'null']];
+            return;
+        }
+        if (!isset($s['type'])) {
+            // (d)
+            throw new \LogicException("nullable with no type and no composition at $ptr");
+        }
+        // (b)
+        $type = (array)$s['type'];
+        if (!in_array('null', $type, true)) {
+            $type[] = 'null';
+        }
+        $s['type'] = $type;
+        if (isset($s['enum']) && is_array($s['enum']) && !in_array(null, $s['enum'], true)) {
+            $s['enum'][] = null;
+        }
+    }
+
+    /**
+     * The `webhooks` of the v1 document: the four events FOG sends.
+     *
+     * Each is a Path Item with one POST, the request FOG makes to the
+     * consumer. The wire names, the headers and the numbers come from the
+     * sender: Outbox and Endpoints for the names, Transport for the 10 s
+     * limit, RetrySchedule for the retries, WebhookSender for the header
+     * block and Signer for the signature (ADR 0051 Decision 2).
+     *
+     * @return array
+     */
+    private static function _webhooks()
+    {
+        $retry = implode(', ', array_map(
+            static function ($seconds) {
+                if ($seconds >= 3600) {
+                    return ($seconds / 3600) . ' h';
+                }
+                return $seconds >= 120 ? ($seconds / 60) . ' min' : $seconds . ' s';
+            },
+            \FOG\Webhook\RetrySchedule::DELAYS
+        ));
+        $timeout = \FOG\Webhook\Transport::TIMEOUT;
+        $webhooks = [];
+        foreach (self::_webhookEvents() as $wire => $meta) {
+            list($name, $summary, $what) = $meta;
+            $webhooks[$wire] = [
+                'post' => [
+                    'tags' => ['webhook-event'],
+                    'operationId' => 'Webhook_On' . $name,
+                    'summary' => $summary,
+                    'description' => $what . ' ' . self::_webhookSignatureProse(),
+                    // The consumer cannot send a Bearer token: the signature
+                    // is the credential, and it is prose, not a scheme.
+                    'security' => [],
+                    'parameters' => self::_webhookHeaders($wire),
+                    'requestBody' => [
+                        'required' => true,
+                        'content' => [
+                            'application/json' => [
+                                'schema' => [
+                                    '$ref' => '#/components/schemas/WebhookEvent' . $name
+                                ]
+                            ]
+                        ]
+                    ],
+                    'responses' => [
+                        '2XX' => [
+                            'description' => sprintf(
+                                _('Accepted. Answer within %d seconds.'),
+                                $timeout
+                            )
+                        ],
+                        'default' => [
+                            'description' => sprintf(
+                                _('Treated as a failed attempt and retried: '
+                                    . '%s (ADR 0051). Each delay varies by up '
+                                    . 'to %d%% either way. Any status that is '
+                                    . 'not 2xx, a redirect, a timeout and a '
+                                    . 'refused connection all count. After the '
+                                    . 'last retry the delivery is dead. After '
+                                    . '%d dead deliveries in a row the '
+                                    . 'endpoint is paused: FOG sends it nothing '
+                                    . 'until a client resumes it with '
+                                    . '`paused: false` on `PUT /webhook/{id}`.'),
+                                $retry,
+                                (int)round(\FOG\Webhook\RetrySchedule::JITTER * 100),
+                                \FOG\Webhook\RetrySchedule::PAUSE_AT
+                            )
+                        ]
+                    ]
+                ]
+            ];
+        }
+        return $webhooks;
+    }
+
+    /**
+     * The header parameters of a webhook delivery, from the header block of
+     * WebhookSender::_attempt().
+     *
+     * @param string $wire The wire name this delivery carries.
+     *
+     * @return array
+     */
+    private static function _webhookHeaders($wire)
+    {
+        return [
+            [
+                'name' => 'X-FOG-Event',
+                'in' => 'header',
+                'required' => true,
+                'description' => _('The wire name of the event.'),
+                'schema' => ['type' => 'string', 'enum' => [$wire]]
+            ],
+            [
+                'name' => 'X-FOG-Delivery',
+                'in' => 'header',
+                'required' => true,
+                'description' => _('The event id, the same as `id` in the body. '
+                    . 'It is the same on every retry and for every endpoint '
+                    . 'that gets the event, so dedupe on it.'),
+                'schema' => ['type' => 'string', 'format' => 'uuid']
+            ],
+            [
+                'name' => 'X-FOG-Timestamp',
+                'in' => 'header',
+                'required' => true,
+                'description' => _('Unix seconds at the time of this attempt. '
+                    . 'A retry carries a new value.'),
+                'schema' => ['type' => 'integer']
+            ],
+            [
+                'name' => 'X-FOG-Signature',
+                'in' => 'header',
+                'required' => true,
+                'description' => _('`v1=` and the lowercase hex HMAC-SHA256 of '
+                    . '`{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two '
+                    . 'values, comma separated, during a secret rotation.'),
+                'schema' => [
+                    'type' => 'string',
+                    'pattern' => '^v1=[0-9a-f]{64}(,v1=[0-9a-f]{64})*$'
+                ],
+                // A synthetic value: 64 zeros is not a signature of anything.
+                'example' => 'v1=' . str_repeat('0', 64)
+            ]
+        ];
+    }
+
+    /**
+     * How a consumer verifies a delivery. Signer::sign() builds the value.
+     *
+     * @return string
+     */
+    private static function _webhookSignatureProse()
+    {
+        return _('Verify every delivery before you trust it. '
+            . 'The body is JSON, with `Content-Type: application/json`. '
+            . 'The signature header is `v1=` and the lowercase hex '
+            . 'HMAC-SHA256 of the string '
+            . '`{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`, keyed with the '
+            . 'endpoint secret. Use the raw bytes you received, not a '
+            . 're-encoded copy. In the 24 hours after a secret rotation the '
+            . 'header holds two `v1=` values, comma separated, the current '
+            . 'secret first. Accept the delivery if one of them matches. '
+            . 'Compare in constant time. Reject a timestamp more than 300 '
+            . 'seconds from your clock. FOG does not follow redirects. '
+            . 'Delivery is at least once: dedupe on `X-FOG-Delivery`.');
+    }
+
+    /**
+     * The four events, one table for the operations and the schemas.
+     *
+     * `data` for a task event has the keys of Outbox::_data(); a hostless
+     * task has no host, so `hostID` is null. A test reads the keys from
+     * Outbox so the two cannot drift.
+     *
+     * @return array Wire name => [schema name suffix, summary, description,
+     *               the schema of `data`].
+     */
+    private static function _webhookEvents()
+    {
+        $task = [
+            'type' => 'object',
+            'description' => _('The ids of the task. Nothing else is sent.'),
+            'required' => ['taskID', 'hostID', 'taskTypeID', 'stateID'],
+            'properties' => [
+                'taskID' => ['type' => 'integer'],
+                'hostID' => [
+                    'type' => 'integer',
+                    'nullable' => true,
+                    'description' => _('Null for a task that has no host.')
+                ],
+                'taskTypeID' => ['type' => 'integer'],
+                'stateID' => ['type' => 'integer']
+            ],
+            'unevaluatedProperties' => false
+        ];
+        $test = [
+            'type' => 'object',
+            'required' => ['endpoint'],
+            'properties' => [
+                'endpoint' => [
+                    'type' => 'integer',
+                    'description' => _('The id of the endpoint the test is for.')
+                ]
+            ],
+            'unevaluatedProperties' => false
+        ];
+        return [
+            \FOG\Webhook\Outbox::TASK_COMPLETED => [
+                'TaskCompleted',
+                _('A task completed'),
+                _('A task moved to Complete.'),
+                $task
+            ],
+            \FOG\Webhook\Outbox::TASK_FAILED => [
+                'TaskFailed',
+                _('A task failed'),
+                _('A task failed, or can never run, or a hostless task '
+                    . 'never reported. `data.stateID` says which state it '
+                    . 'moved to.'),
+                $task
+            ],
+            \FOG\Webhook\Outbox::TASK_CANCELED => [
+                'TaskCanceled',
+                _('A task was canceled'),
+                _('A task was canceled.'),
+                $task
+            ],
+            \FOG\Webhook\Endpoints::TEST_WIRE => [
+                'Test',
+                _('A test delivery'),
+                _('Sent once when a client calls `POST /webhook/{id}/test`, '
+                    . 'to that endpoint only. It carries no task: '
+                    . '`data.endpoint` is the endpoint id.'),
+                $test
+            ]
+        ];
+    }
+
+    /**
+     * The four flat event schemas, in the generator's 3.0 spelling, from the
+     * same table as the operations (_webhookEvents()).
+     *
+     * @return array
+     */
+    private static function _webhookEventSchemas()
+    {
+        $schemas = [];
+        foreach (self::_webhookEvents() as $wire => $meta) {
+            list($name, , , $data) = $meta;
+            $schemas['WebhookEvent' . $name] = [
+                'type' => 'object',
+                'description' => sprintf(
+                    _('The body of a `%s` delivery (ADR 0051 Decision 1). '
+                        . 'A consumer must ignore a member it does not know: '
+                        . 'a later release can add keys.'),
+                    $wire
+                ),
+                'required' => ['id', 'type', 'occurredAt', 'data'],
+                'properties' => [
+                    'id' => [
+                        'type' => 'string',
+                        'format' => 'uuid',
+                        'description' => _('The event id. Dedupe on it.')
+                    ],
+                    'type' => ['type' => 'string', 'enum' => [$wire]],
+                    'occurredAt' => [
+                        'type' => 'string',
+                        'format' => 'date-time',
+                        'description' => _('UTC, with a Z.')
+                    ],
+                    'data' => $data
+                ],
+                'unevaluatedProperties' => false
+            ];
+        }
+        return $schemas;
+    }
+
+    /**
+     * The tags of the v1 document, plus any tag an operation uses that
+     * _tags() does not declare (a fixed route files itself under a name that
+     * is not a class: kernel, logfile, settingscache). A generator reads the
+     * list of tags, so a used tag must be in it. The unversioned document is
+     * frozen and keeps its list.
+     *
+     * @param array $doc The v1 document.
+     *
+     * @return array The tags.
+     */
+    private static function _declareUsedTags(array $doc)
+    {
+        $tags = $doc['tags'];
+        $declared = array_column($tags, 'name');
+        foreach (['paths', 'webhooks'] as $group) {
+            foreach ($doc[$group] as $item) {
+                foreach ($item as $op) {
+                    foreach ((is_array($op) ? ($op['tags'] ?? []) : []) as $tag) {
+                        if (!in_array($tag, $declared, true)) {
+                            $declared[] = $tag;
+                            $tags[] = [
+                                'name' => $tag,
+                                'description' => sprintf(_('Operations on %s.'), $tag)
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+        return $tags;
+    }
+
+    /**
+     * Gives every request body of the v1 document an example.
+     *
+     * A hand-written example wins (_handExample()); every other body gets a
+     * deterministic sample of its own schema. Runs on the converted
+     * document, so a sample reads the 3.1 schema a client reads. A body that
+     * already has `example` or `examples` is left as it is.
+     *
+     * @param array $doc The converted v1 document.
+     *
+     * @return array
+     */
+    private static function _addRequestExamples(array $doc)
+    {
+        $schemas = $doc['components']['schemas'] ?? [];
+        foreach (['paths', 'webhooks'] as $group) {
+            foreach (($doc[$group] ?? []) as $path => $item) {
+                foreach ($item as $method => $op) {
+                    if (!is_array($op) || !isset($op['requestBody']['content'])) {
+                        continue;
+                    }
+                    $key = strtoupper($method) . ('webhooks' === $group ? ' webhook:' : ' ') . $path;
+                    $note = self::_exampleNote($key);
+                    if ('' !== $note) {
+                        $doc[$group][$path][$method]['description'] = trim(($op['description'] ?? '') . ' ' . $note);
+                    }
+                    foreach ($op['requestBody']['content'] as $mt => $media) {
+                        if (isset($media['example']) || isset($media['examples'])) {
+                            continue;
+                        }
+                        $hand = self::_handExample($key, $mt);
+                        $doc[$group][$path][$method]['requestBody']['content'][$mt]['example'] = null !== $hand
+                            ? $hand
+                            : self::_sample(
+                                (array)($media['schema'] ?? []),
+                                $schemas,
+                                '',
+                                false,
+                                $key
+                            );
+                    }
+                }
+            }
+        }
+        return $doc;
+    }
+
+    /**
+     * A sentence the v1 document adds to an operation that has an example.
+     * It is v1 only, so the frozen unversioned text does not change.
+     *
+     * @param string $key "METHOD path", as _handExample() takes it.
+     *
+     * @return string The sentence, or '' for none.
+     */
+    private static function _exampleNote($key)
+    {
+        $note = '';
+        if (1 === preg_match('#^PUT /[a-z]+/join$#', $key)) {
+            $note = _('An id that matches no object is skipped: nothing is '
+                . 'written for it and the answer is still 202.');
+        } elseif ('POST /user' === $key) {
+            $note = _('The example values are placeholders. Edit them before '
+                . 'you send the request. Sending it creates an account that '
+                . 'can sign in.');
+        } elseif ('POST /storagenode' === $key) {
+            $note = _('The example values are placeholders. Edit them before '
+                . 'you send the request.');
+        } elseif ('POST /pxemenuoptions' === $key) {
+            $note = _('Creating an item adds it to the boot menu.');
+        }
+        // Only the generic entity create, update and join bodies carry ids
+        // that name a record. The hand-built bodies and a webhook do not.
+        $classes = implode('|', array_map('preg_quote', self::_classes()));
+        if (1 === preg_match(
+            '#^(POST /(' . $classes . ')|(PUT|PATCH) /(' . $classes . ')/\{id\}'
+            . '|PUT /(' . $classes . ')/join)$#',
+            $key
+        )) {
+            $note = trim($note . ' ' . _('The example names no existing '
+                . 'record; set the ids before sending.'));
+        }
+        return $note;
+    }
+
+    /**
+     * A hand-written request example, or null when the body is sampled.
+     * Only a body whose value the schema cannot say is written by hand: a
+     * webhook delivery (its state fits the event), a lease import, a seat
+     * removal, a boot menu item (hidden from every menu), the two agent
+     * bodies, a task create, and an import (its `type` is its own class).
+     *
+     * @param string $key  "METHOD path", or "POST webhook:<wire name>".
+     * @param string $type The media type.
+     *
+     * @return mixed|null The example, or null for none.
+     */
+    private static function _handExample($key, $type)
+    {
+        static $exact = null;
+        if (null === $exact) {
+            $uuid = '123e4567-e89b-42d3-a456-426614174000';
+            $at = '2026-01-01T00:00:00Z';
+            $exact = [];
+            // One delivery per task event, with the state the event is for
+            // (taskStates in commons/schema.php: 4 Complete, 5 the canceled
+            // state, 6 Failed) and the Hardware Inventory task type, which only
+            // reads the host. A delivery names no record that can exist.
+            foreach ([
+                \FOG\Webhook\Outbox::TASK_COMPLETED => self::COMPLETE_STATE,
+                \FOG\Webhook\Outbox::TASK_FAILED => 6,
+                \FOG\Webhook\Outbox::TASK_CANCELED => 5
+            ] as $wire => $state) {
+                $exact['POST webhook:' . $wire] = [
+                    'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
+                    'data' => [
+                        'taskID' => self::NO_RECORD, 'hostID' => self::NO_RECORD,
+                        'taskTypeID' => TaskType::INVENTORY,
+                        'stateID' => $state
+                    ]
+                ];
+            }
+            $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
+                'id' => $uuid, 'type' => \FOG\Webhook\Endpoints::TEST_WIRE,
+                'occurredAt' => $at, 'data' => ['endpoint' => self::NO_RECORD]
+            ];
+            // The bodies below are hand-written because the sampler's values
+            // are wrong for them: "example" is not an address, an os, or an
+            // identity (keys of Enrollment::IDENTITY_MAP, and `macs`). A
+            // documentation MAC and address (RFC 7042, RFC 5737).
+            $mac = '00:00:5e:00:53:01';
+            $exact['POST /network/leases/import'] = [
+                'source' => 'example-invalid',
+                'leases' => [[
+                    'family' => 'v4',
+                    'address' => '192.0.2.50',
+                    'mac' => $mac,
+                    'hostname' => 'example',
+                    'expires' => $at
+                ]]
+            ];
+            $exact['POST /host/{id}/seat/remove'] = ['os' => 'windows'];
+            // regMenu 7 hides the item from every menu (RegProfile::MENU_HIDDEN).
+            $exact['POST /pxemenuoptions'] = [
+                'name' => 'example',
+                'description' => 'An example',
+                'regMenu' => \FOG\Items\RegProfile::MENU_HIDDEN
+            ];
+            $exact['POST /agent/v1/enroll'] = [
+                'protocol' => 1,
+                'agent_version' => '1.0.0',
+                'os' => 'windows',
+                'arch' => 'amd64',
+                'hostname' => 'example',
+                'identity' => ['system_uuid' => $uuid, 'macs' => [$mac]],
+                'csr_pem' => '<csr-pem>'
+            ];
+            $exact['POST /agent/v1/renew'] = ['csr_pem' => '<csr-pem>'];
+            // The Complete state, so the row never runs, and Hardware
+            // Inventory. The sampler would give Queued, which a host picks up.
+            $exact['POST /task'] = [
+                'name' => 'Example task', 'hostID' => self::NO_RECORD,
+                'stateID' => self::COMPLETE_STATE, 'typeID' => TaskType::INVENTORY
+            ];
+        }
+        if (isset($exact[$key])) {
+            return $exact[$key];
+        }
+        if (1 === preg_match('#^POST /([a-z]+)/\{id\}/task$#', $key)) {
+            return ['taskTypeID' => TaskType::INVENTORY];
+        }
+        if (1 === preg_match('#^POST /([a-z]+)/import$#', $key, $m)) {
+            $row = ['name' => 'example', 'description' => 'An example'];
+            // An imported boot menu item with no regMenu shows to every
+            // unregistered host (IpxeImport::_fields()), so hide it.
+            if ('pxemenuoptions' === $m[1]) {
+                $row['regMenu'] = \FOG\Items\RegProfile::MENU_HIDDEN;
+            }
+            if ('text/csv' === $type) {
+                return implode(',', array_keys($row)) . "\n"
+                    . implode(',', $row) . "\n";
+            }
+            return [
+                'format' => 'fog-export',
+                'version' => 1,
+                'type' => $m[1],
+                'rows' => [$row]
+            ];
+        }
+        return null;
+    }
+
+    /**
+     * A deterministic sample of a Schema Object, for a request example.
+     *
+     * Required properties first, then up to three optional ones. A readOnly
+     * property is never sampled, required or not. An x-fog-server-owned,
+     * writeOnly or x-fog-sensitive property is never an optional pick. A
+     * required writeOnly or sensitive one gets "<secret>", and a pattern it
+     * cannot meet throws. Values come from the
+     * format, then from a hint in the property name, then from a plain
+     * "example". The top-level `id` of a body is never sampled: the server
+     * assigns it.
+     *
+     * A reader who presses Send on an example must change nothing, so an
+     * integer that refers to a record (see _isReference()) is NO_RECORD, a
+     * boolean is false, and a flag (see _isFlag()) is 0 or "0". Task type
+     * fields are Hardware Inventory, which only reads the host, and `stateID`
+     * is Complete. An enum takes its first value that does not start like a
+     * destructive word. tests/openapi-v1-examples.test.php is the allow-list
+     * gate for all of it. Nothing here reads the clock or a random source.
+     *
+     * @param array  $schema  The Schema Object.
+     * @param array  $schemas components.schemas, to resolve a $ref.
+     * @param string $name    The property name, for the hint.
+     * @param bool   $secret  Whether the property is required and sensitive.
+     * @param string $where   Where it is, for an exception message.
+     * @param int    $depth   The nesting depth.
+     * @param bool   $ref     Whether an enclosing schema has x-fog-references.
+     *
+     * @return mixed
+     *
+     * @throws \LogicException When no value meets the schema's pattern.
+     */
+    private static function _sample(
+        array $schema,
+        array $schemas,
+        $name,
+        $secret,
+        $where,
+        $depth = 0,
+        $ref = false
+    ) {
+        $schema = self::_resolveSchema($schema, $schemas, $depth);
+        $ref = $ref || isset($schema['x-fog-references']);
+        foreach (['anyOf', 'oneOf'] as $key) {
+            if (isset($schema[$key]) && is_array($schema[$key])) {
+                foreach ($schema[$key] as $arm) {
+                    if (is_array($arm) && 'null' !== ($arm['type'] ?? '')) {
+                        return self::_sample($arm, $schemas, $name, $secret, $where, $depth + 1, $ref);
+                    }
+                }
+            }
+        }
+        if (isset($schema['enum']) && is_array($schema['enum'])) {
+            $values = array_values(array_filter(
+                $schema['enum'],
+                static function ($v) {
+                    return null !== $v;
+                }
+            ));
+            // An enum of 0 and 1 is a flag: take the off value.
+            foreach ($values as $v) {
+                if (self::_isFlag($schema, $name) && in_array($v, [0, '0'], true)) {
+                    return $v;
+                }
+            }
+            foreach ($values as $v) {
+                if (!is_string($v)
+                    || 1 !== preg_match('/^(delete|remove|destroy|erase|wipe|purge|shutdown|reboot|halt|kill)/i', $v)
+                ) {
+                    return $v;
+                }
+            }
+            return $values[0];
+        }
+        $type = $schema['type'] ?? null;
+        if (is_array($type)) {
+            $type = array_values(array_diff($type, ['null']))[0] ?? 'null';
+        }
+        if (null === $type) {
+            $type = isset($schema['properties']) ? 'object' : (isset($schema['items']) ? 'array' : 'string');
+        }
+        switch ($type) {
+            case 'object':
+                return self::_sampleObject($schema, $schemas, $where, $depth);
+            case 'array':
+                $one = self::_sample(
+                    (array)($schema['items'] ?? []),
+                    $schemas,
+                    $name,
+                    false,
+                    "$where/items",
+                    $depth + 1,
+                    $ref
+                );
+                return array_fill(0, max(1, (int)($schema['minItems'] ?? 1)), $one);
+            case 'integer':
+            case 'number':
+                $n = 1;
+                if (self::_isFlag($schema, $name)) {
+                    $n = 0;
+                } elseif ('taskTypeID' === $name || 'typeID' === $name) {
+                    // Hardware Inventory only reads the host.
+                    $n = TaskType::INVENTORY;
+                } elseif ('stateID' === $name) {
+                    $n = self::COMPLETE_STATE;
+                } elseif (isset($schema['default']) && is_int($schema['default'])) {
+                    // The schema's own default is the safe starting value.
+                    $n = $schema['default'];
+                } elseif ($ref || self::_isReference($name)) {
+                    // No row has this id, so Send changes nothing.
+                    $n = self::NO_RECORD;
+                }
+                if (isset($schema['minimum']) && $schema['minimum'] > $n) {
+                    $n = $schema['minimum'];
+                }
+                if (isset($schema['maximum']) && $schema['maximum'] < $n) {
+                    $n = $schema['maximum'];
+                }
+                return $n;
+            case 'boolean':
+                return false;
+            case 'null':
+                return null;
+        }
+        return self::_sampleString($schema, $name, $secret, $where);
+    }
+
+    /**
+     * Whether a property name is a reference to another record: `id`, `ids`,
+     * or a name that ends in ID, Id or IDs.
+     *
+     * @param string $name The property name.
+     *
+     * @return bool
+     */
+    private static function _isReference($name)
+    {
+        $name = (string)$name;
+        if ('id' === $name || 'ids' === $name
+            || 1 === preg_match('/(ID|Id|IDs|_id|_ids)$/', $name)
+        ) {
+            return true;
+        }
+        // A name that is a route class, singular or plural (storagegroup,
+        // users): the integer is the id of a row of that class.
+        $lower = strtolower($name);
+        // Not cached: Route::$validClasses can change between documents.
+        $classes = array_map('strtolower', self::_classes());
+        return in_array($lower, $classes, true)
+            || ('s' === substr($lower, -1) && in_array(substr($lower, 0, -1), $classes, true));
+    }
+
+    /**
+     * Whether a property is a flag: an enum of 0 and 1 (integers or strings),
+     * or a name from the list below.
+     *
+     * @param array  $schema The resolved Schema Object.
+     * @param string $name   The property name.
+     *
+     * @return bool
+     */
+    private static function _isFlag(array $schema, $name)
+    {
+        if (in_array(
+            $name,
+            ['default', 'isDefault', 'enabled', 'state', 'isMaster', 'reboot', 'shutdown', 'api', 'isEnabled'],
+            true
+        )) {
+            return true;
+        }
+        $enum = $schema['enum'] ?? null;
+        return is_array($enum)
+            && ([0, 1] === array_values($enum) || ['0', '1'] === array_values($enum));
+    }
+
+    /**
+     * Resolves a $ref and merges an allOf into one schema.
+     *
+     * @param array $schema  The Schema Object.
+     * @param array $schemas components.schemas.
+     * @param int   $depth   The nesting depth, a guard against a cycle.
+     *
+     * @return array
+     */
+    private static function _resolveSchema(array $schema, array $schemas, $depth)
+    {
+        if ($depth > 12) {
+            throw new \LogicException('A schema nests too deep to sample');
+        }
+        if (isset($schema['$ref'])) {
+            $name = substr((string)$schema['$ref'], strlen('#/components/schemas/'));
+            if (!isset($schemas[$name])) {
+                throw new \LogicException('No schema to sample for ' . $schema['$ref']);
+            }
+            unset($schema['$ref']);
+            $schema = self::_resolveSchema($schemas[$name], $schemas, $depth + 1) + $schema;
+        }
+        if (isset($schema['allOf'])) {
+            $merged = [];
+            foreach ($schema['allOf'] as $part) {
+                $part = self::_resolveSchema((array)$part, $schemas, $depth + 1);
+                $merged['properties'] = ($merged['properties'] ?? []) + ($part['properties'] ?? []);
+                $merged['required'] = array_merge($merged['required'] ?? [], $part['required'] ?? []);
+                $merged += $part;
+            }
+            unset($schema['allOf']);
+            $schema = array_merge($schema, $merged);
+            $schema['type'] = $schema['type'] ?? 'object';
+        }
+        return $schema;
+    }
+
+    /**
+     * Samples an object: the required properties, then up to three others.
+     *
+     * @param array  $schema  The resolved Schema Object.
+     * @param array  $schemas components.schemas.
+     * @param string $where   Where it is.
+     * @param int    $depth   The nesting depth.
+     *
+     * @return array
+     */
+    private static function _sampleObject(array $schema, array $schemas, $where, $depth)
+    {
+        $props = (array)($schema['properties'] ?? []);
+        $required = (array)($schema['required'] ?? []);
+        $out = [];
+        $optional = 0;
+        foreach ($props as $prop => $def) {
+            $def = self::_resolveSchema((array)$def, $schemas, $depth + 1);
+            $isRequired = in_array($prop, $required, true);
+            $sensitive = !empty($def['writeOnly']) || isset($def['x-fog-sensitive']);
+            // readOnly with required means required in a response only, so
+            // a request example never sends one.
+            if (!empty($def['readOnly'])) {
+                continue;
+            }
+            if (!$isRequired) {
+                if ($optional >= 3 || 'id' === $prop || $sensitive
+                    || !empty($def['x-fog-server-owned'])
+                ) {
+                    continue;
+                }
+                $optional++;
+            } elseif ('id' === $prop && 0 === $depth) {
+                // A create body does not send the id; the server assigns it.
+                continue;
+            }
+            $out[$prop] = self::_sample(
+                $def,
+                $schemas,
+                (string)$prop,
+                $isRequired && $sensitive,
+                "$where/$prop",
+                $depth + 1
+            );
+        }
+        if ([] === $out) {
+            // An object with no declared property: one free-form member, so
+            // the example is a JSON object and not an empty list.
+            $extra = $schema['additionalProperties'] ?? true;
+            $out['example'] = is_array($extra)
+                ? self::_sample($extra, $schemas, 'example', false, "$where/*", $depth + 1)
+                : 'value';
+        }
+        return $out;
+    }
+
+    /**
+     * Samples a string from its format, its name, its pattern and its length.
+     *
+     * @param array  $schema The resolved Schema Object.
+     * @param string $name   The property name, for the hint.
+     * @param bool   $secret Whether it is a required secret.
+     * @param string $where  Where it is.
+     *
+     * @return string
+     *
+     * @throws \LogicException When no value meets the pattern.
+     */
+    private static function _sampleString(array $schema, $name, $secret, $where)
+    {
+        $format = (string)($schema['format'] ?? '');
+        $lower = strtolower((string)$name);
+        $formats = [
+            'date-time' => '2026-01-01T00:00:00Z',
+            'date' => '2026-01-01',
+            'uuid' => '123e4567-e89b-42d3-a456-426614174000',
+            'binary' => '(the bytes of the file)'
+        ];
+        if ($secret) {
+            $candidates = ['<secret>'];
+        } elseif (isset($formats[$format])) {
+            $candidates = [$formats[$format]];
+        } else {
+            $hint = 'example';
+            if ('ip' === $lower || 1 === preg_match('/[a-z](IP|Ip)$/', (string)$name)) {
+                $hint = '192.0.2.10';
+            } elseif ('mac' === $lower || 'mac' === substr($lower, -3)) {
+                $hint = '00:00:5e:00:53:01';
+            } elseif ('url' === substr($lower, -3) || 'uri' === substr($lower, -3)) {
+                $hint = 'https://example.com/';
+            }
+            $candidates = [$hint, 'example', 'Example1', 'host1', '0', '1', 'a'];
+            if (self::_isFlag($schema, $name) || 1 === (int)($schema['maxLength'] ?? 0)) {
+                // A flag is off: "0" comes before anything else. A string with
+                // maxLength 1 is treated as a flag and samples "0".
+                array_unshift($candidates, '0');
+            }
+        }
+        $min = (int)($schema['minLength'] ?? 0);
+        $max = isset($schema['maxLength']) ? (int)$schema['maxLength'] : null;
+        foreach ($candidates as $value) {
+            if (null !== $max && strlen($value) > $max) {
+                continue;
+            }
+            if (strlen($value) < $min) {
+                $value = str_pad($value, $min, 'x');
+            }
+            if (isset($schema['pattern'])
+                && 1 !== preg_match("\x01" . $schema['pattern'] . "\x01u", $value)
+            ) {
+                continue;
+            }
+            return $value;
+        }
+        throw new \LogicException("No sample meets the schema at $where");
     }
 
     /**
@@ -307,13 +1378,26 @@ class OpenAPI extends FOGBase
             'Follow `links.next` until it is null. A create answers 201',
             'with a `Location` header. A request or filter datetime with',
             'no zone answers 422. Count, names, ids, unisearch and',
-            'system routes keep the unversioned bodies.'
+            'system routes keep the unversioned bodies.',
+            '',
+            'Webhooks (v1 only): this document lists the events FOG sends',
+            'in its top-level `webhooks`. A delivery is a POST with a JSON',
+            'body and the headers `X-FOG-Event`, `X-FOG-Delivery`,',
+            '`X-FOG-Timestamp` and `X-FOG-Signature`. The signature is',
+            '`v1=` and the lowercase hex HMAC-SHA256, keyed with the',
+            'endpoint secret, of the string',
+            '`{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. During the 24',
+            'hours after a rotation the header holds two `v1=` values,',
+            'comma separated, and one of them matches. Compare in constant',
+            'time, reject a timestamp more than 300 seconds from your',
+            'clock, and dedupe on `X-FOG-Delivery`. FOG does not follow',
+            'redirects.'
         ]) : '';
 
         return [
             'title' => 'FOG Project API',
             // The contract version, not the release (ADR 0050 section 7).
-            'version' => self::API_VERSION,
+            'version' => self::$_v1 ? self::API_VERSION_V1 : self::API_VERSION,
             'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
             'description' => implode("\n", [
                 'Generated from this server\'s own routing and model metadata,',
@@ -707,6 +1791,13 @@ class OpenAPI extends FOGBase
                 'name' => 'oauth',
                 'description' => _('The OAuth 2.0 token endpoint: the client '
                     . 'credentials grant.')
+            ];
+            // The webhooks operations carry their own tag: sharing `webhook`
+            // makes openapi-generator write webhook_api.py twice.
+            $tags[] = [
+                'name' => 'webhook-event',
+                'description' => _('Requests FOG sends to a registered '
+                    . 'webhook endpoint.')
             ];
         }
         foreach (self::_documentedClasses() as $class) {
@@ -1185,6 +2276,8 @@ class OpenAPI extends FOGBase
                     'error_description' => ['type' => 'string']
                 ]
             ];
+            // The bodies FOG sends to a consumer, for `webhooks`.
+            $schemas += self::_webhookEventSchemas();
         }
         // The webhook routes are fixed, not a class in $validClasses, so
         // their schemas are not in the entity loop below.

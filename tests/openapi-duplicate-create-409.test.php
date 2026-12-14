@@ -12,7 +12,7 @@
  *  - the 409 response names `resource.duplicate` and uses the Problem body,
  *    whose `errors` member is the list of fields;
  *  - the code is registered in ProblemCode, so Problem::build() keeps it;
- *  - the document stays OAS 3.0.3.
+ *  - the unversioned document stays OAS 3.0.3; the v1 document is 3.1.0.
  *
  * Walks the whole generated document, so a create added later without the 409
  * fails here. Calls OpenAPI::document() for real, against the fake database.
@@ -34,7 +34,7 @@ $t->check('resource.duplicate is a registered 409 code', [409, 'The item already
 
 foreach ([false => 'unversioned', true => 'v1'] as $v1 => $label) {
     $doc = \FOG\Router\OpenAPI::document((bool)$v1);
-    $t->check("$label: OAS 3.0.3", '3.0.3' === $doc['openapi']);
+    $t->check("$label: OAS " . ($v1 ? '3.1.0' : '3.0.3'), ($v1 ? '3.1.0' : '3.0.3') === $doc['openapi']);
     $creates = [];
     foreach ($doc['paths'] as $path => $item) {
         if (!isset($item['post']['operationId'])) {

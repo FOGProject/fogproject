@@ -1280,11 +1280,37 @@ msgstr ""
 msgid "A sync item with this name exists."
 msgstr "この名前のロールは既に存在します！"
 
+#, fuzzy
+msgid "A task completed"
+msgstr "次の対象で完了しました"
+
+#, fuzzy
+msgid "A task failed"
+msgstr "タスクに失敗しました"
+
+msgid "A task failed, or can never run, or a hostless task never reported. `data.stateID` says which state it moved to."
+msgstr ""
+
+#, fuzzy
+msgid "A task moved to Complete."
+msgstr "スナップインタスクが完了していません"
+
 msgid "A task state already exists with this name!"
 msgstr "この名前のタスク状態は既に存在します！"
 
 msgid "A task type already exists with this name!"
 msgstr "この名前のタスクタイプは既に存在します！"
+
+#, fuzzy
+msgid "A task was canceled"
+msgstr "タスクに失敗しました"
+
+#, fuzzy
+msgid "A task was canceled."
+msgstr "タスクに失敗しました"
+
+msgid "A test delivery"
+msgstr ""
 
 msgid "A test message is queued. The sender sends it on its next pass."
 msgstr ""
@@ -1411,6 +1437,10 @@ msgstr "「未インストール」を指定すると、パッケージがイン
 #, fuzzy
 msgid "Accepted for v6."
 msgstr "承認済み"
+
+#, php-format
+msgid "Accepted. Answer within %d seconds."
+msgstr ""
 
 msgid "Accepts the same optional filter as a list. Reports the true filtered total and ignores paging."
 msgstr "一覧取得と同じ省略可能なフィルターを指定できます。ページ分割は無視され、フィルターに一致した正確な総件数が返されます。"
@@ -2029,6 +2059,9 @@ msgid "An expiry is required. The token approves enrollments until it is spent o
 msgstr "有効期限の指定は必須です。トークンは使用回数を使い切るか有効期限が切れるまで登録を承認できます。必要に応じて、ここからいつでも失効させられます。"
 
 msgid "An http or https URL. It must pass the URL guard."
+msgstr ""
+
+msgid "An id that matches no object is skipped: nothing is written for it and the answer is still 202."
 msgstr ""
 
 msgid "An image already exists with this name!"
@@ -4027,6 +4060,10 @@ msgstr "作成しました。レスポンス本文は返されません。"
 
 msgid "Created. The body is the new snapin, the same shape as GET /snapin/{id}."
 msgstr "作成しました。レスポンス本文には、GET /snapin/{id} と同じ形式で新しいスナップインが返されます。"
+
+#, fuzzy
+msgid "Creating an item adds it to the boot menu."
+msgstr "ネストの階層数は数値で指定してください"
 
 msgid "Credentials"
 msgstr "認証情報"
@@ -10163,6 +10200,9 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+msgid "Null for a task that has no host."
+msgstr ""
+
 #, fuzzy
 msgid "Null when this is the first page."
 msgstr "最終ページの場合は null になります。"
@@ -11961,6 +12001,9 @@ msgstr ""
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
 
+msgid "Requests FOG sends to a registered webhook endpoint."
+msgstr ""
+
 #, fuzzy
 msgid "Require Verified"
 msgstr "更新日時"
@@ -12898,6 +12941,9 @@ msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr "Authorization: Bearer ヘッダーとして単独で送信します &mdash; fog-api-token ヘッダーを併用する必要はありません。各トークンは、このユーザーに割り当てられたロールの権限で動作します。"
+
+msgid "Sent once when a client calls `POST /webhook/{id}/test`, to that endpoint only. It carries no task: `data.endpoint` is the endpoint id."
+msgstr ""
 
 msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
 msgstr ""
@@ -14975,6 +15021,10 @@ msgstr ""
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr "リクエスト本文は {\"value\": \"...\"} 形式です。同名のフォームフィールドも使用できます。値を空にすると、空文字列を保存するのではなく個人設定を削除します。これにより、リセット後に「設定なし」を表す行が残りません。値の上限は 64 KB で、超過した場合は切り詰めずに拒否されます。保存内容が切り詰められると、読み戻した際に破損データとの区別がつかなくなるためです。"
 
+#, php-format
+msgid "The body of a `%s` delivery (ADR 0051 Decision 1). A consumer must ignore a member it does not know: a later release can add keys."
+msgstr ""
+
 msgid "The boot directory cannot be read."
 msgstr "ブートディレクトリを読み取れません。"
 
@@ -15170,10 +15220,26 @@ msgstr "この登録要求は既に保留中ではありません。"
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
+msgid "The event id, the same as `id` in the body. It is the same on every retry and for every endpoint that gets the event, so dedupe on it."
+msgstr ""
+
+#, fuzzy
+msgid "The event id. Dedupe on it."
+msgstr "保存済みフィルター。"
+
 msgid "The events must be a list of task.completed, task.failed, task.canceled or task.*."
 msgstr ""
 
 msgid "The events to send. An empty list is every event."
+msgstr ""
+
+msgid "The example names no existing record; set the ids before sending."
+msgstr ""
+
+msgid "The example values are placeholders. Edit them before you send the request."
+msgstr ""
+
+msgid "The example values are placeholders. Edit them before you send the request. Sending it creates an account that can sign in."
 msgstr ""
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
@@ -15325,6 +15391,10 @@ msgstr ""
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
+#, fuzzy
+msgid "The id of the endpoint the test is for."
+msgstr "このサーバーには %s がありません"
+
 msgid "The id of this request, on every response. The same id is in `instance` of an error and in the server log."
 msgstr ""
 
@@ -15364,6 +15434,9 @@ msgstr "ID プロバイダーから %s クレームが返されませんでし�
 
 msgid "The identity provider sent no code"
 msgstr "ID プロバイダーから認可コードが返されませんでした"
+
+msgid "The ids of the task. Nothing else is sent."
+msgstr ""
 
 msgid "The image associated does not have a valid OS!"
 msgstr "関連付けられたイメージに有効な OS が設定されていません！"
@@ -16459,6 +16532,10 @@ msgid "The winget source has no version"
 msgstr ""
 
 #, fuzzy
+msgid "The wire name of the event."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+#, fuzzy
 msgid "Their value"
 msgstr "ルール値"
 
@@ -16970,6 +17047,11 @@ msgstr ""
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
+#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
+#, php-format
+msgid "This page shows the unversioned OpenAPI %1$s document. The v1 document, OpenAPI %2$s with webhooks and request examples, is at %3$s."
+msgstr ""
+
 #, php-format
 msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
@@ -17302,6 +17384,10 @@ msgstr "転送に失敗したか、グループに到達可能なマスターノ
 msgid "Transport to the master storage node failed, or the row would not save after the file had landed."
 msgstr "マスターストレージノードへの転送に失敗したか、ファイル転送後にレコードを保存できませんでした。"
 
+#, php-format
+msgid "Treated as a failed attempt and retried: %s (ADR 0051). Each delay varies by up to %d%% either way. Any status that is not 2xx, a redirect, a timeout and a refused connection all count. After the last retry the delivery is dead. After %d dead deliveries in a row the endpoint is paused: FOG sends it nothing until a client resumes it with `paused: false` on `PUT /webhook/{id}`."
+msgstr ""
+
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
 msgstr "サーバーが件数無制限の要求を MAX_ROWS に制限した場合にのみ true になります。呼び出し元が start/length を指定した場合は設定されません。"
 
@@ -17363,6 +17449,9 @@ msgid "UEFI, state unreadable"
 msgstr "UEFI（状態を読み取れません）"
 
 msgid "URL"
+msgstr ""
+
+msgid "UTC, with a Z."
 msgstr ""
 
 msgid "Unable to connect to SSH"
@@ -17554,6 +17643,9 @@ msgstr ""
 
 msgid "Unit of time must be a string"
 msgstr "時間の単位は文字列で指定してください"
+
+msgid "Unix seconds at the time of this attempt. A retry carries a new value."
+msgstr ""
 
 msgid "Unknown"
 msgstr "不明"
@@ -18064,6 +18156,9 @@ msgid "Verify Image Failed"
 msgstr "イメージ処理に失敗しました"
 
 msgid "Verify an image on every storage node"
+msgstr ""
+
+msgid "Verify every delivery before you trust it. The body is JSON, with `Content-Type: application/json`. The signature header is `v1=` and the lowercase hex HMAC-SHA256 of the string `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`, keyed with the endpoint secret. Use the raw bytes you received, not a re-encoded copy. In the 24 hours after a secret rotation the header holds two `v1=` values, comma separated, the current secret first. Accept the delivery if one of them matches. Compare in constant time. Reject a timestamp more than 300 seconds from your clock. FOG does not follow redirects. Delivery is at least once: dedupe on `X-FOG-Delivery`."
 msgstr ""
 
 msgid "Version"
@@ -18730,6 +18825,9 @@ msgid "`imagetransfer.not_verified`: no node holds a verified copy of the curren
 msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
+msgstr ""
+
+msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
@@ -21850,9 +21948,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Snapin is invalid"
 #~ msgstr "スナップインが無効です"
-
-#~ msgid "Snapin task not completed"
-#~ msgstr "スナップインタスクが完了していません"
 
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "スナップインは既にこのホストに展開されています"
