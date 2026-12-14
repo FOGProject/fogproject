@@ -139,6 +139,10 @@ in a header. The problems OAuth solves — delegated authorization, third-party
 apps acting for a user — are not FOG's. FOG as a *resource server*, validating
 a JWT minted by an IdP it already trusts through the ADR 0014 seam, remains a
 reasonable future addition and is still Bearer transport.
+*Amended 2026-12-14:* ADR 0054 builds the client credentials grant only (client
+registration and short-lived token issuance, with no refresh, consent or
+delegation), on the maintainer's approval of 2026-12-12. The rest of this
+rejection stands.
 
 ## Open questions
 

@@ -40,7 +40,10 @@ The clients that read error bodies today:
 
 ### 1. The body is RFC 9457 plus the legacy keys
 
-Every REST error body is a problem document:
+Every REST error body is a problem document. *Amended 2026-12-14:* one exception,
+`POST /api/v1/oauth/token`, answers its RFC 6749 §5.2 errors in the RFC shape, so
+OAuth client libraries can read them (ADR 0054 D1). Its 404, 405, 429 and 5xx
+answers stay problem documents.
 
 ```json
 {

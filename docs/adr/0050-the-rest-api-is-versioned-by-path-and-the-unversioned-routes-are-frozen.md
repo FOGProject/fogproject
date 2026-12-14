@@ -74,7 +74,7 @@ version and does not nest.
 | | `api/v1` | unversioned |
 |---|---|---|
 | Error body | ADR 0049 problem document | the same body |
-| Error media type | `application/problem+json` | `application/json` unless `Accept` asks |
+| Error media type | `application/problem+json` (except `oauth/token`, which answers RFC 6749 errors; ADR 0054 D1) | `application/json` unless `Accept` asks |
 | Status codes | ADR 0049 rule 7 (422, 404 for out-of-scope, no 406) | today's |
 | Everything else | identical | identical |
 
