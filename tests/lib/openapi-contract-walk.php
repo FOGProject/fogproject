@@ -207,12 +207,7 @@ const CFW_NO_2XX_V1 = [
  * shrink: an entry whose line never appears fails until it is removed.
  * "VERB /{class}/leaf" is the document's template with the class generic.
  */
-const CFW_LOG_ALLOWED = [
-    'GET /{class}/names' => [
-        '/Undefined (?:array key "name"|index: name)/',
-        'Route::names() reads databaseFields[\'name\'] and a class without a name field has none: the route answers {"data": []} and logs the warning. The unversioned route is frozen, so reported (#2773), not changed.',
-    ],
-];
+const CFW_LOG_ALLOWED = [];
 /**
  * Fields the create loop may drop because the server refuses the fixture's value,
  * with the reason. "POST /path: field". Any other drop is a finding. May only
@@ -668,7 +663,7 @@ $walk = static function ($method, $template, $path, $body = null, array $more = 
             ? $generic[0] . ' ' . preg_replace('#^/[^/]+#', '/{class}', $generic[1])
             : $key;
         foreach ($logged[0] as $line) {
-            if (isset(CFW_LOG_ALLOWED[$generic]) && 1 === preg_match(CFW_LOG_ALLOWED[$generic][0], $line)) {
+            if (array_key_exists($generic, CFW_LOG_ALLOWED) && 1 === preg_match(CFW_LOG_ALLOWED[$generic][0], $line)) {
                 $logAllowedSeen[$generic] = true;
                 continue;
             }

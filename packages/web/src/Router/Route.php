@@ -13419,8 +13419,10 @@ class Route extends FOGBase
      * Closes #823.
      *
      * Multi-file: pass files as snapinfiles[]=@file1 snapinfiles[]=@file2.
-     * Collision: existing files with the same basename are overwritten
-     * (matches the createwithfile / UI behavior).
+     * Collision: existing files with the same basename are overwritten,
+     * including a file that another snapin names at the same place.
+     * createwithfile and the Add Snapin page refuse that with a 409
+     * (scorecard row 22); this route does not (scorecard row 62).
      *
      * @param int $id Storage Group ID
      *
@@ -17826,10 +17828,16 @@ class Route extends FOGBase
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
 
+            // Scorecard row 40: a class with no `name` field answers
+            // {"data": []}, as it always did, but without reading the
+            // missing key and without the query that read made fail. The
+            // filter is still validated below first, so a refused filter
+            // answers exactly as it did before (frozen route, ADR 0050).
+            $nameColumn = $classVars['databaseFields']['name'] ?? null;
             $sql = 'SELECT `'
                 . $classVars['databaseFields']['id']
                 . '`,`'
-                . $classVars['databaseFields']['name']
+                . (string)$nameColumn
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -17868,6 +17876,11 @@ class Route extends FOGBase
                         : null
                 )
             );
+            if (null === $nameColumn) {
+                // No name column: nothing to select (scorecard row 40).
+                self::$data = ['data' => []];
+                return;
+            }
             // false from get() (a failed query) reads as an empty list. See ids().
             $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             // Same value oracle listem() answers per row, and worse here:
