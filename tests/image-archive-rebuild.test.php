@@ -831,6 +831,28 @@ $t->check(
 );
 $sweepUp();
 
+// A place that cannot start at all (no setpriv for more passes than
+// PLACE_TRIES) is not an interrupted place: once a child can start, it
+// finishes.
+$g[46] = $mk('g46');
+$archiveGen(46, $g[46], true);
+$r = $request(46);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '46', (string)$r['restoreID']], arbExpectedJson($g[46]));
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+$setprivWas = \FOGTestRebuild\Svc::$setpriv;
+\FOGTestRebuild\Svc::$setpriv = null;
+for ($i = 0; $i <= ImageArchiveStore::PLACE_TRIES; $i++) {
+    arbCycle($svc);
+}
+\FOGTestRebuild\Svc::$setpriv = $setprivWas;
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: passes that start no child count no try, and the place then finishes, got ' . json_encode($row),
+    'done' === $row[0] && 1 === arbImageEnabled($pdo, $r['imageID'])
+);
+$sweepUp();
+
 $archiveGen(14, $g[14], true);
 $r = $request(14);
 $pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);

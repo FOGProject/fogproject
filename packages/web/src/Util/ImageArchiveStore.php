@@ -1293,6 +1293,7 @@ class ImageArchiveStore
         // Each start counts. A place the service cut off three times is
         // failed, so a place that always dies cannot start for ever.
         if ($result['placeTries'] >= self::PLACE_TRIES) {
+            // The same text as ImageVerify::_restoreStart() fails a row with.
             $tooOften = _('The place was interrupted too often');
             $this->_fail($tooOften, (string)$irID);
             $payload['message'] = $tooOften;

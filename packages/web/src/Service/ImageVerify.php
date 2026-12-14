@@ -1619,6 +1619,8 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($restores, $row, _('The placed files do not match the expected files'));
                 continue;
             }
+            // The place counter has done its work once a list is in.
+            unset($this->placeStarts[$row['id']]);
             try {
                 $restores->finishPlace(
                     $row['id'],
@@ -1655,6 +1657,7 @@ class ImageVerify extends FOGService
      */
     private function _restoreFail($restores, array $row, $message)
     {
+        unset($this->placeStarts[$row['id']]);
         $restores->fail($row['id'], $message);
         self::outall(
             sprintf(
@@ -1742,12 +1745,11 @@ class ImageVerify extends FOGService
             // loop, which comes first, would start it for ever and starve
             // every other restore and the sweep.
             if (($this->placeStarts[$row['id']] ?? 0) >= ImageArchiveStore::PLACE_TRIES) {
-                unset($this->placeStarts[$row['id']]);
+                // The same text as ImageArchiveStore::place() writes.
                 $this->_restoreFail($restores, $row, _('The place was interrupted too often'));
                 continue;
             }
-            $this->placeStarts[$row['id']] = ($this->placeStarts[$row['id']] ?? 0) + 1;
-            return $this->startChunkIndex(
+            $started = $this->startChunkIndex(
                 $ftppath,
                 ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
                 self::_restoreLog($ftppath, $row),
@@ -1755,6 +1757,12 @@ class ImageVerify extends FOGService
                 0,
                 ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
             );
+            // Only a child that started counts: no run-as account for a few
+            // passes is not an interrupted place.
+            if ($started) {
+                $this->placeStarts[$row['id']] = ($this->placeStarts[$row['id']] ?? 0) + 1;
+            }
+            return $started;
         }
         foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
