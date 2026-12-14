@@ -215,8 +215,22 @@ class RateLimit extends FOGBase
     /**
      * Adds one to a bucket and reads it back.
      *
-     * One atomic statement does the add: a row from an older window restarts
-     * at 1, so two requests never lose a count.
+     * One atomic statement does the add and hands back THIS request's own
+     * count: the upsert stores LAST_INSERT_ID(<new count>), and the
+     * connection reads that value back. Two concurrent requests therefore
+     * get two different counts (a separate read could hand both the same
+     * one). A row from an older window restarts at 1.
+     *
+     * LAST_INSERT_ID(expr) returns expr and also stores it as the
+     * connection's last-insert-id, which SELECT LAST_INSERT_ID() reads back
+     * with no user variable (MySQL 8.0.13+ deprecates assigning one inside
+     * an expression). It overwrites that value, so it must never run between
+     * an INSERT and the lastInsertId() read of that INSERT. Every reader
+     * today reads right after its own INSERT (for example FOGController.php
+     * and Idempotency.php), and `apiRateLimits` has no AUTO_INCREMENT
+     * column, so nothing else reads this value. The new window is bound
+     * again under its own placeholder names (a native prepare cannot reuse
+     * one name) instead of VALUES(), which MySQL 8.0.20+ also deprecates.
      *
      * @param string $key    The bucket key.
      * @param int    $window The window length in seconds.
@@ -228,21 +242,43 @@ class RateLimit extends FOGBase
      */
     private static function _add($key, $window, $now)
     {
-        $start = $now - ($now % $window);
+        $start = self::_windowStart($now, $window);
         $pdo = self::$DB->link();
         $pdo->prepare(
             'INSERT INTO `apiRateLimits` (`rlKey`, `rlWindow`, `rlCount`) '
-            . 'VALUES (:key, :window, 1) '
+            . 'VALUES (:key, :window, LAST_INSERT_ID(1)) '
             . 'ON DUPLICATE KEY UPDATE '
-            . '`rlCount` = IF(`rlWindow` = VALUES(`rlWindow`), `rlCount` + 1, 1), '
-            . '`rlWindow` = VALUES(`rlWindow`)'
-        )->execute([':key' => $key, ':window' => $start]);
-        $count = self::_read($key, $start);
+            . '`rlCount` = LAST_INSERT_ID(IF(`rlWindow` = :same, '
+            . '`rlCount` + 1, 1)), '
+            . '`rlWindow` = :next'
+        )->execute(
+            [
+                ':key' => $key,
+                ':window' => $start,
+                ':same' => $start,
+                ':next' => $start
+            ]
+        );
+        $statement = $pdo->query('SELECT LAST_INSERT_ID()');
+        $count = (int)$statement->fetchColumn();
+        $statement->closeCursor();
         if (1 === random_int(1, self::PRUNE_ONE_IN)) {
             self::_prune($now);
         }
 
         return $count;
+    }
+    /**
+     * The start of the window that holds a time.
+     *
+     * @param int $now    The time, in seconds.
+     * @param int $window The window length, in seconds.
+     *
+     * @return int
+     */
+    private static function _windowStart($now, $window)
+    {
+        return $now - ($now % $window);
     }
     /**
      * Delete old bucket rows. Bounded, so one request never pays for a backlog.
@@ -461,7 +497,7 @@ class RateLimit extends FOGBase
             foreach ($identities as $identity) {
                 $count = self::_read(
                     self::_failKey($ip, (string)$identity),
-                    $now - ($now % $window)
+                    self::_windowStart($now, $window)
                 );
                 if ($count >= $settings['failLimit']) {
                     $over = self::_headers(
@@ -521,6 +557,141 @@ class RateLimit extends FOGBase
             );
         } catch (\Throwable $e) {
             self::_failOpen($e);
+        }
+    }
+    /**
+     * The key prefix shared by the refusal audit rows of one address, reason
+     * and client, in every window. The key of one window is this prefix plus
+     * the window start.
+     *
+     * Only a hash of the reason and the client's numeric row id is stored:
+     * no credential, client id or secret reaches the table. 2 + 45 (IPv6) +
+     * 1 + 32 + 1 is 81 characters, and the 10-digit window start makes a
+     * key of 91 at most, inside the 191 of the key column.
+     *
+     * @param string $ip          REMOTE_ADDR.
+     * @param string $reason      The fixed refusal reason.
+     * @param int    $clientRowId The client's row id, 0 when there is none.
+     *
+     * @return string
+     */
+    private static function _auditPrefix($ip, $reason, $clientRowId)
+    {
+        // REMOTE_ADDR is not validated. An address longer than 45 characters
+        // (the longest IPv6 text) is replaced by 'h' plus a hash of it, so
+        // the key stays well under the 191 of the rlKey column.
+        if (strlen($ip) > 45) {
+            $ip = 'h' . substr(hash('sha256', $ip), 0, 32);
+        }
+
+        return 'a:' . $ip . ':'
+            . substr(hash('sha256', $reason . '|' . (int)$clientRowId), 0, 32)
+            . ':';
+    }
+    /**
+     * Decides whether an unauthenticated endpoint writes an audit row for a
+     * refused request (ADR 0054 D7, scorecard row 48).
+     *
+     * One row per address, client, reason and minute. Each window has its own
+     * `apiRateLimits` row (key a:<ip>:<hash of the reason and client>:<window
+     * start>). The request whose atomic count (_add()) is 1 writes the audit
+     * row. It carries into that row the requests that the older window rows
+     * of the same address, client and reason did not write (rlCount - 1
+     * each). It counts a row only when its own DELETE of that row, at the
+     * count it read, removes it. So two writers never count one row twice,
+     * and a row that grew after the read is left for a later writer.
+     * Limits of this design:
+     * - a request that read the clock just before a minute ended can reach
+     *   the database after the next window's writer deleted that row; it
+     *   then counts 1 and writes one extra audit row;
+     * - _prune() can delete a row before a writer reads it, which loses its
+     *   count;
+     * - a database error part way through the carry returns the count so
+     *   far; the window rows it did not reach stay for a later writer;
+     * - the count of the last window is lost when no later refusal with the
+     *   same address, client and reason arrives within PRUNE_AGE (3600 s);
+     * - while the limiter database fails, every refusal writes an audit row;
+     * - the key holds the address, so an IPv6 /64 that rotates addresses
+     *   gets a row per address;
+     * - it runs even when the rate limiter is disabled: the audit flood risk
+     *   does not depend on the limiter.
+     * The audit log is never read. Only the address, the window and a hash of
+     * the reason and client are stored.
+     *
+     * @param string $ip          REMOTE_ADDR (User::requestAddress()). '' is
+     *                            keyed as '-'.
+     * @param string $reason      The fixed refusal reason, e.g.
+     *                            error=invalid_client.
+     * @param int    $clientRowId The client's row id, 0 when there is none.
+     *
+     * @return int|null null: this request is counted and writes no row. An
+     *                  int: write the row, carrying that many suppressed
+     *                  requests of the earlier window. A limiter error
+     *                  writes the row (0).
+     */
+    public static function auditSlot($ip, $reason, $clientRowId = 0)
+    {
+        // An empty address is keyed as '-', so it is deduplicated too.
+        if ('' === $ip) {
+            $ip = '-';
+        }
+        // Set before the try: an error part way through the carry still
+        // reports the window rows this writer already deleted.
+        $suppressed = 0;
+        try {
+            $now = time();
+            $start = self::_windowStart($now, self::MINUTE);
+            $prefix = self::_auditPrefix($ip, (string)$reason, $clientRowId);
+            $count = self::_add($prefix . $start, self::MINUTE, $now);
+            if ($count > 1) {
+                return null;
+            }
+            // The writer of this window: collect the older window rows. The
+            // prefix ends in ':', so the half-open range [prefix, prefix with
+            // its last ':' raised to ';') holds exactly the keys that start
+            // with it, because rlKey is utf8mb3_bin and so sorts in byte
+            // order. A range on rlKey uses the primary key; no LIKE, so no
+            // wildcard in the address can widen it.
+            $pdo = self::$DB->link();
+            $statement = $pdo->prepare(
+                'SELECT `rlKey`, `rlCount` FROM `apiRateLimits` '
+                . 'WHERE `rlKey` >= :low AND `rlKey` < :high '
+                . 'AND `rlWindow` < :start'
+            );
+            $statement->execute(
+                [
+                    ':low' => $prefix,
+                    ':high' => substr($prefix, 0, -1) . ';',
+                    ':start' => $start
+                ]
+            );
+            $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            $statement->closeCursor();
+            // Delete at the count that was read. Only the request whose
+            // DELETE removed the row adds its count.
+            $delete = $pdo->prepare(
+                'DELETE FROM `apiRateLimits` WHERE `rlKey` = :key '
+                . 'AND `rlCount` = :count AND `rlWindow` < :start'
+            );
+            foreach ($rows as $row) {
+                $delete->execute(
+                    [
+                        ':key' => $row['rlKey'],
+                        ':count' => (int)$row['rlCount'],
+                        ':start' => $start
+                    ]
+                );
+                if (1 === $delete->rowCount()) {
+                    $suppressed += max(0, (int)$row['rlCount'] - 1);
+                }
+            }
+
+            return $suppressed;
+        } catch (\Throwable $e) {
+            self::_failOpen($e);
+
+            // The window rows already deleted are counted here, or lost.
+            return $suppressed;
         }
     }
 }
