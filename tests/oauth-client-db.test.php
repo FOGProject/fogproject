@@ -90,7 +90,11 @@ $t = new FogChecks();
 $map = require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php';
 $applied = 0;
 foreach ($map as $rel) {
-    if (18 !== ($rel['group'] ?? 0)) {
+    // Group 18 also holds other steps' keys (the software snapin keys,
+    // #2793); this test needs the two OAuth ones.
+    if (18 !== ($rel['group'] ?? 0)
+        || !in_array($rel['child'], ['oauthClients', 'apiTokens'], true)
+    ) {
         continue;
     }
     $admin->exec(
@@ -108,7 +112,7 @@ foreach ($map as $rel) {
     );
     $applied++;
 }
-$t->check('the map declares two group 18 foreign keys', 2 === $applied);
+$t->check('the map declares the two OAuth group 18 foreign keys', 2 === $applied);
 
 // Users: 10 is API-only, 11 is the issuing administrator, 12 is an ordinary
 // account. Roles: 10 holds host.* and image.view, 11 holds '*'.
