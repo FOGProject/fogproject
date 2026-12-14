@@ -617,12 +617,19 @@ $t->check(
     7 === ($ex('/pxemenuoptions', 'post')['regMenu'] ?? null)
         && false !== strpos($v1['paths']['/pxemenuoptions']['post']['description'], 'adds it to the boot menu')
 );
+// An imported menu item with no regMenu shows to every unregistered host.
+$imp = $v1['paths']['/pxemenuoptions/import']['post']['requestBody']['content'];
+$t->check(
+    'pxemenuoptions import rows are hidden from every menu (regMenu 7), JSON and CSV',
+    7 === ($imp['application/json']['example']['rows'][0]['regMenu'] ?? null)
+        && 1 === preg_match('/^name,description,regMenu\nexample,An example,7\n$/', (string)($imp['text/csv']['example'] ?? ''))
+);
 $t->check(
     'the user create note says the account can sign in',
     false !== strpos($v1['paths']['/user']['post']['description'], 'can sign in')
 );
 $idNote = 'The example names no existing record';
-foreach ([['/host', 'post'], ['/host/{id}', 'put'], ['/host/join', 'put']] as $p) {
+foreach ([['/host', 'post'], ['/host/{id}', 'put'], ['/host/{id}', 'patch'], ['/host/join', 'put']] as $p) {
     $t->check("{$p[1]} {$p[0]} carries the set-the-ids note", false !== strpos($v1['paths'][$p[0]][$p[1]]['description'] ?? '', $idNote));
 }
 foreach ([['/oauth/token', 'post'], ['/unisearch', 'post'], ['/network/leases/import', 'post']] as $p) {

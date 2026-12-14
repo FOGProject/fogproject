@@ -802,7 +802,8 @@ class OpenAPI extends FOGBase
         // that name a record. The hand-built bodies and a webhook do not.
         $classes = implode('|', array_map('preg_quote', self::_classes()));
         if (1 === preg_match(
-            '#^(POST /(' . $classes . ')|PUT /(' . $classes . ')/(\{id\}|join))$#',
+            '#^(POST /(' . $classes . ')|(PUT|PATCH) /(' . $classes . ')/\{id\}'
+            . '|PUT /(' . $classes . ')/join)$#',
             $key
         )) {
             $note = trim($note . ' ' . _('The example names no existing '
@@ -814,10 +815,9 @@ class OpenAPI extends FOGBase
     /**
      * A hand-written request example, or null when the body is sampled.
      * Only a body whose value the schema cannot say is written by hand: a
-     * boot menu item (hidden from every menu), a
-     * webhook delivery (its state fits the event), a task create, an import
-     * (its `type` is its own class), a lease import, a seat removal and the
-     * two agent bodies.
+     * webhook delivery (its state fits the event), a lease import, a seat
+     * removal, a boot menu item (hidden from every menu), the two agent
+     * bodies, a task create, and an import (its `type` is its own class).
      *
      * @param string $key  "METHOD path", or "POST webhook:<wire name>".
      * @param string $type The media type.
@@ -899,14 +899,22 @@ class OpenAPI extends FOGBase
             return ['taskTypeID' => TaskType::INVENTORY];
         }
         if (1 === preg_match('#^POST /([a-z]+)/import$#', $key, $m)) {
-            return 'text/csv' === $type
-                ? "name,description\nexample,An example\n"
-                : [
-                    'format' => 'fog-export',
-                    'version' => 1,
-                    'type' => $m[1],
-                    'rows' => [['name' => 'example', 'description' => 'An example']]
-                ];
+            $row = ['name' => 'example', 'description' => 'An example'];
+            // An imported boot menu item with no regMenu shows to every
+            // unregistered host (IpxeImport::_fields()), so hide it.
+            if ('pxemenuoptions' === $m[1]) {
+                $row['regMenu'] = \FOG\Items\RegProfile::MENU_HIDDEN;
+            }
+            if ('text/csv' === $type) {
+                return implode(',', array_keys($row)) . "\n"
+                    . implode(',', $row) . "\n";
+            }
+            return [
+                'format' => 'fog-export',
+                'version' => 1,
+                'type' => $m[1],
+                'rows' => [$row]
+            ];
         }
         return null;
     }
@@ -915,9 +923,10 @@ class OpenAPI extends FOGBase
      * A deterministic sample of a Schema Object, for a request example.
      *
      * Required properties first, then up to three optional ones. A readOnly
-     * property is never sampled, required or not. A x-fog-server-owned,
-     * writeOnly or x-fog-sensitive property is never an optional pick. A required writeOnly or sensitive one gets
-     * "<secret>", and a pattern it cannot meet throws. Values come from the
+     * property is never sampled, required or not. An x-fog-server-owned,
+     * writeOnly or x-fog-sensitive property is never an optional pick. A
+     * required writeOnly or sensitive one gets "<secret>", and a pattern it
+     * cannot meet throws. Values come from the
      * format, then from a hint in the property name, then from a plain
      * "example". The top-level `id` of a body is never sampled: the server
      * assigns it.
@@ -1056,6 +1065,7 @@ class OpenAPI extends FOGBase
         // A name that is a route class, singular or plural (storagegroup,
         // users): the integer is the id of a row of that class.
         $lower = strtolower($name);
+        // Not cached: Route::$validClasses can change between documents.
         $classes = array_map('strtolower', self::_classes());
         return in_array($lower, $classes, true)
             || ('s' === substr($lower, -1) && in_array(substr($lower, 0, -1), $classes, true));
