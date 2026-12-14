@@ -577,6 +577,13 @@ class RateLimit extends FOGBase
      */
     private static function _auditPrefix($ip, $reason, $clientRowId)
     {
+        // REMOTE_ADDR is not validated. An address longer than 45 characters
+        // (the longest IPv6 text) is replaced by 'h' plus a hash of it, so
+        // the key stays well under the 191 of the rlKey column.
+        if (strlen($ip) > 45) {
+            $ip = 'h' . substr(hash('sha256', $ip), 0, 32);
+        }
+
         return 'a:' . $ip . ':'
             . substr(hash('sha256', $reason . '|' . (int)$clientRowId), 0, 32)
             . ':';
@@ -603,6 +610,8 @@ class RateLimit extends FOGBase
      *   far; the window rows it did not reach stay for a later writer;
      * - the count of the last window is lost when no later refusal with the
      *   same address, client and reason arrives within PRUNE_AGE (3600 s);
+     * - a limiter database error writes the audit row, so the bound lapses
+     *   with the limiter;
      * - the key holds the address, so an IPv6 /64 that rotates addresses
      *   gets a row per address;
      * - it runs even when the rate limiter is disabled: the audit flood risk
@@ -611,7 +620,7 @@ class RateLimit extends FOGBase
      * the reason and client are stored.
      *
      * @param string $ip          REMOTE_ADDR (User::requestAddress()). '' is
-     *                            never deduplicated.
+     *                            keyed as '-'.
      * @param string $reason      The fixed refusal reason, e.g.
      *                            error=invalid_client.
      * @param int    $clientRowId The client's row id, 0 when there is none.
@@ -623,8 +632,9 @@ class RateLimit extends FOGBase
      */
     public static function auditSlot($ip, $reason, $clientRowId = 0)
     {
+        // An empty address is keyed as '-', so it is deduplicated too.
         if ('' === $ip) {
-            return 0;
+            $ip = '-';
         }
         // Set before the try: an error part way through the carry still
         // reports the window rows this writer already deleted.

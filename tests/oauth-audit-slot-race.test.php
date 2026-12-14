@@ -237,4 +237,50 @@ $t->check(
     0 === (int)$pdo->query("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%invalid%' OR `rlKey` LIKE '%|%'")->fetchColumn()
 );
 
+// ---- An empty address is deduplicated, keyed as '-'.
+$pdo->exec('DELETE FROM `apiRateLimits`');
+$use($connA);
+$emptyFirst = RateLimit::auditSlot('', 'error=invalid_client', 0);
+$emptySecond = RateLimit::auditSlot('', 'error=invalid_client', 0);
+$t->check(
+    'an empty address: the first refusal writes, the second in the minute does not ('
+    . json_encode([$emptyFirst, $emptySecond]) . ')',
+    0 === $emptyFirst && null === $emptySecond
+);
+
+// ---- An unvalidated, oversized REMOTE_ADDR is hashed, so the key fits rlKey.
+$pdo->exec('DELETE FROM `apiRateLimits`');
+$longIp = str_repeat('x', 200);
+$longFirst = RateLimit::auditSlot($longIp, 'error=invalid_client', 0);
+$longSecond = RateLimit::auditSlot($longIp, 'error=invalid_client', 0);
+$t->check(
+    'an oversized address: the first refusal writes, the second does not ('
+    . json_encode([$longFirst, $longSecond]) . ')',
+    0 === $longFirst && null === $longSecond
+);
+$keys = $pdo->query("SELECT `rlKey` FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:h%'")->fetchAll(\PDO::FETCH_COLUMN);
+$tooLong = array_filter($keys, static function ($k) {
+    return strlen($k) > 191;
+});
+$rawStored = array_filter($keys, static function ($k) {
+    return false !== strpos($k, 'xxxxxxxx');
+});
+$t->check(
+    'the oversized address has one key, at most 191 characters, with no raw address text',
+    1 === count($keys) && 0 === count($tooLong) && 0 === count($rawStored)
+);
+// A 60-character address is hashed too (over the 45-character IPv6 bound).
+$sixty = str_repeat('y', 60);
+$sixtyFirst = RateLimit::auditSlot($sixty, 'error=invalid_client', 0);
+$sixtySecond = RateLimit::auditSlot($sixty, 'error=invalid_client', 0);
+$sixtyKeys = $pdo->query("SELECT `rlKey` FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:h%'")->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'a 60-character address: writes once, then null; every a:h key is at most 191 characters and holds no raw text ('
+    . json_encode([$sixtyFirst, $sixtySecond]) . ')',
+    0 === $sixtyFirst && null === $sixtySecond && 2 === count($sixtyKeys)
+    && 0 === count(array_filter($sixtyKeys, static function ($k) use ($sixty) {
+        return strlen($k) > 191 || false !== strpos($k, $sixty);
+    }))
+);
+
 $t->finish();
