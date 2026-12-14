@@ -727,22 +727,25 @@ $t->check(
 // ---------------------------------------------------------------------------
 // Slice 3c (ADR 0055 D10): Pull group. The source's documents are this
 // server's own real export, narrowed by ?group= (the source side), of a group
-// "lab" with pc1 and pc2 and a host pc9 outside it. The rows are then removed
-// and pulled back through the page.
+// "lab" with pc1 and pc2, a host pc9 outside it, and a group "lab2" that pc1
+// is in too. The rows are then removed and pulled back through the page.
 // ---------------------------------------------------------------------------
 $actAs(1);
-$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (71, 'lab')");
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (71, 'lab'), (72, 'lab2')");
 $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (81, 'pc1'), (82, 'pc2'), (89, 'pc9')");
 $pdo->exec(
     "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES "
     . "(81, 'aa:bb:cc:00:00:01', 1), (82, 'aa:bb:cc:00:00:02', 1), (89, 'aa:bb:cc:00:00:09', 1)"
 );
-$pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 71), (82, 71)");
+$pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 71), (82, 71), (81, 72)");
 $exported = [];
+$unfiltered = [];
 foreach (['group', 'host'] as $cls) {
     $truncatedDoc = false;
     $exportPage = \FOG\Router\Route::importExportPage($cls, 'export');
     $exported[$cls] = \FOG\Base\FOGPage::exportGroupJson($exportPage, $cls, 71, $truncatedDoc);
+    // What a source from before slice 3c answers: ?group= is ignored.
+    $unfiltered[$cls] = \FOG\Base\FOGPage::exportGroupJson($exportPage, $cls, 0, $truncatedDoc);
 }
 $names = function (string $doc): array {
     $out = array_map(function ($r) {
@@ -758,6 +761,20 @@ $pdo->exec('DELETE FROM `hostMAC` WHERE `hmHostID` IN (81, 82, 89)');
 $pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (81, 82, 89)');
 $pdo->exec('DELETE FROM `groups` WHERE `groupID` = 71');
 $world->exports = $exported;
+// lab2 exists on this server too: a pulled host must not join it.
+$labGroups = function (string $name = 'lab') use ($pdo): int {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM `groups` WHERE groupName = ?');
+    $st->execute([$name]);
+    return (int)$st->fetchColumn();
+};
+$inGroup = function (string $group) use ($pdo): array {
+    $st = $pdo->prepare(
+        'SELECT h.hostName FROM hosts h JOIN groupMembers m ON m.gmHostID = h.hostID '
+        . 'JOIN `groups` g ON g.groupID = m.gmGroupID WHERE g.groupName = ? ORDER BY h.hostName'
+    );
+    $st->execute([$group]);
+    return $st->fetchAll(\PDO::FETCH_COLUMN);
+};
 $pdo->exec(
     "INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`, `rsPin`, `rsTokenCipher`, `rsStorageGroupID`) VALUES "
     . "(9, 'src9', '" . RSP_URL . "', '" . RSP_PIN_A . "', " . $pdo->quote(RemoteSecret::encrypt(RPF_API_TOKEN)) . ', 1)'
@@ -769,17 +786,15 @@ $t->check('groups: the list names the source groups', 200 === $status && [['name
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check(
     'pull group without group.create and host.create is refused and imports nothing',
-    403 === $status && 0 === $count('hosts') && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+    403 === $status && 0 === $count('hosts') && 0 === $labGroups()
 );
 $setPerms(['remoteserver.*', 'group.create', 'host.create']);
 $seen->reset();
 list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
-$members = $pdo->query(
-    "SELECT h.hostName FROM hosts h JOIN groupMembers m ON m.gmHostID = h.hostID "
-    . "JOIN `groups` g ON g.groupID = m.gmGroupID WHERE g.groupName = 'lab' ORDER BY h.hostName"
-)->fetchAll(\PDO::FETCH_COLUMN);
+$members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
 $urls = array_column($seen->all(), 'url');
+$t->check('a pulled host joins the pulled group only, not a local group of another source group', [] === $inGroup('lab2'));
 $t->check(
     'pull group asks the source for the narrowed exports, with the token',
     in_array(RSP_URL . '/api/v1/group/export?group=lab', $urls, true)
@@ -789,7 +804,7 @@ $t->check(
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check(
     'pull group again skips the names that exist and adds nothing',
-    202 === $status && 2 === $count('hosts') && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+    202 === $status && 2 === $count('hosts') && 1 === $labGroups()
 );
 $cut = json_decode($exported['host'], true);
 $cut['truncated'] = true;
@@ -801,8 +816,23 @@ $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check(
     'a host export the source cut short imports nothing, the group neither',
-    502 === $status && 0 === $count('hosts') && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName = 'lab'")->fetchColumn()
+    502 === $status && 0 === $count('hosts') && 0 === $labGroups()
 );
+// A source that ignores ?group= answers every row: only the group and its
+// hosts are imported.
+$world->exports = $unfiltered;
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'a source that ignores the filter still gives only the group and its hosts',
+    202 === $status && ['pc1', 'pc2'] === $inGroup('lab') && 2 === $count('hosts') && 1 === $labGroups('lab2')
+);
+$pdo->exec('DELETE FROM `groupMembers`');
+$pdo->exec('DELETE FROM `hostMAC`');
+$pdo->exec('DELETE FROM `hosts`');
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'nosuch']);
+$t->check('a group the source does not have imports nothing', 404 === $status && 0 === $count('hosts'));
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
 // The page markup: every button follows the repo's colors and sides.

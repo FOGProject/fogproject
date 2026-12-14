@@ -8853,8 +8853,8 @@ abstract class FOGPage extends FOGBase
      * @param int    $onlyID     One object id to export, or 0 for every row.
      *                           exportRow() uses it. The id is ANDed into the
      *                           WHERE beside the scope boundary.
-     * @param string|null $where One more WHERE fragment, ANDed the same way,
-     *                           or null. Built from ints only by the caller.
+     * @param int    $memberOf   Host rows only: the hosts in this group, or 0
+     *                           for every row. ANDed the same way.
      *
      * @return array [string[] $headers, array $data, bool $truncated]
      */
@@ -8863,7 +8863,7 @@ abstract class FOGPage extends FOGBase
         array $keepSecrets,
         array $scopes = [],
         int $onlyID = 0,
-        ?string $where = null
+        int $memberOf = 0
     ) {
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns($keepSecrets);
@@ -8886,7 +8886,14 @@ abstract class FOGPage extends FOGBase
                 ? $idWhere
                 : $scopeWhere . ' AND ' . $idWhere;
         }
-        if (null !== $where) {
+        if ($memberOf > 0) {
+            // An int, so it is safe in the SQL text.
+            $where = sprintf(
+                '`%s`.`%s` IN (SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = %d)',
+                $table,
+                $tableID,
+                $memberOf
+            );
             $scopeWhere = null === $scopeWhere
                 ? $where
                 : $scopeWhere . ' AND ' . $where;
@@ -8999,23 +9006,13 @@ abstract class FOGPage extends FOGBase
         int $groupID,
         bool &$truncated
     ): string {
-        $onlyID = 0;
-        $where = null;
-        if ($groupID > 0 && 'group' === $scopeClass) {
-            $onlyID = $groupID;
-        } elseif ($groupID > 0) {
-            // An int, so it is safe in the SQL text.
-            $where = sprintf(
-                '`hosts`.`hostID` IN (SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = %d)',
-                $groupID
-            );
-        }
+        $isGroup = 'group' === $scopeClass;
         list($headers, $data, $truncated) = $page->_exportRows(
             ['start' => 0, 'length' => -1],
             [],
             [$scopeClass],
-            $onlyID,
-            $where
+            $isGroup ? $groupID : 0,
+            $isGroup ? 0 : $groupID
         );
         $data = Route::siteScopedRows($scopeClass, $data);
         return self::exportJsonDocument(

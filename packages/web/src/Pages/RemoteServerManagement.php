@@ -1076,37 +1076,75 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
-            $groups = self::_exportRowsOf($row, $token, 'group', $name);
-            $hosts = self::_exportRowsOf($row, $token, 'host', $name);
-            $messages = [];
-            foreach (['group' => $groups, 'host' => $hosts] as $class => $rows) {
-                if ([] === $rows) {
-                    continue;
+            // The rows are filtered here as well: a source from before slice
+            // 3c ignores ?group= and answers with every row.
+            $groups = array_values(array_filter(
+                self::_exportRowsOf($row, $token, 'group', $name),
+                function ($r) use ($name) {
+                    return $name === (string)($r['name'] ?? '');
                 }
-                // The name-to-id maps are per request. Two imports run in this
-                // one, so each starts cold and sees the rows the first wrote.
-                self::$associationMaps = [];
-                $page = Route::importExportPage($class, 'import');
-                if (null === $page) {
-                    throw new \Exception(
-                        _('The import is not available.'),
-                        HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                    );
+            ));
+            $hosts = array_values(array_filter(
+                self::_exportRowsOf($row, $token, 'host', $name),
+                function ($r) use ($name) {
+                    $links = self::parseAssociationCell((string)($r['associations'] ?? ''));
+                    return in_array($name, $links['groups'] ?? [], true);
                 }
-                list($code, $answer) = $page->importText(
-                    (string)json_encode(
-                        ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
-                    ),
-                    true
+            ));
+            if (1 !== count($groups)) {
+                throw new \Exception(
+                    _('The source has no group with this name.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
                 );
-                if ($code >= 400) {
-                    throw new \Exception(
-                        (string)($answer['error'] ?? _('The import failed.')),
-                        $code
-                    );
-                }
-                $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
             }
+            // A host joins the pulled group only: its other source groups
+            // would match local groups of the same name, and their snapins.
+            foreach ($hosts as $i => $host) {
+                $links = self::parseAssociationCell((string)($host['associations'] ?? ''));
+                $links['groups'] = [$name];
+                $cell = [];
+                foreach ($links as $label => $values) {
+                    $cell[] = $label . ':' . implode('|', array_map([self::class, 'escapeAssociationValue'], $values));
+                }
+                $hosts[$i]['associations'] = implode(';', $cell);
+            }
+            // Both imports or neither: a refused host import (a site rule)
+            // must not leave the group behind.
+            $messages = self::$DB->transaction(
+                function () use ($groups, $hosts) {
+                    $messages = [];
+                    foreach (['group' => $groups, 'host' => $hosts] as $class => $rows) {
+                        if ([] === $rows) {
+                            continue;
+                        }
+                        // The name-to-id maps are per request. Two imports run
+                        // in this one, so each starts cold and sees the rows
+                        // the first wrote.
+                        self::$associationMaps = [];
+                        $page = Route::importExportPage($class, 'import');
+                        if (null === $page) {
+                            throw new \Exception(
+                                _('The import is not available.'),
+                                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                            );
+                        }
+                        list($code, $answer) = $page->importText(
+                            (string)json_encode(
+                                ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
+                            ),
+                            true
+                        );
+                        if ($code >= 400) {
+                            throw new \Exception(
+                                (string)($answer['error'] ?? _('The import failed.')),
+                                $code
+                            );
+                        }
+                        $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                    }
+                    return $messages;
+                }
+            );
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             static::jsonSend(
                 HTTPResponseCodes::HTTP_ACCEPTED,

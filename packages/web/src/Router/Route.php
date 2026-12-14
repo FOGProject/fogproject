@@ -7665,13 +7665,19 @@ class Route extends FOGBase
             // ?group=<name> narrows a host export to the group's hosts and a
             // group export to the group (ADR 0055 D10). An unknown name is a
             // 404, never an export of every row.
-            $groupName = trim((string)filter_input(INPUT_GET, 'group'));
+            $groupName = trim((string)self::queryParam('group'));
             if ('' !== $groupName && in_array($scope, ['host', 'group'], true)) {
                 $st = self::$DB->link()->prepare(
                     'SELECT `groupID` FROM `groups` WHERE `groupName` = :n LIMIT 1'
                 );
                 $st->execute([':n' => $groupName]);
                 $groupID = (int)$st->fetchColumn();
+                // A group outside the caller's site scope answers as unknown,
+                // so the name of a group cannot be probed.
+                $inScope = Authorization::scopedObjectIDs('group');
+                if (is_array($inScope) && !in_array($groupID, array_map('intval', $inScope), true)) {
+                    $groupID = 0;
+                }
                 if ($groupID < 1) {
                     self::sendResponse(
                         HTTPResponseCodes::HTTP_NOT_FOUND,
