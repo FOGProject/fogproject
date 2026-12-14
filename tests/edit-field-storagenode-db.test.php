@@ -638,4 +638,26 @@ list($status, $error, $pass, $key) = efnSecretPost(
 $t->check("write-only: a refused save is not 202 [$status $error]", 202 !== $status && '' !== $error);
 $t->check('write-only: a refused save leaves both stored secrets', 'efpass' === $pass && 'efkey' === $key);
 
+// Remove node key: clearapikey empties the key on purpose, wins over a typed
+// key, and leaves the password alone. A blank save still keeps the key
+// (checked above). The button shows only while a key is stored.
+efnSeed($pdo, false, $seedPort);
+$btn = efdParse(efdRender(EfnPage::class, 'storagenode'))->getElementById('clear-node-key');
+$t->check(
+    'remove key: the button is drawn, type=button, outline-danger, and visible while a key is stored',
+    null !== $btn && 'button' === $btn->getAttribute('type')
+    && false !== strpos($btn->getAttribute('class'), 'btn-outline-danger')
+    && false === strpos($btn->getAttribute('style'), 'display:none')
+);
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmKey` = \'\' WHERE `ngmID` = 1');
+$btn = efdParse(efdRender(EfnPage::class, 'storagenode'))->getElementById('clear-node-key');
+$t->check(
+    'remove key: the button is hidden when no key is stored',
+    null !== $btn && false !== strpos($btn->getAttribute('style'), 'display:none')
+);
+list($status, $error, $pass, $key) = efnSecretPost($pdo, ['clearapikey' => '1', 'apikey' => '']);
+$t->check("remove key: clearapikey empties the stored key and keeps the password [$status $error]", 202 === $status && '' === $key && 'efpass' === $pass);
+list($status, $error, $pass, $key) = efnSecretPost($pdo, ['clearapikey' => '1', 'apikey' => 'efkey-typed']);
+$t->check("remove key: clearapikey wins over a typed key [$status $error]", 202 === $status && '' === $key);
+
 $t->finish();

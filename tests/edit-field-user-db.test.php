@@ -312,7 +312,7 @@ $t->check(
     'token write-only: the input is empty, declared token, and its placeholder says unchanged',
     null !== $tokenInput && '' === $tokenInput->getAttribute('value')
     && 'token' === $tokenInput->getAttribute('data-fog-field')
-    && 'Unchanged - type to replace' === $tokenInput->getAttribute('placeholder')
+    && 'Unchanged - use Reset Token to replace' === $tokenInput->getAttribute('placeholder')
 );
 
 /**

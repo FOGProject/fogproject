@@ -849,7 +849,8 @@ class StorageNodeManagement extends FOGPage
         $passPlaceholder = '' !== (string)$this->obj->get('pass')
             ? _('Unchanged - type to replace')
             : _('Password');
-        $apikeyPlaceholder = '' !== (string)$this->obj->get('key')
+        $hasKey = '' !== (string)$this->obj->get('key');
+        $apikeyPlaceholder = $hasKey
             ? _('Unchanged - type to replace')
             : _('Leave empty unless this node is its own FOG server');
         $isgren = isset($_POST['isGraphEnabled']) ?:
@@ -1438,6 +1439,24 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 self::fogField('key')
             )
+            // Remove node key mirrors IpxeManagement's Remove password: a
+            // small outline button, type="button" so Enter in a field never
+            // presses it, hidden once no key is stored. fog.storagenode.edit.js
+            // saves the form with clearapikey set.
+            . '<div class="d-flex align-items-center gap-2 mt-1">'
+            . self::makeButton(
+                'clear-node-key',
+                _('Remove node key'),
+                'btn btn-sm btn-outline-danger',
+                'type="button"' . ($hasKey ? '' : ' style="display:none"')
+                . ' data-stored-placeholder="'
+                . \Initiator::e(_('Unchanged - type to replace')) . '"'
+                . ' data-placeholder="'
+                . \Initiator::e(
+                    _('Leave empty unless this node is its own FOG server')
+                ) . '"'
+            )
+            . '</div>'
             . '<div class="form-text">'
             . _(
                 'Only for a peer running its own FOG database. On that '
@@ -1630,8 +1649,12 @@ class StorageNodeManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'helloInterval')
         );
         // Write-only like pass: an empty field keeps the stored node key.
+        // Remove node key posts clearapikey, which wins over a typed key
+        // (as Ipxe's clearpassword does) and empties it on purpose.
         $apikey = trim((string)filter_input(INPUT_POST, 'apikey'));
-        if ('' === $apikey) {
+        if (null !== filter_input(INPUT_POST, 'clearapikey')) {
+            $apikey = '';
+        } elseif ('' === $apikey) {
             $apikey = (string)$this->obj->get('key');
         }
         if (!$storagenode) {

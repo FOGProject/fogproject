@@ -865,7 +865,7 @@ class UserManagement extends FOGPage
         // Write-only (#2776): the stored token never reaches the page
         // source. The input renders empty, and an empty post keeps it.
         $tokenPlaceholder = '' !== (string)$this->obj->get('token')
-            ? _('Unchanged - type to replace')
+            ? _('Unchanged - use Reset Token to replace')
             : _('User API Token');
 
         $labelClass = 'col-sm-3 col-form-label';

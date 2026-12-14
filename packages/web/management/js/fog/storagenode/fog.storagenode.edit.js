@@ -9,9 +9,47 @@
         });
     }
 
+    var generalForm = $('#storagenode-general-form'),
+        keyInput = $('#apikey'),
+        removeKeyBtn = $('#clear-node-key'),
+        // True while the post that removes the node key is in flight.
+        clearingKey = false;
+
     $.registerGeneralTab({
         nameInputSel: '#storagenode',
-        formSel: '#storagenode-general-form'
+        formSel: '#storagenode-general-form',
+        onSuccess: function() {
+            // A typed key is now stored: offer Remove. A removal hides it
+            // and restores the placeholder for an empty key.
+            if (clearingKey) {
+                removeKeyBtn.hide();
+                keyInput.attr('placeholder', removeKeyBtn.data('placeholder'));
+            } else if (keyInput.val() !== '') {
+                removeKeyBtn.show();
+                keyInput.attr('placeholder', removeKeyBtn.data('storedPlaceholder'));
+            }
+            clearingKey = false;
+            keyInput.val('');
+        }
+    });
+
+    // A real click on Update is not a removal, even after a failed one.
+    $('#general-send').on('click', function(e) {
+        if (!e.isTrigger) {
+            clearingKey = false;
+        }
+    });
+
+    // Remove node key saves the form with clearapikey set. The flag is
+    // appended for the one post: processForm() reads the form at once. It is
+    // a command, not a column of the node, so it opts out of the edit
+    // conflict declaration (#2748). Mirrors fog.ipxe.edit.js.
+    removeKeyBtn.on('click', function() {
+        var flag = $('<input type="hidden" name="clearapikey" value="1" data-fog-no-field=""/>');
+        clearingKey = true;
+        generalForm.append(flag);
+        $('#general-send').trigger('click');
+        flag.remove();
     });
 
     // ----------------------------------------------------
