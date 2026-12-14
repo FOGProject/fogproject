@@ -346,6 +346,19 @@ class FosSecretManagement extends FOGPage
         return '';
     }
     /**
+     * Refuses the one-row export (FOGPage::exportRow(), ADR 0055), as the
+     * generic JSON export is refused: a secret never leaves by an export.
+     *
+     * @param int $id unused
+     *
+     * @return array|null never returns
+     */
+    public function exportRow(int $id): ?array
+    {
+        self::_notFound();
+        return null;
+    }
+    /**
      * Refuses the generic import form.
      *
      * @return void
