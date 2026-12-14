@@ -105,6 +105,7 @@ return array(
     'FOG\\Exception\\EditConflict' => $baseDir . '/src/Exception/EditConflict.php',
     'FOG\\Exception\\MulticastSpeedSplitSuggested' => $baseDir . '/src/Exception/MulticastSpeedSplitSuggested.php',
     'FOG\\Exception\\MulticastSplitRequired' => $baseDir . '/src/Exception/MulticastSplitRequired.php',
+    'FOG\\Exception\\ServerFault' => $baseDir . '/src/Exception/ServerFault.php',
     'FOG\\Exception\\SnapinSaveException' => $baseDir . '/src/Exception/SnapinSaveException.php',
     'FOG\\Exception\\StorageScriptConflict' => $baseDir . '/src/Exception/StorageScriptConflict.php',
     'FOG\\Exception\\UploadException' => $baseDir . '/src/Exception/UploadException.php',
