@@ -2357,6 +2357,84 @@ msgstr ""
 msgid "Architectures"
 msgstr ""
 
+#, fuzzy
+msgid "Archive cannot create the folder"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy
+msgid "Archive cannot delete the file"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy
+msgid "Archive cannot delete the folder"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy
+msgid "Archive cannot read the file"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy
+msgid "Archive cannot read the folder"
+msgstr "Impossibile creare Snapin lavoro"
+
+#, fuzzy
+msgid "Archive cannot write the file"
+msgstr "Impossibile leggere il file tmp."
+
+#, php-format
+msgid "Archive child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Archive failed for generation %1$d of image ID %2$d on %3$s; the next pass tries again"
+msgstr ""
+
+#, fuzzy
+msgid "Archive file changed during the read"
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, php-format
+msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
+msgstr ""
+
+msgid "Archive path refused"
+msgstr ""
+
+msgid "Archive pending folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe cannot be read"
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, php-format
+msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive step failed for %s"
+msgstr "immagine aggiornata"
+
+#, php-format
+msgid "Archive sweep done for %s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive sweep failed for %s"
+msgstr "immagine aggiornata"
+
+#, php-format
+msgid "Archive sweep freed %d bytes"
+msgstr ""
+
+#, php-format
+msgid "Archive sweep started for %s"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
+
 msgid "Area"
 msgstr ""
 
@@ -4527,6 +4605,10 @@ msgstr "eliminata"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+#, php-format
+msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
 #, fuzzy
@@ -19678,6 +19760,14 @@ msgstr ""
 #, fuzzy
 msgid "architecture not recorded"
 msgstr "Impossibile leggere il file temporaneo"
+
+#, php-format
+msgid "archive of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "archive sweep of %s"
+msgstr "Ci sono"
 
 msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
 msgstr ""

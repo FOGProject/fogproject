@@ -2229,6 +2229,85 @@ msgstr "Architecture"
 msgid "Architectures"
 msgstr "Architectures"
 
+#, fuzzy
+msgid "Archive cannot create the folder"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, fuzzy
+msgid "Archive cannot delete the file"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, fuzzy
+msgid "Archive cannot delete the folder"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, fuzzy
+msgid "Archive cannot read the file"
+msgstr "Impossible de lire le fichier tmp."
+
+#, fuzzy
+msgid "Archive cannot read the folder"
+msgstr "Impossible de lire le répertoire"
+
+#, fuzzy
+msgid "Archive cannot write the file"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, php-format
+msgid "Archive child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Archive failed for generation %1$d of image ID %2$d on %3$s; the next pass tries again"
+msgstr ""
+
+#, fuzzy
+msgid "Archive file changed during the read"
+msgstr "Le fichier est illisible."
+
+#, php-format
+msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
+msgstr ""
+
+#, fuzzy
+msgid "Archive path refused"
+msgstr "Architectures"
+
+msgid "Archive pending folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe cannot be read"
+msgstr "Le fichier est illisible."
+
+#, php-format
+msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive step failed for %s"
+msgstr "L'importation a échoué !"
+
+#, php-format
+msgid "Archive sweep done for %s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive sweep failed for %s"
+msgstr "L'importation a échoué !"
+
+#, php-format
+msgid "Archive sweep freed %d bytes"
+msgstr ""
+
+#, php-format
+msgid "Archive sweep started for %s"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
+
 msgid "Area"
 msgstr "Zone"
 
@@ -4235,6 +4314,10 @@ msgstr "supprimé"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
+
+#, php-format
+msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 #, fuzzy
 msgid "Deleted at"
@@ -18397,6 +18480,14 @@ msgstr "L'approbation consiste à signer la CSR, à lier le certificat à l'hôt
 
 msgid "architecture not recorded"
 msgstr "architecture non enregistrée"
+
+#, php-format
+msgid "archive of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "archive sweep of %s"
+msgstr "L'archive ne contient pas de %s."
 
 msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
 msgstr ""
