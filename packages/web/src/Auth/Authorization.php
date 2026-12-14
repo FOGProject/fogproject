@@ -642,6 +642,20 @@ class Authorization extends FOGBase
         'role'
     ];
     /**
+     * API routes a token an OAuth client issued may never call, whatever its
+     * scopes (ADR 0054 D3). Minting an agent enrollment token and approving
+     * an enrollment each create a machine credential, but they are gated on
+     * host.create and host.edit, which a machine client legitimately holds,
+     * so CLIENT_EXCLUDED_NODES cannot cover them. Revoking (agenttokenrevoke)
+     * only narrows, so it stays open. requireApiPermission() reads this.
+     *
+     * @var array
+     */
+    const CLIENT_DENIED_ROUTES = [
+        'agenttokenmint',
+        'agentenrollmentdecide'
+    ];
+    /**
      * Whether a permission name is in a reserved namespace that no role may
      * hold: 'adminonly' or 'unmapped', bare or as a prefix, any case.
      *
@@ -2311,7 +2325,17 @@ class Authorization extends FOGBase
             $routeName,
             (string)($_SERVER['REQUEST_METHOD'] ?? 'GET')
         );
-        if (self::can($perm)) {
+        // ADR 0054 D3: a token an OAuth client issued never mints or
+        // approves a machine credential. An enrollment token and an
+        // enrollment approval are gated on host.create and host.edit, the
+        // nodes a machine client exists to hold, so the node deny in can()
+        // cannot reach them; the route name can.
+        $clientDenied = in_array(
+            (string)$routeName,
+            self::CLIENT_DENIED_ROUTES,
+            true
+        ) && TokenScope::isClientToken();
+        if (!$clientDenied && self::can($perm)) {
             self::_auditGate($perm, Audit::ALLOWED, 'api', $class, $id);
             return;
         }

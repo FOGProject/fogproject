@@ -545,6 +545,12 @@ $t->check('...but still reads hosts: the flag is the credential routes only', 20
 $person = \FOG\Items\APIToken::PREFIX . 'person_minted_token_for_user_20';
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (20, ?, ?, 1, \'["*"]\')')->execute(['person', hash('sha256', $person)]);
 $t->check('a token a person minted, with the same scope and owner, passes the permission gate', 403 !== $api('/fog/api/v1/user/22', $person, 'PUT', '{"description":"x"}')['status']);
+// The machine-credential routes are gated on host.create and host.edit, which
+// a machine client holds, so only the route-name deny can refuse them. They
+// live on the unversioned prefix only (/api/v1 answers 404 for /agent/*).
+$t->check('a client token is refused minting an agent enrollment token (403)', 403 === $api('/fog/agent/token', $token, 'POST', '{}')['status']);
+$t->check('...and approving an enrollment (403)', 403 === $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
+$t->check('...while the person token, same owner and scope, passes that gate', 403 !== $api('/fog/agent/token', $person, 'POST', '{}')['status']);
 
 // ---------------------------------------------------------------------------
 // D6 at request time, through the real router: each ends a token at once.
