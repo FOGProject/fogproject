@@ -15,9 +15,9 @@
  *   one element changed, and the raw SQL of the edited row must show that
  *   exactly the tagged column changed;
  * - for each element that carries data-fog-no-field, the same, and nothing may
- *   change but the column the page's allowlist names (pass writes ngmPass and
- *   apikey writes ngmKey; they are secrets, and Redaction treats both model
- *   keys as redacted).
+ *   change but the column the page's allowlist names (none on General since
+ *   #2765: pass writes ngmPass and apikey writes ngmKey as declared, write-only
+ *   secrets, and Redaction treats both model keys as redacted).
  *
  * The save checks that the node answers before it saves: it asks
  * FOGURLRequests::isAvailable($ip, 30, $sshPort), and a node that answers is
@@ -151,12 +151,10 @@ const EFN_KEY = [
     'snapinpath' => 'snapinpath',
     'sslpath' => 'sslpath',
     'user' => 'user',
-];
-// The opt-outs on the General tab: input name => the keys a change may write.
-// Both are secrets, and each writes only its own column.
-const EFN_OPTOUT = [
-    'pass' => ['pass'],
-    'apikey' => ['key'],
+    // The two write-only secrets (#2765) are declared: each renders empty
+    // and writes only its own column.
+    'pass' => 'pass',
+    'apikey' => 'key',
 ];
 // The sibling tables a node edit may write, apart from the node row: the
 // audit row of a write. Nothing else. The Addresses tab may also write its own.
@@ -380,11 +378,9 @@ foreach ([true, false] as $checked) {
                 (EFN_KEY[$r['name']] ?? null) === $tag
             );
         } else {
-            $allowed = isset(EFN_OPTOUT[$r['name']]) ? efdColumns(EFN_OPTOUT[$r['name']], $map) : null;
-            $t->check(
-                "$label (opt-out) writes only its allowlisted column$shown",
-                null !== $allowed && 202 === $status && $allowed === $changed
-            );
+            // No General input opts out since #2765 (pass and apikey are
+            // declared), so an opt-out here has no allowlisted column.
+            $t->check("$label: an opt-out input on the General tab has no allowlist$shown", false);
         }
         // The sibling node: only the master box, turned on, clears the
         // group's other master. Nothing else touches it.
@@ -400,7 +396,7 @@ foreach ([true, false] as $checked) {
         );
         $t->check("$label opens no SSH connection (the probe fails first)", 0 === $connects);
     }
-    foreach (array_merge(array_keys(EFN_KEY), array_keys(EFN_OPTOUT)) as $name) {
+    foreach (array_keys(EFN_KEY) as $name) {
         $t->check("$state: the general form posts an element named $name", isset($seenNames[$name]));
     }
     // The disabled pin is not in the rows: it posts nothing.
@@ -527,5 +523,119 @@ $t->check('conflict: the response names the client limit', false !== strpos($bod
 foreach (['efpass-posted', 'efkey-posted', 'efpass', 'efkey'] as $secret) {
     $t->check("conflict: the response body does not hold the secret '$secret'", false === strpos($body, $secret));
 }
+
+// 7. Write-only secrets (#2765). pass (ngmPass) and apikey (ngmKey) are never
+// rendered; an empty or blank post keeps them; a typed value replaces them.
+efnEnsureClosed($seedPort, $otherPort);
+
+/**
+ * Post the General tab as rendered, with changes, on a fresh fixture, and read
+ * the stored secrets back.
+ *
+ * @param \PDO  $pdo   the connection
+ * @param array $extra fields that replace the rendered ones
+ * @param array $other columns another admin sets after the page loaded
+ *
+ * @return array [status, error, ngmPass, ngmKey, ngmMemberDescription, body]
+ */
+function efnSecretPost(\PDO $pdo, array $extra, array $other = [])
+{
+    global $seedPort, $otherPort;
+    efnEnsureClosed($seedPort, $otherPort);
+    efnSeed($pdo, false, $seedPort);
+    $stale = efdBaseline(EfnPage::class, 'storagenode');
+    foreach ($other as $column => $value) {
+        $pdo->prepare("UPDATE `nfsGroupMembers` SET `$column` = ? WHERE `ngmID` = 1")->execute([$value]);
+    }
+    $post = $extra + efdDefaults(efdElements(efnForms()['storagenode-general']));
+    $post['fog_base'] = json_encode($stale);
+    $GLOBALS['efd_last_body'] = '';
+    list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($post));
+    $row = efdRow($pdo, 'nfsGroupMembers', 'ngmID');
+    return [$status, $error, $row['ngmPass'], $row['ngmKey'], $row['ngmMemberDescription'], (string)$GLOBALS['efd_last_body']];
+}
+
+// (a) The stored secrets are not in the page, and the inputs say they are
+// write-only. The baseline carries keyed hashes only.
+efnSeed($pdo, false, $seedPort);
+$html = efdRender(EfnPage::class, 'storagenode');
+$t->check('write-only: the page holds no stored password', false === strpos($html, 'efpass'));
+$t->check('write-only: the page holds no stored node key', false === strpos($html, 'efkey'));
+$doc = efdParse($html);
+foreach (['pass', 'apikey'] as $name) {
+    $el = $doc->getElementById($name);
+    $t->check(
+        "write-only: the $name input is empty and its placeholder says it is unchanged",
+        null !== $el && '' === $el->getAttribute('value')
+        && 'Unchanged - type to replace' === $el->getAttribute('placeholder')
+    );
+}
+
+// (b) An empty post, and a post of spaces only, keep both secrets while
+// another field saves.
+foreach (['empty' => '', 'blank' => '   '] as $label => $blank) {
+    list($status, $error, $pass, $key, $desc) = efnSecretPost(
+        $pdo,
+        ['pass' => $blank, 'apikey' => $blank, 'description' => "desc $label"]
+    );
+    $t->check("write-only: an $label post saves the other field [$status $error]", 202 === $status && "desc $label" === $desc);
+    $t->check("write-only: an $label post keeps the stored password and node key", 'efpass' === $pass && 'efkey' === $key);
+}
+
+// (c) A typed value replaces the secret.
+list($status, $error, $pass, $key) = efnSecretPost($pdo, ['pass' => 'efpass-new', 'apikey' => 'efkey-new']);
+$t->check("write-only: typed values replace both [$status $error]", 202 === $status && 'efpass-new' === $pass && 'efkey-new' === $key);
+
+// (2) Two at once: another admin sets new secrets after this page loaded, and
+// this user saves with both blank. The blank save is no change, so it does
+// not wipe or revert theirs, and no 409 is raised.
+list($status, $error, $pass, $key, $desc) = efnSecretPost(
+    $pdo,
+    ['pass' => '', 'apikey' => '', 'description' => 'desc blank-after-other'],
+    ['ngmPass' => 'efpass-by-other', 'ngmKey' => 'efkey-by-other']
+);
+$t->check(
+    "write-only: a blank save after another admin set new secrets keeps theirs [$status $error]",
+    202 === $status && 'efpass-by-other' === $pass && 'efkey-by-other' === $key && 'desc blank-after-other' === $desc
+);
+
+// (d) The other way round: this user types a value after another admin
+// changed it. 409; each entry names its field and is a secret with no value.
+list($status, $error, $pass, $key, , $body) = efnSecretPost(
+    $pdo,
+    ['pass' => 'efpass-mine', 'apikey' => 'efkey-mine'],
+    ['ngmPass' => 'efpass-by-other', 'ngmKey' => 'efkey-by-other']
+);
+$t->check("write-only conflict: 409 [$status $error]", 409 === $status);
+$t->check(
+    'write-only conflict: the other admin\'s secrets stay',
+    'efpass-by-other' === $pass && 'efkey-by-other' === $key
+);
+$fields = efdConflictFields($body);
+$t->check('write-only conflict: conflicts[] names pass and key [' . implode(',', $fields) . ']', in_array('pass', $fields, true) && in_array('key', $fields, true));
+$entries = array_filter(
+    (array)(json_decode($body, true)['conflicts'] ?? []),
+    function ($c) {
+        return in_array($c['field'] ?? '', ['pass', 'key'], true);
+    }
+);
+$noValue = 2 === count($entries);
+foreach ($entries as $c) {
+    $noValue = $noValue && true === ($c['secret'] ?? null)
+        && !array_key_exists('yours', $c) && !array_key_exists('theirs', $c);
+}
+$t->check('write-only conflict: each entry is a secret with no yours and no theirs', $noValue);
+foreach (['efpass-mine', 'efkey-mine', 'efpass-by-other', 'efkey-by-other', 'efpass', 'efkey'] as $secret) {
+    $t->check("write-only conflict: the body does not hold '$secret'", false === strpos($body, $secret));
+}
+
+// (3) A failed save leaves the stored secrets as they were: no name is an
+// error before anything is written.
+list($status, $error, $pass, $key) = efnSecretPost(
+    $pdo,
+    ['storagenode' => '', 'pass' => 'efpass-lost', 'apikey' => 'efkey-lost']
+);
+$t->check("write-only: a refused save is not 202 [$status $error]", 202 !== $status && '' !== $error);
+$t->check('write-only: a refused save leaves both stored secrets', 'efpass' === $pass && 'efkey' === $key);
 
 $t->finish();

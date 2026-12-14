@@ -296,4 +296,81 @@ $t->check(
     $efuOtherHash === $r['after']['uPass']
 );
 
+// ---------------------------------------------------------------------------
+// The legacy API token is write-only (#2776): never rendered, an empty or
+// blank post keeps it, a typed value replaces it, and a conflict names the
+// field with no value.
+// ---------------------------------------------------------------------------
+efuSeed($pdo, '', 0, 1);
+$html = efdRender(EfuPage::class, 'user');
+$t->check(
+    'token write-only: the page holds neither the stored token nor its base64',
+    false === strpos($html, EFU_TOKEN) && false === strpos($html, base64_encode(EFU_TOKEN))
+);
+$tokenInput = efdParse($html)->getElementById('apitoken');
+$t->check(
+    'token write-only: the input is empty, declared token, and its placeholder says unchanged',
+    null !== $tokenInput && '' === $tokenInput->getAttribute('value')
+    && 'token' === $tokenInput->getAttribute('data-fog-field')
+    && 'Unchanged - type to replace' === $tokenInput->getAttribute('placeholder')
+);
+
+/**
+ * Post the API tab as rendered, with changes, on a fresh fixture.
+ *
+ * @param \PDO  $pdo   the connection
+ * @param array $extra fields that replace the rendered ones
+ * @param string|null $other the token another admin sets after the page loaded
+ *
+ * @return array [status, error, stored uAPIToken, body]
+ */
+function efuTokenPost(\PDO $pdo, array $extra, $other = null)
+{
+    global $api;
+    efuSeed($pdo, '', 0, 1);
+    $stale = efdBaseline(EfuPage::class, 'user');
+    if (null !== $other) {
+        $pdo->prepare('UPDATE `users` SET `uAPIToken` = ? WHERE `uId` = 1')->execute([$other]);
+    }
+    $post = $extra + efdDefaults(efdElements(efdGeneralForm($api)));
+    $post['fog_base'] = json_encode($stale);
+    $GLOBALS['efd_last_body'] = '';
+    list($status, $error) = efdPost(EfuPage::class, 'user', 'user-api', efdBrowserPost($post));
+    return [$status, $error, (string)efdRow($pdo, 'users', 'uId')['uAPIToken'], (string)$GLOBALS['efd_last_body']];
+}
+
+// An empty post, and a post of base64 spaces only, keep the token.
+foreach (['empty' => '', 'blank' => base64_encode('   ')] as $label => $blank) {
+    list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => $blank]);
+    $t->check("token write-only: an $label post keeps the stored token [$status $error]", 202 === $status && EFU_TOKEN === $stored);
+}
+// A typed value replaces it.
+list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => base64_encode('efreplacedtoken')]);
+$t->check("token write-only: a typed value replaces it [$status $error]", 202 === $status && 'efreplacedtoken' === $stored);
+// Two at once: another admin set a new token, this user saves blank.
+list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => ''], EFU_OTHER_TOKEN);
+$t->check(
+    "token write-only: a blank save after another admin set a token keeps theirs [$status $error]",
+    202 === $status && EFU_OTHER_TOKEN === $stored
+);
+// The other way round: a typed value over a changed token is a 409 that names
+// the field and carries no value.
+list($status, $error, $stored, $body) = efuTokenPost($pdo, ['apitoken' => base64_encode('efmytokenvalue')], EFU_OTHER_TOKEN);
+$t->check("token write-only conflict: 409, the other admin's token stays [$status $error]", 409 === $status && EFU_OTHER_TOKEN === $stored);
+$decoded = (array)json_decode($body, true);
+$entries = array_values(array_filter(
+    (array)($decoded['conflicts'] ?? []),
+    function ($c) {
+        return 'token' === ($c['field'] ?? null);
+    }
+));
+$t->check(
+    'token write-only conflict: one entry names token, a secret with no yours and no theirs',
+    1 === count($entries) && true === ($entries[0]['secret'] ?? null)
+    && !array_key_exists('yours', $entries[0]) && !array_key_exists('theirs', $entries[0])
+);
+foreach ($secrets as $secret) {
+    $t->check("token write-only conflict: the body does not hold '$secret'", false === strpos($body, $secret));
+}
+
 $t->finish();
