@@ -138,6 +138,10 @@ msgstr ""
 msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s could not be checked: %2$s"
+msgstr "se ha actualizado correctamente"
+
 #, php-format
 msgid "%1$s h"
 msgstr ""
@@ -1313,6 +1317,9 @@ msgstr ""
 #, fuzzy
 msgid "A software entry already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
+
+msgid "A source on an older FOG release cannot be checked for this. Update the source."
+msgstr ""
 
 #, fuzzy
 msgid "A storage group already exists with this name!"
@@ -2637,6 +2644,9 @@ msgstr ""
 msgid "Area"
 msgstr ""
 
+msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
+msgstr ""
+
 msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
 msgstr ""
 
@@ -3500,6 +3510,9 @@ msgstr ""
 msgid "Check before you apply:"
 msgstr ""
 
+msgid "Check that the source is on, and that its web server answers over https."
+msgstr ""
+
 msgid "Check the capture folder is owned by and writable to the storage node user"
 msgstr ""
 
@@ -3746,6 +3759,9 @@ msgstr ""
 
 #, php-format
 msgid "Click %shere%s to log in."
+msgstr ""
+
+msgid "Click Confirm pin on this card."
 msgstr ""
 
 msgid "Click Here"
@@ -5448,6 +5464,9 @@ msgstr "modificar Grupo"
 #, fuzzy
 msgid "Edit selected hosts"
 msgstr "retirar"
+
+msgid "Edit the server and give its https address."
+msgstr ""
 
 #, fuzzy
 msgid "Edit this server"
@@ -8050,6 +8069,13 @@ msgstr ""
 
 #, php-format
 msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Image replication is off: %s. Nothing is pulled."
+msgstr "snapin replicador"
+
+msgid "Image replication is on, so FOGSyncReplicator pulls."
 msgstr ""
 
 #, fuzzy
@@ -11096,6 +11122,10 @@ msgid "No targeted host has reported an installed version."
 msgstr "No hay snapins asociados con este anfitrión"
 
 #, fuzzy
+msgid "No token is saved."
+msgstr "unidad no válida pasó"
+
+#, fuzzy
 msgid "No token passed to authenticate this host"
 msgstr "No se ha definido de este alojamiento imagen"
 
@@ -11665,6 +11695,27 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
+#, fuzzy
+msgid "On the source server"
+msgstr "Imagen"
+
+msgid "On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test."
+msgstr ""
+
+#, php-format
+msgid "On the source, give the token's user %s."
+msgstr ""
+
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgstr ""
+
+msgid "On the source, tick Allow remote pull on each image to share."
+msgstr ""
+
+#, fuzzy
+msgid "On this server"
+msgstr "No hay grupos en este servidor."
+
 msgid "One IP or CIDR range per line (or comma separated)"
 msgstr ""
 
@@ -11791,6 +11842,13 @@ msgstr ""
 #, fuzzy
 msgid "Open the new session"
 msgstr "Crear nuevo grupo"
+
+#, fuzzy
+msgid "Open the page"
+msgstr "Crear nuevo grupo"
+
+msgid "Open the page on the source"
+msgstr ""
 
 msgid "OpenID Connect"
 msgstr ""
@@ -12067,6 +12125,9 @@ msgstr ""
 msgid "Password reset requires a user account"
 msgstr ""
 
+msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
 msgid "Path"
 msgstr "Camino"
 
@@ -12201,6 +12262,9 @@ msgid "Permissions"
 msgstr "Versión"
 
 msgid "Persistent file"
+msgstr ""
+
+msgid "Pick a storage group whose master node is this server, or make this server its master."
 msgstr ""
 
 msgid "Pick an access mode."
@@ -14650,6 +14714,10 @@ msgid "Server Information"
 msgstr "Información general"
 
 #, fuzzy
+msgid "Server Test Fail"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Server URI"
 msgstr "Servidor web"
 
@@ -16460,6 +16528,10 @@ msgid "Temp (°C)"
 msgstr ""
 
 #, fuzzy
+msgid "Test"
+msgstr "Creado"
+
+#, fuzzy
 msgid "Test Email Failed"
 msgstr "Opciones de arranque:"
 
@@ -17742,6 +17814,14 @@ msgstr "imagen actualizada"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
+msgstr ""
+
+#, php-format
+msgid "The master node is on this machine. The free space of %s cannot be read."
+msgstr ""
+
 #, fuzzy
 msgid "The master node of the storage group is not on this machine."
 msgstr "Grupo de almacenamiento primaria"
@@ -18022,6 +18102,10 @@ msgstr ""
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
 msgstr "Método no existe"
 
+#, fuzzy
+msgid "The pin of the source is not confirmed."
+msgstr "No hay grupos en este servidor."
+
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
@@ -18249,6 +18333,10 @@ msgstr "actualización de la impresora ha fallado!"
 #, fuzzy
 msgid "The saved filter."
 msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "The saved token cannot be read."
+msgstr "está protegido, no se permite la eliminación"
 
 #, fuzzy
 msgid "The saved token cannot be read. Save it again."
@@ -18488,6 +18576,22 @@ msgstr ""
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
+#, php-format
+msgid "The source accepts the token. It offers %1$d images, %2$d ready to pull."
+msgstr ""
+
+#, fuzzy
+msgid "The source answers with the confirmed pin."
+msgstr "La dirección MAC ya está en uso por otro host"
+
+#, php-format
+msgid "The source did not answer as expected for %s. Pull group may not work."
+msgstr ""
+
+#, fuzzy
+msgid "The source does not answer on its address."
+msgstr "Método no existe"
+
 #, fuzzy
 msgid "The source does not list this image."
 msgstr "Método no existe"
@@ -18506,6 +18610,10 @@ msgstr "Impresora ya existe"
 
 msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
 msgstr ""
+
+#, fuzzy
+msgid "The source presents a different pin."
+msgstr "Por favor, seleccione una imagen"
 
 #, php-format
 msgid "The source refused a grant (HTTP %d)."
@@ -18611,7 +18719,15 @@ msgstr ""
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+#, php-format
+msgid "The token can read %s for Pull group."
+msgstr ""
+
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, php-format
+msgid "The token cannot read %s. Only Pull group needs it."
 msgstr ""
 
 #, fuzzy
@@ -19684,6 +19800,9 @@ msgstr ""
 #, fuzzy
 msgid "Trying image verification for"
 msgstr "replicador de imagen"
+
+msgid "Turn these settings on in FOG Settings."
+msgstr ""
 
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr ""
