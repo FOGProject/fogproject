@@ -1,0 +1,911 @@
+<?php
+/**
+ * The pass that pulls images from independent FOG servers.
+ *
+ * PHP version 7.4+
+ *
+ * @category RemotePull
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+namespace FOG\Service;
+
+use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
+use FOG\Items\RemoteImage;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\ContentToken;
+use FOG\Router\Route;
+use FOG\Util\RemoteSecret;
+use FOG\Webhook\UrlGuard;
+
+/**
+ * The remote pass of ADR 0055, slice 3b.
+ *
+ * FOGSyncReplicator runs it after the node pass of ImagePull. For each
+ * enabled remoteServers row that has a confirmed pin, a token and a storage
+ * group whose master is on this machine, it lists the images the source
+ * offers, decides for each linked image whether to pull it, asks the source
+ * for a transfer grant and hands the pull to ImagePull::pullImage() with an
+ * ImagePullRemoteSource. The staged swap, the child and the time bound are
+ * the node pull's own.
+ *
+ * Trust. The list and the grant go to the confirmed pin (rsPin) with the API
+ * token as the Bearer token. The content requests go to the pin in the grant
+ * with the transfer token. Every URL passes urlAllowed(): https, no userinfo,
+ * and no loopback, link-local or unspecified address, and the address that
+ * check resolved is the one curl connects to.
+ *
+ * @category RemotePull
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class RemotePull extends FOGBase
+{
+    /**
+     * The largest list body read, in bytes.
+     *
+     * @var int
+     */
+    const LIST_MAX = 8388608;
+    /**
+     * The largest grant body read, in bytes.
+     *
+     * @var int
+     */
+    const GRANT_MAX = 65536;
+    /**
+     * A grant is renewed this many seconds before it expires.
+     *
+     * @var int
+     */
+    const REGRANT_MARGIN = 120;
+    /**
+     * The path a grant URL must end in.
+     *
+     * @var string
+     */
+    const CONTENT_PATH = '/service/content.php';
+    /**
+     * curl: could not resolve the host.
+     *
+     * @var int
+     */
+    const CURLE_RESOLVE = 6;
+    /**
+     * curl: could not connect.
+     *
+     * @var int
+     */
+    const CURLE_CONNECT = 7;
+    /**
+     * curl: the operation timed out.
+     *
+     * @var int
+     */
+    const CURLE_TIMEOUT = 28;
+    /**
+     * curl: the pinned public key does not match (CURLE_SSL_PINNEDPUBKEYNOTMATCH).
+     *
+     * @var int
+     */
+    const CURLE_PIN = 90;
+    /**
+     * The name lookup: fn(string $host): array of address texts. Null uses
+     * the system. A test sets it.
+     *
+     * @var callable|null
+     */
+    public static $resolver = null;
+    /**
+     * The puller that runs this pass.
+     *
+     * @var ImagePull
+     */
+    private $_puller;
+    /**
+     * Builds the pass.
+     *
+     * @param ImagePull $puller The puller: it runs the pulls, owns the time
+     *                          bound and the log.
+     *
+     * @return void
+     */
+    public function __construct(ImagePull $puller)
+    {
+        $this->_puller = $puller;
+    }
+    /**
+     * Whether a URL may be used to reach a source, and where it points.
+     *
+     * The URL is https, has no userinfo, and every address its host resolves
+     * to (an IPv4-mapped IPv6 address as its IPv4 address) is not loopback,
+     * link-local or unspecified. A private address is allowed: the source is
+     * often on the same network. The first address is returned, so the caller
+     * connects to the address that was checked and a second lookup cannot
+     * move the connection (CURLOPT_RESOLVE).
+     *
+     * @param string $url The URL.
+     *
+     * @return array|null host, port, ip, path; null when the URL is refused
+     */
+    public static function urlAllowed(string $url): ?array
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts)
+            || 'https' !== strtolower((string)($parts['scheme'] ?? ''))
+            || empty($parts['host'])
+            || isset($parts['user'])
+            || isset($parts['pass'])
+        ) {
+            return null;
+        }
+        $host = trim((string)$parts['host'], '[]');
+        $port = (int)($parts['port'] ?? 443);
+        // parse_url() already refuses a port above 65535.
+        if ($port < 1) {
+            return null;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $ips = [$host];
+        } elseif (1 === preg_match('/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/', $host)) {
+            $ips = self::_resolve($host);
+        } else {
+            return null;
+        }
+        if ([] === $ips) {
+            return null;
+        }
+        foreach ($ips as $ip) {
+            $class = UrlGuard::addressClass((string)$ip);
+            if (null === $class || in_array($class, ['loopback', 'linklocal', 'unspecified'], true)) {
+                return null;
+            }
+        }
+        return [
+            'host' => $host,
+            'port' => $port,
+            'ip' => (string)$ips[0],
+            'path' => (string)($parts['path'] ?? '')
+        ];
+    }
+    /**
+     * The addresses of a host name.
+     *
+     * @param string $host The name.
+     *
+     * @return array
+     */
+    private static function _resolve(string $host): array
+    {
+        if (null !== self::$resolver) {
+            return array_values((array)call_user_func(self::$resolver, $host));
+        }
+        $found = [];
+        foreach ((array)@gethostbynamel($host) as $ip) {
+            $found[] = $ip;
+        }
+        foreach ((array)@dns_get_record($host . '.', DNS_AAAA) as $record) {
+            if (isset($record['ipv6'])) {
+                $found[] = $record['ipv6'];
+            }
+        }
+        return array_values(array_unique($found));
+    }
+    /**
+     * The curl options of a request to a remote server.
+     *
+     * The pin is the check, as for the node pull (ADR 0046): the source's
+     * certificate is signed by an installer CA that no CA bundle carries.
+     * There is no CURLOPT_INTERFACE and no node header: the request is the
+     * bearer's own.
+     *
+     * @param string $pin     The base64 SHA-256 pin to match.
+     * @param array  $checked urlAllowed() of the URL.
+     * @param string $bearer  The Bearer token.
+     * @param array  $headers More header lines.
+     *
+     * @return array
+     */
+    public static function curlOptions(string $pin, array $checked, string $bearer, array $headers = []): array
+    {
+        $options = [
+            CURLOPT_PINNEDPUBLICKEY => 'sha256//' . trim($pin),
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_CONNECTTIMEOUT => ImagePull::CONNECT_TIMEOUT,
+            CURLOPT_LOW_SPEED_LIMIT => ImagePull::LOW_SPEED_LIMIT,
+            CURLOPT_LOW_SPEED_TIME => ImagePull::LOW_SPEED_TIME,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_HTTPHEADER => array_merge(['Authorization: Bearer ' . $bearer], $headers)
+        ];
+        // The checked address, so the connection goes where the check looked.
+        // An IPv6 literal needs none: curl connects to it as it is.
+        if (false === strpos((string)$checked['ip'], ':') || !filter_var($checked['host'], FILTER_VALIDATE_IP)) {
+            $options[CURLOPT_RESOLVE] = [
+                sprintf('%s:%d:%s', $checked['host'], $checked['port'], $checked['ip'])
+            ];
+        }
+        return $options;
+    }
+    /**
+     * The group's master storage node when it is on this machine.
+     *
+     * The target of a pull must be this machine: the child writes under the
+     * node's ftppath as the storage account here.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return object|null the node: id, name, ip, ftppath, storagegroupID
+     */
+    public static function localMaster(int $groupID)
+    {
+        if ($groupID < 1) {
+            return null;
+        }
+        self::getIPAddress();
+        foreach ((array)Route::getIds('storagenode', ['storagegroupID' => $groupID, 'isEnabled' => 1]) as $id) {
+            $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
+            $ip = self::resolveHostname((string)array_shift($nodeIP));
+            if (!in_array($ip, self::$ips)) {
+                continue;
+            }
+            $node = Route::getItem('storagenode', $id);
+            if ($node && 1 === (int)$node->isMaster) {
+                return $node;
+            }
+        }
+        return null;
+    }
+    /**
+     * Whether a new generation would overwrite local work.
+     *
+     * A linked image that has pulled before has a generation and a manifest
+     * hash on record. When the local generation or the local manifest differs
+     * from them, the image was captured, replaced or changed since, and a
+     * pull would overwrite that work. Only when starting a new generation: a
+     * pull in progress is not asked.
+     *
+     * @param array       $link            The remoteImages row.
+     * @param int         $localGeneration The local image's generation.
+     * @param string|null $localManifest   ContentEndpoint::manifestBody() of
+     *                                     it, null when it has none.
+     *
+     * @return string|null the reason; null when there is no conflict
+     */
+    public static function conflict(array $link, int $localGeneration, ?string $localManifest): ?string
+    {
+        // Never pulled: there is no earlier result to differ from.
+        if (null === $link['riLastSuccess']) {
+            return null;
+        }
+        if ($localGeneration !== (int)$link['riLocalGeneration']) {
+            return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+        }
+        if (null === $localManifest || !hash_equals((string)$link['riManifestSha256'], hash('sha256', $localManifest))) {
+            return _('The files of the local copy changed since the last pull. Accept the source copy to replace it.');
+        }
+        return null;
+    }
+    /**
+     * Reads a grant body.
+     *
+     * @param string $body The 201 body.
+     *
+     * @return array|null generation, manifest, url, pin, token, expires (Unix
+     *                    seconds), checked (urlAllowed() of the URL); null
+     *                    when a field is missing or wrong, or the URL is not
+     *                    allowed or does not end in /service/content.php
+     */
+    public static function grantFromBody(string $body): ?array
+    {
+        $doc = json_decode($body, true);
+        if (!is_array($doc)
+            || !is_int($doc['generation'] ?? null)
+            || !is_string($doc['manifest'] ?? null) || 1 !== preg_match('/^[0-9a-f]{64}$/', $doc['manifest'])
+            || !is_string($doc['url'] ?? null)
+            || !FosTlsPin::isPin($doc['pin'] ?? null)
+            || !is_string($doc['token'] ?? null) || 1 !== preg_match('/^[0-9a-f]{64}$/', $doc['token'])
+            || !is_string($doc['expires'] ?? null) || false === strtotime($doc['expires'])
+        ) {
+            return null;
+        }
+        $checked = self::urlAllowed($doc['url']);
+        $path = null === $checked ? '' : $checked['path'];
+        $tail = self::CONTENT_PATH;
+        if (null === $checked || strlen($path) < strlen($tail) || substr($path, -strlen($tail)) !== $tail) {
+            return null;
+        }
+        return [
+            'generation' => $doc['generation'],
+            'manifest' => $doc['manifest'],
+            'url' => $doc['url'],
+            'pin' => $doc['pin'],
+            'token' => $doc['token'],
+            'expires' => (int)strtotime($doc['expires']),
+            'checked' => $checked
+        ];
+    }
+    /**
+     * Whether a picked image may be stored under a local path.
+     *
+     * The path is one folder name under the master's storage root. It is
+     * refused when it has a `/`, a control character, a `.` or `..` folder, a
+     * reserved name (the ones the image form and Image::save() refuse), a
+     * folder that exists on the master, another image's path, or a path that
+     * overlaps a storage sync item.
+     *
+     * @param string $path    The local path.
+     * @param string $root    The storage root of the target; '' skips the
+     *                        check for an existing folder.
+     * @param int    $ownerID An image that may hold the path already.
+     *
+     * @return string|null the reason; null when the path is allowed
+     */
+    public static function localPathAllowed(string $path, string $root = '', int $ownerID = 0): ?string
+    {
+        if ('' === $path || '' === trim($path)) {
+            return _('The image path is empty.');
+        }
+        if (false !== strpos($path, '/') || false !== strpos($path, '\\')) {
+            return _('The image path must be one folder name, without a /.');
+        }
+        if (\FOG\Util\SyncPathRules::hasControlChar($path)) {
+            return _('The image path has a control character.');
+        }
+        if ('.' === $path || '..' === $path || \FOG\Util\SyncPathRules::hasDotFolder($path)) {
+            return _('The image path has a . or .. folder. Use a path without them.');
+        }
+        $reserved = [
+            'dev',
+            'postdownloadscripts',
+            'postinitscripts',
+            ImagePull::PULL_DIR,
+            \FOG\Util\ImageChunker::CHUNK_DIR
+        ];
+        if (in_array(strtolower($path), $reserved, true)) {
+            return _('Please choose a different filename/path as this is reserved');
+        }
+        if ('' !== $root && file_exists(rtrim($root, '/') . '/' . $path)) {
+            return _('A folder with this path exists on the storage node already.');
+        }
+        $taken = self::rows(
+            'SELECT `imageID` FROM `images` WHERE `imagePath` = :p AND `imageID` <> :id LIMIT 1',
+            [':p' => $path, ':id' => $ownerID]
+        );
+        if ([] !== $taken) {
+            return _('The path requested is already in use by another image!');
+        }
+        return \FOG\Util\SyncPathRules::overlapReason(
+            $path,
+            \FOG\Items\SyncPath::itemEntries(\FOG\Items\SyncPath::others())
+        );
+    }
+    /**
+     * Rows of one SELECT.
+     *
+     * @param string $sql   The statement.
+     * @param array  $binds Its values, by name.
+     *
+     * @return array
+     */
+    public static function rows(string $sql, array $binds = []): array
+    {
+        $st = self::$DB->link()->prepare($sql);
+        $st->execute($binds);
+        return (array)$st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    /**
+     * One INSERT, UPDATE or DELETE.
+     *
+     * @param string $sql   The statement.
+     * @param array  $binds Its values, by name.
+     *
+     * @return void
+     */
+    public static function write(string $sql, array $binds = []): void
+    {
+        self::$DB->link()->prepare($sql)->execute($binds);
+    }
+    /**
+     * Sets columns of one row of a table of this feature. The column names
+     * come from the code, never from a request.
+     *
+     * @param string $table  remoteServers or remoteImages.
+     * @param string $keyCol The primary key column.
+     * @param int    $id     The key.
+     * @param array  $values column => value; null writes SQL NULL.
+     *
+     * @return void
+     */
+    public static function set(string $table, string $keyCol, int $id, array $values): void
+    {
+        $sets = [];
+        $binds = [':key' => $id];
+        $i = 0;
+        foreach ($values as $column => $value) {
+            $sets[] = '`' . $column . '` = :v' . $i;
+            $binds[':v' . $i] = $value;
+            $i++;
+        }
+        self::write(
+            'UPDATE `' . $table . '` SET ' . implode(', ', $sets) . ' WHERE `' . $keyCol . '` = :key',
+            $binds
+        );
+    }
+    /**
+     * Runs the pass: every enabled server that is ready.
+     *
+     * A server or an image that throws is logged and the pass goes on.
+     *
+     * @return void
+     */
+    public function pass(): void
+    {
+        foreach ($this->servers() as $server) {
+            if ($this->_puller->timeUp()) {
+                return;
+            }
+            try {
+                $this->_server($server);
+            } catch (\Throwable $e) {
+                $this->_puller->line(
+                    sprintf(
+                        _('The pull from the remote server %1$s stopped: %2$s'),
+                        addcslashes((string)$server['rsName'], "\0..\37\177"),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * The local image ids whose staged files stay on a storage root: the
+     * linked images that are pulling or moving there (decision 11).
+     *
+     * @param string $root The storage root, as ImagePull::sweepKey() gives it.
+     *
+     * @return array
+     */
+    public function keepIds(string $root): array
+    {
+        $keep = [];
+        $roots = [];
+        foreach (self::rows(
+            'SELECT `riLocalImageID`, `rsStorageGroupID` FROM `remoteImages` '
+            . 'JOIN `remoteServers` ON `rsID` = `riRemoteServerID` '
+            . 'WHERE `riState` IN (:pulling, :moving)',
+            [':pulling' => RemoteImage::STATE_PULLING, ':moving' => RemoteImage::STATE_MOVING]
+        ) as $row) {
+            $group = (int)$row['rsStorageGroupID'];
+            if ($group < 1) {
+                continue;
+            }
+            if (!array_key_exists($group, $roots)) {
+                $master = $this->master($group);
+                $roots[$group] = null === $master ? null : ImagePull::sweepKey($master);
+            }
+            if ($roots[$group] === $root) {
+                $keep[] = (int)$row['riLocalImageID'];
+            }
+        }
+        return $keep;
+    }
+    /**
+     * The servers that may pull: enabled, with a pin, a token and a group.
+     * A test replaces it.
+     *
+     * @return array remoteServers rows
+     */
+    protected function servers(): array
+    {
+        return self::rows(
+            'SELECT * FROM `remoteServers` WHERE `rsEnabled` = 1 AND `rsPin` <> \'\' '
+            . 'AND `rsTokenCipher` IS NOT NULL AND `rsTokenCipher` <> \'\' '
+            . 'AND `rsStorageGroupID` IS NOT NULL ORDER BY `rsID`'
+        );
+    }
+    /**
+     * The group's master on this machine. A test replaces it.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return object|null
+     */
+    protected function master(int $groupID)
+    {
+        return self::localMaster($groupID);
+    }
+    /**
+     * The pin of the key a remote server presents now. A test replaces it.
+     *
+     * @param string $url The source web root.
+     *
+     * @return string
+     */
+    protected function remotePin(string $url): string
+    {
+        return FosTlsPin::remotePin($url);
+    }
+    /**
+     * The API token of a server in the clear. A test replaces it.
+     *
+     * @param array $server The remoteServers row.
+     *
+     * @return string|null
+     */
+    protected function token(array $server): ?string
+    {
+        return RemoteSecret::decrypt((string)$server['rsTokenCipher']);
+    }
+    /**
+     * The manifest body of the local copy of an image. A test replaces it.
+     *
+     * @param int $imageID    The local image.
+     * @param int $generation Its generation.
+     *
+     * @return string|null
+     */
+    protected function localManifest(int $imageID, int $generation): ?string
+    {
+        return ContentEndpoint::manifestBody(
+            $imageID,
+            $generation,
+            ['rows' => [ContentToken::class, 'rows']]
+        );
+    }
+    /**
+     * The source of one pull. A test replaces it, to watch the gate.
+     *
+     * @param array  $srv    The server context (see _server()).
+     * @param array  $link   The remoteImages row.
+     * @param array  $grant  The grant (grantFromBody()).
+     * @param object $target The local master node.
+     *
+     * @return ImagePullRemoteSource
+     */
+    protected function source(array $srv, array $link, array $grant, $target): ImagePullRemoteSource
+    {
+        return new ImagePullRemoteSource($this, $srv, $link, $grant, $target);
+    }
+    /**
+     * The clock, in Unix seconds.
+     *
+     * @return int
+     */
+    public function clock(): int
+    {
+        return $this->_puller->clock();
+    }
+    /**
+     * Asks a source for a grant: POST <url>/api/v1/imagetransfer/{id}.
+     *
+     * @param array $srv      The server context: url, pin, token, checked.
+     * @param int   $remoteID The image on the source.
+     *
+     * @return array status, errno, error, grant (grantFromBody() or null)
+     */
+    public function requestGrant(array $srv, int $remoteID): array
+    {
+        $body = '';
+        $answer = ImagePull::fetch(
+            $srv['url'] . '/api/v1/imagetransfer/' . $remoteID,
+            self::curlOptions(
+                (string)$srv['pin'],
+                $srv['checked'],
+                (string)$srv['token'],
+                ['Accept: application/json']
+            ) + [CURLOPT_CUSTOMREQUEST => 'POST', CURLOPT_POSTFIELDS => ''],
+            function ($chunk, $status) use (&$body) {
+                if (201 !== $status || strlen($body) + strlen($chunk) > self::GRANT_MAX) {
+                    return false;
+                }
+                $body .= $chunk;
+                return true;
+            }
+        );
+        $status = (int)($answer['status'] ?? 0);
+        $error = (string)($answer['error'] ?? '');
+        return [
+            'status' => $status,
+            'errno' => (int)($answer['errno'] ?? 0),
+            'error' => $error,
+            'grant' => 201 === $status && '' === $error ? self::grantFromBody($body) : null
+        ];
+    }
+    /**
+     * Runs the pass of one server.
+     *
+     * @param array $row The remoteServers row.
+     *
+     * @return void
+     */
+    private function _server(array $row): void
+    {
+        $serverID = (int)$row['rsID'];
+        $target = $this->master((int)$row['rsStorageGroupID']);
+        if (null === $target) {
+            return;
+        }
+        $this->_puller->noteRoot($target);
+        $token = $this->token($row);
+        if (null === $token) {
+            self::set('remoteServers', 'rsID', $serverID, ['rsLastError' => 'remote_key_unusable']);
+            return;
+        }
+        $url = rtrim(trim((string)$row['rsURL']), '/');
+        $checked = self::urlAllowed($url);
+        if (null === $checked) {
+            self::set('remoteServers', 'rsID', $serverID, ['rsLastError' => 'url_not_allowed']);
+            return;
+        }
+        $srv = [
+            'id' => $serverID,
+            'name' => (string)$row['rsName'],
+            'url' => $url,
+            'pin' => (string)$row['rsPin'],
+            'token' => $token,
+            'checked' => $checked
+        ];
+        $listed = $this->_list($srv);
+        if (null === $listed) {
+            return;
+        }
+        $links = self::rows(
+            'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s ORDER BY `riID`',
+            [':s' => $serverID]
+        );
+        foreach ($links as $link) {
+            if ($this->_puller->timeUp()) {
+                return;
+            }
+            try {
+                $this->_link($srv, $link, $listed[(int)$link['riRemoteImageID']] ?? null, $target);
+            } catch (\Throwable $e) {
+                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), $e->getMessage()));
+                $this->_puller->line(
+                    sprintf(
+                        _('Image pull from %1$s: image %2$d stopped: %3$s'),
+                        addcslashes($srv['name'], "\0..\37\177"),
+                        (int)$link['riLocalImageID'],
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * Lists the images a source offers and records how the call went.
+     *
+     * @param array $srv The server context.
+     *
+     * @return array|null remote image id => the listed row; null when the
+     *                    pass of this server ends here
+     */
+    private function _list(array $srv): ?array
+    {
+        $body = '';
+        $answer = ImagePull::fetch(
+            $srv['url'] . '/api/v1/imagetransfer',
+            self::curlOptions((string)$srv['pin'], $srv['checked'], (string)$srv['token'], ['Accept: application/json']),
+            function ($chunk, $status) use (&$body) {
+                if (200 !== $status || strlen($body) + strlen($chunk) > self::LIST_MAX) {
+                    return false;
+                }
+                $body .= $chunk;
+                return true;
+            }
+        );
+        $status = (int)($answer['status'] ?? 0);
+        $errno = (int)($answer['errno'] ?? 0);
+        $error = mb_substr((string)($answer['error'] ?? ''), 0, 255);
+        $now = self::storageNow();
+        if (self::CURLE_PIN === $errno) {
+            // The source's key is not the confirmed one. Keep the new pin for
+            // an admin to compare and accept; pull nothing.
+            $pending = $this->remotePin($srv['url']);
+            self::set(
+                'remoteServers',
+                'rsID',
+                $srv['id'],
+                ['rsLastError' => 'pin_mismatch'] + (FosTlsPin::isPin($pending) ? ['rsPendingPin' => $pending] : [])
+            );
+            $this->_messageAll($srv['id'], _('The key of the source server changed. Confirm the new pin on the Remote FOG Servers page.'));
+            return null;
+        }
+        if (in_array($errno, [self::CURLE_RESOLVE, self::CURLE_CONNECT, self::CURLE_TIMEOUT], true)) {
+            self::write(
+                'UPDATE `remoteServers` SET `rsLastError` = :e, '
+                . '`rsUnreachableSince` = COALESCE(`rsUnreachableSince`, :now) WHERE `rsID` = :id',
+                [':e' => $error, ':now' => $now, ':id' => $srv['id']]
+            );
+            return null;
+        }
+        if (401 === $status || 403 === $status) {
+            self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_' . $status]);
+            $this->_messageAll(
+                $srv['id'],
+                sprintf(_('The source server refused the API token (HTTP %d).'), $status)
+            );
+            return null;
+        }
+        $doc = 200 === $status && '' === $error ? json_decode($body, true) : null;
+        if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
+            self::set(
+                'remoteServers',
+                'rsID',
+                $srv['id'],
+                ['rsLastError' => '' !== $error ? $error : ($status > 0 ? 'http_' . $status : 'no_answer')]
+            );
+            return null;
+        }
+        self::set(
+            'remoteServers',
+            'rsID',
+            $srv['id'],
+            ['rsLastContact' => $now, 'rsUnreachableSince' => null, 'rsLastError' => '']
+        );
+        $listed = [];
+        foreach ($doc['data'] as $item) {
+            if (is_array($item) && is_int($item['id'] ?? null)) {
+                $listed[$item['id']] = $item;
+            }
+        }
+        return $listed;
+    }
+    /**
+     * Decides and runs one linked image.
+     *
+     * @param array      $srv    The server context.
+     * @param array      $link   The remoteImages row.
+     * @param array|null $listed The source's row for the image; null when the
+     *                           source does not list it.
+     * @param object     $target The local master node.
+     *
+     * @return void
+     */
+    private function _link(array $srv, array $link, ?array $listed, $target): void
+    {
+        $linkID = (int)$link['riID'];
+        $state = (string)$link['riState'];
+        $localID = (int)$link['riLocalImageID'];
+        if (null === $listed) {
+            // A half-moved image stays disabled and moving: its folder holds
+            // files of two generations.
+            if (RemoteImage::STATE_MOVING === $state) {
+                $this->_message($linkID, _('The source no longer lists this image. The image stays disabled until a pull finishes.'));
+            } elseif (RemoteImage::STATE_GONE !== $state) {
+                self::set(
+                    'remoteImages',
+                    'riID',
+                    $linkID,
+                    ['riState' => RemoteImage::STATE_GONE, 'riMessage' => _('The source no longer lists this image.')]
+                );
+            }
+            return;
+        }
+        $generation = (int)($listed['generation'] ?? 0);
+        $resume = in_array($state, [RemoteImage::STATE_PULLING, RemoteImage::STATE_MOVING], true);
+        // An auto link that failed at this listed generation waits for the
+        // source to change; Pull now (riPullRequested) still runs it.
+        $failedHere = RemoteImage::STATE_FAILED === $state
+            && null !== $link['riPullGeneration']
+            && $generation === (int)$link['riPullGeneration'];
+        $auto = 1 === (int)$link['riAuto']
+            && !$failedHere
+            && (null === $link['riRemoteGeneration'] || $generation !== (int)$link['riRemoteGeneration']);
+        // An auto image at the source's generation, idle: list only.
+        if (!$resume && 1 !== (int)$link['riPullRequested'] && !$auto) {
+            return;
+        }
+        if (empty($listed['transferable'])) {
+            $this->_message($linkID, _('The source has no verified copy of this image now.'));
+            return;
+        }
+        if (!$resume) {
+            $localGeneration = self::imageGeneration($localID);
+            $reason = self::conflict($link, $localGeneration, $this->localManifest($localID, $localGeneration));
+            if (null !== $reason) {
+                self::set('remoteImages', 'riID', $linkID, ['riState' => RemoteImage::STATE_CONFLICT, 'riMessage' => $reason]);
+                return;
+            }
+        }
+        $result = $this->requestGrant($srv, (int)$link['riRemoteImageID']);
+        $status = $result['status'];
+        if (in_array($status, [404, 403, 409], true)) {
+            // Gone from the source's side; a half-moved image keeps its state.
+            if (RemoteImage::STATE_MOVING === $state) {
+                $this->_message($linkID, sprintf(_('The source refused a grant (HTTP %d). The image stays disabled until a pull finishes.'), $status));
+            } else {
+                self::set(
+                    'remoteImages',
+                    'riID',
+                    $linkID,
+                    ['riState' => RemoteImage::STATE_GONE, 'riMessage' => sprintf(_('The source refused a grant (HTTP %d).'), $status)]
+                );
+            }
+            return;
+        }
+        if (401 === $status) {
+            self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_401']);
+            $this->_message($linkID, _('The source server refused the API token (HTTP 401).'));
+            return;
+        }
+        if (201 !== $status || 0 !== $result['errno'] || '' !== $result['error']) {
+            $this->_message(
+                $linkID,
+                sprintf(
+                    _('Paused: the grant request failed: %s'),
+                    mb_substr('' !== $result['error'] ? $result['error'] : 'HTTP ' . $status, 0, 300)
+                )
+            );
+            return;
+        }
+        if (null === $result['grant']) {
+            $this->_message($linkID, _('The source sent a grant that cannot be used.'));
+            return;
+        }
+        $grant = $result['grant'];
+        // The state before the pull. A half-moved image stays moving.
+        self::write(
+            'UPDATE `remoteImages` SET `riState` = IF(`riState` = :moving, :moving2, :pulling), '
+            . '`riPullGeneration` = :g, `riLastAttempt` = :now, `riMessage` = \'\' WHERE `riID` = :id',
+            [
+                ':moving' => RemoteImage::STATE_MOVING,
+                ':moving2' => RemoteImage::STATE_MOVING,
+                ':pulling' => RemoteImage::STATE_PULLING,
+                ':g' => $grant['generation'],
+                ':now' => self::storageNow(),
+                ':id' => $linkID
+            ]
+        );
+        $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
+        $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+    }
+    /**
+     * The generation of a local image.
+     *
+     * @param int $imageID The image.
+     *
+     * @return int
+     */
+    public static function imageGeneration(int $imageID): int
+    {
+        $rows = self::rows(
+            'SELECT `imageGeneration` FROM `images` WHERE `imageID` = :id',
+            [':id' => $imageID]
+        );
+        return isset($rows[0]) ? (int)$rows[0]['imageGeneration'] : 0;
+    }
+    /**
+     * Sets the message of one linked image.
+     *
+     * @param int    $linkID  The remoteImages row.
+     * @param string $message The message.
+     *
+     * @return void
+     */
+    private function _message(int $linkID, string $message): void
+    {
+        self::set('remoteImages', 'riID', $linkID, ['riMessage' => mb_substr($message, 0, 1000)]);
+    }
+    /**
+     * Sets the message of every linked image of a server.
+     *
+     * @param int    $serverID The server.
+     * @param string $message  The message.
+     *
+     * @return void
+     */
+    private function _messageAll(int $serverID, string $message): void
+    {
+        self::write(
+            'UPDATE `remoteImages` SET `riMessage` = :m WHERE `riRemoteServerID` = :s',
+            [':m' => mb_substr($message, 0, 1000), ':s' => $serverID]
+        );
+    }
+}

@@ -66,6 +66,14 @@ class ChunkPull extends ImagePull
     {
         $this->stallSeconds = $s;
     }
+    // The remote pass (ADR 0055) has its own tests; this one is the node pull.
+    protected function remotePass(): void
+    {
+    }
+    protected function remoteKeep(string $root): array
+    {
+        return [];
+    }
     protected function eligible(int $nodeID, int $imageID): bool
     {
         return 10 === $imageID;

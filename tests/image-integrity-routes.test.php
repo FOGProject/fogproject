@@ -138,6 +138,24 @@ $t->check(
         && 'pending' === $rows[3]['state'] && true === $rows[3]['requested']
 );
 $t->check('one statement reads the rows', 1 === count($sql));
+// The REST API's state enum has no Pulling (ADR 0055): the routes show a
+// pulling row as Not Verified and leave every other row alone.
+$api = ImageIntegrity::apiRows([
+    ['nodeID' => 1, 'state' => ImageIntegrity::PULLING, 'label' => 'Pulling'],
+    ['nodeID' => 2, 'state' => ImageIntegrity::VERIFIED, 'label' => 'Verified'],
+]);
+$t->check(
+    'apiRows(): a Pulling row is Not Verified for the API, a Verified row is untouched',
+    ImageIntegrity::NOT_VERIFIED === $api[0]['state'] && 'Not Verified' === $api[0]['label']
+        && ImageIntegrity::VERIFIED === $api[1]['state']
+);
+// Read by reflection so the constant's value is not folded into the check.
+$apiStates = (array)(new \ReflectionClass(ImageIntegrity::class))->getConstant('API_STATES');
+$t->check(
+    'the OpenAPI state enum is the old seven: no pulling',
+    !in_array(ImageIntegrity::PULLING, array_keys($apiStates), true)
+        && 7 === count($apiStates)
+);
 $t->check(
     'it selects no node credential',
     1 !== preg_match('/ngm(User|Pass|Key)/', $sql[0])
@@ -294,6 +312,9 @@ eval(
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
     . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    // The REST routes map a Pulling row through the real apiRows() (its own
+    // check is below); the stub passes the rows through.
+    . '  public static function apiRows(array $rows) { return $rows; }'
     // The real audit row of a request, shared by the page and the route.
     . FogTestHarness::liftMethod($web . '/src/Util/ImageIntegrity.php', 'requestAuditRow')
     . '}'

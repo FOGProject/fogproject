@@ -98,6 +98,37 @@ class FosTlsPin
     }
 
     /**
+     * The bare pin of the key a REMOTE server presents, or ''.
+     *
+     * The first look at another FOG server's key, which an admin compares with
+     * the pin its Certificates page shows before the puller trusts it (ADR
+     * 0055, trust on first use). Unlike localPin() it reads a key that is NOT
+     * on this machine, so the URL must pass RemotePull::urlAllowed() (https,
+     * no userinfo, no loopback, link-local or unspecified address), and the
+     * connection goes to the address that check resolved, so a second name
+     * lookup cannot point it elsewhere. It opens a TLS socket only and never
+     * sends an HTTP request. Verification is off: the pin is what is read.
+     *
+     * @param string $url     the source's https web root
+     * @param int    $timeout connect timeout in seconds
+     *
+     * @return string the base64 SHA-256, or ''
+     */
+    public static function remotePin(string $url, int $timeout = 10): string
+    {
+        $checked = \FOG\Service\RemotePull::urlAllowed($url);
+        if (null === $checked) {
+            return '';
+        }
+        return self::_servedKeyPin(
+            $checked['ip'],
+            $checked['port'],
+            $checked['host'],
+            (int)$timeout
+        );
+    }
+
+    /**
      * The pin of the public key in a certificate request, or ''.
      *
      * service/nodecert.php saves this to the node's tlsPin when it issues the
@@ -189,10 +220,11 @@ class FosTlsPin
      * @param int    $port    TLS port
      * @param string $name    server name to send, so a name-based vhost
      *                        answers with the certificate FOS will see
+     * @param int    $timeout connect timeout in seconds
      *
      * @return string
      */
-    private static function _servedKeyPin($connect, $port, $name)
+    private static function _servedKeyPin($connect, $port, $name, $timeout = 2)
     {
         $context = stream_context_create(
             [
@@ -210,7 +242,7 @@ class FosTlsPin
             sprintf('ssl://%s:%d', $target, $port),
             $errno,
             $errstr,
-            2,
+            $timeout,
             STREAM_CLIENT_CONNECT,
             $context
         );

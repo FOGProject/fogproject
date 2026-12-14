@@ -4115,7 +4115,7 @@ class OpenAPI extends FOGBase
                                 'enabled' => ['type' => 'boolean'],
                                 'state' => [
                                     'type' => 'string',
-                                    'enum' => array_keys(ImageIntegrity::STATES)
+                                    'enum' => array_keys(ImageIntegrity::API_STATES)
                                 ],
                                 'label' => ['type' => 'string'],
                                 'requested' => ['type' => 'boolean'],

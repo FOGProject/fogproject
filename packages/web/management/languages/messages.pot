@@ -932,6 +932,9 @@ msgstr ""
 msgid "A folder in the path %s, or something below it, is a symlink."
 msgstr ""
 
+msgid "A folder with this path exists on the storage node already."
+msgstr ""
+
 msgid "A group already exists with this name!"
 msgstr ""
 
@@ -978,6 +981,9 @@ msgid "A host with that name already exists"
 msgstr ""
 
 msgid "A host with this mac already exists with name"
+msgstr ""
+
+msgid "A link could not be deleted."
 msgstr ""
 
 msgid "A link-local address cannot be a storage node address"
@@ -1196,6 +1202,10 @@ msgstr ""
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, php-format
+msgid "A server named %s exists already."
+msgstr ""
+
 msgid "A session id is required."
 msgstr ""
 
@@ -1384,6 +1394,9 @@ msgstr ""
 msgid "API route is not mapped to a permission"
 msgstr ""
 
+msgid "API token"
+msgstr ""
+
 #, php-format
 msgid "API token issued for %s."
 msgstr ""
@@ -1417,6 +1430,15 @@ msgid "Absent"
 msgstr ""
 
 msgid "Absent removes the package if it is installed."
+msgstr ""
+
+msgid "Accept Fail"
+msgstr ""
+
+msgid "Accept Success"
+msgstr ""
+
+msgid "Accept source copy"
 msgstr ""
 
 msgid "Accepted for v6."
@@ -1562,6 +1584,9 @@ msgstr ""
 msgid "Add a Server Name"
 msgstr ""
 
+msgid "Add a remote FOG server"
+msgstr ""
+
 msgid "Add an address range before you enable this scope."
 msgstr ""
 
@@ -1638,6 +1663,9 @@ msgid "Add selected"
 msgstr ""
 
 msgid "Add selected as groups"
+msgstr ""
+
+msgid "Add server"
 msgstr ""
 
 msgid "Add site failed!"
@@ -2029,6 +2057,10 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, php-format
+msgid "An image named %s exists already."
+msgstr ""
+
 msgid "An image with every field null: the session has no image."
 msgstr ""
 
@@ -2414,6 +2446,12 @@ msgid "Auto Logout Settings"
 msgstr ""
 
 msgid "Auto Logout Time"
+msgstr ""
+
+msgid "Auto Update Fail"
+msgstr ""
+
+msgid "Auto Update Success"
 msgstr ""
 
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
@@ -3346,6 +3384,9 @@ msgstr ""
 msgid "Common name (CN)"
 msgstr ""
 
+msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
+msgstr ""
+
 msgid "Complete"
 msgstr ""
 
@@ -3400,6 +3441,12 @@ msgstr ""
 msgid "Confirm each new VLAN on the VLANs page after the service applies it."
 msgstr ""
 
+msgid "Confirm new pin"
+msgstr ""
+
+msgid "Confirm pin"
+msgstr ""
+
 msgid "Confirm power action"
 msgstr ""
 
@@ -3418,6 +3465,12 @@ msgstr ""
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr ""
 
+msgid "Confirm the pin and save a token first."
+msgstr ""
+
+msgid "Confirm the pin of the source before you save a token."
+msgstr ""
+
 #, php-format
 msgid "Confirm you would like to delete this %s"
 msgstr ""
@@ -3432,6 +3485,9 @@ msgid "Confirmed"
 msgstr ""
 
 msgid "Confirmed by"
+msgstr ""
+
+msgid "Confirmed pin:"
 msgstr ""
 
 msgid "Conflict"
@@ -4222,11 +4278,17 @@ msgstr ""
 msgid "Delete selected"
 msgstr ""
 
+msgid "Delete server"
+msgstr ""
+
 msgid "Delete sync items one at a time, from each item's page."
 msgstr ""
 
 #, php-format
 msgid "Delete the script %s? This cannot be undone."
+msgstr ""
+
+msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
 
 msgid "Delete this version"
@@ -4664,6 +4726,9 @@ msgid "Edit groups"
 msgstr ""
 
 msgid "Edit selected hosts"
+msgstr ""
+
+msgid "Edit this server"
 msgstr ""
 
 #. translators: %d is the number of selected hosts
@@ -5897,6 +5962,9 @@ msgstr ""
 msgid "Go to line %d"
 msgstr ""
 
+msgid "Gone from the source"
+msgstr ""
+
 msgid "Got in line at"
 msgstr ""
 
@@ -6660,6 +6728,10 @@ msgid "Image"
 msgstr ""
 
 #, php-format
+msgid "Image %1$s: %2$s"
+msgstr ""
+
+#, php-format
 msgid "Image %1$s: %2$s built from chunks: %3$d taken locally, %4$d downloaded, %5$d of %6$d bytes downloaded"
 msgstr ""
 
@@ -6725,6 +6797,10 @@ msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
+msgstr ""
+
+#, php-format
+msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 msgid "Image Associated"
@@ -6830,6 +6906,9 @@ msgstr ""
 msgid "Image architecture"
 msgstr ""
 
+msgid "Image created. It is pulled at the next pass."
+msgstr ""
+
 msgid "Image generation"
 msgstr ""
 
@@ -6854,6 +6933,13 @@ msgstr ""
 msgid "Image is protected and cannot be deleted"
 msgstr ""
 
+msgid "Image name"
+msgstr ""
+
+#, php-format
+msgid "Image pull from %1$s: image %2$d stopped: %3$s"
+msgstr ""
+
 #, php-format
 msgid "Image pull helper stopped: %s"
 msgstr ""
@@ -6866,6 +6952,9 @@ msgid "Image replication is turned off."
 msgstr ""
 
 msgid "Image to deploy"
+msgstr ""
+
+msgid "Image unlinked."
 msgstr ""
 
 msgid "Image update failed!"
@@ -7753,10 +7842,16 @@ msgstr ""
 msgid "Last check-in"
 msgstr ""
 
+msgid "Last contact:"
+msgstr ""
+
 msgid "Last deployed"
 msgstr ""
 
 msgid "Last error"
+msgstr ""
+
+msgid "Last error:"
 msgstr ""
 
 msgid "Last flush"
@@ -8054,6 +8149,9 @@ msgstr ""
 msgid "List FOS Secrets"
 msgstr ""
 
+msgid "List Remote FOG Servers"
+msgstr ""
+
 msgid "List of MACs"
 msgstr ""
 
@@ -8102,10 +8200,19 @@ msgstr ""
 msgid "Loading data to field"
 msgstr ""
 
+msgid "Local copy"
+msgstr ""
+
+msgid "Local copy changed"
+msgstr ""
+
 msgid "Local domain"
 msgstr ""
 
 msgid "Local files"
+msgstr ""
+
+msgid "Local image path"
 msgstr ""
 
 msgid "Location"
@@ -8635,6 +8742,9 @@ msgstr ""
 msgid "Move up"
 msgstr ""
 
+msgid "Moving files"
+msgstr ""
+
 msgid "Multicast"
 msgstr ""
 
@@ -8807,6 +8917,9 @@ msgid "Never returned by the API."
 msgstr ""
 
 msgid "Never the secret, its hash or its ciphertext."
+msgstr ""
+
+msgid "New"
 msgstr ""
 
 msgid "New Address"
@@ -9165,6 +9278,9 @@ msgstr ""
 msgid "No release was selected"
 msgstr ""
 
+msgid "No remote server is set up."
+msgstr ""
+
 msgid "No report text supplied"
 msgstr ""
 
@@ -9321,6 +9437,9 @@ msgstr ""
 msgid "No such image."
 msgstr ""
 
+msgid "No such linked image."
+msgstr ""
+
 msgid "No such multicast session."
 msgstr ""
 
@@ -9328,6 +9447,9 @@ msgid "No such object."
 msgstr ""
 
 msgid "No such route."
+msgstr ""
+
+msgid "No such server."
 msgstr ""
 
 msgid "No such task."
@@ -9496,6 +9618,10 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 msgid "Not discovered"
+msgstr ""
+
+#, php-format
+msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
 msgstr ""
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
@@ -10237,6 +10363,18 @@ msgstr ""
 msgid "Paused"
 msgstr ""
 
+#, php-format
+msgid "Paused: the grant request failed: %s"
+msgstr ""
+
+#, php-format
+msgid "Paused: the manifest request failed (%s). The next pass resumes the pull."
+msgstr ""
+
+#, php-format
+msgid "Paused: the request for %1$s failed (%2$s). The next pass resumes the pull."
+msgstr ""
+
 msgid "Pending"
 msgstr ""
 
@@ -10321,8 +10459,23 @@ msgstr ""
 msgid "Pick at least one permission."
 msgstr ""
 
+msgid "Pin Confirm Fail"
+msgstr ""
+
+msgid "Pin Confirm Success"
+msgstr ""
+
+msgid "Pin confirmed."
+msgstr ""
+
+msgid "Pin from the source server"
+msgstr ""
+
 #, php-format
 msgid "Pin of %s updated"
+msgstr ""
+
+msgid "Pin the source presents now:"
 msgstr ""
 
 msgid "Ping Hosts"
@@ -10868,7 +11021,44 @@ msgstr ""
 msgid "Publisher"
 msgstr ""
 
+msgid "Pull"
+msgstr ""
+
+msgid "Pull Fail"
+msgstr ""
+
+msgid "Pull Pick Fail"
+msgstr ""
+
+msgid "Pull Pick Success"
+msgstr ""
+
+msgid "Pull Success"
+msgstr ""
+
+msgid "Pull again when the source has a new generation"
+msgstr ""
+
 msgid "Pull images over HTTPS"
+msgstr ""
+
+msgid "Pull into storage group"
+msgstr ""
+
+msgid "Pull now"
+msgstr ""
+
+msgid "Pull this image"
+msgstr ""
+
+msgid "Pulled from"
+msgstr ""
+
+#, php-format
+msgid "Pulled from %1$s (%2$s)"
+msgstr ""
+
+msgid "Pulling"
 msgstr ""
 
 msgid "Pushbullet Accounts"
@@ -10972,6 +11162,9 @@ msgid "Reading the DHCP leases failed"
 msgstr ""
 
 msgid "Ready"
+msgstr ""
+
+msgid "Ready to pull"
 msgstr ""
 
 msgid "Real Time"
@@ -11176,6 +11369,12 @@ msgid "Reloaded %d setting(s) into cache"
 msgstr ""
 
 msgid "Remember Me"
+msgstr ""
+
+msgid "Remote FOG Servers"
+msgstr ""
+
+msgid "Remote FOG Servers (pull image bytes from another FOG server)"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -11839,6 +12038,9 @@ msgstr ""
 msgid "Save a secret"
 msgstr ""
 
+msgid "Save an API token of the source. The token is tested before it is saved and is never shown again."
+msgstr ""
+
 msgid "Save changes"
 msgstr ""
 
@@ -11854,6 +12056,9 @@ msgstr ""
 msgid "Save the site before setting catch-all"
 msgstr ""
 
+msgid "Save token and test"
+msgstr ""
+
 msgid "Saved"
 msgstr ""
 
@@ -11861,6 +12066,9 @@ msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
 msgid "Saved filters for one grid"
+msgstr ""
+
+msgid "Saved."
 msgstr ""
 
 msgid "Saved. It takes effect the next time the installer runs."
@@ -12272,6 +12480,18 @@ msgstr ""
 msgid "Server"
 msgstr ""
 
+msgid "Server Add Fail"
+msgstr ""
+
+msgid "Server Add Success"
+msgstr ""
+
+msgid "Server Delete Fail"
+msgstr ""
+
+msgid "Server Delete Success"
+msgstr ""
+
 msgid "Server Information"
 msgstr ""
 
@@ -12279,6 +12499,15 @@ msgid "Server URI"
 msgstr ""
 
 msgid "Server URL"
+msgstr ""
+
+msgid "Server Update Fail"
+msgstr ""
+
+msgid "Server Update Success"
+msgstr ""
+
+msgid "Server added. Compare its pin and confirm it."
 msgstr ""
 
 msgid "Server appears to be offline or unavailable!"
@@ -12289,6 +12518,9 @@ msgstr ""
 
 #, php-format
 msgid "Server default (%s)"
+msgstr ""
+
+msgid "Server deleted!"
 msgstr ""
 
 msgid "Server facts. Every field is a string, and is empty rather than absent when the installer has not published it yet."
@@ -12311,6 +12543,9 @@ msgid "Server paging bounds. Also published as x-fog-paging at the root of this 
 msgstr ""
 
 msgid "Server status, export and metadata."
+msgstr ""
+
+msgid "Server updated!"
 msgstr ""
 
 msgid "Server version and paging bounds"
@@ -12483,6 +12718,9 @@ msgid "Show"
 msgstr ""
 
 msgid "Show password"
+msgstr ""
+
+msgid "Show source images"
 msgstr ""
 
 msgid "Show with"
@@ -12993,6 +13231,9 @@ msgstr ""
 msgid "Source"
 msgstr ""
 
+msgid "Source Images Fail"
+msgstr ""
+
 msgid "Space variable must be boolean"
 msgstr ""
 
@@ -13124,6 +13365,10 @@ msgid "Stop managing (leave installed)"
 msgstr ""
 
 msgid "Stop snapins if this fails"
+msgstr ""
+
+#, php-format
+msgid "Stopped: %s"
 msgstr ""
 
 msgid "Storage"
@@ -13319,6 +13564,9 @@ msgid "Storage Sync updated!"
 msgstr ""
 
 msgid "Storage group"
+msgstr ""
+
+msgid "Storage group:"
 msgstr ""
 
 msgid "Storage nodes"
@@ -14073,6 +14321,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr ""
 
+msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
+msgstr ""
+
 msgid "The TLS pin of the chosen node, the base64 of a SHA-256."
 msgstr ""
 
@@ -14130,6 +14381,12 @@ msgid "The address is no longer kept for this client."
 msgstr ""
 
 msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
+msgid "The address must be an https address of another machine, with no user name in it."
+msgstr ""
+
+msgid "The address of this server is not allowed."
 msgstr ""
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
@@ -14266,6 +14523,9 @@ msgid "The certificate this server publishes for clients does not pair with the 
 msgstr ""
 
 msgid "The certificate was refused"
+msgstr ""
+
+msgid "The change could not be saved."
 msgstr ""
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
@@ -14466,6 +14726,9 @@ msgstr ""
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
+msgid "The files of the local copy changed since the last pull. Accept the source copy to replace it."
+msgstr ""
+
 #, php-format
 msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
 msgstr ""
@@ -14609,6 +14872,9 @@ msgstr ""
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
+msgid "The image could not be unlinked."
+msgstr ""
+
 msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
 msgstr ""
 
@@ -14638,6 +14904,10 @@ msgid "The image name %s has a control character."
 msgstr ""
 
 #, php-format
+msgid "The image name must be 1 to %d characters."
+msgstr ""
+
+#, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
 
@@ -14654,7 +14924,19 @@ msgstr ""
 msgid "The image path cannot be used"
 msgstr ""
 
+msgid "The image path has a . or .. folder. Use a path without them."
+msgstr ""
+
+msgid "The image path has a control character."
+msgstr ""
+
+msgid "The image path is empty."
+msgstr ""
+
 msgid "The image path is not valid."
+msgstr ""
+
+msgid "The image path must be one folder name, without a /."
 msgstr ""
 
 msgid "The image pull helper could not be started"
@@ -14734,6 +15016,12 @@ msgstr ""
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
+msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
+msgstr ""
+
+msgid "The key of the source server does not match the confirmed pin."
+msgstr ""
+
 msgid "The key will be assigned to registered hosts when a"
 msgstr ""
 
@@ -14752,6 +15040,9 @@ msgstr ""
 msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<window seconds>` (draft-ietf-httpapi-ratelimit-headers). Sent on every limited response, a success included. A request on /agent/v1/ or with a session cookie is not limited and carries neither header."
 msgstr ""
 
+msgid "The link could not be saved."
+msgstr ""
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -14759,6 +15050,15 @@ msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
 msgid "The live identity matches the certificate principal."
+msgstr ""
+
+msgid "The local copy changed. Accept the source copy first."
+msgstr ""
+
+msgid "The local copy has no verified file list. Verify the image first."
+msgstr ""
+
+msgid "The local copy was changed since the last pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
@@ -14794,6 +15094,9 @@ msgstr ""
 msgid "The manifest cannot be read"
 msgstr ""
 
+msgid "The manifest does not match the grant"
+msgstr ""
+
 msgid "The manifest does not match the versionData hash"
 msgstr ""
 
@@ -14811,6 +15114,12 @@ msgid "The manifest request failed: %s"
 msgstr ""
 
 msgid "The manual enrollment steps below are unaffected."
+msgstr ""
+
+msgid "The master node of the storage group is not on this machine."
+msgstr ""
+
+msgid "The master node of this storage group is not on this machine."
 msgstr ""
 
 msgid "The menu item to clone does not exist."
@@ -14841,6 +15150,9 @@ msgid "The name does not match the interface. Type the name exactly."
 msgstr ""
 
 msgid "The name is blank."
+msgstr ""
+
+msgid "The name must be 1 to 255 characters."
 msgstr ""
 
 msgid "The name must be text of 255 characters or fewer."
@@ -14883,6 +15195,9 @@ msgid "The next number changed after this page loaded. It is now %s. Reload the 
 msgstr ""
 
 msgid "The next number must be a whole number, zero or more."
+msgstr ""
+
+msgid "The next pass replaces the local copy."
 msgstr ""
 
 msgid "The node accepted the password but not the FOG SSH key"
@@ -15047,6 +15362,9 @@ msgstr ""
 msgid "The payload bytes."
 msgstr ""
 
+msgid "The pin does not match the key the source presented. Nothing was confirmed."
+msgstr ""
+
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
@@ -15109,6 +15427,13 @@ msgid "The provider returned a configuration for a different issuer"
 msgstr ""
 
 msgid "The public half of the keypair fog-client encrypts its check-in to."
+msgstr ""
+
+#, php-format
+msgid "The pull from the remote server %1$s stopped: %2$s"
+msgstr ""
+
+msgid "The pull starts at the next pass."
 msgstr ""
 
 msgid "The record could not be written."
@@ -15235,6 +15560,9 @@ msgstr ""
 msgid "The saved filter."
 msgstr ""
 
+msgid "The saved token cannot be read. Save it again."
+msgstr ""
+
 msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
 msgstr ""
 
@@ -15315,6 +15643,9 @@ msgid "The sender paused it after many failed deliveries. Resuming sets the coun
 msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
+msgstr ""
+
+msgid "The server could not be deleted."
 msgstr ""
 
 #, php-format
@@ -15442,6 +15773,53 @@ msgstr ""
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source accepted the token. It is saved."
+msgstr ""
+
+msgid "The source does not list this image."
+msgstr ""
+
+msgid "The source has no verified copy of this image now."
+msgstr ""
+
+msgid "The source no longer lists this image."
+msgstr ""
+
+msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
+msgstr ""
+
+#, php-format
+msgid "The source refused a grant (HTTP %d)."
+msgstr ""
+
+#, php-format
+msgid "The source refused a grant (HTTP %d). The image stays disabled until a pull finishes."
+msgstr ""
+
+msgid "The source sent a grant that cannot be used."
+msgstr ""
+
+#, php-format
+msgid "The source server did not answer as expected: %s"
+msgstr ""
+
+#, php-format
+msgid "The source server refused the API token (HTTP %d)."
+msgstr ""
+
+msgid "The source server refused the API token (HTTP 401)."
+msgstr ""
+
+#, php-format
+msgid "The source server refused the token (HTTP %d)."
+msgstr ""
+
+msgid "The source server sent a larger answer than this server accepts."
+msgstr ""
+
+msgid "The source server sent a list that cannot be read."
+msgstr ""
+
 msgid "The stable machine key, such as host.not_found or validation.required."
 msgstr ""
 
@@ -15503,10 +15881,17 @@ msgstr ""
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
+msgid "The token could not be protected, so nothing was saved."
+msgstr ""
+
 msgid "The token expired"
 msgstr ""
 
 msgid "The token is not valid"
+msgstr ""
+
+#, php-format
+msgid "The token must be 1 to %d bytes."
 msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
@@ -15573,6 +15958,9 @@ msgid "The version data lists no version"
 msgstr ""
 
 msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
+msgstr ""
+
+msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
 msgid "The web application can read the following private keys. It should not be able to read any of them, and anything able to run code in this web application can copy them."
@@ -15669,6 +16057,9 @@ msgid "There is no history to delete."
 msgstr ""
 
 msgid "There is no manifest yet."
+msgstr ""
+
+msgid "There is no pin to confirm."
 msgstr ""
 
 msgid "There is no relay scope yet."
@@ -15880,6 +16271,15 @@ msgid "This identity is linked to a different FOG account"
 msgstr ""
 
 msgid "This identity is linked to more than one FOG account"
+msgstr ""
+
+msgid "This image has no conflict."
+msgstr ""
+
+msgid "This image is picked already."
+msgstr ""
+
+msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
 msgid "This installation process may take a few minutes"
@@ -16157,7 +16557,19 @@ msgstr ""
 msgid "This server has no hostname"
 msgstr ""
 
+#, php-format
+msgid "This server has no image type named %s."
+msgstr ""
+
 msgid "This server has no interface with this name."
+msgstr ""
+
+#, php-format
+msgid "This server has no operating system named %s."
+msgstr ""
+
+#, php-format
+msgid "This server has no partition type named %s."
 msgstr ""
 
 msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
@@ -16332,6 +16744,12 @@ msgid "Token Revoke Fail"
 msgstr ""
 
 msgid "Token Revoke Success"
+msgstr ""
+
+msgid "Token Save Fail"
+msgstr ""
+
+msgid "Token Save Success"
 msgstr ""
 
 msgid "Token created. Copy it now."
@@ -16725,6 +17143,27 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
+msgid "Unlink"
+msgstr ""
+
+msgid "Unlink Fail"
+msgstr ""
+
+msgid "Unlink Success"
+msgstr ""
+
+msgid "Unlink its images before you change the address."
+msgstr ""
+
+msgid "Unlink its images before you change the storage group."
+msgstr ""
+
+msgid "Unlink this image? It stays on this server as a local image."
+msgstr ""
+
+msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
+msgstr ""
+
 msgid "Unmark selected client ignore"
 msgstr ""
 
@@ -16738,6 +17177,9 @@ msgid "Unpaged and uncapped -- the cheap way to enumerate a large table. Accepts
 msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
+msgstr ""
+
+msgid "Unreachable since:"
 msgstr ""
 
 msgid "Unregistered"
@@ -16775,6 +17217,9 @@ msgid "Unversioned (frozen) contract"
 msgstr ""
 
 msgid "Up"
+msgstr ""
+
+msgid "Up to date"
 msgstr ""
 
 msgid "Up, port closed"
@@ -17198,6 +17643,9 @@ msgstr ""
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting: a task uses this image"
+msgstr ""
+
 msgid "Wake On Lan"
 msgstr ""
 
@@ -17245,6 +17693,9 @@ msgid "Web CA plus the root that anchors it -- what a client needs to verify thi
 msgstr ""
 
 msgid "Web Server"
+msgstr ""
+
+msgid "Web address"
 msgstr ""
 
 msgid "Web server certificate"
@@ -18558,6 +19009,9 @@ msgid "rejoin result unknown"
 msgstr ""
 
 msgid "relative to each storage node's FTP path, for example drivers"
+msgstr ""
+
+msgid "remote.key is missing, so no token can be saved. Run the FOG installer again to create it."
 msgstr ""
 
 msgid "removed"
