@@ -868,6 +868,12 @@ $t->check(
     'test: a token that cannot read hosts warns that Pull group needs host.view',
     200 === $status && 'warn' === ($levels($body)[3] ?? '') && false !== strpos($texts($body), 'host.view')
 );
+$hostCheck = $body['data'][3] ?? [];
+$t->check(
+    'test: the host.view step is on the source and links to its user list',
+    'source' === ($hostCheck['side'] ?? '') && '' !== ($hostCheck['fix'] ?? '')
+    && RSP_URL . '/management/index.php?node=user&sub=list' === ($hostCheck['link'] ?? '')
+);
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
 list($status, $body) = $call('testServer', [], ['id' => 9]);
@@ -883,6 +889,11 @@ list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: image replication off fails and names the setting',
     'fail' === (array_slice($levels($body), -1)[0] ?? '') && false !== strpos($texts($body), 'SYNCREPLICATORIMAGESENABLED')
+);
+$replCheck = array_slice((array)($body['data'] ?? []), -1)[0] ?? [];
+$t->check(
+    'test: the replication step is here and links to FOG Settings',
+    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings' === ($replCheck['link'] ?? '')
 );
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
 \FOG\Base\FOGBase::clearSettingsCache();

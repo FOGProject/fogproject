@@ -243,7 +243,9 @@
     showImages($(this).closest('.remoteserver-card'));
   });
 
-  // Test: one line per check, with an icon for ok, warn and fail.
+  // Test: the setup checklist, grouped by where each step is done. A missing
+  // step shows what to do and a link to the existing page; Test again
+  // rechecks. Only a page here (?node=) or the source's https page is linked.
   root.on('click', '.remoteserver-test-run', function() {
     var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-test'),
       icons = {
@@ -256,8 +258,27 @@
       if (err) {
         return;
       }
-      $.each(res.data || [], function(i, c) {
-        html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message) + '</li>';
+      $.each(['source', 'here'], function(i, side) {
+        var items = $.grep(res.data || [], function(c) {
+          return c.side === side;
+        });
+        if (!items.length) {
+          return;
+        }
+        html += '<li class="fw-bold mt-1">' + e(t('side-' + side)) + '</li>';
+        $.each(items, function(j, c) {
+          var link = String(c.link || ''), remote = 0 === link.indexOf('https://');
+          html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message);
+          if (c.fix) {
+            html += '<div class="ms-4 text-muted">' + e(c.fix);
+            if (remote || 0 === link.indexOf('?node=')) {
+              html += ' <a href="' + e(link) + '"' + (remote ? ' target="_blank" rel="noopener noreferrer"' : '')
+                + '>' + e(t(remote ? 'open-source' : 'open-page')) + '</a>';
+            }
+            html += '</div>';
+          }
+          html += '</li>';
+        });
       });
       box.html(html);
     });

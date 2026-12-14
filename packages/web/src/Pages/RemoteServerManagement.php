@@ -198,6 +198,10 @@ class RemoteServerManagement extends FOGPage
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
                     'test' => _('Test'),
+                    'side-source' => _('On the source server'),
+                    'side-here' => _('On this server'),
+                    'open-source' => _('Open the page on the source'),
+                    'open-page' => _('Open the page'),
                     'pull-group' => _('Pull group'),
                     'col-group' => _('Host group'),
                     'confirm-pull-group' => _('Pull this group and its hosts? A group or host whose name exists here is skipped.'),
@@ -1036,12 +1040,16 @@ class RemoteServerManagement extends FOGPage
         }
     }
     /**
-     * Tests a server: what a pull from it needs, each check with a message.
+     * The setup checklist of a server: what a pull from it needs.
      *
-     * Reads only. On the source: the pin, the image list and two exports
-     * narrowed to a group name no one has, so a 404 proves the token may
-     * read groups and hosts. Here: the storage group master, its free space
-     * and the replicator switches. Each check is ok, warn or fail.
+     * Reads only, and sets nothing: a missing step names what to do and links
+     * to the existing page, on the source or here. On the source: the pin,
+     * the image list and two exports narrowed to a group name no one has, so
+     * a 404 proves the token may read groups and hosts. Here: the storage
+     * group master, its free space and the replicator switches.
+     *
+     * Each check: level (ok, warn or fail), side (source or here), message,
+     * and for a missing step fix and link.
      *
      * @return void
      */
@@ -1051,49 +1059,61 @@ class RemoteServerManagement extends FOGPage
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $checks = [];
-            $add = function (string $level, string $message) use (&$checks) {
-                $checks[] = ['level' => $level, 'message' => $message];
+            $add = function (string $level, string $side, string $message, string $fix = '', string $link = '') use (&$checks) {
+                $checks[] = ['level' => $level, 'side' => $side, 'message' => $message, 'fix' => $fix, 'link' => $link];
             };
             $url = rtrim(trim((string)$row['rsURL']), '/');
+            // Pages on the source. rsURL passed urlAllowed(), so it is https.
+            $sourceImages = $url . '/management/index.php?node=image&sub=list';
+            $sourceUsers = $url . '/management/index.php?node=user&sub=list';
             $reachable = false;
             if (null === RemotePull::urlAllowed($url)) {
-                $add('fail', _('The address of this server is not allowed.'));
+                $add('fail', 'here', _('The address of this server is not allowed.'), _('Edit the server and give its https address.'));
+                $sourceImages = $sourceUsers = '';
             } elseif ('' === (string)$row['rsPin']) {
-                $add('fail', _('Confirm the pin first.'));
+                $add('fail', 'here', _('The pin of the source is not confirmed.'), _('Click Confirm pin on this card.'));
             } else {
                 $pin = static::currentPin($url);
                 if ('' === $pin) {
-                    $add('fail', _('The source does not answer on its address.'));
+                    $add('fail', 'source', _('The source does not answer on its address.'), _('Check that the source is on, and that its web server answers over https.'));
                 } elseif (!hash_equals((string)$row['rsPin'], $pin)) {
-                    $add('fail', _('The source presents a different pin. Confirm the new pin.'));
+                    $add('fail', 'source', _('The source presents a different pin.'), _('Ask the source administrator whether its certificate changed, then confirm the new pin.'));
                 } else {
                     $reachable = true;
-                    $add('ok', _('The source answers with the confirmed pin.'));
+                    $add('ok', 'source', _('The source answers with the confirmed pin.'));
                 }
             }
             $token = null;
             if (!self::_hasToken($row)) {
-                $add('fail', _('No token is saved.'));
+                $add('fail', 'here', _('No token is saved.'), _('On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test.'), $sourceUsers);
             } else {
                 $token = RemoteSecret::decrypt((string)$row['rsTokenCipher']);
                 if (null === $token) {
-                    $add('fail', _('The saved token cannot be read. Save it again.'));
+                    $add('fail', 'here', _('The saved token cannot be read.'), _('Paste the token on this card again and click Save token and test.'));
                 }
             }
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
                     $ready = count(array_filter(array_column($listed, 'transferable')));
-                    $add(
-                        'ok',
-                        sprintf(
-                            _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
-                            count($listed),
-                            $ready
-                        )
+                    $message = sprintf(
+                        _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
+                        count($listed),
+                        $ready
                     );
+                    if ($ready > 0) {
+                        $add('ok', 'source', $message);
+                    } else {
+                        $add('warn', 'source', $message, _('On the source, tick Allow remote pull on each image to share.'), $sourceImages);
+                    }
                 } catch (\Exception $e) {
-                    $add('fail', $e->getMessage());
+                    $add(
+                        'fail',
+                        'source',
+                        $e->getMessage(),
+                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on.'),
+                        $sourceUsers
+                    );
                 }
                 // Pull group reads both exports. A name no one has answers
                 // 404 when the token may read the class, 401 or 403 if not.
@@ -1101,20 +1121,34 @@ class RemoteServerManagement extends FOGPage
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
                         self::_request($row, $token, '/api/v1/' . $class . '/export?group=' . $probe, 'GET', 404, 65536);
-                        $add('ok', sprintf(_('The token can read %s for Pull group.'), $perm));
+                        $add('ok', 'source', sprintf(_('The token can read %s for Pull group.'), $perm));
                     } catch (\Exception $e) {
-                        $add('warn', sprintf(_('The token cannot read %s. Pull group needs it.'), $perm));
+                        $add(
+                            'warn',
+                            'source',
+                            sprintf(_('The token cannot read %s. Only Pull group needs it.'), $perm),
+                            sprintf(_('On the source, give the token\'s user %s.'), $perm),
+                            $sourceUsers
+                        );
                     }
                 }
             }
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $groupID = (int)$row['rsStorageGroupID'];
+            $master = RemotePull::localMaster($groupID);
             if (null === $master) {
-                $add('fail', _('The master node of the storage group is not on this machine.'));
+                $add(
+                    'fail',
+                    'here',
+                    _('The master node of the storage group is not on this machine.'),
+                    _('Pick a storage group whose master node is this server, or make this server its master.'),
+                    '?node=storagegroup&sub=edit&id=' . $groupID
+                );
             } else {
                 $root = ImagePull::rootOf($master);
                 $free = @disk_free_space($root);
                 $add(
                     'ok',
+                    'here',
                     false === $free
                         ? sprintf(_('The master node is on this machine. The free space of %s cannot be read.'), $root)
                         : sprintf(
@@ -1132,9 +1166,15 @@ class RemoteServerManagement extends FOGPage
                 }
             }
             if ([] === $off) {
-                $add('ok', _('Image replication is on, so FOGSyncReplicator pulls.'));
+                $add('ok', 'here', _('Image replication is on, so FOGSyncReplicator pulls.'));
             } else {
-                $add('fail', sprintf(_('Image replication is off: %s. Nothing is pulled.'), implode(', ', $off)));
+                $add(
+                    'fail',
+                    'here',
+                    sprintf(_('Image replication is off: %s. Nothing is pulled.'), implode(', ', $off)),
+                    _('Turn these settings on in FOG Settings.'),
+                    '?node=about&sub=settings'
+                );
             }
             static::jsonSend(
                 HTTPResponseCodes::HTTP_SUCCESS,
