@@ -14,9 +14,11 @@ namespace FOG\Service;
 
 use FOG\Audit\Audit;
 use FOG\Items\Image;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\SyncPathRules;
@@ -126,7 +128,13 @@ class ImageVerify extends FOGService
      * ['proc' => the proc_open() handle, 'stderr' => its stderr pipe (not
      * blocking), 'log' => its log lines (see _chunkIndexLog()), 'node' and
      * 'image' => the ids (image 0 for a sweep), 'buffer' => the start of a
-     * stderr line not ended yet].
+     * stderr line not ended yet, 'job' => the archive job it runs (#2331):
+     * ['kind' => 'ingest', 'id' => the imageArchive row, 'imageID' and
+     * 'generation' => int, 'ftppath' => string] or ['kind' => 'sweep',
+     * 'ftppath' => string], or null for the chunk index].
+     *
+     * The archive jobs and the chunk index share this one place: at most
+     * one child runs on the machine.
      *
      * One child per service, started and not waited for. Not in $procRef:
      * releaseDbWhileIdle() keeps the database connection open while $procRef
@@ -146,6 +154,45 @@ class ImageVerify extends FOGService
      * @var array
      */
     protected $chunkIndexFailed = [];
+    /**
+     * The imageArchive rows whose last ingest child failed: row id => true.
+     * The choice skips them until the ftppath has nothing else to ingest,
+     * as $chunkIndexFailed does, so one generation that always fails keeps
+     * neither the others nor the sweep from their turn. In memory only.
+     *
+     * @var array
+     */
+    protected $archiveFailed = [];
+    /**
+     * The pending folders of rows completed from their .done while the
+     * folder was still there: ftppath => [pending path => true]. The next
+     * sweep of the ftppath deletes them. In memory only: after a restart the
+     * sweep's 24 hour rule for a folder no pending row names deletes them.
+     *
+     * @var array
+     */
+    protected $archiveDeletePending = [];
+    /**
+     * The inputs of the last archive sweep started per ftppath: ftppath =>
+     * [hash of its keep list, hash of its pending folders to delete]. A
+     * sweep with the same keep list, and no folder to delete or the same
+     * ones as last time, has nothing to do, and running it on every pass
+     * would keep the chunk index sweep, which comes after it, from ever
+     * starting. An ingest that wrote .done or a generation archived forgets
+     * it, so the next pass sweeps; a failed sweep, or an ingest that failed
+     * before .done, does not, so a failure that repeats cannot hold the
+     * place. In memory only: a restart sweeps once.
+     *
+     * @var array
+     */
+    protected $archiveSwept = [];
+    /**
+     * The ftppath of the last archive job, so the ftppaths of one machine
+     * take turns.
+     *
+     * @var string
+     */
+    private $_archiveLast = '';
     /**
      * The nodes of this pass with every index current, which are due a
      * sweep: node id => ['ftppath' => string, 'label' => the node label,
@@ -951,6 +998,10 @@ class ImageVerify extends FOGService
             foreach ($nodes as $StorageNode) {
                 $this->_verifyNode($StorageNode);
             }
+            // The archive tier (#2331), before the index sweep: that sweep
+            // can take the child's place at the end of every pass, so an
+            // archive step after it would never start.
+            $this->_archivePass($nodes);
             // After every node's index child had its chance (#2487).
             $this->_chunkIndexSweep();
             self::outall(
@@ -1121,6 +1172,322 @@ class ImageVerify extends FOGService
         );
     }
     /**
+     * The archive tier's step of a full pass (#2331, S2).
+     *
+     * The work is per distinct ftppath of this machine's nodes, never per
+     * node row: two node rows of one machine can share one ftppath, and the
+     * store and the recipes belong to the ftppath. For each, the database
+     * is first brought in line with the files (_archiveSettle()), then one
+     * archive child may start (_archiveStart()). The child shares the one
+     * place of the chunk index ($chunkIndexProc), so at most one child runs
+     * on the machine, and at most one archive job starts per pass. The
+     * ftppaths take turns. Only reads and the database here: every file is
+     * written by the child, as the storage account.
+     *
+     * @param array $nodes The node objects this machine is.
+     *
+     * @return void
+     */
+    private function _archivePass(array $nodes)
+    {
+        if (!ImageChunker::isSupported()) {
+            return;
+        }
+        // A child that ended frees its place first.
+        $this->reapChunkIndex();
+        $paths = [];
+        foreach ($nodes as $StorageNode) {
+            $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
+        }
+        $names = array_map('strval', array_keys($paths));
+        sort($names, SORT_STRING);
+        $last = $this->_archiveLast;
+        $after = array_filter($names, function ($name) use ($last) {
+            return strcmp($name, $last) > 0;
+        });
+        $archives = new ImageArchiveManager();
+        foreach (array_unique(array_merge($after, $names)) as $ftppath) {
+            try {
+                $this->_archiveSettle($archives, $ftppath, $paths[$ftppath]);
+                if (null === $this->chunkIndexProc
+                    && $this->_archiveStart($archives, $ftppath, $paths[$ftppath])
+                ) {
+                    $this->_archiveLast = $ftppath;
+                }
+            } catch (\Throwable $e) {
+                self::outall(
+                    sprintf(
+                        ' * %s: %s',
+                        sprintf(
+                            _('Archive step failed for %s'),
+                            addcslashes($ftppath, "\0..\37\177")
+                        ),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * Brings the archive rows of one ftppath in line with its files.
+     *
+     * - A pending row whose .done exists is archived from it, whether or
+     *   not its pending folder is still there (a crash after the .done, a
+     *   failed delete); a folder still there goes to the next sweep. Then
+     *   the image's archived generations beyond the newest
+     *   IMAGEARCHIVEGENERATIONS become `deleting` (0 or none trims nothing).
+     * - A pending row with no .done and no pending folder is broken.
+     * - A deleting row whose recipe folder the sweep removed loses its
+     *   manifest rows and its archive row.
+     *
+     * @param ImageArchiveManager $archives The rows.
+     * @param string              $ftppath  The ftppath.
+     * @param int[]               $nodeIDs  Its nodes on this machine.
+     *
+     * @return void
+     */
+    private function _archiveSettle($archives, $ftppath, array $nodeIDs)
+    {
+        $label = addcslashes($ftppath, "\0..\37\177");
+        // No settings row until S3: absent reads as 0.
+        $generations = (int)self::getSetting('IMAGEARCHIVEGENERATIONS');
+        foreach ($archives->rowsInState($nodeIDs, 'pending') as $row) {
+            $done = ImageArchiveStore::readDone(
+                $ftppath,
+                $row['imageID'],
+                $row['generation']
+            );
+            if (null !== $done) {
+                $archives->markArchived($row['id'], $done['bytes']);
+                unset($this->archiveFailed[$row['id']]);
+                // A new generation is due a sweep even when the inputs
+                // read the same (it can be gone by cascade already).
+                unset($this->archiveSwept[$ftppath]);
+                if (ImageArchiveStore::pendingExists($ftppath, $row['pendingPath'])) {
+                    $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
+                }
+                $archives->trim($row['imageID'], $generations);
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored'),
+                            $row['generation'],
+                            $row['imageID'],
+                            $label,
+                            $done['bytes']
+                        )
+                    )
+                );
+                continue;
+            }
+            // With no .chunks/pending at all (the storage not mounted), a
+            // missing folder says nothing: the row waits.
+            if (ImageArchiveStore::pendingRootExists($ftppath)
+                && !ImageArchiveStore::pendingExists($ftppath, $row['pendingPath'])
+            ) {
+                $archives->markBroken($row['id']);
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone'),
+                            $row['generation'],
+                            $row['imageID'],
+                            $label
+                        )
+                    )
+                );
+            }
+        }
+        foreach ($archives->rowsInState($nodeIDs, 'deleting') as $row) {
+            if (ImageArchiveStore::recipeExists($ftppath, $row['imageID'], $row['generation'])) {
+                continue;
+            }
+            $archives->dropGeneration($row);
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('Deleted archived generation %1$d of image ID %2$d on %3$s'),
+                        $row['generation'],
+                        $row['imageID'],
+                        $label
+                    )
+                )
+            );
+        }
+    }
+    /**
+     * Starts one archive child for an ftppath, if one is due: the ingest of
+     * the oldest pending generation (lowest generation, then row id), or
+     * else a sweep. A row whose last ingest failed waits until the ftppath
+     * has nothing else to ingest; that pass sweeps instead, and the next
+     * tries the row again.
+     *
+     * The sweep runs only when the ftppath has a .chunks/archive, store or
+     * pending folder, so a node that never archived gets no folder and no
+     * child. It keeps the recipe folder of every row of every node row with
+     * this ftppath (enabled or not) but the `deleting` ones, and deletes the
+     * pending folders of completed rows plus every one no pending row names
+     * whose ctime is over ImageArchiveStore::ORPHAN_AGE old (rows removed by
+     * cascade). It does not run again with the same inputs (see
+     * $archiveSwept).
+     *
+     * @param ImageArchiveManager $archives The rows.
+     * @param string              $ftppath  The ftppath.
+     * @param int[]               $nodeIDs  Its nodes on this machine.
+     *
+     * @return bool True when a child started
+     */
+    private function _archiveStart($archives, $ftppath, array $nodeIDs)
+    {
+        $nodeID = (int)min($nodeIDs);
+        $pending = $archives->rowsInState($nodeIDs, 'pending');
+        // Only a row whose folder is there: with the storage not mounted,
+        // _archiveSettle() leaves the row pending, and no child can ingest it.
+        $ready = array_values(
+            array_filter($pending, function ($row) use ($ftppath) {
+                return !isset($this->archiveFailed[$row['id']])
+                    && ImageArchiveStore::pendingExists($ftppath, $row['pendingPath']);
+            })
+        );
+        if (count($ready) > 0) {
+            $row = $ready[0];
+            return $this->startChunkIndex(
+                $ftppath,
+                [
+                    'archive-ingest',
+                    $row['pendingPath'],
+                    (string)$row['imageID'],
+                    (string)$row['generation']
+                ],
+                self::_archiveLog($ftppath, $row['imageID'], $row['generation']),
+                $nodeID,
+                0,
+                [
+                    'kind' => 'ingest',
+                    'id' => $row['id'],
+                    'imageID' => (int)$row['imageID'],
+                    'generation' => (int)$row['generation'],
+                    'ftppath' => $ftppath
+                ]
+            );
+        }
+        // Nothing else to ingest: the failed rows get another try next pass.
+        foreach ($pending as $row) {
+            unset($this->archiveFailed[$row['id']]);
+        }
+        if (!ImageArchiveStore::hasTree($ftppath)) {
+            return false;
+        }
+        $prefix = ImageChunker::CHUNK_DIR . '/' . ImageArchiveStore::PENDING_DIR . '/';
+        $delete = [];
+        foreach (array_keys($this->archiveDeletePending[$ftppath] ?? []) as $rel) {
+            if (ImageArchiveStore::pendingExists($ftppath, (string)$rel)) {
+                $delete[(string)$rel] = true;
+            } else {
+                unset($this->archiveDeletePending[$ftppath][$rel]);
+            }
+        }
+        // The keep list and the named pending folders come from every node
+        // row with this ftppath, enabled or not, not only this machine's
+        // enabled ones: a disabled node's archive must survive the sweep.
+        $sharing = array_values(
+            array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
+        );
+        $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
+        foreach (ImageArchiveStore::pendingEntries($ftppath) as $name => $ctime) {
+            $rel = $prefix . $name;
+            if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
+                || !ImageArchiveStore::validPending($rel)
+            ) {
+                continue;
+            }
+            // A pending path can be nested (<image path> holds a "/"): the
+            // entry is named by every row below it.
+            foreach ($named as $path) {
+                if ($path === $rel || 0 === strpos($path, $rel . '/')) {
+                    continue 2;
+                }
+            }
+            $delete[$rel] = true;
+        }
+        $delete = array_map('strval', array_keys($delete));
+        sort($delete, SORT_STRING);
+        $keep = $archives->keepList($sharing);
+        $inputs = [sha1(implode("\n", $keep)), sha1(implode("\n", $delete))];
+        // Nothing to do: the keep list is the last sweep's, and there is no
+        // folder to delete or the same ones failed last time. A delete list
+        // that emptied because the last sweep did its work is not a change.
+        $last = $this->archiveSwept[$ftppath] ?? null;
+        if (is_array($last) && $last[0] === $inputs[0]
+            && (!$delete || $last[1] === $inputs[1])
+        ) {
+            return false;
+        }
+        $started = $this->startChunkIndex(
+            $ftppath,
+            array_merge(['archive-sweep', '--keep'], $keep, ['--delete-pending'], $delete),
+            self::_archiveLog($ftppath),
+            $nodeID,
+            0,
+            ['kind' => 'sweep', 'ftppath' => $ftppath]
+        );
+        if ($started) {
+            $this->archiveSwept[$ftppath] = $inputs;
+        }
+        return $started;
+    }
+    /**
+     * The log lines of one archive child (#2331): each a whole message.
+     *
+     * @param string $ftppath    The ftppath.
+     * @param int    $imageID    The image; 0 for a sweep.
+     * @param int    $generation The generation.
+     *
+     * @return array ['subject', 'started', 'done', 'failed']
+     */
+    private static function _archiveLog($ftppath, $imageID = 0, $generation = 0)
+    {
+        // A path can hold a control character, which would forge a log line.
+        $path = addcslashes((string)$ftppath, "\0..\37\177");
+        if ($imageID < 1) {
+            return [
+                'subject' => sprintf(_('archive sweep of %s'), $path),
+                'started' => sprintf(_('Archive sweep started for %s'), $path),
+                'done' => sprintf(_('Archive sweep done for %s'), $path),
+                'failed' => sprintf(_('Archive sweep failed for %s'), $path)
+            ];
+        }
+        return [
+            'subject' => sprintf(
+                _('archive of generation %1$d of image ID %2$d on %3$s'),
+                $generation,
+                $imageID,
+                $path
+            ),
+            'started' => sprintf(
+                _('Archive started for generation %1$d of image ID %2$d on %3$s'),
+                $generation,
+                $imageID,
+                $path
+            ),
+            'done' => sprintf(
+                _('Archive child done for generation %1$d of image ID %2$d on %3$s'),
+                $generation,
+                $imageID,
+                $path
+            ),
+            'failed' => sprintf(
+                _('Archive failed for generation %1$d of image ID %2$d on %3$s; the next pass tries again'),
+                $generation,
+                $imageID,
+                $path
+            )
+        ];
+    }
+    /**
      * The log lines of one chunk-index child (#2487): each a whole message,
      * never a message built from translated parts.
      *
@@ -1269,11 +1636,15 @@ class ImageVerify extends FOGService
      * account that does not resolve, a uid or gid of 0, or no setpriv
      * refuses the start: there is no fallback to root (A19).
      *
-     * @param string $ftppath The node's ftppath: the root of its index.
-     * @param array  $args    ['index', <image path>, <file>...] or ['sweep'].
-     * @param array  $log     The log lines, from _chunkIndexLog().
-     * @param int    $nodeID  The node id.
-     * @param int    $imageID The image id; 0 for a sweep.
+     * @param string     $ftppath The node's ftppath: the root of its index.
+     * @param array      $args    ['index', <image path>, <file>...],
+     *                            ['sweep'], or an archive mode (#2331).
+     * @param array      $log     The log lines, from _chunkIndexLog() or
+     *                            _archiveLog().
+     * @param int        $nodeID  The node id.
+     * @param int        $imageID The image id; 0 for a sweep or an archive
+     *                            job.
+     * @param array|null $job     The archive job; null for the chunk index.
      *
      * @return bool True when the child started
      */
@@ -1282,7 +1653,8 @@ class ImageVerify extends FOGService
         array $args,
         array $log,
         $nodeID = 0,
-        $imageID = 0
+        $imageID = 0,
+        $job = null
     ) {
         // One child per service. A handle not reaped yet, running or ended,
         // holds the place, so its stderr is always read before the next.
@@ -1339,7 +1711,8 @@ class ImageVerify extends FOGService
             'log' => $log,
             'node' => (int)$nodeID,
             'image' => (int)$imageID,
-            'buffer' => ''
+            'buffer' => '',
+            'job' => $job
         ];
         self::outall(sprintf(' * %s', $log['started']));
         return true;
@@ -1395,9 +1768,36 @@ class ImageVerify extends FOGService
         fclose($child['stderr']);
         proc_close($child['proc']);
         $this->chunkIndexProc = null;
+        $job = $child['job'] ?? null;
+        $ingest = is_array($job) && 'ingest' === $job['kind'];
+        // An ingest that wrote .done forgets the last sweep's inputs, here
+        // as well as in the settle, and whatever its exit (it exits 1 when
+        // only the pending folder delete failed): the row can be removed by
+        // cascade before any pass completes it, and its recipe folder must
+        // still go with a sweep. A file read only, no database.
+        $wroteDone = $ingest
+            && (0 === (int)$status['exitcode']
+                || null !== ImageArchiveStore::readDone(
+                    $job['ftppath'],
+                    $job['imageID'],
+                    $job['generation']
+                ));
+        if ($wroteDone) {
+            unset($this->archiveSwept[$job['ftppath']]);
+        }
         if (0 !== (int)$status['exitcode']) {
             if ($child['image'] > 0) {
                 $this->chunkIndexFailed[$child['node']][$child['image']] = true;
+            }
+            // A failed ingest (#2331): the row stays pending and waits its
+            // turn ($archiveFailed). The store files it left go with the
+            // next sweep that runs. A failed sweep is not run again until
+            // its inputs change, so a failure that repeats cannot take the
+            // one child place on every pass. No database here: the look
+            // reaps with the connection released, so the next pass
+            // completes rows from .done.
+            if ($ingest) {
+                $this->archiveFailed[$job['id']] = true;
             }
             self::outall(
                 sprintf(

@@ -536,6 +536,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\FirmwareHold' => __DIR__ . '/../..' . '/src/Util/FirmwareHold.php',
         'FOG\\Util\\FosScriptImport' => __DIR__ . '/../..' . '/src/Util/FosScriptImport.php',
         'FOG\\Util\\FosScriptStore' => __DIR__ . '/../..' . '/src/Util/FosScriptStore.php',
+        'FOG\\Util\\ImageArchiveStore' => __DIR__ . '/../..' . '/src/Util/ImageArchiveStore.php',
         'FOG\\Util\\ImageChunker' => __DIR__ . '/../..' . '/src/Util/ImageChunker.php',
         'FOG\\Util\\ImageIntegrity' => __DIR__ . '/../..' . '/src/Util/ImageIntegrity.php',
         'FOG\\Util\\IpxeImport' => __DIR__ . '/../..' . '/src/Util/IpxeImport.php',

@@ -853,9 +853,11 @@ $t->check(
         && 1 === preg_match('/\nrequire \$classFile;\n(?:\/\/[^\n]*\n)*if \(\\\\FOG\\\\Util\\\\ImageChunker::isRoot\(/', $src)
 );
 $t->check(
-    'chunk-index.php requires no file but the class file (so it reads no FOG config)',
-    1 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
+    'chunk-index.php requires no file but the class file and, for an archive mode, ImageArchiveStore.php beside it (so it reads no FOG config)',
+    2 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
         && 1 === preg_match('/\nrequire \$classFile;\n/', $src)
+        && 1 === preg_match('/\n    require \$archiveFile;\n/', $src)
+        && 1 === preg_match('/\$archiveFile = dirname\(\$classFile\) \. \'\/ImageArchiveStore\.php\';/', $src)
 );
 
 // ---------------------------------------------------------------------------
@@ -888,6 +890,8 @@ eval(
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
+    // The archive step (#2331) has its own test, image-archive-ingest.
+    . "    private function _archivePass(array \$n) { }\n"
     . "    protected function chunkIndexImages(\$nodeID, array \$ids) { return []; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
@@ -1340,14 +1344,15 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes; they are the only starts',
+    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
     1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
-        && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
+        && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 2 === substr_count($iv, '->startChunkIndex(')
+        && 4 === substr_count($iv, '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexSweep'), '->startChunkIndex(')
+        && 2 === substr_count($body('_archiveStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage');
