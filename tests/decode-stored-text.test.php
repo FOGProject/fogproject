@@ -13,8 +13,10 @@
  *   - plain, base64, sealed and sealed base64 all give the plain text;
  *   - a plain "admin" stays "admin";
  *   - "QUJD" decodes to "ABC": valid base64 is ambiguous by design, pinned;
- *   - a malformed "a|b|c" gives '' (aesdecrypt() answers '') and never exits;
- *   - the only code that calls aesdecrypt() is the decoder and PkiSecret.
+ *   - a malformed "a|b|c" gives '' and never exits: aesdecrypt() refuses its
+ *     1-byte IV before openssl, which would pad it and warn;
+ *   - the only core code that calls aesdecrypt() is the decoder and
+ *     PkiSecret. Installed plugins (lib/plugins) and blank lines are skipped.
  *
  * Usage: php tests/decode-stored-text.test.php
  * Exit status 0 = pass, 1 = fail.
