@@ -184,10 +184,13 @@ $t->check(
     false !== strpos($pageSrc, "'%s://%s%s%s/system/openapi'") && false !== strpos($pageSrc, 'Route::API_V1_SEGMENT')
 );
 $t->check(
-    'the page line is one msgid saying unversioned 3.0.3, 3.1, webhooks and request examples',
-    false !== strpos($pageSrc, "'This page shows the unversioned OpenAPI 3.0.3 document. '")
-        && false !== strpos($pageSrc, "'The v1 document, OpenAPI 3.1 with webhooks and request '")
-        && false !== strpos($pageSrc, "'examples, is at %s.'")
+    'the page line is one msgid with the versions from OpenAPI::OAS_VERSION and OAS_VERSION_V1, saying webhooks and request examples, and no hard-coded 3.0.3',
+    false !== strpos($pageSrc, "'This page shows the unversioned OpenAPI %1\$s document. '")
+        && false !== strpos($pageSrc, "'The v1 document, OpenAPI %2\$s with webhooks and request '")
+        && false !== strpos($pageSrc, "'examples, is at %3\$s.'")
+        && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION,')
+        && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION_V1,')
+        && false === strpos(substr($pageSrc, (int)strpos($pageSrc, 'This page shows')), '3.0.3')
 );
 $t->check('the page escapes the URL with Initiator::e', false !== strpos($pageSrc, '\Initiator::e($v1Url)'));
 

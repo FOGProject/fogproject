@@ -66,7 +66,7 @@ Ranked by how soon a real integration hits them.
 | 8 | DataTables fields in the API envelope | UI concerns in the contract | Breaking; v1 or v2 | Moderate |
 | 9 | No PATCH; PUT is partial | Surprises clients sending a full PUT | Additive: PATCH as the partial alias, document PUT. Closed in 1.7.2 (#2746) | 1-2 files |
 | 10 | No OAuth2 client credentials | Enterprise tooling expects it | Additive, larger | Several files; schema yes |
-| 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change |
+| 11 | OpenAPI 3.0.3 | 3.1 aligns with JSON Schema | Additive | Generator change. Closed on v1 in 1.7.2, see row 52 |
 | 12 | Token management over REST (list, self-revoke, rotation): UI-only by decision 2026-12-12; needs its own ADR. | An integration cannot rotate its own token | A new credential path; open | Its own ADR first |
 | 13 | v1 shaping covers entity lists and bodies only (list, search, current, pendingmacs and single GETs); count, names, ids, unisearch and system/* keep 1.x bodies | A client sees typed values on a list and raw values on a unisearch hit | Additive on v1 until frozen; breaking after | One arm per route in `Route.php`; no schema |
 | 14 | pluginItems on v1 keeps raw 1.x values | A plugin object has `"0"` and zone-less times beside a typed host | Needs a plugin-side column type; additive until v1 is frozen | `Route.php` plus the plugin manifest |

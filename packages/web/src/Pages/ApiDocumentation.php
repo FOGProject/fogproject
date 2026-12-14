@@ -17,6 +17,7 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Router\OpenAPI;
 use FOG\Router\Route;
 
 /**
@@ -140,11 +141,13 @@ class ApiDocumentation extends FOGPage
         echo '<p>';
         printf(
             _(
-                // translators: %s is a URL.
-                'This page shows the unversioned OpenAPI 3.0.3 document. '
-                . 'The v1 document, OpenAPI 3.1 with webhooks and request '
-                . 'examples, is at %s.'
+                // translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
+                'This page shows the unversioned OpenAPI %1$s document. '
+                . 'The v1 document, OpenAPI %2$s with webhooks and request '
+                . 'examples, is at %3$s.'
             ),
+            OpenAPI::OAS_VERSION,
+            OpenAPI::OAS_VERSION_V1,
             sprintf(
                 '<a href="%1$s" target="_blank" rel="noopener">%1$s</a>',
                 \Initiator::e($v1Url)

@@ -147,8 +147,9 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
 - `servers[0]` is `<webroot>api/v1`. `servers[1]` is the bare webroot,
   described as the frozen unversioned contract. A generator uses
   `servers[0]`, so a newly generated client targets v1.
-- Amended 2026-12-14 (1.7.2): the v1 document is OpenAPI 3.1.0. The
-  unversioned document stays 3.0.3, because it is frozen. One pass,
+- Amended 2026-12-14 (1.7.2): the v1 document is OpenAPI 3.1.0. A dialect
+  change is allowed here because section 9 leaves v1 unfrozen until
+  1.7.2. The unversioned document stays 3.0.3, because it is frozen. One pass,
   `OpenAPI::_to31()`, respells the generator's 3.0 output for v1 only. The
   v1 `info.version` is `1.1.0`: the additions are the 3.1 dialect, a
   top-level `webhooks` (ADR 0051 Decision 6) and request examples. The

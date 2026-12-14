@@ -291,8 +291,13 @@ openapi_each_schema($in, function ($s, $ptr) use (&$seen) {
 });
 $t->check(
     'the test helper walk reaches every root kind (schemas, parameters, headers, path request, response content and headers, webhooks)',
-    5 === count(array_intersect_key($seen, array_flip(['/components/schemas/', '/components/parameters/', '/components/headers/', '/paths/', '/webhooks/'])))
-        && count($seen) === 9
+    [] === array_diff(
+        [
+            '/components/schemas/', '/components/parameters/', '/components/headers/', '/paths/', '/webhooks/',
+            'paths/requestBody/content/', 'paths/responses/200/content/', 'paths/responses/200/headers/', 'paths/parameters/'
+        ],
+        array_keys($seen)
+    )
 );
 $t->check('a $ref response is passed over', ['$ref' => '#/components/responses/NotFound'] === $out['paths']['/a/{id}']['post']['responses']['404']);
 

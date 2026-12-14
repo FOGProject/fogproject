@@ -118,6 +118,13 @@ class OpenAPI extends FOGBase
      */
     const OAS_VERSION_V1 = '3.1.0';
     /**
+     * The id of the Hardware Inventory task type (taskTypes, step 10 of
+     * commons/schema.php). A task example uses it because that task only
+     * reads the host: Deploy (1), Capture (2) and the wipe types change data
+     * if a reader sends the example unedited.
+     */
+    const HARDWARE_INVENTORY_TASK_TYPE = 10;
+    /**
      * The version of the REST contract this document describes (ADR 0050).
      * Not the FOG release: the minor part moves on an additive change, and
      * the major part only with a new path prefix. The release is in
@@ -434,32 +441,6 @@ class OpenAPI extends FOGBase
      */
     private static function _webhooks()
     {
-        $events = [
-            \FOG\Webhook\Outbox::TASK_COMPLETED => [
-                'Completed',
-                _('A task completed'),
-                _('A task moved to Complete.')
-            ],
-            \FOG\Webhook\Outbox::TASK_FAILED => [
-                'Failed',
-                _('A task failed'),
-                _('A task failed, or can never run, or a hostless task '
-                    . 'never reported. `data.stateID` says which state it '
-                    . 'moved to.')
-            ],
-            \FOG\Webhook\Outbox::TASK_CANCELED => [
-                'Canceled',
-                _('A task was canceled'),
-                _('A task was canceled.')
-            ],
-            \FOG\Webhook\Endpoints::TEST_WIRE => [
-                'Test',
-                _('A test delivery'),
-                _('Sent once when a client calls `POST /webhook/{id}/test`, '
-                    . 'to that endpoint only. It carries no task: '
-                    . '`data.endpoint` is the endpoint id.')
-            ]
-        ];
         $retry = implode(', ', array_map(
             static function ($seconds) {
                 if ($seconds >= 3600) {
@@ -471,12 +452,12 @@ class OpenAPI extends FOGBase
         ));
         $timeout = \FOG\Webhook\Transport::TIMEOUT;
         $webhooks = [];
-        foreach ($events as $wire => $meta) {
-            list($suffix, $summary, $what) = $meta;
+        foreach (self::_webhookEvents() as $wire => $meta) {
+            list($name, $summary, $what) = $meta;
             $webhooks[$wire] = [
                 'post' => [
                     'tags' => ['webhook'],
-                    'operationId' => 'Webhook_On' . ('Test' === $suffix ? 'Test' : 'Task' . $suffix),
+                    'operationId' => 'Webhook_On' . $name,
                     'summary' => $summary,
                     'description' => $what . ' ' . self::_webhookSignatureProse(),
                     // The consumer cannot send a Bearer token: the signature
@@ -488,7 +469,7 @@ class OpenAPI extends FOGBase
                         'content' => [
                             'application/json' => [
                                 'schema' => [
-                                    '$ref' => '#/components/schemas/WebhookEvent' . ('Test' === $suffix ? 'Test' : 'Task' . $suffix)
+                                    '$ref' => '#/components/schemas/WebhookEvent' . $name
                                 ]
                             ]
                         ]
@@ -503,11 +484,18 @@ class OpenAPI extends FOGBase
                         'default' => [
                             'description' => sprintf(
                                 _('Treated as a failed attempt and retried: '
-                                    . '%s (ADR 0051). Any status that is not 2xx, '
-                                    . 'a redirect, a timeout and a refused '
-                                    . 'connection all count. After the last retry '
-                                    . 'the delivery is dead.'),
-                                $retry
+                                    . '%s (ADR 0051). Each delay varies by up '
+                                    . 'to %d%% either way. Any status that is '
+                                    . 'not 2xx, a redirect, a timeout and a '
+                                    . 'refused connection all count. After the '
+                                    . 'last retry the delivery is dead. After '
+                                    . '%d dead deliveries in a row the '
+                                    . 'endpoint is paused: FOG sends it nothing '
+                                    . 'until a client resumes it with '
+                                    . '`paused: false` on `PUT /webhook/{id}`.'),
+                                $retry,
+                                (int)round(\FOG\Webhook\RetrySchedule::JITTER * 100),
+                                \FOG\Webhook\RetrySchedule::PAUSE_AT
                             )
                         ]
                     ]
@@ -591,15 +579,16 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The four flat event schemas, in the generator's 3.0 spelling.
+     * The four events, one table for the operations and the schemas.
      *
      * `data` for a task event has the keys of Outbox::_data(); a hostless
      * task has no host, so `hostID` is null. A test reads the keys from
      * Outbox so the two cannot drift.
      *
-     * @return array
+     * @return array Wire name => [schema name suffix, summary, description,
+     *               the schema of `data`].
      */
-    private static function _webhookEventSchemas()
+    private static function _webhookEvents()
     {
         $task = [
             'type' => 'object',
@@ -628,19 +617,55 @@ class OpenAPI extends FOGBase
             ],
             'unevaluatedProperties' => false
         ];
-        $names = [
-            'WebhookEventTaskCompleted' => [\FOG\Webhook\Outbox::TASK_COMPLETED, $task],
-            'WebhookEventTaskFailed' => [\FOG\Webhook\Outbox::TASK_FAILED, $task],
-            'WebhookEventTaskCanceled' => [\FOG\Webhook\Outbox::TASK_CANCELED, $task],
-            'WebhookEventTest' => [\FOG\Webhook\Endpoints::TEST_WIRE, $test]
+        return [
+            \FOG\Webhook\Outbox::TASK_COMPLETED => [
+                'TaskCompleted',
+                _('A task completed'),
+                _('A task moved to Complete.'),
+                $task
+            ],
+            \FOG\Webhook\Outbox::TASK_FAILED => [
+                'TaskFailed',
+                _('A task failed'),
+                _('A task failed, or can never run, or a hostless task '
+                    . 'never reported. `data.stateID` says which state it '
+                    . 'moved to.'),
+                $task
+            ],
+            \FOG\Webhook\Outbox::TASK_CANCELED => [
+                'TaskCanceled',
+                _('A task was canceled'),
+                _('A task was canceled.'),
+                $task
+            ],
+            \FOG\Webhook\Endpoints::TEST_WIRE => [
+                'Test',
+                _('A test delivery'),
+                _('Sent once when a client calls `POST /webhook/{id}/test`, '
+                    . 'to that endpoint only. It carries no task: '
+                    . '`data.endpoint` is the endpoint id.'),
+                $test
+            ]
         ];
+    }
+
+    /**
+     * The four flat event schemas, in the generator's 3.0 spelling, from the
+     * same table as the operations (_webhookEvents()).
+     *
+     * @return array
+     */
+    private static function _webhookEventSchemas()
+    {
         $schemas = [];
-        foreach ($names as $name => $def) {
-            list($wire, $data) = $def;
-            $schemas[$name] = [
+        foreach (self::_webhookEvents() as $wire => $meta) {
+            list($name, , , $data) = $meta;
+            $schemas['WebhookEvent' . $name] = [
                 'type' => 'object',
                 'description' => sprintf(
-                    _('The body of a `%s` delivery (ADR 0051 Decision 1).'),
+                    _('The body of a `%s` delivery (ADR 0051 Decision 1). '
+                        . 'A consumer must ignore a member it does not know: '
+                        . 'a later release can add keys.'),
                     $wire
                 ),
                 'required' => ['id', 'type', 'occurredAt', 'data'],
@@ -718,11 +743,15 @@ class OpenAPI extends FOGBase
                     if (!is_array($op) || !isset($op['requestBody']['content'])) {
                         continue;
                     }
+                    $key = strtoupper($method) . ('webhooks' === $group ? ' webhook:' : ' ') . $path;
+                    $note = self::_exampleNote($key);
+                    if ('' !== $note) {
+                        $doc[$group][$path][$method]['description'] = trim(($op['description'] ?? '') . ' ' . $note);
+                    }
                     foreach ($op['requestBody']['content'] as $mt => $media) {
                         if (isset($media['example']) || isset($media['examples'])) {
                             continue;
                         }
-                        $key = strtoupper($method) . ('webhooks' === $group ? ' webhook:' : ' ') . $path;
                         $hand = self::_handExample($key, $mt);
                         $doc[$group][$path][$method]['requestBody']['content'][$mt]['example'] = null !== $hand
                             ? $hand
@@ -741,9 +770,34 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * A hand-written request example, for a body no schema can sample well:
-     * a task create, a PIN, an import, a webhook, the token form, a file
-     * upload, an agent enrollment, and a webhook delivery.
+     * A sentence the v1 document adds to an operation that has an example.
+     * It is v1 only, so the frozen unversioned text does not change.
+     *
+     * @param string $key "METHOD path", as _handExample() takes it.
+     *
+     * @return string The sentence, or '' for none.
+     */
+    private static function _exampleNote($key)
+    {
+        if (1 === preg_match('#^PUT /[a-z]+/join$#', $key)) {
+            return _('An id that matches no object is skipped: nothing is '
+                . 'written for it and the answer is still 202.');
+        }
+        if ('POST /user' === $key || 'POST /storagenode' === $key) {
+            return _('The example values are placeholders. Edit them before '
+                . 'you send the request.');
+        }
+        return '';
+    }
+
+    /**
+     * A hand-written request example, only where the sampler's value is wrong
+     * or unsafe: the four webhook deliveries (a real state id for each
+     * event), a task create, a task on an object, and an import. Everything
+     * else is sampled. An entry stays only when the example would be unsafe to
+     * send unedited, or wrong in a way the schema cannot say (an import's
+     * `type` must be its own class). Removing any other entry kept
+     * tests/openapi-v1-examples.test.php green.
      *
      * @param string $key  "METHOD path", or "POST webhook:<wire name>".
      * @param string $type The media type.
@@ -752,82 +806,45 @@ class OpenAPI extends FOGBase
      */
     private static function _handExample($key, $type)
     {
-        // A documentation MAC and address (RFC 7042, RFC 5737), never a
-        // value that names a real machine.
-        $mac = '00:00:5e:00:53:01';
-        $uuid = '123e4567-e89b-42d3-a456-426614174000';
-        $at = '2026-01-01T00:00:00Z';
-        $task = ['taskID' => 1, 'hostID' => 1, 'taskTypeID' => 1, 'stateID' => 4];
-        $exact = [
-            'POST webhook:' . \FOG\Webhook\Outbox::TASK_COMPLETED => [
-                'id' => $uuid, 'type' => \FOG\Webhook\Outbox::TASK_COMPLETED,
-                'occurredAt' => $at, 'data' => $task
-            ],
-            'POST webhook:' . \FOG\Webhook\Outbox::TASK_FAILED => [
-                'id' => $uuid, 'type' => \FOG\Webhook\Outbox::TASK_FAILED,
-                'occurredAt' => $at, 'data' => $task
-            ],
-            'POST webhook:' . \FOG\Webhook\Outbox::TASK_CANCELED => [
-                'id' => $uuid, 'type' => \FOG\Webhook\Outbox::TASK_CANCELED,
-                'occurredAt' => $at, 'data' => $task
-            ],
-            'POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE => [
+        static $exact = null;
+        if (null === $exact) {
+            $uuid ='123e4567-e89b-42d3-a456-426614174000';
+            $at = '2026-01-01T00:00:00Z';
+            $exact = [];
+            // One delivery per task event, with the state the event is for
+            // (taskStates in commons/schema.php: 4 Complete, 5 the canceled
+            // state, 6 Failed) and the Hardware Inventory task type, which only
+            // reads the host.
+            foreach ([
+                \FOG\Webhook\Outbox::TASK_COMPLETED => 4,
+                \FOG\Webhook\Outbox::TASK_FAILED => 6,
+                \FOG\Webhook\Outbox::TASK_CANCELED => 5
+            ] as $wire => $state) {
+                $exact['POST webhook:' . $wire] = [
+                    'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
+                    'data' => [
+                        'taskID' => 1, 'hostID' => 1,
+                        'taskTypeID' => self::HARDWARE_INVENTORY_TASK_TYPE,
+                        'stateID' => $state
+                    ]
+                ];
+            }
+            $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
                 'id' => $uuid, 'type' => \FOG\Webhook\Endpoints::TEST_WIRE,
                 'occurredAt' => $at, 'data' => ['endpoint' => 1]
-            ],
-            'POST /webhook' => [
-                'url' => 'https://hooks.example.com/fog',
-                'name' => 'Example endpoint',
-                'events' => ['task.failed', 'task.canceled'],
-                'enabled' => true
-            ],
-            'PUT /webhook/{id}' => ['name' => 'Renamed endpoint', 'enabled' => true],
-            'PATCH /webhook/{id}' => ['name' => 'Renamed endpoint', 'enabled' => true],
-            'POST /image/{id}/pin' => ['minutes' => 60, 'unattended' => false],
-            'POST /multicastsession/{id}/pin' => ['minutes' => 60],
-            'POST /host/{id}/seat/remove' => ['os' => 'windows'],
-            'POST /oauth/token' => [
-                'grant_type' => 'client_credentials',
-                'scope' => 'host.view',
-                'client_id' => 'example-client',
-                'client_secret' => '<secret>'
-            ],
-            'POST /unisearch' => ['q' => 'example', 'limit' => 10],
-            'POST /network/leases/import' => [
-                'source' => 'dhcp-1',
-                'leases' => [[
-                    'family' => 'v4',
-                    'address' => '192.0.2.10',
-                    'mac' => $mac,
-                    'hostname' => 'example',
-                    'expires' => $at
-                ]]
-            ],
-            'POST /snapin/createwithfile' => [
-                'snapinfile' => '(the bytes of the file)',
-                'snapin' => 'Example snapin',
-                'storagegroup' => 1,
-                'description' => 'An example snapin'
-            ],
-            'POST /storagegroup/{id}/uploadsnapinfiles' => [
-                'snapinfiles' => ['(the bytes of the file)']
-            ],
-            'POST /agent/v1/enroll' => [
-                'protocol' => 1,
-                'agent_version' => '1.0.0',
-                'os' => 'windows',
-                'arch' => 'amd64',
-                'hostname' => 'example',
-                'identity' => ['system_uuid' => $uuid, 'macs' => [$mac]],
-                'csr_pem' => '<csr-pem>'
-            ],
-            'POST /agent/v1/renew' => ['csr_pem' => '<csr-pem>']
-        ];
+            ];
+            // Complete (4), so the row never runs, and Hardware Inventory.
+            // The sampler gives Queued (1), which a host would pick up.
+            $exact['POST /task'] = [
+                'name' => 'Example task', 'hostID' => 1,
+                'stateID' => 4, 'typeID' => self::HARDWARE_INVENTORY_TASK_TYPE
+            ];
+        }
         if (isset($exact[$key])) {
             return $exact[$key];
         }
         if (1 === preg_match('#^POST /([a-z]+)/\{id\}/task$#', $key)) {
-            return ['taskTypeID' => 1];
+            return ['taskTypeID' => self::HARDWARE_INVENTORY_TASK_TYPE];
         }
         if (1 === preg_match('#^POST /([a-z]+)/import$#', $key, $m)) {
             return 'text/csv' === $type
@@ -850,8 +867,16 @@ class OpenAPI extends FOGBase
      * is never an optional pick. A required writeOnly or sensitive one gets
      * "<secret>", and a pattern it cannot meet throws. Values come from the
      * format, then from a hint in the property name, then from a plain
-     * "example". An integer is 1, or the nearest value its bounds allow. An
-     * enum takes its first value that does not shut down, remove or delete.
+     * "example". An integer is 1, or the nearest value its bounds allow, with
+     * three names set on purpose: `ids` is an id no row has, and `taskTypeID`
+     * and `typeID` are Hardware Inventory. A boolean named api, shutdown,
+     * reboot or isMaster is false, and a one-character string tries "0" before
+     * "1". The top-level `id` of a body is never sampled: the server assigns
+     * it.
+     *
+     * The enum rule only skips a name that starts like a destructive word. It
+     * does not know what a value does. The scan in
+     * tests/openapi-v1-examples.test.php is what catches a destructive value.
      * Nothing here reads the clock or a random source.
      *
      * @param array  $schema  The Schema Object.
@@ -907,6 +932,12 @@ class OpenAPI extends FOGBase
             case 'integer':
             case 'number':
                 $n = 1;
+                if ('ids' === $name) {
+                    // No row has this id, so a join example changes nothing.
+                    $n = 2147483647;
+                } elseif ('taskTypeID' === $name || 'typeID' === $name) {
+                    $n = self::HARDWARE_INVENTORY_TASK_TYPE;
+                }
                 if (isset($schema['minimum']) && $schema['minimum'] > $n) {
                     $n = $schema['minimum'];
                 }
@@ -915,6 +946,9 @@ class OpenAPI extends FOGBase
                 }
                 return $n;
             case 'boolean':
+                if (in_array($name, ['api', 'shutdown', 'reboot', 'isMaster'], true)) {
+                    return false;
+                }
                 return is_bool($schema['default'] ?? null) ? $schema['default'] : true;
             case 'null':
                 return null;
@@ -986,6 +1020,9 @@ class OpenAPI extends FOGBase
                     continue;
                 }
                 $optional++;
+            } elseif ('id' === $prop && 0 === $depth) {
+                // A create body does not send the id; the server assigns it.
+                continue;
             }
             $out[$prop] = self::_sample($def, $schemas, (string)$prop, $isRequired && $sensitive, "$where/$prop", $depth + 1);
         }
@@ -1020,12 +1057,6 @@ class OpenAPI extends FOGBase
             'date-time' => '2026-01-01T00:00:00Z',
             'date' => '2026-01-01',
             'uuid' => '123e4567-e89b-42d3-a456-426614174000',
-            'uri' => 'https://example.com/',
-            'url' => 'https://example.com/',
-            'email' => 'user@example.com',
-            'ipv4' => '192.0.2.10',
-            'ipv6' => '2001:db8::10',
-            'hostname' => 'host.example.com',
             'binary' => '(the bytes of the file)'
         ];
         if ($secret) {
@@ -1038,12 +1069,10 @@ class OpenAPI extends FOGBase
                 $hint = '192.0.2.10';
             } elseif ('mac' === $lower || 'mac' === substr($lower, -3)) {
                 $hint = '00:00:5e:00:53:01';
-            } elseif ('email' === substr($lower, -5)) {
-                $hint = 'user@example.com';
             } elseif ('url' === substr($lower, -3) || 'uri' === substr($lower, -3)) {
                 $hint = 'https://example.com/';
             }
-            $candidates = [$hint, 'example', 'Example1', 'host1', '1', 'a', '0'];
+            $candidates = [$hint, 'example', 'Example1', 'host1', '0', '1', 'a'];
         }
         $min = (int)($schema['minLength'] ?? 0);
         $max = isset($schema['maxLength']) ? (int)$schema['maxLength'] : null;

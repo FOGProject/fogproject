@@ -613,4 +613,13 @@ list($rc, $out) = $cli(['--url', 'https://127.0.0.1:9/fog', '--session-file', $f
 $t->check('a bad session file exits 2 and does not echo it', 2 === $rc && false === strpos($out, 'not a session id'));
 unlink($file);
 
+// A 3.1 type array must fail loudly. Cast to string it is "Array", which no
+// case matches, so before the guard every value passed.
+$t->check(
+    'a type array is a problem, not a pass',
+    false !== strpos((string)oac_type_problem($doc, ['type' => ['string', 'null']], 5), 'unsupported type array')
+);
+$t->check('a plain type still passes and still fails', null === oac_type_problem($doc, ['type' => 'string'], 'x')
+    && null !== oac_type_problem($doc, ['type' => 'string'], 5));
+
 $t->finish();
