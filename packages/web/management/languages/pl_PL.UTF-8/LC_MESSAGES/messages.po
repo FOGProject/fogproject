@@ -17783,7 +17783,8 @@ msgstr "Klucze Windows"
 msgid "Windows Product key"
 msgstr "Klucz produktu Windows"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+#, fuzzy
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr "Jeśli są obsługiwane, zapytania katalogowe Windows deklarują directory-join-target-v1 i directory-task-operations-v1."
 
 msgid "Windows keys is a plugin that associates product keys"
