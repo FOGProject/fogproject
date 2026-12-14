@@ -18026,6 +18026,10 @@ msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
 #, fuzzy
+msgid "The place was interrupted too often"
+msgstr "Ningún archivo fue subido"
+
+#, fuzzy
 msgid "The placed files do not match the expected files"
 msgstr "Método no existe"
 

@@ -188,6 +188,17 @@ class ImageVerify extends FOGService
      */
     protected $archiveSwept = [];
     /**
+     * How many times this service started the place child of each restore
+     * (restore id => count) without a placed result. The child counts its own
+     * starts in the result file, but a child that never gets to write there
+     * (the write fails, the claim is refused, it dies first) counts nothing,
+     * so this stops the restart after PLACE_TRIES. In memory only: a restart
+     * of the service counts again.
+     *
+     * @var int[]
+     */
+    protected $placeStarts = [];
+    /**
      * The ftppath of the last archive job, so the ftppaths of one machine
      * take turns.
      *
@@ -1557,8 +1568,10 @@ class ImageVerify extends FOGService
      *   and a chunk cause also marks the source generation `broken`. One
      *   whose result says ok waits for _restoreStart(), which places it.
      * - A `placing` restore becomes `done` (manifest rows, image enabled)
-     *   when the folder at the new path holds exactly the expected files,
-     *   else `failed`.
+     *   when the placed list in its result (hashed by the place child, so
+     *   this reads no image file) holds exactly the expected files, else
+     *   `failed`. With no placed list it stays, and _restoreStart() starts
+     *   the place again.
      *
      * @param ImageArchiveManager $archives  The rows.
      * @param string              $ftppath   The ftppath.
@@ -1589,11 +1602,25 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($restores, $row, _('Nothing to check against'));
                 continue;
             }
-            $seen = ImageArchiveStore::folderMatches($ftppath, (string)$New->get('path'), $want['files']);
+            // The place child hashed the placed files and wrote the list in
+            // the result; this only compares it. No placed list yet: the
+            // child stopped before it wrote one, and _restoreStart() starts
+            // the place again.
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result || null === $result['placed']) {
+                continue;
+            }
+            if (false === $result['placed']) {
+                $this->_restoreFail($restores, $row, $result['message']);
+                continue;
+            }
+            $seen = ImageArchiveStore::placedMatches($result['placed'], $want['files']);
             if (null === $seen) {
                 $this->_restoreFail($restores, $row, _('The placed files do not match the expected files'));
                 continue;
             }
+            // The place counter has done its work once a list is in.
+            unset($this->placeStarts[$row['id']]);
             try {
                 $restores->finishPlace(
                     $row['id'],
@@ -1630,6 +1657,7 @@ class ImageVerify extends FOGService
      */
     private function _restoreFail($restores, array $row, $message)
     {
+        unset($this->placeStarts[$row['id']]);
         $restores->fail($row['id'], $message);
         self::outall(
             sprintf(
@@ -1693,6 +1721,49 @@ class ImageVerify extends FOGService
     {
         $restores = new ImageRestoreManager();
         $nodeID = (int)min($nodeIDs);
+        // A `placing` restore with no placed list: the place child stopped
+        // before it wrote one (the service stopped). Start it again; it
+        // resumes without a move. No result at all leaves nothing to resume.
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result) {
+                $this->_restoreFail($restores, $row, _('The restore was interrupted'));
+                continue;
+            }
+            if (null !== $result['placed']) {
+                unset($this->placeStarts[$row['id']]);
+                continue;
+            }
+            $New = new Image($row['newImageID']);
+            $path = $New->isValid() ? (string)$New->get('path') : '';
+            if (!$New->isValid() || !ImageArchiveStore::validNewPath($path)) {
+                $this->_restoreFail($restores, $row, _('The new image is gone'));
+                continue;
+            }
+            // A child that never counts a try itself (it cannot write the
+            // result, or the claim is refused) is stopped here, or this
+            // loop, which comes first, would start it for ever and starve
+            // every other restore and the sweep.
+            if (($this->placeStarts[$row['id']] ?? 0) >= ImageArchiveStore::PLACE_TRIES) {
+                // The same text as ImageArchiveStore::place() writes.
+                $this->_restoreFail($restores, $row, _('The place was interrupted too often'));
+                continue;
+            }
+            $started = $this->startChunkIndex(
+                $ftppath,
+                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                self::_restoreLog($ftppath, $row),
+                $nodeID,
+                0,
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+            );
+            // Only a child that started counts: no run-as account for a few
+            // passes is not an interrupted place.
+            if ($started) {
+                $this->placeStarts[$row['id']] = ($this->placeStarts[$row['id']] ?? 0) + 1;
+            }
+            return $started;
+        }
         foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
             if (null === $result || !$result['ok']) {
@@ -1719,6 +1790,9 @@ class ImageVerify extends FOGService
             );
             if (!$started) {
                 $restores->move($row['id'], 'placing', 'running');
+            } else {
+                // The first start of the place counts too.
+                $this->placeStarts[$row['id']] = 1;
             }
             return $started;
         }

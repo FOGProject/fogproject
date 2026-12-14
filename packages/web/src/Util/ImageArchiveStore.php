@@ -185,6 +185,13 @@ class ImageArchiveStore
     const CAUSE_ABORT = 3;
     const CAUSE_WRITE = 4;
     /**
+     * How many times place() may start for one restore before it fails the
+     * restore (a place the service cut off each time).
+     *
+     * @var int
+     */
+    const PLACE_TRIES = 3;
+    /**
      * The id of the parent process the child started under; 0 when this
      * object does not stop with its parent (see stopWithParent()).
      *
@@ -941,8 +948,12 @@ class ImageArchiveStore
      * @param int    $irID      The restore.
      *
      * @return array|null ['ok' => bool, 'cause' => string, 'message' =>
-     *                    string]; null when there is none or it cannot be
-     *                    read
+     *                    string, 'placeTries' => int, 'placed' => array|
+     *                    false|null]; null when there is none or it cannot
+     *                    be read. 'placed' is path => ['size', 'sha256'] the
+     *                    place child read at the new path, false when the
+     *                    place failed, null when there is none or the list
+     *                    is malformed (a bad path, size or sha256)
      */
     public static function readRestoreResult(string $root, string $serverDir, int $irID): ?array
     {
@@ -960,10 +971,27 @@ class ImageArchiveStore
         if (!is_array($result) || !is_bool($result['ok'] ?? null)) {
             return null;
         }
+        $placed = $result['placed'] ?? null;
+        if (is_array($placed)) {
+            foreach ($placed as $rel => $info) {
+                if (!self::validRelPath((string)$rel)
+                    || !is_array($info)
+                    || !is_int($info['size'] ?? null) || $info['size'] < 0
+                    || !is_string($info['sha256'] ?? null) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $info['sha256'])
+                ) {
+                    $placed = null;
+                    break;
+                }
+            }
+        } elseif (false !== $placed) {
+            $placed = null;
+        }
         return [
             'ok' => $result['ok'],
             'cause' => is_string($result['cause'] ?? null) ? $result['cause'] : '',
-            'message' => is_string($result['message'] ?? null) ? $result['message'] : ''
+            'message' => is_string($result['message'] ?? null) ? $result['message'] : '',
+            'placeTries' => is_int($result['placeTries'] ?? null) && $result['placeTries'] > 0 ? $result['placeTries'] : 0,
+            'placed' => $placed
         ];
     }
     /**
@@ -991,71 +1019,35 @@ class ImageArchiveStore
         return $ids;
     }
     /**
-     * The files at a placed image folder, read as the root daemon does: no
-     * link followed, only regular files, each hashed. The folder matches
-     * when its files are exactly the expected ones, each with the expected
-     * sha256 and, when the entry has a size, that size.
+     * Compares the list the place child wrote (readRestoreResult() 'placed')
+     * with the expected files. It reads no file: the child hashed them. The
+     * lists match when their paths are exactly the same, each sha256 is the
+     * same and, when the expected entry has a size, that size is the same.
      *
-     * @param string $root     The node's ftppath.
-     * @param string $newPath  The image folder, relative to the root.
-     * @param array  $expected path => ['size' => int|null, 'sha256' => string]
+     * @param array $placed   path => ['size' => int, 'sha256' => string]
+     * @param array $expected path => ['size' => int|null, 'sha256' => string]
      *
-     * @return array|null path => ['size', 'sha256'] as read when it matches;
-     *                    null when it does not match or cannot be read
+     * @return array|null $placed when it matches; null when it does not
      */
-    public static function folderMatches(string $root, string $newPath, array $expected): ?array
+    public static function placedMatches(array $placed, array $expected): ?array
     {
-        $real = realpath($root);
-        if (false === $real || !self::validNewPath($newPath) || count($expected) < 1) {
+        if (count($expected) < 1) {
             return null;
         }
-        $path = $real;
-        foreach (explode('/', $newPath) as $part) {
-            $path .= '/' . $part;
-            clearstatcache();
-            if (is_link($path) || !is_dir($path)) {
-                return null;
-            }
-        }
-        $files = [];
-        try {
-            self::_walk($path, '', $files, true);
-        } catch (\RuntimeException $e) {
-            return null;
-        }
-        $have = array_map('strval', array_keys($files));
+        $have = array_map('strval', array_keys($placed));
         $want = array_map('strval', array_keys($expected));
         sort($have, SORT_STRING);
         sort($want, SORT_STRING);
         if ($have !== $want) {
             return null;
         }
-        $seen = [];
-        foreach ($files as $rel => $abs) {
-            $fh = self::_openRegular($abs);
-            if (null === $fh) {
-                return null;
-            }
-            $ctx = hash_init('sha256');
-            $size = 0;
-            while (!feof($fh)) {
-                $data = fread($fh, 1048576);
-                if (false === $data) {
-                    fclose($fh);
-                    return null;
-                }
-                $size += strlen($data);
-                hash_update($ctx, $data);
-            }
-            fclose($fh);
-            $sha = hash_final($ctx);
+        foreach ($placed as $rel => $info) {
             $entry = $expected[$rel];
-            if ($sha !== $entry['sha256'] || (null !== $entry['size'] && $size !== $entry['size'])) {
+            if ($info['sha256'] !== $entry['sha256'] || (null !== $entry['size'] && $info['size'] !== $entry['size'])) {
                 return null;
             }
-            $seen[(string)$rel] = ['size' => $size, 'sha256' => $sha];
         }
-        return $seen;
+        return $placed;
     }
     /**
      * Rebuilds one generation into restore/<irID>/ from its recipes and the
@@ -1271,12 +1263,18 @@ class ImageArchiveStore
      * (S3). It refuses a path that is not valid (validNewPath()), a result
      * that is not ok, and a place where anything exists, a link included. No
      * link is followed: each part of the path that exists must be a real
-     * folder, and the missing parts are made.
+     * folder, and the missing parts are made. Then it hashes the placed
+     * files and writes them as `placed` in the result file, so the service
+     * only compares a list. A place that was cut off after the move resumes
+     * without a move; placeTries in the result counts the starts. A failure
+     * writes `placed` false and a message; a stop with the service writes
+     * nothing new.
      *
      * @param int    $irID    The restore.
      * @param string $newPath The image folder, relative to the root.
      *
-     * @return bool True when the folder is in place
+     * @return bool True when the folder is in place and its files are in the
+     *              result
      */
     public function place(int $irID, string $newPath): bool
     {
@@ -1285,50 +1283,204 @@ class ImageArchiveStore
             return false;
         }
         $result = self::readRestoreResult($this->_realRoot, $this->_serverDir, $irID);
-        $temp = $this->_dir([self::RESTORE_DIR, (string)$irID], false);
-        if (null === $result || true !== $result['ok'] || !is_string($temp)) {
+        $restoreDir = $this->_dir([self::RESTORE_DIR], false);
+        if (null === $result || true !== $result['ok'] || !is_string($restoreDir)) {
             $this->_fail(_('Archive restore folder is missing or not rebuilt'), (string)$irID);
             return false;
         }
+        $resultFile = $restoreDir . '/' . $irID . '.result.json';
+        $payload = ['ok' => true, 'cause' => $result['cause'], 'message' => $result['message']];
+        // Each start counts. A place the service cut off three times is
+        // failed, so a place that always dies cannot start for ever.
+        if ($result['placeTries'] >= self::PLACE_TRIES) {
+            // The same text as ImageVerify::_restoreStart() fails a row with.
+            $tooOften = _('The place was interrupted too often');
+            $this->_fail($tooOften, (string)$irID);
+            $payload['message'] = $tooOften;
+            $payload['placeTries'] = $result['placeTries'];
+            return $this->_placeFailed($resultFile, $payload);
+        }
+        $payload['placeTries'] = $result['placeTries'] + 1;
+        if (!$this->_writeResult($resultFile, $payload)) {
+            return false;
+        }
+        try {
+            $target = $this->_placeMove($irID, $newPath);
+            $payload['placed'] = $this->_placeHash($target);
+        } catch (\RuntimeException $e) {
+            $this->_errors++;
+            $this->_log($e->getMessage());
+            // The service is gone: no new result, so the next service
+            // starts the place again and it resumes.
+            if (self::CAUSE_ABORT === $e->getCode()) {
+                return false;
+            }
+            $payload['message'] = substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255);
+            return $this->_placeFailed($resultFile, $payload);
+        }
+        return $this->_writeResult($resultFile, $payload);
+    }
+    /**
+     * Writes the result of a place that failed: `placed` false and the
+     * message in $payload.
+     *
+     * @param string $resultFile The result file.
+     * @param array  $payload    The result so far.
+     *
+     * @return bool Always false: the place failed
+     */
+    private function _placeFailed(string $resultFile, array $payload): bool
+    {
+        $payload['placed'] = false;
+        $this->_writeResult($resultFile, $payload);
+        return false;
+    }
+    /**
+     * Writes the result file: the rebuild's result plus placeTries and,
+     * when it is known, placed.
+     *
+     * @param string $resultFile The result file.
+     * @param array  $payload    The result.
+     *
+     * @return bool True when it is written
+     */
+    private function _writeResult(string $resultFile, array $payload): bool
+    {
+        try {
+            $this->_writeFile(
+                $resultFile,
+                (string)json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_FORCE_OBJECT)
+            );
+            self::_syncDir(dirname($resultFile));
+        } catch (\RuntimeException $e) {
+            $this->_errors++;
+            $this->_log($e->getMessage());
+            return false;
+        }
+        return true;
+    }
+    /**
+     * Moves the rebuilt folder to the new path, or finds it already there: a
+     * place that was cut off after the move has no restore/<irID>/ and a
+     * real folder at the target. The target name is new by construction (the
+     * request refuses an existing path), so that folder is this restore's.
+     *
+     * @param int    $irID    The restore.
+     * @param string $newPath The image folder, relative to the root.
+     *
+     * @return string The folder at the new path
+     *
+     * @throws \RuntimeException
+     */
+    private function _placeMove(int $irID, string $newPath): string
+    {
+        $temp = $this->_dir([self::RESTORE_DIR, (string)$irID], false);
+        if (false === $temp) {
+            throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
+        }
+        if (null === $temp) {
+            // Resume: no link at any part, and the same real path.
+            $target = $this->_placeTarget($newPath, false);
+            clearstatcache();
+            if (is_link($target) || !is_dir($target) || realpath($target) !== $target) {
+                throw new \RuntimeException(
+                    _('Archive restore folder is missing or not rebuilt') . ': ' . $irID,
+                    self::CAUSE_FILE
+                );
+            }
+            return $target;
+        }
+        $target = $this->_placeTarget($newPath, true);
+        clearstatcache();
+        if (is_link($target) || file_exists($target)) {
+            throw new \RuntimeException(_('Archive place already exists') . ': ' . $newPath, self::CAUSE_FILE);
+        }
+        // The service is gone: the rebuilt folder stays.
+        $this->_checkParent();
+        if (!@rename($temp, $target)) {
+            throw new \RuntimeException(_('Archive cannot move the folder') . ': ' . $newPath, self::CAUSE_OTHER);
+        }
+        self::_syncDir(dirname($target));
+        self::_syncDir(dirname($temp));
+        return $target;
+    }
+    /**
+     * The path of the image folder, after each folder above it is checked:
+     * not a link, a real folder. The missing ones are made when asked.
+     *
+     * @param string $newPath The image folder, relative to the root.
+     * @param bool   $create  True to make a missing folder above it.
+     *
+     * @return string The image folder's path, which may not exist
+     *
+     * @throws \RuntimeException
+     */
+    private function _placeTarget(string $newPath, bool $create): string
+    {
         $parts = explode('/', $newPath);
         $last = (string)array_pop($parts);
-        $path = $this->_realRoot;
+        $path = (string)$this->_realRoot;
         foreach ($parts as $part) {
             $path .= '/' . $part;
             clearstatcache();
             if (is_link($path)) {
-                $this->_fail(_('Archive path refused'), $newPath);
-                return false;
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
             }
-            if (!file_exists($path) && !@mkdir($path, 0755) && !is_dir($path)) {
-                $this->_fail(_('Archive cannot create the folder'), $path);
-                return false;
+            if ($create && !file_exists($path) && !@mkdir($path, 0755) && !is_dir($path)) {
+                throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $path, self::CAUSE_OTHER);
             }
             clearstatcache();
             if (is_link($path) || !is_dir($path) || realpath($path) !== $path) {
-                $this->_fail(_('Archive path refused'), $newPath);
-                return false;
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
             }
         }
-        $target = $path . '/' . $last;
-        clearstatcache();
-        if (is_link($target) || file_exists($target)) {
-            $this->_fail(_('Archive place already exists'), $newPath);
-            return false;
+        return $path . '/' . $last;
+    }
+    /**
+     * Hashes every regular file below the placed folder, with no link
+     * followed. The service compares this list with the expected one and
+     * reads no file itself.
+     *
+     * @param string $target The folder at the new path.
+     *
+     * @return array path => ['size' => int, 'sha256' => string]
+     *
+     * @throws \RuntimeException
+     */
+    private function _placeHash(string $target): array
+    {
+        $files = [];
+        self::_walk($target, '', $files, true);
+        ksort($files, SORT_STRING);
+        $placed = [];
+        foreach ($files as $rel => $abs) {
+            $rel = (string)$rel;
+            $this->_checkParent();
+            if (!self::validRelPath($rel)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $rel, self::CAUSE_FILE);
+            }
+            $fh = self::_openRegular($abs);
+            if (null === $fh) {
+                throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $rel, self::CAUSE_FILE);
+            }
+            $ctx = hash_init('sha256');
+            $size = 0;
+            try {
+                while (!feof($fh)) {
+                    $this->_checkParent();
+                    $data = fread($fh, 1048576);
+                    if (false === $data) {
+                        throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $rel, self::CAUSE_FILE);
+                    }
+                    $size += strlen($data);
+                    hash_update($ctx, $data);
+                }
+            } finally {
+                fclose($fh);
+            }
+            $placed[$rel] = ['size' => $size, 'sha256' => hash_final($ctx)];
         }
-        // The service is gone: the rebuilt folder stays; the next service
-        // decides from the row (placing without the files is failed).
-        if (ImageChunker::parentChanged($this->_parentPid)) {
-            $this->_fail(_('Archive stopped: the service is gone'), $newPath);
-            return false;
-        }
-        if (!@rename($temp, $target)) {
-            $this->_fail(_('Archive cannot move the folder'), $newPath);
-            return false;
-        }
-        self::_syncDir($path);
-        self::_syncDir(dirname($temp));
-        return true;
+        return $placed;
     }
     /**
      * Deletes restore/<id>/, restore/<id>.result.json and a crashed

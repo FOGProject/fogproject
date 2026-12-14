@@ -17928,6 +17928,10 @@ msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
 #, fuzzy
+msgid "The place was interrupted too often"
+msgstr "没有文件被上传"
+
+#, fuzzy
 msgid "The placed files do not match the expected files"
 msgstr "方法不存在"
 

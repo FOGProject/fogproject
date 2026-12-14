@@ -126,6 +126,7 @@ eval(
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
     . "    public \$restoreFollow = null;\n"
+    . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
     . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
@@ -675,14 +676,180 @@ $sweepUp();
 $archiveGen(13, $g[13], true);
 $r = $request(13);
 arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '13', (string)$r['restoreID']], arbExpectedJson($g[13]));
+// The place child hashes the files, so the tamper goes in BEFORE it.
+file_put_contents($root . '/.chunks/fog-arbA/restore/' . $r['restoreID'] . '/d1.mbr', 'tampered after the rebuild');
 arbRun($script, [$classFile, $root, 'archive-place', $serverDir, 'arbA', (string)$r['restoreID'], 'img7_gen13']);
-file_put_contents($root . '/img7_gen13/d1.mbr', 'tampered after placing');
+$res = ImageArchiveStore::readRestoreResult($root, $serverDir, $r['restoreID']);
+$t->check(
+    'restart: the place child wrote the placed list it read, with the tampered file',
+    is_array($res['placed'] ?? null) && hash('sha256', 'tampered after the rebuild') === ($res['placed']['d1.mbr']['sha256'] ?? '')
+);
 $pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
 arbCycle($svc);
 $row = arbRestoreRow($pdo, $r['restoreID']);
 $t->check(
     'restart: a placing row whose placed files do not match is failed and the image stays disabled, got ' . json_encode($row),
     'failed' === $row[0] && 0 === arbImageEnabled($pdo, $r['imageID']) && 0 === arbManifestCount($pdo, $r['imageID'])
+);
+$sweepUp();
+
+// The settle reads no image file: the place child did.
+$settleSrc = \FogTestHarness::liftMethod($verifySrc, '_restoreSettle');
+$t->check(
+    'settle: _restoreSettle() has no hash_init, fopen, fread or _walk',
+    '' !== $settleSrc && 0 === preg_match('/hash_init|hash_file|fopen|fread|_walk|folderMatches/', $settleSrc)
+);
+
+// A place cut off after the move: the folder is at the new path, the result
+// has no placed list. The next pass starts the place again and it resumes.
+$g[41] = $mk('g41');
+$archiveGen(41, $g[41], true);
+$r = $request(41);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '41', (string)$r['restoreID']], arbExpectedJson($g[41]));
+rename($restoreDir . '/' . $r['restoreID'], $root . '/img7_gen41');
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+$res = ImageArchiveStore::readRestoreResult($root, $serverDir, $r['restoreID']);
+$t->check('resume: the setup has an ok result with no placed list', true === $res['ok'] && null === $res['placed']);
+$kinds = $drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'resume: a placing row with the folder moved and no placed list starts the place again and ends done, got ' . json_encode($row) . ' ' . json_encode($kinds),
+    'done' === $row[0] && 'place' === ($kinds[0] ?? '') && 1 === arbImageEnabled($pdo, $r['imageID'])
+    && $g[41] === arbReadTree($root . '/img7_gen41')
+);
+$sweepUp();
+
+// The third interrupted place is the last: placeTries at 3 fails the restore.
+$g[42] = $mk('g42');
+$archiveGen(42, $g[42], true);
+$r = $request(42);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '42', (string)$r['restoreID']], arbExpectedJson($g[42]));
+$resFile = $restoreDir . '/' . $r['restoreID'] . '.result.json';
+$j = json_decode((string)file_get_contents($resFile), true);
+$j['placeTries'] = 3;
+file_put_contents($resFile, json_encode($j));
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'tries: a place the service cut off three times fails the restore, got ' . json_encode($row),
+    'failed' === $row[0] && false !== strpos($row[2], 'interrupted too often') && 0 === arbImageEnabled($pdo, $r['imageID'])
+    && !file_exists($root . '/img7_gen42') && 0 === arbManifestCount($pdo, $r['imageID'])
+);
+$sweepUp();
+
+// A malformed placed list reads as none; a good one and a false one read as they are.
+$sha = str_repeat('a', 64);
+$cases = [
+    'a good list' => [['d1.mbr' => ['size' => 5, 'sha256' => $sha]], true],
+    'a bad path' => [['../x' => ['size' => 5, 'sha256' => $sha]], false],
+    'a bad sha256' => [['d1.mbr' => ['size' => 5, 'sha256' => 'ABC']], false],
+    'a negative size' => [['d1.mbr' => ['size' => -1, 'sha256' => $sha]], false],
+    'a size that is not an int' => [['d1.mbr' => ['size' => '5', 'sha256' => $sha]], false],
+    'a list that is not an array' => ['nope', false],
+];
+foreach ($cases as $name => $case) {
+    file_put_contents($restoreDir . '/9300.result.json', json_encode(['ok' => true, 'placed' => $case[0]]));
+    $res = ImageArchiveStore::readRestoreResult($root, $serverDir, 9300);
+    $t->check(
+        'result: ' . $name . ' reads as ' . ($case[1] ? 'the list' : 'null') . ', got ' . json_encode($res),
+        true === $case[1] ? $case[0] === $res['placed'] : (null !== $res && null === $res['placed'])
+    );
+}
+file_put_contents($restoreDir . '/9300.result.json', json_encode(['ok' => true, 'placed' => false, 'placeTries' => 2]));
+$res = ImageArchiveStore::readRestoreResult($root, $serverDir, 9300);
+$t->check('result: placed false reads as false, with placeTries', false === $res['placed'] && 2 === $res['placeTries']);
+unlink($restoreDir . '/9300.result.json');
+$exp = ['a.img' => ['size' => 5, 'sha256' => $sha], 'b/c.img' => ['size' => null, 'sha256' => $sha]];
+$t->check(
+    'placedMatches: equal lists match; a size, sha256, missing or extra path does not',
+    ['a.img' => ['size' => 5, 'sha256' => $sha], 'b/c.img' => ['size' => 9, 'sha256' => $sha]] === ImageArchiveStore::placedMatches(['a.img' => ['size' => 5, 'sha256' => $sha], 'b/c.img' => ['size' => 9, 'sha256' => $sha]], $exp)
+    && null === ImageArchiveStore::placedMatches(['a.img' => ['size' => 6, 'sha256' => $sha], 'b/c.img' => ['size' => 9, 'sha256' => $sha]], $exp)
+    && null === ImageArchiveStore::placedMatches(['a.img' => ['size' => 5, 'sha256' => str_repeat('b', 64)], 'b/c.img' => ['size' => 9, 'sha256' => $sha]], $exp)
+    && null === ImageArchiveStore::placedMatches(['a.img' => ['size' => 5, 'sha256' => $sha]], $exp)
+    && null === ImageArchiveStore::placedMatches(['a.img' => ['size' => 5, 'sha256' => $sha], 'b/c.img' => ['size' => 9, 'sha256' => $sha], 'z' => ['size' => 1, 'sha256' => $sha]], $exp)
+);
+
+// A place whose parent is gone while it hashes writes no placed list.
+$g[43] = $mk('g43');
+$archiveGen(43, $g[43], true);
+$r = $request(43);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '43', (string)$r['restoreID']], arbExpectedJson($g[43]));
+rename($restoreDir . '/' . $r['restoreID'], $root . '/img7_gen43');
+$store = new ImageArchiveStore($root, $serverDir);
+$store->stopWithParent(2147483647);
+$ok = $store->place($r['restoreID'], 'img7_gen43');
+$res = ImageArchiveStore::readRestoreResult($root, $serverDir, $r['restoreID']);
+$t->check(
+    'orphan place: a place that resumes with its parent gone writes no placed list, got ' . json_encode($res),
+    false === $ok && $store->errorCount() > 0 && true === $res['ok'] && null === $res['placed'] && 1 === $res['placeTries']
+);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+$drive($r['restoreID']);
+$t->check('orphan place: the next start finishes it', 'done' === (arbRestoreRow($pdo, $r['restoreID'])[0] ?? ''));
+$sweepUp();
+
+// A place child that can never write its result counts no try itself (the
+// restore folder is not writable, so even the counter is not written). The
+// service counts its starts: after PLACE_TRIES it fails the row, and the
+// queued restore behind it starts.
+$g[44] = $mk('g44');
+$g[45] = $mk('g45');
+$archiveGen(44, $g[44], true);
+$archiveGen(45, $g[45], true);
+$r = $request(44);
+$r2 = $request(45);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '44', (string)$r['restoreID']], arbExpectedJson($g[44]));
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+chmod($restoreDir, 0555);
+$kinds = [];
+for ($i = 0; $i < ImageArchiveStore::PLACE_TRIES; $i++) {
+    $job = arbCycle($svc);
+    $kinds[] = null === $job ? '' : (string)$job['kind'];
+}
+chmod($restoreDir, 0755);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: a place child that cannot write is started ' . ImageArchiveStore::PLACE_TRIES . ' times and the row is still placing, got ' . json_encode($kinds) . ' ' . json_encode($row),
+    array_fill(0, ImageArchiveStore::PLACE_TRIES, 'place') === $kinds && 'placing' === $row[0]
+);
+$kinds = [];
+for ($i = 0; $i < 3; $i++) {
+    $job = arbCycle($svc);
+    $kinds[] = null === $job ? '' : (string)$job['kind'];
+}
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: the next pass fails the row "interrupted too often" and starts no fourth place, got ' . json_encode($kinds) . ' ' . json_encode($row),
+    'failed' === $row[0] && false !== strpos($row[2], 'interrupted too often') && !in_array('place', array_slice($kinds, 0, 1), true)
+    && 0 === arbImageEnabled($pdo, $r['imageID'])
+);
+$drive($r2['restoreID']);
+$t->check(
+    'stall: the queued restore behind it ran and is done',
+    'done' === (arbRestoreRow($pdo, $r2['restoreID'])[0] ?? '') && 1 === arbImageEnabled($pdo, $r2['imageID'])
+);
+$sweepUp();
+
+// A place that cannot start at all (no setpriv for more passes than
+// PLACE_TRIES) is not an interrupted place: once a child can start, it
+// finishes.
+$g[46] = $mk('g46');
+$archiveGen(46, $g[46], true);
+$r = $request(46);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '46', (string)$r['restoreID']], arbExpectedJson($g[46]));
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+$setprivWas = \FOGTestRebuild\Svc::$setpriv;
+\FOGTestRebuild\Svc::$setpriv = null;
+for ($i = 0; $i <= ImageArchiveStore::PLACE_TRIES; $i++) {
+    arbCycle($svc);
+}
+\FOGTestRebuild\Svc::$setpriv = $setprivWas;
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: passes that start no child count no try, and the place then finishes, got ' . json_encode($row),
+    'done' === $row[0] && 1 === arbImageEnabled($pdo, $r['imageID'])
 );
 $sweepUp();
 
