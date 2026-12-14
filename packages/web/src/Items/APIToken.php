@@ -111,6 +111,15 @@ class APIToken extends FOGController
     const INVALID_EXPIRY = 'invalid-expiry';
 
     /**
+     * checkClientScopes()'s answer for a scope a machine client may never
+     * hold: '*', or a scope that equals or lies under one of
+     * Authorization::CLIENT_EXCLUDED_NODES (ADR 0054 D3).
+     *
+     * @var string
+     */
+    const SCOPE_EXCLUDED = 'scope-excluded';
+
+    /**
      * The table.
      *
      * @var string
@@ -135,7 +144,10 @@ class APIToken extends FOGController
         'createdBy' => 'atCreatedBy',
         'lastUsed' => 'atLastUsed',
         'scopes' => 'atScopes',
-        'expires' => 'atExpires'
+        'expires' => 'atExpires',
+        // ADR 0054: the OAuth client that issued this token. NULL is a token
+        // a person minted in the UI.
+        'clientID' => 'atClientID'
     ];
 
     /**
@@ -307,6 +319,11 @@ class APIToken extends FOGController
      * hole in it is worse than none: it invites the conclusion that nothing
      * happened.
      *
+     * A token an OAuth client's secret was exchanged for is read-only here:
+     * it can be disabled, never enabled again. Its client decides whether a
+     * new one is issued (ADR 0054 D6), and re-enabling one that a rotation or
+     * a disable ended would undo that.
+     *
      * @param bool $enabled What to set it to.
      *
      * @return bool Whether anything changed.
@@ -314,6 +331,9 @@ class APIToken extends FOGController
     public function setEnabled($enabled)
     {
         $want = $enabled ? '1' : '0';
+        if ($enabled && (int)$this->get('clientID') > 0) {
+            return false;
+        }
         if ($want === (string)$this->get('enabled')) {
             // Not a no-op worth recording. A save button that touches
             // nothing should not fill the audit log with rows saying so.
@@ -418,6 +438,19 @@ class APIToken extends FOGController
         $out = array_values(array_unique($out));
         sort($out, SORT_STRING);
         return $out;
+    }
+
+    /**
+     * Normalizes a scope list for storage: trimmed, lowercase, unique, sorted.
+     * The public spelling of _normalizeScopes(), for OAuthClient.
+     *
+     * @param array $scopes The requested scopes.
+     *
+     * @return array
+     */
+    public static function normalizeScopes(array $scopes)
+    {
+        return self::_normalizeScopes($scopes);
     }
 
     /**
@@ -546,6 +579,91 @@ class APIToken extends FOGController
             }
         }
         return null;
+    }
+
+    /**
+     * The scope check for an OAuth client (ADR 0054 D3), a public wrapper
+     * over _checkScopes() with the client rules in front of it.
+     *
+     * NULL (full access) is refused, because a client always names its
+     * scopes. A scope that is '*', or equals or lies under one of
+     * Authorization::CLIENT_EXCLUDED_NODES, is refused, so a client can never
+     * mint or widen a credential or change who holds which permission. What
+     * is left goes through _checkScopes(): every scope must parse, and the
+     * bound user and the issuer must both hold it.
+     *
+     * @param int        $userID   The user the client is bound to.
+     * @param mixed      $scopes   The requested scopes; an array. NULL is refused.
+     * @param int|null   $issuerID The user who creates the client.
+     *
+     * @return string|null A refusal constant, or null when allowed.
+     */
+    public static function checkClientScopes($userID, $scopes, $issuerID = null)
+    {
+        if (!is_array($scopes) || [] === $scopes) {
+            return self::INVALID_SCOPE;
+        }
+        foreach (self::_normalizeScopes($scopes) as $scope) {
+            if (self::isScopeExcluded($scope)) {
+                return self::SCOPE_EXCLUDED;
+            }
+        }
+        return self::_checkScopes($userID, $scopes, $issuerID);
+    }
+
+    /**
+     * Is a normalized scope one a machine client may never hold?
+     *
+     * @param string $scope A normalized scope.
+     *
+     * @return bool
+     */
+    public static function isScopeExcluded($scope)
+    {
+        if ('*' === $scope) {
+            return true;
+        }
+        foreach (Authorization::CLIENT_EXCLUDED_NODES as $node) {
+            if ($scope === $node || 0 === strpos($scope, $node . '.')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Stores a token an OAuth client's secret was exchanged for (ADR 0054 D2).
+     *
+     * An ordinary apiTokens row: the owner is the client's bound user, the
+     * name is oauth:<client_id>, and atClientID names the client. The name is
+     * not unique, unlike generate()'s: a client holds many live tokens at
+     * once. The caller has already decided the scopes and the expiry, so this
+     * checks neither.
+     *
+     * @param OAuthClient $client  The client.
+     * @param array       $scopes  The scopes granted.
+     * @param string      $expires Storage-zone 'Y-m-d H:i:s'.
+     *
+     * @return string|false The plaintext token, shown once, or false when the
+     *                      row did not store.
+     */
+    public static function issueForClient(OAuthClient $client, array $scopes, $expires)
+    {
+        $token = self::PREFIX . bin2hex(random_bytes(64));
+        $label = 'oauth:' . (string)$client->get('clientID');
+        $row = (new APIToken())
+            ->set('userID', (int)$client->get('userID'))
+            ->set('name', $label)
+            ->set('hash', self::hashToken($token))
+            ->set('enabled', '1')
+            ->set('createdBy', $label)
+            ->set('scopes', json_encode(self::_normalizeScopes($scopes)))
+            ->set('expires', (string)$expires)
+            ->set('clientID', (int)$client->get('id'));
+        if (!$row->save()) {
+            return false;
+        }
+        return $token;
     }
 
     /**
@@ -735,6 +853,22 @@ class APIToken extends FOGController
             // as nobody, so a missed cascade fails closed instead of leaving
             // a working ownerless credential.
             return null;
+        }
+        // ADR 0054 D6, the fail-closed net behind the disable, delete and
+        // rotate transactions. A token an OAuth client issued stops working
+        // when its client is missing or disabled, or when its owner is no
+        // longer API-only, even if the cascade or the transaction that
+        // should have disabled the row never ran. A token a person minted
+        // (no client) is untouched.
+        $clientID = (int)$row->get('clientID');
+        if ($clientID > 0) {
+            $client = new OAuthClient($clientID);
+            if (!$client->isValid()
+                || '1' !== (string)$client->get('enabled')
+                || !$user->isAPIOnly()
+            ) {
+                return null;
+            }
         }
         $expires = $row->expires();
         if (null !== $expires

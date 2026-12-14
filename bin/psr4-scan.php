@@ -225,6 +225,10 @@ const TABLE = [
     // on, and Authorization::getPermissions() reads it to narrow the owner's
     // permissions (ADR 0052).
     'TokenScope' => 'Auth',
+    // Router: the OAuth token endpoint (ADR 0054). It extends FOGBase only
+    // for the database handle and the fault log, so no RULES ancestry rule
+    // places it. It sits beside RateLimit, which it calls.
+    'OAuthToken' => 'Router',
     // Assign, not Items: it is policy, not a row. Resolver decides WHAT A
     // HOST IS ASSIGNED out of its own associations plus what its groups
     // grant, and putting it next to the ORM models in Items would say it

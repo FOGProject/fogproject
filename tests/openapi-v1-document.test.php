@@ -190,7 +190,37 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 // Same paths, same operations.
 // Except the five agent management paths: /api/v1 answers 404 for /agent/*.
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
-$t->check('both documents list the same paths', array_keys($v1['paths']) === array_values(array_diff(array_keys($old['paths']), $agentOnly)));
+// And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
+// (ADR 0054 D1).
+$t->check(
+    'both documents list the same paths',
+    array_values(array_diff(array_keys($v1['paths']), ['/oauth/token'])) === array_values(array_diff(array_keys($old['paths']), $agentOnly))
+);
+$t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
+$t->check(
+    'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
+    '/fog/api/v1/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')
+    && !isset($old['components']['securitySchemes']['oauth2'])
+);
+$t->check('bearerAuth stays the first requirement in v1', ['bearerAuth' => []] === $v1['security'][0] && ['oauth2' => []] === $v1['security'][1] && ['bearerAuth' => []] === $old['security'][0]);
+$oauthScopes = array_keys($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']);
+$t->check(
+    'the oauth2 scopes are the registry minus the D3 exclusions',
+    in_array('host.view', $oauthScopes, true)
+    && [] === array_values(array_filter($oauthScopes, static function ($s) {
+        return '*' === $s || 1 === preg_match('/^(apitoken|oauthclient|user|usergroup|role)\./', $s);
+    }))
+);
+$tokenOp = $v1['paths']['/oauth/token']['post'] ?? [];
+$t->check('the token operation takes a form body naming grant_type', isset($tokenOp['requestBody']['content']['application/x-www-form-urlencoded']['schema']['properties']['grant_type']));
+$t->check(
+    'the token operation 400 and 401 are the RFC error object, not a Problem',
+    '#/components/schemas/OAuthError' === ($tokenOp['responses']['400']['content']['application/json']['schema']['$ref'] ?? '')
+    && '#/components/schemas/OAuthError' === ($tokenOp['responses']['401']['content']['application/json']['schema']['$ref'] ?? '')
+    && !isset($tokenOp['responses']['400']['content']['application/problem+json'])
+);
+$t->check('...while its 429 and 500 stay Problem documents', isset($tokenOp['responses']['429']['content']['application/problem+json']) && isset($tokenOp['responses']['500']['content']['application/problem+json']));
+$t->check('the token operation needs no security', [] === ($tokenOp['security'] ?? null));
 $t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 5);
 // The refused-create note sits on the response whose status it names: the 400
 // unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the

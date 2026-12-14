@@ -437,6 +437,10 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // OAuth client credentials (schema 558, ADR 0054). A client goes with its
+    // bound user, and a token a client issued goes with the client.
+    'oauthClients.ocUserID',
+    'apiTokens.atClientID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

@@ -6176,6 +6176,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_API_AUTH_FAIL_WINDOW' => ['min' => 1, 'max' => 86400],
             // The longest lifetime of a new API token (schema 556). 0 = no limit.
             'FOG_API_TOKEN_MAX_DAYS' => ['min' => 0, 'max' => 36500],
+            // The lifetime in seconds of an OAuth client's token (schema 558).
+            'FOG_OAUTH_TOKEN_TTL' => ['min' => 60, 'max' => 86400],
             // FOG View Settings
             'FOG_VIEW_DEFAULT_SCREEN' => ['set' => $viewvals],
             'FOG_DATA_RETURNED' => true,

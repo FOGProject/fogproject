@@ -19,6 +19,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\TokenIssueForm;
 
 /**
  * OpenAPI description of the FOG REST API, generated from FOG's own metadata.
@@ -561,11 +562,17 @@ class OpenAPI extends FOGBase
      */
     private static function _globalSecurity()
     {
-        return [
+        $security = [
             ['bearerAuth' => []],
             ['fogApiToken' => [], 'fogUserToken' => []],
             ['fogApiToken' => [], 'basicAuth' => []]
         ];
+        if (self::$_v1) {
+            // ADR 0054 D8: a token from the OAuth token endpoint is a
+            // Bearer token, so bearerAuth stays first and oauth2 follows it.
+            array_splice($security, 1, 0, [['oauth2' => []]]);
+        }
+        return $security;
     }
 
     /**
@@ -573,7 +580,7 @@ class OpenAPI extends FOGBase
      */
     private static function _securitySchemes()
     {
-        return [
+        $schemes = [
             'bearerAuth' => [
                 'type' => 'http',
                 'scheme' => 'bearer',
@@ -619,6 +626,33 @@ class OpenAPI extends FOGBase
                 'description' => _('A FOG username and password.')
             ]
         ];
+        if (self::$_v1) {
+            // ADR 0054 D8. The scopes are the permission registry minus what
+            // a machine client may never hold (D3), the same list the UI
+            // offers. The unversioned document omits the scheme: its token
+            // URL does not exist there.
+            $scopes = [];
+            foreach (TokenIssueForm::clientScopeChoices() as $scope) {
+                $scopes[$scope] = sprintf(_('The %s permission.'), $scope);
+            }
+            $schemes['oauth2'] = [
+                'type' => 'oauth2',
+                'description' => implode(' ', [
+                    _('The client credentials grant (RFC 6749 section 4.4).'),
+                    _('A client is created on the API tab of an API-only'),
+                    _('user. Its token acts with that user\'s roles, limited'),
+                    _('to the scopes asked for. The token is an ordinary'),
+                    _('Bearer token: send it as `Authorization: Bearer`.')
+                ]),
+                'flows' => [
+                    'clientCredentials' => [
+                        'tokenUrl' => '/fog/api/v1/oauth/token',
+                        'scopes' => $scopes
+                    ]
+                ]
+            ];
+        }
+        return $schemes;
     }
 
     /**
@@ -639,6 +673,14 @@ class OpenAPI extends FOGBase
                     . 'sends signed task events to, and their deliveries.')
             ]
         ];
+        if (self::$_v1) {
+            // The token endpoint exists on /api/v1 only (ADR 0054 D1).
+            $tags[] = [
+                'name' => 'oauth',
+                'description' => _('The OAuth 2.0 token endpoint: the client '
+                    . 'credentials grant.')
+            ];
+        }
         foreach (self::_documentedClasses() as $class) {
             $vars = self::_classVars($class);
             $table = isset($vars['databaseTable']) ? (string)$vars['databaseTable'] : '';
@@ -1017,6 +1059,14 @@ class OpenAPI extends FOGBase
                     if ((int)$status < 400) {
                         continue;
                     }
+                    // The token endpoint's 400 and 401 are the RFC 6749
+                    // error object, not a Problem (ADR 0054 D1). Its other
+                    // errors are Problems and fall through.
+                    if ('/oauth/token' === $path
+                        && in_array((string)$status, ['400', '401'], true)
+                    ) {
+                        continue;
+                    }
                     $schema = $ref;
                     $inline = $response['content']['application/json']['schema'] ?? null;
                     if (is_array($inline)
@@ -1087,6 +1137,27 @@ class OpenAPI extends FOGBase
                 'allOf' => [['$ref' => '#/components/schemas/Problem']]
             ]
         ];
+        if (self::$_v1) {
+            // The RFC 6749 section 5.2 error object of the token endpoint:
+            // the one error body that is not a Problem (ADR 0054 D1).
+            $schemas['OAuthError'] = [
+                'type' => 'object',
+                'description' => _('An OAuth 2.0 error (RFC 6749 section '
+                    . '5.2). Only the token endpoint sends it.'),
+                'required' => ['error'],
+                'properties' => [
+                    'error' => [
+                        'type' => 'string',
+                        'enum' => [
+                            'invalid_request', 'invalid_client',
+                            'invalid_grant', 'unauthorized_client',
+                            'unsupported_grant_type', 'invalid_scope'
+                        ]
+                    ],
+                    'error_description' => ['type' => 'string']
+                ]
+            ];
+        }
         // The webhook routes are fixed, not a class in $validClasses, so
         // their schemas are not in the entity loop below.
         $schemas += self::_webhookSchemas();
@@ -1992,6 +2063,11 @@ class OpenAPI extends FOGBase
             foreach (['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'] as $agentPath) {
                 unset($paths[$agentPath]);
             }
+        } else {
+            // The token endpoint is /api/v1 only (ADR 0054 D1): the router
+            // answers 404 for /fog/oauth/token, so this document does not
+            // list it.
+            unset($paths['/oauth/token']);
         }
         $tasking = array_map('strtolower', (array)Route::$validTaskingClasses);
         $active = array_map('strtolower', (array)Route::$validActiveTasks);
@@ -2728,7 +2804,9 @@ class OpenAPI extends FOGBase
             'webhookrotate' => 'Rotate',
             'webhooktest' => 'Test',
             'webhookdeliveries' => 'ListDelivery',
-            'webhookredeliver' => 'Redeliver'
+            'webhookredeliver' => 'Redeliver',
+            // The OAuth token endpoint: Oauth_Token.
+            'oauthtoken' => 'Token'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key])
@@ -2787,7 +2865,8 @@ class OpenAPI extends FOGBase
             'webhookrotate' => 'Webhook',
             'webhooktest' => 'Webhook',
             'webhookdeliveries' => 'Webhook',
-            'webhookredeliver' => 'Webhook'
+            'webhookredeliver' => 'Webhook',
+            'oauthtoken' => 'Oauth'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key]) ? $map[$key] : 'System';
@@ -5382,6 +5461,103 @@ class OpenAPI extends FOGBase
                         ]]]
                     ]
                 )
+            ],
+            // ADR 0054 D1 and D8. /api/v1 only: _paths() drops it from the
+            // unversioned document, where the router answers 404.
+            '/oauth/token' => [
+                'post' => self::_op(
+                    '',
+                    'oauthtoken',
+                    _('Exchange client credentials for an access token'),
+                    _('The OAuth 2.0 client credentials grant (RFC 6749 '
+                        . 'section 4.4), and no other grant. Not signed in: '
+                        . 'the client authenticates with its client ID and '
+                        . 'secret, as an Authorization: Basic header or as '
+                        . 'client_id and client_secret in the form body, '
+                        . 'never both, and never in the query string. The '
+                        . 'access token is an ordinary Bearer token that '
+                        . 'acts as the API-only user the client is bound to. '
+                        . 'The 400 and 401 bodies are the RFC 6749 section '
+                        . '5.2 error object, not the Problem document, so an '
+                        . 'OAuth client library can parse them; every other '
+                        . 'error is a Problem. Every answer carries '
+                        . 'Cache-Control: no-store. A failed sign-in counts '
+                        . 'against the source address and client ID: past the '
+                        . 'limit the answer is 429, even for the correct '
+                        . 'secret. A client may hold 100 live tokens; the '
+                        . '101st request answers 429 with Retry-After.'),
+                    [
+                        '200' => [
+                            'description' => _('The access token.'),
+                            'headers' => [
+                                'Cache-Control' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['no-store']]
+                                ],
+                                'Pragma' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['no-cache']]
+                                ]
+                            ],
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['access_token', 'token_type', 'expires_in', 'scope'],
+                                'properties' => [
+                                    'access_token' => ['type' => 'string'],
+                                    'token_type' => ['type' => 'string', 'enum' => ['Bearer']],
+                                    'expires_in' => [
+                                        'type' => 'integer',
+                                        'description' => _('Seconds until the token expires.')
+                                    ],
+                                    'scope' => [
+                                        'type' => 'string',
+                                        'description' => _('The scopes granted, space-separated.')
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '400' => [
+                            'description' => _('An RFC 6749 error: invalid_request (a malformed request, a '
+                                . 'credential in the query string, a duplicated parameter, or no '
+                                . 'lifetime left under the API token limit), invalid_client (the '
+                                . 'client did not authenticate and did not use an Authorization '
+                                . 'header), unsupported_grant_type or invalid_scope.'),
+                            'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/OAuthError']]]
+                        ],
+                        '401' => [
+                            'description' => _('invalid_client, when the client used an Authorization: '
+                                . 'Basic header. Carries WWW-Authenticate: Basic realm="fog". An '
+                                . 'unknown client, a wrong secret, a disabled client and a client '
+                                . 'refused by its user\'s allowed networks all answer the same.'),
+                            'headers' => [
+                                'WWW-Authenticate' => ['schema' => ['type' => 'string']]
+                            ],
+                            'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/OAuthError']]]
+                        ]
+                    ],
+                    [],
+                    [
+                        'required' => true,
+                        'content' => ['application/x-www-form-urlencoded' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['grant_type'],
+                            'properties' => [
+                                'grant_type' => ['type' => 'string', 'enum' => ['client_credentials']],
+                                'scope' => [
+                                    'type' => 'string',
+                                    'description' => _('Space-separated scopes, a subset of the '
+                                        . 'client\'s. Absent means all of them.')
+                                ],
+                                'client_id' => [
+                                    'type' => 'string',
+                                    'description' => _('Only when no Authorization header is sent.')
+                                ],
+                                'client_secret' => [
+                                    'type' => 'string',
+                                    'description' => _('Only when no Authorization header is sent.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                ) + ['security' => []]
             ],
             '/system/openapi' => [
                 'get' => self::_op(

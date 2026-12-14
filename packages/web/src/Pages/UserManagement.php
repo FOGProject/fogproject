@@ -17,8 +17,10 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\APIToken;
+use FOG\Items\OAuthClient;
 use FOG\Items\User;
 use FOG\Managers\APITokenManager;
+use FOG\Managers\OAuthClientManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\PasswordPolicy;
@@ -942,6 +944,7 @@ class UserManagement extends FOGPage
         echo '</div>';
         echo '</form>';
         $this->_userBearerTokens();
+        $this->_userOAuthClients();
     }
     /**
      * The Bearer token card: issue, list, disable and delete APITokens.
@@ -1164,6 +1167,578 @@ class UserManagement extends FOGPage
         echo $modals;
     }
     /**
+     * The OAuth clients card: create, list, enable, disable, rotate, delete.
+     *
+     * Its own card beside the Bearer token card (ADR 0054 D6), and its own
+     * endpoints, gated on oauthclient.* and not on the user.edit that reaches
+     * the page. UI only: there is no REST class for a client, so one API
+     * credential cannot mint another through the API.
+     *
+     * @return void
+     */
+    private function _userOAuthClients()
+    {
+        if (!Authorization::can('oauthclient.view')) {
+            return;
+        }
+        $mayEdit = Authorization::can('oauthclient.edit');
+        $mayCreate = Authorization::can('oauthclient.create');
+        $mayDelete = Authorization::can('oauthclient.delete');
+
+        $body = '<p>'
+            . _('A machine client exchanges its client ID and secret for a '
+                . 'short-lived Bearer token at /fog/api/v1/oauth/token. '
+                . 'Each token acts with this user\'s roles, limited to the '
+                . 'permissions listed here.')
+            . '</p>';
+        if (!$this->obj->isAPIOnly()) {
+            $body .= '<p class="text-warning">'
+                . _('Clients can be created only for an API-only user, and '
+                    . 'clients of a user who is no longer API-only stop '
+                    . 'working.')
+                . '</p>';
+        }
+
+        $buttons = '';
+        if ($mayDelete) {
+            $buttons .= self::makeButton(
+                'oauthclient-delete-selected',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
+        $buttons .= '<div class="btn-group float-end">';
+        if ($mayEdit) {
+            $buttons .= self::makeButton(
+                'oauthclient-disable-selected',
+                _('Disable selected'),
+                'btn btn-secondary'
+            );
+            $buttons .= self::makeButton(
+                'oauthclient-enable-selected',
+                _('Enable selected'),
+                'btn btn-secondary'
+            );
+            $buttons .= self::makeButton(
+                'oauthclient-rotate-selected',
+                _('Rotate secret'),
+                'btn btn-secondary'
+            );
+        }
+        if ($mayCreate) {
+            $buttons .= self::makeButton(
+                'oauthclient-create',
+                _('Create Client'),
+                'btn btn-primary'
+            );
+        }
+        $buttons .= '</div>';
+
+        $table = '<table id="user-oauthclient-table" '
+            . 'class="display table table-bordered table-striped">';
+        $table .= '<thead><tr class="header">'
+            . '<th>' . _('Name') . '</th>'
+            . '<th>' . _('Client ID') . '</th>'
+            . '<th>' . _('Scope') . '</th>'
+            . '<th>' . _('Created') . '</th>'
+            . '<th>' . _('Created By') . '</th>'
+            . '<th>' . _('Last Used') . '</th>'
+            . '<th width="22">' . _('Enabled') . '</th>'
+            . '</tr></thead><tbody></tbody></table>';
+
+        $modals = '';
+        if ($mayCreate) {
+            $createBody = '<div class="row mb-3">';
+            $createBody .= self::makeLabel(
+                'col-sm-3 col-form-label',
+                'newclientname',
+                _('Name') . '<br/>(' . _('what this client is for') . ')'
+            );
+            $createBody .= '<div class="col-sm-9">'
+                . self::makeInput(
+                    'form-control',
+                    'newclientname',
+                    _('e.g. nightly inventory script'),
+                    'text',
+                    'newclientname',
+                    '',
+                    true,
+                    false,
+                    1,
+                    255
+                )
+                . '</div></div>';
+            $createBody .= '<div class="row mb-3">';
+            $createBody .= self::makeLabel(
+                'col-sm-3 col-form-label',
+                'newclientscopes',
+                _('Permissions')
+            );
+            $createBody .= '<div class="col-sm-9">'
+                . '<select multiple="multiple" '
+                . 'class="form-control fog-select2" '
+                . 'name="newclientscopes[]" id="newclientscopes" '
+                . 'autocomplete="off">';
+            foreach (TokenIssueForm::clientScopeChoices() as $choice) {
+                $createBody .= '<option value="' . \Initiator::e($choice)
+                    . '">' . \Initiator::e($choice) . '</option>';
+            }
+            $createBody .= '</select>'
+                . '<small class="form-text text-muted d-block">'
+                . _('The most a token from this client can do, and never '
+                    . 'more than this user and you hold. Managing users, '
+                    . 'user groups, roles, API tokens and OAuth clients '
+                    . 'cannot be granted.')
+                . '</small></div></div>';
+            $modals .= self::makeModal(
+                'userOAuthCreateModal',
+                _('Create an OAuth client'),
+                $createBody,
+                self::makeButton(
+                    'closeUserOAuthCreateModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmUserOAuthCreate',
+                    _('Create Client'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'primary'
+            );
+        }
+        if ($mayCreate || $mayEdit) {
+            // Shown once, for create and for rotate. The secret is hashed
+            // at rest and cannot be read again.
+            $freshBody = '<p>'
+                . _('This is the only time the secret will be shown. FOG '
+                    . 'stores only a hash of it. If you lose it, rotate the '
+                    . 'secret.')
+                . '</p>'
+                . '<label for="oauthclient-fresh-id">' . _('Client ID')
+                . '</label>'
+                . '<input type="text" class="form-control mb-2" readonly '
+                . 'id="oauthclient-fresh-id"/>'
+                . '<label for="oauthclient-fresh-secret">' . _('Client secret')
+                . '</label>'
+                . '<input type="text" class="form-control" readonly '
+                . 'id="oauthclient-fresh-secret"/>';
+            $modals .= self::makeModal(
+                'userOAuthFreshModal',
+                _('Copy this secret now'),
+                $freshBody,
+                self::makeButton(
+                    'closeUserOAuthFresh',
+                    _('Done'),
+                    'btn btn-primary float-end',
+                    'data-bs-dismiss="modal"'
+                ),
+                '',
+                'success'
+            );
+        }
+        if ($mayEdit) {
+            $modals .= self::makeModal(
+                'oauthClientRotateModal',
+                _('Confirm rotate'),
+                '<p>'
+                . _('The old secret stops working at once, and every token '
+                    . 'this client already holds is disabled.')
+                . '</p>',
+                self::makeButton(
+                    'closeOAuthClientRotateModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmOAuthClientRotate',
+                    _('Rotate secret'),
+                    'btn btn-warning float-end'
+                ),
+                '',
+                'warning'
+            );
+        }
+        if ($mayDelete) {
+            // Its own id, for the reason the token card's is: the shared
+            // deleteModal deletes the account.
+            $modals .= self::makeModal(
+                'oauthClientDeleteModal',
+                _('Confirm delete'),
+                '<p>'
+                . _('This cannot be undone. Every token the client issued '
+                    . 'is deleted with it.')
+                . '</p>',
+                self::makeButton(
+                    'closeOAuthClientDeleteModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmOAuthClientDelete',
+                    _('Delete {0} {node}'),
+                    'btn btn-outline-secondary float-end'
+                ),
+                '',
+                'danger'
+            );
+        }
+
+        echo '<div class="card mt-3">';
+        echo '<div class="card-header">' . _('OAuth Clients') . '</div>';
+        echo '<div class="card-body">';
+        echo $body;
+        echo $table;
+        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo '</div>';
+        echo '</div>';
+        echo $modals;
+    }
+    /**
+     * This user's OAuth clients, as DataTables JSON.
+     *
+     * @return void
+     */
+    public function userOAuthClientList()
+    {
+        $this->userOAuthClientListPost();
+    }
+    /**
+     * @return void
+     */
+    public function userOAuthClientListPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (Authorization::refuses('oauthclient.view')) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to view OAuth clients.')
+            );
+        }
+        $rows = [];
+        if ($this->_oauthUserInScope()) {
+            foreach (
+                (new OAuthClientManager())
+                    ->forUser((int)$this->obj->get('id')) as $client
+            ) {
+                $scopes = $client->scopes();
+                $rows[] = [
+                    'id' => (int)$client->get('id'),
+                    'name' => (string)$client->get('name'),
+                    'clientID' => (string)$client->get('clientID'),
+                    'scopes' => implode(', ', $scopes),
+                    'createdTime' => (string)$client->get('createdTime'),
+                    'createdBy' => (string)$client->get('createdBy'),
+                    'lastUsed' => '' === trim((string)$client->get('lastUsed'))
+                        ? _('Never')
+                        : (string)$client->get('lastUsed'),
+                    'enabled' => (int)$client->get('enabled') > 0 ? 1 : 0
+                ];
+            }
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
+                    'recordsTotal' => count($rows),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows
+                ]
+            )
+        );
+    }
+    /**
+     * Creates a client and returns its id and secret, once.
+     *
+     * @return void
+     */
+    public function userOAuthClientCreate()
+    {
+        $this->_tokenPostOnly();
+    }
+    /**
+     * @return void
+     */
+    public function userOAuthClientCreatePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (Authorization::refuses('oauthclient.create')) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to create OAuth clients.')
+            );
+        }
+        if (!$this->_oauthUserInScope()) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to manage this user.')
+            );
+        }
+        $name = trim((string)filter_input(INPUT_POST, 'newclientname'));
+        if ('' === $name) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('Give the client a name saying what it is for.')
+            );
+        }
+        $picked = filter_input(
+            INPUT_POST,
+            'newclientscopes',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        $scopes = [];
+        foreach ((is_array($picked) ? $picked : []) as $scope) {
+            $scope = trim((string)$scope);
+            if ('' !== $scope) {
+                $scopes[] = $scope;
+            }
+        }
+        if (count($scopes) < 1) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('Pick at least one permission.')
+            );
+        }
+        $made = OAuthClient::create(
+            (int)$this->obj->get('id'),
+            $name,
+            $scopes,
+            (int)self::$FOGUser->get('id')
+        );
+        if (OAuthClient::NOT_API_ONLY === $made) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('Clients can be created only for an API-only user.')
+            );
+        }
+        if (APIToken::SCOPE_EXCLUDED === $made) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('A client cannot hold a permission that manages users, '
+                    . 'user groups, roles, API tokens or OAuth clients.')
+            );
+        }
+        $refusal = TokenIssueForm::refusal($made);
+        if (null !== $refusal) {
+            self::_oauthRefuse(HTTPResponseCodes::HTTP_BAD_REQUEST, $refusal);
+        }
+        if (!is_array($made)) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                _('Could not create the client!')
+            );
+        }
+        // The secret is in this response and nowhere else.
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_CREATED,
+            json_encode(
+                [
+                    'msg' => _('OAuth client created!'),
+                    'title' => _('OAuth Client Created'),
+                    'clientID' => $made['clientID'],
+                    'secret' => $made['secret']
+                ]
+            )
+        );
+    }
+    /**
+     * Enables or disables the selected clients.
+     *
+     * @return void
+     */
+    public function userOAuthClientEnable()
+    {
+        $this->_tokenPostOnly();
+    }
+    /**
+     * @return void
+     */
+    public function userOAuthClientEnablePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (Authorization::refuses('oauthclient.edit')) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to change OAuth clients.')
+            );
+        }
+        $enabled = (int)filter_input(INPUT_POST, 'enabled') === 1;
+        $changed = 0;
+        foreach ($this->_oauthPosted() as $client) {
+            if ($client->setEnabled($enabled)) {
+                $changed++;
+            }
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'msg' => sprintf(
+                        $enabled
+                            ? _('%d client(s) enabled.')
+                            : _('%d client(s) disabled.'),
+                        $changed
+                    ),
+                    'title' => _('OAuth Clients Updated')
+                ]
+            )
+        );
+    }
+    /**
+     * Replaces one client's secret and returns the new one, once.
+     *
+     * @return void
+     */
+    public function userOAuthClientRotate()
+    {
+        $this->_tokenPostOnly();
+    }
+    /**
+     * @return void
+     */
+    public function userOAuthClientRotatePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (Authorization::refuses('oauthclient.edit')) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to change OAuth clients.')
+            );
+        }
+        $clients = $this->_oauthPosted();
+        if (1 !== count($clients)) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('Select one client to rotate.')
+            );
+        }
+        $secret = $clients[0]->rotate();
+        if (!is_string($secret)) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                _('Could not rotate the secret!')
+            );
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'msg' => _('Secret rotated!'),
+                    'title' => _('OAuth Client Updated'),
+                    'clientID' => (string)$clients[0]->get('clientID'),
+                    'secret' => $secret
+                ]
+            )
+        );
+    }
+    /**
+     * Deletes the selected clients and every token they issued.
+     *
+     * @return void
+     */
+    public function userOAuthClientDelete()
+    {
+        $this->_tokenPostOnly();
+    }
+    /**
+     * @return void
+     */
+    public function userOAuthClientDeletePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (Authorization::refuses('oauthclient.delete')) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to delete OAuth clients.')
+            );
+        }
+        $deleted = 0;
+        foreach ($this->_oauthPosted() as $client) {
+            if ($client->revoke()) {
+                $deleted++;
+            }
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'msg' => sprintf(_('%d client(s) deleted.'), $deleted),
+                    'title' => _('OAuth Clients Deleted')
+                ]
+            )
+        );
+    }
+    /**
+     * The posted client ids that belong to the user on this page.
+     *
+     * The ids arrive from a form, an untrusted list, so each is loaded and
+     * kept only when its bound user is the account being edited and the acting
+     * user may reach that account. Anything else is skipped silently, as
+     * APITokenManager::_resolve() skips, so a refusal does not say which ids
+     * exist.
+     *
+     * @return array OAuthClient objects.
+     */
+    private function _oauthPosted()
+    {
+        if (!$this->_oauthUserInScope()) {
+            return [];
+        }
+        $out = [];
+        foreach ((array)($_POST['remitems'] ?? []) as $id) {
+            $client = new OAuthClient((int)$id);
+            if ($client->isValid()
+                && (int)$client->get('userID') === (int)$this->obj->get('id')
+            ) {
+                $out[] = $client;
+            }
+        }
+        return $out;
+    }
+    /**
+     * May the acting user reach the account on this page?
+     *
+     * The same boundary the token card applies.
+     *
+     * @return bool
+     */
+    private function _oauthUserInScope()
+    {
+        return (new APITokenManager())->userInScope(
+            (int)$this->obj->get('id'),
+            (int)self::$FOGUser->get('id')
+        );
+    }
+    /**
+     * Ends the request with a JSON error.
+     *
+     * @param int    $status The HTTP status.
+     * @param string $text   The message.
+     *
+     * @return void
+     */
+    private static function _oauthRefuse($status, $text)
+    {
+        self::jsonSend(
+            $status,
+            json_encode(
+                ['error' => $text, 'title' => _('OAuth Client Failed')]
+            )
+        );
+    }
+    /**
      * This user's Bearer tokens, as DataTables JSON.
      *
      * Not Route::listem(). APIToken is deliberately absent from
@@ -1223,7 +1798,10 @@ class UserManagement extends FOGPage
                     : $token['lastUsed'],
                 // 'scopes' is null for a full-access token, else the list;
                 // 'expires' is "Never" or a date in the display zone.
-                'enabled' => $token['enabled'] ? 1 : 0
+                'enabled' => $token['enabled'] ? 1 : 0,
+                // A token an OAuth client's secret was exchanged for: the
+                // grid marks it, and the server refuses to enable it.
+                'oauth' => $token['clientID'] > 0 ? 1 : 0
             ] + TokenIssueForm::gridFields($token);
         }
 
