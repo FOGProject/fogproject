@@ -48,10 +48,10 @@ $t->check('the unversioned document has no webhooks', !isset($old['webhooks']));
 $t->check(
     'the names are the sender\'s constants',
     $wires === [
-        (new ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_COMPLETED'))->getValue(),
-        (new ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_FAILED'))->getValue(),
-        (new ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_CANCELED'))->getValue(),
-        (new ReflectionClassConstant(\FOG\Webhook\Endpoints::class, 'TEST_WIRE'))->getValue()
+        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_COMPLETED'))->getValue(),
+        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_FAILED'))->getValue(),
+        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_CANCELED'))->getValue(),
+        (new \ReflectionClassConstant(\FOG\Webhook\Endpoints::class, 'TEST_WIRE'))->getValue()
     ]
 );
 $t->check('v1 info.version moved to 1.1.0 and the unversioned one stays 1.0.0', '1.1.0' === $v1['info']['version'] && '1.0.0' === $old['info']['version']);
@@ -144,10 +144,10 @@ $t->check(
 );
 $sig = \FOG\Webhook\Signer::sign('s', 5, 'e', 'b');
 $t->check('and the value is what the pattern allows', 1 === preg_match('/^v1=[0-9a-f]{64}(,v1=[0-9a-f]{64})*$/', $sig . ',' . $sig));
-$t->check('the retry schedule is the sender\'s', [30, 120, 600, 3600, 21600] === (new ReflectionClassConstant(\FOG\Webhook\RetrySchedule::class, 'DELAYS'))->getValue());
+$t->check('the retry schedule is the sender\'s', [30, 120, 600, 3600, 21600] === (new \ReflectionClassConstant(\FOG\Webhook\RetrySchedule::class, 'DELAYS'))->getValue());
 
 // task `data` is what Outbox::_data() builds.
-$dataOf = new ReflectionMethod(\FOG\Webhook\Outbox::class, '_data');
+$dataOf = new \ReflectionMethod(\FOG\Webhook\Outbox::class, '_data');
 $dataOf->setAccessible(true);
 $withHost = $dataOf->invoke(null, [11, 22, 33, 4]);
 $hostless = $dataOf->invoke(null, [11, 0, 33, 4]);
@@ -166,7 +166,7 @@ foreach (['task.completed', 'task.failed', 'task.canceled'] as $wire) {
     $t->check("$wire: data is closed", false === $data['unevaluatedProperties']);
 }
 // webhook.test `data` is the one Endpoints::testSend() queues.
-$send = new ReflectionMethod(\FOG\Webhook\Endpoints::class, 'testSend');
+$send = new \ReflectionMethod(\FOG\Webhook\Endpoints::class, 'testSend');
 $lines = file($send->getFileName());
 $body = implode('', array_slice($lines, $send->getStartLine() - 1, $send->getEndLine() - $send->getStartLine() + 1));
 preg_match_all("/\[\s*'(\w+)'\s*=>\s*\\\$endpointID\s*\]/", $body, $m);

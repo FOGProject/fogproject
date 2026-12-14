@@ -36,7 +36,7 @@ if (!defined('FOG_VERSION')) {
 }
 $t = new FogChecks();
 
-$to31 = new ReflectionMethod('\FOG\Router\OpenAPI', '_to31');
+$to31 = new \ReflectionMethod('\FOG\Router\OpenAPI', '_to31');
 $to31->setAccessible(true);
 // Wraps one schema as components.schemas.S and returns what it becomes.
 $conv = function (array $schema) use ($to31) {
