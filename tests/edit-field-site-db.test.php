@@ -789,10 +789,16 @@ $rIDs = static function () use ($rpdo) {
     return array_map('intval', $rpdo->query('SELECT `siteID` FROM `sites` ORDER BY `siteID`')->fetchAll(\PDO::FETCH_COLUMN));
 };
 $rHeaders = static function () use ($rpdo) {
-    return $rpdo->query(
+    $rows = $rpdo->query(
         "SELECT `alOutcome`, `alSubjectID`, `alSubjectLabel`, `alPermission`, `alText` FROM `auditLog` "
         . "WHERE `alType` = 'site.catchall' ORDER BY `alID`"
     )->fetchAll(\PDO::FETCH_NUM);
+    // The driver returns alSubjectID as an int on some servers and as a
+    // string on others (MariaDB 11.8), so compare it as an int.
+    return array_map(static function ($row) {
+        $row[1] = (int)$row[1];
+        return $row;
+    }, $rows);
 };
 foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) {
     // A restricted token user (site.delete, not '*'): 403 auth.forbidden.
