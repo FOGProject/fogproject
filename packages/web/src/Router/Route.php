@@ -25,6 +25,7 @@ use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
 use FOG\Base\StorageEpoch;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
@@ -64,6 +65,8 @@ use FOG\Managers\SavedFilterManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Managers\UserPrefManager;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
@@ -202,6 +205,16 @@ class Route extends FOGBase
      * @var string
      */
     private static $_bearerPrincipal = '';
+    /**
+     * The apiTokens row id of the Bearer token that authenticated the
+     * request, or 0 for any other credential. Set only by _testBearer(),
+     * beside $_bearerPrincipal. The image transfer grant needs it, so the
+     * transfer token names the API token that minted it (ADR 0055, D4). It
+     * only records the row id: no auth decision reads it here.
+     *
+     * @var int
+     */
+    private static $_bearerTokenID = 0;
     /**
      * The identities this request presents, for the failed sign-in limit.
      * Set once in the constructor by _presentedIdentities(), read by the
@@ -3981,6 +3994,12 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/multicastsession/[i:id]/pin', [__CLASS__, 'multicastSessionPin'], 'multicastsessionpin');
         self::_registerRoute($r, 'POST', '/image/[i:id]/pin', [__CLASS__, 'imagePin'], 'imagepin');
         self::_registerRoute($r, 'DELETE', '/bootpin/[i:id]', [__CLASS__, 'bootPinRevoke'], 'bootpinrevoke');
+        // An independent server's pull (ADR 0055, D3). `imagetransfer` is a
+        // route class no unversioned route owns, and it is not in
+        // $validClasses. Both handlers answer 404 unless the request is on
+        // /api/v1, so the frozen unversioned answers do not change.
+        self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
+        self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
         // Outbound webhooks (ADR 0051 section 6). A fixed set of routes on
         // one class, not generic CRUD, and `webhook` is not in
         // $validClasses: create and rotate return a signing secret once, and
@@ -4871,6 +4890,7 @@ class Route extends FOGBase
             // permissions for this request. NULL narrows nothing.
             TokenScope::bind((int)$user->get('id'), $row->scopes());
             self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
+            self::$_bearerTokenID = (int)$row->get('id');
             return true;
         }
         // Presented and refused. Recorded for the same reason the
@@ -6658,6 +6678,373 @@ class Route extends FOGBase
             return;
         }
         self::$data = ['id' => (int)$id, 'msg' => _('success')];
+    }
+    /**
+     * How long a transfer token lives, in seconds (ADR 0055, D4).
+     *
+     * @var int
+     */
+    const IMAGE_TRANSFER_TTL = 3600;
+    /**
+     * Ends the request with a 404 unless it is on /api/v1, and ends it with a
+     * 401 unless a Bearer API token authenticated it (ADR 0055, D3).
+     *
+     * The permission gate runs before a handler, so an unversioned caller
+     * without imagetransfer.pull sees its 403 first.
+     *
+     * @return bool True when the handler must stop (the answer is sent).
+     */
+    private static function _imageTransferRefused()
+    {
+        if (!Problem::$strict) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('imagetransfer')
+            );
+            return true;
+        }
+        // The grant names the API token that minted it, so content.php can
+        // check that token on every request. A session, basic auth or the
+        // legacy token pair has no such row.
+        if (self::$_bearerTokenID < 1) {
+            self::refuse(
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                'auth.bearer_required',
+                _('This route needs a Bearer API token.'),
+                ['WWW-Authenticate: Bearer']
+            );
+            return true;
+        }
+        return false;
+    }
+    /**
+     * Chooses the node that serves an image to a pull (ADR 0055, D3a).
+     *
+     * The candidates are the enabled nodes of the image's storage groups. The
+     * master of the image's primary group goes first, when
+     * ContentToken::nodeOffer() gives an offer for it. Otherwise the lowest
+     * node id that gives one is chosen. The source chooses, not the puller.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The image's current generation.
+     *
+     * @return array ['offer' => nodeOffer() result, 'nodeID' => int], or
+     *               ['reason' => 'not_verified' or 'no_serving_node']
+     */
+    private static function _imageTransferNode($imageID, $generation)
+    {
+        $rows = self::_imageTransferCandidates(
+            [(int)$imageID => (int)$generation]
+        );
+        $nodes = [];
+        $pins = [];
+        return self::_imageTransferChoose(
+            $imageID,
+            $generation,
+            $rows[(int)$imageID] ?? [],
+            $nodes,
+            $pins
+        );
+    }
+    /**
+     * Loads the candidate nodes of many images in one query (ADR 0055, D3a).
+     *
+     * Only a node with a verified row for the image's generation is a
+     * candidate, so the query starts at the verified rows. The list asks for
+     * every listed image at once, and the grant for one: the data loading is
+     * the only thing that differs between them.
+     *
+     * @param array $generations Image id => the image's current generation.
+     *
+     * @return array Image id => rows of ngmID, ngmIsMasterNode and igaPrimary.
+     */
+    private static function _imageTransferCandidates(array $generations)
+    {
+        if (count($generations) < 1) {
+            return [];
+        }
+        $binds = [];
+        $marks = [];
+        foreach (array_keys($generations) as $i => $imageID) {
+            $marks[] = ':i' . $i;
+            $binds[':i' . $i] = (int)$imageID;
+        }
+        $out = [];
+        foreach (ContentToken::rows(
+            'SELECT DISTINCT `ivImageID`, `ivGeneration`, `ngmID`, '
+            . '`ngmIsMasterNode`, `igaPrimary` '
+            . 'FROM `imageVerifications` '
+            . 'JOIN `nfsGroupMembers` ON `ngmID` = `ivNodeID` '
+            . 'JOIN `imageGroupAssoc` ON `igaImageID` = `ivImageID` '
+            . 'AND `igaStorageGroupID` = `ngmGroupID` '
+            . 'WHERE `ivImageID` IN (' . implode(',', $marks) . ') '
+            . 'AND `ivState` = \'verified\' AND `ngmIsEnabled` = \'1\'',
+            $binds
+        ) as $row) {
+            $imageID = (int)$row['ivImageID'];
+            // The generation is matched here so one query serves every image.
+            if ((int)$row['ivGeneration'] === ($generations[$imageID] ?? null)) {
+                $out[$imageID][] = $row;
+            }
+        }
+        return $out;
+    }
+    /**
+     * Picks the serving node from an image's candidates (ADR 0055, D3a).
+     *
+     * The one rule both the list and the grant use. The primary group's
+     * master first, then the lowest node id, the first whose
+     * ContentToken::nodeOffer() gives an offer.
+     *
+     * @param int   $imageID    The image.
+     * @param int   $generation The image's current generation.
+     * @param array $rows       The image's rows from _imageTransferCandidates().
+     * @param array $nodes      StorageNode objects by id, filled as used, so a
+     *                          list loads each node once.
+     * @param array $pins       Live pins by URL, filled as used, so a list
+     *                          probes this machine's TLS key once per URL.
+     *
+     * @return array ['offer' => nodeOffer() result, 'nodeID' => int], or
+     *               ['reason' => 'not_verified' or 'no_serving_node']
+     */
+    private static function _imageTransferChoose(
+        $imageID,
+        $generation,
+        array $rows,
+        array &$nodes,
+        array &$pins
+    ) {
+        if (count($rows) < 1) {
+            return ['reason' => 'not_verified'];
+        }
+        $order = [];
+        foreach ($rows as $row) {
+            $first = '1' === (string)$row['ngmIsMasterNode']
+                && '1' === (string)$row['igaPrimary'];
+            $nodeID = (int)$row['ngmID'];
+            // A node in two groups is first if it is the master in either.
+            $order[$nodeID] = min($order[$nodeID] ?? 1, $first ? 0 : 1);
+        }
+        // The primary group's master first, then by node id.
+        uksort(
+            $order,
+            function ($a, $b) use ($order) {
+                return [$order[$a], $a] <=> [$order[$b], $b];
+            }
+        );
+        // The offer reads only the image's id and generation.
+        $image = (new Image())
+            ->set('id', (int)$imageID)
+            ->set('generation', (int)$generation);
+        // Every candidate is a verified row already, so nodeOffer()'s own
+        // verified lookup is answered without another query. Only that
+        // lookup is answered: any other query nodeOffer() might make gets
+        // no row, so a check added there later fails closed, not open.
+        // The live pin is a TLS probe of this machine; it is cached by URL,
+        // so a list of many images on one local node probes once.
+        $io = [
+            'rows' => function (string $sql): array {
+                return false !== strpos($sql, 'imageVerifications')
+                    ? [['ivID' => 1]]
+                    : [];
+            },
+            'livePin' => function (string $url) use (&$pins): string {
+                if (!isset($pins[$url])) {
+                    $pins[$url] = (string)FosTlsPin::localPin($url);
+                }
+                return $pins[$url];
+            },
+        ];
+        foreach (array_keys($order) as $nodeID) {
+            if (!isset($nodes[$nodeID])) {
+                $nodes[$nodeID] = new StorageNode($nodeID);
+            }
+            $offer = ContentToken::nodeOffer($image, $nodes[$nodeID], $io);
+            if (null !== $offer) {
+                return ['offer' => $offer, 'nodeID' => (int)$nodeID];
+            }
+        }
+        return ['reason' => 'no_serving_node'];
+    }
+    /**
+     * GET /imagetransfer: the images the caller may pull (ADR 0055, D3).
+     *
+     * v1 only, Bearer only. The images are the ones whose Allow remote pull
+     * box is ticked and that the acting user's object scope allows, by the
+     * fragment GET /image/list applies (Authorization::scopedObjectWhere()).
+     * Core does not scope images by site; a plugin's listener can narrow
+     * them (ADR 0055, D2).
+     *
+     * @return void
+     */
+    public static function imageTransferList()
+    {
+        if (self::_imageTransferRefused()) {
+            return;
+        }
+        // Only an image whose Allow remote pull box is ticked is listed, in
+        // the query. The scope is the fragment GET /image/list applies; it
+        // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
+        $where = ' WHERE `imageAllowRemotePull` = 1';
+        $scope = Authorization::scopedObjectWhere('image', '`imageID`');
+        if (null !== $scope && '' !== $scope) {
+            $where .= ' AND (' . $scope . ')';
+        }
+        $images = ContentToken::rows(
+            'SELECT `imageID`, `imageName`, `imageGeneration` FROM `images`'
+            . $where . ' ORDER BY `imageID`',
+            []
+        );
+        // One query for every size, at each image's current generation.
+        $sizes = [];
+        foreach (ContentToken::rows(
+            'SELECT `imfImageID`, SUM(`imfSize`) AS `total` '
+            . 'FROM `imageManifestFiles` JOIN `images` '
+            . 'ON `imageID` = `imfImageID` '
+            . 'AND `imageGeneration` = `imfGeneration` '
+            . 'GROUP BY `imfImageID`',
+            []
+        ) as $row) {
+            $sizes[(int)$row['imfImageID']] = (int)$row['total'];
+        }
+        // One query for every candidate node, then the shared choice rule.
+        $generations = [];
+        foreach ($images as $row) {
+            $generations[(int)$row['imageID']] = (int)$row['imageGeneration'];
+        }
+        $candidates = self::_imageTransferCandidates($generations);
+        $nodes = [];
+        $pins = [];
+        $out = [];
+        foreach ($images as $row) {
+            $id = (int)$row['imageID'];
+            $generation = (int)$row['imageGeneration'];
+            $node = self::_imageTransferChoose(
+                $id,
+                $generation,
+                $candidates[$id] ?? [],
+                $nodes,
+                $pins
+            );
+            $out[] = [
+                'id' => $id,
+                'name' => (string)$row['imageName'],
+                'generation' => $generation,
+                'size' => $sizes[$id] ?? 0,
+                'transferable' => isset($node['offer']),
+            ];
+        }
+        self::printer(
+            V1Shape::envelope($out, 0, count($out), null, null),
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * POST /imagetransfer/{id}: a transfer grant for one image (ADR 0055, D4).
+     *
+     * v1 only, Bearer only. The grant names one node, the generation, the
+     * sha256 of the manifest that node serves, the node's URL and pin, and a
+     * transfer token. Only the token's sha256 is stored, with the API token
+     * that minted it. The answer is never cached.
+     *
+     * @param int $id The image.
+     *
+     * @return void
+     */
+    public static function imageTransferGrant($id)
+    {
+        if (self::_imageTransferRefused()) {
+            return;
+        }
+        $id = (int)$id;
+        $image = ContentToken::rows(
+            'SELECT `imageGeneration` FROM `images` WHERE `imageID` = :id '
+            . 'AND `imageAllowRemotePull` = 1',
+            [':id' => $id]
+        )[0] ?? null;
+        // A missing image, one without the Allow remote pull box and one
+        // outside the caller's scope answer alike.
+        if (null === $image || !Authorization::objectInScope('image', $id)) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+            return;
+        }
+        $generation = (int)$image['imageGeneration'];
+        $node = self::_imageTransferNode($id, $generation);
+        $manifest = isset($node['offer'])
+            ? ContentEndpoint::manifestBody(
+                $id,
+                $generation,
+                ['rows' => [ContentToken::class, 'rows']]
+            )
+            : null;
+        if (!isset($node['offer']) || null === $manifest) {
+            // No manifest rows is "not verified" too: nothing is pullable.
+            $reason = isset($node['reason']) ? $node['reason'] : 'not_verified';
+            self::refuse(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'imagetransfer.' . $reason,
+                'no_serving_node' === $reason
+                    ? _('No server that holds this image can serve it over HTTPS.')
+                    : _('No server holds a verified copy of this image.')
+            );
+            return;
+        }
+        $definition = self::importExportPage('image', 'export');
+        $row = null === $definition ? null : $definition->exportRow($id);
+        if (null === $row) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+            return;
+        }
+        // 64 hex characters, as the task token is. Only the hash is stored.
+        $token = bin2hex(random_bytes(32));
+        // The storage zone is the clock APIToken uses for atExpires, so
+        // content.php compares ctExpires against the same clock.
+        $expires = self::niceDate('now')
+            ->modify('+' . self::IMAGE_TRANSFER_TTL . ' seconds');
+        $stored = self::$DB->query(
+            'INSERT INTO `contentTransfers` (`ctTokenHash`, `ctImageID`, '
+            . '`ctGeneration`, `ctNodeID`, `ctAPITokenID`, `ctExpires`) '
+            . 'VALUES (:hash, :image, :gen, :node, :api, :expires)',
+            [],
+            [
+                ':hash' => hash('sha256', $token),
+                ':image' => $id,
+                ':gen' => $generation,
+                ':node' => $node['nodeID'],
+                ':api' => self::$_bearerTokenID,
+                ':expires' => $expires->format('Y-m-d H:i:s'),
+            ]
+        );
+        if (false === $stored) {
+            self::refuse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                'server.internal',
+                _('The transfer grant could not be saved.')
+            );
+            return;
+        }
+        // The grant holds a credential: no cache may keep it.
+        if (!headers_sent()) {
+            header('Cache-Control: no-store');
+        }
+        self::printer(
+            [
+                'image' => $row,
+                'generation' => $generation,
+                'manifest' => hash('sha256', $manifest),
+                'url' => $node['offer']['url'],
+                'pin' => $node['offer']['pin'],
+                'token' => $token,
+                'expires' => gmdate('Y-m-d\TH:i:s\Z', $expires->getTimestamp()),
+            ],
+            HTTPResponseCodes::HTTP_CREATED
+        );
     }
     /**
      * Answers a webhook refusal and ends the request.

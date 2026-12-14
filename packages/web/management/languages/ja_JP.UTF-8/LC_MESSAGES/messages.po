@@ -1862,6 +1862,9 @@ msgstr "API を許可"
 msgid "Allow Computer Account Creation"
 msgstr "コンピューター情報"
 
+msgid "Allow remote pull"
+msgstr ""
+
 msgid "Allowed"
 msgstr "許可済み"
 
@@ -1911,6 +1914,9 @@ msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent 
 msgstr "/list および /all からもアクセスできます。?filter= または同等の末尾のパス要素で絞り込めます。どちらも field=value の組を & で連結して指定します。"
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
+
+msgid "Always `no-store`."
 msgstr ""
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
@@ -2000,6 +2006,9 @@ msgstr ""
 
 msgid "An image with this name already exists!"
 msgstr "この名前のイメージは既に存在します！"
+
+msgid "An independent FOG server that holds an image transfer token can pull this image."
+msgstr ""
 
 #, fuzzy
 msgid "An integer, a string or an object."
@@ -8207,6 +8216,10 @@ msgstr ""
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
+#, fuzzy
+msgid "List the images the caller may pull"
+msgstr "呼び出し元から参照可能な共有先。"
+
 msgid "List webhook endpoints"
 msgstr ""
 
@@ -8642,6 +8655,9 @@ msgstr "午前 0 時"
 msgid "Minimum time limit for Auto Logout to become active is 5 minutes."
 msgstr "自動ログアウトを有効にするには、時間制限を 5 分以上に設定する必要があります。"
 
+msgid "Mint a transfer grant for one image"
+msgstr ""
+
 msgid "Mint an agent enrollment token"
 msgstr "エージェント登録トークンを発行"
 
@@ -8858,6 +8874,9 @@ msgstr "日別のイメージ追加数"
 #, fuzzy
 msgid "Names for this server."
 msgstr "また、サーバーへの負荷も大幅に軽減されます"
+
+msgid "Names one node, the generation, the manifest hash, the node URL and pin, and a transfer token. Only the token hash is stored. The answer is sent with `Cache-Control: no-store`. On /api/v1 only."
+msgstr ""
 
 msgid "Names the certificate must cover, one per line"
 msgstr "証明書に含める必要がある名前を 1 行に 1 つずつ入力"
@@ -9419,6 +9438,20 @@ msgstr "有効なタスクが見つかりません"
 msgid "No selected secret was found"
 msgstr "有効なタスクが見つかりません"
 
+#, fuzzy
+msgid "No server holds a verified copy of this image"
+msgstr "このイメージを削除できる有効なマスターノードがありません"
+
+#, fuzzy
+msgid "No server holds a verified copy of this image."
+msgstr "このイメージに割り当てられたストレージグループがありません"
+
+msgid "No server that holds this image can serve it over HTTPS"
+msgstr ""
+
+msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
 msgid "No settings match your search."
 msgstr "検索条件に一致する設定がありません。"
 
@@ -9532,6 +9565,9 @@ msgstr ""
 #, fuzzy
 msgid "No such host."
 msgstr "該当するユーザーが存在しません。"
+
+msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
 
 #, fuzzy
 msgid "No such image."
@@ -9697,6 +9733,9 @@ msgstr "ここでは許可されていません"
 #, fuzzy
 msgid "Not available"
 msgstr "利用不可"
+
+msgid "Not available: the web server does not serve HTTPS on this address"
+msgstr ""
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -11544,6 +11583,10 @@ msgstr "キーを削除しています"
 
 msgid "Removing Key"
 msgstr "キーを削除しています"
+
+#, fuzzy
+msgid "Removing expired transfer tokens failed"
+msgstr "サイトの更新に失敗しました！"
 
 #, fuzzy
 msgid "Removing the password failed!"
@@ -13883,6 +13926,10 @@ msgstr ""
 msgid "TLS Pin"
 msgstr "最終 Ping 実行日時"
 
+#, fuzzy
+msgid "TLS pin for remote FOG servers"
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "TTL"
 msgstr "TTL"
 
@@ -14466,9 +14513,15 @@ msgstr ""
 msgid "The PIN."
 msgstr ""
 
+msgid "The SHA-256 of the manifest body the node serves for this generation."
+msgstr ""
+
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "ファイルまたはパスが存在しません"
+
+msgid "The TLS pin of the chosen node, the base64 of a SHA-256."
+msgstr ""
 
 #, fuzzy
 msgid "The URL holds an address that is not valid"
@@ -14682,6 +14735,9 @@ msgid "The confirmation was sent. The server keeps the change."
 msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
+msgstr ""
+
+msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
@@ -14917,6 +14973,10 @@ msgstr ""
 msgid "The full path %s has a folder named .ssh."
 msgstr "インデックス %d のファイルにファイル名が設定されていません"
 
+#, fuzzy
+msgid "The grant."
+msgstr "件数。"
+
 msgid "The grid key."
 msgstr "グリッドキー。"
 
@@ -15002,6 +15062,9 @@ msgstr "関連付けられたイメージに有効な OS が設定されてい�
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgstr ""
+
 #, fuzzy
 msgid "The image does not exist."
 msgstr "ファイルが存在しません"
@@ -15071,6 +15134,13 @@ msgstr "次のイメージのサイズを取得しています:"
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "イメージが有効ではありません"
+
+msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
+msgstr ""
+
+#, fuzzy
+msgid "The images."
+msgstr "イメージ"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -15896,6 +15966,9 @@ msgstr ""
 msgid "The subnet of the FOG server is not known."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
+msgid "The sum of the file sizes of the current generation, 0 when it has no manifest."
+msgstr ""
+
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
 
@@ -15945,6 +16018,13 @@ msgstr "%d 件のトークンを失効させました。"
 
 msgid "The token."
 msgstr "トークン。"
+
+#, fuzzy
+msgid "The transfer grant could not be saved."
+msgstr "%s を削除できませんでした。"
+
+msgid "The transfer token. It is shown once. It reads this one generation of this one image from the chosen node, until it expires or the API token that minted it is revoked."
+msgstr ""
 
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr "信頼の起点となる証明書で、ca.cert.der として公開されます。すべての fog-client がこの証明書をピン留めします。"
@@ -16569,6 +16649,17 @@ msgstr ""
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "このロールにはすべての権限があるため、あらゆるタスクタイプを開始できます。変更するには「権限」タブを使用してください。"
 
+#, fuzzy
+msgid "This route needs a Bearer API token"
+msgstr "Bearer トークンを発行"
+
+#, fuzzy
+msgid "This route needs a Bearer API token."
+msgstr "Bearer トークンを発行"
+
+msgid "This route needs a Bearer API token. A session, basic auth or the legacy token pair answers `auth.bearer_required` with a `WWW-Authenticate: Bearer` header."
+msgstr ""
+
 #, php-format
 msgid "This row names no storage group that exists here; assigned %s"
 msgstr ""
@@ -16872,6 +16963,9 @@ msgid "True only when the server capped an unbounded request at MAX_ROWS. Never 
 msgstr "サーバーが件数無制限の要求を MAX_ROWS に制限した場合にのみ true になります。呼び出し元が start/length を指定した場合は設定されません。"
 
 msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
+msgid "True when a node holds a verified copy of the current generation and can serve it over HTTPS."
 msgstr ""
 
 msgid "Trust anchor bundle"
@@ -17863,6 +17957,9 @@ msgstr ""
 msgid "When the plugin is removed, the assigned key will remain"
 msgstr "プラグインを削除しても、割り当てられたキーは残ります"
 
+msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr ""
 
@@ -18255,6 +18352,9 @@ msgstr "ルール値"
 
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "自分が所有するフィルターはいつでも削除できます。全体共有フィルターの削除には savedfilter.delete 権限が必要です。削除すると、外部キー制約によりすべての共有設定も一緒に削除されます。"
+
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
 msgstr ""
@@ -19232,6 +19332,10 @@ msgstr "ストレージグループが設定されていないマルチキャス
 
 msgid "the original file remains at"
 msgstr ""
+
+#, fuzzy
+msgid "the query failed"
+msgstr "秘密鍵の処理に失敗しました"
 
 msgid "the web server may not read this file"
 msgstr "Web サーバーがこのファイルを読み取れない可能性があります"
@@ -20885,9 +20989,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "No mappings defined."
 #~ msgstr "マッピングが定義されていません。"
-
-#~ msgid "No master nodes are enabled to delete this image"
-#~ msgstr "このイメージを削除できる有効なマスターノードがありません"
 
 #~ msgid "No node associated with any addresses of this system"
 #~ msgstr "このシステムのどのアドレスにも関連付けられたノードがありません"

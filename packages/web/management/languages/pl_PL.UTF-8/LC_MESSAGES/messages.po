@@ -1887,6 +1887,9 @@ msgstr "Zezwól na API"
 msgid "Allow Computer Account Creation"
 msgstr "Zezwól na tworzenie kont komputerów"
 
+msgid "Allow remote pull"
+msgstr ""
+
 msgid "Allowed"
 msgstr "Dozwolone"
 
@@ -1934,6 +1937,9 @@ msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent 
 msgstr "Dostępne również jako /list i /all. Filtrowanie przez ?filter= lub równoważny końcowy segment ścieżki; oba przyjmują pary pole=wartość połączone znakiem &."
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
+
+msgid "Always `no-store`."
 msgstr ""
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
@@ -2021,6 +2027,9 @@ msgstr ""
 
 msgid "An image with this name already exists!"
 msgstr "Obraz o tej nazwie już istnieje!"
+
+msgid "An independent FOG server that holds an image transfer token can pull this image."
+msgstr ""
 
 #, fuzzy
 msgid "An integer, a string or an object."
@@ -8181,6 +8190,10 @@ msgstr "Tylko wiersze listy; brak przy pojedynczym GET."
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
+#, fuzzy
+msgid "List the images the caller may pull"
+msgstr "Cele udostępniania widoczne dla wywołującego."
+
 msgid "List webhook endpoints"
 msgstr ""
 
@@ -8614,6 +8627,9 @@ msgstr "Północ"
 msgid "Minimum time limit for Auto Logout to become active is 5 minutes."
 msgstr "Minimalny limit czasu dla automatycznego wylogowania to 5 minut."
 
+msgid "Mint a transfer grant for one image"
+msgstr ""
+
 msgid "Mint an agent enrollment token"
 msgstr "Wygeneruj token rejestracyjny agenta"
 
@@ -8828,6 +8844,9 @@ msgstr "Obrazy dodawane dziennie"
 #, fuzzy
 msgid "Names for this server."
 msgstr "Użyj domyślnego jądra"
+
+msgid "Names one node, the generation, the manifest hash, the node URL and pin, and a transfer token. Only the token hash is stored. The answer is sent with `Cache-Control: no-store`. On /api/v1 only."
+msgstr ""
 
 msgid "Names the certificate must cover, one per line"
 msgstr "Nazwy, które certyfikat ma obejmować, po jednej w każdym wierszu"
@@ -9381,6 +9400,20 @@ msgstr "Nie znaleziono prawidłowych zadań"
 msgid "No selected secret was found"
 msgstr "Nie znaleziono prawidłowych zadań"
 
+#, fuzzy
+msgid "No server holds a verified copy of this image"
+msgstr "Brak aktywnego węzła głównego do usunięcia tego obrazu"
+
+#, fuzzy
+msgid "No server holds a verified copy of this image."
+msgstr "Do tego obrazu nie przypisano grup magazynów"
+
+msgid "No server that holds this image can serve it over HTTPS"
+msgstr ""
+
+msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
 msgid "No settings match your search."
 msgstr "Żadne ustawienie nie pasuje do wyszukiwania."
 
@@ -9490,6 +9523,9 @@ msgstr "Nie istnieje taki komputer lub nie ma on instancji agenta dla tego syste
 #, fuzzy
 msgid "No such host."
 msgstr "nie istnieje taki komputer"
+
+msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
 
 msgid "No such image."
 msgstr "Nie istnieje taki obraz."
@@ -9650,6 +9686,9 @@ msgstr "Operacja niedozwolona w tym miejscu"
 #, fuzzy
 msgid "Not available"
 msgstr "Niedostępne"
+
+msgid "Not available: the web server does not serve HTTPS on this address"
+msgstr ""
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -11470,6 +11509,10 @@ msgstr "Usuwanie klucza"
 
 msgid "Removing Key"
 msgstr "Usuwanie klucza"
+
+#, fuzzy
+msgid "Removing expired transfer tokens failed"
+msgstr "Nie udało się zapisać kolejności!"
 
 #, fuzzy
 msgid "Removing the password failed!"
@@ -13796,6 +13839,10 @@ msgstr ""
 msgid "TLS Pin"
 msgstr "Ostatni ping"
 
+#, fuzzy
+msgid "TLS pin for remote FOG servers"
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "TTL"
 msgstr "TTL"
 
@@ -14374,9 +14421,15 @@ msgstr "Kod PIN działa dla dowolnej liczby komputerów do chwili wygaśnięcia 
 msgid "The PIN."
 msgstr "Kod PIN."
 
+msgid "The SHA-256 of the manifest body the node serves for this generation."
+msgstr ""
+
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
+
+msgid "The TLS pin of the chosen node, the base64 of a SHA-256."
+msgstr ""
 
 #, fuzzy
 msgid "The URL holds an address that is not valid"
@@ -14588,6 +14641,9 @@ msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Potwierdzony istniejący obiekt docelowy (Target) lub null przed zatwierdzeniem utworzenia."
+
+msgid "The content URL of the chosen node."
+msgstr ""
 
 msgid "The copy changed during the check; no result is written"
 msgstr ""
@@ -14820,6 +14876,10 @@ msgstr ""
 msgid "The full path %s has a folder named .ssh."
 msgstr ""
 
+#, fuzzy
+msgid "The grant."
+msgstr "Liczba."
+
 msgid "The grid key."
 msgstr "Klucz tabeli."
 
@@ -14905,6 +14965,9 @@ msgstr "Powiązany obraz nie ma poprawnego systemu operacyjnego!"
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgstr ""
+
 msgid "The image does not exist."
 msgstr "Obraz nie istnieje."
 
@@ -14973,6 +15036,13 @@ msgstr "Sprawdzanie rozmiaru obrazu dla"
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "Obraz nie jest włączony."
+
+msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
+msgstr ""
+
+#, fuzzy
+msgid "The images."
+msgstr "obrazy"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -15796,6 +15866,9 @@ msgstr ""
 msgid "The subnet of the FOG server is not known."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
+msgid "The sum of the file sizes of the current generation, 0 when it has no manifest."
+msgstr ""
+
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
 
@@ -15845,6 +15918,13 @@ msgstr "Unieważniono %d tokenów."
 
 msgid "The token."
 msgstr "Token."
+
+#, fuzzy
+msgid "The transfer grant could not be saved."
+msgstr "Nie udało się usunąć instancji agenta."
+
+msgid "The transfer token. It is shown once. It reads this one generation of this one image from the chosen node, until it expires or the API token that minted it is revoked."
+msgstr ""
 
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr "Kotwica zaufania publikowana jako ca.cert.der. Każdy fog-client przypina ten certyfikat."
@@ -16468,6 +16548,17 @@ msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "Ta rola ma pełny dostęp, więc może uruchamiać wszystkie typy zadań. Zmień to na karcie Uprawnienia."
 
+#, fuzzy
+msgid "This route needs a Bearer API token"
+msgstr "Wystaw token Bearer"
+
+#, fuzzy
+msgid "This route needs a Bearer API token."
+msgstr "Wystaw token Bearer"
+
+msgid "This route needs a Bearer API token. A session, basic auth or the legacy token pair answers `auth.bearer_required` with a `WWW-Authenticate: Bearer` header."
+msgstr ""
+
 #, php-format
 msgid "This row names no storage group that exists here; assigned %s"
 msgstr ""
@@ -16770,6 +16861,9 @@ msgid "True only when the server capped an unbounded request at MAX_ROWS. Never 
 msgstr "Prawda tylko wtedy, gdy serwer ograniczył nieograniczone żądanie do MAX_ROWS. Nigdy, jeśli wywołujący podał start/length."
 
 msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
+msgid "True when a node holds a verified copy of the current generation and can serve it over HTTPS."
 msgstr ""
 
 msgid "Trust anchor bundle"
@@ -17754,6 +17848,9 @@ msgstr ""
 msgid "When the plugin is removed, the assigned key will remain"
 msgstr "Po usunięciu wtyczki przypisany klucz pozostanie"
 
+msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr "Jeśli wykonanie tej pozycji zakończy się niepowodzeniem, pakiety komputera będą oczekiwać. Agent ponowi operację na oprogramowaniu przy następnym połączeniu, a po jej powodzeniu uruchomi pakiety. Użyj tej opcji dla pakietu oprogramowania wymaganego przez później uruchamiany pakiet FOG, np. Sysprep."
 
@@ -18135,6 +18232,9 @@ msgstr ""
 
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "Zawsze Twoje. Usunięcie globalnego filtra wymaga savedfilter.delete. Wszystkie udostępnienia zostaną usunięte razem z nim dzięki kluczowi obcemu."
+
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
 msgstr ""
@@ -19109,6 +19209,10 @@ msgstr "Usunięto %1$d sesji multicast bez grupy magazynu"
 msgid "the original file remains at"
 msgstr ""
 
+#, fuzzy
+msgid "the query failed"
+msgstr "Błąd klucza prywatnego"
+
 msgid "the web server may not read this file"
 msgstr "serwer WWW nie może odczytywać tego pliku"
 
@@ -19563,9 +19667,6 @@ msgstr[2] "Problem"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Nie znaleziono komputera o wskazanym adresie MAC"
-
-#~ msgid "No master nodes are enabled to delete this image"
-#~ msgstr "Brak aktywnego węzła głównego do usunięcia tego obrazu"
 
 #~ msgid "No results found"
 #~ msgstr "Nie znaleziono wyników"

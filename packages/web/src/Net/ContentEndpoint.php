@@ -12,8 +12,11 @@
  */
 namespace FOG\Net;
 
+use FOG\Auth\Authorization;
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\APIToken;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Util\ImageChunker;
@@ -39,6 +42,10 @@ use FOG\Util\ImageChunker;
  *    line goes to the fault log;
  *  - 200 the manifest JSON, or the headers that make the web server send the
  *    file (ContentSender).
+ *
+ * A Bearer token that no live task holds may be a transfer token (ADR 0055):
+ * an independent server's pull reads one image generation from one node with
+ * it, and op=index is allowed for it. See _transferRequest().
  *
  * The post-init and post-download scripts are not served here. They live on
  * the FOG server, and FOS reads them from service/fosscripts.php, so op=scripts
@@ -86,7 +93,7 @@ class ContentEndpoint extends FOGBase
      * @param array       $query the query string values: op, imageid, path,
      *                           and nodeid for a node request
      * @param array       $io    seams: rows, isLocal, liveStates, secret,
-     *                           now, pulls
+     *                           now, pulls, storageNow, transferAllowed
      * @param array       $peer  a node request's id, time and mac (the
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
@@ -112,12 +119,65 @@ class ContentEndpoint extends FOGBase
         }
         $task = self::_task((string)$token, $io);
         if (null === $task) {
-            return self::_text(401, 'unauthorized');
+            // No live task holds the token. It may be a transfer token an
+            // independent server's pull holds (ADR 0055, D4).
+            $transfer = self::_transfer((string)$token, $io);
+            if (null === $transfer) {
+                return self::_text(401, 'unauthorized');
+            }
+            return self::_transferRequest($transfer, $query, $io);
         }
+        // The post-init and post-download scripts are not served here. They
+        // live on the FOG server (service/fosscripts.php), so op=scripts and
+        // op=script fall to the unknown-operation answer in _serve(). A null
+        // generation reads the image's current one.
+        return self::_serve(
+            (int)$task['taskNFSMemberID'],
+            (int)$task['taskImageID'],
+            ['manifest', 'file'],
+            null,
+            sprintf('task %d', (int)$task['taskID']),
+            $query,
+            $io
+        );
+    }
+    /**
+     * The one gate both a task token and a transfer token pass.
+     *
+     * The order of the answers, first match wins:
+     *
+     *  - 503 the node's record is not this machine, or the web server has no
+     *    send path, or its send root is not the node's image path;
+     *  - 404 an operation that is not in $ops;
+     *  - 403 an image id that is not $allowedImageID;
+     *  - 404 no such image;
+     *  - then the manifest, or the file or index the request names.
+     *
+     * @param int      $nodeID         the node whose record must be this machine
+     * @param int      $allowedImageID the one image the token reads
+     * @param array    $ops            the operations the token may use
+     * @param int|null $generation     the generation to read, or null for the
+     *                                 image's current one (a task); a transfer
+     *                                 passes the generation it was granted
+     * @param string   $who            the caller, for the send log
+     * @param array    $query          the query string values: op, imageid, path
+     * @param array    $io             the seams
+     *
+     * @return array
+     */
+    private static function _serve(
+        int $nodeID,
+        int $allowedImageID,
+        array $ops,
+        ?int $generation,
+        string $who,
+        array $query,
+        array $io
+    ): array {
         $node = $io['rows'](
             'SELECT `ngmHostname`, `ngmRootPath` FROM `nfsGroupMembers` '
             . 'WHERE `ngmID` = :id',
-            [':id' => (int)$task['taskNFSMemberID']]
+            [':id' => $nodeID]
         )[0] ?? null;
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
@@ -127,15 +187,12 @@ class ContentEndpoint extends FOGBase
             return self::_text(503, 'unavailable');
         }
         $op = (string)($query['op'] ?? '');
-        // The post-init and post-download scripts are not served here. They
-        // live on the FOG server (service/fosscripts.php), so op=scripts and
-        // op=script fall to the unknown-operation answer below.
-        if (!in_array($op, ['manifest', 'file'], true)) {
+        if (!in_array($op, $ops, true)) {
             return self::_text(404, 'not found');
         }
         $imageID = (string)($query['imageid'] ?? '');
         if (1 !== preg_match(self::ID_PATTERN, $imageID)
-            || (int)$imageID !== (int)$task['taskImageID']
+            || (int)$imageID !== $allowedImageID
         ) {
             return self::_text(403, 'forbidden');
         }
@@ -147,18 +204,107 @@ class ContentEndpoint extends FOGBase
         if (null === $image) {
             return self::_text(404, 'not found');
         }
-        $generation = (int)$image['imageGeneration'];
+        if (null === $generation) {
+            $generation = (int)$image['imageGeneration'];
+        }
         if ('manifest' === $op) {
             return self::_manifest((int)$imageID, $generation, $io);
+        }
+        $path = (string)($query['path'] ?? '');
+        if ('index' === $op) {
+            return self::_index(
+                (int)$imageID,
+                $generation,
+                $path,
+                (string)$image['imagePath'],
+                $who,
+                $io
+            );
         }
         return self::_file(
             (int)$imageID,
             $generation,
-            (string)($query['path'] ?? ''),
+            $path,
             (string)$image['imagePath'],
-            sprintf('task %d', (int)$task['taskID']),
+            $who,
             $io
         );
+    }
+    /**
+     * Answer one request that holds a transfer token (ADR 0055, D4).
+     *
+     * The token reads one image at one generation from one node, so the
+     * answers follow the task path, with these differences: the generation is
+     * the one the grant named (ctGeneration), never the image's current
+     * generation, and op=index is allowed, so the chunk pull works across
+     * servers. The answers and their order are _serve()'s.
+     *
+     * @param array $transfer ctID, ctImageID, ctGeneration and ctNodeID of the
+     *                        row _transfer() accepted
+     * @param array $query    the query string values: op, imageid, path
+     * @param array $io       the seams
+     *
+     * @return array
+     */
+    private static function _transferRequest(
+        array $transfer,
+        array $query,
+        array $io
+    ): array {
+        // The granted generation, not the image's current one: a capture
+        // that moves the image on must not change what this grant reads.
+        return self::_serve(
+            (int)$transfer['ctNodeID'],
+            (int)$transfer['ctImageID'],
+            ['manifest', 'file', 'index'],
+            (int)$transfer['ctGeneration'],
+            sprintf('transfer %d', (int)$transfer['ctID']),
+            $query,
+            $io
+        );
+    }
+    /**
+     * The live transfer row that holds this token, or null (ADR 0055, D4).
+     *
+     * The row must be unexpired, and the API token that minted it must still
+     * pass transferAllowed(). Any failed lookup, and any error, is null: it
+     * fails closed, so a revoked token, a narrowed scope or a site change
+     * stops the transfer at the next request.
+     *
+     * @param string $token the Bearer token
+     * @param array  $io    the seams
+     *
+     * @return array|null ctID, ctImageID, ctGeneration, ctNodeID and
+     *                    ctAPITokenID
+     */
+    private static function _transfer(string $token, array $io): ?array
+    {
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
+            return null;
+        }
+        $hash = hash('sha256', $token);
+        $rows = $io['rows'](
+            'SELECT `ctID`, `ctTokenHash`, `ctImageID`, `ctGeneration`, '
+            . '`ctNodeID`, `ctAPITokenID` FROM `contentTransfers` '
+            . 'WHERE `ctTokenHash` = :hash AND `ctExpires` > :now',
+            [':hash' => $hash, ':now' => (string)$io['storageNow']()]
+        );
+        foreach ($rows as $row) {
+            // The SQL match can fold case or trailing space (collation), so
+            // this guards against that folding, not against timing.
+            if (!hash_equals((string)$row['ctTokenHash'], $hash)) {
+                continue;
+            }
+            // The minting token is checked again on every request.
+            if (!$io['transferAllowed'](
+                (int)$row['ctAPITokenID'],
+                (int)$row['ctImageID']
+            )) {
+                return null;
+            }
+            return $row;
+        }
+        return null;
     }
     /**
      * Answer one node request: a storage node pulls an image of its group
@@ -370,6 +516,64 @@ class ContentEndpoint extends FOGBase
                     $imageID,
                     [ContentToken::class, 'rows']
                 );
+            },
+            // A transfer token (ADR 0055, D4): the clock the grant stored
+            // ctExpires in, which is the one APIToken uses for atExpires.
+            'storageNow' => function (): string {
+                return FOGBase::storageNow();
+            },
+            // Whether the API token that minted a transfer still passes: it
+            // resolves (enabled, not expired, owner present, by the one
+            // check APIToken::lookup() uses), its owner's permissions
+            // narrowed by its scope list still cover imagetransfer.pull, and
+            // the image is still in the owner's scope. Any error is false.
+            // It does not touch() the token: content.php is not a use of
+            // the API.
+            'transferAllowed' => function (int $apiTokenID, int $imageID): bool {
+                try {
+                    $row = new APIToken($apiTokenID);
+                    // refusal() also answers 'invalid' for a row that did not load.
+                    if (null !== $row->refusal()) {
+                        return false;
+                    }
+                    $ownerID = (int)$row->get('userID');
+                    $owner = Authorization::ownerPermissions($ownerID);
+                    $scopes = $row->scopes();
+                    $effective = null === $scopes
+                        ? $owner
+                        : Authorization::narrow($owner, $scopes);
+                    if (!Authorization::covers($effective, 'imagetransfer.pull')) {
+                        return false;
+                    }
+                    // The image's Allow remote pull box, read on every request
+                    // so unticking it stops a running pull at its next one.
+                    $ticked = ContentToken::rows(
+                        'SELECT `imageID` FROM `images` WHERE `imageID` = :id '
+                        . 'AND `imageAllowRemotePull` = 1',
+                        [':id' => $imageID]
+                    );
+                    if (count($ticked) < 1) {
+                        return false;
+                    }
+                    // Bind the token's scope for the object-scope check, as
+                    // an API request does. Without it a '*' owner is
+                    // unrestricted and skips the plugin's scope, though the
+                    // token is narrowed to imagetransfer.pull. Nothing else
+                    // binds a token in a content.php request, so clearing in
+                    // finally restores the request's own state.
+                    TokenScope::bind($ownerID, $scopes);
+                    try {
+                        return Authorization::objectInScope(
+                            'image',
+                            $imageID,
+                            $ownerID
+                        );
+                    } finally {
+                        TokenScope::clear();
+                    }
+                } catch (\Throwable $e) {
+                    return false;
+                }
             },
         ];
     }

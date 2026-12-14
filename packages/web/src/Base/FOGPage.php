@@ -8771,13 +8771,17 @@ abstract class FOGPage extends FOGBase
      *                           object id under the key `id`, which is not
      *                           a header, for the Route::siteScopedRows()
      *                           backstop.
+     * @param int    $onlyID     One object id to export, or 0 for every row.
+     *                           exportRow() uses it. The id is ANDed into the
+     *                           WHERE beside the scope boundary.
      *
      * @return array [string[] $headers, array $data, bool $truncated]
      */
     private function _exportRows(
         array $request,
         array $keepSecrets,
-        array $scopes = []
+        array $scopes = [],
+        int $onlyID = 0
     ) {
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns($keepSecrets);
@@ -8787,9 +8791,18 @@ abstract class FOGPage extends FOGBase
         // describe the rows the caller may see. Filtering after the query
         // let the cap fall on out-of-scope rows and drop in-scope ones.
         $scopeWhere = null;
-        if ($scopes) {
+        if ($scopes || $onlyID > 0) {
             $columns[] = ['db' => $tableID, 'dt' => 'id'];
+        }
+        if ($scopes) {
             $scopeWhere = self::_exportScopeWhere($scopes, $table, $tableID);
+        }
+        if ($onlyID > 0) {
+            // An int, so it is safe in the SQL text.
+            $idWhere = sprintf('`%s`.`%s` = %d', $table, $tableID, $onlyID);
+            $scopeWhere = null === $scopeWhere
+                ? $idWhere
+                : $scopeWhere . ' AND ' . $idWhere;
         }
         $result = FOGManagerController::complex(
             $request,
@@ -8891,6 +8904,50 @@ abstract class FOGPage extends FOGBase
         );
     }
     /**
+     * One object's row, in the shape GET /{class}/export gives each row.
+     *
+     * The image transfer grant (ADR 0055, D3) sends the image's definition
+     * this way. The columns, the keys and the values are the ones
+     * exportJson() writes, from the same query. No password hash is kept. The
+     * caller checks the object's scope: this does not narrow by site.
+     *
+     * @param int $id The object id.
+     *
+     * @return array|null The header-keyed row, or null when there is none.
+     */
+    public function exportRow(int $id): ?array
+    {
+        list($headers, $data) = $this->_exportRows(
+            ['start' => 0, 'length' => -1],
+            [],
+            [],
+            $id
+        );
+        $lines = self::exportJsonLines($headers, $data);
+        return $lines[0] ?? null;
+    }
+    /**
+     * The rows of an export document: each keyed by the headers, with ''
+     * for a missing value. exportJsonDocument() and exportRow() share it.
+     *
+     * @param array $headers The column keys.
+     * @param array $data    The query rows.
+     *
+     * @return array
+     */
+    protected static function exportJsonLines(array $headers, array $data): array
+    {
+        $rows = [];
+        foreach ($data as $row) {
+            $line = [];
+            foreach ($headers as $key) {
+                $line[$key] = isset($row[$key]) ? $row[$key] : '';
+            }
+            $rows[] = $line;
+        }
+        return $rows;
+    }
+    /**
      * A CSV cell a spreadsheet will not run as a formula.
      *
      * A cell whose first character is = + - @ tab or CR gets a leading
@@ -8940,14 +8997,7 @@ abstract class FOGPage extends FOGBase
         array $data,
         bool $truncated = false
     ) {
-        $rows = [];
-        foreach ($data as $row) {
-            $line = [];
-            foreach ($headers as $key) {
-                $line[$key] = isset($row[$key]) ? $row[$key] : '';
-            }
-            $rows[] = $line;
-        }
+        $rows = self::exportJsonLines($headers, $data);
         // A byte that is not UTF-8 is replaced, not fatal: without the flag
         // json_encode() returns false for the whole file and the download
         // is empty, while the CSV writes the same row.

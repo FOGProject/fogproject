@@ -360,6 +360,19 @@ return [
                 'bCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'contentTransfers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `contentTransfers` ( `ctID` int(11) NOT NULL AUTO_INCREMENT, `ctTokenHash` char(64) NOT NULL, `ctImageID` int(11) NOT NULL, `ctGeneration` int(11) NOT NULL, `ctNodeID` int(11) NOT NULL, `ctAPITokenID` int(11) NOT NULL, `ctExpires` datetime NOT NULL, `ctCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ctID`), UNIQUE KEY `ctTokenHash` (`ctTokenHash`), KEY `ctImageID` (`ctImageID`), KEY `ctNodeID` (`ctNodeID`), KEY `ctAPITokenID` (`ctAPITokenID`), KEY `ctExpires` (`ctExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ctID' => 'int(11) NOT NULL',
+                'ctTokenHash' => 'char(64) NOT NULL',
+                'ctImageID' => 'int(11) NOT NULL',
+                'ctGeneration' => 'int(11) NOT NULL',
+                'ctNodeID' => 'int(11) NOT NULL',
+                'ctAPITokenID' => 'int(11) NOT NULL',
+                'ctExpires' => 'datetime NOT NULL',
+                'ctCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'deletedObjects' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `deletedObjects` ( `doID` int(10) unsigned NOT NULL AUTO_INCREMENT, `doType` varchar(40) NOT NULL, `doObjectID` int(10) unsigned NOT NULL, `doName` varchar(255) NOT NULL, `doSnapshot` mediumtext NOT NULL, `doDeletedBy` int(11) DEFAULT NULL, `doDeletedAt` datetime NOT NULL, PRIMARY KEY (`doID`), KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -930,7 +943,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -954,6 +967,7 @@ return [
                 'imageSectorSize' => 'int(11) DEFAULT NULL',
                 'imageArchID' => 'mediumint(9) DEFAULT NULL',
                 'imageGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'imageAllowRemotePull' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'imageTypes' => [
