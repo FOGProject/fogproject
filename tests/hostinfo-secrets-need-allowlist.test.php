@@ -97,6 +97,17 @@ class FOGCore
         return (string)$value;
     }
     /**
+     * Decodes nothing: the stub stores plain text.
+     *
+     * @param string $value the stored value
+     *
+     * @return string
+     */
+    public static function decodeStoredText($value)
+    {
+        return (string)$value;
+    }
+    /**
      * Reads a setting.
      *
      * @param string $key the setting
@@ -138,7 +149,10 @@ $t = new \FogChecks();
 $source = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/service/hostinfo.php'
 );
-$start = strpos($source, "    \$productKey = FOGCore::\$Host->get('productKey');");
+$start = strpos(
+    $source,
+    "    \$productKey = FOGCore::decodeStoredText(FOGCore::\$Host->get('productKey'));"
+);
 $end = strpos($source, "    \$repFields = [");
 $t->check(
     'the product-key-to-reply block is found by its anchors',

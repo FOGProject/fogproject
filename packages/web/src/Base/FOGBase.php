@@ -3253,6 +3253,32 @@ abstract class FOGBase
         );
     }
     /**
+     * Reads a stored AD password or product key in any of its stored shapes:
+     * plain, base64, sealed ("iv|cipher|key"), or sealed base64.
+     *
+     * The sealed value is decrypted first. The base64 decode of the result is
+     * used only when it is valid UTF-8; else the decrypted text is used when
+     * it is valid UTF-8; else the stored value comes back unchanged. The older
+     * copies of this idiom kept the raw sealed value for a sealed plain key,
+     * because the base64 decode of a plain key is non-empty bytes (#2831).
+     *
+     * @param mixed $stored the stored value
+     *
+     * @return string
+     */
+    public static function decodeStoredText($stored)
+    {
+        $test = self::aesdecrypt((string)$stored);
+        $b64 = base64_decode($test);
+        if ($b64 && mb_detect_encoding($b64, 'utf-8', true)) {
+            return $b64;
+        }
+        if (mb_detect_encoding($test, 'utf-8', true)) {
+            return $test;
+        }
+        return (string)$stored;
+    }
+    /**
      * AES Decrypt function.
      *
      * @param mixed  $encdata the item to decrypt

@@ -2232,15 +2232,7 @@ class HostManagement extends FOGPage
             filter_input(INPUT_POST, 'key') ?:
             ($this->obj->get('productKey') ?: '')
         );
-        $productKeytest = self::aesdecrypt($productKey);
-        $test_base64 = base64_decode($productKeytest);
-        $base64 = mb_detect_encoding($test_base64, 'utf-8', true);
-        $enctest = mb_detect_encoding($productKeytest, 'utf-8', true);
-        if ($base64) {
-            $productKey = $test_base64;
-        } elseif ($enctest) {
-            $productKey = $productKeytest;
-        }
+        $productKey = self::decodeStoredText($productKey);
         $key = self::productKeyMask($productKey);
         $kernel = (
             filter_input(INPUT_POST, 'kernel') ?:

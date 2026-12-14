@@ -85,6 +85,17 @@ class FOGCore
     {
         return (string)$value;
     }
+    /**
+     * Decodes nothing: the stub stores plain text.
+     *
+     * @param string $value the stored value
+     *
+     * @return string
+     */
+    public static function decodeStoredText($value)
+    {
+        return (string)$value;
+    }
 }
 
 /**
@@ -116,7 +127,10 @@ $source = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/service/hostinfo.php'
 );
 $start = strpos($source, "    // The join account goes to FOS only");
-$end = strpos($source, "    \$productKey = FOGCore::\$Host->get('productKey');");
+$end = strpos(
+    $source,
+    "    \$productKey = FOGCore::decodeStoredText(FOGCore::\$Host->get('productKey'));"
+);
 $t->check(
     'the join-account block is found by its anchors',
     false !== $start && false !== $end && $start < $end

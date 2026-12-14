@@ -41,24 +41,9 @@ class HostnameChanger extends FOGClient
      */
     public function json()
     {
-        $password = self::$Host->get('ADPass');
-        $passwordtest = self::aesdecrypt($password);
-        if ($test_base64 = base64_decode($passwordtest)) {
-            if (mb_detect_encoding($test_base64, 'utf-8', true)) {
-                $password = $test_base64;
-            }
-        } elseif (mb_detect_encoding($passwordtest, 'utf-8', true)) {
-            $password = $passwordtest;
-        }
-        $productKey = self::$Host->get('productKey');
-        $productKeytest = self::aesdecrypt($productKey);
-        if ($test_base64 = base64_decode($productKeytest)) {
-            if (mb_detect_encoding($test_base64, 'utf-8', true)) {
-                $productKey = $test_base64;
-            }
-        } elseif (mb_detect_encoding($productKeytest, 'utf-8', true)) {
-            $productKey = $productKeytest;
-        }
+        // One decoder for every stored shape (#2831).
+        $password = self::decodeStoredText(self::$Host->get('ADPass'));
+        $productKey = self::decodeStoredText(self::$Host->get('productKey'));
         // The account for the host's domain, which a plugin may supply
         // (GH-1887). Asked only when the host joins at all, so a host with
         // useAD off never fires the event.
