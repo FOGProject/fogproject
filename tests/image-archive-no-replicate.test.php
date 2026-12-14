@@ -9,8 +9,8 @@
  *
  *  1. the REAL FOGService::globrecursive(), with the pattern
  *     replicateItems() lists an image folder with, run on an image folder
- *     whose storage root holds .chunks/store, .chunks/archive and
- *     .chunks/pending, lists every file of the image and no .chunks path;
+ *     whose storage root holds .chunks/fog-<ID>/store, archive and
+ *     pending, lists every file of the image and no .chunks path;
  *  2. replicateItems() lists and mirrors <ftppath>/<image path>, never the
  *     ftppath itself, for an image folder;
  *  3. an image path whose first part is .chunks is refused on save
@@ -67,10 +67,11 @@ foreach ([
     'img7/d1.mbr',
     'img7/.hidden',
     'img7/sub/d1p2.img',
-    '.chunks/store/ab/ab/' . $sha,
-    '.chunks/archive/7/2/d1p1.img.idx',
-    '.chunks/archive/7/2/.done',
-    '.chunks/pending/img7.gen3/d1p1.img',
+    '.chunks/fog-test/store/ab/ab/' . $sha,
+    '.chunks/fog-test/archive/7/2/d1p1.img.idx',
+    '.chunks/fog-test/archive/7/2/.done',
+    '.chunks/fog-test/pending/img7.gen3/d1p1.img',
+    '.chunks/fog-test/owner',
     '.chunks/index/img7/d1p1.img.idx',
 ] as $rel) {
     if (!is_dir(dirname($root . '/' . $rel))) {
@@ -88,7 +89,7 @@ $t->check(
 );
 $list = FOGService::globrecursive("$root/img7/**{,.}*[!.,!..]", GLOB_BRACE);
 $t->check(
-    'the list of an image folder holds no .chunks path, though its storage root holds .chunks/store, archive and pending',
+    'the list of an image folder holds no .chunks path, though its storage root holds .chunks/fog-<ID>/store, archive and pending',
     [] === preg_grep('/\.chunks/', $list)
 );
 // The glob also never lists a name that starts with a dot, so the line

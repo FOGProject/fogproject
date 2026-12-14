@@ -18,12 +18,17 @@ namespace FOG\Util;
  * The archive tier's files on one storage root (#2331, S2).
  *
  * A capture with IMAGEARCHIVEGENERATIONS above 0 moves the replaced
- * generation to <root>/.chunks/pending/<image path>.gen<N> (S1). ingest()
- * turns it into:
- * - the store: <root>/.chunks/store/<sha[0..1]>/<sha[2..3]>/<sha256hex>, one
+ * generation to <root>/.chunks/fog-<ID>/pending/<image path>.gen<N> (S1).
+ * <ID> is the FOG_UUID setting with every character outside [A-Za-z0-9._-]
+ * removed (serverDir()). Everything the archive writes lives in that one
+ * folder, so two FOG servers on one storage path never touch each other's
+ * archive; below, "<server>" means <root>/.chunks/fog-<ID>. The folder holds
+ * an owner file, which names the machine that sweeps it (claimedBy()).
+ * ingest() turns it into:
+ * - the store: <server>/store/<sha[0..1]>/<sha[2..3]>/<sha256hex>, one
  *   raw file per chunk. A chunk already there is not written again, so the
- *   chunks dedupe across every generation and image of the root.
- * - the recipes: <root>/.chunks/archive/<imageID>/<generation>/<file>.idx,
+ *   chunks dedupe across every generation and image of the folder.
+ * - the recipes: <server>/archive/<imageID>/<generation>/<file>.idx,
  *   one per regular file of the generation, in the chunk index format of
  *   ImageChunker: a JSON header line (format, params, file, size, sha256),
  *   then one "<offset> <length> <sha256hex>" line per chunk.
@@ -107,6 +112,12 @@ class ImageArchiveStore
      */
     private $_realRoot;
     /**
+     * The per-server folder below .chunks: "fog-<ID>".
+     *
+     * @var string
+     */
+    private $_serverDir;
+    /**
      * How many errors were logged.
      *
      * @var int
@@ -125,15 +136,289 @@ class ImageArchiveStore
      */
     private $_madeIn = [];
     /**
-     * Sets the root. Each log line goes to stderr, which FOGImageVerify
-     * reads from chunk-index.php.
+     * The files that name a machine, in the order they are tried.
      *
-     * @param string $root The node's ftppath.
+     * @var string[]
      */
-    public function __construct(string $root)
+    const MACHINE_ID_FILES = ['/etc/machine-id', '/var/lib/dbus/machine-id', '/etc/hostname'];
+    /**
+     * The name of the owner file in the per-server folder.
+     *
+     * @var string
+     */
+    const OWNER = 'owner';
+    /**
+     * Sets the root and the per-server folder. Each log line goes to stderr,
+     * which FOGImageVerify reads from chunk-index.php. A folder name that is
+     * not "fog-" and an id of [A-Za-z0-9._-] leaves the instance with no
+     * root: every call refuses.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder, from serverDir().
+     */
+    public function __construct(string $root, string $serverDir)
     {
         $real = realpath($root);
-        $this->_realRoot = false === $real || !is_dir($real) ? null : $real;
+        $this->_serverDir = $serverDir;
+        $this->_realRoot = false === $real || !is_dir($real) || !self::validServerDir($serverDir)
+            ? null
+            : $real;
+    }
+    /**
+     * Whether a name is a per-server folder: "fog-" and at least one of
+     * [A-Za-z0-9._-].
+     *
+     * @param string $serverDir The name.
+     *
+     * @return bool
+     */
+    public static function validServerDir(string $serverDir): bool
+    {
+        return 1 === preg_match('/^fog-[A-Za-z0-9._-]+$/D', $serverDir);
+    }
+    /**
+     * The per-server folder name for a FOG_UUID: "fog-<ID>", where <ID> is
+     * the UUID with every character outside [A-Za-z0-9._-] removed.
+     *
+     * @param string $uuid The FOG_UUID setting.
+     *
+     * @return string '' when nothing is left of the UUID
+     */
+    public static function serverDir(string $uuid): string
+    {
+        $id = self::cleanId($uuid);
+        return '' === $id ? '' : 'fog-' . $id;
+    }
+    /**
+     * Keeps only [A-Za-z0-9._-] of a trimmed text.
+     *
+     * @param string $text The text.
+     *
+     * @return string
+     */
+    public static function cleanId(string $text): string
+    {
+        return (string)preg_replace('/[^A-Za-z0-9._-]/', '', trim($text));
+    }
+    /**
+     * The id of the machine this PHP runs on: the first non-empty of the
+     * MACHINE_ID_FILES, cleaned.
+     *
+     * @return string '' when none gives an id
+     */
+    public static function localMachineId(): string
+    {
+        foreach (self::MACHINE_ID_FILES as $file) {
+            $text = is_file($file) ? @file_get_contents($file, false, null, 0, 4096) : false;
+            $id = false === $text ? '' : self::cleanId($text);
+            if ('' !== $id) {
+                return $id;
+            }
+        }
+        return '';
+    }
+    /**
+     * The id of a node machine, read over the SFTP session the capture
+     * hand-off already holds: exists() then readFile() of each of the
+     * MACHINE_ID_FILES, as localMachineId() does it locally. No remote
+     * command runs.
+     *
+     * @param object $ssh An object with exists($path) and readFile($path).
+     *
+     * @return string '' when none gives an id
+     */
+    public static function remoteMachineId($ssh): string
+    {
+        foreach (self::MACHINE_ID_FILES as $file) {
+            $id = $ssh->exists($file) ? self::cleanId((string)$ssh->readFile($file)) : '';
+            if ('' !== $id) {
+                return $id;
+            }
+        }
+        return '';
+    }
+    /**
+     * The owner line: "<FOG_UUID> <machine id> <hostname>".
+     *
+     * @param string $uuid      The FOG_UUID setting.
+     * @param string $machineId The machine id.
+     * @param string $hostname  The hostname, for display.
+     *
+     * @return string
+     */
+    public static function ownerLine(string $uuid, string $machineId, string $hostname): string
+    {
+        $one = function ($text) {
+            return (string)preg_replace('/[^A-Za-z0-9._-]/', '', $text);
+        };
+        return $one($uuid) . ' ' . $machineId . ' ' . ('' === $one($hostname) ? '-' : $one($hostname)) . "\n";
+    }
+    /**
+     * Who the owner text names, when it is not this machine.
+     *
+     * Only the node service on a machine sweeps a per-server folder. Two
+     * sweepers with different keep lists, one per machine, would delete each
+     * other's chunks, so a folder whose owner file names another machine is
+     * left alone. Two FOG servers cloned from one database share a FOG_UUID
+     * and so one folder; when they also share one node machine, that machine
+     * has ONE sweeper, so the folder stays consistent. The other server's
+     * pending folders are orphans to it and go after ORPHAN_AGE. That costs
+     * the second server the feature, never the first server's history.
+     *
+     * @param string $text      The owner file text ('' for no file).
+     * @param bool   $exists    Whether the owner file exists.
+     * @param string $machineId This node machine's id.
+     *
+     * @return string|null null when the folder is free or this machine's;
+     *                     else the hostname from the file ('unknown' when it
+     *                     cannot be read)
+     */
+    public static function claimOf(string $text, bool $exists, string $machineId): ?string
+    {
+        if (!$exists) {
+            return null;
+        }
+        $parts = explode(' ', trim($text));
+        if (3 !== count($parts) || '' === $parts[1]) {
+            return 'unknown';
+        }
+        return $parts[1] === $machineId ? null : ('' === $parts[2] ? 'unknown' : $parts[2]);
+    }
+    /**
+     * The claim on a per-server folder, read safely on this machine.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     * @param string $machineId This node machine's id.
+     *
+     * @return string|null see claimOf()
+     */
+    public static function claimedBy(string $root, string $serverDir, string $machineId): ?string
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return null;
+        }
+        clearstatcache();
+        if (!is_link($dir . '/' . self::OWNER) && !file_exists($dir . '/' . self::OWNER)) {
+            return null;
+        }
+        $fh = self::_openRegular($dir . '/' . self::OWNER);
+        $text = null === $fh ? false : fread($fh, 4096);
+        if (null !== $fh) {
+            fclose($fh);
+        }
+        return self::claimOf(false === $text ? '' : $text, true, $machineId);
+    }
+    /**
+     * The claim on a per-server folder on a node, read over the capture
+     * hand-off's SFTP session (exists() then readFile()).
+     *
+     * @param object $ssh       An object with exists($path) and readFile($path).
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     * @param string $machineId The node machine's id.
+     *
+     * @return string|null see claimOf()
+     */
+    public static function remoteClaimedBy($ssh, string $root, string $serverDir, string $machineId): ?string
+    {
+        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
+        if (!$ssh->exists($owner)) {
+            return null;
+        }
+        return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
+    }
+    /**
+     * Makes the per-server folder and its owner file when the owner file is
+     * not there yet. Only the node service calls this, before the first
+     * ingest on a folder.
+     *
+     * @param string $uuid      The FOG_UUID setting.
+     * @param string $machineId This node machine's id.
+     * @param string $hostname  This node machine's hostname.
+     *
+     * @return bool False when the folder is claimed by another machine or
+     *              cannot be written
+     */
+    public function claim(string $uuid, string $machineId, string $hostname): bool
+    {
+        $dir = $this->_dir([], true);
+        if (!is_string($dir) || '' === $machineId) {
+            $this->_fail(_('Archive path refused'), $this->_path([]));
+            return false;
+        }
+        $owner = $dir . '/' . self::OWNER;
+        clearstatcache();
+        if (!is_link($owner) && !file_exists($owner)) {
+            try {
+                $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
+            } catch (\RuntimeException $e) {
+                $this->_errors++;
+                $this->_log($e->getMessage());
+                return false;
+            }
+        }
+        // The one decision, made on the owner file as it stands now: another
+        // machine can publish between any earlier look and the link in
+        // publishOwner(), so only this read decides. Go on only when the
+        // owner is ours.
+        $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
+        if (null !== $other) {
+            $this->_fail(_('Archive folder claimed by another FOG server'), $other);
+            return false;
+        }
+        return true;
+    }
+    /**
+     * Publishes the owner file atomically and exclusively: the line goes to
+     * a temp file, which is hard-linked to the owner name. link() fails when
+     * the owner exists, so an owner another machine wrote is never replaced
+     * (rename() would replace it). The temp file is removed either way.
+     * Public so a test can call it directly; claim() ignores the return
+     * value and reads the owner back instead.
+     *
+     * @param string $text The owner line.
+     *
+     * @return bool True when this call published the owner; false when one
+     *              was there already
+     *
+     * @throws \RuntimeException when the file cannot be written
+     */
+    public function publishOwner(string $text): bool
+    {
+        $dir = $this->_dir([], true);
+        if (!is_string($dir)) {
+            throw new \RuntimeException(_('Archive path refused') . ': ' . $this->_path([]));
+        }
+        $owner = $dir . '/' . self::OWNER;
+        $tmp = $owner . '.' . getmypid() . '.tmp';
+        if (is_link($tmp) || is_file($tmp)) {
+            @unlink($tmp);
+        }
+        $out = @fopen($tmp, 'xb');
+        if (!is_resource($out)) {
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
+        }
+        try {
+            self::_put($out, $text, $tmp);
+            self::_close($out, $tmp);
+            $out = null;
+            $linked = @link($tmp, $owner);
+            clearstatcache();
+            if (!$linked && !is_link($owner) && !file_exists($owner)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            }
+        } finally {
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            if (is_link($tmp) || is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+        self::_syncDir($dir);
+        return $linked;
     }
     /**
      * How many errors this instance logged.
@@ -146,16 +431,20 @@ class ImageArchiveStore
     }
     /**
      * Whether a pending path is one ingest() and sweep() take: below
-     * .chunks/pending/, with no empty, "." or ".." part and no control
-     * character.
+     * .chunks/<server>/pending/, with no empty, "." or ".." part and no
+     * control character.
      *
-     * @param string $rel The path, relative to the root.
+     * @param string $serverDir The per-server folder.
+     * @param string $rel       The path, relative to the root.
      *
      * @return bool
      */
-    public static function validPending(string $rel): bool
+    public static function validPending(string $serverDir, string $rel): bool
     {
-        $prefix = ImageChunker::CHUNK_DIR . '/' . self::PENDING_DIR . '/';
+        if (!self::validServerDir($serverDir)) {
+            return false;
+        }
+        $prefix = self::pendingPrefix($serverDir);
         if (0 !== strpos($rel, $prefix)
             || 1 === preg_match('/[\x00-\x1f\x7f]/', $rel)
         ) {
@@ -169,18 +458,34 @@ class ImageArchiveStore
         return true;
     }
     /**
-     * Whether the root holds any of .chunks/archive, .chunks/store or
-     * .chunks/pending (a link counts, so the sweep can remove it).
+     * The start of every pending path: ".chunks/<server>/pending/".
      *
-     * @param string $root The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return string
+     */
+    public static function pendingPrefix(string $serverDir): string
+    {
+        return ImageChunker::CHUNK_DIR . '/' . $serverDir . '/' . self::PENDING_DIR . '/';
+    }
+    /**
+     * Whether the per-server folder holds any of archive, store or pending
+     * (a link counts, so the sweep can remove it).
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
      *
      * @return bool
      */
-    public static function hasTree(string $root): bool
+    public static function hasTree(string $root, string $serverDir): bool
     {
-        $base = rtrim($root, '/') . '/' . ImageChunker::CHUNK_DIR;
+        if (!self::validServerDir($serverDir)) {
+            return false;
+        }
+        $chunks = rtrim($root, '/') . '/' . ImageChunker::CHUNK_DIR;
+        $base = $chunks . '/' . $serverDir;
         clearstatcache();
-        if (is_link($base) || !is_dir($base)) {
+        if (is_link($chunks) || is_link($base) || !is_dir($base)) {
             return false;
         }
         foreach ([self::ARCHIVE_DIR, self::STORE_DIR, self::PENDING_DIR] as $dir) {
@@ -191,33 +496,35 @@ class ImageArchiveStore
         return false;
     }
     /**
-     * Whether .chunks/pending is there, a real folder. When it is not (the
-     * storage is not mounted), a missing pending folder says nothing.
+     * Whether the pending folder is there, a real folder. When it is not
+     * (the storage is not mounted), a missing pending folder says nothing.
      *
-     * @param string $root The node's ftppath.
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
      *
      * @return bool
      */
-    public static function pendingRootExists(string $root): bool
+    public static function pendingRootExists(string $root, string $serverDir): bool
     {
-        return is_string((new self($root))->_dir([self::PENDING_DIR], false));
+        return is_string((new self($root, $serverDir))->_dir([self::PENDING_DIR], false));
     }
     /**
      * Whether a pending folder is there: a valid path, a real folder, and no
      * part of it from .chunks down a link.
      *
-     * @param string $root The node's ftppath.
-     * @param string $rel  The pending path, relative to the root.
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     * @param string $rel       The pending path, relative to the root.
      *
      * @return bool
      */
-    public static function pendingExists(string $root, string $rel): bool
+    public static function pendingExists(string $root, string $serverDir, string $rel): bool
     {
-        if (!self::validPending($rel)) {
+        if (!self::validPending($serverDir, $rel)) {
             return false;
         }
         return is_string(
-            (new self($root))->_dir(array_slice(explode('/', $rel), 1), false)
+            (new self($root, $serverDir))->_dir(array_slice(explode('/', $rel), 2), false)
         );
     }
     /**
@@ -225,17 +532,22 @@ class ImageArchiveStore
      * file or a link.
      *
      * @param string $root       The node's ftppath.
+     * @param string $serverDir  The per-server folder.
      * @param int    $imageID    The image.
      * @param int    $generation The generation.
      *
      * @return bool
      */
-    public static function recipeExists(string $root, int $imageID, int $generation): bool
+    public static function recipeExists(string $root, string $serverDir, int $imageID, int $generation): bool
     {
+        if (!self::validServerDir($serverDir)) {
+            return false;
+        }
         $path = sprintf(
-            '%s/%s/%s/%d/%d',
+            '%s/%s/%s/%s/%d/%d',
             rtrim($root, '/'),
             ImageChunker::CHUNK_DIR,
+            $serverDir,
             self::ARCHIVE_DIR,
             $imageID,
             $generation
@@ -244,17 +556,18 @@ class ImageArchiveStore
         return is_link($path) || file_exists($path);
     }
     /**
-     * The entries of .chunks/pending, by name, with their ctime. A rename
+     * The entries of the pending folder, by name, with their ctime. A rename
      * keeps a folder's mtime but sets its ctime, so the ctime says when S1
      * moved it there.
      *
-     * @param string $root The node's ftppath.
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
      *
      * @return array name => ctime; empty when there is no pending folder
      */
-    public static function pendingEntries(string $root): array
+    public static function pendingEntries(string $root, string $serverDir): array
     {
-        $dir = (new self($root))->_dir([self::PENDING_DIR], false);
+        $dir = (new self($root, $serverDir))->_dir([self::PENDING_DIR], false);
         if (!is_string($dir)) {
             return [];
         }
@@ -273,15 +586,16 @@ class ImageArchiveStore
      * DONE_MAX bytes, and the shape ingest() writes.
      *
      * @param string $root       The node's ftppath.
+     * @param string $serverDir  The per-server folder.
      * @param int    $imageID    The image.
      * @param int    $generation The generation.
      *
      * @return array|null ['bytes' => int, 'files' => [file => sha256]]; null
      *                    when there is none or it cannot be read
      */
-    public static function readDone(string $root, int $imageID, int $generation): ?array
+    public static function readDone(string $root, string $serverDir, int $imageID, int $generation): ?array
     {
-        $dir = (new self($root))->_dir(
+        $dir = (new self($root, $serverDir))->_dir(
             [self::ARCHIVE_DIR, (string)$imageID, (string)$generation],
             false
         );
@@ -324,17 +638,17 @@ class ImageArchiveStore
      */
     public function ingest(string $pendingRel, int $imageID, int $generation): bool
     {
-        if (null === $this->_realRoot || !self::validPending($pendingRel)
+        if (null === $this->_realRoot || !self::validPending($this->_serverDir, $pendingRel)
             || $imageID < 1 || $generation < 0
         ) {
             $this->_fail(_('Archive path refused'), $pendingRel);
             return false;
         }
         $recipeParts = [self::ARCHIVE_DIR, (string)$imageID, (string)$generation];
-        if (null !== self::readDone($this->_realRoot, $imageID, $generation)) {
+        if (null !== self::readDone($this->_realRoot, $this->_serverDir, $imageID, $generation)) {
             return true;
         }
-        $pending = $this->_dir(array_slice(explode('/', $pendingRel), 1), false);
+        $pending = $this->_dir(array_slice(explode('/', $pendingRel), 2), false);
         if (!is_string($pending)) {
             $this->_fail(_('Archive pending folder is missing or refused'), $pendingRel);
             return false;
@@ -424,7 +738,7 @@ class ImageArchiveStore
             }
         }
         foreach ($deletePending as $rel) {
-            if (!self::validPending((string)$rel)) {
+            if (!self::validPending($this->_serverDir, (string)$rel)) {
                 $this->_fail(_('Archive path refused'), (string)$rel);
                 return false;
             }
@@ -817,7 +1131,7 @@ class ImageArchiveStore
      */
     private function _dropPending(string $rel): void
     {
-        $parts = array_slice(explode('/', $rel), 1);
+        $parts = array_slice(explode('/', $rel), 2);
         $name = (string)array_pop($parts);
         // Through its checked parent: a linked parent is never followed.
         $parent = $this->_dir($parts, false);
@@ -982,22 +1296,26 @@ class ImageArchiveStore
         return $names;
     }
     /**
-     * The path of folders below <real root>/.chunks, unchecked.
+     * The path of folders below <real root>/.chunks/<server>, unchecked.
      *
-     * @param string[] $parts The folders below .chunks.
+     * @param string[] $parts The folders below the per-server folder.
      *
      * @return string
      */
     private function _path(array $parts): string
     {
-        return implode('/', array_merge([$this->_realRoot ?? '', ImageChunker::CHUNK_DIR], $parts));
+        return implode(
+            '/',
+            array_merge([$this->_realRoot ?? '', ImageChunker::CHUNK_DIR, $this->_serverDir], $parts)
+        );
     }
     /**
-     * A folder below <real root>/.chunks, checked part by part from the
-     * root: no part a link, each a real folder. Creates the missing parts
+     * A folder below <real root>/.chunks/<server>, checked part by part from
+     * the root: no part a link, each a real folder. Creates the missing parts
      * when asked. Logs nothing: the caller says what failed, in one line.
+     * Nothing outside the per-server folder is reached.
      *
-     * @param string[] $parts  The folders below .chunks.
+     * @param string[] $parts  The folders below the per-server folder.
      * @param bool     $create True to create a missing folder.
      *
      * @return string|false|null The folder; null when a part is missing (and
@@ -1011,7 +1329,7 @@ class ImageArchiveStore
             return false;
         }
         $path = $this->_realRoot;
-        foreach (array_merge([ImageChunker::CHUNK_DIR], $parts) as $part) {
+        foreach (array_merge([ImageChunker::CHUNK_DIR, $this->_serverDir], $parts) as $part) {
             if ('' === $part || '.' === $part || '..' === $part) {
                 return false;
             }

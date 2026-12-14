@@ -3,7 +3,7 @@
  * The archive tier ingests pending generations into a chunk store (#2331, S2).
  *
  * S1 moves the replaced generation of a capture to
- * <ftppath>/.chunks/pending/<image path>.gen<N> and writes an imageArchive
+ * <ftppath>/.chunks/fog-<ID>/pending/<image path>.gen<N> and writes an imageArchive
  * row `pending`. S2's FOGImageVerify turns each into recipes plus stored
  * chunks, trims each image to the newest IMAGEARCHIVEGENERATIONS, deletes the
  * generations marked `deleting`, and sweeps chunks no recipe needs.
@@ -187,8 +187,10 @@ eval(
     . "    public static \$script = '';\n"
     . "    public static \$nodes = [];\n"
     . "    public static \$settings = [];\n"
+    . "    public static \$machineId = 'machine-1';\n"
     . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
     . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
+    . "    protected static function _archiveMachineId() { return self::\$machineId; }\n"
     . "    protected static function _runAsAccount() { return self::\$runAs; }\n"
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
@@ -350,12 +352,34 @@ function aivStat(string $path): array
 }
 
 /**
- * Every chunk file of the store: sha256 => [inode, mtime, size].
+ * Every path below a folder, by relative name, with its type, inode, mtime
+ * and size: what a check compares to prove nothing in a folder changed.
  */
-function storeMap(string $root): array
+function aivSnapshot(string $dir): array
 {
     $out = [];
-    foreach ((array)glob($root . '/.chunks/store/*/*/*') as $file) {
+    if (!is_dir($dir)) {
+        return $out;
+    }
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($it as $entry) {
+        $st = lstat($entry->getPathname());
+        $out[substr($entry->getPathname(), strlen($dir))] = [$st['mode'] & 0170000, $st['ino'], $st['mtime'], $st['size']];
+    }
+    ksort($out);
+    return $out;
+}
+
+/**
+ * Every chunk file of the store: sha256 => [inode, mtime, size].
+ */
+function storeMap(string $root, string $sd = 'fog-aivA'): array
+{
+    $out = [];
+    foreach ((array)glob($root . '/.chunks/' . $sd . '/store/*/*/*') as $file) {
         $st = lstat((string)$file);
         $out[basename((string)$file)] = [$st['ino'], $st['mtime'], $st['size']];
     }
@@ -393,10 +417,10 @@ function chunkShas(string $data): array
  *
  * @param array $files relative path => the original bytes
  */
-function rebuildsWhole(string $root, int $imageID, int $gen, array $files): bool
+function rebuildsWhole(string $root, int $imageID, int $gen, array $files, string $sd = 'fog-aivA'): bool
 {
-    $dir = "$root/.chunks/archive/$imageID/$gen";
-    $done = ImageArchiveStore::readDone($root, $imageID, $gen);
+    $dir = "$root/.chunks/$sd/archive/$imageID/$gen";
+    $done = ImageArchiveStore::readDone($root, $sd, $imageID, $gen);
     if (null === $done || count($done['files']) !== count($files)) {
         return false;
     }
@@ -405,7 +429,7 @@ function rebuildsWhole(string $root, int $imageID, int $gen, array $files): bool
         $header = json_decode((string)fgets(fopen($idx, 'rb')), true);
         $out = '';
         foreach (ImageArchiveStore::recipeChunks($idx) as $chunk) {
-            $store = sprintf('%s/.chunks/store/%s/%s/%s', $root, substr($chunk[2], 0, 2), substr($chunk[2], 2, 2), $chunk[2]);
+            $store = sprintf('%s/.chunks/%s/store/%s/%s/%s', $root, $sd, substr($chunk[2], 0, 2), substr($chunk[2], 2, 2), $chunk[2]);
             $out .= (string)@file_get_contents($store);
         }
         $sha = hash('sha256', $out);
@@ -426,7 +450,7 @@ function rebuildsWhole(string $root, int $imageID, int $gen, array $files): bool
 function everyListedChunkStored(string $root): bool
 {
     $it = new \RecursiveIteratorIterator(
-        new \RecursiveDirectoryIterator($root . '/.chunks/archive', \FilesystemIterator::SKIP_DOTS)
+        new \RecursiveDirectoryIterator($root . '/.chunks/fog-aivA/archive', \FilesystemIterator::SKIP_DOTS)
     );
     $store = storeMap($root);
     foreach ($it as $entry) {
@@ -492,7 +516,15 @@ $slow = aivSetpriv($stubs, 'slow', 3);
     'IMAGEVERIFYGLOBALENABLED' => 1,
     'IMAGECHUNKINDEX' => 0,
     'IMAGEARCHIVEGENERATIONS' => 2,
+    'FOG_UUID' => 'aivA',
 ];
+// The children run here, so they write this machine's id into the owner
+// file; the parent must read the same one.
+\FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
+if ('' === \FOGTestArchive\Svc::$machineId) {
+    echo "SKIP  this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)\n";
+    exit(0);
+}
 
 // ---------------------------------------------------------------------------
 // A node with no rows and no archive folder: no folder, no child.
@@ -503,21 +535,21 @@ mkdir($bare);
 $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
-    'no imageArchive rows and no .chunks/archive, store or pending folder: no folder is created and no child starts',
+    'no imageArchive rows and no .chunks/fog-aivA/archive, store or pending folder: no folder is created and no child starts',
     null === $svc->chunkIndexProc && [] === array_diff((array)scandir($bare), ['.', '..'])
 );
 
-// Storage not mounted: the ftppath is there, .chunks/pending is not. A
+// Storage not mounted: the ftppath is there, .chunks/fog-aivA/pending is not. A
 // pending row is not marked broken for it; it waits.
 $unmounted = $work . '/unmounted';
 mkdir($unmounted);
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 6, 'ftppath' => $unmounted, 'name' => 'n6']];
-$rowU = addRow($pdo, 17, 1, 6, 'pending', '.chunks/pending/img17.gen1');
+$rowU = addRow($pdo, 17, 1, 6, 'pending', '.chunks/fog-aivA/pending/img17.gen1');
 $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
-    'with no .chunks/pending at all (not mounted), a pending row stays pending, and no folder or child is made',
-    ['pending', '.chunks/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
+    'with no .chunks/fog-aivA/pending at all (not mounted), a pending row stays pending, and no folder or child is made',
+    ['pending', '.chunks/fog-aivA/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
         && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($unmounted), ['.', '..'])
 );
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaID` = ?')->execute([$rowU]);
@@ -539,8 +571,8 @@ $gen4 = $gen3;
 $gen4['d1p1.img'] = substr_replace($gen3['d1p1.img'], aivSeeded('fog-archive-y-', 30000), 200000, 30000);
 // The live image, which the recipes must never need.
 putFiles($root . '/img7', $gen4);
-putFiles($root . '/.chunks/pending/img7.gen2', $gen2);
-putFiles($root . '/.chunks/pending/img7.gen3', $gen3);
+putFiles($root . '/.chunks/fog-aivA/pending/img7.gen2', $gen2);
+putFiles($root . '/.chunks/fog-aivA/pending/img7.gen3', $gen3);
 // Node rows 3 and 4 are this machine's; 5 shares the ftppath and is
 // disabled, so _myNodes() does not return it. 6 and 9 are the ones above.
 foreach ([[3, $root, 1], [4, $root . '/', 1], [5, $root, 0], [6, $unmounted, 1], [9, $bare, 1]] as $node) {
@@ -556,33 +588,33 @@ foreach ([[3, $root, 1], [4, $root . '/', 1], [5, $root, 0], [6, $unmounted, 1],
 // ---------------------------------------------------------------------------
 // The path rules of archive-ingest, run directly.
 // ---------------------------------------------------------------------------
-foreach (['../img7', '.chunks/store/aa', '.chunks/pending/../img7', '.chunks/pending/', 'img7'] as $bad) {
-    list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-ingest', $bad, '7', '9']);
+foreach (['../img7', '.chunks/fog-aivA/store/aa', '.chunks/fog-aivA/pending/../img7', '.chunks/fog-aivA/pending/', 'img7'] as $bad) {
+    list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA',$bad, '7', '9']);
     $t->check(
         "archive-ingest refuses the pending path $bad: one stderr line, a non-zero exit, nothing written",
         0 !== $rc && 1 === substr_count($err, "\n") && false !== strpos($err, 'Archive path refused')
-            && !file_exists($root . '/.chunks/archive')
+            && !file_exists($root . '/.chunks/fog-aivA/archive')
     );
 }
 mkdir($work . '/elsewhere');
 file_put_contents($work . '/elsewhere/secret', 'not an image');
-symlink($work . '/elsewhere', $root . '/.chunks/pending/lnk.gen1');
-list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-ingest', '.chunks/pending/lnk.gen1', '7', '1']);
+symlink($work . '/elsewhere', $root . '/.chunks/fog-aivA/pending/lnk.gen1');
+list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/lnk.gen1', '7', '1']);
 $t->check(
     'archive-ingest refuses a pending folder that is a symbolic link: one stderr line, nothing written, the target intact',
     1 === $rc && 1 === substr_count($err, "\n")
-        && !file_exists($root . '/.chunks/archive/7/1')
+        && !file_exists($root . '/.chunks/fog-aivA/archive/7/1')
         && 'not an image' === file_get_contents($work . '/elsewhere/secret')
 );
 // A link inside a pending folder is skipped, never followed.
-symlink($work . '/elsewhere/secret', $root . '/.chunks/pending/img7.gen2/evil.img');
+symlink($work . '/elsewhere/secret', $root . '/.chunks/fog-aivA/pending/img7.gen2/evil.img');
 
 // ---------------------------------------------------------------------------
 // Ingest of generation 2, then 3: recipes, .done, store chunks, dedupe.
 // ---------------------------------------------------------------------------
 $archives = new ImageArchiveManager();
-$rowA = addRow($pdo, 7, 2, 3, 'pending', '.chunks/pending/img7.gen2');
-$rowB = addRow($pdo, 7, 3, 4, 'pending', '.chunks/pending/img7.gen3');
+$rowA = addRow($pdo, 7, 2, 3, 'pending', '.chunks/fog-aivA/pending/img7.gen2');
+$rowB = addRow($pdo, 7, 3, 4, 'pending', '.chunks/fog-aivA/pending/img7.gen3');
 foreach ([2, 3, 4] as $g) {
     $pdo->prepare(
         'INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
@@ -594,23 +626,23 @@ $svc = new \FOGTestArchive\Svc();
 $job = aivCycle($svc);
 $t->check(
     'the first pass starts one child, the ingest of the oldest pending generation (2), for the two node rows of one ftppath',
-    ['kind' => 'ingest', 'id' => $rowA, 'imageID' => 7, 'generation' => 2, 'ftppath' => $root] === $job
+    ['kind' => 'ingest', 'id' => $rowA, 'imageID' => 7, 'generation' => 2, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job
 );
-$recipes2 = array_map('basename', (array)glob($root . '/.chunks/archive/7/2/{*,.done,sub/*}', GLOB_BRACE));
+$recipes2 = array_map('basename', (array)glob($root . '/.chunks/fog-aivA/archive/7/2/{*,.done,sub/*}', GLOB_BRACE));
 sort($recipes2);
 $t->check(
     'generation 2 becomes one recipe per regular file (sub/ keeps its path) and a .done; the link inside is skipped',
     ['.done', 'd1.mbr.idx', 'd1p1.img.idx', 'd1p2.img.idx', 'sub'] === $recipes2
-        && is_file($root . '/.chunks/archive/7/2/sub/d1p2.img.idx')
-        && !file_exists($root . '/.chunks/archive/7/2/evil.img.idx')
+        && is_file($root . '/.chunks/fog-aivA/archive/7/2/sub/d1p2.img.idx')
+        && !file_exists($root . '/.chunks/fog-aivA/archive/7/2/evil.img.idx')
         && 'not an image' === file_get_contents($work . '/elsewhere/secret')
 );
-$t->check('the pending folder of generation 2 is gone', !file_exists($root . '/.chunks/pending/img7.gen2'));
+$t->check('the pending folder of generation 2 is gone', !file_exists($root . '/.chunks/fog-aivA/pending/img7.gen2'));
 $t->check(
     'the reap writes nothing to the database: the row is still pending until the next pass',
-    ['pending', '.chunks/pending/img7.gen2', 0] === rowOf($pdo, $rowA)
+    ['pending', '.chunks/fog-aivA/pending/img7.gen2', 0] === rowOf($pdo, $rowA)
 );
-$doneA = ImageArchiveStore::readDone($root, 7, 2);
+$doneA = ImageArchiveStore::readDone($root, 'fog-aivA',7, 2);
 $storeA = storeMap($root);
 $t->check(
     'the store holds one raw file per chunk at store/<aa>/<bb>/<sha256>, and .done counts the bytes newly written',
@@ -623,8 +655,8 @@ $t->check(
     'the next pass completes generation 2 from .done: archived, iaBytes from .done, the pending path cleared',
     ['archived', '', $doneA['bytes']] === rowOf($pdo, $rowA)
 );
-$t->check('the same pass starts the ingest of generation 3', ['kind' => 'ingest', 'id' => $rowB, 'imageID' => 7, 'generation' => 3, 'ftppath' => $root] === $job);
-$doneB = ImageArchiveStore::readDone($root, 7, 3);
+$t->check('the same pass starts the ingest of generation 3', ['kind' => 'ingest', 'id' => $rowB, 'imageID' => 7, 'generation' => 3, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job);
+$doneB = ImageArchiveStore::readDone($root, 'fog-aivA',7, 3);
 $storeB = storeMap($root);
 $t->check(
     'a chunk already in the store is not written again: every file of generation 2\'s chunks keeps its inode and mtime',
@@ -645,7 +677,7 @@ $t->check('with nothing to ingest, the pass sweeps', ['kind' => 'sweep', 'ftppat
 $t->check(
     'the sweep keeps every chunk a remaining recipe lists, and both recipe folders',
     $storeB === storeMap($root) && everyListedChunkStored($root)
-        && is_dir($root . '/.chunks/archive/7/2') && is_dir($root . '/.chunks/archive/7/3')
+        && is_dir($root . '/.chunks/fog-aivA/archive/7/2') && is_dir($root . '/.chunks/fog-aivA/archive/7/3')
 );
 $t->check(
     'a sweep with the same inputs is not run again on the next pass',
@@ -662,23 +694,23 @@ $t->check(
 // An ingest error: the pending folder and row stay, no recipe folder.
 // ---------------------------------------------------------------------------
 $okData = aivSeeded('fog-archive-ok-', 70000);
-putFiles($root . '/.chunks/pending/img10.gen1', ['a-ok.img' => $okData, 'b-bad.img' => 'x']);
-chmod($root . '/.chunks/pending/img10.gen1/b-bad.img', 0000);
-$rowD = addRow($pdo, 10, 1, 3, 'pending', '.chunks/pending/img10.gen1');
+putFiles($root . '/.chunks/fog-aivA/pending/img10.gen1', ['a-ok.img' => $okData, 'b-bad.img' => 'x']);
+chmod($root . '/.chunks/fog-aivA/pending/img10.gen1/b-bad.img', 0000);
+$rowD = addRow($pdo, 10, 1, 3, 'pending', '.chunks/fog-aivA/pending/img10.gen1');
 \FOGTestArchive\Svc::$log = [];
 $job = aivCycle($svc);
 $childLines = preg_grep('/^ \| archive of generation 1 of image ID 10 /', \FOGTestArchive\Svc::$log);
 $t->check(
     'an ingest error: the child exits non-zero with one stderr line, and the reap logs it and the failure',
-    ['kind' => 'ingest', 'id' => $rowD, 'imageID' => 10, 'generation' => 1, 'ftppath' => $root] === $job
+    ['kind' => 'ingest', 'id' => $rowD, 'imageID' => 10, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job
         && 1 === count($childLines)
         && false !== strpos((string)end(\FOGTestArchive\Svc::$log), 'Archive failed for generation 1 of image ID 10')
 );
 $t->check(
     'an ingest error leaves the pending folder and the pending row unchanged, and no recipe folder',
-    ['pending', '.chunks/pending/img10.gen1', 0] === rowOf($pdo, $rowD)
-        && is_file($root . '/.chunks/pending/img10.gen1/a-ok.img')
-        && !file_exists($root . '/.chunks/archive/10')
+    ['pending', '.chunks/fog-aivA/pending/img10.gen1', 0] === rowOf($pdo, $rowD)
+        && is_file($root . '/.chunks/fog-aivA/pending/img10.gen1/a-ok.img')
+        && !file_exists($root . '/.chunks/fog-aivA/archive/10')
 );
 $okShas = chunkShas($okData);
 $t->check(
@@ -689,12 +721,12 @@ $t->check(
 // ---------------------------------------------------------------------------
 // Retention: a third archived generation with N = 2 trims the oldest.
 // ---------------------------------------------------------------------------
-putFiles($root . '/.chunks/pending/img7.gen4', $gen4);
-$rowC = addRow($pdo, 7, 4, 3, 'pending', '.chunks/pending/img7.gen4');
+putFiles($root . '/.chunks/fog-aivA/pending/img7.gen4', $gen4);
+$rowC = addRow($pdo, 7, 4, 3, 'pending', '.chunks/fog-aivA/pending/img7.gen4');
 $job = aivCycle($svc);
 $t->check(
     'the failed row waits: the next ingest is generation 4',
-    ['kind' => 'ingest', 'id' => $rowC, 'imageID' => 7, 'generation' => 4, 'ftppath' => $root] === $job
+    ['kind' => 'ingest', 'id' => $rowC, 'imageID' => 7, 'generation' => 4, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job
 );
 $job = aivCycle($svc);
 $t->check(
@@ -712,7 +744,7 @@ $only2 = array_diff(array_merge(chunkShas($p1), chunkShas($p2)), array_keys(arra
 ))));
 $t->check(
     'the sweep deletes the recipe folder of the deleting generation, the chunks only it needed and the failed ingest\'s leftovers, and keeps every chunk of 3 and 4',
-    !file_exists($root . '/.chunks/archive/7/2')
+    !file_exists($root . '/.chunks/fog-aivA/archive/7/2')
         && count($only2) > 0 && [] === array_intersect($only2, array_keys(storeMap($root)))
         && [] === array_intersect($okShas, array_keys(storeMap($root)))
         && everyListedChunkStored($root)
@@ -727,15 +759,15 @@ $t->check(
     'then the generation\'s manifest rows and its imageArchive row are deleted; 3 and 4 keep theirs',
     null === rowOf($pdo, $rowA) && [3, 4] === manifestGens($pdo, 7)
 );
-$t->check('and the failed row is tried again', ['kind' => 'ingest', 'id' => $rowD, 'imageID' => 10, 'generation' => 1, 'ftppath' => $root] === $job);
+$t->check('and the failed row is tried again', ['kind' => 'ingest', 'id' => $rowD, 'imageID' => 10, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job);
 // The image of the failed row is deleted: its row goes by cascade.
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaID` = ?')->execute([$rowD]);
 
 // ---------------------------------------------------------------------------
 // One child at a time.
 // ---------------------------------------------------------------------------
-putFiles($root . '/.chunks/pending/img11.gen1', ['d1p1.img' => aivSeeded('fog-archive-e-', 50000)]);
-$rowE = addRow($pdo, 11, 1, 3, 'pending', '.chunks/pending/img11.gen1');
+putFiles($root . '/.chunks/fog-aivA/pending/img11.gen1', ['d1p1.img' => aivSeeded('fog-archive-e-', 50000)]);
+$rowE = addRow($pdo, 11, 1, 3, 'pending', '.chunks/fog-aivA/pending/img11.gen1');
 /**
  * How many children the setpriv stand-ins started so far.
  */
@@ -771,15 +803,15 @@ usleep(500000);
 $t->check(
     'while a chunk-index child runs, the pass starts no archive job (no second launch)',
     null !== $indexProc && null === $indexProc['job'] && $before === launches($stubs)
-        && ['pending', '.chunks/pending/img11.gen1', 0] === rowOf($pdo, $rowE)
-        && !file_exists($root . '/.chunks/archive/11')
+        && ['pending', '.chunks/fog-aivA/pending/img11.gen1', 0] === rowOf($pdo, $rowE)
+        && !file_exists($root . '/.chunks/fog-aivA/archive/11')
 );
 \FOGTestArchive\Svc::$settings['IMAGECHUNKINDEX'] = 1;
 $svc->pass();
 $archiveProc = $svc->chunkIndexProc;
 $t->check(
     'with IMAGECHUNKINDEX 1 and its sweep due, the pass still starts the archive job',
-    null !== $archiveProc && ['kind' => 'ingest', 'id' => $rowE, 'imageID' => 11, 'generation' => 1, 'ftppath' => $root] === $archiveProc['job']
+    null !== $archiveProc && ['kind' => 'ingest', 'id' => $rowE, 'imageID' => 11, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $archiveProc['job']
 );
 $before = aivLaunchesAbove($stubs, $before);
 $svc->_chunkSweepDue = [3 => ['ftppath' => $root, 'label' => 'n']];
@@ -799,39 +831,39 @@ $t->check('and the archive job completes', 'archived' === rowOf($pdo, $rowE)[0])
 // .done already written: completed from it, never ingested again.
 // ---------------------------------------------------------------------------
 $gen12 = ['d1p1.img' => aivSeeded('fog-archive-f-', 90000)];
-putFiles($root . '/.chunks/pending/img12.gen1', $gen12);
-list($rc) = aivRun($script, [$classFile, $root, 'archive-ingest', '.chunks/pending/img12.gen1', '12', '1']);
+putFiles($root . '/.chunks/fog-aivA/pending/img12.gen1', $gen12);
+list($rc) = aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img12.gen1', '12', '1']);
 // A crash after .done, before the delete: the folder is back.
-putFiles($root . '/.chunks/pending/img12.gen1', $gen12 + ['marker' => 'x']);
-$doneStat = aivStat($root . '/.chunks/archive/12/1/.done');
-$idxStat = aivStat($root . '/.chunks/archive/12/1/d1p1.img.idx');
-list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-ingest', '.chunks/pending/img12.gen1', '12', '1']);
+putFiles($root . '/.chunks/fog-aivA/pending/img12.gen1', $gen12 + ['marker' => 'x']);
+$doneStat = aivStat($root . '/.chunks/fog-aivA/archive/12/1/.done');
+$idxStat = aivStat($root . '/.chunks/fog-aivA/archive/12/1/d1p1.img.idx');
+list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img12.gen1', '12', '1']);
 $t->check(
     'archive-ingest with a .done exits 0 and ingests nothing: the folder and the recipe stay as they are',
-    0 === $rc && 0 === $rc2 && '' === $err2 && is_file($root . '/.chunks/pending/img12.gen1/marker')
-        && $doneStat === aivStat($root . '/.chunks/archive/12/1/.done')
-        && $idxStat === aivStat($root . '/.chunks/archive/12/1/d1p1.img.idx')
+    0 === $rc && 0 === $rc2 && '' === $err2 && is_file($root . '/.chunks/fog-aivA/pending/img12.gen1/marker')
+        && $doneStat === aivStat($root . '/.chunks/fog-aivA/archive/12/1/.done')
+        && $idxStat === aivStat($root . '/.chunks/fog-aivA/archive/12/1/d1p1.img.idx')
 );
-$rowF = addRow($pdo, 12, 1, 3, 'pending', '.chunks/pending/img12.gen1');
+$rowF = addRow($pdo, 12, 1, 3, 'pending', '.chunks/fog-aivA/pending/img12.gen1');
 $job = aivCycle($svc);
 $t->check(
     'a .done with the pending folder still there: the row is completed, the folder deleted by the sweep, no ingest',
-    ['archived', '', ImageArchiveStore::readDone($root, 12, 1)['bytes']] === rowOf($pdo, $rowF)
+    ['archived', '', ImageArchiveStore::readDone($root, 'fog-aivA',12, 1)['bytes']] === rowOf($pdo, $rowF)
         && ['kind' => 'sweep', 'ftppath' => $root] === $job
-        && !file_exists($root . '/.chunks/pending/img12.gen1')
-        && $idxStat === aivStat($root . '/.chunks/archive/12/1/d1p1.img.idx')
+        && !file_exists($root . '/.chunks/fog-aivA/pending/img12.gen1')
+        && $idxStat === aivStat($root . '/.chunks/fog-aivA/archive/12/1/d1p1.img.idx')
 );
 
 // ---------------------------------------------------------------------------
 // A pending row with no folder: completed from .done, else broken. N = 0
 // trims nothing.
 // ---------------------------------------------------------------------------
-putFiles($root . '/.chunks/pending/img13.gen3', ['d1p1.img' => aivSeeded('fog-archive-g-', 20000)]);
-aivRun($script, [$classFile, $root, 'archive-ingest', '.chunks/pending/img13.gen3', '13', '3']);
+putFiles($root . '/.chunks/fog-aivA/pending/img13.gen3', ['d1p1.img' => aivSeeded('fog-archive-g-', 20000)]);
+aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img13.gen3', '13', '3']);
 addRow($pdo, 13, 1, 3, 'archived', '');
 addRow($pdo, 13, 2, 3, 'archived', '');
-$rowG = addRow($pdo, 13, 3, 3, 'pending', '.chunks/pending/img13.gen3');
-$rowH = addRow($pdo, 14, 1, 3, 'pending', '.chunks/pending/img14.gen1');
+$rowG = addRow($pdo, 13, 3, 3, 'pending', '.chunks/fog-aivA/pending/img13.gen3');
+$rowH = addRow($pdo, 14, 1, 3, 'pending', '.chunks/fog-aivA/pending/img14.gen1');
 \FOGTestArchive\Svc::$settings['IMAGEARCHIVEGENERATIONS'] = 0;
 aivCycle($svc);
 $st = $pdo->prepare('SELECT `iaState` FROM `imageArchive` WHERE `iaImageID` = 13 ORDER BY `iaGeneration`');
@@ -854,15 +886,15 @@ $t->check(
 // An archive of node 5, which shares the ftppath and is disabled: this
 // machine's pass never sees the node, but the sweep must keep its archive.
 $gen16 = ['d1p1.img' => aivSeeded('fog-archive-h-', 60000)];
-putFiles($root . '/.chunks/pending/img16.gen1', $gen16);
-aivRun($script, [$classFile, $root, 'archive-ingest', '.chunks/pending/img16.gen1', '16', '1']);
+putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
+aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
 aivCycle($svc);
 $t->check(
     'after a cascade, the next sweep deletes the recipe folder with no row and the chunks only it needed',
-    !file_exists($root . '/.chunks/archive/12')
+    !file_exists($root . '/.chunks/fog-aivA/archive/12')
         && count($only12) > 0 && [] === array_intersect($only12, array_keys(storeMap($root)))
         && everyListedChunkStored($root) && rebuildsWhole($root, 7, 4, $gen4)
 );
@@ -872,7 +904,7 @@ $t->check(
 );
 $t->check(
     'a pending folder no row names stays while it is under 24 hours old (S1 renames before it inserts)',
-    is_dir($root . '/.chunks/pending/img10.gen1') && is_link($root . '/.chunks/pending/lnk.gen1')
+    is_dir($root . '/.chunks/fog-aivA/pending/img10.gen1') && is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')
 );
 \FOGTestArchive\Svc::$clockShift = 2 * 86400;
 $job = aivCycle($svc);
@@ -883,11 +915,11 @@ $t->check(
 );
 $t->check(
     'once over 24 hours old, the sweep deletes the orphan pending folder',
-    !file_exists($root . '/.chunks/pending/img10.gen1')
+    !file_exists($root . '/.chunks/fog-aivA/pending/img10.gen1')
 );
 $t->check(
     'once over 24 hours old, the sweep removes the orphan link',
-    !is_link($root . '/.chunks/pending/lnk.gen1')
+    !is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')
 );
 $t->check(
     'the sweep never touches the link target',
@@ -902,81 +934,305 @@ $t->check(
 // completes it: the keep list is the last sweep's again, and the sweep must
 // still run, or the recipe folder stays until the next archived generation.
 $gen21 = ['d1p1.img' => aivSeeded('fog-archive-j-', 60000)];
-putFiles($root . '/.chunks/pending/img21.gen1', $gen21);
-$rowJ = addRow($pdo, 21, 1, 3, 'pending', '.chunks/pending/img21.gen1');
+putFiles($root . '/.chunks/fog-aivA/pending/img21.gen1', $gen21);
+$rowJ = addRow($pdo, 21, 1, 3, 'pending', '.chunks/fog-aivA/pending/img21.gen1');
 $job = aivCycle($svc);
 $only21 = array_diff(chunkShas($gen21['d1p1.img']), chunkShas($gen4['d1p1.img']));
 $t->check(
     'the ingest of a new row runs and writes its recipe folder',
-    ['kind' => 'ingest', 'id' => $rowJ, 'imageID' => 21, 'generation' => 1, 'ftppath' => $root] === $job && rebuildsWhole($root, 21, 1, $gen21)
+    ['kind' => 'ingest', 'id' => $rowJ, 'imageID' => 21, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job && rebuildsWhole($root, 21, 1, $gen21)
 );
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 21')->execute();
 $job = aivCycle($svc);
 $t->check(
     'its row removed by cascade before it is completed: the next pass still sweeps its recipe folder and chunks',
-    ['kind' => 'sweep', 'ftppath' => $root] === $job && !file_exists($root . '/.chunks/archive/21')
+    ['kind' => 'sweep', 'ftppath' => $root] === $job && !file_exists($root . '/.chunks/fog-aivA/archive/21')
         && count($only21) > 0 && [] === array_intersect($only21, array_keys(storeMap($root)))
         && everyListedChunkStored($root)
 );
 // The same, for an ingest that wrote .done and then could not delete its
 // pending folder: it exits 1, and its recipe folder must still be swept.
 $gen22 = ['d1p1.img' => aivSeeded('fog-archive-k-', 60000)];
-putFiles($root . '/.chunks/pending/img22.gen1', $gen22);
-$rowK = addRow($pdo, 22, 1, 3, 'pending', '.chunks/pending/img22.gen1');
-chmod($root . '/.chunks/pending', 0555);
+putFiles($root . '/.chunks/fog-aivA/pending/img22.gen1', $gen22);
+$rowK = addRow($pdo, 22, 1, 3, 'pending', '.chunks/fog-aivA/pending/img22.gen1');
+chmod($root . '/.chunks/fog-aivA/pending', 0555);
 $job = aivCycle($svc);
-chmod($root . '/.chunks/pending', 0755);
+chmod($root . '/.chunks/fog-aivA/pending', 0755);
 $only22 = array_diff(chunkShas($gen22['d1p1.img']), chunkShas($gen4['d1p1.img']));
 $t->check(
     'an ingest that cannot delete its pending folder writes .done and leaves the folder',
-    ['kind' => 'ingest', 'id' => $rowK, 'imageID' => 22, 'generation' => 1, 'ftppath' => $root] === $job
-        && null !== ImageArchiveStore::readDone($root, 22, 1)
-        && is_dir($root . '/.chunks/pending/img22.gen1')
+    ['kind' => 'ingest', 'id' => $rowK, 'imageID' => 22, 'generation' => 1, 'ftppath' => $root, 'serverDir' => 'fog-aivA'] === $job
+        && null !== ImageArchiveStore::readDone($root, 'fog-aivA',22, 1)
+        && is_dir($root . '/.chunks/fog-aivA/pending/img22.gen1')
 );
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 22')->execute();
 $job = aivCycle($svc);
 $t->check(
     'that row removed by cascade before it is completed: the next pass still sweeps its recipe folder and chunks',
-    ['kind' => 'sweep', 'ftppath' => $root] === $job && !file_exists($root . '/.chunks/archive/22')
+    ['kind' => 'sweep', 'ftppath' => $root] === $job && !file_exists($root . '/.chunks/fog-aivA/archive/22')
         && count($only22) > 0 && [] === array_intersect($only22, array_keys(storeMap($root)))
         && everyListedChunkStored($root)
 );
-aivRmTree($root . '/.chunks/pending/img22.gen1');
+aivRmTree($root . '/.chunks/fog-aivA/pending/img22.gen1');
 
 // ---------------------------------------------------------------------------
 // An unreadable recipe stops the sweep before any store file is deleted.
 // ---------------------------------------------------------------------------
-$orphan = $root . '/.chunks/store/ff/ff/' . str_repeat('f', 64);
+$orphan = $root . '/.chunks/fog-aivA/store/ff/ff/' . str_repeat('f', 64);
 putFiles(dirname($orphan), [basename($orphan) => 'unreferenced']);
-file_put_contents($root . '/.chunks/archive/7/3/zz.idx', "not a recipe\n");
+file_put_contents($root . '/.chunks/fog-aivA/archive/7/3/zz.idx', "not a recipe\n");
 $keepArgs = ['--keep', '7/3', '7/4', '11/1', '13/3', '16/1', '--delete-pending'];
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep'], $keepArgs));
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA'], $keepArgs));
 $t->check(
     'an unreadable recipe: the sweep exits non-zero naming it, and deletes no store file',
     1 === $rc && false !== strpos($err, 'zz.idx') && is_file($orphan)
 );
-unlink($root . '/.chunks/archive/7/3/zz.idx');
+unlink($root . '/.chunks/fog-aivA/archive/7/3/zz.idx');
 // A kept generation folder that is a link hides its recipes: the same stop.
 mkdir($work . '/elsewhere-gen');
-symlink($work . '/elsewhere-gen', $root . '/.chunks/archive/16/2');
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', '--keep', '16/2'], array_slice($keepArgs, 1)));
+symlink($work . '/elsewhere-gen', $root . '/.chunks/fog-aivA/archive/16/2');
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '16/2'], array_slice($keepArgs, 1)));
 $t->check(
     'a kept generation folder that is a link: the sweep exits non-zero naming it, and deletes no store file',
     1 === $rc && false !== strpos($err, '16/2') && is_file($orphan)
 );
-unlink($root . '/.chunks/archive/16/2');
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep'], $keepArgs));
+unlink($root . '/.chunks/fog-aivA/archive/16/2');
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA'], $keepArgs));
 $t->check(
     'with every recipe readable, the sweep deletes the unreferenced chunk and prints the bytes freed',
     0 === $rc && !file_exists($orphan) && 1 === preg_match('/^Archive sweep freed 12 bytes\n$/D', $err)
         && everyListedChunkStored($root)
 );
-list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-sweep', '--keep', '../7', '--delete-pending']);
-list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-sweep', '--keep', '--delete-pending', '.chunks/store']);
+list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '../7', '--delete-pending']);
+list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending', '.chunks/fog-aivA/store']);
 $t->check(
-    'archive-sweep refuses a keep entry that is not <id>/<gen>, and a pending path outside .chunks/pending/, before deleting anything',
+    'archive-sweep refuses a keep entry that is not <id>/<gen>, and a pending path outside .chunks/fog-aivA/pending/, before deleting anything',
     1 === $rc && 1 === $rc2 && false !== strpos($err . $err2, 'Archive path refused')
-        && is_dir($root . '/.chunks/archive/7/3') && is_dir($root . '/.chunks/store')
+        && is_dir($root . '/.chunks/fog-aivA/archive/7/3') && is_dir($root . '/.chunks/fog-aivA/store')
+);
+
+// ---------------------------------------------------------------------------
+// Two FOG servers on one storage path (one NAS): each has its own folder,
+// .chunks/fog-<ID>, and touches nothing of the other's (#2331, S2b).
+// ---------------------------------------------------------------------------
+$shared = $work . '/shared';
+mkdir($shared);
+$sharedData = ['d1p1.img' => aivSeeded('fog-archive-shared-', 70000)];
+putFiles($shared . '/.chunks/fog-aivA/pending/imgA.gen1', $sharedData);
+putFiles($shared . '/.chunks/fog-aivB/pending/imgB.gen1', $sharedData);
+// Only node 50 is in the node table: B's service gets its node from the
+// node list double, as each FOG server has its own database.
+$pdo->prepare('INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmFTPPath`, `ngmIsEnabled`) VALUES (?, ?, ?)')
+    ->execute([50, $shared, 1]);
+$rowSA = addRow($pdo, 31, 1, 50, 'pending', '.chunks/fog-aivA/pending/imgA.gen1');
+$rowSB = addRow($pdo, 32, 1, 51, 'pending', '.chunks/fog-aivB/pending/imgB.gen1');
+$tree = function (string $sd) use ($shared) {
+    return aivSnapshot($shared . '/.chunks/' . $sd);
+};
+
+\FOGTestArchive\Svc::$settings['FOG_UUID'] = 'aivA';
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 50, 'ftppath' => $shared, 'name' => 'n50']];
+$beforeB = $tree('fog-aivB');
+$svcA = new \FOGTestArchive\Svc();
+$job = aivCycle($svcA);
+$t->check(
+    'server A ingests its pending generation into .chunks/fog-aivA: one recipe, one .done, an owner file',
+    ['kind' => 'ingest', 'id' => $rowSA, 'imageID' => 31, 'generation' => 1, 'ftppath' => $shared, 'serverDir' => 'fog-aivA'] === $job
+        && rebuildsWhole($shared, 31, 1, $sharedData, 'fog-aivA')
+        && is_file($shared . '/.chunks/fog-aivA/owner')
+        && 1 === preg_match(
+            '/^aivA ' . preg_quote(\FOGTestArchive\Svc::$machineId, '/') . ' \S+\n$/D',
+            (string)file_get_contents($shared . '/.chunks/fog-aivA/owner')
+        )
+);
+$t->check('server A\'s ingest changed nothing in server B\'s folder', $beforeB === $tree('fog-aivB'));
+
+\FOGTestArchive\Svc::$settings['FOG_UUID'] = 'aivB';
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 51, 'ftppath' => $shared, 'name' => 'n51']];
+$afterA = $tree('fog-aivA');
+$svcB = new \FOGTestArchive\Svc();
+$job = aivCycle($svcB);
+$t->check(
+    'server B ingests its pending generation into .chunks/fog-aivB, rebuilt whole from its own recipe and store',
+    ['kind' => 'ingest', 'id' => $rowSB, 'imageID' => 32, 'generation' => 1, 'ftppath' => $shared, 'serverDir' => 'fog-aivB'] === $job
+        && rebuildsWhole($shared, 32, 1, $sharedData, 'fog-aivB')
+        && is_file($shared . '/.chunks/fog-aivB/owner')
+);
+$t->check('server B\'s ingest changed nothing in server A\'s folder', $afterA === $tree('fog-aivA'));
+$mapA = storeMap($shared, 'fog-aivA');
+$mapB = storeMap($shared, 'fog-aivB');
+$t->check(
+    'the two stores hold the same chunk ids as separate files: chunks are not shared between servers',
+    [] !== $mapA && array_keys($mapA) === array_keys($mapB)
+        && [] === array_intersect(array_column($mapA, 0), array_column($mapB, 0))
+);
+
+// Each sweeps: its own pending folder goes, the other's tree is untouched.
+$afterA = $tree('fog-aivA');
+for ($i = 0; $i < 3; $i++) {
+    aivCycle($svcB);
+}
+$t->check(
+    'server B\'s sweep deletes B\'s own pending folder and leaves server A\'s folder byte for byte as it was',
+    !file_exists($shared . '/.chunks/fog-aivB/pending/imgB.gen1')
+        && $afterA === $tree('fog-aivA')
+        && rebuildsWhole($shared, 32, 1, $sharedData, 'fog-aivB')
+);
+\FOGTestArchive\Svc::$settings['FOG_UUID'] = 'aivA';
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 50, 'ftppath' => $shared, 'name' => 'n50']];
+$afterB = $tree('fog-aivB');
+for ($i = 0; $i < 3; $i++) {
+    aivCycle($svcA);
+}
+$t->check(
+    'server A\'s sweep deletes A\'s own pending folder and leaves server B\'s folder byte for byte as it was',
+    !file_exists($shared . '/.chunks/fog-aivA/pending/imgA.gen1')
+        && $afterB === $tree('fog-aivB')
+        && rebuildsWhole($shared, 31, 1, $sharedData, 'fog-aivA')
+);
+// A sweep told to delete a pending folder of the other server refuses.
+putFiles($shared . '/.chunks/fog-aivB/pending/imgX.gen1', ['x' => 'keep me']);
+$afterB = $tree('fog-aivB');
+list($rc, $err) = aivRun(
+    $script,
+    [$classFile, $shared, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '31/1', '--delete-pending', '.chunks/fog-aivB/pending/imgX.gen1']
+);
+$t->check(
+    'a sweep of server A told to delete a pending folder of server B refuses and deletes nothing',
+    1 === $rc && false !== strpos($err, 'Archive path refused') && $afterB === $tree('fog-aivB')
+);
+// A sweep that keeps nothing empties A's archive and store, and B's stays.
+list($rc, $err) = aivRun($script, [$classFile, $shared, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
+$t->check(
+    'a sweep of server A that keeps nothing deletes every recipe and chunk of A and none of B\'s',
+    0 === $rc && [] === storeMap($shared, 'fog-aivA') && !file_exists($shared . '/.chunks/fog-aivA/archive/31/1')
+        && $afterB === $tree('fog-aivB')
+        && rebuildsWhole($shared, 32, 1, $sharedData, 'fog-aivB')
+);
+
+// ---------------------------------------------------------------------------
+// An owner file that names another machine: no job, nothing changes.
+// ---------------------------------------------------------------------------
+$claimed = $work . '/claimed';
+mkdir($claimed);
+putFiles($claimed . '/.chunks/fog-aivA/pending/img40.gen1', ['d1p1.img' => aivSeeded('fog-archive-claimed-', 30000)]);
+file_put_contents($claimed . '/.chunks/fog-aivA/owner', "aivA some-other-machine other-host\n");
+$rowCl = addRow($pdo, 40, 1, 52, 'pending', '.chunks/fog-aivA/pending/img40.gen1');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 52, 'ftppath' => $claimed, 'name' => 'n52']];
+$beforeClaim = aivSnapshot($claimed);
+$launches = count((array)file($stubs . '/launches'));
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$t->check(
+    'an owner file naming another machine id: the pass starts no child, changes no row, and logs the claim',
+    null === $job && $launches === count((array)file($stubs . '/launches'))
+        && ['pending', '.chunks/fog-aivA/pending/img40.gen1', 0] === rowOf($pdo, $rowCl)
+        && [] !== preg_grep('/claimed by another FOG server \(other-host\)/', \FOGTestArchive\Svc::$log)
+);
+$t->check('...and nothing on disk changed', $beforeClaim === aivSnapshot($claimed));
+list($rc, $err) = aivRun(
+    $script,
+    [$classFile, $claimed, 'archive-ingest', 'fog-aivA', 'aivA', '.chunks/fog-aivA/pending/img40.gen1', '40', '1']
+);
+$t->check(
+    'the ingest child refuses a folder another machine claimed: one stderr line naming the claim, nothing written',
+    1 === $rc && 1 === substr_count($err, "\n") && false !== strpos($err, 'claimed by another FOG server')
+        && $beforeClaim === aivSnapshot($claimed)
+);
+
+// No usable FOG_UUID, or no machine id: the pass does nothing.
+\FOGTestArchive\Svc::$settings['FOG_UUID'] = '+/ ';
+$launches = count((array)file($stubs . '/launches'));
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'a FOG_UUID with no usable character: no archive work, and the log says why',
+    null === $job && $launches === count((array)file($stubs . '/launches')) && $beforeClaim === aivSnapshot($claimed)
+        && [] !== preg_grep('/Archive step skipped: the FOG_UUID/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$settings['FOG_UUID'] = 'aivA';
+\FOGTestArchive\Svc::$machineId = '';
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'a machine with no id: no archive work, and the log says why',
+    null === $job && $launches === count((array)file($stubs . '/launches')) && $beforeClaim === aivSnapshot($claimed)
+        && [] !== preg_grep('/Archive step skipped: this machine has no id/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
+
+// ---------------------------------------------------------------------------
+// The owner file is published exclusively: an owner another machine wrote
+// between the claim's check and its write is never replaced.
+// ---------------------------------------------------------------------------
+$pub = $work . '/pub';
+$ours = ImageArchiveStore::ownerLine('aivA', ImageArchiveStore::localMachineId(), 'our-host');
+$theirs = "aivA other-machine other-host\n";
+putFiles($pub . '/.chunks/fog-aivA', ['owner' => $theirs]);
+$store = new ImageArchiveStore($pub, 'fog-aivA');
+$published = $store->publishOwner($ours);
+$t->check(
+    'publishOwner() with an owner already there (another machine won the race): it publishes nothing, the owner is unchanged, no temp file is left',
+    false === $published && $theirs === file_get_contents($pub . '/.chunks/fog-aivA/owner')
+        && ['owner'] === array_values(array_diff((array)scandir($pub . '/.chunks/fog-aivA'), ['.', '..']))
+);
+unlink($pub . '/.chunks/fog-aivA/owner');
+$published = $store->publishOwner($ours);
+$t->check(
+    'publishOwner() with no owner: it publishes the line, and no temp file is left',
+    true === $published && $ours === file_get_contents($pub . '/.chunks/fog-aivA/owner')
+        && ['owner'] === array_values(array_diff((array)scandir($pub . '/.chunks/fog-aivA'), ['.', '..']))
+);
+// claim() sees no owner, then another machine publishes before claim()'s
+// own link: claim() must read the owner back and refuse.
+$race = $work . '/race';
+mkdir($race);
+$racer = new class ($race, 'fog-aivA', $theirs) extends ImageArchiveStore {
+    private $_ownerPath;
+    private $_theirs;
+    public function __construct(string $root, string $serverDir, string $theirs)
+    {
+        parent::__construct($root, $serverDir);
+        $this->_ownerPath = $root . '/.chunks/' . $serverDir . '/owner';
+        $this->_theirs = $theirs;
+    }
+    public function publishOwner(string $text): bool
+    {
+        // The other machine wins the race: its owner lands first.
+        file_put_contents($this->_ownerPath, $this->_theirs);
+        return parent::publishOwner($text);
+    }
+};
+$t->check(
+    'claim() when another machine publishes between its look and its link: it refuses, the other owner is kept',
+    false === $racer->claim('aivA', ImageArchiveStore::localMachineId(), 'this-host')
+        && $theirs === file_get_contents($race . '/.chunks/fog-aivA/owner')
+);
+
+// ---------------------------------------------------------------------------
+// The sweep claims the folder too.
+// ---------------------------------------------------------------------------
+$swp = $work . '/swp';
+$orphanSha = str_repeat('c', 64);
+putFiles($swp . '/.chunks/fog-aivA/store/cc/cc', [$orphanSha => 'orphan chunk']);
+list($rc, $err) = aivRun($script, [$classFile, $swp, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
+$t->check(
+    'a sweep on an unclaimed folder writes the owner file with this machine\'s id, then sweeps',
+    0 === $rc && 1 === preg_match(
+        '/^aivA ' . preg_quote(ImageArchiveStore::localMachineId(), '/') . ' \S+\n$/D',
+        (string)file_get_contents($swp . '/.chunks/fog-aivA/owner')
+    ) && !file_exists($swp . '/.chunks/fog-aivA/store/cc/cc/' . $orphanSha)
+);
+$swp2 = $work . '/swp2';
+putFiles($swp2 . '/.chunks/fog-aivA/store/cc/cc', [$orphanSha => 'orphan chunk']);
+putFiles($swp2 . '/.chunks/fog-aivA/archive/9/9', ['f.idx' => 'recipe']);
+file_put_contents($swp2 . '/.chunks/fog-aivA/owner', $theirs);
+$beforeSwp = aivSnapshot($swp2);
+list($rc, $err) = aivRun($script, [$classFile, $swp2, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
+$t->check(
+    'a sweep on a folder another machine id owns deletes nothing and exits refusing, naming the claim',
+    1 === $rc && false !== strpos($err, 'claimed by another FOG server') && $beforeSwp === aivSnapshot($swp2)
 );
 
 $t->finish();

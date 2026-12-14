@@ -839,7 +839,8 @@ class TaskQueue extends TaskingElement
             );
         }
         // The archive tier (#2331): with IMAGEARCHIVEGENERATIONS above 0 the
-        // replaced generation is handed to the node's .chunks/pending folder
+        // replaced generation is handed to the node's
+        // .chunks/fog-<ID>/pending folder
         // instead of being deleted, and the node's FOGImageVerify ingests it
         // later. Only a rename on the same filesystem, so the capture task
         // ends as fast as it does today. The generation is the one BEFORE
@@ -859,8 +860,25 @@ class TaskQueue extends TaskingElement
         $leftover = $backup;
         if ($moved && (int)self::getSetting('IMAGEARCHIVEGENERATIONS') > 0) {
             $archiveGen = (int)$this->Image->get('generation');
+            // Everything the archive writes lives in one folder per FOG
+            // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
+            // machine's id comes over the SFTP session this task already
+            // holds (no remote command), and the owner file, which only the
+            // node service writes, must not name another machine. Two FOG
+            // servers cloned from one database share a FOG_UUID, so a
+            // folder one node machine's service sweeps is the only one that
+            // stays safe: the other server falls back to the delete below.
+            $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+            $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
+            $claim = '' === $machineId ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
+                self::$FOGSSH,
+                (string)$this->StorageNode->get('ftppath'),
+                $serverDir,
+                $machineId
+            );
             $pendingRel = sprintf(
-                '.chunks/pending/%s.gen%d',
+                '.chunks/%s/pending/%s.gen%d',
+                $serverDir,
                 $this->Image->get('path'),
                 $archiveGen
             );
@@ -869,7 +887,13 @@ class TaskQueue extends TaskingElement
                 $this->StorageNode->get('ftppath'),
                 $pendingRel
             );
-            if (self::$FOGSSH->exists($pendingAbs)) {
+            if ('' === $serverDir) {
+                $archiveError = 'the FOG_UUID setting gives no archive folder name';
+            } elseif ('' === $machineId) {
+                $archiveError = 'the storage node machine id could not be read';
+            } elseif (null !== $claim) {
+                $archiveError = sprintf('archive folder claimed by another FOG server (%s)', $claim);
+            } elseif (self::$FOGSSH->exists($pendingAbs)) {
                 $archiveError = 'a pending folder for this generation exists';
             } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
                 && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
