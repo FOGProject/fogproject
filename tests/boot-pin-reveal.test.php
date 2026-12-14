@@ -252,7 +252,7 @@ $t->check(
     null === BootPin::openPin($secret, hash('sha256', 'x'))
 );
 $t->check(
-    'and null for a copy that is not IV|cipher in hex, without reaching exit()',
+    'and null for a copy that is not IV|cipher in hex, without reaching aesdecrypt()',
     null === BootPin::openPin('not-a-copy', $row['bpHash'])
     && null === BootPin::openPin(null, $row['bpHash'])
     && null === BootPin::openPin(str_repeat('a', 32) . '|abc', $row['bpHash'])
