@@ -458,7 +458,7 @@ $expected = [
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
     'contentTransfers.ctAPITokenID',
-    // The puller's tables (schema 562, ADR 0055, slice 3b). A remoteImages row
+    // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // goes with its server and its local image (satellite, CASCADE). A
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
