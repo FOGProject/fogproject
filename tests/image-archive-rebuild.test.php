@@ -126,6 +126,7 @@ eval(
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
     . "    public \$restoreFollow = null;\n"
+    . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
     . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
@@ -786,6 +787,48 @@ $t->check(
 $pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
 $drive($r['restoreID']);
 $t->check('orphan place: the next start finishes it', 'done' === (arbRestoreRow($pdo, $r['restoreID'])[0] ?? ''));
+$sweepUp();
+
+// A place child that can never write its result counts no try itself (the
+// restore folder is not writable, so even the counter is not written). The
+// service counts its starts: after PLACE_TRIES it fails the row, and the
+// queued restore behind it starts.
+$g[44] = $mk('g44');
+$g[45] = $mk('g45');
+$archiveGen(44, $g[44], true);
+$archiveGen(45, $g[45], true);
+$r = $request(44);
+$r2 = $request(45);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '44', (string)$r['restoreID']], arbExpectedJson($g[44]));
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+chmod($restoreDir, 0555);
+$kinds = [];
+for ($i = 0; $i < ImageArchiveStore::PLACE_TRIES; $i++) {
+    $job = arbCycle($svc);
+    $kinds[] = null === $job ? '' : (string)$job['kind'];
+}
+chmod($restoreDir, 0755);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: a place child that cannot write is started ' . ImageArchiveStore::PLACE_TRIES . ' times and the row is still placing, got ' . json_encode($kinds) . ' ' . json_encode($row),
+    array_fill(0, ImageArchiveStore::PLACE_TRIES, 'place') === $kinds && 'placing' === $row[0]
+);
+$kinds = [];
+for ($i = 0; $i < 3; $i++) {
+    $job = arbCycle($svc);
+    $kinds[] = null === $job ? '' : (string)$job['kind'];
+}
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'stall: the next pass fails the row "interrupted too often" and starts no fourth place, got ' . json_encode($kinds) . ' ' . json_encode($row),
+    'failed' === $row[0] && false !== strpos($row[2], 'interrupted too often') && !in_array('place', array_slice($kinds, 0, 1), true)
+    && 0 === arbImageEnabled($pdo, $r['imageID'])
+);
+$drive($r2['restoreID']);
+$t->check(
+    'stall: the queued restore behind it ran and is done',
+    'done' === (arbRestoreRow($pdo, $r2['restoreID'])[0] ?? '') && 1 === arbImageEnabled($pdo, $r2['imageID'])
+);
 $sweepUp();
 
 $archiveGen(14, $g[14], true);

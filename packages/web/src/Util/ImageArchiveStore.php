@@ -1293,13 +1293,14 @@ class ImageArchiveStore
         // Each start counts. A place the service cut off three times is
         // failed, so a place that always dies cannot start for ever.
         if ($result['placeTries'] >= self::PLACE_TRIES) {
-            $this->_fail(_('The place was interrupted too often'), (string)$irID);
-            $payload['message'] = _('The place was interrupted too often');
+            $tooOften = _('The place was interrupted too often');
+            $this->_fail($tooOften, (string)$irID);
+            $payload['message'] = $tooOften;
             $payload['placeTries'] = $result['placeTries'];
-            return $this->_placeResult($resultFile, $payload, false);
+            return $this->_placeFailed($resultFile, $payload);
         }
         $payload['placeTries'] = $result['placeTries'] + 1;
-        if (!$this->_placeResult($resultFile, $payload, null)) {
+        if (!$this->_writeResult($resultFile, $payload)) {
             return false;
         }
         try {
@@ -1314,27 +1315,36 @@ class ImageArchiveStore
                 return false;
             }
             $payload['message'] = substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255);
-            return $this->_placeResult($resultFile, $payload, false);
+            return $this->_placeFailed($resultFile, $payload);
         }
-        return $this->_placeResult($resultFile, $payload, true);
+        return $this->_writeResult($resultFile, $payload);
     }
     /**
-     * Writes the result of a place: the rebuild's result plus placeTries and,
+     * Writes the result of a place that failed: `placed` false and the
+     * message in $payload.
+     *
+     * @param string $resultFile The result file.
+     * @param array  $payload    The result so far.
+     *
+     * @return bool Always false: the place failed
+     */
+    private function _placeFailed(string $resultFile, array $payload): bool
+    {
+        $payload['placed'] = false;
+        $this->_writeResult($resultFile, $payload);
+        return false;
+    }
+    /**
+     * Writes the result file: the rebuild's result plus placeTries and,
      * when it is known, placed.
      *
-     * @param string    $resultFile The result file.
-     * @param array     $payload    The result so far.
-     * @param bool|null $done       true when $payload has `placed`; false for
-     *                              a place that failed (placed is false);
-     *                              null for the try counter only
+     * @param string $resultFile The result file.
+     * @param array  $payload    The result.
      *
-     * @return bool True when the result is written and the place did not fail
+     * @return bool True when it is written
      */
-    private function _placeResult(string $resultFile, array $payload, ?bool $done): bool
+    private function _writeResult(string $resultFile, array $payload): bool
     {
-        if (false === $done) {
-            $payload['placed'] = false;
-        }
         try {
             $this->_writeFile(
                 $resultFile,
@@ -1346,7 +1356,7 @@ class ImageArchiveStore
             $this->_log($e->getMessage());
             return false;
         }
-        return false !== $done;
+        return true;
     }
     /**
      * Moves the rebuilt folder to the new path, or finds it already there: a
@@ -1367,6 +1377,45 @@ class ImageArchiveStore
         if (false === $temp) {
             throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
         }
+        if (null === $temp) {
+            // Resume: no link at any part, and the same real path.
+            $target = $this->_placeTarget($newPath, false);
+            clearstatcache();
+            if (is_link($target) || !is_dir($target) || realpath($target) !== $target) {
+                throw new \RuntimeException(
+                    _('Archive restore folder is missing or not rebuilt') . ': ' . $irID,
+                    self::CAUSE_FILE
+                );
+            }
+            return $target;
+        }
+        $target = $this->_placeTarget($newPath, true);
+        clearstatcache();
+        if (is_link($target) || file_exists($target)) {
+            throw new \RuntimeException(_('Archive place already exists') . ': ' . $newPath, self::CAUSE_FILE);
+        }
+        // The service is gone: the rebuilt folder stays.
+        $this->_checkParent();
+        if (!@rename($temp, $target)) {
+            throw new \RuntimeException(_('Archive cannot move the folder') . ': ' . $newPath, self::CAUSE_OTHER);
+        }
+        self::_syncDir(dirname($target));
+        self::_syncDir(dirname($temp));
+        return $target;
+    }
+    /**
+     * The path of the image folder, after each folder above it is checked:
+     * not a link, a real folder. The missing ones are made when asked.
+     *
+     * @param string $newPath The image folder, relative to the root.
+     * @param bool   $create  True to make a missing folder above it.
+     *
+     * @return string The image folder's path, which may not exist
+     *
+     * @throws \RuntimeException
+     */
+    private function _placeTarget(string $newPath, bool $create): string
+    {
         $parts = explode('/', $newPath);
         $last = (string)array_pop($parts);
         $path = (string)$this->_realRoot;
@@ -1376,7 +1425,7 @@ class ImageArchiveStore
             if (is_link($path)) {
                 throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
             }
-            if (is_string($temp) && !file_exists($path) && !@mkdir($path, 0755) && !is_dir($path)) {
+            if ($create && !file_exists($path) && !@mkdir($path, 0755) && !is_dir($path)) {
                 throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $path, self::CAUSE_OTHER);
             }
             clearstatcache();
@@ -1384,29 +1433,7 @@ class ImageArchiveStore
                 throw new \RuntimeException(_('Archive path refused') . ': ' . $newPath, self::CAUSE_FILE);
             }
         }
-        $target = $path . '/' . $last;
-        clearstatcache();
-        if (!is_string($temp)) {
-            // Resume: no link at any part, and the same real path.
-            if (is_link($target) || !is_dir($target) || realpath($target) !== $target) {
-                throw new \RuntimeException(
-                    _('Archive restore folder is missing or not rebuilt') . ': ' . $irID,
-                    self::CAUSE_FILE
-                );
-            }
-            return $target;
-        }
-        if (is_link($target) || file_exists($target)) {
-            throw new \RuntimeException(_('Archive place already exists') . ': ' . $newPath, self::CAUSE_FILE);
-        }
-        // The service is gone: the rebuilt folder stays.
-        $this->_checkParent();
-        if (!@rename($temp, $target)) {
-            throw new \RuntimeException(_('Archive cannot move the folder') . ': ' . $newPath, self::CAUSE_OTHER);
-        }
-        self::_syncDir($path);
-        self::_syncDir(dirname($temp));
-        return $target;
+        return $path . '/' . $last;
     }
     /**
      * Hashes every regular file below the placed folder, with no link

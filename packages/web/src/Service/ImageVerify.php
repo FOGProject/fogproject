@@ -188,6 +188,17 @@ class ImageVerify extends FOGService
      */
     protected $archiveSwept = [];
     /**
+     * How many times this service started the place child of each restore
+     * (restore id => count) without a placed result. The child counts its own
+     * starts in the result file, but a child that never gets to write there
+     * (the write fails, the claim is refused, it dies first) counts nothing,
+     * so this stops the restart after PLACE_TRIES. In memory only: a restart
+     * of the service counts again.
+     *
+     * @var int[]
+     */
+    protected $placeStarts = [];
+    /**
      * The ftppath of the last archive job, so the ftppaths of one machine
      * take turns.
      *
@@ -1717,14 +1728,25 @@ class ImageVerify extends FOGService
                 continue;
             }
             if (null !== $result['placed']) {
+                unset($this->placeStarts[$row['id']]);
                 continue;
             }
             $New = new Image($row['newImageID']);
             $path = $New->isValid() ? (string)$New->get('path') : '';
             if (!$New->isValid() || !ImageArchiveStore::validNewPath($path)) {
-                $this->_restoreFail($restores, $row, _('The new image or the source image is gone'));
+                $this->_restoreFail($restores, $row, _('The new image is gone'));
                 continue;
             }
+            // A child that never counts a try itself (it cannot write the
+            // result, or the claim is refused) is stopped here, or this
+            // loop, which comes first, would start it for ever and starve
+            // every other restore and the sweep.
+            if (($this->placeStarts[$row['id']] ?? 0) >= ImageArchiveStore::PLACE_TRIES) {
+                unset($this->placeStarts[$row['id']]);
+                $this->_restoreFail($restores, $row, _('The place was interrupted too often'));
+                continue;
+            }
+            $this->placeStarts[$row['id']] = ($this->placeStarts[$row['id']] ?? 0) + 1;
             return $this->startChunkIndex(
                 $ftppath,
                 ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
@@ -1760,6 +1782,9 @@ class ImageVerify extends FOGService
             );
             if (!$started) {
                 $restores->move($row['id'], 'placing', 'running');
+            } else {
+                // The first start of the place counts too.
+                $this->placeStarts[$row['id']] = 1;
             }
             return $started;
         }
