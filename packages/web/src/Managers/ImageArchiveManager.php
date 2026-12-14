@@ -104,9 +104,14 @@ class ImageArchiveManager extends FOGManagerController
         if (count($nodeIDs) < 1) {
             return [];
         }
+        // A `deleting` generation with a restore queued, running or placing
+        // is kept too, until the restore ends (S3).
         $st = self::$DB->link()->prepare(
             "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive`"
-            . " WHERE `iaState` <> 'deleting' AND `iaNodeID` IN ("
+            . " WHERE (`iaState` <> 'deleting' OR EXISTS (SELECT 1 FROM `imageRestore`"
+            . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
+            . " AND `irState` IN ('queued', 'running', 'placing')))"
+            . ' AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
         $st->execute($nodeIDs);
@@ -148,6 +153,22 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$id]);
     }
     /**
+     * Marks an archived generation broken: a restore found a store chunk
+     * missing or wrong (S3).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @return void
+     */
+    public function markBrokenArchived($imageID, $generation)
+    {
+        self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'broken'"
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaState` = 'archived'"
+        )->execute([(int)$imageID, (int)$generation]);
+    }
+    /**
      * Marks the archived generations of an image beyond the newest $keep
      * as `deleting`. $keep below 1 trims nothing.
      *
@@ -177,6 +198,10 @@ class ImageArchiveManager extends FOGManagerController
             "UPDATE `imageArchive` SET `iaState` = 'deleting'"
             . " WHERE `iaState` = 'archived' AND `iaID` IN ("
             . implode(',', array_fill(0, count($ids), '?')) . ')'
+            // Never a generation with a restore queued, running or placing.
+            . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
+            . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
+            . " AND `irState` IN ('queued', 'running', 'placing'))"
         );
         $mark->execute($ids);
         return $mark->rowCount();

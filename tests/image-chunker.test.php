@@ -1349,10 +1349,12 @@ $t->check(
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 4 === substr_count($iv, '->startChunkIndex(')
+        && 6 === substr_count($iv, '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexSweep'), '->startChunkIndex(')
         && 2 === substr_count($body('_archiveStart'), '->startChunkIndex(')
+        // The restore's Start and Place (#2331, S3), called by _archiveStart().
+        && 2 === substr_count($body('_restoreStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage');

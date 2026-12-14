@@ -1,0 +1,847 @@
+<?php
+/**
+ * The archive tier rebuilds a restored generation (#2331, S3, slice B).
+ *
+ * A restore request (ImageGenerations::requestRestore()) makes a disabled
+ * image and a `queued` imageRestore row. FOGImageVerify then rebuilds the
+ * generation from its recipes and the store in chunk-index.php's
+ * archive-restore mode, places the folder with archive-place, and enables the
+ * image only when every file matches.
+ *
+ * This runs the REAL pieces end to end on a temp ftppath:
+ *  - S2's real ingest builds the archive (archive-ingest, as a plain process);
+ *  - ImageGenerations::requestRestore() makes the restore request;
+ *  - the real ImageVerify methods of the pass (_archivePass(), _restoreSettle(),
+ *    _restoreStart(), startChunkIndex(), reapChunkIndex()), lifted into a class
+ *    whose node list, settings, machine id and account are doubles, run the
+ *    real children (the setpriv stand-in drops its options and execs the call);
+ *  - the real managers' SQL, against a database.
+ *
+ * It needs a database. With no FOG_TEST_DSN it prints SKIP and exits 0. It
+ * makes its own database, fog_archive_rebuild_<pid>, from the schema manifest.
+ *
+ * As root, chunk-index.php refuses to run (A19), so the test prints SKIP.
+ *
+ * Usage: php tests/image-archive-rebuild.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageRestoreManager;
+use FOG\Util\ImageArchiveStore;
+use FOG\Util\ImageChunker;
+use FOG\Util\ImageGenerations;
+
+$dsn = (string)getenv('FOG_TEST_DSN');
+if ('' === $dsn) {
+    echo "SKIP  no FOG_TEST_DSN set; the archive rebuild is not run\n";
+    exit(0);
+}
+if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
+    echo "SKIP  running as root: chunk-index.php refuses root (A19)\n";
+    exit(0);
+}
+if (8 !== PHP_INT_SIZE) {
+    echo "SKIP  the chunker needs 64-bit PHP\n";
+    exit(0);
+}
+if (0 === strpos($dsn, 'sqlite:') || !extension_loaded('pdo_mysql')) {
+    echo "SKIP  the rebuild test needs MySQL or MariaDB\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/directory-db-connect.php';
+
+$repo = dirname(__DIR__);
+$classFile = $repo . '/packages/web/src/Util/ImageChunker.php';
+$script = $repo . '/packages/service/lib/chunk-index.php';
+$verifySrc = $repo . '/packages/web/src/Service/ImageVerify.php';
+$serviceSrc = $repo . '/packages/web/src/Service/FOGService.php';
+
+// The database: one per run, from the schema manifest.
+$user = getenv('FOG_TEST_USER') ?: 'root';
+$pass = getenv('FOG_TEST_PASS') ?: '';
+$dbName = 'fog_archive_rebuild_' . getmypid();
+putenv('FOG_DIRECTORY_TEST_DB=' . $dbName);
+$server = rtrim((string)preg_replace('/;?dbname=[^;]*/i', '', $dsn), ';');
+$admin = new \PDO($server, $user, $pass, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+$admin->exec("CREATE DATABASE `$dbName`");
+$creator = getmypid();
+register_shutdown_function(function () use ($admin, $dbName, $creator) {
+    if (getmypid() === $creator) {
+        $admin->exec("DROP DATABASE IF EXISTS `$dbName`");
+    }
+});
+$pdo = new \PDO(
+    $server . ';dbname=' . $dbName . ';charset=utf8',
+    $user,
+    $pass,
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
+);
+$manifest = require $repo . '/packages/web/commons/schema-expected.php';
+foreach ($manifest['tables'] as $table) {
+    $pdo->exec($table['create']);
+}
+
+FogTestHarness::boot('image-archive-rebuild');
+directoryTestBindPdodb($pdo);
+
+// The work folder, made like mktemp -d; removed at the end.
+$work = sys_get_temp_dir() . '/fog-archive-rebuild-' . getmypid() . '-' . bin2hex(random_bytes(4));
+if (!mkdir($work, 0700, true)) {
+    fwrite(STDERR, "cannot create $work\n");
+    exit(1);
+}
+$work = (string)realpath($work);
+register_shutdown_function(function () use ($work, $creator) {
+    if (getmypid() === $creator) {
+        arbRmTree($work);
+    }
+});
+FogTestHarness::setStatic('ImageVerify', 'log', $work . '/imageverify.log');
+
+// The parent: the real methods of the pass, with doubles for the node list,
+// the settings, the account and the machine id.
+eval(
+    "namespace FOGTestRebuild;\n"
+    . "use FOG\\Items\\Image;\n"
+    . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Managers\\ImageManifestFileManager;\n"
+    . "use FOG\\Managers\\ImageRestoreManager;\n"
+    . "use FOG\\Util\\ImageArchiveStore;\n"
+    . "use FOG\\Util\\ImageChunker;\n"
+    . "class Svc {\n"
+    . "    public \$chunkIndexProc = null;\n"
+    . "    public \$chunkIndexFailed = [];\n"
+    . "    public \$archiveFailed = [];\n"
+    . "    public \$archiveDeletePending = [];\n"
+    . "    public \$archiveSwept = [];\n"
+    . "    public \$_archiveLast = '';\n"
+    . "    public \$_chunkSweepDue = [];\n"
+    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public static \$log = [];\n"
+    . "    public static \$runAs = null;\n"
+    . "    public static \$setpriv = null;\n"
+    . "    public static \$script = '';\n"
+    . "    public static \$nodes = [];\n"
+    . "    public static \$settings = [];\n"
+    . "    public static \$machineId = 'machine-1';\n"
+    . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
+    . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
+    . "    protected static function _archiveMachineId() { return self::\$machineId; }\n"
+    . "    protected static function _runAsAccount() { return self::\$runAs; }\n"
+    . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
+    . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
+    . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _verifyNode(\$n) {}\n"
+    . "    public function pass() { \$this->_commonOutput(); }\n"
+    . \FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'reapChunkIndex') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexLog') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreExpected') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreLog') . "\n"
+    . "}\n"
+);
+
+/**
+ * Removes a tree; a link is removed, never followed.
+ */
+function arbRmTree(string $path): void
+{
+    if (is_link($path) || is_file($path)) {
+        @unlink($path);
+        return;
+    }
+    if (!is_dir($path)) {
+        return;
+    }
+    @chmod($path, 0700);
+    foreach ((array)scandir($path) as $name) {
+        if ('.' !== $name && '..' !== $name) {
+            arbRmTree($path . '/' . $name);
+        }
+    }
+    @rmdir($path);
+}
+
+/**
+ * sha256($prefix . $n), raw, for n = 0, 1, ...: bytes that do not repeat.
+ */
+function arbSeeded(string $prefix, int $bytes): string
+{
+    $out = '';
+    for ($n = 0; strlen($out) < $bytes; $n++) {
+        $out .= hash('sha256', $prefix . $n, true);
+    }
+    return substr($out, 0, $bytes);
+}
+
+/**
+ * Writes the files of a folder: relative path => bytes.
+ */
+function arbPutFiles(string $dir, array $files): void
+{
+    foreach ($files as $rel => $data) {
+        $path = $dir . '/' . $rel;
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0755, true);
+        }
+        file_put_contents($path, $data);
+    }
+}
+
+/**
+ * A setpriv stand-in that drops its options and execs the command after --.
+ */
+function arbSetpriv(string $dir): string
+{
+    $path = $dir . '/exec';
+    file_put_contents(
+        $path,
+        "#!/bin/sh\n"
+        . "while [ \"\$1\" != '--' ]; do shift; done\n"
+        . "shift\n"
+        . "exec \"\$@\"\n"
+    );
+    chmod($path, 0755);
+    return $path;
+}
+
+/**
+ * Runs chunk-index.php with a clean environment and $stdin on its standard
+ * input; returns [exit, stderr].
+ */
+function arbRun(string $script, array $args, string $stdin = ''): array
+{
+    $errFile = (string)tempnam(sys_get_temp_dir(), 'arb-err-');
+    $proc = proc_open(
+        array_merge([PHP_BINARY, $script], $args),
+        [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', $errFile, 'w']],
+        $pipes,
+        sys_get_temp_dir(),
+        ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'LANG' => 'C']
+    );
+    fwrite($pipes[0], $stdin);
+    fclose($pipes[0]);
+    $status = proc_close($proc);
+    $stderr = (string)file_get_contents($errFile);
+    @unlink($errFile);
+    clearstatcache();
+    return [$status, $stderr];
+}
+
+/**
+ * Reaps until the child is gone, for up to $seconds.
+ */
+function arbReap(\FOGTestRebuild\Svc $svc, int $seconds = 120): bool
+{
+    for ($i = 0; $i < $seconds * 20; $i++) {
+        $svc->reapChunkIndex();
+        if (null === $svc->chunkIndexProc) {
+            return true;
+        }
+        usleep(50000);
+    }
+    return false;
+}
+
+/**
+ * One full pass, then the child it started (if any) to its end.
+ *
+ * @return array|null the job of the child the pass started; null for none
+ */
+function arbCycle(\FOGTestRebuild\Svc $svc): ?array
+{
+    $svc->pass();
+    $job = null === $svc->chunkIndexProc ? null : ($svc->chunkIndexProc['job'] ?? null);
+    arbReap($svc);
+    clearstatcache();
+    return $job;
+}
+
+/**
+ * The chunk sha256 values of some bytes.
+ */
+function arbChunkShas(string $data): array
+{
+    $file = (string)tempnam(sys_get_temp_dir(), 'arb-chunks-');
+    file_put_contents($file, $data);
+    $shas = [];
+    foreach ((new ImageChunker(dirname($file)))->chunks($file) as $chunk) {
+        $shas[] = $chunk[2];
+    }
+    unlink($file);
+    return $shas;
+}
+
+/**
+ * The store file of a chunk.
+ */
+function arbStoreFile(string $root, string $sha): string
+{
+    return sprintf('%s/.chunks/fog-arbA/store/%s/%s/%s', $root, substr($sha, 0, 2), substr($sha, 2, 2), $sha);
+}
+
+/**
+ * The files below a folder: relative path => bytes; links are not followed.
+ */
+function arbReadTree(string $dir): array
+{
+    $out = [];
+    if (!is_dir($dir) || is_link($dir)) {
+        return $out;
+    }
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+    );
+    foreach ($it as $entry) {
+        if (is_file($entry->getPathname()) && !is_link($entry->getPathname())) {
+            $out[substr($entry->getPathname(), strlen($dir) + 1)] = (string)file_get_contents($entry->getPathname());
+        }
+    }
+    ksort($out);
+    return $out;
+}
+
+/**
+ * Adds a pending imageArchive row; returns its id.
+ */
+function arbAddRow(\PDO $pdo, int $imageID, int $gen, int $nodeID, string $state, string $path): int
+{
+    $pdo->prepare(
+        'INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`,'
+        . ' `iaPendingPath`, `iaBytes`, `iaCreated`) VALUES (?, ?, ?, ?, ?, 0, ?)'
+    )->execute([$imageID, $gen, $nodeID, $state, $path, '2030-01-01 10:00:00']);
+    return (int)$pdo->lastInsertId();
+}
+
+/**
+ * The state of one generation of an image.
+ */
+function arbGenState(\PDO $pdo, int $imageID, int $gen): ?string
+{
+    $st = $pdo->prepare('SELECT `iaState` FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?');
+    $st->execute([$imageID, $gen]);
+    $v = $st->fetchColumn();
+    return false === $v ? null : (string)$v;
+}
+
+/**
+ * One imageRestore row: [state, checked, message, new image id]; null when gone.
+ */
+function arbRestoreRow(\PDO $pdo, int $id): ?array
+{
+    $st = $pdo->prepare('SELECT `irState`, `irChecked`, `irMessage`, `irNewImageID` FROM `imageRestore` WHERE `irID` = ?');
+    $st->execute([$id]);
+    $row = $st->fetch(\PDO::FETCH_ASSOC);
+    return false === $row ? null : [(string)$row['irState'], (string)$row['irChecked'], (string)$row['irMessage'], (int)$row['irNewImageID']];
+}
+
+/**
+ * One image's enabled flag.
+ */
+function arbImageEnabled(\PDO $pdo, int $id): ?int
+{
+    $st = $pdo->prepare('SELECT `imageEnabled` FROM `images` WHERE `imageID` = ?');
+    $st->execute([$id]);
+    $v = $st->fetchColumn();
+    return false === $v ? null : (int)$v;
+}
+
+/**
+ * How many manifest rows an image has.
+ */
+function arbManifestCount(\PDO $pdo, int $imageID): int
+{
+    $st = $pdo->prepare('SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = ?');
+    $st->execute([$imageID]);
+    return (int)$st->fetchColumn();
+}
+
+/**
+ * The expected list a restore child takes on stdin.
+ */
+function arbExpectedJson(array $files): string
+{
+    $list = [];
+    foreach ($files as $rel => $data) {
+        $list[] = ['path' => (string)$rel, 'size' => strlen($data), 'sha256' => hash('sha256', $data)];
+    }
+    return (string)json_encode($list);
+}
+
+// ---------------------------------------------------------------------------
+// The fixture.
+// ---------------------------------------------------------------------------
+$root = $work . '/images';
+mkdir($root);
+$serverDir = 'fog-arbA';
+
+$pdo->exec("INSERT INTO `os` (`osID`, `osName`, `osDescription`) VALUES (1, 'os', 'd')");
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (2, 'Multiple Partition', 'n')");
+$pdo->exec("INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) VALUES (3, 'Everything', 'all')");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'group1')");
+$pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, '
+    . '`ngmRootPath`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmWebroot`) '
+    . "VALUES (3, 'master', '1', 1, ?, ?, '1', '192.0.2.50', 'u', 'p', 'fog')"
+)->execute([$root . '/', $root]);
+$imageIns = $pdo->prepare(
+    'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageDesc`, `imageOSID`, `imageTypeID`, '
+    . '`imagePartitionTypeID`, `imageCompress`, `imageFormat`, `imageEnabled`) VALUES (?, ?, ?, ?, 1, 2, 3, 9, 4, 1)'
+);
+$assocIns = $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, 1, 1)');
+foreach ([[7, 'img7', 'img7'], [8, 'img8', 'img8']] as $img) {
+    $imageIns->execute([$img[0], $img[1], $img[2], 'the source']);
+    $assocIns->execute([$img[0]]);
+}
+
+$t = new FogChecks();
+$stubs = $work . '/stubs';
+mkdir($stubs);
+\FOGTestRebuild\Svc::$script = $script;
+\FOGTestRebuild\Svc::$setpriv = arbSetpriv($stubs);
+\FOGTestRebuild\Svc::$runAs = [
+    'uid' => posix_getuid(),
+    'gid' => posix_getgid(),
+    'name' => 'fogstore',
+    'dir' => $work,
+];
+\FOGTestRebuild\Svc::$settings = [
+    'IMAGEVERIFYGLOBALENABLED' => 1,
+    'IMAGECHUNKINDEX' => 0,
+    'IMAGEARCHIVEGENERATIONS' => 50,
+    'FOG_UUID' => 'arbA',
+];
+// The children run here, so they write this machine's id into the owner
+// file; the parent must read the same one.
+\FOGTestRebuild\Svc::$machineId = ImageArchiveStore::localMachineId();
+if ('' === \FOGTestRebuild\Svc::$machineId) {
+    echo "SKIP  this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)\n";
+    exit(0);
+}
+\FOGTestRebuild\Svc::$nodes = [(object)['id' => 3, 'ftppath' => $root, 'name' => 'n3']];
+$svc = new \FOGTestRebuild\Svc();
+
+/**
+ * Archives one generation of image 7 through the real ingest; $withManifest
+ * also records the capture manifest rows.
+ */
+$archiveGen = function (int $gen, array $files, bool $withManifest) use ($pdo, $root, $svc) {
+    arbPutFiles($root . '/.chunks/fog-arbA/pending/img7.gen' . $gen, $files);
+    arbAddRow($pdo, 7, $gen, 3, 'pending', '.chunks/fog-arbA/pending/img7.gen' . $gen);
+    if ($withManifest) {
+        $ins = $pdo->prepare(
+            'INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
+            . ' VALUES (7, ?, ?, ?, ?, ?)'
+        );
+        foreach ($files as $rel => $data) {
+            $ins->execute([$gen, (string)$rel, strlen($data), hash('sha256', $data), '2030-01-01 10:00:00']);
+        }
+    }
+    for ($i = 0; $i < 8 && 'archived' !== arbGenState($pdo, 7, $gen); $i++) {
+        arbCycle($svc);
+    }
+};
+/**
+ * Requests a restore of a generation of image 7 through the real code.
+ *
+ * @return array|null ['restoreID', 'imageID']; null when it was refused
+ */
+$request = function (int $gen) {
+    try {
+        $r = ImageGenerations::requestRestore(new \FOG\Items\Image(7), $gen);
+        return ['restoreID' => $r['restoreID'], 'imageID' => $r['imageID']];
+    } catch (\Throwable $e) {
+        fwrite(STDERR, 'request refused: ' . $e->getMessage() . "\n");
+        return null;
+    }
+};
+/**
+ * Passes (each with its child) until the restore is done or failed.
+ *
+ * @return string[] the kinds of the children the passes started
+ */
+$drive = function (int $restoreID, int $max = 8) use ($svc, $pdo) {
+    $kinds = [];
+    for ($i = 0; $i < $max; $i++) {
+        $job = arbCycle($svc);
+        if (null !== $job) {
+            $kinds[] = (string)$job['kind'];
+        }
+        $row = arbRestoreRow($pdo, $restoreID);
+        if (null === $row || in_array($row[0], ['done', 'failed'], true)) {
+            break;
+        }
+    }
+    return $kinds;
+};
+/**
+ * Passes that sweep what the restores left.
+ */
+$sweepUp = function () use ($svc) {
+    for ($i = 0; $i < 3; $i++) {
+        arbCycle($svc);
+    }
+};
+$restoreDir = $root . '/.chunks/fog-arbA/restore';
+$leftOver = function () use ($restoreDir) {
+    return is_dir($restoreDir) ? array_values(array_diff((array)scandir($restoreDir), ['.', '..'])) : [];
+};
+
+// Files per generation. Each generation has its own bytes, so a chunk of one
+// is in no other, and removing it breaks that generation alone.
+$mk = function (string $tag) {
+    // Sorted, as arbReadTree() returns a folder, so a tree compares with ===.
+    return [
+        'd1.mbr' => arbSeeded('arb-' . $tag . '-mbr-', 512),
+        'd1p1.img' => arbSeeded('arb-' . $tag . '-p1-', 400000),
+        'sub/d1p2.img' => arbSeeded('arb-' . $tag . '-p2-', 150000),
+    ];
+};
+$g = [];
+foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as $n) {
+    $g[$n] = $mk('g' . $n);
+}
+
+// ---------------------------------------------------------------------------
+// 1. A rebuild whose files all match enables the image: checked = manifest.
+// ---------------------------------------------------------------------------
+$archiveGen(2, $g[2], true);
+$t->check('setup: generation 2 is archived by the real ingest', 'archived' === arbGenState($pdo, 7, 2));
+$r2 = $request(2);
+$t->check('setup: a restore of generation 2 is requested: a disabled new image and a queued row', null !== $r2
+    && ['queued', '', '', $r2['imageID']] === arbRestoreRow($pdo, $r2['restoreID'])
+    && 0 === arbImageEnabled($pdo, $r2['imageID']));
+$kinds = $drive($r2['restoreID']);
+$row = arbRestoreRow($pdo, $r2['restoreID']);
+$t->check(
+    'manifest: the restore ends done, checked = manifest, empty message, got ' . json_encode($row) . ' ' . json_encode($kinds),
+    ['done', 'manifest', ''] === array_slice((array)$row, 0, 3)
+);
+$t->check('manifest: the jobs were one restore, one place', ['restore', 'place'] === array_slice($kinds, 0, 2));
+$t->check('manifest: the new image is enabled', 1 === arbImageEnabled($pdo, $r2['imageID']));
+$t->check('manifest: the folder at the new path holds exactly the original files', $g[2] === arbReadTree($root . '/img7_gen2'));
+$t->check('manifest: the new image has a manifest row per file', count($g[2]) === arbManifestCount($pdo, $r2['imageID']));
+$t->check('manifest: the source generation is still archived', 'archived' === arbGenState($pdo, 7, 2));
+$sweepUp();
+$t->check('manifest: after the next sweep nothing is under restore/', [] === $leftOver());
+$t->check('manifest: the sweep left the placed image folder', $g[2] === arbReadTree($root . '/img7_gen2'));
+
+// ---------------------------------------------------------------------------
+// 2. No capture manifest: the check uses the ingest's .done and says so.
+// ---------------------------------------------------------------------------
+$archiveGen(3, $g[3], false);
+$r3 = $request(3);
+$drive($r3['restoreID']);
+$row = arbRestoreRow($pdo, $r3['restoreID']);
+$t->check(
+    'ingest: the restore ends done, checked = ingest, got ' . json_encode($row),
+    ['done', 'ingest', ''] === array_slice((array)$row, 0, 3) && 1 === arbImageEnabled($pdo, $r3['imageID'])
+);
+$t->check('ingest: the files are the originals', $g[3] === arbReadTree($root . '/img7_gen3'));
+$t->check('ingest: the new image has manifest rows read from the placed files', count($g[3]) === arbManifestCount($pdo, $r3['imageID']));
+$sweepUp();
+
+// ---------------------------------------------------------------------------
+// 3. Each negative case: failed, image disabled, nothing at the new path,
+// nothing under restore/ after the next sweep.
+// ---------------------------------------------------------------------------
+$negative = function (string $label, int $gen, ?string $expectCause, string $expectState) use ($request, $drive, $sweepUp, $leftOver, $pdo, $root, $t) {
+    $r = $request($gen);
+    if (null === $r) {
+        $t->check("$label: the request was made", false);
+        return;
+    }
+    $drive($r['restoreID']);
+    $row = arbRestoreRow($pdo, $r['restoreID']);
+    $t->check("$label: the restore is failed, got " . json_encode($row), null !== $row && 'failed' === $row[0] && '' !== $row[2]);
+    $t->check("$label: the new image is still disabled", 0 === arbImageEnabled($pdo, $r['imageID']));
+    $t->check("$label: nothing is at the new path", !file_exists($root . '/img7_gen' . $gen) && !is_link($root . '/img7_gen' . $gen));
+    $t->check("$label: the new image has no manifest rows", 0 === arbManifestCount($pdo, $r['imageID']));
+    $t->check("$label: the source generation is $expectState", $expectState === arbGenState($pdo, 7, $gen));
+    $sweepUp();
+    $t->check("$label: nothing is under restore/ after the next sweep", [] === $leftOver());
+};
+
+// A tampered manifest row: the rebuilt file does not match it.
+$archiveGen(4, $g[4], true);
+$pdo->prepare('UPDATE `imageManifestFiles` SET `imfSha256` = ? WHERE `imfImageID` = 7 AND `imfGeneration` = 4 AND `imfPath` = ?')
+    ->execute([str_repeat('0', 64), 'd1.mbr']);
+$negative('tampered manifest row', 4, 'file', 'archived');
+
+// A missing recipe.
+$archiveGen(5, $g[5], true);
+unlink($root . '/.chunks/fog-arbA/archive/7/5/d1.mbr.idx');
+$negative('missing recipe', 5, 'file', 'archived');
+
+// An extra recipe: a recipe no expected file names.
+$archiveGen(6, $g[6], true);
+copy($root . '/.chunks/fog-arbA/archive/7/6/d1.mbr.idx', $root . '/.chunks/fog-arbA/archive/7/6/extra.mbr.idx');
+$negative('extra recipe', 6, 'file', 'archived');
+
+// A missing store chunk: the cause is chunk, and the generation is broken.
+$archiveGen(7, $g[7], true);
+$shas = arbChunkShas($g[7]['d1p1.img']);
+unlink(arbStoreFile($root, $shas[0]));
+$negative('missing store chunk', 7, 'chunk', 'broken');
+
+// A store chunk with the wrong bytes: the same.
+$archiveGen(8, $g[8], true);
+$shas = arbChunkShas($g[8]['sub/d1p2.img']);
+$file = arbStoreFile($root, $shas[0]);
+file_put_contents($file, str_repeat('x', (int)filesize($file)));
+$negative('store chunk with wrong bytes', 8, 'chunk', 'broken');
+
+// An empty expected list: no manifest rows and no readable .done.
+$archiveGen(9, $g[9], false);
+unlink($root . '/.chunks/fog-arbA/archive/7/9/.done');
+$negative('empty expected list', 9, null, 'archived');
+
+// The child itself refuses an empty list, a bad list and a duplicate path.
+$a = [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '9', '9001'];
+list($rc, $err) = arbRun($script, $a, '[]');
+$t->check('archive-restore with an empty list exits non-zero and writes no result', 0 !== $rc && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9001));
+list($rc, $err) = arbRun($script, $a, 'not json');
+$t->check('archive-restore with a list that is not JSON exits non-zero', 0 !== $rc);
+
+// ---------------------------------------------------------------------------
+// 4. The restart rules.
+// ---------------------------------------------------------------------------
+// A running row without a result is failed: interrupted. The slot is empty.
+$archiveGen(10, $g[10], true);
+$r = $request(10);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'running' WHERE `irID` = ?")->execute([$r['restoreID']]);
+arbCycle($svc);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('restart: a running row with no result is failed, got ' . json_encode($row), null !== $row && 'failed' === $row[0] && '' !== $row[2]);
+$t->check('restart: the generation is still archived and nothing was placed', 'archived' === arbGenState($pdo, 7, 10) && !file_exists($root . '/img7_gen10'));
+$sweepUp();
+
+// A running row with a result ok continues at Place.
+$archiveGen(11, $g[11], true);
+$r = $request(11);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'running' WHERE `irID` = ?")->execute([$r['restoreID']]);
+list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '11', (string)$r['restoreID']], arbExpectedJson($g[11]));
+$t->check('restart: the restore child alone wrote an ok result', 0 === $rc && true === (ImageArchiveStore::readRestoreResult($root, $serverDir, $r['restoreID'])['ok'] ?? false));
+$kinds = $drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'restart: a running row with a result continues at Place and ends done, got ' . json_encode($row) . ' ' . json_encode($kinds),
+    'done' === $row[0] && 'place' === ($kinds[0] ?? '') && 1 === arbImageEnabled($pdo, $r['imageID']) && $g[11] === arbReadTree($root . '/img7_gen11')
+);
+$sweepUp();
+
+// A placing row completes only when the placed files match.
+$archiveGen(12, $g[12], true);
+$r = $request(12);
+list($rc) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '12', (string)$r['restoreID']], arbExpectedJson($g[12]));
+list($rc2) = arbRun($script, [$classFile, $root, 'archive-place', $serverDir, 'arbA', (string)$r['restoreID'], 'img7_gen12']);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+arbCycle($svc);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'restart: a placing row whose placed files match is done, checked, and enables the image, got ' . json_encode($row),
+    0 === $rc && 0 === $rc2 && 'done' === $row[0] && 'manifest' === $row[1] && 1 === arbImageEnabled($pdo, $r['imageID'])
+);
+$sweepUp();
+
+$archiveGen(13, $g[13], true);
+$r = $request(13);
+arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '13', (string)$r['restoreID']], arbExpectedJson($g[13]));
+arbRun($script, [$classFile, $root, 'archive-place', $serverDir, 'arbA', (string)$r['restoreID'], 'img7_gen13']);
+file_put_contents($root . '/img7_gen13/d1.mbr', 'tampered after placing');
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+arbCycle($svc);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'restart: a placing row whose placed files do not match is failed and the image stays disabled, got ' . json_encode($row),
+    'failed' === $row[0] && 0 === arbImageEnabled($pdo, $r['imageID']) && 0 === arbManifestCount($pdo, $r['imageID'])
+);
+$sweepUp();
+
+$archiveGen(14, $g[14], true);
+$r = $request(14);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = ?")->execute([$r['restoreID']]);
+arbCycle($svc);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('restart: a placing row with nothing at the new path is failed, got ' . json_encode($row), 'failed' === $row[0] && 0 === arbImageEnabled($pdo, $r['imageID']));
+$sweepUp();
+
+// A restore whose archive row is gone is failed by the next pass.
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageDesc`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageCompress`, `imageFormat`, `imageEnabled`) VALUES (50, 'gone', 'gone', '', 1, 2, 3, 9, 4, 0)");
+$pdo->exec("INSERT INTO `imageRestore` (`irSourceImageID`, `irGeneration`, `irNewImageID`, `irState`, `irCreated`) VALUES (7, 99, 50, 'queued', '2030-01-01 10:00:00')");
+$goneID = (int)$pdo->lastInsertId();
+arbCycle($svc);
+$t->check('a queued restore of a generation with no archive row is failed', 'failed' === (arbRestoreRow($pdo, $goneID)[0] ?? ''));
+
+// ---------------------------------------------------------------------------
+// 5. A new path that is a link, holds "..", or exists already is refused.
+// ---------------------------------------------------------------------------
+// Exists already: the restore rebuilds, the place refuses, nothing of the
+// existing folder changes.
+$g[15] = $mk('g15');
+$archiveGen(15, $g[15], true);
+mkdir($root . '/img7_gen15');
+file_put_contents($root . '/img7_gen15/keep.txt', 'mine');
+$r = $request(15);
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'path: a new path that exists is refused, the existing folder is untouched, the image stays disabled, got ' . json_encode($row),
+    'failed' === $row[0] && ['keep.txt' => 'mine'] === arbReadTree($root . '/img7_gen15') && 0 === arbImageEnabled($pdo, $r['imageID'])
+);
+$sweepUp();
+$t->check('path: nothing is left under restore/ after the refusal', [] === $leftOver());
+
+// A symbolic link at the new path: refused, the target is not written to.
+$g[16] = $mk('g16');
+$archiveGen(16, $g[16], true);
+mkdir($work . '/elsewhere');
+file_put_contents($work . '/elsewhere/secret', 'not an image');
+symlink($work . '/elsewhere', $root . '/img7_gen16');
+$r = $request(16);
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'path: a new path that is a symbolic link is refused, the link and its target are untouched, got ' . json_encode($row),
+    'failed' === $row[0] && is_link($root . '/img7_gen16') && ['secret' => 'not an image'] === arbReadTree($work . '/elsewhere')
+        && 0 === arbImageEnabled($pdo, $r['imageID'])
+);
+$sweepUp();
+
+// The place child directly, with a restore folder that is ok to place.
+$g[17] = $mk('g17');
+$archiveGen(17, $g[17], true);
+$r = $request(17);
+list($rc) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '17', (string)$r['restoreID']], arbExpectedJson($g[17]));
+$t->check('path: the rebuild for the direct place cases is ok', 0 === $rc);
+symlink($work . '/elsewhere', $root . '/linkdir');
+foreach (['../escape', 'a/../escape', '/abs/escape', '.chunks/x', '.chunksX', 'a//b', './x', 'a/./b', "a\nb", 'linkdir/sub', ''] as $bad) {
+    list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-place', $serverDir, 'arbA', (string)$r['restoreID'], $bad]);
+    $t->check(
+        'archive-place refuses the path ' . json_encode($bad) . ': non-zero, the rebuilt folder stays, nothing was placed',
+        0 !== $rc && is_dir($restoreDir . '/' . $r['restoreID']) && !file_exists($work . '/escape')
+            && !file_exists($root . '/escape') && !file_exists($work . '/elsewhere/sub')
+            && ['secret' => 'not an image'] === arbReadTree($work . '/elsewhere')
+    );
+}
+// A new image path with ".." in the database: the parent refuses it.
+$pdo->prepare("UPDATE `images` SET `imagePath` = '../img7_gen17' WHERE `imageID` = ?")->execute([$r['imageID']]);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'running' WHERE `irID` = ?")->execute([$r['restoreID']]);
+arbCycle($svc);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'path: a new image path with .. is refused by the parent: failed, nothing placed outside the root, got ' . json_encode($row),
+    'failed' === $row[0] && !file_exists($work . '/img7_gen17') && !file_exists($root . '/img7_gen17')
+);
+$sweepUp();
+
+// ---------------------------------------------------------------------------
+// 6. Retention and deletion skip a generation with a restore in progress.
+// ---------------------------------------------------------------------------
+$archives = new ImageArchiveManager();
+$restores = new ImageRestoreManager();
+foreach (['queued', 'running', 'placing'] as $i => $state) {
+    $gen = 100 + $i;
+    $pdo->prepare(
+        'INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaPendingPath`, `iaBytes`, `iaCreated`)'
+        . " VALUES (8, ?, 3, 'archived', '', 1, '2030-01-01 10:00:00')"
+    )->execute([$gen]);
+    $pdo->prepare(
+        'INSERT INTO `imageRestore` (`irSourceImageID`, `irGeneration`, `irNewImageID`, `irState`, `irCreated`)'
+        . " VALUES (8, ?, 50, ?, '2030-01-01 10:00:00')"
+    )->execute([$gen, $state]);
+}
+// Two newer generations with no restore, so the three are beyond the newest 2.
+foreach ([110, 111] as $gen) {
+    $pdo->prepare(
+        'INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaPendingPath`, `iaBytes`, `iaCreated`)'
+        . " VALUES (8, ?, 3, 'archived', '', 1, '2030-01-01 10:00:00')"
+    )->execute([$gen]);
+}
+// The newest 2 of {100, 101, 102, 110, 111} are 110 and 111; the older ones
+// are marked, except those with a restore queued, running or placing.
+$marked = $archives->trim(8, 2);
+$t->check(
+    'retention: trim never marks a generation with a restore queued, running or placing (marked ' . $marked . ')',
+    0 === $marked && 'archived' === arbGenState($pdo, 8, 100) && 'archived' === arbGenState($pdo, 8, 101)
+        && 'archived' === arbGenState($pdo, 8, 102)
+);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'done' WHERE `irSourceImageID` = 8")->execute();
+$marked = $archives->trim(8, 2);
+$t->check('retention: with the restores ended, trim marks the three older generations deleting', 3 === $marked && 'deleting' === arbGenState($pdo, 8, 100));
+// The same generations, now deleting, with a restore in progress: kept.
+foreach (['queued', 'running', 'placing'] as $i => $state) {
+    $pdo->prepare('UPDATE `imageRestore` SET `irState` = ? WHERE `irSourceImageID` = 8 AND `irGeneration` = ?')
+        ->execute([$state, 100 + $i]);
+}
+$keep = $archives->keepList([3]);
+$t->check(
+    'deletion: a deleting generation with a restore queued, running or placing stays in the keep list',
+    in_array('8/100', $keep, true) && in_array('8/101', $keep, true) && in_array('8/102', $keep, true)
+);
+$pdo->prepare("UPDATE `imageRestore` SET `irState` = 'failed' WHERE `irSourceImageID` = 8")->execute();
+$keep = $archives->keepList([3]);
+$t->check(
+    'deletion: once the restores end, the deleting generations leave the keep list (the next sweep removes them)',
+    !in_array('8/100', $keep, true) && in_array('8/110', $keep, true)
+);
+$t->check('deletion: a delete request is refused while a restore is in progress', (function () use ($archives, $pdo) {
+    $pdo->prepare("UPDATE `imageArchive` SET `iaState` = 'archived' WHERE `iaImageID` = 8 AND `iaGeneration` = 100")->execute();
+    $pdo->prepare("UPDATE `imageRestore` SET `irState` = 'queued' WHERE `irSourceImageID` = 8 AND `irGeneration` = 100")->execute();
+    return !$archives->markDeleting(8, 100);
+})());
+
+// A deleting generation whose restore is still queued: the pass ends the
+// restore (not archived), and only then does the sweep remove the recipe.
+$g[20] = $mk('g20');
+$archiveGen(20, $g[20], true);
+$r = $request(20);
+$pdo->prepare("UPDATE `imageArchive` SET `iaState` = 'deleting' WHERE `iaImageID` = 7 AND `iaGeneration` = 20")->execute();
+$t->check('deletion: the recipe of the deleting generation is there before the pass', is_dir($root . '/.chunks/fog-arbA/archive/7/20'));
+$sweepUp();
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check('deletion: the queued restore of the deleting generation ends failed (not archived), got ' . json_encode($row), 'failed' === $row[0]);
+$t->check('deletion: after the restore ended, the generation is removed', !is_dir($root . '/.chunks/fog-arbA/archive/7/20') && null === arbGenState($pdo, 7, 20));
+
+// ---------------------------------------------------------------------------
+// 7. A folder another machine owns gets no restore work.
+// ---------------------------------------------------------------------------
+$g[21] = $mk('g21');
+$archiveGen(21, $g[21], true);
+$r = $request(21);
+file_put_contents($root . '/.chunks/fog-arbA/owner', ImageArchiveStore::ownerLine('arbA', 'another-machine', 'other-host') . "\n");
+$before = arbRestoreRow($pdo, $r['restoreID']);
+$jobs = [];
+for ($i = 0; $i < 3; $i++) {
+    $jobs[] = arbCycle($svc);
+}
+$t->check(
+    'claim: a folder another machine owns gets no restore child and no row change',
+    [null, null, null] === $jobs && $before === arbRestoreRow($pdo, $r['restoreID'])
+);
+list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '21', (string)$r['restoreID']], arbExpectedJson($g[21]));
+$t->check('claim: the restore child itself refuses a folder another machine owns', 0 !== $rc && !is_dir($restoreDir . '/' . $r['restoreID']));
+
+$t->finish();

@@ -91,7 +91,12 @@ class ImageManifestFileManager extends FOGManagerController
     {
         $now = null === $now ? self::storageNow() : (string)$now;
         $db = self::$DB->link();
-        $db->beginTransaction();
+        // Inside a transaction of the caller (the restore's Place), this is
+        // part of it: the caller commits or rolls back.
+        $own = !$db->inTransaction();
+        if ($own) {
+            $db->beginTransaction();
+        }
         try {
             $db->prepare(
                 'DELETE FROM `imageManifestFiles`'
@@ -114,9 +119,13 @@ class ImageManifestFileManager extends FOGManagerController
                     ]
                 );
             }
-            $db->commit();
+            if ($own) {
+                $db->commit();
+            }
         } catch (\Throwable $e) {
-            $db->rollBack();
+            if ($own) {
+                $db->rollBack();
+            }
             throw $e;
         }
     }
