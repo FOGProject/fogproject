@@ -871,6 +871,7 @@ eval(
     . "class Svc {\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
+    . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
     . "    public \$_chunk32Logged = false;\n"
@@ -1315,7 +1316,8 @@ $t->check(
     'startChunkIndex(): proc_open() of an argv array through setpriv --init-groups, the clean environment of _runAsEnv(), via _runAsAccount() and _setprivPath()',
     1 === preg_match('/\$cmd = array_merge\(\s*\[\s*\$setpriv,\s*\'--reuid=\' \. \$runAs\[\'uid\'\],\s*\'--regid=\' \. \$runAs\[\'gid\'\],\s*\'--init-groups\',\s*\'--\',/', $start)
         && 1 === preg_match('/proc_open\(\s*\$cmd,/', $start)
-        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\)/s', $start)
+        // The clean environment, plus only the worker's pid (#2331, S3).
+        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\+\s*\[\'FOG_CHUNK_PARENT\' => \(string\)getmypid\(\)\]\s*\)/s', $start)
         && false !== strpos($start, 'static::_runAsAccount()')
         && false !== strpos($start, 'static::_setprivPath()')
 );
@@ -1349,10 +1351,13 @@ $t->check(
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 4 === substr_count($iv, '->startChunkIndex(')
+        && 7 === substr_count($iv, '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexSweep'), '->startChunkIndex(')
         && 2 === substr_count($body('_archiveStart'), '->startChunkIndex(')
+        // The restore's Start, Place and the Place again of a `placing` row
+        // with no placed list (#2331, S3), called by _archiveStart().
+        && 3 === substr_count($body('_restoreStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage');

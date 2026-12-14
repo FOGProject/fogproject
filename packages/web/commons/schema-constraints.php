@@ -589,4 +589,10 @@ return [
     ['child' => 'remoteImages', 'column' => 'riRemoteServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteImages', 'column' => 'riLocalImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteServers', 'column' => 'rsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 20],
+    // A restore request of the archive tier (schema 564, #2331). `satellite`
+    // and CASCADE on both: a request means nothing once the image it came
+    // from, or the new image it made, is gone. The table is new, so there is
+    // nothing to sweep.
+    ['child' => 'imageRestore', 'column' => 'irSourceImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'imageRestore', 'column' => 'irNewImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
 ];

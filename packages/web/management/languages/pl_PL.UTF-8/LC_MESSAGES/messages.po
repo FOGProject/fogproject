@@ -984,6 +984,14 @@ msgstr "Komputer o tej nazwie już istnieje!"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "Inna grupa podsieci już korzysta z tej grupy."
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "Inna grupa podsieci już korzysta z tej grupy."
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Komputer, na którym wykonano obrazowanie w tym przedziale, uznaje się za aktualny. Pozostałe są oceniane względem daty końcowej."
 
@@ -1189,6 +1197,9 @@ msgid "A required field is empty"
 msgstr "Wymagane pole bazy danych jest puste"
 
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
+msgstr ""
+
+msgid "A restore of this generation is queued or running."
 msgstr ""
 
 msgid "A revoked token can never approve an enrollment again."
@@ -2350,6 +2361,10 @@ msgid "Archive cannot delete the folder"
 msgstr "Nie udało się utworzyć pliku tymczasowego."
 
 #, fuzzy
+msgid "Archive cannot move the folder"
+msgstr "Nie można odczytać katalogu"
+
+#, fuzzy
 msgid "Archive cannot read the file"
 msgstr "Nie udało się odczytać pliku tymczasowego."
 
@@ -2374,12 +2389,20 @@ msgid "Archive file changed during the read"
 msgstr "nie można odczytać pliku"
 
 #, fuzzy
+msgid "Archive file does not match the expected one"
+msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
+
+#, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "nie można odczytać pliku"
 
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy
+msgid "Archive has a recipe that is not expected"
+msgstr "nie można odczytać pliku"
 
 #, php-format
 msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
@@ -2393,8 +2416,23 @@ msgid "Archive pending folder is missing or refused"
 msgstr ""
 
 #, fuzzy
+msgid "Archive place already exists"
+msgstr "Rola o tej nazwie już istnieje!"
+
+#, fuzzy
 msgid "Archive recipe cannot be read"
 msgstr "nie można odczytać pliku"
+
+msgid "Archive recipe folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe is missing"
+msgstr "Zapisany filtr."
+
+#, fuzzy
+msgid "Archive restore folder is missing or not rebuilt"
+msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
@@ -2408,6 +2446,15 @@ msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive stopped: the service is gone"
+msgstr ""
+
+msgid "Archive store chunk is missing"
+msgstr ""
+
+msgid "Archive store chunk is wrong"
 msgstr ""
 
 #, php-format
@@ -3247,6 +3294,10 @@ msgid "Choose a group"
 msgstr "obrazy do grupy magazynu"
 
 #, fuzzy
+msgid "Choose a group."
+msgstr "obrazy do grupy magazynu"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Wybierz użytkownika"
 
@@ -3357,6 +3408,10 @@ msgstr ""
 #, php-format
 msgid "Chunk index started for the sweep on node %s"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index stopped: the service is gone"
+msgstr "Nie udało się odczytać pliku tymczasowego."
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
@@ -4430,6 +4485,14 @@ msgstr "Błąd usuwania"
 msgid "Delete Failed"
 msgstr "Błąd usuwania"
 
+#, fuzzy
+msgid "Delete Generation"
+msgstr "Wdróż po rejestracji"
+
+#, fuzzy
+msgid "Delete Generation Failed"
+msgstr "Wdróż po rejestracji"
+
 msgid "Delete MAC Fail"
 msgstr "Nie udało się usunąć adresu MAC"
 
@@ -4459,6 +4522,10 @@ msgstr "Usuń: %s"
 #, fuzzy, php-format
 msgid "Delete all history of %s in this storage group? This cannot be undone."
 msgstr "Tej operacji nie można cofnąć."
+
+#, fuzzy
+msgid "Delete an archived generation"
+msgstr "Wdróż po rejestracji"
 
 msgid "Delete associated hosts"
 msgstr "Usuń powiązane komputery"
@@ -4531,6 +4598,10 @@ msgstr "Usuwa instancję agenta dla systemu operacyjnego podanego w treści żą
 
 msgid "Deleting remote file"
 msgstr "Usuwanie pliku zdalnego"
+
+#, fuzzy, php-format
+msgid "Deletion of generation %d requested."
+msgstr "Certyfikat jest używany"
 
 msgid "Deliveries"
 msgstr ""
@@ -6185,6 +6256,10 @@ msgstr "Wygenerowanie kolejnego żądania utworzy nowy klucz i zastąpi poprzedn
 msgid "Generation"
 msgstr "Rejestracja komputera"
 
+#, fuzzy
+msgid "Generations Failed"
+msgstr "Rejestracja komputera"
+
 msgid "Generic LDAP"
 msgstr "Ogólny LDAP"
 
@@ -6729,6 +6804,10 @@ msgstr "Dodano komputer!"
 #, fuzzy
 msgid "Host devices"
 msgstr "Przegląd systemu"
+
+#, fuzzy
+msgid "Host group"
+msgstr "Liczba komputerów"
 
 msgid "Host has no active task to cancel"
 msgstr "Komputer nie ma aktywnego zadania do anulowania"
@@ -8529,6 +8608,10 @@ msgstr "Lista adresów MAC"
 msgid "List rows only; absent from a single GET."
 msgstr "Tylko wiersze listy; brak przy pojedynczym GET."
 
+#, fuzzy
+msgid "List the archived generations of an image"
+msgstr "węzeł rozsyła obrazy"
+
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
@@ -8554,6 +8637,9 @@ msgstr ""
 
 msgid "Lists"
 msgstr "Listy"
+
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgstr ""
 
 #, fuzzy
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
@@ -8778,6 +8864,9 @@ msgstr "Ustaw jako domyślne"
 msgid "Make primary"
 msgstr "Ustaw jako główne"
 
+msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
+msgstr ""
+
 msgid "Manage iPXE menu entry"
 msgstr "Zarządzaj pozycją menu iPXE"
 
@@ -8832,6 +8921,9 @@ msgstr "Oznaczono jako nieudane, zadanie"
 
 msgid "Marked no report, task"
 msgstr "Oznaczono brak raportu, zadanie"
+
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgstr ""
 
 msgid "Mass Edit Fail"
 msgstr "Zbiorcza edycja nie powiodła się"
@@ -9520,6 +9612,14 @@ msgid "No group exists with that ID"
 msgstr "Nie istnieje grupa o takim ID"
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
 msgid "No group matches."
 msgstr "Wyniki pogrupowane."
 
@@ -9881,6 +9981,10 @@ msgstr "Brak takiego pliku w katalogu rozruchowym."
 msgid "No such filter"
 msgstr "Nie istnieje taki filtr"
 
+#, fuzzy
+msgid "No such generation."
+msgstr "Nie istnieje taki token."
+
 msgid "No such host, or the host has no seat for that OS."
 msgstr "Nie istnieje taki komputer lub nie ma on instancji agenta dla tego systemu operacyjnego."
 
@@ -9888,7 +9992,14 @@ msgstr "Nie istnieje taki komputer lub nie ma on instancji agenta dla tego syste
 msgid "No such host."
 msgstr "nie istnieje taki komputer"
 
+#, fuzzy
+msgid "No such image or generation."
+msgstr "Opis obrazu"
+
 msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
+
+msgid "No such image, or the generation is not archived."
 msgstr ""
 
 msgid "No such image."
@@ -10277,6 +10388,10 @@ msgid "Nothing needs it day to day. Restore it only to issue a new intermediate,
 msgstr "Na co dzień nie jest potrzebny. Przywróć go tylko do wystawienia nowego certyfikatu pośredniego lub certyfikatu dla nowego węzła magazynu."
 
 msgid "Nothing to age out"
+msgstr "Brak przeterminowanych danych do usunięcia"
+
+#, fuzzy
+msgid "Nothing to check against"
 msgstr "Brak przeterminowanych danych do usunięcia"
 
 msgid "Nothing to do on Storage Node Named"
@@ -11554,6 +11669,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "Instalacja wtyczki nie powiodła się"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "Instalacja wtyczki nie powiodła się"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "dostęp"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -11569,6 +11692,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "grupa"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "Wymuś rozruch sieciowy przez HTTPS"
 
@@ -11577,6 +11704,9 @@ msgid "Pull into storage group"
 msgstr "pakiety do grupy magazynu"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -12146,6 +12276,10 @@ msgstr "Zażądano"
 msgid "Requested By"
 msgstr "Wystąpił o PIN"
 
+#, fuzzy
+msgid "Requested."
+msgstr "Zażądano"
+
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
 msgstr ""
@@ -12252,12 +12386,43 @@ msgid "Restore Failed"
 msgstr "Nie udało się zniszczyć"
 
 #, fuzzy
+msgid "Restore Generation"
+msgstr "Rejestracja komputera"
+
+#, fuzzy
+msgid "Restore Generation Failed"
+msgstr "Nie udało się zniszczyć"
+
+#, fuzzy
 msgid "Restore Partly Done"
 msgstr "Docelowa wersja agenta"
+
+msgid "Restore an archived generation as a new image"
+msgstr ""
+
+#, php-format
+msgid "Restore child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restore of generation %d requested."
+msgstr "Certyfikat jest używany"
 
 #, fuzzy
 msgid "Restore selected"
 msgstr "Usuń wybrane"
+
+#, php-format
+msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 #, fuzzy
 msgid "Restore this version"
@@ -12274,6 +12439,10 @@ msgstr "Uruchom ponownie"
 #, fuzzy, php-format
 msgid "Restored %s."
 msgstr "Uruchom ponownie"
+
+#, php-format
+msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
+msgstr ""
 
 msgid "Result"
 msgstr "Wynik"
@@ -13384,6 +13553,10 @@ msgid "Show password"
 msgstr "Pokaż hasło"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
 msgid "Show source images"
 msgstr "Nie istnieje taki obraz."
 
@@ -13907,6 +14080,10 @@ msgstr "Krótki, zrozumiały opis."
 
 msgid "Source"
 msgstr "Źródło"
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "Obrazowanie nie powiodło się"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -15194,8 +15371,19 @@ msgstr "Archiwum nie zawiera %s."
 msgid "The archive is larger than the %s limit."
 msgstr "Archiwum przekracza limit %s."
 
+msgid "The archive is not on the master node of the primary storage group, an image with the new name or path exists, or the image or the generation changed while the request ran."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The archive is on %s, which is not the master node of the primary storage group of this image."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 msgid "The archive must hold exactly one plugin directory."
 msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
+
+#, fuzzy
+msgid "The archived generation is gone"
+msgstr "Archiwum zawiera dowiązanie."
 
 #, fuzzy
 msgid "The bearer token expired."
@@ -15349,6 +15537,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
+#, fuzzy
+msgid "The database refused the result"
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
 msgid "The database refused the update; nothing was changed"
@@ -15558,6 +15750,20 @@ msgid "The full path %s has a folder named .ssh."
 msgstr ""
 
 #, fuzzy
+msgid "The generation is not archived"
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+msgid "The generation is pending, or a restore of it is queued, running or placing."
+msgstr ""
+
+#, fuzzy
+msgid "The generation number."
+msgstr "Wyczyszczono preferencję."
+
+msgid "The generations and the restore requests."
+msgstr ""
+
+#, fuzzy
 msgid "The grant."
 msgstr "Liczba."
 
@@ -15696,6 +15902,10 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 msgid "The image name must be 1 to %d characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
+#, fuzzy
+msgid "The image or the generation changed while the request ran. Nothing was restored."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
@@ -15778,6 +15988,10 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 #, fuzzy, php-format
 msgid "The import failed: %s."
 msgstr "Import nie powiódł się!"
+
+#, fuzzy
+msgid "The import is not available."
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
@@ -16008,6 +16222,21 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy
+msgid "The new image is gone"
+msgstr "Obraz nie jest włączony."
+
+#, fuzzy
+msgid "The new image name or path is not valid."
+msgstr "Obraz nie jest włączony."
+
+#, fuzzy
+msgid "The new image or the restore request could not be saved. Nothing is left behind."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
+msgid "The new image or the source image is gone"
+msgstr ""
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
@@ -16194,6 +16423,14 @@ msgstr ""
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
+#, fuzzy
+msgid "The place was interrupted too often"
+msgstr "Certyfikat został odrzucony"
+
+#, fuzzy
+msgid "The placed files do not match the expected files"
+msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
+
 msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
@@ -16346,6 +16583,10 @@ msgstr "Wyczyszczono preferencję."
 
 msgid "The resource is not in a cancellable state."
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+#, fuzzy
+msgid "The restore was interrupted"
+msgstr "Certyfikat został odrzucony"
 
 msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
@@ -16641,6 +16882,10 @@ msgid "The source does not list this image."
 msgstr "Obraz nie istnieje."
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "Do tego obrazu nie przypisano grup magazynów"
 
@@ -16663,6 +16908,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
 #, fuzzy, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
@@ -16684,6 +16933,10 @@ msgstr "Zgłoszona lista oprogramowania jest większa, niż serwer akceptuje."
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "nie istnieje i nie można utworzyć"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "nie istnieje i nie można utworzyć"
 
 msgid "The stable machine key, such as host.not_found or validation.required."
@@ -17092,6 +17345,14 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "Wartość miesiąca jest nieprawidłowa"
+
+#, fuzzy
+msgid "This generation is not archived."
+msgstr "Obraz nie istnieje."
+
+#, fuzzy
+msgid "This generation is still being archived."
+msgstr "Zapisany filtr."
 
 #, fuzzy
 msgid "This group does not exist."
@@ -20060,6 +20321,10 @@ msgid "remote.key is missing, so no token can be saved. Run the FOG installer ag
 msgstr ""
 
 msgid "removed"
+msgstr ""
+
+#, php-format
+msgid "restore of generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
 msgid "row(s)"

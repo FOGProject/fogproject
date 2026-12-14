@@ -8874,6 +8874,8 @@ abstract class FOGPage extends FOGBase
      * @param int    $onlyID     One object id to export, or 0 for every row.
      *                           exportRow() uses it. The id is ANDed into the
      *                           WHERE beside the scope boundary.
+     * @param int    $memberOf   Host rows only: the hosts in this group, or 0
+     *                           for every row. ANDed the same way.
      *
      * @return array [string[] $headers, array $data, bool $truncated]
      */
@@ -8881,7 +8883,8 @@ abstract class FOGPage extends FOGBase
         array $request,
         array $keepSecrets,
         array $scopes = [],
-        int $onlyID = 0
+        int $onlyID = 0,
+        int $memberOf = 0
     ) {
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns($keepSecrets);
@@ -8903,6 +8906,18 @@ abstract class FOGPage extends FOGBase
             $scopeWhere = null === $scopeWhere
                 ? $idWhere
                 : $scopeWhere . ' AND ' . $idWhere;
+        }
+        if ($memberOf > 0) {
+            // An int, so it is safe in the SQL text.
+            $where = sprintf(
+                '`%s`.`%s` IN (SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = %d)',
+                $table,
+                $tableID,
+                $memberOf
+            );
+            $scopeWhere = null === $scopeWhere
+                ? $where
+                : $scopeWhere . ' AND ' . $where;
         }
         $result = FOGManagerController::complex(
             $request,
@@ -8990,14 +9005,39 @@ abstract class FOGPage extends FOGBase
         string $scopeClass,
         bool &$truncated
     ): string {
-        list($headers, $data, $truncated) = $this->_exportRows(
+        return self::exportGroupJson($this, $scopeClass, 0, $truncated);
+    }
+    /**
+     * exportJson() narrowed to one host group (ADR 0055 D10).
+     *
+     * For the host class: the hosts in the group. For the group class: the
+     * group itself. The narrowing is ANDed beside the site boundary, so it
+     * can only remove rows. Static, so it is not a page sub.
+     *
+     * @param FOGPage $page       The page of the class.
+     * @param string  $scopeClass The route class to scope the rows as.
+     * @param int     $groupID    The group, or 0 for every row.
+     * @param bool    $truncated  Set true when the row cap cut the export.
+     *
+     * @return string
+     */
+    public static function exportGroupJson(
+        FOGPage $page,
+        string $scopeClass,
+        int $groupID,
+        bool &$truncated
+    ): string {
+        $isGroup = 'group' === $scopeClass;
+        list($headers, $data, $truncated) = $page->_exportRows(
             ['start' => 0, 'length' => -1],
             [],
-            [$scopeClass]
+            [$scopeClass],
+            $isGroup ? $groupID : 0,
+            $isGroup ? 0 : $groupID
         );
         $data = Route::siteScopedRows($scopeClass, $data);
         return self::exportJsonDocument(
-            $this->node,
+            $page->node,
             $headers,
             $data,
             $truncated

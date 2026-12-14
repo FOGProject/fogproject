@@ -16077,3 +16077,43 @@ $this->schema[] = [
     . "KEY `riState` (`riState`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 564
+$this->schema[] = [
+    // The archive tier, restore side (#2331). One row per request to restore
+    // an archived generation of an image as a new image. irSourceImageID is
+    // the image the generation came from, irNewImageID the disabled image the
+    // request made, irState is queued, running, placing, done or failed, and
+    // irChecked is what the rebuilt files were checked against: manifest or
+    // ingest. The foreign keys are declared in commons/schema-constraints.php
+    // (group 17). Each image column has its own key, so the foreign keys add
+    // no index the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `imageRestore` ( "
+    . "`irID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`irSourceImageID` int(11) NOT NULL, "
+    . "`irGeneration` int(11) NOT NULL, "
+    . "`irNewImageID` int(11) NOT NULL, "
+    . "`irState` varchar(16) NOT NULL DEFAULT 'queued', "
+    . "`irChecked` varchar(16) NOT NULL DEFAULT '', "
+    . "`irMessage` varchar(255) NOT NULL DEFAULT '', "
+    . "`irCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`irID`), "
+    . "KEY `irSourceImageID` (`irSourceImageID`), "
+    . "KEY `irNewImageID` (`irNewImageID`), "
+    . "KEY `irState` (`irState`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The setting ships here, with the restore, so nobody can turn the
+    // archive on before something restores it. INSERT IGNORE keeps an
+    // administrator's value if the step runs again. The description holds no
+    // apostrophe: the value is a single-quoted SQL literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEARCHIVEGENERATIONS','How many older generations of each image "
+    . "to keep as chunks. 0 archives nothing new and keeps any history "
+    . "already kept until you delete it. This adds disk use: it is a cheap "
+    . "history of older generations, not a space saving. The first kept "
+    . "generation of an image costs about its full size, and each later one "
+    . "about the chunks that changed. Turn it on only with free space for "
+    . "one extra full copy of your largest image. (Default 0)','0',"
+    . "'Image Verification')",
+];

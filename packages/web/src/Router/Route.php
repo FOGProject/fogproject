@@ -24,6 +24,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
+use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
@@ -72,6 +73,7 @@ use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Webhook\Endpoints;
@@ -4076,6 +4078,14 @@ class Route extends FOGBase
         // again. Neither route writes a result: the service does.
         self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
         self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
+        // The archive tier (#2331, S3). The archived generations of an
+        // image: list them, ask for one to be deleted, or ask for one to be
+        // restored as a new image. The service does the work. ImageArchive
+        // and ImageRestore are not in $validClasses: these are the only
+        // entry points.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/generations', [__CLASS__, 'imageGenerations'], 'imagegenerations');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/generations/[i:gen]/restore', [__CLASS__, 'imageRestore'], 'imagerestore');
+        self::_registerRoute($r, 'DELETE', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationDelete'], 'imagegenerationdelete');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -6723,6 +6733,126 @@ class Route extends FOGBase
         );
     }
     /**
+     * The archived generations of one image, and its restore requests.
+     *
+     * @param int $id the image
+     *
+     * @return void
+     */
+    public static function imageGenerations($id)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        if (!(new Image((int)$id))->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        self::printer(
+            ImageGenerations::listFor((int)$id),
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Asks for one archived generation to be restored as a new image.
+     *
+     * The new image is disabled until the service has rebuilt and checked
+     * every file. The answer is 202.
+     *
+     * @param int $id  the image
+     * @param int $gen the generation
+     *
+     * @return void
+     */
+    public static function imageRestore($id, $gen)
+    {
+        // As the page does (ImageManagement::restoregenerationPost()).
+        self::_generationRequest(
+            $id,
+            $gen,
+            function ($Image) use ($gen) {
+                return ImageGenerations::requestRestore($Image, (int)$gen);
+            },
+            [ImageGenerations::class, 'restoreAuditRow']
+        );
+    }
+    /**
+     * Asks for one archived generation to be deleted. The service removes it
+     * on its next pass. The answer is 202.
+     *
+     * @param int $id  the image
+     * @param int $gen the generation
+     *
+     * @return void
+     */
+    public static function imageGenerationDelete($id, $gen)
+    {
+        // As the page does (ImageManagement::deletegenerationPost()).
+        self::_generationRequest(
+            $id,
+            $gen,
+            function ($Image) use ($id, $gen) {
+                return ImageGenerations::requestDelete((int)$id, (int)$gen);
+            },
+            [ImageGenerations::class, 'deleteAuditRow']
+        );
+    }
+    /**
+     * The shared body of imageRestore() and imageGenerationDelete(): scope
+     * check, load the image (404), run the work, audit it, answer 202.
+     *
+     * @param int      $id    the image
+     * @param int      $gen   the generation
+     * @param callable $work  takes the Image, returns the 202 body
+     * @param callable $audit builds the audit row from (id, name, generation)
+     *
+     * @return void
+     */
+    private static function _generationRequest($id, $gen, callable $work, callable $audit)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        try {
+            $body = $work($Image);
+        } catch (\Exception $e) {
+            self::_generationRefusal($e);
+            return;
+        }
+        Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * Answers a refusal of ImageGenerations: its exception code is the status.
+     * A 400 (Image::save() refusing the derived name or path) stays a 400.
+     *
+     * @param \Exception $e the refusal
+     *
+     * @return void
+     */
+    private static function _generationRefusal(\Exception $e)
+    {
+        $status = (int)$e->getCode();
+        $names = [
+            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
+            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
+            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
+        ];
+        if (!isset($names[$status])) {
+            $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        self::refuse(
+            $status,
+            'imagegeneration.' . ($names[$status] ?? 'failed'),
+            $e->getMessage()
+        );
+    }
+    /**
      * Replaces the leases of one external DHCP server.
      *
      * The body is JSON: source and a list of leases (see LeaseImport). It
@@ -7660,7 +7790,34 @@ class Route extends FOGBase
                 return;
             }
             $truncated = false;
-            $document = $page->exportJson(strtolower((string)$class), $truncated);
+            $scope = strtolower((string)$class);
+            // ?group=<name> narrows a host export to the group's hosts and a
+            // group export to the group (ADR 0055 D10). An unknown name is a
+            // 404, never an export of every row.
+            $groupName = trim((string)self::queryParam('group'));
+            if ('' !== $groupName && in_array($scope, ['host', 'group'], true)) {
+                $st = self::$DB->link()->prepare(
+                    'SELECT `groupID` FROM `groups` WHERE `groupName` = :n LIMIT 1'
+                );
+                $st->execute([':n' => $groupName]);
+                $groupID = (int)$st->fetchColumn();
+                // A group outside the caller's site scope answers as unknown,
+                // so the name of a group cannot be probed.
+                $inScope = Authorization::scopedObjectIDs('group');
+                if (is_array($inScope) && !in_array($groupID, array_map('intval', $inScope), true)) {
+                    $groupID = 0;
+                }
+                if ($groupID < 1) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        json_encode(['error' => _('No group has this name.')])
+                    );
+                    return;
+                }
+                $document = FOGPage::exportGroupJson($page, $scope, $groupID, $truncated);
+            } else {
+                $document = $page->exportJson($scope, $truncated);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
             return;
@@ -13265,7 +13422,7 @@ class Route extends FOGBase
      * Collision: existing files with the same basename are overwritten,
      * including a file that another snapin names at the same place.
      * createwithfile and the Add Snapin page refuse that with a 409
-     * (scorecard row 22); this route does not (scorecard row 61).
+     * (scorecard row 22); this route does not (scorecard row 62).
      *
      * @param int $id Storage Group ID
      *

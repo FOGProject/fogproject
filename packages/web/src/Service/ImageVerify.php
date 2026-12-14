@@ -16,6 +16,7 @@ use FOG\Audit\Audit;
 use FOG\Items\Image;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\ImageArchiveStore;
@@ -187,12 +188,31 @@ class ImageVerify extends FOGService
      */
     protected $archiveSwept = [];
     /**
+     * How many times this service started the place child of each restore
+     * (restore id => count) without a placed result. The child counts its own
+     * starts in the result file, but a child that never gets to write there
+     * (the write fails, the claim is refused, it dies first) counts nothing,
+     * so this stops the restart after PLACE_TRIES. In memory only: a restart
+     * of the service counts again.
+     *
+     * @var int[]
+     */
+    protected $placeStarts = [];
+    /**
      * The ftppath of the last archive job, so the ftppaths of one machine
      * take turns.
      *
      * @var string
      */
     private $_archiveLast = '';
+    /**
+     * The job of the last restore or place child that was reaped, until
+     * _restoreFollow() ran the next step of that ftppath. Set by the reap,
+     * which does no database work.
+     *
+     * @var array|null
+     */
+    protected $restoreFollow = null;
     /**
      * The nodes of this pass with every index current, which are due a
      * sweep: node id => ['ftppath' => string, 'label' => the node label,
@@ -753,6 +773,9 @@ class ImageVerify extends FOGService
         // The look only reaps the chunk-index child: it never starts one
         // and never waits for one (#2487).
         $this->reapChunkIndex();
+        // A restore or place child that ended: its next step runs now, not
+        // a pass from now (S3). Still one child at a time.
+        $this->_restoreFollow();
         parent::waitUntilDue($nextrun);
         if (time() < $this->_nextRequestTick) {
             return;
@@ -1193,8 +1216,10 @@ class ImageVerify extends FOGService
         if (!ImageChunker::isSupported()) {
             return;
         }
-        // A child that ended frees its place first.
+        // A child that ended frees its place first. The pass itself settles
+        // and starts the restore steps, so a pending follow-up is moot.
         $this->reapChunkIndex();
+        $this->restoreFollow = null;
         $paths = [];
         foreach ($nodes as $StorageNode) {
             $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
@@ -1248,6 +1273,11 @@ class ImageVerify extends FOGService
                     continue;
                 }
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                // The restart rules (S3): only with no child running, so
+                // no live job can be mistaken for a dead one.
+                if (null === $this->chunkIndexProc) {
+                    $this->_restoreSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                }
                 if (null === $this->chunkIndexProc
                     && $this->_archiveStart($archives, $ftppath, $serverDir, $uuid, $paths[$ftppath])
                 ) {
@@ -1437,6 +1467,10 @@ class ImageVerify extends FOGService
         foreach ($pending as $row) {
             unset($this->archiveFailed[$row['id']]);
         }
+        // A restore (S3) takes the place before the sweep, as an ingest does.
+        if ($this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs)) {
+            return true;
+        }
         if (!ImageArchiveStore::hasTree($ftppath, $serverDir)) {
             return false;
         }
@@ -1475,19 +1509,45 @@ class ImageVerify extends FOGService
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
         $keep = $archives->keepList($sharing);
-        $inputs = [sha1(implode("\n", $keep)), sha1(implode("\n", $delete))];
+        // The restores whose folder and result file go (S3): every id there
+        // that is not `running` or `placing`, so a failed, a done and a
+        // gone restore are all swept.
+        $active = array_flip((new ImageRestoreManager())->activeIDs());
+        $deleteRestore = array_map(
+            'strval',
+            array_values(
+                array_filter(
+                    ImageArchiveStore::restoreEntries($ftppath, $serverDir),
+                    function ($id) use ($active) {
+                        return !isset($active[$id]);
+                    }
+                )
+            )
+        );
+        $inputs = [
+            sha1(implode("\n", $keep)),
+            sha1(implode("\n", $delete)),
+            sha1(implode("\n", $deleteRestore))
+        ];
         // Nothing to do: the keep list is the last sweep's, and there is no
         // folder to delete or the same ones failed last time. A delete list
         // that emptied because the last sweep did its work is not a change.
         $last = $this->archiveSwept[$ftppath] ?? null;
         if (is_array($last) && $last[0] === $inputs[0]
             && (!$delete || $last[1] === $inputs[1])
+            && (!$deleteRestore || ($last[2] ?? null) === $inputs[2])
         ) {
             return false;
         }
         $started = $this->startChunkIndex(
             $ftppath,
-            array_merge(['archive-sweep', $serverDir, $uuid, '--keep'], $keep, ['--delete-pending'], $delete),
+            array_merge(
+                ['archive-sweep', $serverDir, $uuid, '--keep'],
+                $keep,
+                ['--delete-pending'],
+                $delete,
+                count($deleteRestore) > 0 ? array_merge(['--delete-restore'], $deleteRestore) : []
+            ),
             self::_archiveLog($ftppath),
             $nodeID,
             0,
@@ -1497,6 +1557,380 @@ class ImageVerify extends FOGService
             $this->archiveSwept[$ftppath] = $inputs;
         }
         return $started;
+    }
+    /**
+     * The restart rules and the end of the Place (S3), for one ftppath, run
+     * only with no child (the slot is the one place of the child tracker).
+     *
+     * - A restore whose archive row is gone is failed.
+     * - A `running` restore with no result file is `failed`: interrupted.
+     *   One whose result says not ok is `failed` with the child's message,
+     *   and a chunk cause also marks the source generation `broken`. One
+     *   whose result says ok waits for _restoreStart(), which places it.
+     * - A `placing` restore becomes `done` (manifest rows, image enabled)
+     *   when the placed list in its result (hashed by the place child, so
+     *   this reads no image file) holds exactly the expected files, else
+     *   `failed`. With no placed list it stays, and _restoreStart() starts
+     *   the place again.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
+     *
+     * @return void
+     */
+    private function _restoreSettle($archives, $ftppath, $serverDir, array $nodeIDs)
+    {
+        $restores = new ImageRestoreManager();
+        $restores->failOrphans(_('The archived generation is gone'));
+        foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result) {
+                $this->_restoreFail($restores, $row, _('The restore was interrupted'));
+            } elseif (!$result['ok']) {
+                if ('chunk' === $result['cause']) {
+                    $archives->markBrokenArchived($row['sourceImageID'], $row['generation']);
+                }
+                $this->_restoreFail($restores, $row, $result['message']);
+            }
+        }
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+            $New = new Image($row['newImageID']);
+            $want = $New->isValid() ? $this->_restoreExpected($row, $ftppath, $serverDir) : null;
+            if (null === $want) {
+                $this->_restoreFail($restores, $row, _('Nothing to check against'));
+                continue;
+            }
+            // The place child hashed the placed files and wrote the list in
+            // the result; this only compares it. No placed list yet: the
+            // child stopped before it wrote one, and _restoreStart() starts
+            // the place again.
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result || null === $result['placed']) {
+                continue;
+            }
+            if (false === $result['placed']) {
+                $this->_restoreFail($restores, $row, $result['message']);
+                continue;
+            }
+            $seen = ImageArchiveStore::placedMatches($result['placed'], $want['files']);
+            if (null === $seen) {
+                $this->_restoreFail($restores, $row, _('The placed files do not match the expected files'));
+                continue;
+            }
+            // The place counter has done its work once a list is in.
+            unset($this->placeStarts[$row['id']]);
+            try {
+                $restores->finishPlace(
+                    $row['id'],
+                    $row['newImageID'],
+                    (int)$New->get('generation'),
+                    $seen,
+                    $want['checked']
+                );
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Restored generation %1$d of image ID %2$d as image ID %3$d'),
+                            $row['generation'],
+                            $row['sourceImageID'],
+                            $row['newImageID']
+                        )
+                    )
+                );
+            } catch (\Throwable $e) {
+                // The image stays disabled; the folder stays as its files.
+                $this->_restoreFail($restores, $row, _('The database refused the result'));
+            }
+        }
+    }
+    /**
+     * Fails a restore and logs it.
+     *
+     * @param ImageRestoreManager $restores The rows.
+     * @param array               $row      The restore.
+     * @param string              $message  Why.
+     *
+     * @return void
+     */
+    private function _restoreFail($restores, array $row, $message)
+    {
+        unset($this->placeStarts[$row['id']]);
+        $restores->fail($row['id'], $message);
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('Restore of generation %1$d of image ID %2$d failed: %3$s'),
+                    $row['generation'],
+                    $row['sourceImageID'],
+                    addcslashes((string)$message, "\0..\37\177")
+                )
+            )
+        );
+    }
+    /**
+     * What a restore's files are checked against: the manifest rows of the
+     * generation when there are any, else the ingest's .done list.
+     *
+     * @param array  $row       The restore.
+     * @param string $ftppath   The ftppath.
+     * @param string $serverDir The per-server archive folder.
+     *
+     * @return array|null ['files' => [path => ['size' => int|null,
+     *                    'sha256' => string]], 'checked' => 'manifest' or
+     *                    'ingest']; null when there is nothing, which fails
+     *                    the restore
+     */
+    private function _restoreExpected(array $row, $ftppath, $serverDir)
+    {
+        $manifest = (new ImageManifestFileManager())->forGeneration(
+            $row['sourceImageID'],
+            $row['generation']
+        );
+        $expected = [];
+        foreach ($manifest as $path => $info) {
+            $expected[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
+        }
+        if (count($expected) > 0) {
+            return ['files' => $expected, 'checked' => 'manifest'];
+        }
+        $done = ImageArchiveStore::readDone($ftppath, $serverDir, $row['sourceImageID'], $row['generation']);
+        foreach ((null === $done ? [] : $done['files']) as $path => $sha) {
+            $expected[(string)$path] = ['size' => null, 'sha256' => (string)$sha];
+        }
+        return count($expected) > 0 ? ['files' => $expected, 'checked' => 'ingest'] : null;
+    }
+    /**
+     * Starts the next restore job of an ftppath (S3): the Place of a
+     * `running` restore whose result is ok, else the Start of the oldest
+     * `queued` one. A restore that cannot start is failed, and the next is
+     * tried; at most one child starts.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param string              $uuid      The FOG_UUID setting.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
+     *
+     * @return bool True when a child started
+     */
+    private function _restoreStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs)
+    {
+        $restores = new ImageRestoreManager();
+        $nodeID = (int)min($nodeIDs);
+        // A `placing` restore with no placed list: the place child stopped
+        // before it wrote one (the service stopped). Start it again; it
+        // resumes without a move. No result at all leaves nothing to resume.
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result) {
+                $this->_restoreFail($restores, $row, _('The restore was interrupted'));
+                continue;
+            }
+            if (null !== $result['placed']) {
+                unset($this->placeStarts[$row['id']]);
+                continue;
+            }
+            $New = new Image($row['newImageID']);
+            $path = $New->isValid() ? (string)$New->get('path') : '';
+            if (!$New->isValid() || !ImageArchiveStore::validNewPath($path)) {
+                $this->_restoreFail($restores, $row, _('The new image is gone'));
+                continue;
+            }
+            // A child that never counts a try itself (it cannot write the
+            // result, or the claim is refused) is stopped here, or this
+            // loop, which comes first, would start it for ever and starve
+            // every other restore and the sweep.
+            if (($this->placeStarts[$row['id']] ?? 0) >= ImageArchiveStore::PLACE_TRIES) {
+                // The same text as ImageArchiveStore::place() writes.
+                $this->_restoreFail($restores, $row, _('The place was interrupted too often'));
+                continue;
+            }
+            $started = $this->startChunkIndex(
+                $ftppath,
+                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                self::_restoreLog($ftppath, $row),
+                $nodeID,
+                0,
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+            );
+            // Only a child that started counts: no run-as account for a few
+            // passes is not an interrupted place.
+            if ($started) {
+                $this->placeStarts[$row['id']] = ($this->placeStarts[$row['id']] ?? 0) + 1;
+            }
+            return $started;
+        }
+        foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result || !$result['ok']) {
+                continue;
+            }
+            // The Place: the restore row and both images must still exist.
+            $New = new Image($row['newImageID']);
+            $Source = new Image($row['sourceImageID']);
+            $path = $New->isValid() ? (string)$New->get('path') : '';
+            if (!$New->isValid() || !$Source->isValid() || !ImageArchiveStore::validNewPath($path)) {
+                $this->_restoreFail($restores, $row, _('The new image or the source image is gone'));
+                continue;
+            }
+            if (!$restores->move($row['id'], 'running', 'placing')) {
+                continue;
+            }
+            $started = $this->startChunkIndex(
+                $ftppath,
+                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                self::_restoreLog($ftppath, $row),
+                $nodeID,
+                0,
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+            );
+            if (!$started) {
+                $restores->move($row['id'], 'placing', 'running');
+            } else {
+                // The first start of the place counts too.
+                $this->placeStarts[$row['id']] = 1;
+            }
+            return $started;
+        }
+        foreach ($restores->rowsForNodes($nodeIDs, ['queued']) as $row) {
+            $state = null;
+            foreach ($archives->forImage($row['sourceImageID']) as $archive) {
+                if ($archive['generation'] === $row['generation']) {
+                    $state = $archive;
+                }
+            }
+            if (null === $state || 'archived' !== $state['state']) {
+                $this->_restoreFail($restores, $row, _('The generation is not archived'));
+                continue;
+            }
+            if (!(new Image($row['newImageID']))->isValid()) {
+                $this->_restoreFail($restores, $row, _('The new image is gone'));
+                continue;
+            }
+            $want = $this->_restoreExpected($row, $ftppath, $serverDir);
+            if (null === $want) {
+                $this->_restoreFail($restores, $row, _('Nothing to check against'));
+                continue;
+            }
+            $list = [];
+            foreach ($want['files'] as $path => $info) {
+                $list[] = ['path' => (string)$path, 'size' => $info['size'], 'sha256' => $info['sha256']];
+            }
+            if (!$restores->move($row['id'], 'queued', 'running')) {
+                continue;
+            }
+            $started = $this->startChunkIndex(
+                $ftppath,
+                [
+                    'archive-restore',
+                    $serverDir,
+                    $uuid,
+                    (string)$row['sourceImageID'],
+                    (string)$row['generation'],
+                    (string)$row['id']
+                ],
+                self::_restoreLog($ftppath, $row),
+                $nodeID,
+                0,
+                ['kind' => 'restore', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir],
+                (string)json_encode($list, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
+            );
+            if (!$started) {
+                $restores->move($row['id'], 'running', 'queued');
+            }
+            return $started;
+        }
+        return false;
+    }
+    /**
+     * Runs the next step of a restore right after its child was reaped (S3):
+     * the restart rules, then the start of the next job. It needs the
+     * database, so it runs from the look, after the wait, and never from
+     * the reap. At most one child starts. Ingest and sweep stay on the pass.
+     *
+     * @return void
+     */
+    protected function _restoreFollow()
+    {
+        $job = $this->restoreFollow;
+        if (null === $job || null !== $this->chunkIndexProc) {
+            return;
+        }
+        $this->restoreFollow = null;
+        $this->waitDbReady();
+        try {
+            $uuid = (string)self::getSetting('FOG_UUID');
+            $ftppath = (string)$job['ftppath'];
+            $serverDir = ImageArchiveStore::serverDir($uuid);
+            $nodeIDs = [];
+            foreach ($this->_myNodes() as $StorageNode) {
+                if ((string)$StorageNode->ftppath === $ftppath) {
+                    $nodeIDs[] = (int)$StorageNode->id;
+                }
+            }
+            // The same claim check as the pass: a folder another machine
+            // claimed since the pass gets no restore work from here either,
+            // or each queued restore would start, be refused and fail.
+            if (count($nodeIDs) > 0 && '' !== $serverDir && $serverDir === $job['serverDir']
+                && null === ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())
+            ) {
+                $archives = new ImageArchiveManager();
+                $this->_restoreSettle($archives, $ftppath, $serverDir, $nodeIDs);
+                if (null === $this->chunkIndexProc) {
+                    $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs);
+                }
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+        $this->releaseDbWhileIdle();
+    }
+    /**
+     * The log lines of one restore child (S3): each a whole message.
+     *
+     * @param string $ftppath The ftppath.
+     * @param array  $row     The restore.
+     *
+     * @return array ['subject', 'started', 'done', 'failed']
+     */
+    private static function _restoreLog($ftppath, array $row)
+    {
+        $path = addcslashes((string)$ftppath, "\0..\37\177");
+        return [
+            'subject' => sprintf(
+                _('restore of generation %1$d of image ID %2$d on %3$s'),
+                $row['generation'],
+                $row['sourceImageID'],
+                $path
+            ),
+            'started' => sprintf(
+                _('Restore started for generation %1$d of image ID %2$d on %3$s'),
+                $row['generation'],
+                $row['sourceImageID'],
+                $path
+            ),
+            'done' => sprintf(
+                _('Restore child done for generation %1$d of image ID %2$d on %3$s'),
+                $row['generation'],
+                $row['sourceImageID'],
+                $path
+            ),
+            'failed' => sprintf(
+                _('Restore child failed for generation %1$d of image ID %2$d on %3$s'),
+                $row['generation'],
+                $row['sourceImageID'],
+                $path
+            )
+        ];
     }
     /**
      * The log lines of one archive child (#2331): each a whole message.
@@ -1704,6 +2138,8 @@ class ImageVerify extends FOGService
      * @param int        $imageID The image id; 0 for a sweep or an archive
      *                            job.
      * @param array|null $job     The archive job; null for the chunk index.
+     * @param string|null $stdin  The child's standard input (the restore's
+     *                            expected list); null for /dev/null.
      *
      * @return bool True when the child started
      */
@@ -1713,7 +2149,8 @@ class ImageVerify extends FOGService
         array $log,
         $nodeID = 0,
         $imageID = 0,
-        $job = null
+        $job = null,
+        $stdin = null
     ) {
         // One child per service. A handle not reaped yet, running or ended,
         // holds the place, so its stderr is always read before the next.
@@ -1751,17 +2188,31 @@ class ImageVerify extends FOGService
         $proc = proc_open(
             $cmd,
             [
-                0 => ['file', '/dev/null', 'r'],
+                0 => null === $stdin ? ['file', '/dev/null', 'r'] : ['pipe', 'r'],
                 1 => ['file', '/dev/null', 'w'],
                 2 => ['pipe', 'w']
             ],
             $pipes,
             null,
-            static::_runAsEnv($runAs)
+            // The worker's own pid: a child whose worker died before it
+            // first read its parent sees another parent and stops at once.
+            static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
         );
         if (!is_resource($proc)) {
             self::outall(sprintf(' * %s', $log['failed']));
             return false;
+        }
+        // The restore's expected list. A child that ended early closes its
+        // end, and the write then fails: its stderr says why.
+        if (null !== $stdin) {
+            for ($sent = 0, $total = strlen($stdin); $sent < $total;) {
+                $n = @fwrite($pipes[0], substr($stdin, $sent));
+                if (false === $n || 0 === $n) {
+                    break;
+                }
+                $sent += $n;
+            }
+            fclose($pipes[0]);
         }
         stream_set_blocking($pipes[2], false);
         $this->chunkIndexProc = [
@@ -1829,6 +2280,11 @@ class ImageVerify extends FOGService
         $this->chunkIndexProc = null;
         $job = $child['job'] ?? null;
         $ingest = is_array($job) && 'ingest' === $job['kind'];
+        // A restore or place step ended, whatever its exit: the next step
+        // of that restore is due (see _restoreFollow()). A flag only.
+        if (is_array($job) && in_array($job['kind'], ['restore', 'place'], true)) {
+            $this->restoreFollow = $job;
+        }
         // An ingest that wrote .done forgets the last sweep's inputs, here
         // as well as in the settle, and whatever its exit (it exits 1 when
         // only the pending folder delete failed): the row can be removed by

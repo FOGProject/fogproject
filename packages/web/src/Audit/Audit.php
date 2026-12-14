@@ -189,6 +189,12 @@ class Audit extends FOGBase
     const IMAGE_REPAIR_SUCCEEDED = 'image.repair.succeeded';
     const IMAGE_REPAIR_FAILED = 'image.repair.failed';
     const IMAGE_REPAIR_NOSOURCE = 'image.repair.nosource';
+    // The archive tier (#2331). An administrator asks to restore an archived
+    // generation as a new image, or to delete one (a real user, at the web
+    // page and at the API). The subject is the image; the text names the
+    // generation. Listing the generations writes no row.
+    const IMAGE_GENERATION_RESTORE_REQUESTED = 'image.generation.restore.requested';
+    const IMAGE_GENERATION_DELETE_REQUESTED = 'image.generation.delete.requested';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

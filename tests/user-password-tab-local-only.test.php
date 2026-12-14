@@ -301,7 +301,8 @@ if ('' === $general) {
             . ' makeInput as a form-control field';
     } else {
         $tail = substr($general, $inputAt, 260);
-        if (false === strpos($tail, "-1,-1,'',true")) {
+        // The $extra argument carries the opt-out tag (#2748 slice 4c).
+        if (false === strpos($tail, '-1,-1,self::fogNoField(),true')) {
             $fails[] = 'the authentication source field is no longer'
                 . ' read-only; clearing that column hands the account back'
                 . ' to local password login, which is an authentication'

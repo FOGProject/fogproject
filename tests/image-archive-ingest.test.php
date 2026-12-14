@@ -86,6 +86,12 @@ if ($sqlite) {
         . ' `imfPath` varchar(1024) NOT NULL, `imfSize` bigint NOT NULL DEFAULT 0,'
         . ' `imfSha256` char(64) NOT NULL, `imfCreatedAt` datetime NOT NULL)'
     );
+    $pdo->exec(
+        'CREATE TABLE `imageRestore` (`irID` INTEGER PRIMARY KEY AUTOINCREMENT,'
+        . ' `irSourceImageID` int NOT NULL, `irGeneration` int NOT NULL, `irNewImageID` int NOT NULL,'
+        . " `irState` varchar(16) NOT NULL DEFAULT 'queued', `irChecked` varchar(16) NOT NULL DEFAULT '',"
+        . " `irMessage` varchar(255) NOT NULL DEFAULT '', `irCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -108,7 +114,7 @@ if ($sqlite) {
     );
     // The two tables as the installer makes them: steps 558 and 519.
     $schema = (string)file_get_contents($repo . '/packages/web/commons/schema.php');
-    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles'] as $step => $table) {
+    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore'] as $step => $table) {
         if (!preg_match('/\n\/\/ ' . $step . '\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
             fwrite(STDERR, "FAIL: step $step not found in schema.php\n");
             exit(1);
@@ -167,7 +173,10 @@ FogTestHarness::setStatic('ImageVerify', 'log', $work . '/imageverify.log');
 // test clock, so a pending folder can be made "older than 24 hours".
 eval(
     "namespace FOGTestArchive;\n"
+    . "use FOG\\Items\\Image;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Managers\\ImageManifestFileManager;\n"
+    . "use FOG\\Managers\\ImageRestoreManager;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
     . "use FOG\\Util\\ImageChunker;\n"
     . "function time() { return \\time() + Svc::\$clockShift; }\n"
@@ -177,6 +186,7 @@ eval(
     . "    public \$archiveFailed = [];\n"
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
+    . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
@@ -217,6 +227,11 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreExpected') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_restoreLog') . "\n"
     . "}\n"
 );
 

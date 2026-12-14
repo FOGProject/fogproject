@@ -992,6 +992,14 @@ msgstr "An image already exists with this name!"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "An image already exists with this name!"
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
@@ -1207,6 +1215,9 @@ msgid "A required field is empty"
 msgstr "Required database field is empty"
 
 msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
+msgstr ""
+
+msgid "A restore of this generation is queued or running."
 msgstr ""
 
 msgid "A revoked token can never approve an enrollment again."
@@ -2501,6 +2512,10 @@ msgid "Archive cannot delete the folder"
 msgstr "Could not read tmp file."
 
 #, fuzzy
+msgid "Archive cannot move the folder"
+msgstr "Failed to create Snapin Job"
+
+#, fuzzy
 msgid "Archive cannot read the file"
 msgstr "Could not read tmp file."
 
@@ -2525,12 +2540,20 @@ msgid "Archive file changed during the read"
 msgstr " | File or path cannot be reached"
 
 #, fuzzy
+msgid "Archive file does not match the expected one"
+msgstr "Method does not exist"
+
+#, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr " | File or path cannot be reached"
 
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy
+msgid "Archive has a recipe that is not expected"
+msgstr " | File or path cannot be reached"
 
 #, php-format
 msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
@@ -2543,8 +2566,22 @@ msgid "Archive pending folder is missing or refused"
 msgstr ""
 
 #, fuzzy
+msgid "Archive place already exists"
+msgstr "Printer already exists"
+
+#, fuzzy
 msgid "Archive recipe cannot be read"
 msgstr " | File or path cannot be reached"
+
+msgid "Archive recipe folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe is missing"
+msgstr "Printer update failed!"
+
+msgid "Archive restore folder is missing or not rebuilt"
+msgstr ""
 
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
@@ -2558,6 +2595,15 @@ msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive stopped: the service is gone"
+msgstr ""
+
+msgid "Archive store chunk is missing"
+msgstr ""
+
+msgid "Archive store chunk is wrong"
 msgstr ""
 
 #, php-format
@@ -3490,6 +3536,10 @@ msgid "Choose a group"
 msgstr "Primary Storage Group"
 
 #, fuzzy
+msgid "Choose a group."
+msgstr "Primary Storage Group"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Interface"
 
@@ -3600,6 +3650,10 @@ msgstr ""
 #, php-format
 msgid "Chunk index started for the sweep on node %s"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index stopped: the service is gone"
+msgstr "Could not read tmp file."
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
@@ -4782,6 +4836,14 @@ msgid "Delete Failed"
 msgstr "Delete file data"
 
 #, fuzzy
+msgid "Delete Generation"
+msgstr "Host Registration"
+
+#, fuzzy
+msgid "Delete Generation Failed"
+msgstr "Host Registration"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Delete file data"
 
@@ -4815,6 +4877,10 @@ msgstr "Delete file data"
 #, fuzzy, php-format
 msgid "Delete all history of %s in this storage group? This cannot be undone."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "Delete an archived generation"
+msgstr "Host Registration"
 
 #, fuzzy
 msgid "Delete associated hosts"
@@ -4890,6 +4956,10 @@ msgstr ""
 #, fuzzy
 msgid "Deleting remote file"
 msgstr "Menu create failed"
+
+#, fuzzy, php-format
+msgid "Deletion of generation %d requested."
+msgstr "Create New %s"
 
 msgid "Deliveries"
 msgstr ""
@@ -6709,6 +6779,10 @@ msgstr ""
 msgid "Generation"
 msgstr "Host Registration"
 
+#, fuzzy
+msgid "Generations Failed"
+msgstr "Host Registration"
+
 msgid "Generic LDAP"
 msgstr ""
 
@@ -7342,6 +7416,10 @@ msgstr "Host added"
 #, fuzzy
 msgid "Host devices"
 msgstr "System Overview"
+
+#, fuzzy
+msgid "Host group"
+msgstr "Host List"
 
 msgid "Host has no active task to cancel"
 msgstr ""
@@ -9370,6 +9448,9 @@ msgstr "List All %s"
 msgid "List rows only; absent from a single GET."
 msgstr ""
 
+msgid "List the archived generations of an image"
+msgstr ""
+
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
@@ -9395,6 +9476,9 @@ msgstr ""
 #, fuzzy
 msgid "Lists"
 msgstr "Host List"
+
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgstr ""
 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
@@ -9652,6 +9736,9 @@ msgstr "Update Printer"
 msgid "Make primary"
 msgstr "Primary MAC"
 
+msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
+msgstr ""
+
 #, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "iPXE New Menu Entry"
@@ -9713,6 +9800,9 @@ msgstr "Load failed: %s"
 #, fuzzy
 msgid "Marked no report, task"
 msgstr "Load failed: %s"
+
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgstr ""
 
 #, fuzzy
 msgid "Mass Edit Fail"
@@ -10477,6 +10567,14 @@ msgid "No group exists with that ID"
 msgstr "An image already exists with this name!"
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "Donations are disabled"
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "Donations are disabled"
+
+#, fuzzy
 msgid "No group matches."
 msgstr "Host Location"
 
@@ -10866,6 +10964,10 @@ msgstr ""
 msgid "No such filter"
 msgstr ""
 
+#, fuzzy
+msgid "No such generation."
+msgstr "Host Registration"
+
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
@@ -10873,7 +10975,14 @@ msgstr ""
 msgid "No such host."
 msgstr "Images"
 
+#, fuzzy
+msgid "No such image or generation."
+msgstr "Image Description"
+
 msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
+
+msgid "No such image, or the generation is not archived."
 msgstr ""
 
 #, fuzzy
@@ -11285,6 +11394,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Nothing to age out"
+msgstr "Storage Node Name"
+
+#, fuzzy
+msgid "Nothing to check against"
 msgstr "Storage Node Name"
 
 #, fuzzy
@@ -12706,6 +12819,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "Failed"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "Failed"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "Access"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -12721,6 +12842,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "group"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "Reboot"
 
@@ -12729,6 +12854,9 @@ msgid "Pull into storage group"
 msgstr "Snapin Storage Group"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -13345,6 +13473,10 @@ msgstr ""
 msgid "Requested By"
 msgstr "Created By"
 
+#, fuzzy
+msgid "Requested."
+msgstr "Created By"
+
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
 msgstr ""
@@ -13453,12 +13585,43 @@ msgid "Restore Failed"
 msgstr "Destroy failed: %s"
 
 #, fuzzy
+msgid "Restore Generation"
+msgstr "Host Registration"
+
+#, fuzzy
+msgid "Restore Generation Failed"
+msgstr "Destroy failed: %s"
+
+#, fuzzy
 msgid "Restore Partly Done"
 msgstr "CPU Version"
+
+msgid "Restore an archived generation as a new image"
+msgstr ""
+
+#, php-format
+msgid "Restore child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restore of generation %d requested."
+msgstr "Create New %s"
 
 #, fuzzy
 msgid "Restore selected"
 msgstr "Remove selected snapins"
+
+#, php-format
+msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 #, fuzzy
 msgid "Restore this version"
@@ -13474,6 +13637,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Restored %s."
 msgstr "Registered Hosts"
+
+#, php-format
+msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
+msgstr ""
 
 #, fuzzy
 msgid "Result"
@@ -14680,6 +14847,10 @@ msgid "Show password"
 msgstr "Management Password"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "Images"
+
+#, fuzzy
 msgid "Show source images"
 msgstr "Images"
 
@@ -15286,6 +15457,10 @@ msgstr ""
 
 msgid "Source"
 msgstr ""
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "Load failed: %s"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -16702,8 +16877,19 @@ msgstr "There are"
 msgid "The archive is larger than the %s limit."
 msgstr ""
 
+msgid "The archive is not on the master node of the primary storage group, an image with the new name or path exists, or the image or the generation changed while the request ran."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The archive is on %s, which is not the master node of the primary storage group of this image."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
+
+#, fuzzy
+msgid "The archived generation is gone"
+msgstr "No file was uploaded"
 
 #, fuzzy
 msgid "The bearer token expired."
@@ -16860,6 +17046,10 @@ msgstr ""
 
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
 msgstr ""
+
+#, fuzzy
+msgid "The database refused the result"
+msgstr "Could not read temp file"
 
 msgid "The database refused the update; nothing was changed"
 msgstr ""
@@ -17071,6 +17261,20 @@ msgid "The full path %s has a folder named .ssh."
 msgstr ""
 
 #, fuzzy
+msgid "The generation is not archived"
+msgstr "Task type is not valid"
+
+msgid "The generation is pending, or a restore of it is queued, running or placing."
+msgstr ""
+
+#, fuzzy
+msgid "The generation number."
+msgstr "No file was uploaded"
+
+msgid "The generations and the restore requests."
+msgstr ""
+
+#, fuzzy
 msgid "The grant."
 msgstr "CPU Count"
 
@@ -17213,6 +17417,10 @@ msgstr " | File or path cannot be reached"
 msgid "The image name must be 1 to %d characters."
 msgstr " | File or path cannot be reached"
 
+#, fuzzy
+msgid "The image or the generation changed while the request ran. Nothing was restored."
+msgstr "Could not read temp file"
+
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
@@ -17295,6 +17503,10 @@ msgstr "Could not read temp file"
 #, fuzzy, php-format
 msgid "The import failed: %s."
 msgstr "Image updated"
+
+#, fuzzy
+msgid "The import is not available."
+msgstr "There are no groups on this server."
 
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
@@ -17528,6 +17740,21 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy
+msgid "The new image is gone"
+msgstr "Image is not enabled"
+
+#, fuzzy
+msgid "The new image name or path is not valid."
+msgstr "Image is not enabled"
+
+#, fuzzy
+msgid "The new image or the restore request could not be saved. Nothing is left behind."
+msgstr "Could not read temp file"
+
+msgid "The new image or the source image is gone"
+msgstr ""
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""
@@ -17712,6 +17939,14 @@ msgstr "Method does not exist"
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
+#, fuzzy
+msgid "The place was interrupted too often"
+msgstr "No file was uploaded"
+
+#, fuzzy
+msgid "The placed files do not match the expected files"
+msgstr "Method does not exist"
+
 msgid "The plaintext signing secret, 64 hex characters. It is in this answer only."
 msgstr ""
 
@@ -17870,6 +18105,10 @@ msgstr "No file was uploaded"
 
 msgid "The resource is not in a cancellable state."
 msgstr ""
+
+#, fuzzy
+msgid "The restore was interrupted"
+msgstr "No file was uploaded"
 
 msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
@@ -18168,6 +18407,10 @@ msgid "The source does not list this image."
 msgstr "Method does not exist"
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr " | This is not the master node"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "An image already exists with this name!"
 
@@ -18190,6 +18433,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr " | File or path cannot be reached"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "Could not read temp file"
+
 #, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr ""
@@ -18211,6 +18458,10 @@ msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "Image is protected and cannot be deleted"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "Image is protected and cannot be deleted"
 
 msgid "The stable machine key, such as host.not_found or validation.required."
@@ -18629,6 +18880,14 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "Month value is not valid"
+
+#, fuzzy
+msgid "This generation is not archived."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "This generation is still being archived."
+msgstr "Printer update failed!"
 
 #, fuzzy
 msgid "This group does not exist."
@@ -21824,6 +22083,10 @@ msgstr ""
 #, fuzzy
 msgid "removed"
 msgstr "Removed"
+
+#, php-format
+msgid "restore of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 msgid "row(s)"
 msgstr ""

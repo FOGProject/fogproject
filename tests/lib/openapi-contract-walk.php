@@ -1060,7 +1060,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
-$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
+$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
     // made (the child points Route::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
@@ -1123,6 +1123,40 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, &$hook, $doc
     yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", ['os' => 'cfwos']);
     yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", ['os' => 'cfwos']);
     yield from $walk('POST', '/host/{id}/seat/remove', "/host/$seatHost/seat/remove", new \stdClass());
+    // The archived generations of an image (#2331): rows only, no file. An
+    // image of its own (a copy of the first fixture image, so every column
+    // the fixture fills is filled), primary in the group of a master node,
+    // with two archived generations. Restore makes a disabled image and a
+    // request row; delete marks the generation; the service never runs here.
+    $master = $pdo->query("SELECT `ngmID`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmIsMasterNode` = '1' ORDER BY `ngmID` LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+    $copy = $pdo->query('SELECT * FROM `images` ORDER BY `imageID` LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
+    if (!is_array($master) || !is_array($copy)) {
+        $find('GET /image/{id}/generations', 'the fixture has no master storage node or no image to copy');
+    } else {
+        unset($copy['imageID']);
+        $copy['imageName'] = 'cfwgen';
+        $copy['imagePath'] = 'cfwgen';
+        // Image requires an OS; the fixture row leaves it NULL.
+        $copy['imageOSID'] = $rowIds('os')[0];
+        $pdo->prepare('INSERT INTO `images` (`' . implode('`, `', array_keys($copy)) . '`) VALUES (' . implode(', ', array_fill(0, count($copy), '?')) . ')')
+            ->execute(array_values($copy));
+        $genImage = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, ?, 1)')
+            ->execute([$genImage, (int)$master['ngmGroupID']]);
+        $archive = $pdo->prepare("INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaBytes`, `iaCreated`) VALUES (?, ?, ?, 'archived', 1048576, '2026-12-14 08:00:00')");
+        $archive->execute([$genImage, 1, (int)$master['ngmID']]);
+        $archive->execute([$genImage, 2, (int)$master['ngmID']]);
+        yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
+        // A restore (2xx), the same again (409: its name and path exist) and
+        // a generation with no row (404).
+        yield from $walk('POST', '/image/{id}/generations/{gen}/restore', "/image/$genImage/generations/1/restore");
+        yield from $walk('POST', '/image/{id}/generations/{gen}/restore', "/image/$genImage/generations/1/restore");
+        yield from $walk('POST', '/image/{id}/generations/{gen}/restore', "/image/$genImage/generations/99/restore");
+        // Delete one with no open restore (2xx), then one that has none (404).
+        yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/2");
+        yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/99");
+        yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
+    }
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");

@@ -6,7 +6,8 @@
  * edit-field-image-db.test.php, edit-field-snapin-db.test.php,
  * edit-field-storagenode-db.test.php and edit-field-ipxe-db.test.php, and in
  * slice 4a edit-field-{bundle,module,site,storagegroup,syncpath,usergroup}-db
- * and in slice 4b edit-field-{group,regprofile,software}-db
+ * and in slice 4b edit-field-{group,regprofile,software}-db, and in slice 4c
+ * edit-field-{role,user}-db
  * (through efdGeneralChecks() and efdStaleConflict() below), prove,
  * against a real database and through the page's own edit() and editPost(),
  * that each data-fog-field tag on an edit input names the column the input
@@ -284,17 +285,23 @@ function efdElements(\DOMElement $form)
 }
 
 /**
- * The POST a form sends as rendered.
+ * The POST a form sends as rendered. A name that ends in [] is a list, as a
+ * browser sends it: every posting element adds its value.
  *
  * @param array $rows the result of efdElements()
  *
- * @return array name => value
+ * @return array name => value, or name => list of values for a [] name
  */
 function efdDefaults(array $rows)
 {
     $post = [];
     foreach ($rows as $r) {
-        if (null !== $r['value']) {
+        if (null === $r['value']) {
+            continue;
+        }
+        if ('[]' === substr($r['name'], -2)) {
+            $post[$r['name']][] = $r['value'];
+        } else {
             $post[$r['name']] = $r['value'];
         }
     }
@@ -316,6 +323,24 @@ function efdChanged(array $rows, $index, array $known = [])
     $r = $rows[$index];
     $name = $r['name'];
     $current = $post[$name] ?? null;
+    // A [] checkbox is one entry of a list: flip its value in the list.
+    if ('[]' === substr($name, -2) && 'checkbox' === $r['type'] && !isset($known[$name])) {
+        $value = $r['el']->hasAttribute('value') ? $r['el']->getAttribute('value') : 'on';
+        $list = (array)$current;
+        $list = in_array($value, $list, true)
+            ? array_values(array_diff($list, [$value]))
+            : array_merge($list, [$value]);
+        if ($list) {
+            $post[$name] = $list;
+        } else {
+            unset($post[$name]);
+        }
+        return $post;
+    }
+    // A [] select posts a list too; the one value changes as a scalar does.
+    if (is_array($current)) {
+        $current = $current[0] ?? null;
+    }
     if (isset($known[$name])) {
         $post[$name] = is_callable($known[$name])
             ? $known[$name]((string)$current)
@@ -396,7 +421,10 @@ function efdPost($class, $node, $tab, array $post, &$page = null)
         $status = $sent->status;
         $error = (string)($sent->body['error'] ?? '');
         // The whole response, for a test that checks what a 409 shows.
-        $GLOBALS['efd_last_body'] = json_encode($sent->body);
+        // Slashes and unicode as they are, so a check for a secret that
+        // holds a '/' sees it; efdConflictChecks() also looks for the
+        // escaped form.
+        $GLOBALS['efd_last_body'] = json_encode($sent->body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
     return [$status, $error];
 }
@@ -553,6 +581,47 @@ function efdClear(\PDO $pdo, array $tables)
 }
 
 /**
+ * The field names a 409 body lists in conflicts[].
+ *
+ * @param string $body the whole response body (JSON)
+ *
+ * @return array the conflicts[].field values, in order
+ */
+function efdConflictFields($body)
+{
+    $decoded = (array)json_decode((string)$body, true);
+    return array_column((array)($decoded['conflicts'] ?? []), 'field');
+}
+
+/**
+ * One post and what it changed: the edited row before, the other tables
+ * before, the post, then the changed columns of the row and the changed other
+ * tables.
+ *
+ * @param \PDO     $pdo      the connection
+ * @param string   $table    the edited table
+ * @param string   $idCol    the edited table's id column
+ * @param callable $send     sends the post and returns [status, error]
+ * @param bool     $siblings false skips the other-table checksum (it is the
+ *                           costly part); the last element is then null
+ *
+ * @return array [status, error, changed columns of the edited row, changed
+ *               other tables or null]
+ */
+function efdRun(\PDO $pdo, $table, $idCol, callable $send, $siblings = true)
+{
+    $before = efdRow($pdo, $table, $idCol);
+    $sibBefore = $siblings ? efdSiblings($pdo, $table) : null;
+    list($status, $error) = $send();
+    return [
+        $status,
+        $error,
+        efdChangedColumns($before, efdRow($pdo, $table, $idCol)),
+        $siblings ? efdSiblingDiff($sibBefore, efdSiblings($pdo, $table)) : null
+    ];
+}
+
+/**
  * What a post of an opt-out input may write, from the pinned allowlist.
  *
  * @param string $class the page class name in RATCHET_OPTOUTS, such as Site
@@ -578,6 +647,43 @@ function efdOptOut($class, $name, array $map)
     }
     sort($columns);
     return ['columns' => $columns, 'tables' => $writes['tables']];
+}
+
+/**
+ * The checks for one opt-out input after a post of it: it is on the allowlist
+ * with a writes value, and the post wrote exactly the allowlisted columns of
+ * the edited row and exactly the allowlisted tables besides the audit rows.
+ *
+ * @param FogChecks $t       the checks
+ * @param string    $what    the label of the post, such as "state: changing x"
+ * @param string    $class   the page class name in RATCHET_OPTOUTS
+ * @param string    $name    the input name
+ * @param array     $map     the model's $databaseFields (key => column)
+ * @param array     $run     the result of efdRun(); a null sibling list skips
+ *                           the tables check
+ * @param array     $audit   the tables an edit always writes (the audit row)
+ *
+ * @return void
+ */
+function efdOptOutChecks(FogChecks $t, $what, $class, $name, array $map, array $run, array $audit)
+{
+    list($status, $error, $changed, $sib) = $run;
+    $writes = efdOptOut($class, $name, $map);
+    $t->check("$what: the opt-out is on the allowlist with a writes value", null !== $writes);
+    $writes = $writes ?? ['columns' => [], 'tables' => []];
+    $t->check(
+        "$what (opt-out) writes exactly its allowlisted columns ["
+        . implode(',', $writes['columns']) . '] [' . implode(',', $changed) . ('' !== $error ? ", $status $error" : '') . ']',
+        202 === $status && $writes['columns'] === $changed
+    );
+    if (null !== $sib) {
+        $t->check(
+            "$what (opt-out) writes exactly its allowlisted tables ["
+            . implode(',', $writes['tables']) . '] besides the audit row'
+            . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+            $writes['tables'] === array_values(array_diff($sib, $audit))
+        );
+    }
 }
 
 /**
@@ -611,15 +717,9 @@ function efdGeneralForm(array $cfg)
 function efdSeededPost(\PDO $pdo, array $cfg, $checked, array $post)
 {
     ($cfg['seed'])($pdo, $checked);
-    $before = efdRow($pdo, $cfg['table'], $cfg['idCol']);
-    $siblings = efdSiblings($pdo, $cfg['table']);
-    list($status, $error) = efdPost($cfg['class'], $cfg['node'], $cfg['tab'], efdBrowserPost($post));
-    return [
-        $status,
-        $error,
-        efdChangedColumns($before, efdRow($pdo, $cfg['table'], $cfg['idCol'])),
-        efdSiblingDiff($siblings, efdSiblings($pdo, $cfg['table']))
-    ];
+    return efdRun($pdo, $cfg['table'], $cfg['idCol'], function () use ($cfg, $post) {
+        return efdPost($cfg['class'], $cfg['node'], $cfg['tab'], efdBrowserPost($post));
+    });
 }
 
 /**
@@ -690,12 +790,13 @@ function efdGeneralChecks(FogChecks $t, \PDO $pdo, array $cfg)
                 $t->check("$what: the element carries neither tag", false);
                 continue;
             }
-            list($status, $error, $changed, $sib) = efdSeededPost(
+            $run = efdSeededPost(
                 $pdo,
                 $cfg,
                 $checked,
                 efdChanged($rows, $i, $cfg['known'] ?? [])
             );
+            list($status, $error, $changed, $sib) = $run;
             $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
             if (null !== $tagged) {
                 // A declared input's own side effects, named by the page's
@@ -714,20 +815,7 @@ function efdGeneralChecks(FogChecks $t, \PDO $pdo, array $cfg)
                     [] === array_diff($sib, $audit, $also['tables'])
                 );
             } else {
-                $writes = efdOptOut($cfg['optClass'], $r['name'], $map);
-                $t->check("$what: the opt-out is on the allowlist with a writes value", null !== $writes);
-                $writes = $writes ?? ['columns' => [], 'tables' => []];
-                $t->check(
-                    "$what (opt-out) writes exactly its allowlisted columns ["
-                    . implode(',', $writes['columns']) . "]$shown",
-                    202 === $status && $writes['columns'] === $changed
-                );
-                $t->check(
-                    "$what (opt-out) writes exactly its allowlisted tables ["
-                    . implode(',', $writes['tables']) . '] besides the audit row'
-                    . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
-                    $writes['tables'] === array_values(array_diff($sib, $audit))
-                );
+                efdOptOutChecks($t, $what, $cfg['optClass'], $r['name'], $map, $run, $audit);
             }
         }
     }
@@ -805,12 +893,23 @@ function efdConflictChecks(FogChecks $t, array $cfg, array $r, array $secrets = 
         "$label conflict: no table is written but the activity log and the failure hook event [" . implode(',', $r['written']) . ']',
         [] === array_diff($r['written'], ['history', 'hookEvents'])
     );
+    // conflicts[].field holds the key exactly (a substring match would pass on
+    // a key that only appears inside a value).
+    $fields = efdConflictFields($r['body']);
     $t->check(
-        "$label conflict: the response names the conflicting key {$cfg['conflictKey']}",
-        false !== strpos($r['body'], $cfg['conflictKey'])
+        "$label conflict: conflicts[] names the conflicting key {$cfg['conflictKey']} [" . implode(',', $fields) . ']',
+        in_array($cfg['conflictKey'], $fields, true)
     );
+    // A secret is looked for as it is and as a JSON string holds it (a '/' is
+    // '\/', a non-ASCII character is \uXXXX): the page's own encoder is not
+    // the one that wrote $r['body'].
     foreach ($secrets as $secret) {
         $t->check("$label conflict: the response body does not hold the secret '$secret'", false === strpos($r['body'], $secret));
+        $escaped = substr((string)json_encode((string)$secret), 1, -1);
+        $t->check(
+            "$label conflict: the response body does not hold the secret '$secret' as a JSON string",
+            false === strpos($r['body'], $escaped)
+        );
     }
     $t->check("$label conflict: the body is not empty", '' !== $r['body']);
 }

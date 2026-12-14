@@ -1,0 +1,398 @@
+<?php
+/**
+ * List, delete and restore the archived generations of an image.
+ *
+ * PHP version 7.4+
+ *
+ * @category ImageGenerations
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Util;
+
+use FOG\Audit\Audit;
+use FOG\Base\FOGBase;
+use FOG\Exception\DuplicateKey;
+use FOG\Items\Image;
+use FOG\Items\ImageRestore;
+use FOG\Items\StorageNode;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageRestoreManager;
+use FOG\Router\HTTPResponseCodes;
+
+/**
+ * The request side of the archive tier (#2331, S3).
+ *
+ * The REST routes (Route::imagegenerations() and its two siblings) and the
+ * page subs (ImageManagement::generationsPost() and its two siblings) both
+ * call this class, so the two surfaces cannot answer differently. The
+ * caller has checked the permission and the scope of the image, and passes
+ * a loaded Image. A refusal is an \Exception whose code is the HTTP status
+ * (404 or 409). Nothing here touches an archive file: the service does the
+ * work on its next pass (S2 deletes a `deleting` generation, S3's rebuild
+ * works a `queued` restore).
+ *
+ * @category ImageGenerations
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class ImageGenerations extends FOGBase
+{
+    /**
+     * The widest an image name is: images.imageName is varchar(40).
+     *
+     * @var int
+     */
+    const NAME_MAX = 40;
+    /**
+     * The audit row of a restore request.
+     *
+     * @param int    $imageID    The source image.
+     * @param string $name       The name of the image.
+     * @param int    $generation The generation.
+     *
+     * @return array
+     */
+    public static function restoreAuditRow($imageID, $name, $generation)
+    {
+        return [
+            'type' => Audit::IMAGE_GENERATION_RESTORE_REQUESTED,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.create',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1,
+            'text' => sprintf('generation %d', (int)$generation)
+        ];
+    }
+    /**
+     * The audit row of a delete request.
+     *
+     * @param int    $imageID    The image.
+     * @param string $name       The name of the image.
+     * @param int    $generation The generation.
+     *
+     * @return array
+     */
+    public static function deleteAuditRow($imageID, $name, $generation)
+    {
+        return [
+            'type' => Audit::IMAGE_GENERATION_DELETE_REQUESTED,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.delete',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1,
+            'text' => sprintf('generation %d', (int)$generation)
+        ];
+    }
+    /**
+     * The generations and the restore requests of one image.
+     *
+     * `checked` on a generation is `manifest` when it has imageManifestFiles
+     * rows, else `ingest` (a database read only).
+     *
+     * @param int $imageID The image.
+     *
+     * @return array ['generations' => [...], 'restores' => [...]]
+     */
+    public static function listFor($imageID)
+    {
+        $manifests = new ImageManifestFileManager();
+        $generations = [];
+        foreach ((new ImageArchiveManager())->forImage((int)$imageID) as $row) {
+            $generations[] = [
+                'generation' => $row['generation'],
+                'state' => $row['state'],
+                'bytes' => $row['bytes'],
+                'size' => self::formatByteSize($row['bytes']),
+                'created' => $row['created'],
+                'checked' => $manifests->hasGeneration(
+                    (int)$imageID,
+                    $row['generation']
+                ) ? 'manifest' : 'ingest'
+            ];
+        }
+        return [
+            'generations' => $generations,
+            'restores' => (new ImageRestoreManager())->forImage((int)$imageID)
+        ];
+    }
+    /**
+     * Asks S2 to delete one generation.
+     *
+     * 404 when the generation has no row. 409 while it is `pending`, or a
+     * restore of it is `queued`, `running` or `placing`. A generation that is
+     * `deleting` already answers the same as a new request. Otherwise it is
+     * set to `deleting`.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @throws \Exception 404 or 409
+     *
+     * @return array ['title' => .., 'msg' => ..] for the 202
+     */
+    public static function requestDelete($imageID, $generation)
+    {
+        $archives = new ImageArchiveManager();
+        $row = self::_archiveRow($archives, $imageID, $generation);
+        $answer = [
+            'title' => _('Delete Generation'),
+            'msg' => sprintf(
+                _('Deletion of generation %d requested.'),
+                (int)$generation
+            )
+        ];
+        if ('deleting' === $row['state']) {
+            return $answer;
+        }
+        if ('pending' === $row['state']) {
+            throw new \Exception(
+                _('This generation is still being archived.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        // The statement re-checks the state and the restores, so a rival
+        // between the reads above and this write still cannot win.
+        if (!$archives->markDeleting((int)$imageID, (int)$generation)) {
+            throw new \Exception(
+                _('A restore of this generation is queued or running.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        return $answer;
+    }
+    /**
+     * Asks the service to restore one archived generation as a new image.
+     *
+     * The new image is disabled. The rebuild enables it only when every file
+     * checks out.
+     *
+     * @param Image $Image      The source image, loaded and valid.
+     * @param int   $generation The generation.
+     *
+     * @throws \Exception 400, 404, 409 or 500
+     *
+     * @return array ['title', 'msg', 'restoreID', 'imageID'] for the 202
+     */
+    public static function requestRestore(Image $Image, $generation)
+    {
+        $imageID = (int)$Image->get('id');
+        $row = self::_archiveRow(
+            new ImageArchiveManager(),
+            $imageID,
+            $generation
+        );
+        if ('archived' !== $row['state']) {
+            throw new \Exception(
+                _('This generation is not archived.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        // Replication copies only from the master of the primary group, so
+        // the archive must be on that node.
+        $primary = $Image->getPrimaryStorageGroup();
+        $Node = new StorageNode($row['nodeID']);
+        if (!$Node->isValid()
+            || '1' !== (string)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$primary->get('id')
+        ) {
+            throw new \Exception(
+                sprintf(
+                    _('The archive is on %s, which is not the master node of '
+                    . 'the primary storage group of this image.'),
+                    (string)$Node->get('name')
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $suffix = sprintf(' (generation %d)', (int)$generation);
+        $name = mb_substr(
+            (string)$Image->get('name'),
+            0,
+            max(0, self::NAME_MAX - mb_strlen($suffix))
+        ) . $suffix;
+        // No trailing slash on the source path: `win10/` + `_gen3` would
+        // name a folder inside the source image, not a sibling of it.
+        $path = rtrim((string)$Image->get('path'), '/')
+            . sprintf('_gen%d', (int)$generation);
+        $manager = new ImageManager();
+        if ($manager->exists($name)) {
+            throw new \Exception(
+                _('An image already exists with this name!'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if ($manager->exists($path, '', 'path')) {
+            throw new \Exception(
+                _('The path requested is already in use by another image!'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        $New = (new Image())
+            ->set('name', $name)
+            ->set('description', $Image->get('description'))
+            ->set('osID', $Image->get('osID'))
+            ->set('path', $path)
+            ->set('imageTypeID', $Image->get('imageTypeID'))
+            ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
+            ->set('compress', $Image->get('compress'))
+            ->set('format', $Image->get('format'))
+            ->set('isEnabled', 0)
+            ->addGroup($groups);
+        // A plain INSERT: a duplicate name or path writes nothing and
+        // throws, where the default would overwrite the row that has it.
+        $New->plainInsert();
+        $Restore = null;
+        $changed = _('The image or the generation changed while the '
+            . 'request ran. Nothing was restored.');
+        // Every step from the image insert to the second read of the
+        // generation runs in one rollback scope: any failure, a false return
+        // or a throw (the storage group link, the primary group, the request
+        // row's foreign key, the read), removes what this request wrote, so
+        // no disabled image is left that nothing will ever fill.
+        try {
+            try {
+                $saved = $New->save();
+            } catch (DuplicateKey $e) {
+                throw new \Exception(
+                    _('Add image failed!') . ' ' . $e->sentence(),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
+                throw new \Exception(
+                    _('Add image failed!'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $newID = (int)$New->get('id');
+            Image::setPrimaryGroup((int)$primary->get('id'), $newID);
+            $Restore = (new ImageRestore())
+                ->set('sourceImageID', $imageID)
+                ->set('generation', (int)$generation)
+                ->set('newImageID', $newID)
+                ->set('state', 'queued')
+                ->set('created', self::storageNow());
+            if (!$Restore->save()) {
+                throw new \Exception(
+                    _('Add image failed!'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            // Read the generation again, now that the row exists. A delete
+            // either sees the row (markDeleting() refuses while a restore is
+            // queued) or this read sees `deleting`.
+            $again = self::_findArchiveRow(
+                new ImageArchiveManager(),
+                $imageID,
+                $generation
+            );
+            if (null === $again || 'archived' !== $again['state']) {
+                throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        } catch (\Throwable $e) {
+            // \Throwable, not \Exception: a TypeError from a hook inside the
+            // save must not skip the rollback. Each removal runs on its own,
+            // so a failure in the first cannot skip the second.
+            if (null !== $Restore && (int)$Restore->get('id') > 0) {
+                try {
+                    $Restore->destroy();
+                } catch (\Throwable $ignored) {
+                    // The image removal below still runs.
+                }
+            }
+            if ((int)$New->get('id') > 0) {
+                try {
+                    $New->destroy();
+                } catch (\Throwable $ignored) {
+                    // Nothing more can be removed; the answer below stands.
+                }
+            }
+            // A 400 (Image::save() refused the path) and a 409 keep their
+            // own answer. Anything else is a 409 when the source image went
+            // away meanwhile, else a 500.
+            $code = (int)$e->getCode();
+            if (HTTPResponseCodes::HTTP_BAD_REQUEST === $code
+                || HTTPResponseCodes::HTTP_CONFLICT === $code
+            ) {
+                throw $e;
+            }
+            if (!(new Image($imageID))->isValid()) {
+                throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            throw new \Exception(
+                _('Add image failed!'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return [
+            'title' => _('Restore Generation'),
+            'msg' => sprintf(
+                _('Restore of generation %d requested.'),
+                (int)$generation
+            ),
+            'restoreID' => (int)$Restore->get('id'),
+            'imageID' => $newID
+        ];
+    }
+    /**
+     * The archive row of one generation.
+     *
+     * @param ImageArchiveManager $archives   The manager.
+     * @param int                 $imageID    The image.
+     * @param int                 $generation The generation.
+     *
+     * @throws \Exception 404 when the generation has no row
+     *
+     * @return array a forImage() row
+     */
+    private static function _archiveRow(
+        ImageArchiveManager $archives,
+        $imageID,
+        $generation
+    ) {
+        $row = self::_findArchiveRow($archives, $imageID, $generation);
+        if (null === $row) {
+            throw new \Exception(
+                _('No such generation.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $row;
+    }
+    /**
+     * The archive row of one generation, or null when it has none.
+     *
+     * @param ImageArchiveManager $archives   The manager.
+     * @param int                 $imageID    The image.
+     * @param int                 $generation The generation.
+     *
+     * @return array|null a forImage() row
+     */
+    private static function _findArchiveRow(
+        ImageArchiveManager $archives,
+        $imageID,
+        $generation
+    ) {
+        foreach ($archives->forImage((int)$imageID) as $row) {
+            if ($row['generation'] === (int)$generation) {
+                return $row;
+            }
+        }
+        return null;
+    }
+}

@@ -44,6 +44,8 @@ class RpfWorld
     public $transferable = true;
     /** @var bool whether the list names the image */
     public $listed = true;
+    /** @var array class => the body of the source's /{class}/export */
+    public $exports = [];
     /** @var int the list's HTTP status */
     public $listStatus = 200;
     /** @var int the list's curl error number */
