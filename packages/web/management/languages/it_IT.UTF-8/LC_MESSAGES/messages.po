@@ -140,6 +140,10 @@ msgstr ""
 msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s could not be checked: %2$s"
+msgstr "è stato cancellato"
+
 #, php-format
 msgid "%1$s h"
 msgstr ""
@@ -1307,6 +1311,9 @@ msgstr ""
 #, fuzzy
 msgid "A software entry already exists with this name!"
 msgstr "Esiste già un utente con questo nome!"
+
+msgid "A source on an older FOG release cannot be checked for this. Update the source."
+msgstr ""
 
 #, fuzzy
 msgid "A storage group already exists with this name!"
@@ -18219,6 +18226,10 @@ msgstr ""
 #, fuzzy
 msgid "The source answers with the confirmed pin."
 msgstr " | Questo non è il nodo master"
+
+#, php-format
+msgid "The source did not answer as expected for %s. Pull group may not work."
+msgstr ""
 
 #, fuzzy
 msgid "The source does not answer on its address."

@@ -138,6 +138,10 @@ msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s could not be checked: %2$s"
+msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy, php-format
 msgid "%1$s h"
 msgstr "%1$s : %2$s"
 
@@ -1284,6 +1288,9 @@ msgstr "Un snapin attribué ici l’est à tous les hôtes du groupe, y compris 
 
 msgid "A software entry already exists with this name!"
 msgstr "Une entrée logicielle existe déjà sous ce nom !"
+
+msgid "A source on an older FOG release cannot be checked for this. Update the source."
+msgstr ""
 
 msgid "A storage group already exists with this name!"
 msgstr "Un groupe de stockage porte déjà ce nom !"
@@ -17054,6 +17061,10 @@ msgstr ""
 #, fuzzy
 msgid "The source answers with the confirmed pin."
 msgstr " | Cela ne veut pas le nœud maître"
+
+#, fuzzy, php-format
+msgid "The source did not answer as expected for %s. Pull group may not work."
+msgstr "L’archive ne s’est pas extraite comme prévu."
 
 #, fuzzy
 msgid "The source does not answer on its address."

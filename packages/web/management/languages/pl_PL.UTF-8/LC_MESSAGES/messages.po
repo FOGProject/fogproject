@@ -134,6 +134,10 @@ msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s could not be checked: %2$s"
+msgstr "Nie można usunąć %s."
+
+#, fuzzy, php-format
 msgid "%1$s h"
 msgstr "%1$s: %2$s"
 
@@ -1294,6 +1298,9 @@ msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, 
 
 msgid "A software entry already exists with this name!"
 msgstr "Wpis oprogramowania o tej nazwie już istnieje!"
+
+msgid "A source on an older FOG release cannot be checked for this. Update the source."
+msgstr ""
 
 msgid "A storage group already exists with this name!"
 msgstr "Grupa magazynowania o tej nazwie już istnieje!"
@@ -16961,6 +16968,10 @@ msgstr ""
 #, fuzzy
 msgid "The source answers with the confirmed pin."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "The source did not answer as expected for %s. Pull group may not work."
+msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
 
 #, fuzzy
 msgid "The source does not answer on its address."
