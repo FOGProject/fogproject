@@ -65,4 +65,35 @@ efdGeneralChecks($t, $pdo, $cfg);
 // no secret.
 efdConflictChecks($t, $cfg, efdStaleConflict($pdo, $cfg));
 
+// A Bundle item edit refused for scope answers 403, through the real
+// editPost() and handleEditPost(). Bundle::assertItemsChangeable() throws code
+// 403 when a grantor is outside the user's sites; handleEditPost() used to
+// answer every such exception 400. The user is in site 1; host 5 grants the
+// bundle and is in no site, so the order change is refused before any write.
+($cfg['seed'])($pdo);
+$pdo->exec('DELETE FROM `sites`');
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (1, 'efsite')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (1, 1)');
+$pdo->exec('INSERT INTO `bundleAssoc` (`baHostID`, `baBundleID`) VALUES (5, 1)');
+$pdo->exec("INSERT INTO `bundleItems` (`biBundleID`, `biType`, `biItemID`, `biSequence`) VALUES (1, 'software', 5, 1), (1, 'software', 6, 2)");
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['bundle.view', 'bundle.edit']]);
+\FOG\Auth\SiteScope::forgetCaches();
+$itemsBefore = $pdo->query('SELECT `biItemID`, `biSequence` FROM `bundleItems` ORDER BY `biID`')->fetchAll(\PDO::FETCH_NUM);
+// The page reads the order list with filter_input_array(), which the CLI
+// answers null to; the fixture gives FOG\Pages one.
+require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
+$GLOBALS['filter_input_array_fixture'] = ['softwareorder' => ['6', '5']];
+list($status, $error) = efdPost(EfbPage::class, 'bundle', 'bundle-software', ['softwareorder' => ['6', '5']]);
+$t->check("bundle scope refusal: the item order edit answers 403 [$status $error]", 403 === $status);
+$t->check(
+    'bundle scope refusal: the message is unchanged [' . $error . ']',
+    0 === strpos($error, 'A group or host that grants this bundle is outside your sites.')
+);
+$t->check(
+    'bundle scope refusal: no item row was written',
+    $itemsBefore === $pdo->query('SELECT `biItemID`, `biSequence` FROM `bundleItems` ORDER BY `biID`')->fetchAll(\PDO::FETCH_NUM)
+);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+\FOG\Auth\SiteScope::forgetCaches();
+
 $t->finish();

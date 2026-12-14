@@ -153,7 +153,7 @@ class UserGroupManagement extends FOGPage
                     );
                 }
                 // Before the insert, so a refused post creates nothing.
-                $this->assertPostedSiteExists();
+                $this->assertPostedSiteAllowed('usergroup');
                 $UserGroup = (new UserGroup())
                     ->set('name', $usergroup)
                     ->set('description', $description);

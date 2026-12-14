@@ -128,8 +128,8 @@ const RATCHET_OPTOUTS = [
     // Slice 4a.
     'Site' => [
         'catchall' => [
-            'not a $databaseFields key: Site::makeCatchAll() writes siteCatchAll and clears the previous catch-all site',
-            'columns: siteCatchAll'
+            'not a $databaseFields key: Site::makeCatchAll() writes siteCatchAll, clears the previous catch-all site and audits the change',
+            'columns: siteCatchAll; tables: auditChange, auditLog'
         ]
     ]
 ];

@@ -48,6 +48,7 @@ use FOG\Items\Plugin;
 use FOG\Items\RecycleBin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
+use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
@@ -16667,12 +16668,13 @@ class Route extends FOGBase
                 break;
             case 'site':
                 // Deleting a site clears its four membership lists.
-                // Nothing stops the CATCH-ALL site being deleted here:
-                // it is an ordinary site carrying a flag, and refusing
-                // would be a rule the admin cannot see or undo. What it
-                // costs is real though -- every user who relied on it
-                // for blanket access falls back to their own sites, and
-                // a user with none then sees nothing.
+                // The CATCH-ALL site may be deleted, but only by an
+                // unrestricted user: deleting it clears the flag, and
+                // deletemass() refuses the call for anyone else
+                // (Site::assertCatchAllDeletable()). What it costs is
+                // real -- every user who relied on it for blanket
+                // access falls back to their own sites, and a user
+                // with none then sees nothing. It is audited.
                 $findWhere = ['siteID' => $itemIDs];
                 $removeItems = [
                     'sitehostmember' => $findWhere,
@@ -16991,6 +16993,9 @@ class Route extends FOGBase
         // The Recently Deleted copies this call made, so a failure below can
         // take them out again: the items are still there.
         $binned = [];
+        // Set when this call deletes the catch-all site, so the ALLOWED
+        // audit row is written only once the delete has landed.
+        $catchAllDeleted = null;
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -17064,6 +17069,28 @@ class Route extends FOGBase
                     $binned = RecycleBin::captureMenus((array)$itemIDs);
                 }
             }
+            if ('site' === $classname) {
+                // Deleting the catch-all site clears the flag, so only an
+                // unrestricted user may. The whole call is refused when its
+                // ids include it, before any write. At every depth, not only
+                // the outermost: a plugin's DELETEMASS_API listener can add
+                // 'site' to removeItems, and that cascade deletes sites too.
+                // Every site delete funnels here: REST DELETE, the UI single
+                // and mass delete, and Site::destroy(). The ids come from the
+                // same filter the delete itself uses, as the group case does.
+                $siteWhere = count($whereItems ?: []) < 1
+                    ? self::getsearchbody($classname)
+                    : $whereItems;
+                $catchAllDeleted = Site::assertCatchAllDeletable(
+                    (array)self::getIds(
+                        $classname,
+                        $siteWhere,
+                        'id',
+                        $operator,
+                        $orderby
+                    )
+                );
+            }
             self::$_deleteDepth++;
 
             // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
@@ -17113,6 +17140,9 @@ class Route extends FOGBase
             // so an audit row is written only for a change that landed.
             // $binned is empty below depth 0, so a cascade writes none.
             RecycleBin::recordDeleted($binned);
+            if (null !== $catchAllDeleted) {
+                Site::auditCatchAllDeleted($catchAllDeleted);
+            }
             // A deleted setting must not linger in other processes' cache
             // (#2684): the same flush Setting::save() does after a write.
             if ('setting' === $classname) {
