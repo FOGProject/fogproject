@@ -6288,6 +6288,10 @@ msgstr "无法删除图像文件"
 msgid "Failed to move the uploaded snapin file into place, it remains at"
 msgstr "无法更新任务"
 
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place: %s"
+msgstr "无法更新任务"
+
 #, fuzzy
 msgid "Failed to move uploaded file."
 msgstr "无法删除文件"
@@ -17154,6 +17158,9 @@ msgstr ""
 msgid "The fields a validation failure names."
 msgstr ""
 
+msgid "The fields are `name` and `file`."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The file \"%s\" does not exist."
 msgstr "方法不存在"
@@ -21827,7 +21834,7 @@ msgstr "每月一次"
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. The file name must not be named by another snapin stored in the same place (409 `resource.duplicate`, field `file`); a file that no snapin names is replaced. Names matching /ssl/i are refused -- that path is reserved."
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
