@@ -565,4 +565,11 @@ return [
     // columns are new, so there is nothing to sweep.
     ['child' => 'software', 'column' => 'swInstallSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 18],
     ['child' => 'software', 'column' => 'swUninstallSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 18],
+    // Transfer tokens (schema 561, ADR 0055, D4). A row means nothing once
+    // its image, its serving node or the API token that minted it is gone, so
+    // each goes with its parent (`satellite`, CASCADE). The table is new, so
+    // there is nothing to sweep.
+    ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
+    ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
+    ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
 ];

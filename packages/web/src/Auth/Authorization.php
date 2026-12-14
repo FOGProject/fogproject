@@ -552,6 +552,10 @@ class Authorization extends FOGBase
         'multicastsessionpin' => 'task.task',
         'imagepin' => 'task.task',
         'bootpinrevoke' => 'task.task',
+        // An independent server's pull (ADR 0055, D3). Both routes need the
+        // new imagetransfer.pull node, and both answer 404 off /api/v1.
+        'imagetransferlist' => 'imagetransfer.pull',
+        'imagetransfergrant' => 'imagetransfer.pull',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
@@ -926,6 +930,13 @@ class Authorization extends FOGBase
             // own grant. No schema step seeds it, as for `software`: a
             // holder of '*' (administrators) has it until a role is given it.
             'bootpin' => ['reveal'],
+            // Pull images to an independent FOG server (ADR 0055, D2). The
+            // token holds the bytes of every image its owner may see in
+            // scope, so it is its own node, not image.*: a role that holds
+            // image.* must not gain them on upgrade. No schema step seeds
+            // it, as for `software`: only a holder of '*' has it until an
+            // administrator grants it.
+            'imagetransfer' => ['pull'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
             // No schema step seeds it: only a holder of '*' has it until an

@@ -84,7 +84,10 @@ class Image extends FOGController
         // #2429). TaskQueue::_moveUpload() adds 1 when a capture lands. 0
         // means captured before this existed. A manifest and a verification
         // are tied to a generation, so a recapture makes them stale.
-        'generation' => 'imageGeneration'
+        'generation' => 'imageGeneration',
+        // The Allow remote pull box (ADR 0055, D2): off by default. Last, so
+        // no grid column position moves.
+        'allowRemotePull' => 'imageAllowRemotePull'
     ];
     /**
      * The required fields

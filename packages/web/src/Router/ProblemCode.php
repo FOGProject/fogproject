@@ -39,7 +39,7 @@ class ProblemCode extends FOGBase
     /**
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
-    const EXTRA_ENTITIES = ['bootpin', 'webhook'];
+    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer'];
     /**
      * The core codes, built once: code => [default status, translated title].
      *
@@ -92,6 +92,10 @@ class ProblemCode extends FOGBase
                 'auth.token_invalid' => [401, _('The token is not valid')],
                 'auth.token_expired' => [401, _('The token expired')],
                 'auth.token_revoked' => [401, _('The token was revoked')],
+                // The image transfer grant needs a Bearer API token (ADR
+                // 0055, D3). A session, basic auth or the legacy pair
+                // cannot name the token that minted the grant.
+                'auth.bearer_required' => [401, _('This route needs a Bearer API token')],
                 'auth.forbidden' => [403, _('Forbidden')],
                 'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],
                 'auth.out_of_scope' => [403, _('The object is outside your scope')],
@@ -110,6 +114,11 @@ class ProblemCode extends FOGBase
                 // saved. A 503 so the client does not take it for its own
                 // fault.
                 'webhook.key_unavailable' => [503, _('The webhook signing key is not available')],
+                // The image transfer grant (ADR 0055, D3). No node holds a
+                // verified copy of the current generation, or one does but
+                // none can serve it over HTTPS.
+                'imagetransfer.not_verified' => [409, _('No server holds a verified copy of this image')],
+                'imagetransfer.no_serving_node' => [409, _('No server that holds this image can serve it over HTTPS')],
             ];
         }
 

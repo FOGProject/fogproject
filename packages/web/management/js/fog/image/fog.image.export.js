@@ -20,6 +20,7 @@
         {data: 'srvsize', visible: false},
         {data: 'archID', visible: false},
         {data: 'sectorsize', visible: false},
+        {data: 'allowRemotePull', visible: false},
         {data: 'associations', visible: false}
     ]);
 })(jQuery);

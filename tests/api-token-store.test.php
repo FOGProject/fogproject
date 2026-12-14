@@ -240,8 +240,11 @@ $t->check(
     )
 );
 $t->check(
+    // refusal() holds the row checks lookup() runs (ADR 0055, D4), so the
+    // flag is read there and lookup() must call it.
     'lookup() consults the per-token enabled flag',
-    (bool)preg_match("/\\\$row->get\('enabled'\)/", $modelSrc)
+    (bool)preg_match("/function refusal\(.*?\\\$this->get\('enabled'\)/s", $modelSrc)
+        && (bool)preg_match("/function lookup\(.*?->refusal\(\)/s", $modelSrc)
 );
 
 // ---------------------------------------------------------------------------

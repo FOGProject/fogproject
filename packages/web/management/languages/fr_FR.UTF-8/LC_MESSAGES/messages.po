@@ -1885,6 +1885,9 @@ msgstr "Autoriser l'API"
 msgid "Allow Computer Account Creation"
 msgstr "Autoriser la création de comptes d'ordinateur"
 
+msgid "Allow remote pull"
+msgstr ""
+
 msgid "Allowed"
 msgstr "Autorisé"
 
@@ -1932,6 +1935,9 @@ msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent 
 msgstr "Également accessible via /list et /all. Filtrer avec ?filter= ou le segment de chemin équivalent ; les deux acceptent des paires champ=valeur reliées par &."
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
+
+msgid "Always `no-store`."
 msgstr ""
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
@@ -2020,6 +2026,9 @@ msgstr ""
 
 msgid "An image with this name already exists!"
 msgstr "Une image portant ce nom existe déjà !"
+
+msgid "An independent FOG server that holds an image transfer token can pull this image."
+msgstr ""
 
 #, fuzzy
 msgid "An integer, a string or an object."
@@ -8211,6 +8220,10 @@ msgstr "Liste des lignes uniquement ; absente d'une seule requête GET."
 msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
+#, fuzzy
+msgid "List the images the caller may pull"
+msgstr "Les cibles de partage que l'appelant peut voir."
+
 msgid "List webhook endpoints"
 msgstr ""
 
@@ -8647,6 +8660,9 @@ msgstr "Minuit"
 msgid "Minimum time limit for Auto Logout to become active is 5 minutes."
 msgstr "Le délai minimum pour que la déconnexion automatique soit activée est de 5 minutes."
 
+msgid "Mint a transfer grant for one image"
+msgstr ""
+
 msgid "Mint an agent enrollment token"
 msgstr "Émettre un jeton d'inscription d'agent"
 
@@ -8863,6 +8879,9 @@ msgstr "Images créées par jour"
 #, fuzzy
 msgid "Names for this server."
 msgstr "Il n'y a pas de %s sur ce serveur"
+
+msgid "Names one node, the generation, the manifest hash, the node URL and pin, and a transfer token. Only the token hash is stored. The answer is sent with `Cache-Control: no-store`. On /api/v1 only."
+msgstr ""
 
 msgid "Names the certificate must cover, one per line"
 msgstr "Noms que le certificat doit mentionner, un par ligne"
@@ -9422,6 +9441,20 @@ msgstr "Aucune tâche valide trouvée"
 msgid "No selected secret was found"
 msgstr "Aucune tâche valide trouvée"
 
+#, fuzzy
+msgid "No server holds a verified copy of this image"
+msgstr "Aucun nœud maître n'est activé pour supprimer cette image"
+
+#, fuzzy
+msgid "No server holds a verified copy of this image."
+msgstr "Aucun groupe de stockage n'est associé à cette image."
+
+msgid "No server that holds this image can serve it over HTTPS"
+msgstr ""
+
+msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
 msgid "No settings match your search."
 msgstr "Aucun paramètre ne correspond à votre recherche."
 
@@ -9533,6 +9566,9 @@ msgstr ""
 #, fuzzy
 msgid "No such host."
 msgstr "Cette route n'existe pas."
+
+msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
+msgstr ""
 
 #, fuzzy
 msgid "No such image."
@@ -9697,6 +9733,9 @@ msgstr "Non autorisé ici"
 #, fuzzy
 msgid "Not available"
 msgstr "Indisponible"
+
+msgid "Not available: the web server does not serve HTTPS on this address"
+msgstr ""
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -11539,6 +11578,10 @@ msgstr "Retirer la clé"
 
 msgid "Removing Key"
 msgstr "Retirer la clé"
+
+#, fuzzy
+msgid "Removing expired transfer tokens failed"
+msgstr "La mise à jour du site a échoué !"
 
 #, fuzzy
 msgid "Removing the password failed!"
@@ -13873,6 +13916,10 @@ msgstr ""
 msgid "TLS Pin"
 msgstr "Dernier ping"
 
+#, fuzzy
+msgid "TLS pin for remote FOG servers"
+msgstr "qu’occupe cette image sur le serveur."
+
 msgid "TTL"
 msgstr "TTL"
 
@@ -14454,9 +14501,15 @@ msgstr ""
 msgid "The PIN."
 msgstr ""
 
+msgid "The SHA-256 of the manifest body the node serves for this generation."
+msgstr ""
+
 #, fuzzy
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
+
+msgid "The TLS pin of the chosen node, the base64 of a SHA-256."
+msgstr ""
 
 #, fuzzy
 msgid "The URL holds an address that is not valid"
@@ -14671,6 +14724,9 @@ msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Le code PIN de la cible existante, une fois confirmé ; null tant que la création n’a pas été confirmée."
+
+msgid "The content URL of the chosen node."
+msgstr ""
 
 msgid "The copy changed during the check; no result is written"
 msgstr ""
@@ -14905,6 +14961,10 @@ msgstr ""
 msgid "The full path %s has a folder named .ssh."
 msgstr ""
 
+#, fuzzy
+msgid "The grant."
+msgstr "Le nombre."
+
 msgid "The grid key."
 msgstr "La clé de la grille."
 
@@ -14991,6 +15051,9 @@ msgstr "L'image associée ne possède pas de système d'exploitation valide !"
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgstr ""
+
 #, fuzzy
 msgid "The image does not exist."
 msgstr "Le fichier n'existe pas."
@@ -15061,6 +15124,13 @@ msgstr "Calcul de la taille de l'image pour"
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "L'image n'est pas activée."
+
+msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
+msgstr ""
+
+#, fuzzy
+msgid "The images."
+msgstr "images"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -15889,6 +15959,9 @@ msgstr ""
 msgid "The subnet of the FOG server is not known."
 msgstr "qu’occupe cette image sur le serveur."
 
+msgid "The sum of the file sizes of the current generation, 0 when it has no manifest."
+msgstr ""
+
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
 
@@ -15938,6 +16011,13 @@ msgstr "%d jetons révoqués."
 
 msgid "The token."
 msgstr "Le jeton."
+
+#, fuzzy
+msgid "The transfer grant could not be saved."
+msgstr "%s n'a pas pu être supprimé."
+
+msgid "The transfer token. It is shown once. It reads this one generation of this one image from the chosen node, until it expires or the API token that minted it is revoked."
+msgstr ""
 
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr "L'ancre de confiance, publiée sous le nom ca.cert.der. Tous les clients FOG utilisent celle-ci."
@@ -16557,6 +16637,17 @@ msgstr ""
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "Ce rôle dispose de tous les droits d'accès et peut donc lancer tous les types de tâches. Modifiez cela dans l'onglet Autorisations."
 
+#, fuzzy
+msgid "This route needs a Bearer API token"
+msgstr "Émettre un jeton Bearer"
+
+#, fuzzy
+msgid "This route needs a Bearer API token."
+msgstr "Émettre un jeton Bearer"
+
+msgid "This route needs a Bearer API token. A session, basic auth or the legacy token pair answers `auth.bearer_required` with a `WWW-Authenticate: Bearer` header."
+msgstr ""
+
 #, php-format
 msgid "This row names no storage group that exists here; assigned %s"
 msgstr ""
@@ -16860,6 +16951,9 @@ msgid "True only when the server capped an unbounded request at MAX_ROWS. Never 
 msgstr "Vrai uniquement lorsque le serveur a limité une requête illimitée à MAX_ROWS. Jamais défini lorsque l'appelant a envoyé start/length."
 
 msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
+msgstr ""
+
+msgid "True when a node holds a verified copy of the current generation and can serve it over HTTPS."
 msgstr ""
 
 msgid "Trust anchor bundle"
@@ -17847,6 +17941,9 @@ msgstr ""
 msgid "When the plugin is removed, the assigned key will remain"
 msgstr "Lorsque le plugin est supprimé, la clé attribuée reste."
 
+msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr ""
 
@@ -18238,6 +18335,9 @@ msgstr ""
 
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "Uniquement les filtres qui vous appartiennent. La suppression d’un filtre global exige l’autorisation savedfilter.delete. Tous ses partages sont supprimés avec lui grâce aux clés étrangères."
+
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
 msgstr ""
@@ -19217,6 +19317,10 @@ msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
 msgid "the original file remains at"
 msgstr ""
 
+#, fuzzy
+msgid "the query failed"
+msgstr "Échec lié à la clé privée"
+
 msgid "the web server may not read this file"
 msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
 
@@ -20171,9 +20275,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "No directory groups defined."
 #~ msgstr "Plugins installés"
-
-#~ msgid "No master nodes are enabled to delete this image"
-#~ msgstr "Aucun nœud maître n'est activé pour supprimer cette image"
 
 #~ msgid "No query sent"
 #~ msgstr "Aucune requête envoyée"

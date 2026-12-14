@@ -59,6 +59,7 @@ const EFI_KEY = [
     'isProtected' => 'protected',
     'isEnabled' => 'isEnabled',
     'toReplicate' => 'toReplicate',
+    'allowRemotePull' => 'allowRemotePull',
 ];
 // The opt-outs: input name => the columns a change may write. The delete
 // confirm box is posted to sub=delete, so an edit save ignores it.
