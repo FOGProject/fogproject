@@ -359,14 +359,69 @@ class ImageArchiveStore
             return true;
         }
         try {
-            $this->_writeFile($owner, self::ownerLine($uuid, $machineId, $hostname));
-            self::_syncDir($dir);
+            $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
         } catch (\RuntimeException $e) {
             $this->_errors++;
             $this->_log($e->getMessage());
             return false;
         }
+        // Another machine can publish between the check above and the link
+        // in publishOwner(): read the owner back, and go on only when it is
+        // ours.
+        $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
+        if (null !== $other) {
+            $this->_fail(_('Archive folder claimed by another FOG server'), $other);
+            return false;
+        }
         return true;
+    }
+    /**
+     * Publishes the owner file atomically and exclusively: the line goes to
+     * a temp file, which is hard-linked to the owner name. link() fails when
+     * the owner exists, so an owner another machine wrote is never replaced
+     * (rename() would replace it). The temp file is removed either way.
+     *
+     * @param string $text The owner line.
+     *
+     * @return bool True when this call published the owner; false when one
+     *              was there already
+     *
+     * @throws \RuntimeException when the file cannot be written
+     */
+    public function publishOwner(string $text): bool
+    {
+        $dir = $this->_dir([], true);
+        if (!is_string($dir)) {
+            throw new \RuntimeException(_('Archive path refused') . ': ' . $this->_path([]));
+        }
+        $owner = $dir . '/' . self::OWNER;
+        $tmp = $owner . '.' . getmypid() . '.tmp';
+        if (is_link($tmp) || is_file($tmp)) {
+            @unlink($tmp);
+        }
+        $out = @fopen($tmp, 'xb');
+        if (!is_resource($out)) {
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
+        }
+        try {
+            self::_put($out, $text, $tmp);
+            self::_close($out, $tmp);
+            $out = null;
+            $linked = @link($tmp, $owner);
+            clearstatcache();
+            if (!$linked && !is_link($owner) && !file_exists($owner)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            }
+        } finally {
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            if (is_link($tmp) || is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+        self::_syncDir($dir);
+        return $linked;
     }
     /**
      * How many errors this instance logged.

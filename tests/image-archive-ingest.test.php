@@ -982,7 +982,7 @@ $orphan = $root . '/.chunks/fog-aivA/store/ff/ff/' . str_repeat('f', 64);
 putFiles(dirname($orphan), [basename($orphan) => 'unreferenced']);
 file_put_contents($root . '/.chunks/fog-aivA/archive/7/3/zz.idx', "not a recipe\n");
 $keepArgs = ['--keep', '7/3', '7/4', '11/1', '13/3', '16/1', '--delete-pending'];
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA'], $keepArgs));
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA'], $keepArgs));
 $t->check(
     'an unreadable recipe: the sweep exits non-zero naming it, and deletes no store file',
     1 === $rc && false !== strpos($err, 'zz.idx') && is_file($orphan)
@@ -991,20 +991,20 @@ unlink($root . '/.chunks/fog-aivA/archive/7/3/zz.idx');
 // A kept generation folder that is a link hides its recipes: the same stop.
 mkdir($work . '/elsewhere-gen');
 symlink($work . '/elsewhere-gen', $root . '/.chunks/fog-aivA/archive/16/2');
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', '--keep', '16/2'], array_slice($keepArgs, 1)));
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '16/2'], array_slice($keepArgs, 1)));
 $t->check(
     'a kept generation folder that is a link: the sweep exits non-zero naming it, and deletes no store file',
     1 === $rc && false !== strpos($err, '16/2') && is_file($orphan)
 );
 unlink($root . '/.chunks/fog-aivA/archive/16/2');
-list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA'], $keepArgs));
+list($rc, $err) = aivRun($script, array_merge([$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA'], $keepArgs));
 $t->check(
     'with every recipe readable, the sweep deletes the unreferenced chunk and prints the bytes freed',
     0 === $rc && !file_exists($orphan) && 1 === preg_match('/^Archive sweep freed 12 bytes\n$/D', $err)
         && everyListedChunkStored($root)
 );
-list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', '--keep', '../7', '--delete-pending']);
-list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', '--keep', '--delete-pending', '.chunks/fog-aivA/store']);
+list($rc, $err) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '../7', '--delete-pending']);
+list($rc2, $err2) = aivRun($script, [$classFile, $root, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending', '.chunks/fog-aivA/store']);
 $t->check(
     'archive-sweep refuses a keep entry that is not <id>/<gen>, and a pending path outside .chunks/fog-aivA/pending/, before deleting anything',
     1 === $rc && 1 === $rc2 && false !== strpos($err . $err2, 'Archive path refused')
@@ -1095,14 +1095,14 @@ putFiles($shared . '/.chunks/fog-aivB/pending/imgX.gen1', ['x' => 'keep me']);
 $afterB = $tree('fog-aivB');
 list($rc, $err) = aivRun(
     $script,
-    [$classFile, $shared, 'archive-sweep', 'fog-aivA', '--keep', '31/1', '--delete-pending', '.chunks/fog-aivB/pending/imgX.gen1']
+    [$classFile, $shared, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '31/1', '--delete-pending', '.chunks/fog-aivB/pending/imgX.gen1']
 );
 $t->check(
     'a sweep of server A told to delete a pending folder of server B refuses and deletes nothing',
     1 === $rc && false !== strpos($err, 'Archive path refused') && $afterB === $tree('fog-aivB')
 );
 // A sweep that keeps nothing empties A's archive and store, and B's stays.
-list($rc, $err) = aivRun($script, [$classFile, $shared, 'archive-sweep', 'fog-aivA', '--keep', '--delete-pending']);
+list($rc, $err) = aivRun($script, [$classFile, $shared, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
 $t->check(
     'a sweep of server A that keeps nothing deletes every recipe and chunk of A and none of B\'s',
     0 === $rc && [] === storeMap($shared, 'fog-aivA') && !file_exists($shared . '/.chunks/fog-aivA/archive/31/1')
@@ -1161,5 +1161,53 @@ $t->check(
         && [] !== preg_grep('/Archive step skipped: this machine has no id/', \FOGTestArchive\Svc::$log)
 );
 \FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
+
+// ---------------------------------------------------------------------------
+// The owner file is published exclusively: an owner another machine wrote
+// between the claim's check and its write is never replaced.
+// ---------------------------------------------------------------------------
+$pub = $work . '/pub';
+$ours = ImageArchiveStore::ownerLine('aivA', ImageArchiveStore::localMachineId(), 'our-host');
+$theirs = "aivA other-machine other-host\n";
+putFiles($pub . '/.chunks/fog-aivA', ['owner' => $theirs]);
+$store = new ImageArchiveStore($pub, 'fog-aivA');
+$published = $store->publishOwner($ours);
+$t->check(
+    'publishOwner() with an owner already there (another machine won the race): it publishes nothing, the owner is unchanged, no temp file is left',
+    false === $published && $theirs === file_get_contents($pub . '/.chunks/fog-aivA/owner')
+        && ['owner'] === array_values(array_diff((array)scandir($pub . '/.chunks/fog-aivA'), ['.', '..']))
+);
+unlink($pub . '/.chunks/fog-aivA/owner');
+$published = $store->publishOwner($ours);
+$t->check(
+    'publishOwner() with no owner: it publishes the line, and no temp file is left',
+    true === $published && $ours === file_get_contents($pub . '/.chunks/fog-aivA/owner')
+        && ['owner'] === array_values(array_diff((array)scandir($pub . '/.chunks/fog-aivA'), ['.', '..']))
+);
+
+// ---------------------------------------------------------------------------
+// The sweep claims the folder too.
+// ---------------------------------------------------------------------------
+$swp = $work . '/swp';
+$orphanSha = str_repeat('c', 64);
+putFiles($swp . '/.chunks/fog-aivA/store/cc/cc', [$orphanSha => 'orphan chunk']);
+list($rc, $err) = aivRun($script, [$classFile, $swp, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
+$t->check(
+    'a sweep on an unclaimed folder writes the owner file with this machine\'s id, then sweeps',
+    0 === $rc && 1 === preg_match(
+        '/^aivA ' . preg_quote(ImageArchiveStore::localMachineId(), '/') . ' \S+\n$/D',
+        (string)file_get_contents($swp . '/.chunks/fog-aivA/owner')
+    ) && !file_exists($swp . '/.chunks/fog-aivA/store/cc/cc/' . $orphanSha)
+);
+$swp2 = $work . '/swp2';
+putFiles($swp2 . '/.chunks/fog-aivA/store/cc/cc', [$orphanSha => 'orphan chunk']);
+putFiles($swp2 . '/.chunks/fog-aivA/archive/9/9', ['f.idx' => 'recipe']);
+file_put_contents($swp2 . '/.chunks/fog-aivA/owner', $theirs);
+$beforeSwp = aivSnapshot($swp2);
+list($rc, $err) = aivRun($script, [$classFile, $swp2, 'archive-sweep', 'fog-aivA', 'aivA', '--keep', '--delete-pending']);
+$t->check(
+    'a sweep on a folder another machine id owns deletes nothing and exits refusing, naming the claim',
+    1 === $rc && false !== strpos($err, 'claimed by another FOG server') && $beforeSwp === aivSnapshot($swp2)
+);
 
 $t->finish();

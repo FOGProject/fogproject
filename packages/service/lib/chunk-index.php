@@ -8,13 +8,14 @@
  *   php chunk-index.php <class file> <ftppath> index <image path> <file>...
  *   php chunk-index.php <class file> <ftppath> sweep
  *   php chunk-index.php <class file> <ftppath> archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>
- *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> --keep <image id/generation>... --delete-pending <pending path>...
+ *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...
  *
  * The archive modes are the archive tier (#2331, S2): see ImageArchiveStore.
  * <server dir> is the per-server folder below .chunks ("fog-<ID>"); the
  * archive reads, writes and deletes nothing outside it. FOGImageVerify
- * checks the claim on the folder before it starts either mode; the ingest
- * writes the owner file (this machine's id) the first time.
+ * checks the claim on the folder before it starts either mode; each mode
+ * claims the folder again here, and the first one writes the owner file
+ * (this machine's id).
  *
  * <class file> is the absolute path of the installed ImageChunker.php, which
  * the root daemon resolved from its own autoloader. This script requires
@@ -101,21 +102,25 @@ if ('sweep' === $command && 4 === count($args)) {
     }
 } elseif (null !== $archive
     && 'archive-sweep' === $command
-    && 5 === $keepAt
+    && 6 === $keepAt
     && is_int($pendingAt)
     && $pendingAt > $keepAt
 ) {
-    $archive->sweep(
-        array_map('strval', array_slice($args, 6, $pendingAt - 6)),
-        array_map('strval', array_slice($args, $pendingAt + 1))
-    );
+    // A sweep claims the folder too: it deletes chunks, so it must be the
+    // one machine that owns it. Another machine's folder is left alone.
+    if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        $archive->sweep(
+            array_map('strval', array_slice($args, 7, $pendingAt - 7)),
+            array_map('strval', array_slice($args, $pendingAt + 1))
+        );
+    }
 } else {
     fwrite(
         STDERR,
         'Usage: chunk-index.php <class file> <ftppath>'
         . ' index <image path> <file>... | sweep'
         . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
-        . " | archive-sweep <server dir> --keep <image id/generation>... --delete-pending <pending path>...\n"
+        . " | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...\n"
     );
     exit(2);
 }

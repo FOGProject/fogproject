@@ -1272,6 +1272,7 @@ class ImageVerify extends FOGService
      * first non-empty of /etc/machine-id, /var/lib/dbus/machine-id and
      * /etc/hostname. The capture hand-off reads the same files on the node
      * over SFTP, so both sides name the same machine.
+     * This method is the test seam: a test double overrides it.
      *
      * @return string '' when there is none
      */
@@ -1486,7 +1487,7 @@ class ImageVerify extends FOGService
         }
         $started = $this->startChunkIndex(
             $ftppath,
-            array_merge(['archive-sweep', $serverDir, '--keep'], $keep, ['--delete-pending'], $delete),
+            array_merge(['archive-sweep', $serverDir, $uuid, '--keep'], $keep, ['--delete-pending'], $delete),
             self::_archiveLog($ftppath),
             $nodeID,
             0,
