@@ -13,7 +13,7 @@
  * This reads the source of packages/web/src/Router/RateLimit.php, with its
  * comments removed, and refuses both forms anywhere in the SQL it builds.
  *
- * Usage: php tests/ratelimit-no-deprecated-sql.test.php
+ * Usage: php tests/api-rate-limit-no-deprecated-sql.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
@@ -35,7 +35,9 @@ foreach (token_get_all((string)file_get_contents($file)) as $token) {
 $t->check('RateLimit.php was read', '' !== $code);
 $t->check(
     'no SQL user variable assignment (`@name :=`) in RateLimit.php',
-    !preg_match('/@(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)\s*:=/', $code)
+    // Bare, backtick, single (possibly escaped in PHP source) or double
+    // quoted name: MySQL accepts each form on a user variable.
+    !preg_match('/@(`[^`]+`|\\\\?\'[^\']+\\\\?\'|"[^"]+"|[A-Za-z_][A-Za-z0-9_$.]*)\s*:=/', $code)
 );
 // A single column name, quoted or not. The VALUES row of an INSERT holds
 // placeholders (`:key`) or several items, so it does not match.

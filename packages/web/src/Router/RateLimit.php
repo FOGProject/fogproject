@@ -610,8 +610,7 @@ class RateLimit extends FOGBase
      *   far; the window rows it did not reach stay for a later writer;
      * - the count of the last window is lost when no later refusal with the
      *   same address, client and reason arrives within PRUNE_AGE (3600 s);
-     * - a limiter database error writes the audit row, so the bound lapses
-     *   with the limiter;
+     * - while the limiter database fails, every refusal writes an audit row;
      * - the key holds the address, so an IPv6 /64 that rotates addresses
      *   gets a row per address;
      * - it runs even when the rate limiter is disabled: the audit flood risk
