@@ -50,6 +50,10 @@ $secrets = [
     'FOG_TFTP_FTP_PASSWORD',
     'FOG_TEST_SECRET_SETTING',
     'FOG_TEST_TOKEN_SETTING',
+    // Only PWD matches the Route pattern (and not the FOGBase rule).
+    'FOG_TEST_DB_PWD',
+    // Only FOGBase::_isSensitiveSettingKey() matches: the union covers it.
+    'FOG_TEST_APIKEY_UNION',
 ];
 // Replace any seeded row so the sentinel is the value under test.
 $delete = $pdo->prepare('DELETE FROM `globalSettings` WHERE `settingKey` = ?');
@@ -68,15 +72,25 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     foreach ($secrets as $key) {
         $cases["$key by name, value"] = '/setting/ids/name=' . $key . '/value';
     }
-    $cases['a pattern name'] = '/setting/ids/name=FOG_TEST_SECRET_SETTING/value';
     foreach ($cases as $label => $path) {
         $body = (string)$get($path);
         $t->check("$prefix $label: the sentinel is not in the body (got " . substr($body, 0, 100) . ')', false === strpos($body, $secret));
+    }
+    // A value filter in the BODY is the same oracle as one in the URL: a
+    // LIKE prefix read of a credential, one character at a time. It must be
+    // refused after the body is merged, whatever getField projects.
+    foreach (['name', 'id'] as $field) {
+        $res = wsafeRequest(__FILE__, $db, 'GET', $prefix . '/setting/ids', json_encode(['value' => 'SENTINEL*', 'getField' => $field]));
+        $t->check("$prefix body value filter, getField $field: answers 400 (got " . $res['status'] . ')', 400 === (int)$res['status']);
+        $t->check("$prefix body value filter, getField $field: leaks no name", false === strpos((string)$res['body'], 'FOG_STORAGENODE_MYSQLPASS') && false === strpos((string)$res['body'], $secret));
     }
     // getField as an array: only an internal caller passes one, and a
     // request body can name one field. The body field is still tried.
     $arr = (string)$get('/setting/ids', json_encode(['getField' => ['name', 'value']]));
     $t->check("$prefix array getField in the body: no sentinel", false === strpos($arr, $secret));
+    foreach ($secrets as $key) {
+        $t->check("$prefix array getField in the body: the name $key is absent", false === strpos($arr, $key));
+    }
     $one = (string)$get('/setting/ids/name=FOG_STORAGENODE_MYSQLPASS', json_encode(['getField' => 'value']));
     $t->check("$prefix getField in the body: no sentinel", false === strpos($one, $secret));
 
@@ -90,14 +104,15 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     $all = json_decode($rawAll, true);
     $t->check("$prefix all values still holds the ordinary value", in_array($ordinary, (array)($all['data'] ?? []), true));
     $pairs = json_decode((string)$get('/setting/ids', json_encode(['getField' => ['name', 'value']])), true);
+    $ordinaryRows = array_values(array_filter(
+        (array)($pairs['data'] ?? []),
+        static function ($r) {
+            return 'FOG_ORDINARY_TEST_SETTING' === ($r['name'] ?? '');
+        }
+    ));
     $t->check(
-        "$prefix array getField keeps its name/value maps",
-        ['name' => 'FOG_ORDINARY_TEST_SETTING', 'value' => $ordinary] === (array)array_values(array_filter(
-            (array)($pairs['data'] ?? []),
-            static function ($r) {
-                return 'FOG_ORDINARY_TEST_SETTING' === ($r['name'] ?? '');
-            }
-        ))[0]
+        "$prefix array getField keeps its name/value maps (got " . json_encode($ordinaryRows) . ')',
+        [['name' => 'FOG_ORDINARY_TEST_SETTING', 'value' => $ordinary]] === $ordinaryRows
     );
     $t->check("$prefix all values is a bare list of scalars", [] === array_filter((array)($all['data'] ?? []), 'is_array'));
     // An id projection is untouched.
