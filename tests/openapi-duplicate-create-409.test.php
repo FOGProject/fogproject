@@ -82,6 +82,20 @@ foreach ([false => 'unversioned', true => 'v1'] as $v1 => $label) {
     $editText = (string)($doc['paths']['/host/{id}']['put']['responses']['409']['description'] ?? '');
     $t->check("$label: the edit 409 names primac and macs, not a body mac", false !== strpos($editText, '(`primac` or `macs`)') && false === strpos($editText, '`mac`,'));
     $t->check("$label: the join 409 opens with a complete sentence", 0 === strpos((string)($doc['paths']['/host/join']['put']['responses']['409']['description'] ?? ''), 'Only `macs` is checked'));
+
+    // An update onto a taken unique value answers 409 resource.duplicate
+    // (scorecard gap 19). A single update writes nothing. The bulk update is
+    // not atomic, so it says what stays written and never says "nothing".
+    $single = (string)($doc['paths']['/imagetype/{id}']['put']['responses']['409']['description'] ?? '');
+    $bulk = (string)($doc['paths']['/imagetype/join']['put']['responses']['409']['description'] ?? '');
+    foreach (['put', 'patch'] as $verb) {
+        $text = (string)($doc['paths']['/imagetype/{id}'][$verb]['responses']['409']['description'] ?? '');
+        $t->check("$label: $verb /imagetype/{id} documents the update 409 and that nothing is written", false !== strpos($text, 'resource.duplicate') && false !== strpos($text, 'Nothing is written.'));
+    }
+    $t->check("$label: put /imagetype/join documents the update 409", false !== strpos($bulk, 'resource.duplicate'));
+    $t->check("$label: put /imagetype/join says earlier objects keep the change", false !== strpos($bulk, 'Objects saved before the clash keep the change. The rest are not changed.'));
+    $t->check("$label: put /imagetype/join does not say nothing is written", false === strpos($bulk, 'Nothing is written'));
+    $t->check("$label: the single update does not say earlier objects keep a change", false === strpos($single, 'keep the change'));
 }
 
 $t->finish();

@@ -3261,7 +3261,13 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        if ($createEdit) {
+        // v1: the generic create of a task answers 405 (it could never
+        // succeed), so the document offers no `post` there. The note says why.
+        $createRefused = self::$_v1 && 'task' === $class;
+        if ($createRefused) {
+            $paths['/' . $class]['get']['description'] .= self::_createRefusedNote($class);
+        }
+        if ($createEdit && !$createRefused) {
             $paths['/' . $class]['post'] = self::_op(
                 $class,
                 'create',
@@ -3342,6 +3348,7 @@ class OpenAPI extends FOGBase
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
+                            . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
                         [['$ref' => '#/components/parameters/IfMatch']],
@@ -3596,12 +3603,11 @@ class OpenAPI extends FOGBase
                         . 'changing anything.'),
                     self::_acceptedResponse()
                     + self::_errorResponse('400', self::_bodyNotObject())
-                    + ('host' === $class
-                        ? self::_errorResponse(
-                            '409',
-                            self::_macOwnedJoin()
-                        )
-                        : []),
+                    + self::_errorResponse(
+                        '409',
+                        ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
+                        . ltrim(self::_duplicateUpdate(true))
+                    ),
                     [],
                     self::_bulkEditBody($ref)
                 )
@@ -3624,6 +3630,10 @@ class OpenAPI extends FOGBase
                         . 'are made. Group only; every other class answers '
                         . '400.'),
                     self::_idsResponse()
+                    + self::_errorResponse(
+                        self::$_v1 ? '422' : '400',
+                        self::_joinHostsInvalid()
+                    )
                     + self::_errorResponse(
                         '409',
                         ltrim(self::_duplicateResource())
@@ -5078,6 +5088,38 @@ class OpenAPI extends FOGBase
             . 'existing object with PUT or PATCH.');
     }
     /**
+     * The sentence an update adds for a unique value another row holds. It
+     * starts with a space, to follow the text before it.
+     *
+     * @param bool $bulk True for PUT /{class}/join, which is not atomic.
+     *
+     * @return string
+     */
+    private static function _duplicateUpdate($bulk = false)
+    {
+        return ' ' . _('A name that another object has answers '
+            . '`request.conflict`. Any other value that another row holds '
+            . 'under a unique key, or a race for the same value, answers '
+            . '`resource.duplicate`, with each clashing field in `errors`. '
+            . 'The body never holds the other row or the value.')
+            . ' ' . ($bulk
+                ? _('Objects saved before the clash keep the change. '
+                    . 'The rest are not changed.')
+                : _('Nothing is written.'));
+    }
+    /**
+     * The 400 (422 on v1) of POST /group/join for a bad `hosts`.
+     *
+     * @return string
+     */
+    private static function _joinHostsInvalid()
+    {
+        return _('`hosts` is sent and is not a list: a string, a number, '
+            . 'true or an object answers `validation.invalid`, with `hosts` '
+            . 'in `errors`. Nothing is written, and no group is created. '
+            . '`null`, `false`, `""`, `0`, `"0"` and `[]` are a no-op.');
+    }
+    /**
      * The sentence a host write adds for a MAC another host owns (#2763).
      * It starts with a space, to follow the text before it, and is empty for
      * every other class.
@@ -5163,6 +5205,12 @@ class OpenAPI extends FOGBase
                 $code,
                 $code
             );
+        }
+        if ('task' === $class && self::$_v1) {
+            return ' ' . _('POST on this collection answers 405 '
+                . '`request.method_not_allowed` with `Allow: GET, HEAD`. '
+                . 'Create a task through POST /api/v1/host/{id}/task or '
+                . 'POST /api/v1/group/{id}/task.');
         }
         if ('task' === $class) {
             return ' ' . sprintf(
