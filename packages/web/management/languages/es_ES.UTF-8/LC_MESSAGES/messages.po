@@ -19545,7 +19545,7 @@ msgstr "Nombre del núcleo"
 msgid "Windows Product key"
 msgstr "Clave del producto Grupo"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 #, fuzzy

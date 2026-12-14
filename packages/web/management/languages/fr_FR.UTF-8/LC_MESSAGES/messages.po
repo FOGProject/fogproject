@@ -17884,7 +17884,8 @@ msgstr "Clés Windows"
 msgid "Windows Product key"
 msgstr "Clé de produit Windows"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+#, fuzzy
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr "Les requêtes d'annuaire Windows déclarent directory-join-target-v1 et directory-task-operations-v1 lorsqu'elles sont prises en charge."
 
 msgid "Windows keys is a plugin that associates product keys"

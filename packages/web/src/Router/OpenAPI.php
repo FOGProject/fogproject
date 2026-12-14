@@ -4830,8 +4830,8 @@ class OpenAPI extends FOGBase
                                 'want_state' => ['type' => 'boolean'],
                                 'features' => [
                                     'type' => 'array',
-                                    'description' => _('Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported.'),
-                                    'items' => ['type' => 'string', 'enum' => ['directory-join-target-v1', 'directory-task-operations-v1']]
+                                    'description' => _('Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan\'s cleared_attempt and archives the failed marker it names.'),
+                                    'items' => ['type' => 'string', 'enum' => ['directory-join-target-v1', 'directory-task-operations-v1', 'directory-cleared-failure-v1']]
                                 ],
                                 'directory_attempt' => [
                                     'type' => 'object',
