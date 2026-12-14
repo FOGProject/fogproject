@@ -768,6 +768,12 @@ msgstr "この名前の LDAP 設定は既に存在します！"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "PEM 形式の証明書とその秘密鍵、または両方を含む 1 つの PKCS#12（.p12/.pfx）ファイル。証明書チェーン全体を指定する場合は、リーフ証明書を先頭にしてください。中間証明書は自動的に分離されます。"
 
@@ -8387,9 +8393,6 @@ msgstr "MAC アドレスの形式が無効です"
 msgid "MAC Update Fail"
 msgstr "MAC アドレスの更新に失敗しました"
 
-msgid "MAC address is already in use by another host"
-msgstr "この MAC アドレスは別のホストで既に使用されています"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -10114,6 +10117,9 @@ msgstr "保存済みフィルター 1 件。"
 
 msgid "Online"
 msgstr "オンライン"
+
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
 
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
@@ -17961,7 +17967,7 @@ msgstr "Windows キー"
 msgid "Windows Product key"
 msgstr "Windows プロダクトキー"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 msgid "Windows keys is a plugin that associates product keys"
@@ -20660,6 +20666,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Login with the FOG credentials and you will see the menu"
 #~ msgstr "FOG の認証情報でログインすると、メニューが表示されます"
+
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "この MAC アドレスは別のホストで既に使用されています"
 
 #~ msgid "MB Asset"
 #~ msgstr "マザーボード資産タグ"

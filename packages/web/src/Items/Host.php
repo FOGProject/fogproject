@@ -20,6 +20,7 @@ use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\DuplicateKey;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
@@ -2297,6 +2298,47 @@ class Host extends FOGController
         return $this;
     }
     /**
+     * Refuses a MAC that another host owns (#2763).
+     *
+     * One query on hostMAC for the MACs, counting the rows whose host is not
+     * this one. A new host has id 0, so any owned MAC refuses. A MAC this
+     * host already owns passes: adding it again changes nothing. The
+     * exception carries the unique key and the field, never a MAC (#2756).
+     *
+     * @param array  $macs  the MACs to check
+     * @param string $field the request field that carried them
+     *
+     * @throws DuplicateKey
+     * @return void
+     */
+    public function assertMacsFree(array $macs, $field)
+    {
+        $macs = array_map([self::class, 'macToLower'], $macs);
+        $macs = self::parseMacList($macs);
+        if (count($macs) < 1) {
+            return;
+        }
+        $params = [':id' => (int)$this->get('id')];
+        $marks = [];
+        foreach (array_values($macs) as $i => $mac) {
+            $marks[] = ':m' . $i;
+            $params[':m' . $i] = (string)$mac;
+        }
+        $row = self::$DB
+            ->query(
+                'SELECT COUNT(*) AS `cnt` FROM `hostMAC`'
+                . ' WHERE `hmMAC` IN (' . implode(',', $marks) . ')'
+                . ' AND `hmHostID` <> :id',
+                [],
+                $params
+            )
+            ->fetch()
+            ->get();
+        if (is_array($row) && (int)($row['cnt'] ?? 0) > 0) {
+            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+        }
+    }
+    /**
      * Removes additional macs
      *
      * @param array $removeArray the macs to remove
@@ -2332,15 +2374,14 @@ class Host extends FOGController
             $mac = array_shift($mac);
         }
         $host = $mac->getHost();
-        if ($host instanceof Host && $host->isValid()) {
-            throw new \Exception(
-                sprintf(
-                    "%s: %s => %s",
-                    _('MAC address is already in use by another host'),
-                    $mac,
-                    $host->get('name')
-                )
-            );
+        // Another host only: this host's own additional MAC may become its
+        // primary (#2763).
+        if ($host instanceof Host && $host->isValid()
+            && (int)$host->get('id') !== (int)$this->get('id')
+        ) {
+            // A DuplicateKey is an \Exception, so a caller that catches
+            // \Exception still does. Route answers it as 409 (#2763).
+            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['mac']);
         }
         return $this->set('mac', $mac);
     }

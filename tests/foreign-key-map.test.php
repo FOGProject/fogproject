@@ -437,7 +437,11 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
-    // The snapins a software entry runs (schema 558, #2793). config, SET
+    // The archive tier (schema 558, #2331). satellite, CASCADE: a row belongs
+    // to its image and to the node that holds the archive.
+    'imageArchive.iaImageID',
+    'imageArchive.iaNodeID',
+    // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
     'software.swUninstallSnapinID',

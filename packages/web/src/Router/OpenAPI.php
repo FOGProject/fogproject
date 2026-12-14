@@ -2079,6 +2079,7 @@ class OpenAPI extends FOGBase
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
+                    . self::_macOwned($class)
                     . self::_idempotencyInProgress()
                 )
                 // On v1 the refusal is the 422 validation.* answer, which also
@@ -2141,7 +2142,10 @@ class OpenAPI extends FOGBase
                             ['ETag']
                         )
                         + self::_errorResponse('400', self::_editBadRequest($class))
-                        + self::_errorResponse('409', self::_nameTaken())
+                        + self::_errorResponse(
+                            '409',
+                            self::_nameTaken() . self::_macOwned($class, true)
+                        )
                         + self::_preconditionResponses(),
                         [['$ref' => '#/components/parameters/IfMatch']],
                         self::_entityBody(self::updateRef($ref)),
@@ -2370,7 +2374,13 @@ class OpenAPI extends FOGBase
                         . 'no ids matches nothing and succeeds without '
                         . 'changing anything.'),
                     self::_acceptedResponse()
-                    + self::_errorResponse('400', self::_bodyNotObject()),
+                    + self::_errorResponse('400', self::_bodyNotObject())
+                    + ('host' === $class
+                        ? self::_errorResponse(
+                            '409',
+                            self::_macOwnedJoin()
+                        )
+                        : []),
                     [],
                     self::_bulkEditBody($ref)
                 )
@@ -3817,6 +3827,47 @@ class OpenAPI extends FOGBase
             . 'existing object with PUT or PATCH.');
     }
     /**
+     * The sentence a host write adds for a MAC another host owns (#2763).
+     * It starts with a space, to follow the text before it, and is empty for
+     * every other class.
+     *
+     * @param string $class The class the operation belongs to.
+     * @param bool   $edit  True for PUT and PATCH, which take no body `mac`.
+     *
+     * @return string
+     */
+    private static function _macOwned($class, $edit = false)
+    {
+        if ('host' !== $class) {
+            return '';
+        }
+        if ($edit) {
+            return ' ' . _('A MAC address that another host owns answers '
+                . '`resource.duplicate`, with the field that carried it '
+                . '(`primac` or `macs`) in `errors`. The MAC is not '
+                . 'moved and nothing is written. A MAC this host already '
+                . 'owns is not refused.');
+        }
+        return ' ' . _('A MAC address that another host owns answers '
+            . '`resource.duplicate`, with the field that carried it '
+            . '(`mac`, `primac` or `macs`) in `errors`. The MAC is not '
+            . 'moved and nothing is written. A MAC this host already owns '
+            . 'is not refused.');
+    }
+    /**
+     * The 409 of PUT /host/join (#2763). It stands alone, so it has no
+     * leading space.
+     *
+     * @return string
+     */
+    private static function _macOwnedJoin()
+    {
+        return _('Only `macs` is checked, for every id in the body. A MAC '
+            . 'can be given to one host only, so more than one id with `macs` '
+            . 'answers `resource.duplicate`, as does a MAC that another host '
+            . 'owns. Nothing is written.');
+    }
+    /**
      * The sentence a 400 adds for a bad Idempotency-Key header. It starts
      * with a space, to follow the text before it.
      *
@@ -4779,8 +4830,8 @@ class OpenAPI extends FOGBase
                                 'want_state' => ['type' => 'boolean'],
                                 'features' => [
                                     'type' => 'array',
-                                    'description' => _('Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported.'),
-                                    'items' => ['type' => 'string', 'enum' => ['directory-join-target-v1', 'directory-task-operations-v1']]
+                                    'description' => _('Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan\'s cleared_attempt and archives the failed marker it names.'),
+                                    'items' => ['type' => 'string', 'enum' => ['directory-join-target-v1', 'directory-task-operations-v1', 'directory-cleared-failure-v1']]
                                 ],
                                 'directory_attempt' => [
                                     'type' => 'object',

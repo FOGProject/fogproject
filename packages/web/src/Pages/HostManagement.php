@@ -9012,7 +9012,10 @@ class HostManagement extends FOGPage
             'host',
             ['pending' => 1]
         );
-        echo Route::getData();
+        // listem() returns host rows whole, secrets included: strip them
+        // as the REST emitter does. The pending grid shows name, primac
+        // and description only.
+        echo self::stripGridPayload(Route::getData());
         exit;
     }
     /**

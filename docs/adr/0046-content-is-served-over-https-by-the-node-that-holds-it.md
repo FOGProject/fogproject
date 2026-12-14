@@ -189,7 +189,7 @@ The order:
 2. **Replication.** A node fetches its groups' manifests, then fetches the
    files that are missing or that differ, and removes the files that are not
    in the manifest. The master no longer needs node passwords for this.
-3. **A pull from an independent server (#2497).** This is replication pointed
+3. **A pull from an independent server (#2497, ADR 0055).** This is replication pointed
    at a remote server, with an API token.
 4. **Chunks (#2331).** The same service, addressed by chunk hash.
 5. **The agent's snapins and caches.** The desired state names a node URL,

@@ -806,6 +806,12 @@ msgstr "Konfiguracja LDAP o tej nazwie już istnieje!"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "Certyfikat PEM z kluczem albo plik PKCS#12 (.p12/.pfx) zawierający oba elementy. Można podać pełny łańcuch — najpierw certyfikat końcowy; certyfikaty pośrednie zostaną rozdzielone automatycznie."
 
@@ -8363,9 +8369,6 @@ msgstr "Nieprawidłowy format MAC"
 msgid "MAC Update Fail"
 msgstr "Aktualizacja MAC nie powiodła się"
 
-msgid "MAC address is already in use by another host"
-msgstr "Adres MAC jest już używany przez inny komputer"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -10064,6 +10067,9 @@ msgstr "Jeden zapisany filtr."
 
 msgid "Online"
 msgstr "Dostępny"
+
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
+msgstr ""
 
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
@@ -17850,7 +17856,8 @@ msgstr "Klucze Windows"
 msgid "Windows Product key"
 msgstr "Klucz produktu Windows"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+#, fuzzy
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr "Jeśli są obsługiwane, zapytania katalogowe Windows deklarują directory-join-target-v1 i directory-task-operations-v1."
 
 msgid "Windows keys is a plugin that associates product keys"
@@ -19509,6 +19516,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Log contents."
 #~ msgstr "Zawartość dziennika."
+
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "Adres MAC jest już używany przez inny komputer"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu główne"

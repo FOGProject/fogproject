@@ -2,8 +2,8 @@
 /**
  * A scratch database for the snapin software backend tests (#2793).
  *
- * Builds every manifest table, with `software` in its pre-558 shape, then
- * runs the REAL schema steps 558 (the five columns and their keys) and 559
+ * Builds every manifest table, with `software` in its pre-559 shape, then
+ * runs the REAL schema steps 559 (the five columns and their keys) and 560
  * (the two foreign keys) from commons/schema.php. So a test that includes
  * this file runs against the table the upgrade produces, and the two steps
  * are exercised by every one of them.
@@ -70,7 +70,7 @@ function swSnapinFixture($slug)
         }
         $create = $spec['create'];
         if ('software' === $table) {
-            // The pre-558 shape: no snapin columns and no keys on them.
+            // The pre-559 shape: no snapin columns and no keys on them.
             $create = preg_replace(
                 '/ `swInstallSnapinID`.*?(?=PRIMARY KEY \(`swID`\))/',
                 ' ',
@@ -91,9 +91,9 @@ function swSnapinFixture($slug)
 }
 
 /**
- * Runs schema steps 558 and 559 against the scratch database.
+ * Runs schema steps 559 and 560 against the scratch database.
  *
- * Call after directoryTestBindPdodb(): step 559 reaches the database through
+ * Call after directoryTestBindPdodb(): step 560 reaches the database through
  * SchemaReconciler, which uses the application's connection.
  *
  * @param PDO    $pdo the application connection
@@ -107,18 +107,18 @@ function swSnapinRunSteps(\PDO $pdo, $db)
     $steps = fogCollectSchemaSteps(
         $root . '/packages/web/commons/schema.php',
         $db,
-        559
+        560
     );
-    $add = $steps[557] ?? null;
+    $add = $steps[558] ?? null;
     if (!is_array($add)
         || false === strpos(implode("\n", $add), 'swInstallSnapinID')
-        || !is_callable($steps[558] ?? null)
+        || !is_callable($steps[559] ?? null)
     ) {
-        fwrite(STDERR, "FAIL: schema 558 must be the snapin columns, 559 the keys\n");
+        fwrite(STDERR, "FAIL: schema 559 must be the snapin columns, 560 the keys\n");
         exit(1);
     }
     foreach ($add as $sql) {
         $pdo->exec($sql);
     }
-    $steps[558]();
+    $steps[559]();
 }

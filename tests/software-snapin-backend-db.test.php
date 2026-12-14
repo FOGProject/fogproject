@@ -2,7 +2,7 @@
 /**
  * The snapin backend of a software entry, on a real server (#2793).
  *
- * Runs the real schema steps 558 and 559, then drives the real code:
+ * Runs the real schema steps 559 and 560, then drives the real code:
  *
  *   - Software::save() refuses each invalid snapin entry with its message,
  *     saves a valid one, and does not refuse a save that changes neither the

@@ -8,7 +8,7 @@
  * enabled snapin entry that desired() sends to the calling host. Every
  * refusal is the same 404, so the id space is no oracle.
  *
- * Also pins, on a real database after schema steps 558 and 559: both foreign
+ * Also pins, on a real database after schema steps 559 and 560: both foreign
  * keys are declared with ON DELETE SET NULL, a deleted snapin leaves the
  * entry and sets the column to NULL, and a payload request that cannot open
  * the file (no storage node) answers 503 and touches no task, job or host
@@ -45,7 +45,7 @@ $one = function ($sql) use ($pdo) {
 };
 
 // ---------------------------------------------------------------------------
-// 1. The foreign keys step 559 declares.
+// 1. The foreign keys step 560 declares.
 // ---------------------------------------------------------------------------
 $fks = $pdo->query(
     'SELECT kcu.COLUMN_NAME, rc.DELETE_RULE, rc.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME'

@@ -2978,7 +2978,14 @@ abstract class FOGController extends FOGBase
             $sqlTotalStr = $qTotalStr;
         }
 
+        // Secret fields never join the column set, so the association tabs
+        // (host, user, storagenode, plugin classes) do not send them.
+        $primarySecrets = Route::unfilterableFields($primary);
         foreach ($privars as $common => &$real) {
+            if (in_array($common, $primarySecrets, true)) {
+                unset($real);
+                continue;
+            }
             $columns[] = [
                 'db' => $real,
                 'dt' => $common
