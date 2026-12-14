@@ -231,6 +231,7 @@ class ModuleManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
+        // Each input declares the model key it writes (#2748).
         $fields = [
             self::makeLabel(
                 $labelClass,
@@ -243,7 +244,11 @@ class ModuleManagement extends FOGPage
                 'text',
                 'module',
                 $module,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -254,7 +259,10 @@ class ModuleManagement extends FOGPage
                 'description',
                 _('Module Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -266,7 +274,12 @@ class ModuleManagement extends FOGPage
                 _('short'),
                 'text',
                 'shortname',
-                $shortname
+                $shortname,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('shortName')
             ),
             self::makeLabel(
                 $labelClass,
@@ -283,7 +296,7 @@ class ModuleManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isDefault
+                $isDefault . self::fogField('isDefault')
             )
         ];
 

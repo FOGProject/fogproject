@@ -4,7 +4,9 @@
  *
  * tests/edit-field-host-db.test.php, edit-field-printer-db.test.php,
  * edit-field-image-db.test.php, edit-field-snapin-db.test.php,
- * edit-field-storagenode-db.test.php and edit-field-ipxe-db.test.php prove,
+ * edit-field-storagenode-db.test.php and edit-field-ipxe-db.test.php, and in
+ * slice 4a edit-field-{bundle,module,site,storagegroup,syncpath,usergroup}-db
+ * (through efdGeneralChecks() and efdStaleConflict() below), prove,
  * against a real database and through the page's own edit() and editPost(),
  * that each data-fog-field tag on an edit input names the column the input
  * writes.
@@ -525,4 +527,265 @@ function efdKeys($model)
     $prop = new \ReflectionProperty($cls, 'databaseFields');
     $prop->setAccessible(true);
     return (array)$prop->getValue(new $cls());
+}
+
+// ---------------------------------------------------------------------------
+// The one-General-tab pages of slice 4a (Bundle, Module, Site, StorageGroup,
+// SyncPath, UserGroup). Each test file names its own fixtures; these run the
+// same element-by-element checks over them.
+// ---------------------------------------------------------------------------
+require_once __DIR__ . '/edit-field-optouts.php';
+
+/**
+ * What a post of an opt-out input may write, from the pinned allowlist.
+ *
+ * @param string $class the page class name in RATCHET_OPTOUTS, such as Site
+ * @param string $name  the input name
+ * @param array  $map   the model's $databaseFields (key => column)
+ *
+ * @return array|null ['columns' => raw column names, sorted, 'tables' => other
+ *                    tables, sorted], or null when the input is not listed
+ */
+function efdOptOut($class, $name, array $map)
+{
+    $entry = RATCHET_OPTOUTS[$class][$name] ?? null;
+    if (null === $entry) {
+        return null;
+    }
+    $writes = efoParseWrites($entry[1]);
+    if (null === $writes) {
+        return null;
+    }
+    $columns = [];
+    foreach ($writes['columns'] as $column) {
+        $columns[] = $map[$column] ?? $column;
+    }
+    sort($columns);
+    return ['columns' => $columns, 'tables' => $writes['tables']];
+}
+
+/**
+ * The General tab form of the page, as rendered for the seeded row.
+ *
+ * @param array $cfg the page's config (class, node, tab)
+ *
+ * @return \DOMElement|null
+ */
+function efdGeneralForm(array $cfg)
+{
+    foreach (efdForms(efdParse(efdRender($cfg['class'], $cfg['node'])), $cfg['node']) as list($tab, $form)) {
+        if ($tab === $cfg['tab']) {
+            return $form;
+        }
+    }
+    return null;
+}
+
+/**
+ * Seed the fixture, run one post, and read what changed.
+ *
+ * @param \PDO  $pdo     the connection
+ * @param array $cfg     the page's config
+ * @param bool  $checked which fixture
+ * @param array $post    the POST fields
+ *
+ * @return array [status, error, changed columns of the edited row, changed
+ *               other tables]
+ */
+function efdSeededPost(\PDO $pdo, array $cfg, $checked, array $post)
+{
+    ($cfg['seed'])($pdo, $checked);
+    $before = efdRow($pdo, $cfg['table'], $cfg['idCol']);
+    $siblings = efdSiblings($pdo, $cfg['table']);
+    list($status, $error) = efdPost($cfg['class'], $cfg['node'], $cfg['tab'], efdBrowserPost($post));
+    return [
+        $status,
+        $error,
+        efdChangedColumns($before, efdRow($pdo, $cfg['table'], $cfg['idCol'])),
+        efdSiblingDiff($siblings, efdSiblings($pdo, $cfg['table']))
+    ];
+}
+
+/**
+ * Every element of the General form, in each fixture state: the form as
+ * rendered writes nothing, each declared element writes exactly its column,
+ * and each opt-out writes exactly what RATCHET_OPTOUTS says.
+ *
+ * Config keys: label, class (the stubbed page), node, tab, model, optClass,
+ * table, idCol, seed (fn(\PDO, bool $checked)), names (the input names the
+ * form posts), known (name => value or fn($current), as efdChanged()),
+ * siblings (tables an edit may also write, default ['history']), states
+ * (list of $checked values, default [true, false]).
+ *
+ * @param FogChecks $t   the checks
+ * @param \PDO      $pdo the connection
+ * @param array     $cfg the page's config
+ *
+ * @return void
+ */
+function efdGeneralChecks(FogChecks $t, \PDO $pdo, array $cfg)
+{
+    $map = efdKeys($cfg['model']);
+    $audit = $cfg['siblings'] ?? ['history'];
+    $label = $cfg['label'];
+    // One throwaway post first: the first request after the tables are made
+    // writes the hook event registry, and that is not an edit's doing.
+    ($cfg['seed'])($pdo, true);
+    $form = efdGeneralForm($cfg);
+    if (null !== $form) {
+        efdSeededPost($pdo, $cfg, true, efdDefaults(efdElements($form)));
+    }
+    foreach ($cfg['states'] ?? [true, false] as $checked) {
+        $state = $label . ($checked ? ' (checked)' : ' (unchecked)');
+        ($cfg['seed'])($pdo, $checked);
+        $form = efdGeneralForm($cfg);
+        $t->check("$state: the page has a General form", null !== $form);
+        if (null === $form) {
+            continue;
+        }
+        $rows = efdElements($form);
+        $names = array_values(array_unique(array_map(function ($r) {
+            return $r['name'];
+        }, $rows)));
+        sort($names);
+        $want = $cfg['names'];
+        sort($want);
+        $t->check("$state: the form posts exactly [" . implode(',', $want) . '] [' . implode(',', $names) . ']', $want === $names);
+
+        list($status, $error, $changed, $sib) = efdSeededPost($pdo, $cfg, $checked, efdDefaults($rows));
+        $t->check(
+            "$state: the form as rendered saves (202) and writes nothing"
+            . ($changed ? ' [wrote ' . implode(',', $changed) . ']' : '') . ('' !== $error ? " [$status $error]" : ''),
+            202 === $status && [] === $changed
+        );
+        $t->check(
+            "$state: the form as rendered writes no other table but the audit row" . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+            [] === array_diff($sib, $audit)
+        );
+
+        foreach ($rows as $i => $r) {
+            $el = $r['el'];
+            $tagged = $el->hasAttribute('data-fog-field') ? $el->getAttribute('data-fog-field') : null;
+            $optout = $el->hasAttribute('data-fog-no-field');
+            $what = "$state: changing " . $r['name'];
+            if (null === $tagged && !$optout) {
+                $t->check("$what: the element carries neither tag", false);
+                continue;
+            }
+            list($status, $error, $changed, $sib) = efdSeededPost(
+                $pdo,
+                $cfg,
+                $checked,
+                efdChanged($rows, $i, $cfg['known'] ?? [])
+            );
+            $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
+            if (null !== $tagged) {
+                $t->check(
+                    "$what writes exactly the column of $tagged (" . ($map[$tagged] ?? '?') . ")$shown",
+                    isset($map[$tagged]) && 202 === $status && [$map[$tagged]] === $changed
+                );
+                $t->check(
+                    "$what writes no other table but the audit row" . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+                    [] === array_diff($sib, $audit)
+                );
+            } else {
+                $writes = efdOptOut($cfg['optClass'], $r['name'], $map);
+                $t->check("$what: the opt-out is on the allowlist with a writes value", null !== $writes);
+                $writes = $writes ?? ['columns' => [], 'tables' => []];
+                $t->check(
+                    "$what (opt-out) writes exactly its allowlisted columns ["
+                    . implode(',', $writes['columns']) . "]$shown",
+                    202 === $status && $writes['columns'] === $changed
+                );
+                $t->check(
+                    "$what (opt-out) writes exactly its allowlisted tables ["
+                    . implode(',', $writes['tables']) . '] besides the audit row'
+                    . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+                    $writes['tables'] === array_values(array_diff($sib, $audit))
+                );
+            }
+        }
+    }
+}
+
+/**
+ * One stale-baseline post. The page loads, another admin then changes the
+ * conflict column, and this user changes the same column to another value.
+ *
+ * Config keys besides those of efdGeneralChecks(): conflictKey (the model key
+ * both admins change), conflictInput (its input name), and optionally
+ * conflictOther and conflictMine (the two values, when the column validates),
+ * and conflictChecked (the fixture state to seed, default false).
+ *
+ * @param \PDO  $pdo       the connection
+ * @param array $cfg       the page's config
+ * @param array $extraPost fields added to the post, such as a ticked box; a
+ *                         null value removes the field (an unticked box)
+ *
+ * @return array status, error, body (the whole response), before (the edited
+ *               row once the other admin has written), after (the row after
+ *               the post), written (the other tables the post wrote)
+ */
+function efdStaleConflict(\PDO $pdo, array $cfg, array $extraPost = [])
+{
+    ($cfg['seed'])($pdo, $cfg['conflictChecked'] ?? false);
+    $stale = efdBaseline($cfg['class'], $cfg['node']);
+    $column = efdKeys($cfg['model'])[$cfg['conflictKey']];
+    $pdo->prepare("UPDATE `{$cfg['table']}` SET `$column` = ? WHERE `{$cfg['idCol']}` = 1")
+        ->execute([$cfg['conflictOther'] ?? 'changed by another admin']);
+    $post = $extraPost + [$cfg['conflictInput'] => $cfg['conflictMine'] ?? 'changed by me']
+        + efdDefaults(efdElements(efdGeneralForm($cfg)));
+    // A null value in $extraPost removes the field, as an unticked box does.
+    foreach ($extraPost as $name => $value) {
+        if (null === $value) {
+            unset($post[$name]);
+        }
+    }
+    $post['fog_base'] = json_encode($stale);
+    $before = efdRow($pdo, $cfg['table'], $cfg['idCol']);
+    $siblings = efdSiblings($pdo, $cfg['table']);
+    $GLOBALS['efd_last_body'] = '';
+    list($status, $error) = efdPost($cfg['class'], $cfg['node'], $cfg['tab'], efdBrowserPost($post));
+    return [
+        'status' => $status,
+        'error' => $error,
+        'body' => (string)$GLOBALS['efd_last_body'],
+        'before' => $before,
+        'after' => efdRow($pdo, $cfg['table'], $cfg['idCol']),
+        'written' => efdSiblingDiff($siblings, efdSiblings($pdo, $cfg['table']))
+    ];
+}
+
+/**
+ * The checks every page's stale-baseline post must pass: 409, the row as the
+ * other admin left it, no other table written but the activity log and the
+ * failure hook event, the conflict named, and no secret in the body.
+ *
+ * @param FogChecks $t       the checks
+ * @param array     $cfg     the page's config
+ * @param array     $r       the result of efdStaleConflict()
+ * @param array     $secrets values that must not appear in the body
+ *
+ * @return void
+ */
+function efdConflictChecks(FogChecks $t, array $cfg, array $r, array $secrets = [])
+{
+    $label = $cfg['label'];
+    $t->check("$label conflict: a stale baseline answers 409 [{$r['status']} {$r['error']}]", 409 === $r['status']);
+    $t->check(
+        "$label conflict: the row is as the other admin left it",
+        [] === efdChangedColumns($r['before'], $r['after'])
+    );
+    $t->check(
+        "$label conflict: no table is written but the activity log and the failure hook event [" . implode(',', $r['written']) . ']',
+        [] === array_diff($r['written'], ['history', 'hookEvents'])
+    );
+    $t->check(
+        "$label conflict: the response names the conflicting key {$cfg['conflictKey']}",
+        false !== strpos($r['body'], $cfg['conflictKey'])
+    );
+    foreach ($secrets as $secret) {
+        $t->check("$label conflict: the response body does not hold the secret '$secret'", false === strpos($r['body'], $secret));
+    }
+    $t->check("$label conflict: the body is not empty", '' !== $r['body']);
 }

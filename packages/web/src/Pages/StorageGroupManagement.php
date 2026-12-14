@@ -239,6 +239,7 @@ class StorageGroupManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
+        // Each input declares the model key it writes (#2748).
         $fields = [
             self::makeLabel(
                 $labelClass,
@@ -251,7 +252,11 @@ class StorageGroupManagement extends FOGPage
                 'text',
                 'storagegroup',
                 $storagegroup,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -263,7 +268,9 @@ class StorageGroupManagement extends FOGPage
                 _('Storage Group Description'),
                 'description',
                 $description,
-                false
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -275,7 +282,9 @@ class StorageGroupManagement extends FOGPage
                 _('One IP or CIDR range per line (or comma separated)'),
                 'trustedcidrs',
                 $trustedcidrs,
-                false
+                false,
+                false,
+                self::fogField('trustedcidrs')
             )
         ];
 

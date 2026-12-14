@@ -304,7 +304,9 @@ $t->check(
  */
 $t->check('importText() no longer reads CSV with a 1000 byte limit', strpos($body, 'fgetcsv($fh, 1000') === false);
 $t->check('importText() reads CSV through one row source', substr_count($body, "fgetcsv(\$fh, 0, ',')") === 1);
-$t->check('importText() takes every row from $nextRow()', substr_count($body, '$nextRow()') === 3);
+// Four reads: the first row, the first data row, the next row of the loop, and
+// the site check that reads every row of a restricted host import ahead of it.
+$t->check('importText() takes every row from $nextRow()', substr_count($body, '$nextRow()') === 4);
 
 // What the limit did: a row over 1000 bytes split in two.
 $long = str_repeat('x', 1500);

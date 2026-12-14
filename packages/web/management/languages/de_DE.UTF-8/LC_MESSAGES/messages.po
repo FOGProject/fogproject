@@ -986,6 +986,9 @@ msgstr ""
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
+msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -3577,6 +3580,14 @@ msgstr "plane Power"
 msgid "Clear selected"
 msgstr "Ausgewählte löschen"
 
+#, fuzzy
+msgid "Cleared the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Cleared the catch-all site (site deleted)"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
@@ -3877,6 +3888,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Could not apply %s: %s"
 msgstr "Aktualisieren des Hosts fehlgeschlagen"
+
+#, fuzzy
+msgid "Could not check for the catch-all site, so the change is refused"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
@@ -11370,6 +11385,14 @@ msgstr "Sie dürfen nur"
 msgid "Only an administrator may grant full access."
 msgstr "Admingruppe"
 
+#, fuzzy
+msgid "Only an unrestricted user can change the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Only an unrestricted user can delete the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
 msgstr ""
 
@@ -12699,8 +12722,35 @@ msgstr ""
 msgid "Refused"
 msgstr ""
 
+#, fuzzy
+msgid "Refused: could not check for the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 msgid "Refused: the change to this retention window could not be recorded in the audit log, and shortening a window that cannot be recorded is exactly what the audit log is for"
 msgstr ""
+
+msgid "Refused: the site is not one of the caller's sites"
+msgstr ""
+
+#, php-format
+msgid "Refused: tried to add %s %d, which the caller cannot see"
+msgstr ""
+
+#, fuzzy
+msgid "Refused: tried to change the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Refused: tried to clear the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Refused: tried to delete the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Refused: tried to set the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
@@ -14237,6 +14287,10 @@ msgstr "Service-Update fehlgeschlagen"
 msgid "Set on all"
 msgstr "Service-Update fehlgeschlagen"
 
+#, fuzzy
+msgid "Set the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 msgid "Set the options on Windows DHCP and others."
 msgstr ""
 
@@ -14496,6 +14550,9 @@ msgstr "Speicherknoten erstellt"
 #, fuzzy
 msgid "Site added!"
 msgstr "Drucker hinzugefügt"
+
+msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
 
 #, fuzzy
 msgid "Site only"
@@ -19985,6 +20042,12 @@ msgstr ""
 
 msgid "You are only allowed to assign"
 msgstr "Sie dürfen nur zuweisen"
+
+msgid "You can add only the objects you can see to a site"
+msgstr ""
+
+msgid "You can change only the sites you belong to"
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""

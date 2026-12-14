@@ -13,7 +13,12 @@
 
 namespace FOG\Items;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Managers\SiteHostMemberManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
 /**
@@ -283,6 +288,62 @@ class Site extends FOGController
      */
     public function save()
     {
+        // Changing the name, the description, the members or the grants of a
+        // site that exists is refused here, before parent::save() writes
+        // anything, unless the caller is unrestricted or the site is one of
+        // their own and not the catch-all. Every path funnels through this
+        // save(): the General tab and the six association tabs of the site
+        // edit page, REST PUT/PATCH, and the grant tabs of the role and user
+        // group pages (assocPostInverse()). A new site (no id yet) has no
+        // members to protect.
+        if ((int)$this->get('id') > 0) {
+            // A rename or a description change is the same decision as a
+            // member or grant change, so one loop makes the one decision.
+            foreach (
+                [
+                    'name', 'description',
+                    'users', 'hosts', 'groups', 'usergroups',
+                    'grantroles', 'grantusergroups'
+                ] as $list
+            ) {
+                if ($this->isDirty($list)) {
+                    self::assertCanManage(
+                        [(int)$this->get('id')],
+                        'site.edit'
+                    );
+                    break;
+                }
+            }
+            // A restricted caller may add an object to the site only if
+            // they can already see it. Adding a host from another site to
+            // their own would give them reach over it. Checked before
+            // parent::save() writes, so a refusal changes nothing.
+            foreach (
+                [
+                    'users' => 'user', 'hosts' => 'host',
+                    'groups' => 'group', 'usergroups' => 'usergroup'
+                ] as $list => $node
+            ) {
+                if (!$this->isDirty($list)) {
+                    continue;
+                }
+                // The added ids are the list against what this object first
+                // read (assocBaseline), the same snapshot assocSetter() diffs
+                // against. A site built from an array, not loaded from its
+                // row, has no snapshot, so that case reads the stored list.
+                $stored = array_key_exists($list, $this->assocBaseline)
+                    ? $this->assocBaseline[$list]
+                    : (new self((int)$this->get('id')))->get($list);
+                self::assertCanSee(
+                    $node,
+                    array_diff(
+                        self::positiveIntIds($this->get($list)),
+                        self::positiveIntIds($stored)
+                    ),
+                    (int)$this->get('id')
+                );
+            }
+        }
         // Propagated, not discarded. parent::save() returns false on
         // failure, and an override that returns $this regardless makes
         // every caller's `if (!$obj->save())` unreachable -- the create
@@ -528,8 +589,19 @@ class Site extends FOGController
      * malformed row, not a request for two sites, and taking the first is
      * what the retired Site plugin did.
      *
-     * Written through the Site entity rather than by inserting rows so it
-     * shares the deduplication and the cascade the Site page goes through.
+     * The import reaches this only for a host it has just created: a row
+     * that names a host that exists, by name or by mac, fails before its
+     * associations are applied. That host is in no site yet, so its row is
+     * written directly, as a create form writes a new object's site
+     * (FOGPagePost::siteTabPost()). Site::save() would refuse it:
+     * assertCanSee() refuses a host in no site to a caller outside the
+     * catch-all, so a restricted import into the caller's own site made the
+     * host with no site. The site itself is still gated: importText() runs
+     * assertCanManage() on every row's site before any row is written.
+     *
+     * No caller passes a host that is already in a site today. The branch
+     * that handles one is defensive: such a host goes through Site::save(),
+     * so its gates (assertCanManage() and assertCanSee()) still apply.
      *
      * @param object $host the host being imported
      * @param array  $ids  the resolved site ids
@@ -544,16 +616,412 @@ class Site extends FOGController
             return;
         }
         $wanted = $ids[0];
-        foreach (self::hostSiteIDs($hostID) as $current) {
+        $currentIDs = self::hostSiteIDs($hostID);
+        foreach ($currentIDs as $current) {
             if ($current === $wanted) {
                 return;
             }
             (new Site($current))->removeHost([$hostID])->save();
         }
         $site = new Site($wanted);
-        if ($site->isValid()) {
-            $site->addHost([$hostID])->save();
+        if (!$site->isValid()) {
+            return;
         }
+        if (count($currentIDs) > 0) {
+            $site->addHost([$hostID])->save();
+            return;
+        }
+        (new SiteHostMemberManager())->insertBatch(
+            ['hostID', 'siteID'],
+            [[$hostID, $wanted]]
+        );
+    }
+    /**
+     * Refuses a delete of the catch-all site by anyone but an unrestricted user.
+     *
+     * Deleting the catch-all site clears the flag, and only an unrestricted
+     * user may set or clear it. Called by Route::deletemass() for every
+     * site delete, before any write, with the ids the call deletes, so a mass
+     * delete that includes the catch-all is refused whole. A refusal writes a
+     * DENIED 'site.catchall' audit row. A machine request with no principal
+     * is not unrestricted, so it is refused.
+     *
+     * @param array $ids the site ids being deleted
+     *
+     * @throws \Exception code 403 when the caller is not unrestricted
+     *
+     * @return array|null the catch-all site's id and name when this delete
+     *                    includes it and the caller may, for
+     *                    auditCatchAllDeleted(); null when it does not
+     */
+    public static function assertCatchAllDeletable(array $ids)
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if (count($ids) < 1) {
+            return null;
+        }
+        // Read straight from the table. SiteScope::catchAllID() answers 0 on
+        // a query error, which would read as "none of these is the catch-all".
+        $found = self::_catchAllAmong($ids);
+        if (Authorization::isUnrestricted()) {
+            // Nothing is refused, so this only feeds the audit row. A lookup
+            // that failed still gets a row: the delete may have cleared the
+            // flag, and every change of the flag is audited.
+            if (null === $found) {
+                return [
+                    'id' => 0,
+                    'name' => '',
+                    'text' => _('Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site')
+                ];
+            }
+            if (count($found) < 1) {
+                return null;
+            }
+            $catchAllID = (int)$found[0];
+            return [
+                'id' => $catchAllID,
+                'name' => (string)(new self($catchAllID))->get('name')
+            ];
+        }
+        // Fails closed: a lookup that cannot answer refuses the delete.
+        if (is_array($found) && count($found) < 1) {
+            // None of these is the catch-all. A restricted user may still
+            // delete only a site they belong to, and this is the one point
+            // every site delete passes through (REST, UI single and mass,
+            // Site::destroy()), so the membership rule is checked here and
+            // not in a second place. Refuses before any write.
+            self::_assertMember($ids, 'site.delete');
+            return null;
+        }
+        throw self::_catchAllRefusal($found, 'site.delete', true);
+    }
+    /**
+     * Writes the DENIED row and builds the 403 of a refused change of the
+     * catch-all flag itself (SiteManagement). The caller throws what this
+     * returns.
+     *
+     * @param int    $id     the id of the site being edited
+     * @param string $name   its name
+     * @param bool   $wanted true if the box was ticked
+     *
+     * @return \Exception code 403
+     */
+    public static function catchAllFlagRefusal($id, $name, $wanted)
+    {
+        return self::_refuseCatchAll(
+            (int)$id,
+            (string)$name,
+            'site.edit',
+            $wanted
+                ? _('Refused: tried to set the catch-all site')
+                : _('Refused: tried to clear the catch-all site')
+        );
+    }
+    /**
+     * Writes the DENIED row and builds the 403 of a catch-all refusal.
+     *
+     * The one place both gates (a delete and a change of name, description,
+     * members or grants) refuse the catch-all, or refuse because the lookup
+     * could not answer. The caller throws what this returns.
+     *
+     * @param array|null $found      _catchAllAmong()'s answer; null when the
+     *                               lookup failed
+     * @param string     $permission the permission the action needed
+     * @param bool       $deleting   true for a delete, false for a change of
+     *                               name, description, members or grants
+     *
+     * @return \Exception code 403
+     */
+    private static function _catchAllRefusal($found, $permission, $deleting)
+    {
+        $catchAllID = is_array($found) ? (int)$found[0] : 0;
+        $name = $catchAllID > 0 ? (string)(new self($catchAllID))->get('name') : '';
+        $error = null;
+        if (!is_array($found)) {
+            $audit = _('Refused: could not check for the catch-all site');
+            $error = $deleting
+                ? _('Only an unrestricted user can delete the catch-all site')
+                : _('Could not check for the catch-all site, so the change is refused');
+        } elseif ($deleting) {
+            $audit = _('Refused: tried to delete the catch-all site');
+            $error = _('Only an unrestricted user can delete the catch-all site');
+        } else {
+            $audit = _('Refused: tried to change the catch-all site');
+        }
+        return self::_refuseCatchAll($catchAllID, $name, $permission, $audit, $error);
+    }
+    /**
+     * Writes the DENIED 'site.catchall' row and builds the 403.
+     *
+     * @param int         $id         the site id, 0 if none is known
+     * @param string      $name       the site name
+     * @param string      $permission the permission the action needed
+     * @param string      $audit      the audit row text
+     * @param string|null $error      the error text; null for the refusal of
+     *                                a change to the catch-all site
+     *
+     * @return \Exception code 403
+     */
+    private static function _refuseCatchAll(
+        $id,
+        $name,
+        $permission,
+        $audit,
+        $error = null
+    ) {
+        if (null === $error) {
+            $error = _('Only an unrestricted user can change the catch-all site');
+        }
+        self::auditSiteGate($id, $name, $permission, Audit::DENIED, $audit);
+        return new \Exception($error, HTTPResponseCodes::HTTP_FORBIDDEN);
+    }
+    /**
+     * Refuses a change to a site's name, description, members or grants by
+     * anyone who may not.
+     *
+     * Not-unrestricted users may change a site's name, description, members
+     * or grants only for a site they belong to, and never the catch-all site.
+     * A user with full access passes. The refusal is a 403 thrown before the
+     * caller writes,
+     * with one DENIED audit row. It fails closed: if the catch-all lookup or
+     * the caller's own site list cannot answer, the change is refused.
+     *
+     * The gate is off while the install has no real site (only the
+     * catch-all, or none). Site scoping is off then, so a change widens
+     * nothing, and the group and user group create pages preselect the
+     * catch-all. SiteScope::sitesInUse() answers true when its read fails, so
+     * a database fault keeps the gate on. The catch-all flag gate and the
+     * catch-all delete gate do not depend on this check.
+     *
+     * @param array  $siteIDs   the site ids the change touches
+     * @param string $permission the permission the change needed
+     *
+     * @throws \Exception code 403 when the caller may not change them
+     *
+     * @return void
+     */
+    public static function assertCanManage(array $siteIDs, $permission)
+    {
+        $ids = array_values(array_unique(self::positiveIntIds($siteIDs)));
+        if (count($ids) < 1 || Authorization::isUnrestricted()) {
+            return;
+        }
+        if (!SiteScope::sitesInUse()) {
+            return;
+        }
+        $found = self::_catchAllAmong($ids);
+        if (null === $found || count($found) > 0) {
+            throw self::_catchAllRefusal($found, $permission, false);
+        }
+        self::_assertMember($ids, $permission);
+    }
+    /**
+     * Refuses the add of objects the caller cannot already see.
+     *
+     * The visibility rule is SiteScope::filterInScope(), the one the lists
+     * and the single-object loads use: it passes every id for a full-access
+     * caller, for a caller in the catch-all, and while no real site exists,
+     * and it fails closed when the read fails. A refusal writes a DENIED
+     * 'site.manage' audit row.
+     *
+     * @param string $node   the object type (host|user|group|usergroup)
+     * @param array  $ids    the object ids being added
+     * @param int    $siteID the site they are added to, for the audit row
+     *
+     * @throws \Exception code 403 when one is not visible to the caller
+     *
+     * @return void
+     */
+    public static function assertCanSee($node, array $ids, $siteID = 0)
+    {
+        $siteID = (int)$siteID;
+        $ids = array_values(array_unique(self::positiveIntIds($ids)));
+        if (count($ids) < 1 || Authorization::isUnrestricted()) {
+            return;
+        }
+        $userID = self::_callerID();
+        $visible = $userID > 0 ?
+            SiteScope::filterInScope($node, $ids, $userID) :
+            [];
+        $outside = array_values(array_diff($ids, $visible));
+        if (count($outside) < 1) {
+            return;
+        }
+        self::auditSiteGate(
+            $siteID,
+            $siteID > 0 ? (string)(new self($siteID))->get('name') : '',
+            $node . '.edit',
+            Audit::DENIED,
+            sprintf(
+                _('Refused: tried to add %s %d, which the caller cannot see'),
+                $node,
+                $outside[0]
+            ),
+            'site.manage'
+        );
+        throw new \Exception(
+            _('You can add only the objects you can see to a site'),
+            HTTPResponseCodes::HTTP_FORBIDDEN
+        );
+    }
+    /**
+     * Refuses site ids the caller does not belong to.
+     *
+     * The membership half of assertCanManage(), for a caller that has already
+     * handled the catch-all (assertCatchAllDeletable()). Uses SiteScope's own
+     * list of the caller's sites, direct and inherited. An empty list, or a
+     * list that SiteScope could not read, refuses.
+     *
+     * @param array  $ids        positive site ids
+     * @param string $permission the permission the change needed
+     *
+     * @throws \Exception code 403 when one is not among the caller's sites
+     *
+     * @return void
+     */
+    protected static function _assertMember(array $ids, $permission)
+    {
+        $userID = self::_callerID();
+        $own = $userID > 0 ? SiteScope::userSiteIDs($userID) : [];
+        $outside = array_values(array_diff($ids, $own));
+        if (
+            $userID > 0
+            && count($outside) < 1
+            && !SiteScope::sitesUnreadable($userID)
+        ) {
+            return;
+        }
+        $outsideID = count($outside) > 0 ? (int)$outside[0] : (int)$ids[0];
+        self::auditSiteGate(
+            $outsideID,
+            (string)(new self($outsideID))->get('name'),
+            $permission,
+            Audit::DENIED,
+            _('Refused: the site is not one of the caller\'s sites'),
+            'site.manage'
+        );
+        throw new \Exception(
+            _('You can change only the sites you belong to'),
+            HTTPResponseCodes::HTTP_FORBIDDEN
+        );
+    }
+    /**
+     * The signed-in caller's user id, 0 when there is none.
+     *
+     * @return int
+     */
+    private static function _callerID()
+    {
+        return (
+            self::$FOGUser instanceof User && self::$FOGUser->isValid() ?
+            (int)self::$FOGUser->get('id') :
+            0
+        );
+    }
+    /**
+     * Which of these site ids is the catch-all, read straight from the table.
+     *
+     * @param array $ids the site ids, all positive ints, at least one
+     *
+     * @return array|null the ids that hold the flag; null if the query failed
+     */
+    protected static function _catchAllAmong(array $ids)
+    {
+        $params = [];
+        foreach ($ids as $i => $id) {
+            $params['id' . $i] = (int)$id;
+        }
+        try {
+            $res = self::$DB->query(
+                'SELECT `siteID` FROM `sites` WHERE `siteID` IN (:'
+                . implode(', :', array_keys($params))
+                . ') AND `siteCatchAll` IS NOT NULL',
+                [],
+                $params
+            );
+            if (false !== $res->error) {
+                return null;
+            }
+            $res = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+            if (false !== $res->error) {
+                return null;
+            }
+            $rows = $res->get();
+        } catch (\Exception $e) {
+            return null;
+        }
+        if (!is_array($rows)) {
+            return null;
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && isset($row['siteID'])) {
+                $out[] = (int)$row['siteID'];
+            }
+        }
+        return $out;
+    }
+    /**
+     * Writes one site gate audit row: type site.catchall by default, or
+     * site.manage, with the outcome ALLOWED or DENIED.
+     *
+     * A refusal first marks the request's own gate row denied, because the
+     * router skips that for a 403. Whatever the row is, it is written aside,
+     * so the change rows later in the request stay on the gate row.
+     *
+     * @param int    $id         the site id, 0 if none is known
+     * @param string $name       the site name
+     * @param string $permission the permission the action needed
+     * @param string $outcome    an Audit outcome constant
+     * @param string $text       the row text
+     * @param string $type       the audit type; site.manage for a refusal of
+     *                           a site the caller does not belong to
+     *
+     * @return object|false the AuditLog row, or false if it did not store
+     */
+    public static function auditSiteGate(
+        $id,
+        $name,
+        $permission,
+        $outcome,
+        $text,
+        $type = 'site.catchall'
+    ) {
+        if (Audit::DENIED === $outcome) {
+            Audit::markOutcome(Audit::DENIED, $text);
+        }
+        return Audit::recordAside(
+            [
+                'type' => $type,
+                'subjectType' => 'site',
+                'subjectID' => (int)$id,
+                'subjectLabel' => (string)$name,
+                'permission' => $permission,
+                'outcome' => $outcome,
+                'text' => $text
+            ]
+        );
+    }
+    /**
+     * Records that an unrestricted user deleted the catch-all site.
+     *
+     * Called after the delete landed.
+     *
+     * @param array $info what assertCatchAllDeletable() returned
+     *
+     * @return void
+     */
+    public static function auditCatchAllDeleted(array $info)
+    {
+        // The flag moved with the row; the memo must not answer the old id.
+        SiteScope::forgetCaches();
+        self::auditSiteGate(
+            (int)$info['id'],
+            (string)$info['name'],
+            'site.delete',
+            Audit::ALLOWED,
+            (string)($info['text'] ?? _('Cleared the catch-all site (site deleted)'))
+        );
     }
     /**
      * Destroy this particular object.

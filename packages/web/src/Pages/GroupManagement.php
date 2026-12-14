@@ -223,7 +223,7 @@ class GroupManagement extends FOGPage
                     );
                 }
                 // Before the insert, so a refused post creates nothing.
-                $this->assertPostedSiteExists();
+                $this->assertPostedSiteAllowed('group');
                 $Group = (new Group())
                     ->set('name', $group)
                     ->set('description', $description)

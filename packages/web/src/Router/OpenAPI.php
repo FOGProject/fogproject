@@ -2429,6 +2429,17 @@ class OpenAPI extends FOGBase
                                 ]
                             ]
                         ],
+                        '403' => [
+                            'description' => _('A host import by a caller '
+                                . 'without full access, when a row names the '
+                                . 'catch-all or a site the caller does not '
+                                . 'belong to. Nothing is imported.'),
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => self::_importErrorSchema()
+                                ]
+                            ]
+                        ],
                         '500' => [
                             'description' => _('The import failed on the '
                                 . 'server.'),

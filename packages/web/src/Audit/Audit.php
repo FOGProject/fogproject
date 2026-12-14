@@ -334,6 +334,26 @@ class Audit extends FOGBase
         return $audit;
     }
     /**
+     * Records one action that is not the request's own gate row.
+     *
+     * record() makes its row the request's current header, which is where
+     * the change rows of the rest of the request attach. A side row (a
+     * second fact about the request, such as a refused flag change) must not
+     * take that place, so the header that was current stays current.
+     *
+     * @param array $row as record()
+     *
+     * @return object|false as record()
+     */
+    public static function recordAside(array $row)
+    {
+        $keep = self::$_current;
+        $audit = self::record($row);
+        self::$_current = $keep;
+
+        return $audit;
+    }
+    /**
      * The header this request wrote at its authorization gate.
      *
      * Merge 6 hangs change rows off it: the model layer knows WHAT changed

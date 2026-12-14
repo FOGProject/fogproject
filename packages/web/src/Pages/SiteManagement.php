@@ -13,6 +13,9 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Items\Site;
 use FOG\Managers\SiteManager;
@@ -39,6 +42,13 @@ class SiteManagement extends FOGPage
      * @var string
      */
     public $node = 'site';
+    /**
+     * A catch-all change waiting for the site to save: true to make this site
+     * the catch-all, false to clear it, null for no change.
+     *
+     * @var bool|null
+     */
+    protected $pendingCatchAll = null;
     /**
      * Constructor.
      *
@@ -203,7 +213,11 @@ class SiteManagement extends FOGPage
                 'text',
                 'site',
                 $site,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -214,12 +228,17 @@ class SiteManagement extends FOGPage
                 'description',
                 _('Site Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             // A checkbox rather than a button, because the flag has two
             // directions and a button only has one. The value never reaches
             // save() either way -- makeCatchAll() writes the column in SQL,
-            // for the reasons in Site::$additionalFields.
+            // for the reasons in Site::$additionalFields. It opts out of the
+            // column identity (#2748): it is not a $databaseFields key, and
+            // making a site the catch-all also clears the previous one.
             self::makeLabel(
                 $labelClass,
                 'catchall',
@@ -235,7 +254,8 @@ class SiteManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $this->obj->isCatchAll() ? 'checked' : ''
+                ($this->obj->isCatchAll() ? 'checked' : '')
+                . self::fogNoField()
             )
         ];
 
@@ -320,23 +340,111 @@ class SiteManagement extends FOGPage
             throw new \Exception(_('A site already exists with this name!'));
         }
 
-        $this->obj
-            ->set('name', $site)
-            ->set('description', $description);
-
         // Set through the model, which clears the incumbent in the same
-        // transaction. Applied here rather than left to the save() below
-        // because save() drops null-valued fields -- unticking the box
-        // would otherwise report success and change nothing.
+        // transaction. Not left to save() because save() drops null-valued
+        // fields -- unticking the box would otherwise report success and
+        // change nothing.
         //
         // Only written when it actually changed: makeCatchAll(true) on the
         // site that already holds the flag would clear every OTHER site's
         // and rewrite its own for no reason, and an unticked box on a site
         // that was never the catch-all would run an UPDATE per save.
-        $wanted = (bool)filter_input(INPUT_POST, 'catchall');
+        //
+        // Recorded here and applied by applyPendingCatchAll() after save(),
+        // as RegProfile does with its next number. Run before save(), it
+        // moved the catch-all, and cleared the previous catch-all site, even
+        // when the save was then refused (an edit conflict, 409) or failed
+        // (GH-1830; the same fix as StorageNode _makeSoleMaster, #2748 3b).
+        $this->pendingCatchAll = null;
+        // The box is rendered with value="", so a ticked box posts an empty
+        // string and an unticked box posts nothing. Presence is the signal;
+        // casting the value to bool read every tick as unticked.
+        $wanted = null !== filter_input(INPUT_POST, 'catchall');
         if ($wanted !== $this->obj->isCatchAll()) {
-            $this->obj->makeCatchAll($wanted);
+            // The catch-all flag widens or narrows every member's access, so
+            // only an unrestricted user may move it. A site-scoped site.edit
+            // holder could otherwise widen their own access. Refused here,
+            // before save(), so nothing is written: not the name, not the
+            // description, not the flag. An unchanged box is not a change
+            // and never reaches this branch.
+            if (!Authorization::isUnrestricted()) {
+                $this->refuseCatchAllChange($wanted);
+            }
+            $this->pendingCatchAll = $wanted;
         }
+        // After the gate above, so a refused change leaves the model as it
+        // loaded and the DENIED audit row names the stored site name.
+        $this->obj
+            ->set('name', $site)
+            ->set('description', $description);
+    }
+    /**
+     * Records a refused catch-all change and throws the 403.
+     *
+     * @param bool $wanted true if the user tried to set the flag
+     *
+     * @throws \Exception code 403, always
+     *
+     * @return void
+     */
+    protected function refuseCatchAllChange($wanted)
+    {
+        throw Site::catchAllFlagRefusal(
+            (int)$this->obj->get('id'),
+            (string)$this->obj->get('name'),
+            (bool)$wanted
+        );
+    }
+    /**
+     * Moves the catch-all flag after the site saved.
+     *
+     * Runs after save() so a refused or failed save leaves the flag, and the
+     * previous catch-all site, alone.
+     *
+     * @return void
+     */
+    protected function applyPendingCatchAll()
+    {
+        if (null === $this->pendingCatchAll) {
+            return;
+        }
+        $wanted = $this->pendingCatchAll;
+        $this->pendingCatchAll = null;
+        // Read before makeCatchAll(), which clears the previous holder.
+        // Forgotten first: the memo may predate this request's reads.
+        SiteScope::forgetCaches();
+        $previousID = $wanted ? (int)SiteScope::catchAllID() : 0;
+        $this->obj->makeCatchAll($wanted);
+        // One header for the change; a change row for this site and, when
+        // setting moved the flag off another site, one for that site too.
+        $audit = Site::auditSiteGate(
+            (int)$this->obj->get('id'),
+            (string)$this->obj->get('name'),
+            'site.edit',
+            Audit::ALLOWED,
+            $wanted
+                ? _('Set the catch-all site')
+                : _('Cleared the catch-all site')
+        );
+        Audit::changes(
+            $audit,
+            $this->obj,
+            (int)$this->obj->get('id'),
+            ['catchall' => $wanted ? [null, 1] : [1, null]]
+        );
+        if ($previousID > 0) {
+            Audit::changes(
+                $audit,
+                'Site',
+                $previousID,
+                ['catchall' => [1, null]],
+                (string)(new Site($previousID))->get('name')
+            );
+        }
+        // SiteScope memoizes the catch-all id and the sites-in-use answer for
+        // the request. The flag just moved, so the rest of this request
+        // (hooks, the response) must not read the old one.
+        SiteScope::forgetCaches();
     }
     /**
      * Presents the hosts list.
@@ -646,6 +754,7 @@ class SiteManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Site update failed!'));
                 }
+                $this->applyPendingCatchAll();
             }
         );
     }
