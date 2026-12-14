@@ -1228,9 +1228,10 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("router $label: description-only join over [own, stranger]: no description changed [" . json_encode($siteNames($rpdo)) . ']', '' === $siteNames($rpdo)[1][1] && '' === $siteNames($rpdo)[3][1]);
     $t->check("router $label: description-only join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
 
-    // "%" used to resolve through the LIKE to every site. The ids must be
-    // whole numbers now (#2843): the join answers 400 before it reads or
-    // writes a site, so no denied row is written either.
+    // "%" used to resolve through the LIKE to every site. A non-digit id is
+    // refused with 400 now (#2843), before the join reads or writes a site,
+    // so no denied row is written either. The resolved-id site.manage
+    // pre-check is covered by the [own, stranger] cases above.
     $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":"%","description":"efjoindesc"}', 'site.edit');
     $t->check("router $label: a restricted PUT /site/join with ids '%' answers 400 [{$r['status']}]", 400 === $r['status']);
     $descs = array_column($siteNames($rpdo), 1);

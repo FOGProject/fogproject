@@ -10724,8 +10724,7 @@ class Route extends FOGBase
             // be checked as one id and stored as another. A caller with no
             // bound (scopedObjectIDs() null) keeps the old behavior, so an
             // admin or a site-less install sees no change.
-            if (!is_int($id)
-                && !(is_string($id) && ctype_digit($id))
+            if (!self::_isWholeId($id)
                 && null !== Authorization::scopedObjectIDs($node)
             ) {
                 throw new \Exception(
@@ -12210,10 +12209,7 @@ class Route extends FOGBase
                 continue;
             }
             $id = $vars->$field;
-            if (null === $id || '' === $id
-                || is_int($id)
-                || (is_string($id) && ctype_digit($id))
-            ) {
+            if (null === $id || '' === $id || self::_isWholeId($id)) {
                 continue;
             }
             throw new \Exception(
@@ -17905,46 +17901,52 @@ class Route extends FOGBase
         }
     }
     /**
-     * The ids a PUT join body names, as whole positive numbers (#2843).
+     * Whether a request value is a whole number: an int, or a string of
+     * digits only (#2843).
      *
-     * listem() compiles a '%' or '*' in a scalar filter value to LIKE, so an
-     * id of '%' would name every row of the class and the bulk edit would
-     * write them all. The body must hold a non-empty list of ints or digit
-     * strings, each at least 1. Anything else answers 400, with nothing read
-     * or written. The exception reaches joining()'s _sendCaught(), as the
-     * other join refusals do.
+     * @param mixed $id The value from the request body.
+     *
+     * @return bool
+     */
+    private static function _isWholeId($id)
+    {
+        return is_int($id) || (is_string($id) && ctype_digit($id));
+    }
+    /**
+     * The ids a PUT join body names, as ints (#2843).
+     *
+     * _buildSql() compiles a '%' in a scalar filter value to LIKE, so an id
+     * of '%' would name every row of the class and the bulk edit would write
+     * them all. An absent ids is an empty list: nothing matches, as before.
+     * Every element of a list must be a whole number (_isWholeId()); an int
+     * of 0 or less is kept and matches nothing, as before. Anything else
+     * answers 400, with nothing read or written. The exception reaches
+     * joining()'s _sendCaught(), as the other join refusals do.
      *
      * @param object $vars The decoded request body.
      *
-     * @throws \Exception 400 when ids is not such a list.
+     * @throws \Exception 400 when ids holds a value that is not a whole number.
      *
      * @return array The ids as ints.
      */
     private static function _joinIds($vars)
     {
-        $raw = $vars->ids ?? null;
+        $raw = $vars->ids ?? [];
         $ids = [];
-        if (is_array($raw) && count($raw) > 0) {
+        if (is_array($raw)) {
             foreach ($raw as $id) {
-                if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
-                    $ids = [];
+                if (!self::_isWholeId($id)) {
+                    $ids = null;
                     break;
                 }
-                $whole = filter_var(
-                    $id,
-                    FILTER_VALIDATE_INT,
-                    ['options' => ['min_range' => 1]]
-                );
-                if (false === $whole) {
-                    $ids = [];
-                    break;
-                }
-                $ids[] = $whole;
+                $ids[] = (int)$id;
             }
+        } else {
+            $ids = null;
         }
-        if ([] === $ids) {
+        if (null === $ids) {
             throw new \Exception(
-                _('ids must be a non-empty list of whole numbers'),
+                _('Each id must be a whole number.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -17975,9 +17977,11 @@ class Route extends FOGBase
      */
     private static function _joiningUpdate($classname, $classVars, $vars)
     {
-        // Whole numbers only, before anything else reads the body: listem()
-        // compiles a '%' or '*' in an id to LIKE, so '%' named every row
-        // of the class (#2843).
+        // Whole numbers only, before anything else reads the body:
+        // _buildSql() compiles a '%' in a scalar id to LIKE, so '%' named
+        // every row of the class (#2843). '*' and '+' are not rewritten on
+        // this path (expandSearchWildcards() runs only for URL and search
+        // input), so they would have matched nothing.
         $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
@@ -18230,9 +18234,12 @@ class Route extends FOGBase
         $ids = [];
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
+            // A one-element list compiles to IN, an exact match. A scalar
+            // '%' in the name would compile to LIKE and match every group
+            // (#2843), where exists() above compares the name exactly.
             $id = Route::getIds(
                 $classname,
-                ['name' => $name]
+                ['name' => [$name]]
             );
             if ($exists) {
                 // An existing group is not net new: the hosts added below

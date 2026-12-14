@@ -3591,16 +3591,15 @@ class OpenAPI extends FOGBase
                         . 'in ids. Fields left out of the body keep their '
                         . 'current value on each object, so this edits rather '
                         . 'than replaces. It never creates anything, and it '
-                        . 'matches on nothing but the ids given: ids must be a '
-                        . 'non-empty list of whole numbers, and a body '
-                        . 'without one answers 400.'),
+                        . 'matches on nothing but the ids given: a body with '
+                        . 'no ids matches nothing and succeeds without '
+                        . 'changing anything.'),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
-                        self::_bodyNotObject() . ' ' . _('Or ids is not a '
-                            . 'non-empty list of whole numbers (each at least '
-                            . '1). A value such as "%" is refused, and nothing '
-                            . 'is written.')
+                        self::_bodyNotObject() . ' ' . _('Or an id is not a '
+                            . 'whole number, such as "%". Nothing is read or '
+                            . 'written.')
                     )
                     + ('host' === $class
                         ? self::_errorResponse(
@@ -4806,12 +4805,12 @@ class OpenAPI extends FOGBase
             'properties' => [
                 'ids' => [
                     'type' => 'array',
-                    'minItems' => 1,
-                    'items' => ['type' => 'integer', 'minimum' => 1],
+                    'items' => ['type' => 'integer'],
                     'description' => _('The objects to apply these values '
-                        . 'to. A whole number of 1 or more each. An empty, '
-                        . 'absent or non-numeric list answers 400 and edits '
-                        . 'nothing.')
+                        . 'to. A string of digits, such as "7", is also '
+                        . 'accepted. An empty or absent list matches nothing '
+                        . 'and edits nothing. A value that is not a whole '
+                        . 'number, such as "%", answers 400.')
                 ]
             ]
         ];

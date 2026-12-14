@@ -109,19 +109,20 @@ $join = function ($body) use ($classVars, $db, $writes) {
     return [$msg, $code, $reads, count($writes)];
 };
 
+// A value that is not a whole number is refused before any read or write.
 $refused = [
     'ids ["%"]' => ['ids' => ['%'], 'display' => 'x'],
     'ids ["*"]' => ['ids' => ['*'], 'display' => 'x'],
-    'ids []' => ['ids' => [], 'display' => 'x'],
     'ids ["1a"]' => ['ids' => ['1a'], 'display' => 'x'],
-    'ids [0]' => ['ids' => [0], 'display' => 'x'],
-    'ids [-1]' => ['ids' => [-1], 'display' => 'x'],
+    'ids ["-1"] (a string)' => ['ids' => ['-1'], 'display' => 'x'],
+    'ids [" 1"]' => ['ids' => [' 1'], 'display' => 'x'],
     'ids [1, "%"]' => ['ids' => [1, '%'], 'display' => 'x'],
     'ids "%" (a string)' => ['ids' => '%', 'display' => 'x'],
     'ids 5 (a number)' => ['ids' => 5, 'display' => 'x'],
     'ids [1.5]' => ['ids' => [1.5], 'display' => 'x'],
+    'ids [true]' => ['ids' => [true], 'display' => 'x'],
+    'ids [null]' => ['ids' => [null], 'display' => 'x'],
     'ids [[1]]' => ['ids' => [[1]], 'display' => 'x'],
-    'ids absent' => ['display' => 'x'],
 ];
 foreach ($refused as $label => $body) {
     list($msg, $code, $reads, $nWrites) = $join($body);
@@ -130,9 +131,79 @@ foreach ($refused as $label => $body) {
     $t->check("$label writes nothing (writes $nWrites)", 0 === $nWrites);
 }
 
-// Control: whole numbers, as int or digit string, run the join.
-list($msg, $code, $reads, $nWrites) = $join(['ids' => [1, '2'], 'display' => 'Whole']);
-$t->check("ids [1, \"2\"] is accepted (code $code, '$msg')", 0 === $code && '' === $msg);
-$t->check("ids [1, \"2\"] reads the users (reads $reads)", $reads > 0);
+// Absent, empty and non-positive ints keep the old answer: no error. The
+// fake database answers id 1 to any read, so only the code is pinned here.
+foreach ([
+    'ids absent' => ['display' => 'x'],
+    'ids []' => ['ids' => [], 'display' => 'x'],
+    'ids [0]' => ['ids' => [0], 'display' => 'x'],
+    'ids [-1]' => ['ids' => [-1], 'display' => 'x'],
+] as $label => $body) {
+    list($msg, $code) = $join($body);
+    $t->check("$label is not refused (code $code, '$msg')", 0 === $code);
+}
+
+// Control: whole numbers, as int or digit string, run the join and write.
+foreach ([
+    'ids [1, "2"]' => [1, '2'],
+    'ids ["007"]' => ['007'],
+] as $label => $ids) {
+    list($msg, $code, $reads, $nWrites) = $join(['ids' => $ids, 'display' => 'Whole']);
+    $t->check("$label is accepted (code $code, '$msg')", 0 === $code && '' === $msg);
+    $t->check("$label reads the users (reads $reads)", $reads > 0);
+    $t->check("$label writes (writes $nWrites)", 0 < $nWrites);
+}
+
+// A non-whole imageID is refused, as a numeric invalid id already is. It
+// threw only for numeric input, so '%' was written as the imageID.
+$groupRefused = '';
+try {
+    (new FOG\Items\Group())->addImage('%');
+} catch (\Throwable $e) {
+    $groupRefused = $e->getMessage();
+}
+$t->check(
+    "Group::addImage('%') is refused (got '$groupRefused')",
+    false !== strpos($groupRefused, 'Select a valid image')
+);
+
+// POST /group/join looks an existing name up exactly. A scalar '%' compiled
+// to LIKE and matched every group, so the hosts joined all of them.
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'AS `total`')) {
+        return ['total' => 1];
+    }
+    return null;
+};
+$from = count($db->log);
+try {
+    Route::asValue(
+        function () {
+            FogTestHarness::callStatic(
+                'Route',
+                '_joiningCreate',
+                ['group', FOGCore::getClass('GroupManager'), (object)['names' => ['%']]]
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    // What happens after the lookup is not under test.
+    $e = null;
+}
+$groupSelects = [];
+foreach (array_slice($db->log, $from) as $sql) {
+    if (false !== strpos($sql, 'FROM `groups`')) {
+        $groupSelects[] = $sql;
+    }
+}
+$t->check('the group name lookup ran', count($groupSelects) > 0);
+$likes = 0;
+$ins = 0;
+foreach ($groupSelects as $sql) {
+    $likes += substr_count($sql, 'LIKE');
+    $ins += substr_count($sql, ' IN (');
+}
+$t->check("the name '%' is not compiled to LIKE (LIKE $likes)", 0 === $likes);
+$t->check("the name '%' is matched with IN (IN $ins)", $ins > 0);
 
 $t->finish();
