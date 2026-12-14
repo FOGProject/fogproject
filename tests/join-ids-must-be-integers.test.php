@@ -28,6 +28,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Items\User;
+use FOG\Managers\GroupManager;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -66,7 +67,7 @@ $userRow[$cols['id']] = 1;
 $userRow[$cols['name']] = 'probe';
 
 // Every write to `users`.
-$writes = new ArrayObject();
+$writes = new \ArrayObject();
 $db->responder = function ($sql, $params) use ($userRow, $writes) {
     if (preg_match('/^\s*(INSERT|UPDATE|REPLACE)\b[^(]*`users`/i', $sql)) {
         $writes[] = $params;
@@ -235,7 +236,7 @@ try {
             FogTestHarness::callStatic(
                 'Route',
                 '_joiningCreate',
-                ['group', FOGCore::getClass('GroupManager'), (object)['names' => ['%']]]
+                ['group', new GroupManager(), (object)['names' => ['%']]]
             );
         }
     );
