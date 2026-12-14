@@ -13494,6 +13494,10 @@ msgid "Remove link"
 msgstr "Remoto"
 
 #, fuzzy
+msgid "Remove node key"
+msgstr "Remoto"
+
+#, fuzzy
 msgid "Remove password"
 msgstr "La gestión de contraseñas"
 
@@ -19892,6 +19896,9 @@ msgstr "Evento debe ser una cadena"
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
+msgid "Type the password again to change the node address, user, SSH port or FTP port."
+msgstr ""
+
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
 
@@ -20084,6 +20091,12 @@ msgid "Unavailable"
 msgstr "No se dispone de hash"
 
 msgid "Uncategorized"
+msgstr ""
+
+msgid "Unchanged - type to replace"
+msgstr ""
+
+msgid "Unchanged - use Reset Token to replace"
 msgstr ""
 
 #, fuzzy

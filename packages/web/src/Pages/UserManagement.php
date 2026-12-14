@@ -862,9 +862,11 @@ class UserManagement extends FOGPage
                 ''
             )
         );
-        $token = base64_encode(
-            $this->obj->get('token')
-        );
+        // Write-only (#2776): the stored token never reaches the page
+        // source. The input renders empty, and an empty post keeps it.
+        $tokenPlaceholder = '' !== (string)$this->obj->get('token')
+            ? _('Unchanged - use Reset Token to replace')
+            : _('User API Token');
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -898,15 +900,15 @@ class UserManagement extends FOGPage
             . self::makeInput(
                 'form-control token',
                 'apitoken',
-                _('User API Token'),
+                $tokenPlaceholder,
                 'text',
                 'apitoken',
-                $token,
+                '',
                 false,
                 false,
                 -1,
                 -1,
-                self::fogNoField(),
+                self::fogField('token'),
                 true,
                 false
             )
@@ -2034,12 +2036,17 @@ class UserManagement extends FOGPage
         // now a DataTable driven by its own endpoints and shares no POST
         // target with this one, so the discriminator is gone with it.
         $apien = (int)isset($_POST['apienabled']);
-        $apitoken = base64_decode(
-            (string)filter_input(INPUT_POST, 'apitoken')
+        $apitoken = trim(
+            (string)base64_decode(
+                (string)filter_input(INPUT_POST, 'apitoken')
+            )
         );
-        $this->obj
-            ->set('api', $apien)
-            ->set('token', $apitoken);
+        $this->obj->set('api', $apien);
+        // Write-only (#2776): an empty field, or one that decodes to
+        // spaces only, keeps the stored token.
+        if ('' !== $apitoken) {
+            $this->obj->set('token', $apitoken);
+        }
     }
     /**
      * Issues one API token and returns its plaintext, once.

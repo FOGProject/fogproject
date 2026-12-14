@@ -13423,6 +13423,10 @@ msgid "Remove link"
 msgstr "Removed"
 
 #, fuzzy
+msgid "Remove node key"
+msgstr "Removed"
+
+#, fuzzy
 msgid "Remove password"
 msgstr "Management Password"
 
@@ -19811,6 +19815,9 @@ msgstr "Event must be a string"
 msgid "Type the name of the interface to confirm:"
 msgstr ""
 
+msgid "Type the password again to change the node address, user, SSH port or FTP port."
+msgstr ""
+
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
 
@@ -20003,6 +20010,12 @@ msgid "Unavailable"
 msgstr "Not Available"
 
 msgid "Uncategorized"
+msgstr ""
+
+msgid "Unchanged - type to replace"
+msgstr ""
+
+msgid "Unchanged - use Reset Token to replace"
 msgstr ""
 
 #, fuzzy
