@@ -482,7 +482,7 @@ $t->check(
 // purgeOlder() and the archive tier (step 558, #2331): a generation with an
 // imageArchive row for the same image keeps its manifest. The table is made
 // where the step is run, near the top.
-$one =['f.img' => ['size' => 1, 'sha256' => str_repeat('5', 64)]];
+$one = ['f.img' => ['size' => 1, 'sha256' => str_repeat('5', 64)]];
 $mf->replace(1, 0, $one, '2026-12-04 10:00:00');
 $mf->replace(1, 1, $one, '2026-12-04 10:00:00');
 // Image 1 has generation 0 archived. Image 2 has generation 1 archived: that

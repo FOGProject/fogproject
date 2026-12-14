@@ -57,12 +57,16 @@ class ImageArchive extends FOGController
     ];
     /**
      * The required fields. iaCreated is a NOT NULL date, so it is required
-     * (tests/date-columns-nullable.test.php).
+     * (tests/date-columns-nullable.test.php). iaGeneration is NOT NULL with no
+     * default, so it is required too, and 0 is a real value: the first capture
+     * over an image that has never been captured since generations began
+     * archives generation 0 (tests/optional-columns-carry-defaults.test.php).
      *
      * @var array
      */
     protected $databaseFieldsRequired = [
         'imageID',
+        'generation',
         'nodeID',
         'created'
     ];
