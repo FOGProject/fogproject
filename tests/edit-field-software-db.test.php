@@ -58,12 +58,23 @@ class EfsPage extends \FOG\Pages\SoftwareManagement
  */
 function efsSeed(\PDO $pdo, $checked, $version)
 {
-    efdClear($pdo, ['software']);
+    efdClear($pdo, ['software', 'snapins']);
+    // Two snapins, so the install and uninstall selects have an option to
+    // move to. They are enabled, so the page offers them.
+    foreach ([1, 2] as $sid) {
+        $pdo->exec(
+            'INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sEnabled`)'
+            . " VALUES ($sid, 'efsnapin$sid', 'a$sid.sh', 1)"
+        );
+    }
+    // swDetectValue is stored as '' (the column default is NULL): the page
+    // posts '' for an empty rule, so a NULL would read as a write (#2804).
     $q = $pdo->prepare(
         'INSERT INTO `software` (`swID`, `swName`, `swDesc`, `swBackend`, `swPackage`, `swVersion`, `swState`,'
-        . ' `swSource`, `swArgs`, `swTimeout`, `swReturnCodes`, `swEnabled`, `swStopSnapins`, `swCache`)'
+        . ' `swSource`, `swArgs`, `swTimeout`, `swReturnCodes`, `swEnabled`, `swStopSnapins`, `swCache`,'
+        . ' `swDetectValue`)'
         . " VALUES (1, 'efsoft', 'original description', 'choco', 'efpackage', ?, 'present', 'efsource',"
-        . " 'efargs', 600, '0=success', ?, ?, ?)"
+        . " 'efargs', 600, '0=success', ?, ?, ?, '')"
     );
     $q->execute([$version, (int)$checked, (int)$checked, (int)$checked]);
 }
@@ -79,12 +90,17 @@ $cfg = [
     'idCol' => 'swID',
     'names' => [
         'software', 'description', 'backend', 'package', 'versionPolicy', 'version', 'state',
-        'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache'
+        'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache',
+        // The snapin backend inputs (#2804).
+        'installSnapin', 'uninstallSnapin', 'detectType', 'detectValue', 'revision'
     ],
-    // The backend must take a pin; the timeout is a number.
+    // The backend must take a pin; the timeout and the revision are numbers.
     'known' => [
         'backend' => 'winget',
         'timeout' => function ($current) {
+            return (string)((int)$current + 1);
+        },
+        'revision' => function ($current) {
             return (string)((int)$current + 1);
         }
     ],

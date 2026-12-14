@@ -258,10 +258,11 @@ class SoftwareManagement extends FOGPage
     private static function _snapinSelect($name, $selected, $none, $edit = false)
     {
         $selected = (int)$selected;
+        // The field name is the model key (#2748), on the edit tab only.
+        $tag = $edit ? self::fogField($name) : '';
         $html = '<select class="form-control" id="' . \Initiator::e($name)
             . '" name="' . \Initiator::e($name) . '"'
-            // The field name is the model key (#2748).
-            . ($edit ? self::fogField($name) : '') . '>'
+            . $tag . '>'
             . '<option value="">- ' . \Initiator::e($none) . ' -</option>';
         foreach ((array)Route::getList('snapin') as $Snapin) {
             $id = (int)$Snapin->id;

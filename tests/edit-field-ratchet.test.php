@@ -894,10 +894,10 @@ function ratchetScanPlans()
             [
                 ['edit'],
                 ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                ['_fieldsFor' => ['$f']],
+                ['_fieldsFor' => ['$f'], '_snapinSelect' => ['$tag']],
                 'FOG\\Pages\\SoftwareManagement'
             ],
-            ['edit', 'softwareGeneral', '_fieldsFor']
+            ['edit', 'softwareGeneral', '_fieldsFor', '_snapinSelect']
         ]
     ];
 }
