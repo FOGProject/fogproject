@@ -257,6 +257,18 @@ msgstr[1] ""
 msgid "%d certificates in this file"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d client(s) deleted."
+msgstr "Gelöscht"
+
+#, fuzzy, php-format
+msgid "%d client(s) disabled."
+msgstr "gibt es eine aktivierte"
+
+#, fuzzy, php-format
+msgid "%d client(s) enabled."
+msgstr "gibt es eine aktivierte"
+
 #, php-format
 msgid "%d day"
 msgid_plural "%d days"
@@ -864,6 +876,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "Ein Gruppenname ist erforderlich!"
 
+msgid "A client cannot hold a permission that manages users, user groups, roles, API tokens or OAuth clients."
+msgstr ""
+
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
@@ -1005,6 +1020,10 @@ msgstr "Ein Snapin mit diesem Namen ist bereits vorhanden!"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+#, php-format
+msgid "A machine client exchanges its client ID and secret for a short-lived Bearer token at %s. Each token acts with this user's roles, limited to the permissions listed here."
+msgstr ""
+
 #, fuzzy
 msgid "A matching item already exists"
 msgstr "Dieser Host ist bereits vorhanden."
@@ -1071,6 +1090,13 @@ msgstr ""
 #, fuzzy
 msgid "A page of results."
 msgstr "Alle Regeln auflisten"
+
+#, fuzzy
+msgid "A parameter must be a single value."
+msgstr "Klassenname muss eine Zeichenfolge sein."
+
+msgid "A parameter was sent more than once."
+msgstr ""
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -2101,6 +2127,9 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "Ein LDAP mit diesem Namen ist bereits vorhanden!"
 
+msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
+msgstr ""
+
 #, fuzzy
 msgid "An OU already exists with this name!"
 msgstr "Ein Image mit diesem Namen ist bereits vorhanden!"
@@ -2109,6 +2138,9 @@ msgid "An OpenAPI document."
 msgstr ""
 
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
+
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 #, fuzzy
@@ -3498,14 +3530,31 @@ msgstr "Client Einstellungen"
 msgid "Client Version"
 msgstr "Client-Version"
 
+#, fuzzy
+msgid "Client authentication failed."
+msgstr "Authentifizieren nicht möglich"
+
 msgid "Client communication certificate"
+msgstr ""
+
+msgid "Client credentials must not be sent in the query string."
 msgstr ""
 
 #, fuzzy
 msgid "Client hostname"
 msgstr "Client-Management"
 
+#, fuzzy
+msgid "Client secret"
+msgstr "Client Einstellungen"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user."
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
@@ -3626,6 +3675,10 @@ msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 msgid "Confirm revoke"
 msgstr "Bestätige Task"
 
+#, fuzzy
+msgid "Confirm rotate"
+msgstr "Bestätige Task"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
 
@@ -3735,6 +3788,10 @@ msgstr "Aktualisieren des Hosts fehlgeschlagen"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
+#, fuzzy
+msgid "Could not create the client!"
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 #, fuzzy
@@ -3875,6 +3932,10 @@ msgid "Could not replace the existing %s. Is %s writable?"
 msgstr ""
 
 #, fuzzy
+msgid "Could not rotate the secret!"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "Could not save that preference"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
@@ -3942,6 +4003,10 @@ msgstr ""
 
 msgid "Create"
 msgstr "Erstellen"
+
+#, fuzzy
+msgid "Create Client"
+msgstr "Neue %s erstellen"
 
 msgid "Create Enrollment Token"
 msgstr ""
@@ -4121,6 +4186,10 @@ msgstr "Neue %s erstellen"
 #, fuzzy
 msgid "Create a webhook endpoint"
 msgstr "Neue Snapin erstellen"
+
+#, fuzzy
+msgid "Create an OAuth client"
+msgstr "Kein Knoten verknüpft"
 
 #, fuzzy
 msgid "Create host"
@@ -5333,6 +5402,9 @@ msgstr ""
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+msgid "Exchange client credentials for an access token"
+msgstr ""
+
 #, fuzzy
 msgid "Exclude selected"
 msgstr "Ausgewählte löschen"
@@ -6446,6 +6518,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give the client a name saying what it is for."
 msgstr ""
 
 msgid "Give the endpoint a URL."
@@ -10641,6 +10716,10 @@ msgid "None in the last year"
 msgstr ""
 
 #, fuzzy
+msgid "None of the requested scopes may be granted."
+msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
+
+#, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 
@@ -10938,6 +11017,34 @@ msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_
 msgstr ""
 
 #, fuzzy
+msgid "OAuth Client Created"
+msgstr "Client Einstellungen"
+
+#, fuzzy
+msgid "OAuth Client Failed"
+msgstr "FTP-Verbindung fehlgeschlagen"
+
+#, fuzzy
+msgid "OAuth Client Updated"
+msgstr "Site aktualisiert!"
+
+#, fuzzy
+msgid "OAuth Clients"
+msgstr "FOG-Client-Wiki"
+
+#, fuzzy
+msgid "OAuth Clients Deleted"
+msgstr "Löschen der Datei fehlgeschlagen"
+
+#, fuzzy
+msgid "OAuth Clients Updated"
+msgstr "FTP-Verbindung fehlgeschlagen"
+
+#, fuzzy
+msgid "OAuth client created!"
+msgstr "Sitzungsname"
+
+#, fuzzy
 msgid "OS"
 msgstr "O/S"
 
@@ -11185,7 +11292,13 @@ msgstr ""
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
 
+msgid "Only the client_credentials grant is supported."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only when no Authorization header is sent."
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -13617,6 +13730,10 @@ msgid "Seconds to wait before the same request is tried again. Sent with a 429, 
 msgstr ""
 
 #, fuzzy
+msgid "Seconds until the token expires."
+msgstr "FTP-Verbindung fehlgeschlagen"
+
+#, fuzzy
 msgid "Seconds."
 msgstr "Sekunden"
 
@@ -13659,6 +13776,10 @@ msgstr "Drucker aktualisiert!"
 #, fuzzy
 msgid "Secret name"
 msgstr "LDAP-Server hinzugefügt!"
+
+#, fuzzy
+msgid "Secret rotated!"
+msgstr "Drucker aktualisiert!"
 
 #, fuzzy
 msgid "Secret updated!"
@@ -13768,6 +13889,10 @@ msgstr "Wählen Sie ein gültiges Abbild"
 msgid "Select at least one item to restore."
 msgstr ""
 
+#, fuzzy
+msgid "Select one client to rotate."
+msgstr "Host Snapinverlauf"
+
 msgid "Select the secret and copy it by hand."
 msgstr ""
 
@@ -13796,6 +13921,9 @@ msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
+msgstr ""
+
+msgid "Send the client credentials one way: an Authorization header or the request body, not both."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
@@ -14681,6 +14809,9 @@ msgstr ""
 
 msgid "Space variable must be boolean"
 msgstr "Bereichsvariable muss boolean sein"
+
+msgid "Space-separated scopes, a subset of the client's. Absent means all of them."
+msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr ""
@@ -15753,6 +15884,10 @@ msgstr ""
 msgid "The %s package is not installed and could not be built from source."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The %s permission."
+msgstr "Version"
+
 #, php-format
 msgid "The %s section of the file has the wrong shape."
 msgstr ""
@@ -15913,6 +16048,12 @@ msgstr ""
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
+msgid "The OAuth 2.0 client credentials grant (RFC 6749 section 4.4), and no other grant. Not signed in: the client authenticates with its client ID and secret, as an Authorization: Basic header or as client_id and client_secret in the form body, never both, and never in the query string. The access token is an ordinary Bearer token that acts as the API-only user the client is bound to. The 400 and 401 bodies are the RFC 6749 section 5.2 error object, not the Problem document, so an OAuth client library can parse them; every other error is a Problem. Every answer carries Cache-Control: no-store. A failed sign-in counts against the source address and client ID: past the limit the answer is 429, even for the correct secret. A client may hold 100 live tokens; the 101st request answers 429 with Retry-After."
+msgstr ""
+
+msgid "The OAuth 2.0 token endpoint: the client credentials grant."
+msgstr ""
+
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
 
@@ -15989,6 +16130,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The URL points at this server (%s)"
 msgstr "Es gibt keine Gruppen auf diesem Server."
+
+#, fuzzy
+msgid "The access token."
+msgstr "Zugangs-Token"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
@@ -16145,6 +16290,9 @@ msgstr ""
 #, fuzzy
 msgid "The certificate was refused"
 msgstr "Keine Datei wurde hochgeladen"
+
+msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
+msgstr ""
 
 msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
 msgstr ""
@@ -16399,6 +16547,10 @@ msgstr ""
 #, fuzzy
 msgid "The grant."
 msgstr "CPU-Anzahl"
+
+#, fuzzy
+msgid "The grant_type parameter is required."
+msgstr "Ein Gruppenname ist erforderlich!"
 
 #, fuzzy
 msgid "The grid key."
@@ -16720,6 +16872,9 @@ msgstr "Diese Methode ist nicht vorhanden"
 msgid "The most VLANs are already defined."
 msgstr "Dieser Host ist bereits vorhanden."
 
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgstr ""
+
 #, fuzzy
 msgid "The most scopes are already defined."
 msgstr "Dieser Host ist bereits vorhanden."
@@ -16830,6 +16985,9 @@ msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
+msgstr ""
+
+msgid "The old secret stops working at once, and every token this client already holds is disabled."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -17063,8 +17221,15 @@ msgid "The request body is not a JSON object."
 msgstr ""
 
 #, fuzzy
+msgid "The request body is too large."
+msgstr "Task-Typ ist nicht gültig"
+
+#, fuzzy
 msgid "The request body must be a JSON object"
 msgstr "Task-Typ ist nicht gültig"
+
+msgid "The request body must be application/x-www-form-urlencoded."
+msgstr ""
 
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
@@ -17157,6 +17322,10 @@ msgid "The schedule needs five fields: minute, hour, day of month, month and day
 msgstr ""
 
 #, fuzzy
+msgid "The scope is outside what this client may request."
+msgstr "Keinen aktiven Task gefunden für Host"
+
+#, fuzzy
 msgid "The scope was deleted."
 msgstr "Keine Datei wurde hochgeladen"
 
@@ -17166,6 +17335,10 @@ msgstr "Standard ist deaktiviert"
 
 #, fuzzy
 msgid "The scope was enabled."
+msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy
+msgid "The scopes granted, space-separated."
 msgstr "Keine Datei wurde hochgeladen"
 
 #, fuzzy
@@ -17256,6 +17429,9 @@ msgstr ""
 #, fuzzy
 msgid "The server is busy"
 msgstr "IP(s) dieses Servers"
+
+msgid "The server limits how long an API token may live, so none can be issued."
+msgstr ""
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr ""
@@ -17707,6 +17883,9 @@ msgstr ""
 msgid "This cannot be undone."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
+msgid "This cannot be undone. Every token the client issued is deleted with it."
+msgstr ""
+
 msgid "This change would leave no user with administrator access."
 msgstr ""
 
@@ -17716,6 +17895,9 @@ msgstr ""
 #, fuzzy
 msgid "This client already has a reservation."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr ""
@@ -17980,6 +18162,9 @@ msgid "This is the only time it will be shown. Hand it to the person or service 
 msgstr ""
 
 msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr ""
+
+msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr ""
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
@@ -19705,6 +19890,9 @@ msgstr ""
 msgid "You are only allowed to assign"
 msgstr "Sie dürfen nur zuweisen"
 
+msgid "You cannot rotate or enable a client that holds more than you do."
+msgstr ""
+
 msgid "You do not have permission to access this item."
 msgstr ""
 
@@ -19721,6 +19909,10 @@ msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You do not have permission to change LDAP group associations."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to change OAuth clients."
+msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to change boot files."
@@ -19745,7 +19937,15 @@ msgid "You do not have permission to change the server names."
 msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
+msgid "You do not have permission to create OAuth clients."
+msgstr "Keine Verbindung zur Datenbank"
+
+#, fuzzy
 msgid "You do not have permission to create groups."
+msgstr "Keine Verbindung zur Datenbank"
+
+#, fuzzy
+msgid "You do not have permission to delete OAuth clients."
 msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
@@ -19795,6 +19995,10 @@ msgstr ""
 msgid "You do not have permission to manage VLANs."
 msgstr "Keine Verbindung zur Datenbank"
 
+#, fuzzy
+msgid "You do not have permission to manage this user."
+msgstr "Keine Verbindung zur Datenbank"
+
 msgid "You do not have permission to perform this action."
 msgstr ""
 
@@ -19834,6 +20038,10 @@ msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You do not have permission to view API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to view OAuth clients."
+msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
@@ -20464,6 +20672,9 @@ msgid "initrd (Initial Ramdisk) Update"
 msgstr ""
 
 msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
+msgstr ""
+
+msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
 msgstr ""
 
 #, php-format
@@ -21160,6 +21371,9 @@ msgstr ""
 msgid "weekday"
 msgstr ""
 
+msgid "what this client is for"
+msgstr ""
+
 msgid "what this endpoint is for"
 msgstr ""
 
@@ -21429,10 +21643,6 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "Create New Host Ext"
 #~ msgstr "Neue %s erstellen"
-
-#, fuzzy
-#~ msgid "Create and associate"
-#~ msgstr "Kein Knoten verknüpft"
 
 #, fuzzy
 #~ msgid "Currently imported"

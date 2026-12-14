@@ -260,6 +260,18 @@ msgid "%d certificates in this file"
 msgstr "%d certificats dans ce fichier"
 
 #, fuzzy, php-format
+msgid "%d client(s) deleted."
+msgstr "%s supprimé."
+
+#, fuzzy, php-format
+msgid "%d client(s) disabled."
+msgstr "%d jetons désactivés."
+
+#, fuzzy, php-format
+msgid "%d client(s) enabled."
+msgstr "%d jetons activés."
+
+#, fuzzy, php-format
 msgid "%d day"
 msgid_plural "%d days"
 msgstr[0] "%d jour restant"
@@ -857,6 +869,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "Un identifiant client est requis."
 
+msgid "A client cannot hold a permission that manages users, user groups, roles, API tokens or OAuth clients."
+msgstr ""
+
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
@@ -986,6 +1001,10 @@ msgstr "Un lieu porte déjà ce nom !"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+#, php-format
+msgid "A machine client exchanges its client ID and secret for a short-lived Bearer token at %s. Each token acts with this user's roles, limited to the permissions listed here."
+msgstr ""
+
 #, fuzzy
 msgid "A matching item already exists"
 msgstr "Imprimante existe déjà"
@@ -1050,6 +1069,14 @@ msgstr ""
 
 msgid "A page of results."
 msgstr "Une page de résultats."
+
+#, fuzzy
+msgid "A parameter must be a single value."
+msgstr "Le nom de la classe doit être une chaîne de caractères."
+
+#, fuzzy
+msgid "A parameter was sent more than once."
+msgstr "%s nécessite plus d'un hôte"
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -1967,6 +1994,9 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "Un serveur LDAP existe déjà sous ce nom !"
 
+msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
+msgstr ""
+
 msgid "An OU already exists with this name!"
 msgstr "Une unité organisationnelle (OU) porte déjà ce nom !"
 
@@ -1974,6 +2004,9 @@ msgid "An OpenAPI document."
 msgstr "Un document OpenAPI."
 
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
+
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 msgid "An SQL error occurred"
@@ -3256,15 +3289,32 @@ msgstr "Paramètres du client"
 msgid "Client Version"
 msgstr "Version client"
 
+#, fuzzy
+msgid "Client authentication failed."
+msgstr "Échecs d’authentification des clients"
+
 msgid "Client communication certificate"
 msgstr "Certificat de communication du client"
+
+msgid "Client credentials must not be sent in the query string."
+msgstr ""
 
 #, fuzzy
 msgid "Client hostname"
 msgstr "Gestion des clients"
 
+#, fuzzy
+msgid "Client secret"
+msgstr "Secret du client"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas exécuter cette tâche, car ils ne démarreront pas FOS. Veuillez suivre les étapes manuelles ci-dessous."
+
+msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user."
+msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
@@ -3369,6 +3419,10 @@ msgstr "Action d'alimentation inconnue"
 
 #, fuzzy
 msgid "Confirm revoke"
+msgstr "Confirmer la suppression"
+
+#, fuzzy
+msgid "Confirm rotate"
 msgstr "Confirmer la suppression"
 
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
@@ -3476,6 +3530,10 @@ msgid "Could not apply %s: %s"
 msgstr "Impossible d'appliquer %s : %s"
 
 msgid "Could not create the catch-all site"
+msgstr "Impossible de créer le site par défaut"
+
+#, fuzzy
+msgid "Could not create the client!"
 msgstr "Impossible de créer le site par défaut"
 
 msgid "Could not create the core group for directory group"
@@ -3595,6 +3653,10 @@ msgstr "Impossible de supprimer la racine importée"
 msgid "Could not replace the existing %s. Is %s writable?"
 msgstr "Impossible de remplacer le fichier %s existant. Le fichier %s est-il accessible en écriture ?"
 
+#, fuzzy
+msgid "Could not rotate the secret!"
+msgstr "Impossible de préparer la phrase secrète"
+
 msgid "Could not save that preference"
 msgstr "Impossible d'enregistrer cette préférence"
 
@@ -3652,6 +3714,10 @@ msgstr "Code pays (C), deux lettres"
 
 msgid "Create"
 msgstr "Créer"
+
+#, fuzzy
+msgid "Create Client"
+msgstr "Créer un jeton"
 
 msgid "Create Enrollment Token"
 msgstr "Créer un jeton d'inscription"
@@ -3809,6 +3875,10 @@ msgstr "Créez un %s"
 #, fuzzy
 msgid "Create a webhook endpoint"
 msgstr "Créer un nouveau snapin"
+
+#, fuzzy
+msgid "Create an OAuth client"
+msgstr "Aucun noeud associé"
 
 #, fuzzy
 msgid "Create host"
@@ -4915,6 +4985,9 @@ msgstr ""
 msgid "Example: 192.168.20.2/24"
 msgstr ""
 
+msgid "Exchange client credentials for an access token"
+msgstr ""
+
 #, fuzzy
 msgid "Exclude selected"
 msgstr "Activer la sélection"
@@ -5937,6 +6010,10 @@ msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
 msgstr ""
+
+#, fuzzy
+msgid "Give the client a name saying what it is for."
+msgstr "Donnez au jeton un nom indiquant sa fonction."
 
 msgid "Give the endpoint a URL."
 msgstr ""
@@ -9690,6 +9767,10 @@ msgid "None in the last year"
 msgstr ""
 
 #, fuzzy
+msgid "None of the requested scopes may be granted."
+msgstr "Hôtes sur Task"
+
+#, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Hôtes sur Task"
 
@@ -9977,6 +10058,34 @@ msgstr "Valeur nulle pour la dernière page."
 msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_name whose meaning has changed between releases; prefer FOG_os_name."
 msgstr "Identifiant numérique de la famille du système d'exploitation enregistré par le programme d'installation. Un second encodage de FOG_os_name dont la signification a évolué au fil des versions ; privilégiez FOG_os_name."
 
+#, fuzzy
+msgid "OAuth Client Created"
+msgstr "Jeton API créé"
+
+#, fuzzy
+msgid "OAuth Client Failed"
+msgstr "Échec du jeton API"
+
+#, fuzzy
+msgid "OAuth Client Updated"
+msgstr "Fichier de démarrage mis à jour"
+
+#, fuzzy
+msgid "OAuth Clients"
+msgstr "Client FOG"
+
+#, fuzzy
+msgid "OAuth Clients Deleted"
+msgstr "Fichier de démarrage supprimé"
+
+#, fuzzy
+msgid "OAuth Clients Updated"
+msgstr "Jetons API mis à jour"
+
+#, fuzzy
+msgid "OAuth client created!"
+msgstr "Session créée !"
+
 msgid "OS"
 msgstr "Système d'exploitation"
 
@@ -10203,7 +10312,13 @@ msgstr ""
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une autorité de certification privée, et cela engendre un temps de compilation de 10 à 25 minutes à chaque installation. De plus, cela complexifie le démarrage sécurisé : un binaire contenant une autorité de certification privée n'est pas signé par le système d'origine ; la chaîne doit donc passer par une version FOG signée par une clé d'autorisation de mise à jour (MOK), et cette dernière doit être préalablement enregistrée."
 
+msgid "Only the client_credentials grant is supported."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only when no Authorization header is sent."
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -12433,6 +12548,10 @@ msgid "Seconds to wait before the same request is tried again. Sent with a 429, 
 msgstr ""
 
 #, fuzzy
+msgid "Seconds until the token expires."
+msgstr "%d jetons révoqués."
+
+#, fuzzy
 msgid "Seconds."
 msgstr "secondes"
 
@@ -12475,6 +12594,10 @@ msgstr "Site mis à jour !"
 #, fuzzy
 msgid "Secret name"
 msgstr "Nom du serveur LDAP"
+
+#, fuzzy
+msgid "Secret rotated!"
+msgstr "Site mis à jour !"
 
 #, fuzzy
 msgid "Secret updated!"
@@ -12578,6 +12701,10 @@ msgstr "Sélectionnez une image valide"
 msgid "Select at least one item to restore."
 msgstr ""
 
+#, fuzzy
+msgid "Select one client to rotate."
+msgstr "Sélectionner le snapin à exécuter"
+
 msgid "Select the secret and copy it by hand."
 msgstr ""
 
@@ -12604,6 +12731,9 @@ msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
+msgstr ""
+
+msgid "Send the client credentials one way: an Authorization header or the request body, not both."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
@@ -13378,6 +13508,9 @@ msgstr "Source"
 
 msgid "Space variable must be boolean"
 msgstr "Le champ « space » doit être un booléen."
+
+msgid "Space-separated scopes, a subset of the client's. Absent means all of them."
+msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr "L'URL de téléchargement spécifiée n'est pas autorisée !"
@@ -14326,6 +14459,10 @@ msgstr ""
 msgid "The %s package is not installed and could not be built from source."
 msgstr "Le paquet %s n'est pas installé et n'a pas pu être compilé à partir des sources."
 
+#, fuzzy, php-format
+msgid "The %s permission."
+msgstr "Autorisation"
+
 #, php-format
 msgid "The %s section of the file has the wrong shape."
 msgstr ""
@@ -14480,6 +14617,12 @@ msgstr ""
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
+msgid "The OAuth 2.0 client credentials grant (RFC 6749 section 4.4), and no other grant. Not signed in: the client authenticates with its client ID and secret, as an Authorization: Basic header or as client_id and client_secret in the form body, never both, and never in the query string. The access token is an ordinary Bearer token that acts as the API-only user the client is bound to. The 400 and 401 bodies are the RFC 6749 section 5.2 error object, not the Problem document, so an OAuth client library can parse them; every other error is a Problem. Every answer carries Cache-Control: no-store. A failed sign-in counts against the source address and client ID: past the limit the answer is 429, even for the correct secret. A client may hold 100 live tokens; the 101st request answers 429 with Retry-After."
+msgstr ""
+
+msgid "The OAuth 2.0 token endpoint: the client credentials grant."
+msgstr ""
+
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
 
@@ -14556,6 +14699,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The URL points at this server (%s)"
 msgstr "Il n'y a pas de %s sur ce serveur"
+
+#, fuzzy
+msgid "The access token."
+msgstr "Jeton d'accès"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
@@ -14712,6 +14859,9 @@ msgstr "Le certificat que ce serveur publie pour les clients ne correspond pas �
 
 msgid "The certificate was refused"
 msgstr "Le certificat a été refusé."
+
+msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
+msgstr ""
 
 msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
 msgstr ""
@@ -14964,6 +15114,10 @@ msgstr ""
 #, fuzzy
 msgid "The grant."
 msgstr "Le nombre."
+
+#, fuzzy
+msgid "The grant_type parameter is required."
+msgstr "Un nom de groupe est requis !"
 
 msgid "The grid key."
 msgstr "La clé de la grille."
@@ -15283,6 +15437,9 @@ msgstr "Le fichier ou le chemin d'accès est introuvable."
 msgid "The most VLANs are already defined."
 msgstr "Imprimante existe déjà"
 
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgstr ""
+
 #, fuzzy
 msgid "The most scopes are already defined."
 msgstr "Imprimante existe déjà"
@@ -15396,6 +15553,9 @@ msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
+msgstr ""
+
+msgid "The old secret stops working at once, and every token this client already holds is disabled."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -15626,8 +15786,15 @@ msgid "The request body is not a JSON object."
 msgstr "Le corps de la requête n'est pas un objet JSON."
 
 #, fuzzy
+msgid "The request body is too large."
+msgstr "Le corps de la requête est invalide."
+
+#, fuzzy
 msgid "The request body must be a JSON object"
 msgstr "Le corps de la requête doit être un objet JSON"
+
+msgid "The request body must be application/x-www-form-urlencoded."
+msgstr ""
 
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr "La requête déclare la cible de jonction de répertoire v1 de manière incohérente avec la requête enregistrée pour cette clé, ou son identité ne correspond plus à un seul hôte. La requête reste inchangée ; l’agent s’inscrit à nouveau avec une nouvelle clé."
@@ -15721,6 +15888,10 @@ msgid "The schedule needs five fields: minute, hour, day of month, month and day
 msgstr ""
 
 #, fuzzy
+msgid "The scope is outside what this client may request."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy
 msgid "The scope was deleted."
 msgstr "Le filtre a été supprimé."
 
@@ -15731,6 +15902,10 @@ msgstr "La préférence a été enregistrée."
 #, fuzzy
 msgid "The scope was enabled."
 msgstr "La préférence a été validée."
+
+#, fuzzy
+msgid "The scopes granted, space-separated."
+msgstr "Le filtre a été supprimé."
 
 #, fuzzy
 msgid "The script check could not run."
@@ -15819,6 +15994,9 @@ msgstr "Le serveur ne possède pas de hachage des logiciels installés pour cet 
 #, fuzzy
 msgid "The server is busy"
 msgstr "Adresse(s) IP de ce serveur"
+
+msgid "The server limits how long an API token may live, so none can be issued."
+msgstr ""
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare aucune migration schema() et est déjà installé ; par conséquent, relancer son programme d'installation supprimerait et recréerait ses tables. Le message précise la cause du problème."
@@ -16257,6 +16435,9 @@ msgstr ""
 msgid "This cannot be undone."
 msgstr "Cela est irréversible."
 
+msgid "This cannot be undone. Every token the client issued is deleted with it."
+msgstr ""
+
 msgid "This change would leave no user with administrator access."
 msgstr "Cette modification ne laisserait aucun utilisateur avec des droits d'administrateur."
 
@@ -16266,6 +16447,9 @@ msgstr "Cette modification vous empêcherait de vous connecter : votre adresse I
 #, fuzzy
 msgid "This client already has a reservation."
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr "Cette opération supprime les plans de gestion de l'alimentation des hôtes actuellement membres de ce groupe. Elle n'affecte pas les autorisations de ce groupe et supprime également les plans attribués individuellement à ces hôtes."
@@ -16531,6 +16715,10 @@ msgstr "Ce document ne sera affiché qu'une seule fois. Remettez-le à la person
 
 #, fuzzy
 msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hachage et ne peut pas le réafficher. Si vous le perdez, supprimez ce jeton et générez-en un nouveau."
+
+#, fuzzy
+msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hachage et ne peut pas le réafficher. Si vous le perdez, supprimez ce jeton et générez-en un nouveau."
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
@@ -18128,6 +18316,9 @@ msgstr "Vous consultez maintenant FOG avec l'identité de %s."
 msgid "You are only allowed to assign"
 msgstr "Vous êtes seulement autorisé à attribuer"
 
+msgid "You cannot rotate or enable a client that holds more than you do."
+msgstr ""
+
 msgid "You do not have permission to access this item."
 msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 
@@ -18144,6 +18335,10 @@ msgstr "Vous n'êtes pas autorisé à modifier les jetons d'API."
 
 msgid "You do not have permission to change LDAP group associations."
 msgstr "Vous n'êtes pas autorisé à modifier les associations de groupes LDAP."
+
+#, fuzzy
+msgid "You do not have permission to change OAuth clients."
+msgstr "Vous n'êtes pas autorisé à modifier les jetons d'API."
 
 msgid "You do not have permission to change boot files."
 msgstr "Vous n'êtes pas autorisé à modifier les fichiers de démarrage."
@@ -18166,8 +18361,16 @@ msgstr "Vous n'êtes pas autorisé à modifier les droits d'accès au site."
 msgid "You do not have permission to change the server names."
 msgstr "Vous n'êtes pas autorisé à modifier les droits d'accès au site."
 
+#, fuzzy
+msgid "You do not have permission to create OAuth clients."
+msgstr "Vous n'êtes pas autorisé à créer des groupes."
+
 msgid "You do not have permission to create groups."
 msgstr "Vous n'êtes pas autorisé à créer des groupes."
+
+#, fuzzy
+msgid "You do not have permission to delete OAuth clients."
+msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 
 #, fuzzy
 msgid "You do not have permission to delete hosts. Nothing was deleted."
@@ -18213,6 +18416,10 @@ msgstr "Vous n'êtes pas autorisé à émettre des jetons API."
 msgid "You do not have permission to manage VLANs."
 msgstr "Vous n'êtes pas autorisé à modifier les jetons d'API."
 
+#, fuzzy
+msgid "You do not have permission to manage this user."
+msgstr "Vous n'êtes pas autorisé à modifier les jetons d'API."
+
 msgid "You do not have permission to perform this action."
 msgstr "Vous n'êtes pas autorisé à effectuer cette action."
 
@@ -18251,6 +18458,10 @@ msgid "You do not have permission to start %s tasks."
 msgstr "Vous n'êtes pas autorisé à démarrer les tâches %s."
 
 msgid "You do not have permission to view API tokens."
+msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to view OAuth clients."
 msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 
 #, fuzzy
@@ -18818,6 +19029,9 @@ msgstr "Mise à jour d'initrd (disque RAM initial)"
 
 msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
 msgstr "Il utilise en revanche les pilotes de carte réseau intégrés d'iPXE plutôt que ceux du firmware. Les clients Arm64 utilisent les fichiers situés dans secureboot/arm64-efi/."
+
+msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
+msgstr ""
 
 #, php-format
 msgid "is `%s` but the manifest says `%s`"
@@ -19460,6 +19674,10 @@ msgid "weekday"
 msgstr "jour de la semaine"
 
 #, fuzzy
+msgid "what this client is for"
+msgstr "À quoi sert ce jeton ?"
+
+#, fuzzy
 msgid "what this endpoint is for"
 msgstr "À quoi sert ce jeton ?"
 
@@ -19736,10 +19954,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Create New Host Ext"
 #~ msgstr "Créer un nouveau %s"
-
-#, fuzzy
-#~ msgid "Create and associate"
-#~ msgstr "Aucun noeud associé"
 
 #~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
 #~ msgstr "Multiplateforme, plus sécurisé, plus rapide et bien moins gourmand en ressources serveur. Particulièrement utile si votre organisation possède de nombreux hôtes."
