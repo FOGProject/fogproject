@@ -348,26 +348,21 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
-        if (null !== $other) {
-            $this->_fail(_('Archive folder claimed by another FOG server'), $other);
-            return false;
-        }
         $owner = $dir . '/' . self::OWNER;
         clearstatcache();
-        if (is_link($owner) || file_exists($owner)) {
-            return true;
+        if (!is_link($owner) && !file_exists($owner)) {
+            try {
+                $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
+            } catch (\RuntimeException $e) {
+                $this->_errors++;
+                $this->_log($e->getMessage());
+                return false;
+            }
         }
-        try {
-            $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
-        } catch (\RuntimeException $e) {
-            $this->_errors++;
-            $this->_log($e->getMessage());
-            return false;
-        }
-        // Another machine can publish between the check above and the link
-        // in publishOwner(): read the owner back, and go on only when it is
-        // ours.
+        // The one decision, made on the owner file as it stands now: another
+        // machine can publish between any earlier look and the link in
+        // publishOwner(), so only this read decides. Go on only when the
+        // owner is ours.
         $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
         if (null !== $other) {
             $this->_fail(_('Archive folder claimed by another FOG server'), $other);
@@ -380,6 +375,8 @@ class ImageArchiveStore
      * a temp file, which is hard-linked to the owner name. link() fails when
      * the owner exists, so an owner another machine wrote is never replaced
      * (rename() would replace it). The temp file is removed either way.
+     * Public so a test can call it directly; claim() ignores the return
+     * value and reads the owner back instead.
      *
      * @param string $text The owner line.
      *

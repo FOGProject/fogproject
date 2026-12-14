@@ -1184,6 +1184,31 @@ $t->check(
     true === $published && $ours === file_get_contents($pub . '/.chunks/fog-aivA/owner')
         && ['owner'] === array_values(array_diff((array)scandir($pub . '/.chunks/fog-aivA'), ['.', '..']))
 );
+// claim() sees no owner, then another machine publishes before claim()'s
+// own link: claim() must read the owner back and refuse.
+$race = $work . '/race';
+mkdir($race);
+$racer = new class ($race, 'fog-aivA', $theirs) extends ImageArchiveStore {
+    private $_ownerPath;
+    private $_theirs;
+    public function __construct(string $root, string $serverDir, string $theirs)
+    {
+        parent::__construct($root, $serverDir);
+        $this->_ownerPath = $root . '/.chunks/' . $serverDir . '/owner';
+        $this->_theirs = $theirs;
+    }
+    public function publishOwner(string $text): bool
+    {
+        // The other machine wins the race: its owner lands first.
+        file_put_contents($this->_ownerPath, $this->_theirs);
+        return parent::publishOwner($text);
+    }
+};
+$t->check(
+    'claim() when another machine publishes between its look and its link: it refuses, the other owner is kept',
+    false === $racer->claim('aivA', ImageArchiveStore::localMachineId(), 'this-host')
+        && $theirs === file_get_contents($race . '/.chunks/fog-aivA/owner')
+);
 
 // ---------------------------------------------------------------------------
 // The sweep claims the folder too.
