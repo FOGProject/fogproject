@@ -24,6 +24,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/openapi-schema-nodes.php';
 
 FogTestHarness::boot('openapi-v1-document');
 FogTestHarness::fakeDb();
@@ -55,11 +56,24 @@ $t->check('v1: a tinyint(1) column is boolean', 'boolean' === ($vp['type'] ?? ''
 $t->check('v1: a boolean default is false, not "0"', false === ($vp['default'] ?? null));
 $t->check('unversioned: a tinyint(1) column stays integer', 'integer' === ($op['type'] ?? ''));
 
+// A schema accepts null in either spelling: 3.0 `nullable: true`, or the
+// 3.1 type array that holds 'null'. The v1 document is 3.1, the unversioned
+// one 3.0, and a check that reads either asks through this.
+$isNullable = function ($def) {
+    return true === ($def['nullable'] ?? false)
+        || (is_array($def['type'] ?? null) && in_array('null', $def['type'], true));
+};
+// The non-null type of a schema, in either spelling.
+$typeOf = function ($def) {
+    $type = $def['type'] ?? '';
+    return is_array($type) ? implode('|', array_diff($type, ['null'])) : $type;
+};
+
 // A datetime column. host.deployed is a nullable datetime.
 $vd = $v1['components']['schemas']['Host']['properties']['deployed'];
 $t->check(
     'v1: a datetime column is a nullable date-time',
-    'string' === $vd['type'] && 'date-time' === $vd['format'] && true === ($vd['nullable'] ?? false)
+    'string' === $typeOf($vd) && 'date-time' === $vd['format'] && $isNullable($vd)
 );
 $t->check(
     'v1: the datetime description names the Z and the zone rule',
@@ -71,9 +85,16 @@ $t->check(
 // zero date answer null. host.createdTime is NOT NULL.
 $vc = $v1['components']['schemas']['Host']['properties']['createdTime'];
 $oc = $old['components']['schemas']['Host']['properties']['createdTime'];
-$t->check('v1: a NOT NULL datetime is nullable too', true === ($vc['nullable'] ?? false));
-$t->check('unversioned: a NOT NULL datetime is not nullable', empty($oc['nullable']));
-$t->check('no v1 schema types a datetime as a type array', false === strpos(json_encode($v1), '"type":["'));
+$t->check('v1: a NOT NULL datetime is nullable too', $isNullable($vc));
+$t->check('unversioned: a NOT NULL datetime is not nullable', !$isNullable($oc));
+// A v1 date-time is exactly string-or-null, never a wider union.
+$wideDatetime = [];
+openapi_each_schema($v1, function ($s, $ptr) use (&$wideDatetime) {
+    if ('date-time' === ($s['format'] ?? '') && isset($s['type']) && ['string', 'null'] !== $s['type'] && 'string' !== $s['type']) {
+        $wideDatetime[] = $ptr;
+    }
+});
+$t->check('no v1 date-time is a wider union than string or null', [] === $wideDatetime);
 
 // The list page.
 $vpage = $v1['components']['schemas']['HostPage']['properties'];
@@ -81,12 +102,12 @@ $opage = $old['components']['schemas']['HostPage']['properties'];
 $t->check('v1 page has data, page and links', isset($vpage['data'], $vpage['page'], $vpage['links']));
 $t->check(
     'v1 page.start is nullable',
-    true === ($vpage['page']['properties']['start']['nullable'] ?? false)
+    $isNullable($vpage['page']['properties']['start'] ?? [])
 );
 $t->check(
     'v1 links.next and links.prev are nullable',
-    true === ($vpage['links']['properties']['next']['nullable'] ?? false)
-        && true === ($vpage['links']['properties']['prev']['nullable'] ?? false)
+    $isNullable($vpage['links']['properties']['next'] ?? [])
+        && $isNullable($vpage['links']['properties']['prev'] ?? [])
 );
 $t->check(
     'v1 page has no recordsTotal, _lang, draw or nextUrl',
@@ -141,12 +162,12 @@ foreach ($v1['components']['schemas'] as $name => $schema) {
         );
         if (\FOG\Router\V1Shape::BOOL === $kind) {
             $seen['bool']++;
-            if ('boolean' !== ($def['type'] ?? '')) {
+            if ('boolean' !== $typeOf($def)) {
                 $seen['bad'][] = "$name.$prop is not boolean";
             }
         } elseif (\FOG\Router\V1Shape::DATETIME === $kind || \FOG\Router\V1Shape::TIMESTAMP === $kind) {
             $seen['time']++;
-            if ('date-time' !== ($def['format'] ?? '') || empty($def['nullable'])) {
+            if ('date-time' !== ($def['format'] ?? '') || !$isNullable($def)) {
                 $seen['bad'][] = "$name.$prop is not a nullable date-time";
             }
         } elseif (isset($def['type']) && 'boolean' === $def['type']) {
@@ -264,7 +285,35 @@ foreach (['hostdirectory' => 'always refused', 'task' => 'POST /host/{id}/task']
     $t->check("v1 POST /$refusedClass: the operation text has no refused note", false === strpos($v1Post['description'], $noteText));
 }
 $t->check('the unversioned document equals document() with no request',$old === \FOG\Router\OpenAPI::document());
-$t->check('the unversioned document is still OAS 3.0.3', '3.0.3' === $old['openapi'] && '3.0.3' === $v1['openapi']);
+$t->check('the unversioned document is still OAS 3.0.3 and v1 is OAS 3.1.0', '3.0.3' === $old['openapi'] && '3.1.0' === $v1['openapi']);
+
+// The v1 document is 3.1 (Phase 7): walk every Schema Object position, with
+// the roots _to31() converts, and never a text scan.
+$nullables = [];
+$refSiblings = [];
+$exclusives = [];
+$nodes = openapi_each_schema($v1, function ($s, $ptr) use (&$nullables, &$refSiblings, &$exclusives) {
+    if (array_key_exists('nullable', $s)) {
+        $nullables[] = $ptr;
+    }
+    if (isset($s['$ref']) && array_diff(array_keys($s), ['$ref', 'description', 'summary'])) {
+        $refSiblings[] = $ptr . ' (' . implode(',', array_diff(array_keys($s), ['$ref', 'description', 'summary'])) . ')';
+    }
+    foreach (['exclusiveMinimum', 'exclusiveMaximum'] as $key) {
+        if (isset($s[$key]) && is_bool($s[$key])) {
+            $exclusives[] = "$ptr/$key";
+        }
+    }
+});
+$t->check('the structural walk reaches the v1 schemas (more than 10000 Schema Objects)', $nodes > 10000);
+$t->check('v1: no Schema Object has a nullable key' . ($nullables ? ' (first: ' . $nullables[0] . ')' : ''), [] === $nullables);
+$t->check('v1: a $ref node has only description and summary beside it' . ($refSiblings ? ' (first: ' . $refSiblings[0] . ')' : ''), [] === $refSiblings);
+$t->check('v1: no boolean exclusiveMinimum or exclusiveMaximum (3.0 spelling)' . ($exclusives ? ' (first: ' . $exclusives[0] . ')' : ''), [] === $exclusives);
+$oldNullables = 0;
+openapi_each_schema($old, function ($s) use (&$oldNullables) {
+    $oldNullables += array_key_exists('nullable', $s) ? 1 : 0;
+});
+$t->check('unversioned: still spells nullable the 3.0 way', $oldNullables > 20);
 
 // The request decides.
 \FOG\Router\Problem::setStrict(true);

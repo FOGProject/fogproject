@@ -79,7 +79,10 @@ use FOG\Util\TokenIssueForm;
 class OpenAPI extends FOGBase
 {
     /**
-     * The OpenAPI specification version this document conforms to.
+     * The OpenAPI specification version the UNVERSIONED document conforms to.
+     * The v1 document is 3.1.0 (OAS_VERSION_V1), produced by _to31() from the
+     * same 3.0 spelling this generator writes. The unversioned document is
+     * frozen (ADR 0050), so it stays 3.0.3.
      *
      * 3.0.3 rather than 3.1.0, and the reason is that declaring 3.1 costs a
      * second of blocking main thread every time an operation is expanded in
@@ -104,9 +107,16 @@ class OpenAPI extends FOGBase
      *
      * The one real cost: `nullable` is deprecated in 3.1, so if this document
      * ever needs actual JSON Schema features, this decision has to be
-     * revisited rather than extended.
+     * revisited rather than extended. The v1 document is that revisit:
+     * _to31() is the only place 3.1 spelling is produced, and the Swagger UI
+     * resolver cost above is still measured for the unversioned document the
+     * API Documentation page renders.
      */
     const OAS_VERSION = '3.0.3';
+    /**
+     * The OpenAPI specification version of the v1 document. See _to31().
+     */
+    const OAS_VERSION_V1 = '3.1.0';
     /**
      * The version of the REST contract this document describes (ADR 0050).
      * Not the FOG release: the minor part moves on an additive change, and
@@ -157,7 +167,7 @@ class OpenAPI extends FOGBase
         $before = self::$_v1;
         self::$_v1 = null === $v1 ? (bool)Problem::$strict : (bool)$v1;
         try {
-            return [
+            $doc = [
                 'openapi' => self::OAS_VERSION,
                 'info' => self::_info(),
                 'servers' => self::_servers(),
@@ -172,8 +182,220 @@ class OpenAPI extends FOGBase
                     'schemas' => self::_schemas()
                 ]
             ];
+            if (self::$_v1) {
+                $doc['openapi'] = self::OAS_VERSION_V1;
+                $doc = self::_to31($doc);
+            }
+            return $doc;
         } finally {
             self::$_v1 = $before;
+        }
+    }
+
+    /**
+     * Respells a finished 3.0 document as 3.1, for the v1 document only.
+     *
+     * The generator writes 3.0 (`nullable: true`, `oneOf` of bare types)
+     * everywhere. This is the one place the 3.1 spelling is produced, so the
+     * unversioned document cannot drift and no schema needs two spellings.
+     *
+     * It is a structural walk, not a text scan. Roots are
+     * components.schemas.*, components.parameters.*.schema,
+     * components.headers.*.schema, and in every path (and path item) the
+     * parameters[].schema, requestBody.content.*.schema,
+     * responses.*.content.*.schema and responses.*.headers.*.schema. A $ref
+     * is only a node: nothing is resolved. Inside a schema the walk descends
+     * through properties.* (the values), items, additionalProperties,
+     * allOf, anyOf, oneOf and not, and never into enum, example, examples,
+     * default or x-*, where a key named `nullable` is data.
+     *
+     * Per node, after its children, in order:
+     *  - a oneOf of bare {type: scalar} arms with disjoint types becomes one
+     *    `type` array, siblings kept;
+     *  - `nullable: true` beside a composition or $ref moves that content
+     *    into anyOf [inner, {type: null}] and keeps the other siblings on
+     *    the outer node;
+     *  - `nullable: true` with a type makes `type` an array holding 'null',
+     *    and adds null to an `enum` that lacks it;
+     *  - `nullable` with neither a type nor a composition throws.
+     * `nullable` is always removed. Running it twice changes nothing.
+     *
+     * @param array $doc The finished document.
+     *
+     * @return array
+     */
+    private static function _to31(array $doc)
+    {
+        $walk = function (&$schema, $ptr) {
+            self::_to31Schema($schema, $ptr);
+        };
+        foreach (($doc['components']['schemas'] ?? []) as $name => $schema) {
+            if (is_array($schema)) {
+                $walk($doc['components']['schemas'][$name], "/components/schemas/$name");
+            }
+        }
+        foreach (($doc['components']['parameters'] ?? []) as $name => $p) {
+            if (is_array($p) && isset($p['schema']) && is_array($p['schema'])) {
+                $walk($doc['components']['parameters'][$name]['schema'], "/components/parameters/$name/schema");
+            }
+        }
+        foreach (($doc['components']['headers'] ?? []) as $name => $h) {
+            if (is_array($h) && isset($h['schema']) && is_array($h['schema'])) {
+                $walk($doc['components']['headers'][$name]['schema'], "/components/headers/$name/schema");
+            }
+        }
+        foreach (($doc['paths'] ?? []) as $path => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $base = '/paths/' . str_replace(['~', '/'], ['~0', '~1'], $path);
+            self::_to31Operation($doc['paths'][$path], $base);
+            foreach ($item as $method => $op) {
+                if (is_array($op) && 'parameters' !== $method) {
+                    self::_to31Operation($doc['paths'][$path][$method], "$base/$method");
+                }
+            }
+        }
+        return $doc;
+    }
+
+    /**
+     * Converts the Schema Objects held directly by one operation or path
+     * item. See _to31().
+     *
+     * @param array  $op  The operation (or path item), by reference.
+     * @param string $ptr Its JSON pointer.
+     *
+     * @return void
+     */
+    private static function _to31Operation(array &$op, $ptr)
+    {
+        foreach (($op['parameters'] ?? []) as $i => $p) {
+            if (is_array($p) && isset($p['schema']) && is_array($p['schema'])) {
+                self::_to31Schema($op['parameters'][$i]['schema'], "$ptr/parameters/$i/schema");
+            }
+        }
+        foreach (($op['requestBody']['content'] ?? []) as $mt => $media) {
+            if (is_array($media) && isset($media['schema']) && is_array($media['schema'])) {
+                self::_to31Schema(
+                    $op['requestBody']['content'][$mt]['schema'],
+                    "$ptr/requestBody/content/" . str_replace('/', '~1', $mt) . '/schema'
+                );
+            }
+        }
+        foreach (($op['responses'] ?? []) as $code => $resp) {
+            if (!is_array($resp)) {
+                continue;
+            }
+            foreach (($resp['content'] ?? []) as $mt => $media) {
+                if (is_array($media) && isset($media['schema']) && is_array($media['schema'])) {
+                    self::_to31Schema(
+                        $op['responses'][$code]['content'][$mt]['schema'],
+                        "$ptr/responses/$code/content/" . str_replace('/', '~1', $mt) . '/schema'
+                    );
+                }
+            }
+            foreach (($resp['headers'] ?? []) as $hn => $h) {
+                if (is_array($h) && isset($h['schema']) && is_array($h['schema'])) {
+                    self::_to31Schema(
+                        $op['responses'][$code]['headers'][$hn]['schema'],
+                        "$ptr/responses/$code/headers/$hn/schema"
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Converts one Schema Object and its sub-schemas in place. See _to31().
+     *
+     * @param array  $s   The schema, by reference.
+     * @param string $ptr Its JSON pointer, for the exception message.
+     *
+     * @return void
+     *
+     * @throws \LogicException On nullable with no type and no composition.
+     */
+    private static function _to31Schema(array &$s, $ptr)
+    {
+        // Children first, so every arm is already in its final spelling.
+        if (isset($s['properties']) && is_array($s['properties'])) {
+            foreach ($s['properties'] as $name => $_) {
+                if (is_array($s['properties'][$name])) {
+                    self::_to31Schema($s['properties'][$name], "$ptr/properties/$name");
+                }
+            }
+        }
+        foreach (['items', 'additionalProperties', 'not'] as $key) {
+            if (isset($s[$key]) && is_array($s[$key])) {
+                self::_to31Schema($s[$key], "$ptr/$key");
+            }
+        }
+        foreach (['allOf', 'anyOf', 'oneOf'] as $key) {
+            if (isset($s[$key]) && is_array($s[$key])) {
+                foreach ($s[$key] as $i => $_) {
+                    if (is_array($s[$key][$i])) {
+                        self::_to31Schema($s[$key][$i], "$ptr/$key/$i");
+                    }
+                }
+            }
+        }
+        // (a) A oneOf of bare, disjoint scalar types is one type array.
+        if (isset($s['oneOf']) && is_array($s['oneOf']) && !isset($s['type'])) {
+            $types = [];
+            $bare = [] !== $s['oneOf'];
+            foreach ($s['oneOf'] as $arm) {
+                if (!is_array($arm) || ['type'] !== array_keys($arm)
+                    || !is_string($arm['type'])
+                    || !in_array($arm['type'], ['string', 'number', 'integer', 'boolean', 'null'], true)
+                ) {
+                    $bare = false;
+                    break;
+                }
+                $types[] = $arm['type'];
+            }
+            $disjoint = count($types) === count(array_unique($types))
+                && !(in_array('integer', $types, true) && in_array('number', $types, true));
+            if ($bare && $disjoint) {
+                unset($s['oneOf']);
+                $s['type'] = $types;
+            }
+        }
+        if (!array_key_exists('nullable', $s)) {
+            return;
+        }
+        $nullable = true === $s['nullable'];
+        unset($s['nullable']);
+        if (!$nullable) {
+            return;
+        }
+        $composition = ['$ref', 'allOf', 'anyOf', 'oneOf'];
+        $hasComposition = [] !== array_intersect($composition, array_keys($s));
+        if ($hasComposition) {
+            // (c) null is not a member of the composition, so it joins as
+            // an anyOf arm; a type beside it would reject null, so it moves.
+            $inner = [];
+            foreach (array_merge($composition, ['type']) as $key) {
+                if (array_key_exists($key, $s)) {
+                    $inner[$key] = $s[$key];
+                    unset($s[$key]);
+                }
+            }
+            $s['anyOf'] = [$inner, ['type' => 'null']];
+            return;
+        }
+        if (!isset($s['type'])) {
+            // (d)
+            throw new \LogicException("nullable with no type and no composition at $ptr");
+        }
+        // (b)
+        $type = (array)$s['type'];
+        if (!in_array('null', $type, true)) {
+            $type[] = 'null';
+        }
+        $s['type'] = $type;
+        if (isset($s['enum']) && is_array($s['enum']) && !in_array(null, $s['enum'], true)) {
+            $s['enum'][] = null;
         }
     }
 
