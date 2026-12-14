@@ -1206,11 +1206,50 @@ class ImageVerify extends FOGService
             return strcmp($name, $last) > 0;
         });
         $archives = new ImageArchiveManager();
+        // Everything the archive writes lives in one folder per FOG server,
+        // .chunks/fog-<ID>, <ID> from FOG_UUID. No ID, no machine id: no
+        // archive work, and the capture hand-off deletes the copy instead.
+        $uuid = (string)self::getSetting('FOG_UUID');
+        $serverDir = ImageArchiveStore::serverDir($uuid);
+        $machineId = static::_archiveMachineId();
+        if ('' === $serverDir || '' === $machineId) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    '' === $serverDir
+                        ? _('Archive step skipped: the FOG_UUID setting gives no folder name')
+                        : _('Archive step skipped: this machine has no id')
+                )
+            );
+            return;
+        }
         foreach (array_unique(array_merge($after, $names)) as $ftppath) {
             try {
-                $this->_archiveSettle($archives, $ftppath, $paths[$ftppath]);
+                // Only one machine sweeps a folder. When the owner file
+                // names another machine, this ftppath gets no archive work
+                // at all: no row change, no child. Two FOG servers cloned
+                // from one database share a FOG_UUID and so a folder; on one
+                // node machine that is one sweeper, so it stays consistent
+                // and the second server's pending folders are orphans to it
+                // (deleted after ORPHAN_AGE): that costs the second server
+                // the feature, never the first server's history.
+                $claim = ImageArchiveStore::claimedBy($ftppath, $serverDir, $machineId);
+                if (null !== $claim) {
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            sprintf(
+                                _('Archive folder claimed by another FOG server (%1$s): %2$s'),
+                                addcslashes($claim, "\0..\37\177"),
+                                addcslashes($ftppath, "\0..\37\177")
+                            )
+                        )
+                    );
+                    continue;
+                }
+                $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
                 if (null === $this->chunkIndexProc
-                    && $this->_archiveStart($archives, $ftppath, $paths[$ftppath])
+                    && $this->_archiveStart($archives, $ftppath, $serverDir, $uuid, $paths[$ftppath])
                 ) {
                     $this->_archiveLast = $ftppath;
                 }
@@ -1229,6 +1268,18 @@ class ImageVerify extends FOGService
         }
     }
     /**
+     * The id of this machine, the identity of the archive's owner file: the
+     * first non-empty of /etc/machine-id, /var/lib/dbus/machine-id and
+     * /etc/hostname. The capture hand-off reads the same files on the node
+     * over SFTP, so both sides name the same machine.
+     *
+     * @return string '' when there is none
+     */
+    protected static function _archiveMachineId()
+    {
+        return ImageArchiveStore::localMachineId();
+    }
+    /**
      * Brings the archive rows of one ftppath in line with its files.
      *
      * - A pending row whose .done exists is archived from it, whether or
@@ -1241,12 +1292,13 @@ class ImageVerify extends FOGService
      *   manifest rows and its archive row.
      *
      * @param ImageArchiveManager $archives The rows.
-     * @param string              $ftppath  The ftppath.
-     * @param int[]               $nodeIDs  Its nodes on this machine.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
      *
      * @return void
      */
-    private function _archiveSettle($archives, $ftppath, array $nodeIDs)
+    private function _archiveSettle($archives, $ftppath, $serverDir, array $nodeIDs)
     {
         $label = addcslashes($ftppath, "\0..\37\177");
         // No settings row until S3: absent reads as 0.
@@ -1254,6 +1306,7 @@ class ImageVerify extends FOGService
         foreach ($archives->rowsInState($nodeIDs, 'pending') as $row) {
             $done = ImageArchiveStore::readDone(
                 $ftppath,
+                $serverDir,
                 $row['imageID'],
                 $row['generation']
             );
@@ -1263,7 +1316,7 @@ class ImageVerify extends FOGService
                 // A new generation is due a sweep even when the inputs
                 // read the same (it can be gone by cascade already).
                 unset($this->archiveSwept[$ftppath]);
-                if (ImageArchiveStore::pendingExists($ftppath, $row['pendingPath'])) {
+                if (ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])) {
                     $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 }
                 $archives->trim($row['imageID'], $generations);
@@ -1281,10 +1334,10 @@ class ImageVerify extends FOGService
                 );
                 continue;
             }
-            // With no .chunks/pending at all (the storage not mounted), a
+            // With no pending folder at all (the storage not mounted), a
             // missing folder says nothing: the row waits.
-            if (ImageArchiveStore::pendingRootExists($ftppath)
-                && !ImageArchiveStore::pendingExists($ftppath, $row['pendingPath'])
+            if (ImageArchiveStore::pendingRootExists($ftppath, $serverDir)
+                && !ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
             ) {
                 $archives->markBroken($row['id']);
                 self::outall(
@@ -1301,7 +1354,7 @@ class ImageVerify extends FOGService
             }
         }
         foreach ($archives->rowsInState($nodeIDs, 'deleting') as $row) {
-            if (ImageArchiveStore::recipeExists($ftppath, $row['imageID'], $row['generation'])) {
+            if (ImageArchiveStore::recipeExists($ftppath, $serverDir, $row['imageID'], $row['generation'])) {
                 continue;
             }
             $archives->dropGeneration($row);
@@ -1325,8 +1378,8 @@ class ImageVerify extends FOGService
      * has nothing else to ingest; that pass sweeps instead, and the next
      * tries the row again.
      *
-     * The sweep runs only when the ftppath has a .chunks/archive, store or
-     * pending folder, so a node that never archived gets no folder and no
+     * The sweep runs only when the per-server folder has an archive, store
+     * or pending folder, so a node that never archived gets no folder and no
      * child. It keeps the recipe folder of every row of every node row with
      * this ftppath (enabled or not) but the `deleting` ones, and deletes the
      * pending folders of completed rows plus every one no pending row names
@@ -1335,21 +1388,23 @@ class ImageVerify extends FOGService
      * $archiveSwept).
      *
      * @param ImageArchiveManager $archives The rows.
-     * @param string              $ftppath  The ftppath.
-     * @param int[]               $nodeIDs  Its nodes on this machine.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param string              $uuid      The FOG_UUID setting.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
      *
      * @return bool True when a child started
      */
-    private function _archiveStart($archives, $ftppath, array $nodeIDs)
+    private function _archiveStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs)
     {
         $nodeID = (int)min($nodeIDs);
         $pending = $archives->rowsInState($nodeIDs, 'pending');
         // Only a row whose folder is there: with the storage not mounted,
         // _archiveSettle() leaves the row pending, and no child can ingest it.
         $ready = array_values(
-            array_filter($pending, function ($row) use ($ftppath) {
+            array_filter($pending, function ($row) use ($ftppath, $serverDir) {
                 return !isset($this->archiveFailed[$row['id']])
-                    && ImageArchiveStore::pendingExists($ftppath, $row['pendingPath']);
+                    && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath']);
             })
         );
         if (count($ready) > 0) {
@@ -1358,6 +1413,8 @@ class ImageVerify extends FOGService
                 $ftppath,
                 [
                     'archive-ingest',
+                    $serverDir,
+                    $uuid,
                     $row['pendingPath'],
                     (string)$row['imageID'],
                     (string)$row['generation']
@@ -1370,7 +1427,8 @@ class ImageVerify extends FOGService
                     'id' => $row['id'],
                     'imageID' => (int)$row['imageID'],
                     'generation' => (int)$row['generation'],
-                    'ftppath' => $ftppath
+                    'ftppath' => $ftppath,
+                    'serverDir' => $serverDir
                 ]
             );
         }
@@ -1378,13 +1436,13 @@ class ImageVerify extends FOGService
         foreach ($pending as $row) {
             unset($this->archiveFailed[$row['id']]);
         }
-        if (!ImageArchiveStore::hasTree($ftppath)) {
+        if (!ImageArchiveStore::hasTree($ftppath, $serverDir)) {
             return false;
         }
-        $prefix = ImageChunker::CHUNK_DIR . '/' . ImageArchiveStore::PENDING_DIR . '/';
+        $prefix = ImageArchiveStore::pendingPrefix($serverDir);
         $delete = [];
         foreach (array_keys($this->archiveDeletePending[$ftppath] ?? []) as $rel) {
-            if (ImageArchiveStore::pendingExists($ftppath, (string)$rel)) {
+            if (ImageArchiveStore::pendingExists($ftppath, $serverDir, (string)$rel)) {
                 $delete[(string)$rel] = true;
             } else {
                 unset($this->archiveDeletePending[$ftppath][$rel]);
@@ -1397,10 +1455,10 @@ class ImageVerify extends FOGService
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
         $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
-        foreach (ImageArchiveStore::pendingEntries($ftppath) as $name => $ctime) {
+        foreach (ImageArchiveStore::pendingEntries($ftppath, $serverDir) as $name => $ctime) {
             $rel = $prefix . $name;
             if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
-                || !ImageArchiveStore::validPending($rel)
+                || !ImageArchiveStore::validPending($serverDir, $rel)
             ) {
                 continue;
             }
@@ -1428,7 +1486,7 @@ class ImageVerify extends FOGService
         }
         $started = $this->startChunkIndex(
             $ftppath,
-            array_merge(['archive-sweep', '--keep'], $keep, ['--delete-pending'], $delete),
+            array_merge(['archive-sweep', $serverDir, '--keep'], $keep, ['--delete-pending'], $delete),
             self::_archiveLog($ftppath),
             $nodeID,
             0,
@@ -1779,6 +1837,7 @@ class ImageVerify extends FOGService
             && (0 === (int)$status['exitcode']
                 || null !== ImageArchiveStore::readDone(
                     $job['ftppath'],
+                    $job['serverDir'],
                     $job['imageID'],
                     $job['generation']
                 ));

@@ -3,7 +3,7 @@
  * The capture hands the replaced generation to the archive tier (#2331, S1).
  *
  * With IMAGEARCHIVEGENERATIONS above 0, TaskQueue::_moveUpload() renames the
- * previous copy (<path>.movetmp) to <ftppath>/.chunks/pending/<path>.gen<G>
+ * previous copy (<path>.movetmp) to <ftppath>/.chunks/fog-<ID>/pending/<path>.gen<G>
  * instead of deleting it, and writes an imageArchive row. G is the generation
  * BEFORE the capture's own increment. With the setting absent or 0 the
  * previous copy is deleted, as before.
@@ -27,6 +27,13 @@
  *     the copy at the pending path is deleted, and ONE PARTIAL names it.
  *  7. Setting 2, the rename fails and the delete fails: ONE PARTIAL, naming
  *     the leftover and the archive step.
+ *  8. Setting 2, and the owner file of the per-server folder names another
+ *     machine id than the node's: the previous copy is deleted, ONE PARTIAL
+ *     names the claim, no row. The node's id is read over the SFTP session
+ *     (/etc/machine-id, else /var/lib/dbus/machine-id, else /etc/hostname);
+ *     the hand-off never writes the owner file. An owner that names this
+ *     machine, or no owner, archives as normal. No FOG_UUID folder name, or
+ *     no machine id: the same fallback.
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -90,12 +97,12 @@ eval(
     // path that exists (the delete of one that does not is a success, as in
     // FOGSSH::delete()).
     . 'class Ssh {'
-    . '  public static $paths = []; public static $log = [];'
+    . '  public static $paths = []; public static $log = []; public static $files = [];'
     . '  public static $failPendingRename = false; public static $failRenameBack = false;'
     . '  public static $failMkdir = false; public static $failDelete = false;'
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
-    . '  public function exists($p) { return isset(self::$paths[$p]); }'
+    . '  public function exists($p) { return isset(self::$paths[$p]) || isset(self::$files[$p]); }'
     . '  public function delete($p) {'
     . '    self::$log[] = "delete $p";'
     . '    if (self::$failDelete && isset(self::$paths[$p])) { return false; }'
@@ -108,12 +115,12 @@ eval(
     . '  }'
     . '  public function sftp_rename($a, $b) {'
     . '    self::$log[] = "rename $a -> $b";'
-    . '    if (self::$failPendingRename && false !== strpos($b, "/.chunks/pending/")) { return false; }'
-    . '    if (self::$failRenameBack && false !== strpos($a, "/.chunks/pending/")) { return false; }'
+    . '    if (self::$failPendingRename && false !== strpos($b, "/pending/")) { return false; }'
+    . '    if (self::$failRenameBack && false !== strpos($a, "/pending/")) { return false; }'
     . '    unset(self::$paths[$a]); self::$paths[$b] = true; return true;'
     . '  }'
     . '  public function sftp_chmod($p, $m) { return true; }'
-    . '  public function readFile($p) { return ""; }'
+    . '  public function readFile($p) { self::$log[] = "read $p"; return self::$files[$p] ?? ""; }'
     . '  public function size($p) { return 0; }'
     . '  public function disconnect() { }'
     . '}'
@@ -139,10 +146,13 @@ eval(
  * @param array $extraPaths Paths that exist before the run.
  * @param array $fail       Steps that fail: any of 'rename' (into the pending
  *                          folder), 'renameBack', 'mkdir', 'delete', 'save'.
+ * @param array $files      Files on the node: path => contents. The default
+ *                          is a machine id and no owner file.
+ * @param string $uuid      The FOG_UUID setting.
  *
  * @return string The exception message ('' for none).
  */
-function runArchive($setting, array $extraPaths = [], array $fail = [])
+function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid')
 {
     \FOGTest\Audit::$outcomes = [];
     \FOGTest\ImageArchive::$rows = [];
@@ -156,7 +166,11 @@ function runArchive($setting, array $extraPaths = [], array $fail = [])
         array_merge(['/images/img7', '/images/dev/aabbccddeeff'], $extraPaths),
         true
     );
-    \FOGTest\Q::$settings = null === $setting ? [] : ['IMAGEARCHIVEGENERATIONS' => (string)$setting];
+    \FOGTest\Ssh::$files = $files ?? ['/etc/machine-id' => "node-machine-1\n"];
+    \FOGTest\Q::$settings = ['FOG_UUID' => $uuid];
+    if (null !== $setting) {
+        \FOGTest\Q::$settings['IMAGEARCHIVEGENERATIONS'] = (string)$setting;
+    }
     \FOGTest\Q::$FOGSSH = new \FOGTest\Ssh();
     \FOGTest\Q::$Host = new \FOGTest\Row(['archID' => 0]);
     $q = new \FOGTest\Q();
@@ -198,7 +212,7 @@ function onePartial(array $needles)
 }
 
 $backup = '/images/img7.movetmp';
-$pending = '/images/.chunks/pending/img7.gen2';
+$pending = '/images/.chunks/fog-test-uuid/pending/img7.gen2';
 $t = new FogChecks();
 
 // 1. Setting absent, and 0: today's behavior.
@@ -220,7 +234,7 @@ foreach ([null, 0] as $setting) {
 // 2. Setting 2: the previous copy is renamed, and one pending row is written.
 $error = runArchive(2);
 $t->check(
-    'setting 2: the previous copy is renamed to .chunks/pending/<path>.gen<G>, not deleted',
+    'setting 2: the previous copy is renamed to .chunks/fog-<ID>/pending/<path>.gen<G>, not deleted',
     '' === $error
         && isset(\FOGTest\Ssh::$paths[$pending])
         && !isset(\FOGTest\Ssh::$paths[$backup])
@@ -240,7 +254,7 @@ $t->check(
             'generation' => 2,
             'nodeID' => 3,
             'state' => 'pending',
-            'pendingPath' => '.chunks/pending/img7.gen2',
+            'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen2',
             'created' => '2030-01-01 10:00:00',
         ] === \FOGTest\ImageArchive::$rows[0]
 );
@@ -326,6 +340,71 @@ $t->check(
         && isset(\FOGTest\Ssh::$paths[$backup])
         && onePartial(['not archived', 'needs manual removal', $backup])
         && false === strpos(\FOGTest\Audit::$outcomes[0][1], 'is deleted')
+);
+
+// 8. The per-server folder is claimed by another node machine: nothing is
+// archived, the copy is deleted, one PARTIAL names the claim.
+$owner = '/images/.chunks/fog-test-uuid/owner';
+$error = runArchive(
+    2,
+    [],
+    [],
+    ['/etc/machine-id' => "node-machine-1\n", $owner => "test-uuid other-machine other-host\n"]
+);
+$t->check(
+    'setting 2, the owner file names another machine id: the copy is deleted, no rename into pending, no row, the capture does not fail',
+    '' === $error
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && !isset(\FOGTest\Ssh::$paths[$pending])
+        && isset(\FOGTest\Ssh::$paths['/images/img7'])
+        && [] === \FOGTest\ImageArchive::$rows
+        && [] === preg_grep('/-> ' . preg_quote($pending, '/') . '$/', \FOGTest\Ssh::$log)
+);
+$t->check(
+    'setting 2, the owner file names another machine id: ONE PARTIAL, naming the claim and the other host',
+    onePartial(['not archived', 'is deleted', 'claimed by another FOG server', 'other-host'])
+);
+// The owner names this machine: archived as normal.
+$error = runArchive(
+    2,
+    [],
+    [],
+    ['/etc/machine-id' => "node-machine-1\n", $owner => "test-uuid node-machine-1 node-host\n"]
+);
+$t->check(
+    'setting 2, the owner file names this machine: archived as normal, no outcome',
+    '' === $error && 1 === count(\FOGTest\ImageArchive::$rows) && [] === \FOGTest\Audit::$outcomes
+);
+// The machine id comes from the first file that gives one.
+$error = runArchive(2, [], [], ['/etc/machine-id' => "\n", '/var/lib/dbus/machine-id' => "dbus-id\n", $owner => "test-uuid dbus-id h\n"]);
+$t->check(
+    'setting 2, an empty /etc/machine-id: the next file names the machine (dbus), and it matches the owner',
+    '' === $error && 1 === count(\FOGTest\ImageArchive::$rows)
+);
+// No machine id on the node: no archive work.
+$error = runArchive(2, [], [], []);
+$t->check(
+    'setting 2, no machine id on the node: the copy is deleted, no row, one PARTIAL',
+    '' === $error
+        && [] === \FOGTest\ImageArchive::$rows
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && onePartial(['not archived', 'machine id'])
+);
+// FOG_UUID with nothing usable: no folder name, no archive work.
+$error = runArchive(2, [], [], null, '+/ ');
+$t->check(
+    'setting 2, a FOG_UUID with no usable character: the copy is deleted, no row, one PARTIAL',
+    '' === $error
+        && [] === \FOGTest\ImageArchive::$rows
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && onePartial(['not archived', 'FOG_UUID'])
+);
+// The hand-off never writes the owner file.
+$t->check(
+    'the hand-off writes no owner file (it only reads it)',
+    [] === preg_grep('/owner/', array_filter(\FOGTest\Ssh::$log, function ($l) {
+        return 0 !== strpos($l, 'read ');
+    }))
 );
 
 // With the archive off, a failed delete is still today's one message.
