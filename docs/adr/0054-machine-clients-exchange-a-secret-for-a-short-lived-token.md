@@ -140,7 +140,7 @@ Yes, for a narrow and real gain, stated with its limit.
   - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. The refusal covers writes only: the `view` permission of those nodes is not refused. Those routes are the API token, OAuth client, user, user group and role writes.
   - Machine credentials outside those nodes are open to a client token that holds their scope (decided 2026-12-14). With `host.create` and `host.edit`, it may mint an agent enrollment token. It may also approve or deny an enrollment. With `task.task`, it may mint a boot PIN. With `webhook.create` or `webhook.edit`, it may create a webhook or rotate its signing secret. A person token with the same scopes can do the same. The scope is the control, so there is no route deny list.
   - A new request-scoped flag in `TokenScope` carries this. `Route::_testBearer()` sets it from `atClientID` when it calls `bind()`. `TokenScope::clear()` resets it. `Authorization` reads it. The flag is never written to a shared cache.
-  - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach them.
+  - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach the credential-management nodes.
 
 ### D4. The secret is random, shown once, stored hashed
 
