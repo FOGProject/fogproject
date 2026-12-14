@@ -1575,6 +1575,22 @@ abstract class FOGController extends FOGBase
                 // Only for a new object; an id that names no row keeps the
                 // upsert it always had.
                 $plainInsert = $isNew && $this->plainInsertCreate;
+                if (!$plainInsert) {
+                    // #2844: when the unique key meets an existing row and
+                    // no value differs, the server reports insertId() 0, and
+                    // the "no valid ID" check below fails a save that stored
+                    // the data. LAST_INSERT_ID(expr) sets the value
+                    // insertId() returns (MySQL and MariaDB), so the existing
+                    // row's id comes back, changed or not. A real insert
+                    // still returns its new id. Last, so it also wins over an
+                    // id column that is itself in the insert list.
+                    $idColumn = trim($this->databaseFields['id']);
+                    $updateData[] = sprintf(
+                        '`%s`=LAST_INSERT_ID(`%s`)',
+                        $idColumn,
+                        $idColumn
+                    );
+                }
                 $query = sprintf(
                     $this->insertQueryTemplate,
                     $this->databaseTable,
