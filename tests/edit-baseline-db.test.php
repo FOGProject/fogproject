@@ -745,7 +745,8 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// 8. A 409 code is not an edit conflict; only EditConflict is.
+// 8. A 409 code is not an edit conflict; only EditConflict is. A DuplicateKey
+// is a 409 too.
 // ---------------------------------------------------------------------------
 $page = (new \ReflectionClass(RigRolePage::class))->newInstanceWithoutConstructor();
 $page->setObj(new Role(3));
@@ -767,6 +768,30 @@ try {
 } catch (RigSent $sent) {
 }
 $t->check('an EditConflict is HTTP 409', null !== $sent && 409 === $sent->status);
+// A taken unique value on an update is a DuplicateKey: HTTP 409, the sentence,
+// no table or key name, no value (scorecard gap 19).
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (91, 'dupone91'), (92, 'duptwo92')");
+$dupPage = (new \ReflectionClass(RigRolePage::class))->newInstanceWithoutConstructor();
+$dupPage->setObj(new Role(92));
+$sent = null;
+try {
+    $dupPage->runEdit(function (&$serverFault) {
+        $role = new Role(92);
+        $role->set('name', 'dupone91')->save();
+    });
+} catch (RigSent $sent) {
+}
+$t->check('an update onto a taken unique value is HTTP 409', null !== $sent && 409 === $sent->status);
+$t->check(
+    'the 409 shows the sentence: names the field, not the table, the key or the value',
+    null !== $sent
+    && false !== strpos((string)($sent->body['error'] ?? ''), 'already in use')
+    && !preg_match('/roles|rName|dupone91|for key|Duplicate/i', (string)($sent->body['error'] ?? ''))
+);
+$t->check(
+    'the refused update left the row unchanged',
+    'duptwo92' === $pdo->query('SELECT `rName` FROM `roles` WHERE `rID` = 92')->fetchColumn()
+);
 
 // ---------------------------------------------------------------------------
 // 9. StorageNode edit goes through handleEditPost().

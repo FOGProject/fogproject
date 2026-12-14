@@ -3263,10 +3263,11 @@ class OpenAPI extends FOGBase
         ];
         // v1: the generic create of a task answers 405 (it could never
         // succeed), so the document offers no `post` there. The note says why.
-        if (self::$_v1 && 'task' === $class) {
+        $createRefused = self::$_v1 && 'task' === $class;
+        if ($createRefused) {
             $paths['/' . $class]['get']['description'] .= self::_createRefusedNote($class);
         }
-        if ($createEdit && !(self::$_v1 && 'task' === $class)) {
+        if ($createEdit && !$createRefused) {
             $paths['/' . $class]['post'] = self::_op(
                 $class,
                 'create',
@@ -3605,7 +3606,7 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
-                        . ltrim(self::_duplicateUpdate())
+                        . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
                     self::_bulkEditBody($ref)
@@ -5090,15 +5091,21 @@ class OpenAPI extends FOGBase
      * The sentence an update adds for a unique value another row holds. It
      * starts with a space, to follow the text before it.
      *
+     * @param bool $bulk True for PUT /{class}/join, which is not atomic.
+     *
      * @return string
      */
-    private static function _duplicateUpdate()
+    private static function _duplicateUpdate($bulk = false)
     {
         return ' ' . _('A name that another object has answers '
             . '`request.conflict`. Any other value that another row holds '
             . 'under a unique key, or a race for the same value, answers '
-            . '`resource.duplicate`, with each clashing field in `errors` '
-            . 'and never the other row or the value. Nothing is written.');
+            . '`resource.duplicate`, with each clashing field in `errors`. '
+            . 'The body never holds the other row or the value.')
+            . ' ' . ($bulk
+                ? _('Objects saved before the clash keep the change. '
+                    . 'The rest are not changed.')
+                : _('Nothing is written.'));
     }
     /**
      * The 400 (422 on v1) of POST /group/join for a bad `hosts`.

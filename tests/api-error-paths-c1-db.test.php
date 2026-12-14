@@ -147,6 +147,31 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label: the bulk code is resource.duplicate", 'resource.duplicate' === ($body['code'] ?? ''));
     $t->check("$label: the bulk body holds no value", false === strpos($r['body'], $secretA));
     $t->check("$label: the bulk refusal wrote nothing", $before === $dump('imageTypes'));
+
+    // The bulk update is not atomic (scorecard gap 66). Two ids take one new
+    // value: the first saves, the second clashes with it. The real outcome:
+    // 409, the first row keeps the change, the second is unchanged.
+    $pdo->exec('DELETE FROM `imageTypes`');
+    $pdo->exec('DELETE FROM `history`');
+    $bulkValue = 'Wq' . bin2hex(random_bytes(3));
+    $req('POST', $prefix . '/imagetype', json_encode(['name' => 'BX', 'type' => 'bx1']));
+    $req('POST', $prefix . '/imagetype', json_encode(['name' => 'BY', 'type' => 'by1']));
+    $pair = array_map('intval', $pdo->query('SELECT `imageTypeID` FROM `imageTypes` ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN));
+    $r = $req('PUT', $prefix . '/imagetype/join', json_encode(['ids' => $pair, 'type' => $bulkValue]));
+    $body = json_decode($r['body'], true);
+    $t->check("$label: a two-id bulk update that clashes on the second answers 409", 409 === $r['status']);
+    $t->check("$label: the two-id code is resource.duplicate", 'resource.duplicate' === ($body['code'] ?? ''));
+    $t->check(
+        "$label: the first object keeps the change",
+        $bulkValue === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $pair[0])->fetchColumn()
+    );
+    $t->check(
+        "$label: the second object is unchanged",
+        'by1' === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $pair[1])->fetchColumn()
+    );
+    $t->check("$label: the two-id body holds no value", false === strpos($r['body'], $bulkValue));
+    $t->check("$label: the two-id server log holds no value", false === strpos($r['log'], $bulkValue));
+    $t->check("$label: no history row holds the two-id value", false === strpos($history(), $bulkValue));
 }
 
 // Another unique key that is not a name (module short name).

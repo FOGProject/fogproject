@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
@@ -2002,7 +2003,17 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _save($item): void
     {
-        if (!$item->save()) {
+        try {
+            $saved = $item->save();
+        } catch (DuplicateKey $e) {
+            // An update onto a taken name (a race with another admin). The
+            // sentence names the field, never the table, the key or the value.
+            throw new \Exception(
+                $e->sentence(),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if (!$saved) {
             throw new \Exception(
                 _('The change could not be saved.'),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR

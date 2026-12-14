@@ -60,6 +60,10 @@ trait FOGPagePost
         if ($withConflict && $e instanceof EditConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
+        // A taken unique value is a 409 here, as on the API.
+        if ($e instanceof DuplicateKey) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
             return HTTPResponseCodes::HTTP_FORBIDDEN;
         }

@@ -1606,7 +1606,7 @@ abstract class FOGController extends FOGBase
                 self::$DB->query($query, [], $queryArray);
             } catch (\PDOException $pe) {
                 // Inside PDODB::transaction() the query throws instead of
-                // returning. A duplicate on a plain INSERT must still become
+                // returning. A duplicate on a plain INSERT or an UPDATE must still become
                 // DuplicateKey below, not reach the generic catch, which
                 // writes the object's name (the duplicate value) to history
                 // and answers 500. Anything else propagates as before.

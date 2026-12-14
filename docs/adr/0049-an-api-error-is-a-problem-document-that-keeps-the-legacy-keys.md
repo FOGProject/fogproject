@@ -5,6 +5,14 @@
 proposed, 2026-12-10. Implemented on `feat/api-error-envelope`. The
 decisions marked **provisional** wait for review.
 
+## Amended 2026-12-14 — `resource.duplicate` also answers an update
+
+The code `resource.duplicate` (409) is no longer only for a create. An update
+onto a unique value that another row holds answers it too, on both prefixes.
+`errors[]` names each clashing field. The body never holds the value or the
+other row. A name that is taken keeps `request.conflict`. See ADR 0050,
+"Amended 2026-12-14".
+
 ## Context
 
 The review of 2026-12-10 (`docs/reviews/api-review-2026-12-10.md`, claim 1)
@@ -106,9 +114,8 @@ in `/agent/v2/`. Rule 5 (no leaks) still applies to it.
   shadows a core code. It logs each refusal.
 - An unregistered code falls back to the generic code for its status,
   for example `request.invalid` for a 400. It is logged once per request.
-- `resource.duplicate` (409, #2756) is the code of a create, or an update (batch
-  C1, 2026-12-14), that hits a unique key. It is the "duplicate" row of the
-  status table in section 7. `errors[]`
+- `resource.duplicate` (409, #2756) is the code of a create that hits a unique
+  key. It is the "duplicate" row of the status table in section 7. `errors[]`
   names each clashing field with the same code, and the body never holds the
   value. The name check keeps `request.conflict`, because it is a separate
   check that runs first.
