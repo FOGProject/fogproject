@@ -304,7 +304,11 @@ class GroupManagement extends FOGPage
                 'text',
                 'group',
                 $group,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -315,7 +319,10 @@ class GroupManagement extends FOGPage
                 'description',
                 _('Group Description'),
                 'description',
-                $description
+                $description,
+                false,
+                false,
+                self::fogField('description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -332,7 +339,7 @@ class GroupManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'min="0" step="1"'
+                'min="0" step="1"' . self::fogField('order')
             ) . '<p class="form-text">'
             . _(
                 'Lowest first. When a host is in more than one group, this '
@@ -357,7 +364,7 @@ class GroupManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'min="0" step="1"'
+                'min="0" step="1"' . self::fogField('expectedHosts')
             ) . '<p class="form-text">'
             . _(
                 'How many hosts this group should hold, such as the seats in '
@@ -380,7 +387,7 @@ class GroupManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $autoSpeedSplit
+                $autoSpeedSplit . self::fogField('autoSpeedSplit')
             ) . '<p class="form-text">'
             . _(
                 'On a multicast deploy of this group, slow hosts get their '

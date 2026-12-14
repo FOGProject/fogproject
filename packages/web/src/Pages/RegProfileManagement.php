@@ -142,9 +142,19 @@ class RegProfileManagement extends FOGPage
     {
         $v = $this->_values($isNew);
         $labelClass = 'col-sm-3 col-form-label';
-        $imageSelector = (new ImageManager())
-            ->buildSelectBox($v['imageID'], 'imageID');
-        $checkbox = function ($id, $on) {
+        // On the General tab each input declares the model key it writes
+        // (#2748). The create form shares these fields and declares nothing.
+        $imageSelector = (new ImageManager())->buildSelectBox(
+            $v['imageID'],
+            'imageID',
+            'name',
+            '',
+            false,
+            'id',
+            '',
+            self::fogFieldIf(!$isNew, 'imageID')
+        );
+        $checkbox = function ($id, $on) use ($isNew) {
             return self::makeInput(
                 'regprofile' . strtolower($id) . '-input',
                 $id,
@@ -156,7 +166,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $on ? ' checked' : ''
+                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id)
             );
         };
         $fields = [
@@ -171,7 +181,11 @@ class RegProfileManagement extends FOGPage
                 'text',
                 'regprofile',
                 $v['name'],
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogFieldIf(!$isNew, 'name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -187,7 +201,8 @@ class RegProfileManagement extends FOGPage
                 true,
                 false,
                 -1,
-                64
+                64,
+                self::fogFieldIf(!$isNew, 'slug')
             )
             . '<p class="form-text">'
             . _(
@@ -204,7 +219,10 @@ class RegProfileManagement extends FOGPage
                 'description',
                 _('Description'),
                 'description',
-                $v['description']
+                $v['description'],
+                false,
+                false,
+                self::fogFieldIf(!$isNew, 'description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -217,7 +235,11 @@ class RegProfileManagement extends FOGPage
                 'text',
                 'mask',
                 $v['mask'],
-                true
+                true,
+                false,
+                -1,
+                -1,
+                self::fogFieldIf(!$isNew, 'mask')
             )
             . '<p class="form-text">'
             . _(
@@ -240,18 +262,27 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'min="0" step="1"'
+                // A stored profile's counter moves by compare-and-set after
+                // save() (RegProfile::changeNextNumber()), which the edit
+                // conflict check never compares, so it opts out (#2748).
+                'min="0" step="1"' . ($isNew ? '' : self::fogNoField())
             )
             // The value this page showed. The save moves the counter only if
             // the box differs from it, and only while the counter still
-            // holds it (RegProfile::changeNextNumber()).
+            // holds it (RegProfile::changeNextNumber()). A guard value that
+            // is never written, so it opts out (#2748).
             . ($isNew ? '' : self::makeInput(
                 '',
                 'nextnumbershown',
                 '',
                 'hidden',
                 'nextnumbershown',
-                (string) $this->obj->get('nextNumber')
+                (string) $this->obj->get('nextNumber'),
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
             )),
             self::makeLabel(
                 $labelClass,

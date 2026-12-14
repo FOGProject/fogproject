@@ -3913,6 +3913,8 @@ abstract class FOGPage extends FOGBase
         $extra = '';
         if ($this->obj instanceof Group) {
             $extra .= '<br/>';
+            // Posted to sub=delete, which deletes the member hosts. An edit
+            // save never reads it, so it opts out (#2748).
             $extra .= self::makeLabel(
                 'col-form-label',
                 'andHosts',
@@ -3921,7 +3923,13 @@ abstract class FOGPage extends FOGBase
                     'andHosts',
                     '',
                     'checkbox',
-                    'andHosts'
+                    'andHosts',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
                 . ' '
                 . _('Delete associated hosts')
@@ -6569,6 +6577,21 @@ abstract class FOGPage extends FOGBase
         return ' data-fog-field="' . \Initiator::e($key) . '"';
     }
     /**
+     * The fogField() attribute when $declare is true, else ''.
+     *
+     * For a form that the create page and the edit page share: the edit page
+     * declares the key, and the create form emits no attribute (#2748).
+     *
+     * @param bool   $declare true on the edit page.
+     * @param string $key     The $databaseFields key the input writes.
+     *
+     * @return string
+     */
+    public static function fogFieldIf(bool $declare, string $key): string
+    {
+        return $declare ? self::fogField($key) : '';
+    }
+    /**
      * Raw attribute text for an edit input that is not one model column.
      *
      * For a password confirm, a file upload, an "ignore" toggle, or a value
@@ -6668,10 +6691,11 @@ abstract class FOGPage extends FOGBase
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        // The cron form writes a power management row, never a column of
-        // the page's own object, so its inputs opt out (#2748). The
-        // on-demand form posts to a task and is left as it was.
-        $noField = $ondemand ? '' : self::fogNoField();
+        // Neither form writes a column of the page's own object, so every
+        // input opts out (#2748). The cron form writes a power management
+        // row. The on-demand form fans out to the member hosts (Wake On LAN,
+        // or one power management row each).
+        $noField = self::fogNoField();
         $actionSelector = (new PowerManagementManager())->getActionSelect(
             $action,
             false,

@@ -99,7 +99,8 @@ const RECORD = [
     'Bundle' => [0, 'edit', []],
     // Group 16 -> 8 (#2748 slice 2): its power management form and its site
     // select write another model, so renderSiteTab() and newPMDisplay() opt out.
-    'Group' => [8, 'edit', []],
+    // Group 8 -> 0, RegProfile 11 -> 0 and Software 14 -> 0 (slice 4b).
+    'Group' => [0, 'edit', []],
     // Host 46 -> 0 (#2748 slice 2).
     'Host' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
@@ -109,11 +110,11 @@ const RECORD = [
     'Ipxe' => [0, 'edit', []],
     'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
-    'RegProfile' => [11, 'edit', []],
+    'RegProfile' => [0, 'edit', []],
     'Role' => [6, 'edit', []],
     'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
-    'Software' => [14, 'edit', []],
+    'Software' => [0, 'edit', []],
     'StorageGroup' => [0, 'edit', []],
     'StorageNode' => [0, 'tabs', ['storagenode-info', 'storagenode-version']],
     'SyncPath' => [0, 'edit', []],
@@ -446,7 +447,8 @@ function ratchetDerive($method = 'editPost', $callee = 'handleEditPost')
  * literal that opens an element).
  *
  * A readonly display outside any form, which a name that starts with
- * 'inventory-' marks, is skipped. The scan runs on tokens, so a comment that
+ * 'inventory-' (or 'pu-', 'other1-', 'other2-', on the Group inventory tab)
+ * marks, is skipped. The scan runs on tokens, so a comment that
  * names a helper does not count. A call to adFieldsToDisplay must pass all
  * nine arguments, the last of them true, which tags the host page's AD
  * fields.
@@ -623,7 +625,20 @@ function ratchetEmitterScan($php, array $passThrough = [])
             }
         }
         // A readonly display outside any form: makeInput( 'class', 'inventory-...
-        if ($isCall && 1 === preg_match('/^\( (?:\'[^\']*\'|"[^"]*") , [\'"]inventory-/', $joined)) {
+        // (the Group inventory tab also names three of them 'pu-N', 'other1-N'
+        // and 'other2-N', one set per member host). Those three are skipped
+        // only in the readonly shape the inventory tab uses: an empty $extra
+        // (argument 11) followed by readonly true (argument 12). A trailing
+        // true alone is not enough -- in a 7-argument call it is `required`,
+        // on a writable input -- so such a call is still scanned.
+        // 'inventory-' is skipped as it always was.
+        if ($isCall && (
+            1 === preg_match('/^\( (?:\'[^\']*\'|"[^"]*") , [\'"]inventory-/', $joined)
+            || 1 === preg_match(
+                '/^\( (?:\'[^\']*\'|"[^"]*") , [\'"](?:pu|other1|other2)-.*, (?:\'\'|"") , true \)$/s',
+                $joined
+            )
+        )) {
             continue;
         }
         $bad[] = ($isLiteral ? 'raw markup' : $s) . ': '
@@ -851,6 +866,38 @@ function ratchetScanPlans()
                 'FOG\\Pages\\UserGroupManagement'
             ],
             ['edit', 'usergroupGeneral']
+        ],
+        // Slice 4b. Group's create form has its own _addFields(); the power
+        // tab draws through newPMDisplay(), whose $noField carries the
+        // opt-out for both forms. RegProfile and Software share _fields() and
+        // _fieldsFor() with the create form; only the edit call passes the
+        // declaration ($isNew false, $edit true).
+        'Group' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['newPMDisplay' => ['$noField'], 'renderSiteTab' => []],
+                'FOG\\Pages\\GroupManagement'
+            ],
+            ['edit', 'groupGeneral', 'groupPowermanagement', 'newPMDisplay']
+        ],
+        'RegProfile' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['_fields' => []],
+                'FOG\\Pages\\RegProfileManagement'
+            ],
+            ['edit', 'regprofileGeneral', '_fields']
+        ],
+        'Software' => [
+            [
+                ['edit'],
+                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
+                ['_fieldsFor' => [], '_snapinSelect' => ['$extra']],
+                'FOG\\Pages\\SoftwareManagement'
+            ],
+            ['edit', 'softwareGeneral', '_fieldsFor', '_snapinSelect']
         ]
     ];
 }
@@ -1574,6 +1621,29 @@ $t->check(
     )
 );
 $t->check(
+    'emitter fixture: a readonly Group inventory display (pu-N) passes, a bare pu does not',
+    [] === ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu-\' . $i, "", "text", "pu-" . $i, $v, false, false, -1, -1, "", true); }'
+    )
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu\', "", "text", "pu", $v, false, false, -1, -1, "", true); }'
+    ))
+);
+$t->check(
+    'emitter fixture: a writable pu-x input (no readonly true) is NOT skipped',
+    1 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu-x\', "", "text", "pu-x", $v, false, false, -1, -1, ""); }'
+    ))
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu-x\', "", "text", "pu-x", $v, false, false, -1, -1, "", false); }'
+    ))
+    // A trailing true in the `required` position (argument 7) is a
+    // writable input, not the readonly shape.
+    && 1 === count(ratchetEmitterScan(
+        'function a() { return self::makeInput("c", \'pu-x\', "", "text", "pu-x", $v, true); }'
+    ))
+);
+$t->check(
     'emitter fixture: adFieldsToDisplay without the tag flag is found, with it passes',
     1 === count(ratchetEmitterScan('function a() { $this->adFieldsToDisplay(1, 2, 3, 4, 5, false, true); }'))
     && [] === ratchetEmitterScan('function a() { $this->adFieldsToDisplay(1, 2, 3, 4, 5, false, true, false, true); }')
@@ -1960,6 +2030,16 @@ foreach ($classes as $class => $model) {
             in_array('catchall', $optOut, true) && !in_array('catchall', $declared, true)
         );
     }
+    // Slice 4b opt-outs: a render must have drawn each, and none is declared.
+    foreach ([
+        'Group' => ['andHosts', 'action', 'pmaddod', 'pmadd'],
+        'RegProfile' => ['nextnumber', 'nextnumbershown']
+    ][$class] ?? [] as $name) {
+        $t->check(
+            "$class: a render drew the $name opt-out, and none declares it",
+            in_array($name, $optOut, true) && !in_array($name, $declared, true)
+        );
+    }
     if ('StorageNode' === $class) {
         $t->check(
             'StorageNode: a state drew the Addresses remove checkbox',
@@ -1989,7 +2069,13 @@ foreach ($classes as $class => $model) {
         'Site' => ['name', 'description'],
         'StorageGroup' => ['name', 'description', 'trustedcidrs'],
         'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],
-        'UserGroup' => ['name', 'description']
+        'UserGroup' => ['name', 'description'],
+        // Slice 4b.
+        'Group' => ['name', 'description', 'order', 'expectedHosts', 'autoSpeedSplit'],
+        'RegProfile' => ['name', 'slug', 'description', 'mask', 'imageID', 'productKey',
+            'deploy', 'enabled', 'manageMenu'],
+        'Software' => ['name', 'description', 'backend', 'package', 'version', 'state',
+            'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache']
     ][$class] ?? [] as $tag) {
         $t->check("$class: a render drew an input declared $tag", in_array($tag, $declared, true));
     }
