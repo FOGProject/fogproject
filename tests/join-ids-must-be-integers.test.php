@@ -3,9 +3,10 @@
  * PUT /{class}/join takes whole-number ids only (#2843).
  *
  * What broke: Route::_joiningUpdate() passed the body's `ids` to
- * Route::listem(['id' => ...]) unchecked. listem() compiles a '%' or '*' in a
- * scalar filter value to LIKE, so {"ids":["%"]} resolved to every row of the
- * class and the bulk edit wrote them all.
+ * Route::listem(['id' => ...]) unchecked. _buildSql() compiles a '%' in a
+ * scalar filter value to LIKE, so {"ids":"%"} resolved to every row of the
+ * class and the bulk edit wrote them all. (A list compiled to IN, so
+ * {"ids":["%"]} matched nothing; it is refused now too.)
  *
  * What this pins, driving _joiningUpdate() against a fake database:
  *
