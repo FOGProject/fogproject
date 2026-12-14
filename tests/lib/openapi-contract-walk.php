@@ -1065,7 +1065,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
-$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
+$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
     // made (the child points Route::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
