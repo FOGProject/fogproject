@@ -11,6 +11,7 @@
         choco: 'Chocolatey',
         flatpak: 'Flatpak',
         snap: 'Snap',
+        snapin: 'Snapin',
         winget: 'WinGet'
     };
 

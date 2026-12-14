@@ -246,6 +246,43 @@ class Snapins extends FOGBase
         if (!$Snapin->isValid()) {
             self::_fail('no such snapin', 404);
         }
+        // The file opens before anything is marked: a failed open leaves
+        // the task, the job and the host task as they were.
+        $fh = self::openStream($Host, $Snapin);
+        $file = (string)$Snapin->get('file');
+        $date = self::niceDate()->format('Y-m-d H:i:s');
+        // Only a snapin task is this run's to move; see queue().
+        $Task = $Host->get('task');
+        if ($Task->isSnapinTasking()) {
+            $Task
+                ->set('stateID', self::getProgressState())
+                ->set('checkInTime', $date)
+                ->save();
+        }
+        $Host->get('snapinjob')->set('stateID', self::getProgressState())->save();
+        $SnapinTask
+            ->set('checkin', $date)
+            ->set('stateID', self::getProgressState())
+            ->set('return', -1)
+            ->set('details', _('Pending...'))
+            ->save();
+        self::emit($fh, $file);
+    }
+
+    /**
+     * Opens a snapin's file on the node that serves it and returns the
+     * handle. Marks nothing: stream() marks the task after this returns, and
+     * a software payload (SoftwareSet::payload()) never marks anything.
+     *
+     * @param Host   $Host   the principal
+     * @param Snapin $Snapin a valid snapin
+     *
+     * @throws \RuntimeException 503 when no node can serve the file
+     *
+     * @return resource the open file
+     */
+    public static function openStream(Host $Host, Snapin $Snapin)
+    {
         $StorageNode = self::_node($Host, $Snapin);
         $path = sprintf('/%s', trim((string)$StorageNode->get('snapinpath'), '/'));
         $file = (string)$Snapin->get('file');
@@ -275,22 +312,20 @@ class Snapins extends FOGBase
         if (false === $fh) {
             self::_fail('cannot read the snapin file', 503);
         }
-        $date = self::niceDate()->format('Y-m-d H:i:s');
-        // Only a snapin task is this run's to move; see queue().
-        $Task = $Host->get('task');
-        if ($Task->isSnapinTasking()) {
-            $Task
-                ->set('stateID', self::getProgressState())
-                ->set('checkInTime', $date)
-                ->save();
-        }
-        $Host->get('snapinjob')->set('stateID', self::getProgressState())->save();
-        $SnapinTask
-            ->set('checkin', $date)
-            ->set('stateID', self::getProgressState())
-            ->set('return', -1)
-            ->set('details', _('Pending...'))
-            ->save();
+        return $fh;
+    }
+
+    /**
+     * Sends an open snapin file to the caller and ends the request. Does not
+     * return.
+     *
+     * @param resource $fh   the handle openStream() returned
+     * @param string   $file the snapin's file name, for the download name
+     *
+     * @return void
+     */
+    public static function emit($fh, $file)
+    {
         while (ob_get_level()) {
             ob_end_clean();
         }

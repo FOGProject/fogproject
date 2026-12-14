@@ -662,6 +662,11 @@ software	14	swStopSnapins	stopSnapins	-	-
 software	15	swCache	cache	-	-
 software	16	swCreateDate	createdTime	f	-
 software	17	swCreator	createdBy	-	-
+software	18	swInstallSnapinID	installSnapin	-	-
+software	19	swUninstallSnapinID	uninstallSnapin	-	-
+software	20	swDetectType	detectType	-	-
+software	21	swDetectValue	detectValue	-	-
+software	22	swRevision	revision	-	-
 softwareassociation	0	swaID	id	-	-
 softwareassociation	1	swaID	DT_RowId	f	-
 softwareassociation	2	swaHostID	hostID	-	-

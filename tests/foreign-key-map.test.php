@@ -437,6 +437,10 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // The snapins a software entry runs (schema 558, #2793). config, SET
+    // NULL: the entry stays when a snapin is deleted.
+    'software.swInstallSnapinID',
+    'software.swUninstallSnapinID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',
