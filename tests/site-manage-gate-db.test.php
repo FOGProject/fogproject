@@ -15,8 +15,9 @@
  *   its Hosts, Users, Groups, User Groups, Grant Roles and Grant User Groups
  *   tabs (Site::save() is their one choke point, so REST PUT/PATCH
  *   /site/{id} is covered with them);
- * - REST PUT /site/join (the route has no PATCH), a bulk rename: Route::_joiningUpdate() checks
- *   every id in the body once, so a refusal writes nothing;
+ * - REST PUT /site/join (the route has no PATCH), a bulk rename or description change:
+ *   Route::_joiningUpdate() checks every resolved id once, so a refusal
+ *   writes nothing;
  * - the Site tab of the user and user group pages, through the shared
  *   FOGPagePost::siteTabPost();
  * - the Site Grants tab of the role and user group pages, through
@@ -44,7 +45,7 @@ require_once __DIR__ . '/lib/base-filter-input-array-fixture.php';
 
 // SNAP_CHILD=1 is one real router request in a php-cgi child (the parent's
 // wsafeRequest(), used by the host import, the rename, the description
-// change and the PUT/PATCH join cases at the end of this file).
+// change and the PUT join cases at the end of this file).
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
@@ -1158,17 +1159,37 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
 
     // The bulk rename, PUT /site/join (the route has no PATCH): one refused
     // id refuses all of them, so the caller's own site is not renamed first.
-    foreach (['PUT'] as $method) {
-        $r = $rrename($prefix, $method, '/site/join', '{"ids":[2,4],"name":"efrenamed"}', 'site.edit');
-        $t->check("router $label: a restricted $method /site/join over [own, stranger] answers 403 [{$r['status']}]", 403 === $r['status']);
-        $t->check("router $label: $method /site/join over [own, stranger]: neither site was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efown' === $siteNames($rpdo)[1][0] && 'efzstranger' === $siteNames($rpdo)[3][0]);
-        $t->check("router $label: $method /site/join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
+    $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":[2,4],"name":"efrenamed"}', 'site.edit');
+    $t->check("router $label: a restricted PUT /site/join over [own, stranger] answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: PUT /site/join over [own, stranger]: neither site was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efown' === $siteNames($rpdo)[1][0] && 'efzstranger' === $siteNames($rpdo)[3][0]);
+    $t->check("router $label: PUT /site/join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
 
-        $r = $rrename($prefix, $method, '/site/join', '{"ids":[2],"name":"efrenamed"}', 'site.edit');
-        $t->check("router $label: a restricted $method /site/join over their own site succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
-        $t->check("router $label: $method /site/join over their own site: it was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efrenamed' === $siteNames($rpdo)[1][0]);
-        $t->check("router $label: $method /site/join over their own site: no denied row [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
-    }
+    $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":[2],"name":"efrenamed"}', 'site.edit');
+    $t->check("router $label: a restricted PUT /site/join over their own site succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+    $t->check("router $label: PUT /site/join over their own site: it was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efrenamed' === $siteNames($rpdo)[1][0]);
+    $t->check("router $label: PUT /site/join over their own site: no denied row [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
+
+    // A description-only join: it cannot hit the unique-name 409, so the 403
+    // is the pre-check's own.
+    $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":[2,4],"description":"efjoindesc"}', 'site.edit');
+    $t->check("router $label: a restricted description-only PUT /site/join over [own, stranger] answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: description-only join over [own, stranger]: no description changed [" . json_encode($siteNames($rpdo)) . ']', '' === $siteNames($rpdo)[1][1] && '' === $siteNames($rpdo)[3][1]);
+    $t->check("router $label: description-only join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
+
+    // "%" resolves through the LIKE to every site: the check runs on the
+    // resolved ids, so the join is refused as a whole.
+    $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":"%","description":"efjoindesc"}', 'site.edit');
+    $t->check("router $label: a restricted PUT /site/join with ids '%' answers 403 [{$r['status']}]", 403 === $r['status']);
+    $descs = array_column($siteNames($rpdo), 1);
+    $t->check("router $label: join with ids '%': no site's description changed [" . json_encode($descs) . ']', ['', '', '', ''] === $descs);
+    $t->check("router $label: join with ids '%': a denied row was written [" . json_encode(smgDenied($rpdo)) . ']', [] !== smgDenied($rpdo));
+
+    // A nonexistent id resolves to nothing: only the own site is saved, and
+    // nothing is refused.
+    $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":[2,999],"description":"efjoindesc"}', 'site.edit');
+    $t->check("router $label: a restricted description-only PUT /site/join over [own, nonexistent] succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+    $t->check("router $label: join over [own, nonexistent]: the own site's description changed [" . json_encode($siteNames($rpdo)) . ']', 'efjoindesc' === $siteNames($rpdo)[1][1]);
+    $t->check("router $label: join over [own, nonexistent]: no denied row [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
 }
 
 $t->finish();

@@ -17751,13 +17751,18 @@ class Route extends FOGBase
             throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
         }
         // A rename or a description change of sites the caller may not
-        // manage is refused once, for every id in the body, before the first
-        // site is saved: Site::save() would refuse the second site only
-        // after the first was renamed (#2748).
+        // manage is refused once, for every site the loop below will save,
+        // before the first one is saved: Site::save() would refuse the second
+        // site only after the first was renamed (#2748). It checks the ids
+        // listem() resolved, not the raw body ids, because a body id such as
+        // '%' resolves to many sites.
         if ('site' === $classname
             && (isset($vars->name) || isset($vars->description))
         ) {
-            Site::assertCanManage((array)$vars->ids, 'site.edit');
+            Site::assertCanManage(
+                array_column((array)$classes->data, 'id'),
+                'site.edit'
+            );
         }
         // Every object's references, before the first one is saved: a
         // refusal on the second object must not leave the first changed.

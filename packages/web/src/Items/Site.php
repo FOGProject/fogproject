@@ -720,15 +720,15 @@ class Site extends FOGController
     /**
      * Writes the DENIED row and builds the 403 of a catch-all refusal.
      *
-     * The one place both gates (a delete and a change of members or grants)
-     * refuse the catch-all, or refuse because the lookup could not answer.
-     * The caller throws what this returns.
+     * The one place both gates (a delete and a change of name, description,
+     * members or grants) refuse the catch-all, or refuse because the lookup
+     * could not answer. The caller throws what this returns.
      *
      * @param array|null $found      _catchAllAmong()'s answer; null when the
      *                               lookup failed
      * @param string     $permission the permission the action needed
      * @param bool       $deleting   true for a delete, false for a change of
-     *                               members or grants
+     *                               name, description, members or grants
      *
      * @return \Exception code 403
      */
@@ -776,11 +776,13 @@ class Site extends FOGController
         return new \Exception($error, HTTPResponseCodes::HTTP_FORBIDDEN);
     }
     /**
-     * Refuses a change to a site's members or grants by anyone who may not.
+     * Refuses a change to a site's name, description, members or grants by
+     * anyone who may not.
      *
-     * Not-unrestricted users may change a site's members or grants only for
-     * a site they belong to, and never the catch-all site. A user with full
-     * access passes. The refusal is a 403 thrown before the caller writes,
+     * Not-unrestricted users may change a site's name, description, members
+     * or grants only for a site they belong to, and never the catch-all site.
+     * A user with full access passes. The refusal is a 403 thrown before the
+     * caller writes,
      * with one DENIED audit row. It fails closed: if the catch-all lookup or
      * the caller's own site list cannot answer, the change is refused.
      *
