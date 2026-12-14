@@ -304,12 +304,23 @@ class ImageGenerations extends FOGBase
             if (null === $again || 'archived' !== $again['state']) {
                 throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // \Throwable, not \Exception: a TypeError from a hook inside the
+            // save must not skip the rollback. Each removal runs on its own,
+            // so a failure in the first cannot skip the second.
             if (null !== $Restore && (int)$Restore->get('id') > 0) {
-                $Restore->destroy();
+                try {
+                    $Restore->destroy();
+                } catch (\Throwable $ignored) {
+                    // The image removal below still runs.
+                }
             }
             if ((int)$New->get('id') > 0) {
-                $New->destroy();
+                try {
+                    $New->destroy();
+                } catch (\Throwable $ignored) {
+                    // Nothing more can be removed; the answer below stands.
+                }
             }
             // A 400 (Image::save() refused the path) and a 409 keep their
             // own answer. Anything else is a 409 when the source image went
@@ -318,7 +329,7 @@ class ImageGenerations extends FOGBase
             if (HTTPResponseCodes::HTTP_BAD_REQUEST === $code
                 || HTTPResponseCodes::HTTP_CONFLICT === $code
             ) {
-                throw new \Exception($e->getMessage(), $code);
+                throw $e;
             }
             if (!(new Image($imageID))->isValid()) {
                 throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
