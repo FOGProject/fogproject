@@ -13,6 +13,8 @@
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
+
 /**
  * Reads a secret key file the installer keeps under the PKI root.
  *
@@ -29,6 +31,72 @@ namespace FOG\Util;
  */
 class PkiSecret
 {
+    /**
+     * The cipher of every sealed value, named at every call. aesdecrypt()
+     * defaults to a 128-bit cipher, which would turn a 256-bit ciphertext
+     * into garbage.
+     *
+     * @var string
+     */
+    const CIPHER = 'aes-256-cbc';
+
+    /**
+     * The shape aesencrypt() writes: "<iv hex>|<data hex>", whole blocks.
+     *
+     * @var string
+     */
+    const SEALED_PATTERN = '/^[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/';
+
+    /**
+     * Encrypts one value under the key in one file of secrets/.
+     *
+     * aesencrypt() pads with NUL bytes and aesdecrypt() trims, so a value
+     * that ends in white space or NUL does not come back whole. A caller
+     * that stores such values encodes them first.
+     *
+     * @param string $file  The key file name, for example "remote.key".
+     * @param string $plain The value.
+     *
+     * @return string|null The ciphertext, or null when there is no key.
+     */
+    public static function seal($file, $plain)
+    {
+        $key = self::read($file);
+        if (null === $key) {
+            return null;
+        }
+        return FOGBase::aesencrypt((string)$plain, $key, self::CIPHER);
+    }
+
+    /**
+     * Decrypts one value sealed under the key in one file of secrets/.
+     *
+     * The shape is checked first, because aesdecrypt() answers a malformed
+     * ciphertext with exit(). CBC with no padding returns garbage under a
+     * wrong key rather than failing, so the caller still proves the result
+     * (a hash, a strict decode) before it trusts it.
+     *
+     * @param string $file   The key file name.
+     * @param mixed  $stored The stored ciphertext.
+     *
+     * @return string|null The value, possibly '', or null when there is no
+     *                     key or the text is not a ciphertext.
+     */
+    public static function open($file, $stored)
+    {
+        $key = self::read($file);
+        if (null === $key
+            || 1 !== preg_match(self::SEALED_PATTERN, (string)$stored)
+        ) {
+            return null;
+        }
+        return (string)FOGBase::aesdecrypt(
+            (string)$stored,
+            hex2bin($key),
+            self::CIPHER
+        );
+    }
+
     /**
      * The key in one file of secrets/.
      *
