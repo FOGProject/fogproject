@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\TokenIssueForm;
@@ -118,12 +119,16 @@ class OpenAPI extends FOGBase
      */
     const OAS_VERSION_V1 = '3.1.0';
     /**
-     * The id of the Hardware Inventory task type (taskTypes, step 10 of
-     * commons/schema.php). A task example uses it because that task only
-     * reads the host: Deploy (1), Capture (2) and the wipe types change data
-     * if a reader sends the example unedited.
+     * The id a request example gives to every record it refers to. No row
+     * has it (the largest signed 32-bit integer), so a Send changes nothing.
      */
-    const HARDWARE_INVENTORY_TASK_TYPE = 10;
+    const NO_RECORD = 2147483647;
+    /**
+     * The Complete state of taskStates (step 4 of commons/schema.php). The
+     * hook-driven TaskState::getCompleteState() needs a booted server; an
+     * example that holds this state never runs.
+     */
+    const COMPLETE_STATE = 4;
     /**
      * The version of the REST contract this document describes (ADR 0050).
      * Not the FOG release: the minor part moves on an additive change, and
@@ -779,25 +784,28 @@ class OpenAPI extends FOGBase
      */
     private static function _exampleNote($key)
     {
+        $note = '';
         if (1 === preg_match('#^PUT /[a-z]+/join$#', $key)) {
-            return _('An id that matches no object is skipped: nothing is '
+            $note = _('An id that matches no object is skipped: nothing is '
                 . 'written for it and the answer is still 202.');
-        }
-        if ('POST /user' === $key || 'POST /storagenode' === $key) {
-            return _('The example values are placeholders. Edit them before '
+        } elseif ('POST /user' === $key || 'POST /storagenode' === $key) {
+            $note = _('The example values are placeholders. Edit them before '
                 . 'you send the request.');
         }
-        return '';
+        // The agent bodies name no record. A webhook is not sent by a reader.
+        if (1 === preg_match('#^(POST|PUT|PATCH) /(?!agent/v1/)#', $key)) {
+            $note = trim($note . ' ' . _('The example names no existing '
+                . 'record; set the ids before sending.'));
+        }
+        return $note;
     }
 
     /**
-     * A hand-written request example, only where the sampler's value is wrong
-     * or unsafe: the four webhook deliveries (a real state id for each
-     * event), a task create, a task on an object, an import, a lease import,
-     * a seat removal and the two agent bodies. Everything else is sampled. An entry stays only when the example would be unsafe to
-     * send unedited, or wrong in a way the schema cannot say (an import's
-     * `type` must be its own class). Removing any other entry kept
-     * tests/openapi-v1-examples.test.php green.
+     * A hand-written request example, or null when the body is sampled.
+     * Only a body whose value the schema cannot say is written by hand: a
+     * webhook delivery (its state fits the event), a task create, an import
+     * (its `type` is its own class), a lease import, a seat removal and the
+     * two agent bodies.
      *
      * @param string $key  "METHOD path", or "POST webhook:<wire name>".
      * @param string $type The media type.
@@ -808,13 +816,13 @@ class OpenAPI extends FOGBase
     {
         static $exact = null;
         if (null === $exact) {
-            $uuid ='123e4567-e89b-42d3-a456-426614174000';
+            $uuid = '123e4567-e89b-42d3-a456-426614174000';
             $at = '2026-01-01T00:00:00Z';
             $exact = [];
             // One delivery per task event, with the state the event is for
             // (taskStates in commons/schema.php: 4 Complete, 5 the canceled
             // state, 6 Failed) and the Hardware Inventory task type, which only
-            // reads the host.
+            // reads the host. A delivery names no record that can exist.
             foreach ([
                 \FOG\Webhook\Outbox::TASK_COMPLETED => 4,
                 \FOG\Webhook\Outbox::TASK_FAILED => 6,
@@ -823,15 +831,15 @@ class OpenAPI extends FOGBase
                 $exact['POST webhook:' . $wire] = [
                     'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
                     'data' => [
-                        'taskID' => 1, 'hostID' => 1,
-                        'taskTypeID' => self::HARDWARE_INVENTORY_TASK_TYPE,
+                        'taskID' => self::NO_RECORD, 'hostID' => self::NO_RECORD,
+                        'taskTypeID' => TaskType::INVENTORY,
                         'stateID' => $state
                     ]
                 ];
             }
             $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
                 'id' => $uuid, 'type' => \FOG\Webhook\Endpoints::TEST_WIRE,
-                'occurredAt' => $at, 'data' => ['endpoint' => 1]
+                'occurredAt' => $at, 'data' => ['endpoint' => self::NO_RECORD]
             ];
             // The bodies below are hand-written because the sampler's values
             // are wrong for them: "example" is not an address, an os, or an
@@ -859,18 +867,18 @@ class OpenAPI extends FOGBase
                 'csr_pem' => '<csr-pem>'
             ];
             $exact['POST /agent/v1/renew'] = ['csr_pem' => '<csr-pem>'];
-            // Complete (4), so the row never runs, and Hardware Inventory.
-            // The sampler gives Queued (1), which a host would pick up.
+            // The Complete state, so the row never runs, and Hardware
+            // Inventory. The sampler would give Queued, which a host picks up.
             $exact['POST /task'] = [
-                'name' => 'Example task', 'hostID' => 1,
-                'stateID' => 4, 'typeID' => self::HARDWARE_INVENTORY_TASK_TYPE
+                'name' => 'Example task', 'hostID' => self::NO_RECORD,
+                'stateID' => self::COMPLETE_STATE, 'typeID' => TaskType::INVENTORY
             ];
         }
         if (isset($exact[$key])) {
             return $exact[$key];
         }
         if (1 === preg_match('#^POST /([a-z]+)/\{id\}/task$#', $key)) {
-            return ['taskTypeID' => self::HARDWARE_INVENTORY_TASK_TYPE];
+            return ['taskTypeID' => TaskType::INVENTORY];
         }
         if (1 === preg_match('#^POST /([a-z]+)/import$#', $key, $m)) {
             return 'text/csv' === $type
@@ -893,17 +901,16 @@ class OpenAPI extends FOGBase
      * is never an optional pick. A required writeOnly or sensitive one gets
      * "<secret>", and a pattern it cannot meet throws. Values come from the
      * format, then from a hint in the property name, then from a plain
-     * "example". An integer is 1, or the nearest value its bounds allow, with
-     * three names set on purpose: `ids` is an id no row has, and `taskTypeID`
-     * and `typeID` are Hardware Inventory. A boolean named api, shutdown,
-     * reboot or isMaster is false, and a one-character string tries "0" before
-     * "1". The top-level `id` of a body is never sampled: the server assigns
-     * it.
+     * "example". The top-level `id` of a body is never sampled: the server
+     * assigns it.
      *
-     * The enum rule only skips a name that starts like a destructive word. It
-     * does not know what a value does. The scan in
-     * tests/openapi-v1-examples.test.php is what catches a destructive value.
-     * Nothing here reads the clock or a random source.
+     * A reader who presses Send on an example must change nothing, so an
+     * integer that refers to a record (see _isReference()) is NO_RECORD, a
+     * boolean is false, and a flag (see _isFlag()) is 0 or "0". Task type
+     * fields are Hardware Inventory, which only reads the host, and `stateID`
+     * is Complete. An enum takes its first value that does not start like a
+     * destructive word. tests/openapi-v1-examples.test.php is the allow-list
+     * gate for all of it. Nothing here reads the clock or a random source.
      *
      * @param array  $schema  The Schema Object.
      * @param array  $schemas components.schemas, to resolve a $ref.
@@ -911,19 +918,28 @@ class OpenAPI extends FOGBase
      * @param bool   $secret  Whether the property is required and sensitive.
      * @param string $where   Where it is, for an exception message.
      * @param int    $depth   The nesting depth.
+     * @param bool   $ref     Whether an enclosing schema has x-fog-references.
      *
      * @return mixed
      *
      * @throws \LogicException When no value meets the schema's pattern.
      */
-    private static function _sample(array $schema, array $schemas, $name, $secret, $where, $depth = 0)
-    {
+    private static function _sample(
+        array $schema,
+        array $schemas,
+        $name,
+        $secret,
+        $where,
+        $depth = 0,
+        $ref = false
+    ) {
         $schema = self::_resolveSchema($schema, $schemas, $depth);
+        $ref = $ref || isset($schema['x-fog-references']);
         foreach (['anyOf', 'oneOf'] as $key) {
             if (isset($schema[$key]) && is_array($schema[$key])) {
                 foreach ($schema[$key] as $arm) {
                     if (is_array($arm) && 'null' !== ($arm['type'] ?? '')) {
-                        return self::_sample($arm, $schemas, $name, $secret, $where, $depth + 1);
+                        return self::_sample($arm, $schemas, $name, $secret, $where, $depth + 1, $ref);
                     }
                 }
             }
@@ -935,8 +951,16 @@ class OpenAPI extends FOGBase
                     return null !== $v;
                 }
             ));
+            // An enum of 0 and 1 is a flag: take the off value.
             foreach ($values as $v) {
-                if (!is_string($v) || 1 !== preg_match('/^(delete|remove|destroy|erase|wipe|purge|shutdown|reboot|halt|kill)/i', $v)) {
+                if (self::_isFlag($schema, $name) && in_array($v, [0, '0'], true)) {
+                    return $v;
+                }
+            }
+            foreach ($values as $v) {
+                if (!is_string($v)
+                    || 1 !== preg_match('/^(delete|remove|destroy|erase|wipe|purge|shutdown|reboot|halt|kill)/i', $v)
+                ) {
                     return $v;
                 }
             }
@@ -953,16 +977,29 @@ class OpenAPI extends FOGBase
             case 'object':
                 return self::_sampleObject($schema, $schemas, $where, $depth);
             case 'array':
-                $one = self::_sample((array)($schema['items'] ?? []), $schemas, $name, false, "$where/items", $depth + 1);
+                $one = self::_sample(
+                    (array)($schema['items'] ?? []),
+                    $schemas,
+                    $name,
+                    false,
+                    "$where/items",
+                    $depth + 1,
+                    $ref
+                );
                 return array_fill(0, max(1, (int)($schema['minItems'] ?? 1)), $one);
             case 'integer':
             case 'number':
                 $n = 1;
-                if ('ids' === $name) {
-                    // No row has this id, so a join example changes nothing.
-                    $n = 2147483647;
+                if (self::_isFlag($schema, $name)) {
+                    $n = 0;
                 } elseif ('taskTypeID' === $name || 'typeID' === $name) {
-                    $n = self::HARDWARE_INVENTORY_TASK_TYPE;
+                    // Hardware Inventory only reads the host.
+                    $n = TaskType::INVENTORY;
+                } elseif ('stateID' === $name) {
+                    $n = self::COMPLETE_STATE;
+                } elseif ($ref || self::_isReference($name)) {
+                    // No row has this id, so Send changes nothing.
+                    $n = self::NO_RECORD;
                 }
                 if (isset($schema['minimum']) && $schema['minimum'] > $n) {
                     $n = $schema['minimum'];
@@ -972,14 +1009,49 @@ class OpenAPI extends FOGBase
                 }
                 return $n;
             case 'boolean':
-                if (in_array($name, ['api', 'shutdown', 'reboot', 'isMaster'], true)) {
-                    return false;
-                }
-                return is_bool($schema['default'] ?? null) ? $schema['default'] : true;
+                return false;
             case 'null':
                 return null;
         }
         return self::_sampleString($schema, $name, $secret, $where);
+    }
+
+    /**
+     * Whether a property name is a reference to another record: `id`, `ids`,
+     * or a name that ends in ID, Id or IDs.
+     *
+     * @param string $name The property name.
+     *
+     * @return bool
+     */
+    private static function _isReference($name)
+    {
+        $name = (string)$name;
+        return 'id' === $name || 'ids' === $name
+            || 1 === preg_match('/(ID|Id|IDs)$/', $name);
+    }
+
+    /**
+     * Whether a property is a flag: an enum of 0 and 1 (integers or strings),
+     * or a name from the list below.
+     *
+     * @param array  $schema The resolved Schema Object.
+     * @param string $name   The property name.
+     *
+     * @return bool
+     */
+    private static function _isFlag(array $schema, $name)
+    {
+        if (in_array(
+            $name,
+            ['default', 'isDefault', 'enabled', 'state', 'isMaster', 'reboot', 'shutdown', 'api', 'isEnabled'],
+            true
+        )) {
+            return true;
+        }
+        $enum = $schema['enum'] ?? null;
+        return is_array($enum)
+            && ([0, 1] === array_values($enum) || ['0', '1'] === array_values($enum));
     }
 
     /**
@@ -1050,7 +1122,14 @@ class OpenAPI extends FOGBase
                 // A create body does not send the id; the server assigns it.
                 continue;
             }
-            $out[$prop] = self::_sample($def, $schemas, (string)$prop, $isRequired && $sensitive, "$where/$prop", $depth + 1);
+            $out[$prop] = self::_sample(
+                $def,
+                $schemas,
+                (string)$prop,
+                $isRequired && $sensitive,
+                "$where/$prop",
+                $depth + 1
+            );
         }
         if ([] === $out) {
             // An object with no declared property: one free-form member, so
@@ -1099,6 +1178,10 @@ class OpenAPI extends FOGBase
                 $hint = 'https://example.com/';
             }
             $candidates = [$hint, 'example', 'Example1', 'host1', '0', '1', 'a'];
+            if (self::_isFlag($schema, $name) || 1 === (int)($schema['maxLength'] ?? 0)) {
+                // A flag is off: "0" comes before anything else.
+                array_unshift($candidates, '0');
+            }
         }
         $min = (int)($schema['minLength'] ?? 0);
         $max = isset($schema['maxLength']) ? (int)$schema['maxLength'] : null;

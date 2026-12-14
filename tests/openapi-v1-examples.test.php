@@ -9,13 +9,14 @@
  *  (d) no example or default in the document holds a `fog_` token, a hex run
  *      of 32 or more characters (the all-zero synthetic signature excepted),
  *      a base64 run of 40 or more, or `Bearer `;
- *  (e) no request example is unsafe to send unedited: no `ids` value below
- *      1000, no `taskTypeID` or `typeID` that is Deploy, Capture or a wipe,
- *      destroy or delete type (read from commons/schema.php), no `id` in a
- *      create body, and no truthy `isMaster`, `reboot`, `api` or `shutdown`.
+ *  (e) an allow-list of what an example may hold, so that pressing Send on an
+ *      example changes nothing: every reference to a record is 2147483647
+ *      (the task type and state fields excepted), every task type is
+ *      read-only (Hardware Inventory), every boolean is false, every flag is
+ *      off, and a create body has no `id` and the Complete `stateID`.
  *
- * The first thing the generator does about (e) is a hint in the sampler, and
- * a hint cannot know a new destructive value. This scan is the gate.
+ * A value outside the allow-list fails, so a new task type or a new
+ * reference field is refused until someone decides it is safe.
  *
  * opis/json-schema is a require-dev dependency. A missing library FAILS this
  * test; it never skips.
@@ -269,101 +270,154 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// Example safety. A reader who presses Send on an example unedited must not
-// destroy anything. The set of task types to avoid is read from
-// commons/schema.php, not written out here.
+// Example safety, as an allow-list. A reader who presses Send on an example
+// unedited must change nothing. A value that is not on the list fails: a new
+// task type, a new reference field or a new flag is refused until it is
+// decided here.
 // ---------------------------------------------------------------------------
 
+// The only task types an example may name: the ones that only read a host.
+$allowedTaskTypes = [\FOG\Items\TaskType::INVENTORY];
+// The Complete state (taskStates in commons/schema.php). A row in it never runs.
+$completeState = 4;
+// The id of a record that cannot exist.
+$noRecord = 2147483647;
+$taskTypeFields = ['taskTypeID', 'typeID'];
+$flagNames = ['default', 'isDefault', 'enabled', 'state', 'isMaster', 'reboot', 'shutdown', 'api', 'isEnabled'];
+
 /**
- * The task type ids whose name says they deploy, capture, wipe, destroy or
- * delete, read from every taskTypes insert and rename in schema.php (a later
- * step overrides an earlier one, as it does on a server).
+ * The property names the document's own schemas mark as a reference
+ * (x-fog-references) or as a flag (an enum of 0 and 1, as integers or
+ * strings). The name rules cannot see these, the schemas can.
  */
-$destructiveTypes = function () {
-    $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
-    $names = [];
-    // A statement starts at an INSERT line and ends where the next
-    // 4-space-indented statement begins (a continuation line starts ". ").
-    foreach (preg_split('/INSERT IGNORE INTO `taskTypes`/', $src) as $i => $chunk) {
-        if (0 === $i) {
-            continue;
+$schemaNames = function (array $doc) {
+    $refs = [];
+    $flags = [];
+    $mark = function ($def, $name) use (&$refs, &$flags) {
+        if (!is_array($def)) {
+            return;
         }
-        $chunk = preg_split('/\n    "[A-Z]|\n\];/', $chunk)[0];
-        if (preg_match_all('/\((\d+),\s*\'([^\']*)\'/', $chunk, $rows, PREG_SET_ORDER)) {
-            foreach ($rows as $row) {
-                $names[(int)$row[1]] = $row[2];
+        $arms = array_merge([$def], is_array($def['items'] ?? null) ? [$def['items']] : []);
+        foreach (['anyOf', 'oneOf'] as $key) {
+            foreach ((array)($def[$key] ?? []) as $arm) {
+                $arms[] = $arm;
             }
         }
-    }
-    if (preg_match_all('/UPDATE `taskTypes` set `ttName`=\'([^\']+)\' WHERE `ttID`=(\d+)/i', $src, $renames, PREG_SET_ORDER)) {
-        foreach ($renames as $row) {
-            $names[(int)$row[2]] = $row[1];
+        foreach ($arms as $arm) {
+            if (!is_array($arm)) {
+                continue;
+            }
+            if (isset($arm['x-fog-references'])) {
+                $refs[$name] = true;
+            }
+            $enum = $arm['enum'] ?? null;
+            if (is_array($enum) && ([0, 1] === array_values($enum) || ['0', '1'] === array_values($enum))) {
+                $flags[$name] = true;
+            }
         }
-    }
-    $bad = [];
-    foreach ($names as $id => $name) {
-        if (1 === preg_match('/^(Deploy|Capture)\b|wipe|destroy|delete/i', $name)) {
-            $bad[$id] = $name;
+    };
+    $walk = function ($node) use (&$walk, $mark) {
+        if (!is_array($node)) {
+            return;
         }
-    }
-    return [$names, $bad];
+        foreach ((array)($node['properties'] ?? []) as $name => $def) {
+            $mark($def, (string)$name);
+        }
+        foreach ($node as $v) {
+            $walk($v);
+        }
+    };
+    $walk($doc['components']['schemas'] ?? []);
+    return [array_keys($refs), array_keys($flags)];
 };
-list($typeNames, $badTypes) = $destructiveTypes();
+list($schemaRefs, $schemaFlags) = $schemaNames($v1);
 $t->check(
-    'the task type scan read the types from schema.php (Deploy 1, Capture 2, a wipe, Hardware Inventory 10)',
-    'Deploy' === ($badTypes[1] ?? '') && 'Capture' === ($badTypes[2] ?? '')
-        && [] !== preg_grep('/wipe/i', $badTypes)
-        && 'Hardware Inventory' === ($typeNames[10] ?? '')
-        && !isset($badTypes[10])
+    'the schemas mark reference fields (x-fog-references)',
+    count($schemaRefs) > 10
 );
 
 /**
- * The unsafe values of every request example of a document. Webhook
- * deliveries are not requests a reader sends, so only `paths` is read, and a
- * delivery's `id` is not a create body's.
+ * The unsafe values of every request example of a document, in `paths` and in
+ * `webhooks`. Returns a list of "where: what".
  */
-$unsafe = function (array $doc) use ($badTypes) {
+$unsafe = function (array $doc) use (
+    $allowedTaskTypes,
+    $completeState,
+    $noRecord,
+    $taskTypeFields,
+    $flagNames,
+    $schemaRefs,
+    $schemaFlags
+) {
     $found = [];
-    $truthy = static function ($v) {
-        return !in_array($v, [false, 0, '0', '', 'false', null], true);
+    $isRef = static function ($k) use ($schemaRefs) {
+        return 'id' === $k || 'ids' === $k || in_array($k, $schemaRefs, true)
+            || 1 === preg_match('/(ID|Id|IDs)$/', (string)$k);
     };
-    $walk = function ($value, $where) use (&$walk, &$found, $badTypes, $truthy) {
+    // A leaf value under a key. A list repeats the key for each member.
+    $leaf = function ($k, $v, $where) use (
+        &$found,
+        $allowedTaskTypes,
+        $noRecord,
+        $taskTypeFields,
+        $flagNames,
+        $schemaFlags,
+        $isRef
+    ) {
+        if (true === $v) {
+            $found[] = "$where/$k is true";
+        }
+        if ((in_array($k, $flagNames, true) || in_array($k, $schemaFlags, true))
+            && !in_array($v, [false, 0, '0', '', null], true)
+        ) {
+            $found[] = "$where/$k is " . json_encode($v) . ', a flag that is on';
+        }
+        if (in_array($k, $taskTypeFields, true)) {
+            if (!in_array($v, $allowedTaskTypes, true)) {
+                $found[] = "$where/$k is " . json_encode($v) . ', not an allowed task type';
+            }
+        } elseif ('stateID' !== $k && $isRef($k) && is_int($v) && $noRecord !== $v) {
+            $found[] = "$where/$k is $v, not $noRecord";
+        }
+    };
+    $walk = function ($value, $where, $key) use (&$walk, $leaf) {
         if (!is_array($value)) {
+            $leaf($key, $value, $where);
             return;
         }
         foreach ($value as $k => $v) {
-            if ('ids' === $k && is_array($v)) {
-                foreach ($v as $id) {
-                    if (is_numeric($id) && $id < 1000) {
-                        $found[] = "$where/ids holds $id";
-                    }
-                }
+            if (is_int($k)) {
+                // A list member: it answers to the key of the list.
+                $walk($v, "$where/$k", $key);
+            } else {
+                $walk($v, "$where/$k", (string)$k);
             }
-            if (('taskTypeID' === $k || 'typeID' === $k) && is_numeric($v) && isset($badTypes[(int)$v])) {
-                $found[] = "$where/$k is $v ({$badTypes[(int)$v]})";
-            }
-            if (in_array($k, ['isMaster', 'reboot', 'api', 'shutdown'], true) && !is_array($v) && $truthy($v)) {
-                $found[] = "$where/$k is " . json_encode($v);
-            }
-            $walk($v, "$where/$k");
         }
     };
-    foreach (($doc['paths'] ?? []) as $path => $item) {
-        foreach ($item as $method => $op) {
-            if (!is_array($op) || !isset($op['requestBody']['content'])) {
-                continue;
-            }
-            foreach ($op['requestBody']['content'] as $type => $media) {
-                $examples = isset($media['example']) ? [$media['example']] : [];
-                foreach ((array)($media['examples'] ?? []) as $e) {
-                    $examples[] = is_array($e) && array_key_exists('value', $e) ? $e['value'] : $e;
+    foreach (['paths', 'webhooks'] as $group) {
+        foreach (($doc[$group] ?? []) as $path => $item) {
+            foreach ($item as $method => $op) {
+                if (!is_array($op) || !isset($op['requestBody']['content'])) {
+                    continue;
                 }
-                foreach ($examples as $example) {
-                    $where = strtoupper($method) . " $path";
-                    if ('post' === $method && is_array($example) && array_key_exists('id', $example)) {
-                        $found[] = "$where has an id in a create body";
+                foreach ($op['requestBody']['content'] as $type => $media) {
+                    $examples = isset($media['example']) ? [$media['example']] : [];
+                    foreach ((array)($media['examples'] ?? []) as $e) {
+                        $examples[] = is_array($e) && array_key_exists('value', $e) ? $e['value'] : $e;
                     }
-                    $walk($example, $where);
+                    foreach ($examples as $example) {
+                        $where = strtoupper($method) . " $path";
+                        if ('paths' === $group && 'post' === $method && is_array($example)) {
+                            if (array_key_exists('id', $example)) {
+                                $found[] = "$where has an id in a create body";
+                            }
+                            if (array_key_exists('stateID', $example) && $completeState !== $example['stateID']) {
+                                $found[] = "$where/stateID is " . json_encode($example['stateID'])
+                                    . ', not the Complete state';
+                            }
+                        }
+                        $walk($example, $where, '');
+                    }
                 }
             }
         }
@@ -372,27 +426,78 @@ $unsafe = function (array $doc) use ($badTypes) {
 };
 $unsafeFound = $unsafe($v1);
 $t->check(
-    'no v1 request example holds an ids value below 1000, a Deploy/Capture/wipe task type, a create id, or a truthy isMaster/reboot/api/shutdown'
+    'every v1 request example is on the allow-list (references, task types, booleans, flags, create id and state)'
         . ($unsafeFound ? ' (first: ' . $unsafeFound[0] . ')' : ''),
     [] === $unsafeFound
 );
+
 $post = static function ($example) {
     return ['paths' => ['/x' => ['post' => ['requestBody' => ['content' => ['application/json' => ['example' => $example]]]]]]];
 };
 $put = static function ($example) {
     return ['paths' => ['/x' => ['put' => ['requestBody' => ['content' => ['application/json' => ['example' => $example]]]]]]];
 };
-$t->check('the safety scan finds an ids value of 1', [] !== $unsafe($put(['ids' => [1]])));
-$t->check('the safety scan accepts an ids value of 2147483647', [] === $unsafe($put(['ids' => [2147483647]])));
-$t->check('the safety scan finds taskTypeID 1 (Deploy)', [] !== $unsafe($post(['taskTypeID' => 1])));
-$t->check('the safety scan finds typeID 2 (Capture)', [] !== $unsafe($post(['typeID' => 2])));
-$wipe = array_keys(preg_grep('/wipe/i', $badTypes))[0];
-$t->check('the safety scan finds a wipe task type', [] !== $unsafe($post(['taskTypeID' => $wipe])));
-$t->check('the safety scan accepts Hardware Inventory', [] === $unsafe($post(['taskTypeID' => 10, 'typeID' => 10])));
-$t->check('the safety scan finds an id in a create body', [] !== $unsafe($post(['id' => 1])));
-foreach (['isMaster' => '1', 'reboot' => '1', 'api' => true, 'shutdown' => true] as $field => $value) {
-    $t->check("the safety scan finds $field set truthy", [] !== $unsafe($put([$field => $value])));
+
+// (a) references
+foreach (['ids' => [1], 'hostID' => 1, 'userId' => 1, 'groupIDs' => [5]] as $field => $value) {
+    $t->check("the allow-list refuses a reference field $field of a real value", [] !== $unsafe($put([$field => $value])));
 }
-$t->check('the safety scan accepts isMaster "0" and api false', [] === $unsafe($put(['isMaster' => '0', 'api' => false])));
+$t->check('the allow-list refuses a nested id', [] !== $unsafe($put(['rows' => [['id' => 1]]])));
+$t->check('the allow-list refuses an id in a create body', [] !== $unsafe($post(['id' => 2147483647])));
+$t->check(
+    'the allow-list accepts 2147483647 in every reference shape',
+    [] === $unsafe($put(['ids' => [2147483647], 'hostID' => 2147483647, 'userId' => 2147483647, 'rows' => [['id' => 2147483647]]]))
+);
+$odd = null;
+foreach ($schemaRefs as $name) {
+    if (1 !== preg_match('/(ID|Id|IDs)$/', $name) && 'id' !== $name && 'ids' !== $name) {
+        $odd = $name;
+        break;
+    }
+}
+if (null !== $odd) {
+    $t->check("the allow-list refuses $odd, a reference field only the schema marks", [] !== $unsafe($put([$odd => 1])));
+}
+
+// (b) task types
+$t->check('the allow-list refuses taskTypeID 1 (Deploy)', [] !== $unsafe($post(['taskTypeID' => 1])));
+$t->check('the allow-list refuses typeID 2 (Capture)', [] !== $unsafe($post(['typeID' => 2])));
+foreach ([
+    'Multicast' => \FOG\Items\TaskType::MULTICAST,
+    'Password Reset' => \FOG\Items\TaskType::PASSWORD_RESET,
+    'Secure Boot enroll' => \FOG\Items\TaskType::ENROLL_SECUREBOOT,
+    'Firmware update' => \FOG\Items\TaskType::FIRMWARE_UPDATE,
+    'a type that does not exist' => 999,
+] as $what => $id) {
+    $t->check("the allow-list refuses the task type $what", [] !== $unsafe($post(['taskTypeID' => $id])));
+}
+$t->check(
+    'the allow-list accepts Hardware Inventory',
+    [] === $unsafe($post(['taskTypeID' => \FOG\Items\TaskType::INVENTORY, 'typeID' => \FOG\Items\TaskType::INVENTORY]))
+);
+
+// (c) booleans and flags
+$t->check('the allow-list refuses a true boolean', [] !== $unsafe($put(['anything' => true])));
+$t->check('the allow-list refuses a true boolean in a webhook', [] !== $unsafe([
+    'webhooks' => ['w' => ['post' => ['requestBody' => ['content' => ['application/json' => ['example' => ['enabled' => true]]]]]]]
+]));
+foreach (['default' => 1, 'isDefault' => '1', 'enabled' => 1, 'state' => '1', 'isMaster' => '1', 'reboot' => 1,
+    'shutdown' => '1', 'api' => 1, 'isEnabled' => 1] as $field => $value) {
+    $t->check("the allow-list refuses the flag $field on", [] !== $unsafe($put([$field => $value])));
+}
+if ([] !== $schemaFlags) {
+    $t->check(
+        "the allow-list refuses {$schemaFlags[0]}, a flag only the schema marks, on",
+        [] !== $unsafe($put([$schemaFlags[0] => '1']))
+    );
+}
+$t->check(
+    'the allow-list accepts every flag off',
+    [] === $unsafe($put(['default' => 0, 'isDefault' => '0', 'enabled' => false, 'state' => '0', 'api' => false]))
+);
+
+// (e) a create body's stateID
+$t->check('the allow-list refuses a create stateID of Queued', [] !== $unsafe($post(['stateID' => 1])));
+$t->check('the allow-list accepts the Complete stateID', [] === $unsafe($post(['stateID' => 4])));
 
 $t->finish();
