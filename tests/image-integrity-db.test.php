@@ -215,6 +215,26 @@ try {
     $ran = false;
 }
 $t->check('the step runs a second time without error', $ran);
+
+// Step 558 (#2331): the imageArchive table, which purgeOlder() reads. Run
+// twice, so a second run is shown to be safe.
+if (!preg_match('/\n\/\/ 558\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m558)) {
+    fwrite(STDERR, "FAIL: step 558 not found in schema.php\n");
+    exit(1);
+}
+$step558 = array_filter(eval('return ' . $m558[1] . ';'), 'is_string');
+$ran558 = true;
+try {
+    for ($round = 0; $round < 2; $round++) {
+        foreach ($step558 as $sql) {
+            $pdo->exec($sql);
+        }
+    }
+} catch (\Throwable $e) {
+    $ran558 = false;
+    fwrite(STDERR, 'step 558: ' . $e->getMessage() . "\n");
+}
+$t->check('step 558 runs twice without error', $ran558);
 $t->check(
     'the four settings are there once, with the values the plan names',
     [
@@ -351,7 +371,7 @@ $t->check(
         && false !== strpos($repairSetting[0]['settingDesc'], 'Verify Image')
 );
 
-foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications'] as $table) {
+foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications', 'imageArchive'] as $table) {
     $cols = $pdo->query(
         'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE`,`COLUMN_DEFAULT` FROM `information_schema`.`COLUMNS`'
         . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = '$table' ORDER BY `ORDINAL_POSITION`"
@@ -458,6 +478,31 @@ $t->check(
     'purgeOlder() drops the generations before the one named, of that image only',
     !$mf->hasGeneration(1, 1) && $mf->hasGeneration(1, 2) && $mf->hasGeneration(2, 1)
 );
+
+// purgeOlder() and the archive tier (step 558, #2331): a generation with an
+// imageArchive row for the same image keeps its manifest. The table is made
+// where the step is run, near the top.
+$one =['f.img' => ['size' => 1, 'sha256' => str_repeat('5', 64)]];
+$mf->replace(1, 0, $one, '2026-12-04 10:00:00');
+$mf->replace(1, 1, $one, '2026-12-04 10:00:00');
+// Image 1 has generation 0 archived. Image 2 has generation 1 archived: that
+// must not protect generation 1 of image 1.
+$pdo->exec(
+    "INSERT INTO `imageArchive` (`iaImageID`,`iaGeneration`,`iaNodeID`,`iaState`) VALUES (1,0,5,'archived'),(2,1,5,'pending')"
+);
+$mf->purgeOlder(1, 2);
+$t->check(
+    'purgeOlder() keeps the manifest of a generation the archive holds, and drops an unarchived older one',
+    $mf->hasGeneration(1, 0) && !$mf->hasGeneration(1, 1) && $mf->hasGeneration(1, 2)
+);
+$t->check(
+    'purgeOlder() does not let another image\'s archive row protect a generation',
+    !$mf->hasGeneration(1, 1) && $mf->hasGeneration(2, 1)
+);
+// Put the rows back as the checks below expect them.
+$pdo->exec('DELETE FROM `imageArchive`');
+$mf->purgeOlder(1, 2);
+$t->check('with no archive row, the same call drops generation 0', !$mf->hasGeneration(1, 0));
 
 // ---------------------------------------------------------------------------
 // ImageVerificationManager.

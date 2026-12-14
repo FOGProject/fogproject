@@ -15860,3 +15860,32 @@ $this->schema[] = [
     . "sender service. (Default /dev/tty3)','/dev/tty3',"
     . "'FOG Linux Service TTY Output')",
 ];
+// 558
+$this->schema[] = [
+    // The archive tier (#2331). One row per archived generation of an image,
+    // and per capture that is waiting to be archived. A capture with
+    // IMAGEARCHIVEGENERATIONS above 0 moves the replaced generation to the
+    // storage node's .chunks/pending folder (TaskQueue::_moveUpload()) and
+    // writes the row, with iaState `pending` and iaPendingPath relative to
+    // the node's ftppath. iaState is pending, archived or broken.
+    // iaNodeID is the storage node that holds the archive. The setting is
+    // not added here: it ships with the restore, so nobody can turn the
+    // archive on before something restores it. The foreign keys are declared
+    // in commons/schema-constraints.php (group 17). iaNodeID leads no unique
+    // key, so it has its own key, and so the foreign key adds no index the
+    // manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `imageArchive` ( "
+    . "`iaID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`iaImageID` int(11) NOT NULL, "
+    . "`iaGeneration` int(11) NOT NULL, "
+    . "`iaNodeID` int(11) NOT NULL, "
+    . "`iaState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`iaPendingPath` varchar(255) NOT NULL DEFAULT '', "
+    . "`iaBytes` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iaCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`iaID`), "
+    . "UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), "
+    . "KEY `iaNodeID` (`iaNodeID`), "
+    . "KEY `iaState` (`iaState`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
+use FOG\Items\ImageArchive;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
@@ -837,7 +838,76 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
-        if ($moved && !self::$FOGSSH->delete($backup)) {
+        // The archive tier (#2331): with IMAGEARCHIVEGENERATIONS above 0 the
+        // replaced generation is handed to the node's .chunks/pending folder
+        // instead of being deleted, and the node's FOGImageVerify ingests it
+        // later. Only a rename on the same filesystem, so the capture task
+        // ends as fast as it does today. The generation is the one BEFORE
+        // this capture's increment below: it names the copy that was just
+        // replaced. With the setting absent or 0 nothing here runs, and the
+        // delete below is today's behavior.
+        //
+        // Never fatal, for the reason of the delete below: the capture has
+        // landed. Any failure here falls back to that delete and marks the
+        // run PARTIAL, naming the archive step. A folder that is already
+        // pending for this image and generation is never overwritten.
+        $archived = false;
+        if ($moved && (int)self::getSetting('IMAGEARCHIVEGENERATIONS') > 0) {
+            $archiveGen = (int)$this->Image->get('generation');
+            $pendingRel = sprintf(
+                '.chunks/pending/%s.gen%d',
+                $this->Image->get('path'),
+                $archiveGen
+            );
+            $pendingAbs = sprintf(
+                '%s/%s',
+                $this->StorageNode->get('ftppath'),
+                $pendingRel
+            );
+            $archiveError = '';
+            if (self::$FOGSSH->exists($pendingAbs)) {
+                $archiveError = 'a pending folder for this generation exists';
+            } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
+                && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
+            ) {
+                $archiveError = 'the pending folder could not be created';
+            } elseif (!self::$FOGSSH->sftp_rename($backup, $pendingAbs)) {
+                $archiveError = 'the previous copy could not be moved';
+            } else {
+                try {
+                    // save() returns false on some failures instead of
+                    // throwing, so it is checked as well.
+                    $archived = false !== (new ImageArchive())
+                        ->set('imageID', (int)$this->Image->get('id'))
+                        ->set('generation', $archiveGen)
+                        ->set('nodeID', (int)$this->StorageNode->get('id'))
+                        ->set('state', 'pending')
+                        ->set('pendingPath', $pendingRel)
+                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
+                        ->save();
+                    if (!$archived) {
+                        throw new \Exception('the archive row was not saved');
+                    }
+                } catch (\Throwable $e) {
+                    // A folder with no row is never ingested. Put it back,
+                    // so the delete below treats it like any other copy.
+                    self::$FOGSSH->sftp_rename($pendingAbs, $backup);
+                    $archiveError = $e->getMessage();
+                }
+            }
+            if (!$archived) {
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf(
+                        '%s: %s',
+                        // Untranslated, as above.
+                        'Image captured; the previous copy was not archived and is deleted',
+                        $archiveError
+                    )
+                );
+            }
+        }
+        if ($moved && !$archived && !self::$FOGSSH->delete($backup)) {
             // Deliberately NOT fatal. By this line the rename above has
             // already put the captured image at its final path -- the capture
             // succeeded, and all that is left is removing the previous copy.

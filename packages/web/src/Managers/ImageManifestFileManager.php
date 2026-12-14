@@ -123,6 +123,10 @@ class ImageManifestFileManager extends FOGManagerController
     /**
      * Drops the manifests of the generations before this one.
      *
+     * A generation that has an imageArchive row for the same image keeps its
+     * manifest (#2331): the archive restores the generation and checks each
+     * rebuilt file against these rows.
+     *
      * @param int $imageID    The image.
      * @param int $generation The generation to keep, and everything after it.
      *
@@ -133,6 +137,8 @@ class ImageManifestFileManager extends FOGManagerController
         self::$DB->link()->prepare(
             'DELETE FROM `imageManifestFiles`'
             . ' WHERE `imfImageID` = ? AND `imfGeneration` < ?'
-        )->execute([(int)$imageID, (int)$generation]);
+            . ' AND `imfGeneration` NOT IN ('
+            . 'SELECT `iaGeneration` FROM `imageArchive` WHERE `iaImageID` = ?)'
+        )->execute([(int)$imageID, (int)$generation, (int)$imageID]);
     }
 }
