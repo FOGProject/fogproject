@@ -406,7 +406,7 @@ class OpenAPI extends FOGBase
         if (self::$_v1) {
             return [
                 [
-                    'url' => self::v1Base(),
+                    'url' => self::_v1Base(),
                     'description' => _('API v1')
                 ]
             ];
@@ -435,13 +435,11 @@ class OpenAPI extends FOGBase
     /**
      * The server base of the v1 document, the one _servers() names.
      *
-     * Public so a page that names an endpoint to a person builds the URL from
-     * the same base the document does, and cannot drift from it when the
-     * webroot is not /fog/.
+     * Private: only the OpenAPI class builds a URL from it.
      *
      * @return string
      */
-    public static function v1Base()
+    private static function _v1Base()
     {
         return self::_unversionedBase() . '/' . Route::API_V1_SEGMENT;
     }
@@ -453,7 +451,7 @@ class OpenAPI extends FOGBase
      */
     public static function tokenUrl()
     {
-        return self::v1Base() . '/oauth/token';
+        return self::_v1Base() . '/oauth/token';
     }
     /**
      * The response headers the API documents once, for operations to

@@ -138,6 +138,7 @@ Yes, for a narrow and real gain, stated with its limit.
   - That is not the main control: `TokenScope::bind()` still narrows by the owner's permissions on every request.
 - **At request time.**
   - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. The refusal covers writes only: the `view` permission of those nodes is not refused. Those routes are the API token, OAuth client, user, user group and role writes.
+  - A second list, `Authorization::CLIENT_DENIED_ROUTES`, denies whole routes by name to the same tokens, whatever their scopes. It holds `agenttokenmint`, `agentenrollmentdecide` (approve and deny both), `multicastsessionpin`, `imagepin`, `webhookcreate` and `webhookrotate`. Each one creates or decides a machine credential: an enrollment token, an enrollment decision, a boot PIN or a webhook signing secret. They are gated on `host.*`, `task.task` and `webhook.*`, which a machine client legitimately holds, so the node deny cannot reach them. The revoke routes (`agenttokenrevoke`, `bootpinrevoke`) and `webhookdelete` stay open, because they only narrow. `requireApiPermission()` reads the list.
   - A new request-scoped flag in `TokenScope` carries this. `Route::_testBearer()` sets it from `atClientID` when it calls `bind()`. `TokenScope::clear()` resets it. `Authorization` reads it. The flag is never written to a shared cache.
   - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach them.
 
@@ -179,7 +180,7 @@ Yes, for a narrow and real gain, stated with its limit.
 - A limiter read error lets the request through. That is RateLimit's documented behavior, and it never skips the credential test.
 - **The network rule.** The role's allowed-networks check (`Route.php` ~1750) never runs on an unauthenticated route. So the endpoint calls it for the bound user at issue. A network the user's role refuses answers `invalid_client`.
 - `uAllowAPI` is not read, which is consistent with ADR 0052.
-- **The audit.** Every token request writes an audit row, with the result or error code and the client id, never the secret. That includes a request the limit answers 429. A presented id that matches no client is not written down.
+- **The audit.** Every token request writes an audit row, with the result or error code and the client id, never the secret. That includes a request the failed-credential limit answers 429. The anonymous-bucket 429 writes no row (scorecard row 48). A presented id that matches no client is not written down.
 
 ### D8. OpenAPI
 

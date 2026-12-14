@@ -643,17 +643,26 @@ class Authorization extends FOGBase
     ];
     /**
      * API routes a token an OAuth client issued may never call, whatever its
-     * scopes (ADR 0054 D3). Minting an agent enrollment token and approving
-     * an enrollment each create a machine credential, but they are gated on
-     * host.create and host.edit, which a machine client legitimately holds,
-     * so CLIENT_EXCLUDED_NODES cannot cover them. Revoking (agenttokenrevoke)
-     * only narrows, so it stays open. requireApiPermission() reads this.
+     * scopes (ADR 0054 D3). Each route here creates or decides a machine
+     * credential: an agent enrollment token (agenttokenmint), an enrollment
+     * decision (agentenrollmentdecide, which serves approve and deny, and
+     * both are refused: the fail-closed reading), a boot PIN
+     * (multicastsessionpin, imagepin) and a webhook signing secret
+     * (webhookcreate, webhookrotate). They are gated on host.*, task.task
+     * and webhook.* nodes, which a machine client legitimately holds, so
+     * CLIENT_EXCLUDED_NODES cannot cover them. The revoke routes
+     * (agenttokenrevoke, bootpinrevoke) and webhookdelete only narrow, so
+     * they stay open. requireApiPermission() reads this.
      *
      * @var array
      */
     const CLIENT_DENIED_ROUTES = [
         'agenttokenmint',
-        'agentenrollmentdecide'
+        'agentenrollmentdecide',
+        'multicastsessionpin',
+        'imagepin',
+        'webhookcreate',
+        'webhookrotate'
     ];
     /**
      * Whether a permission name is in a reserved namespace that no role may
@@ -1544,13 +1553,29 @@ class Authorization extends FOGBase
             return false;
         }
         $node = strstr((string)$perm, '.', true);
-        self::_auditGate(
+        self::recordInlineDenied(
             $perm,
-            Audit::DENIED,
-            'inline',
             false !== $node ? $node : (string)$perm
         );
         return true;
+    }
+    /**
+     * Write the `access.inline` DENIED audit row (#2559).
+     *
+     * The one writer of that row. refuses() uses it for a permission check,
+     * and a handler that refuses on its own rule (a client the actor may not
+     * hand over) calls it with the permission, the subject type and the
+     * subject id, so the row has one shape.
+     *
+     * @param string $perm    the permission the refusal is recorded under
+     * @param string $subject the subject type ('host', 'oauthclient')
+     * @param int    $id      the subject id, 0 when there is none
+     *
+     * @return void
+     */
+    public static function recordInlineDenied($perm, $subject, $id = 0)
+    {
+        self::_auditGate($perm, Audit::DENIED, 'inline', $subject, $id);
     }
     /**
      * Resolve a management page request to a required permission.
@@ -2325,11 +2350,12 @@ class Authorization extends FOGBase
             $routeName,
             (string)($_SERVER['REQUEST_METHOD'] ?? 'GET')
         );
-        // ADR 0054 D3: a token an OAuth client issued never mints or
-        // approves a machine credential. An enrollment token and an
-        // enrollment approval are gated on host.create and host.edit, the
-        // nodes a machine client exists to hold, so the node deny in can()
-        // cannot reach them; the route name can.
+        // ADR 0054 D3: a token an OAuth client issued never mints a machine
+        // credential or decides an enrollment (the decision route serves
+        // approve and deny, and both are refused on purpose). Those routes
+        // are gated on nodes a machine client exists to hold (host.*,
+        // task.task, webhook.*), so the node deny in can() cannot reach
+        // them; the route name can.
         $clientDenied = in_array(
             (string)$routeName,
             self::CLIENT_DENIED_ROUTES,

@@ -230,8 +230,9 @@ $t->check('a client audit row was written', 1 <= $count("SELECT COUNT(*) FROM `a
 $t->check('ocLastUsed starts NULL', null === $row['ocLastUsed']);
 $client = $made['client'];
 $ocid = (int)$client->get('id');
-// D4: createdBy is the user the client was created for, by the id passed in,
-// not by whoever the session global names. User 12 is the session here.
+// D4: createdBy is the issuer (user 11), by the id passed in, not the user the
+// client was created for (10) and not by whoever the session global names.
+// User 12 is the session here.
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(12));
 $byOther = OAuthClient::create(10, 'by-issuer', ['host.view'], 11);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(11));
@@ -453,7 +454,7 @@ $t->check('the registry names the oauthclient node', ['view', 'create', 'edit', 
 // ---------------------------------------------------------------------------
 // 8. A user delete removes the user's clients and their tokens.
 // ---------------------------------------------------------------------------
-$made2 =OAuthClient::create(10, 'second', ['host.view'], 11);
+$made2 = OAuthClient::create(10, 'second', ['host.view'], 11);
 $oc2 = (int)$made2['client']->get('id');
 APIToken::issueForClient(new OAuthClient($oc2), ['host.view'], $future(600));
 $t->check('a second client and its token exist', 1 === $count("SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` = $oc2"));

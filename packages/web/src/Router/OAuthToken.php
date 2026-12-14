@@ -439,10 +439,14 @@ class OAuthToken extends FOGBase
                 continue;
             }
             $bits = explode('=', $part, 2);
-            $pairs[] = [
-                str_replace(['.', ' '], '_', urldecode($bits[0])),
-                urldecode($bits[1] ?? '')
-            ];
+            // PHP drops leading spaces from a name, then turns "." and " "
+            // into "_", and a "[" with no later "]" into "_".
+            $name = str_replace(['.', ' '], '_', ltrim(urldecode($bits[0]), ' '));
+            $open = strpos($name, '[');
+            if (false !== $open && false === strpos($name, ']', $open)) {
+                $name[$open] = '_';
+            }
+            $pairs[] = [$name, urldecode($bits[1] ?? '')];
         }
         return $pairs;
     }

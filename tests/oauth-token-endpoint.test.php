@@ -240,6 +240,8 @@ $cases = [
     'Basic plus a body secret that equals the Basic one' => [$tok($grant . '&client_secret=' . urlencode(OC_SECRET_A), $auth), 'invalid_request'],
     'a client.secret in the query string (PHP names it client_secret)' => [$req('POST', OC_URI . '?client.secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
     'a "client secret" in the query string (a space is mangled too)' => [$req('POST', OC_URI . '?client%20secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a client[secret in the query string (an open bracket with no close is mangled to _)' => [$req('POST', OC_URI . '?client%5Bsecret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a " client_secret" in the query string (a leading space is dropped)' => [$req('POST', OC_URI . '?%20client_secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
     'a client.id in the query string' => [$req('POST', OC_URI . '?client.id=' . OC_ID_A, $grant, $auth), 'invalid_request'],
     'client_secret and client.secret in the body (one name to PHP)' => [$tok($grant . '&client_id=' . OC_ID_A . '&client_secret=a&client.secret=b'), 'invalid_request'],
     'client_id and "client id" in the body' => [$tok($grant . '&client_id=a&client%20id=a'), 'invalid_request'],
@@ -511,7 +513,9 @@ $t->check('the next request, trigger gone, is issued', 200 === $tok($grant, $bas
 
 // A2: a rotate or a disable that commits between authenticate() and the
 // issue. The child runs the rival UPDATE just before the lock on the client
-// row, so the secret that authenticated is no longer the stored one.
+// row, so the secret that authenticated is no longer the stored one. This
+// proves the re-read and the refusal. The serialization of two real
+// connections rests on InnoDB's row lock and is not exercised here.
 $reset();
 $pdo->exec('DELETE FROM `apiTokens`');
 $rival = static function ($sql) {
@@ -551,6 +555,23 @@ $t->check('a token a person minted, with the same scope and owner, passes the pe
 $t->check('a client token is refused minting an agent enrollment token (403)', 403 === $api('/fog/agent/token', $token, 'POST', '{}')['status']);
 $t->check('...and approving an enrollment (403)', 403 === $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
 $t->check('...while the person token, same owner and scope, passes that gate', 403 !== $api('/fog/agent/token', $person, 'POST', '{}')['status']);
+$t->check('...and the person token passes the approve gate too', 403 !== $api('/fog/agent/enrollment/1/approve', $person, 'POST', '{}')['status']);
+// The boot PIN and webhook secret routes are gated on task.task and
+// webhook.*, which the owner must hold for the person control to mean
+// anything: without them a person token would also get 403.
+$pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (20, 'task.task'), (20, 'webhook.create'), (20, 'webhook.edit')");
+foreach (
+    [
+        'a boot PIN for a multicast session' => ['/fog/api/v1/multicastsession/1/pin', 'POST', '{}'],
+        'a boot PIN for an image' => ['/fog/api/v1/image/1/pin', 'POST', '{}'],
+        'a webhook endpoint (its signing secret)' => ['/fog/api/v1/webhook', 'POST', '{}'],
+        'a webhook secret rotation' => ['/fog/api/v1/webhook/1/rotate', 'POST', '{}']
+    ] as $what => $route
+) {
+    $t->check("a client token is refused {$what} (403)", 403 === $api($route[0], $token, $route[1], $route[2])['status']);
+    $t->check("...while the person token, same owner and scope, passes that gate ({$what})", 403 !== $api($route[0], $person, $route[1], $route[2])['status']);
+}
+$pdo->exec("DELETE FROM `rolePermissions` WHERE `rpRoleID` = 20 AND `rpName` IN ('task.task', 'webhook.create', 'webhook.edit')");
 
 // ---------------------------------------------------------------------------
 // D6 at request time, through the real router: each ends a token at once.

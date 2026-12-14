@@ -430,7 +430,8 @@ class RateLimit extends FOGBase
      * bucket per identity (at most three), and the answer depends only on
      * the counts, never on whether an account exists.
      *
-     * @param string $ip         REMOTE_ADDR. '' (no address) is not checked.
+     * @param string        $ip         REMOTE_ADDR. '' (no address) is not
+     *                                  checked.
      * @param array         $identities The identities the request presents,
      *                                  from Route::_presentedIdentities(). An
      *                                  empty list (nothing presented) is not

@@ -1739,7 +1739,8 @@ class UserManagement extends FOGPage
      * user's permissions nest inside the actor's (APIToken::ownerNestsInside(),
      * rule 5 of APIToken::_checkScopes()). Disable and delete hand nothing
      * over and stay open to oauthclient.edit and oauthclient.delete. A
-     * refusal writes an access.inline DENIED row, like Authorization::refuses().
+     * refusal writes an access.inline DENIED row through
+     * Authorization::recordInlineDenied(), the writer refuses() uses.
      * Nothing is changed before the check ends: every client is tested first.
      *
      * @param array $clients OAuthClient objects.
@@ -1764,15 +1765,10 @@ class UserManagement extends FOGPage
             if ($allowed) {
                 continue;
             }
-            Audit::record(
-                [
-                    'type' => 'access.inline',
-                    'outcome' => Audit::DENIED,
-                    'permission' => 'oauthclient.edit',
-                    'subjectType' => 'oauthclient',
-                    'subjectID' => (int)$client->get('id'),
-                    'renderable' => 1
-                ]
+            Authorization::recordInlineDenied(
+                'oauthclient.edit',
+                'oauthclient',
+                (int)$client->get('id')
             );
             self::_oauthRefuse(
                 HTTPResponseCodes::HTTP_FORBIDDEN,

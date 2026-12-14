@@ -102,8 +102,7 @@ $count = static function ($sql) use ($admin) {
 // Users: 10 is the API-only account the clients are bound to. 31 holds
 // oauthclient.edit and host.view only (lacks image.view, a client scope). 32
 // holds every client scope but less than the bound user holds. 33 holds
-// everything the bound user holds. 34 holds oauthclient.* and host.* but
-// cannot reach user 10 (not used: the site case below uses user 33).
+// everything the bound user holds. 35 is the seed admin.
 $admin->exec(
     "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIOnly`) VALUES "
     . "(10, 'machine', 'x', 1, 1), (31, 'short', 'x', 1, 0), (32, 'nests-not', 'x', 1, 0), "
@@ -183,10 +182,13 @@ $t->check('...the client is still disabled', '0' === $enabled());
 $t->check('...and a second DENIED row was written', $d0 + 2 === $denied());
 
 // ---- 2. The nesting rule: holds every scope, bound user holds more.
+$d1 = $denied();
 list($code) = $run('userOAuthClientRotatePost', 32, 10);
 $t->check("rotate by an actor whose permissions do not contain the bound user's answers 403 (saw $code)", 403 === $code && $before === $hash());
+$t->check('...and one access.inline DENIED row was written', $d1 + 1 === $denied());
 list($code) = $run('userOAuthClientEnablePost', 32, 10, 1);
 $t->check("enable by that actor answers 403 (saw $code)", 403 === $code && '0' === $enabled());
+$t->check('...and a second DENIED row was written', $d1 + 2 === $denied());
 
 // ---- 4. Disable and delete hand nothing over: open to the short actor.
 $admin->exec('UPDATE `oauthClients` SET `ocEnabled` = 1 WHERE `ocID` = ' . $ocid);
