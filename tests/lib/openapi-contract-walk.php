@@ -1164,6 +1164,15 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         // Delete one with no open restore (2xx), then one that has none (404).
         yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/2");
         yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/99");
+        // Protect and label a generation (S5): 2xx, no key (400), no row
+        // (404), a pending row (409); then a delete of the protected one (409).
+        $pdo->prepare("INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaBytes`, `iaCreated`) VALUES (?, 3, ?, 'pending', 0, '2026-12-14 08:00:00')")
+            ->execute([$genImage, (int)$master['ngmID']]);
+        yield from $walk('PATCH', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1", ['protected' => true, 'label' => 'cfw label']);
+        yield from $walk('PATCH', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1", new \stdClass());
+        yield from $walk('PATCH', '/image/{id}/generations/{gen}', "/image/$genImage/generations/99", ['protected' => true]);
+        yield from $walk('PATCH', '/image/{id}/generations/{gen}', "/image/$genImage/generations/3", ['protected' => true]);
+        yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1");
         yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
     }
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");

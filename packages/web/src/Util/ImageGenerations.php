@@ -54,6 +54,47 @@ class ImageGenerations extends FOGBase
      */
     const NAME_MAX = 40;
     /**
+     * The widest a generation label is: imageArchive.iaLabel is varchar(255).
+     *
+     * @var int
+     */
+    const LABEL_MAX = 255;
+    /**
+     * How many older generations this image keeps (S5).
+     *
+     * The image's own number when it has one, else the global
+     * IMAGEARCHIVEGENERATIONS setting. 0 means history is off for the image.
+     *
+     * @param Image|int $image The image, or its id.
+     *
+     * @return int
+     */
+    public static function keepFor($image)
+    {
+        if (!is_object($image)) {
+            $image = new Image((int)$image);
+        }
+        if (!self::inherits($image)) {
+            return (int)$image->get('archiveKeep');
+        }
+        return (int)self::getSetting('IMAGEARCHIVEGENERATIONS');
+    }
+    /**
+     * Does this image take the global keep number?
+     *
+     * True when its own archiveKeep is NULL or blank. A 0 is a value, not
+     * blank.
+     *
+     * @param Image $image The image.
+     *
+     * @return bool
+     */
+    public static function inherits($image)
+    {
+        $own = $image->get('archiveKeep');
+        return null === $own || '' === trim((string)$own);
+    }
+    /**
      * The audit row of a restore request.
      *
      * @param int    $imageID    The source image.
@@ -98,6 +139,28 @@ class ImageGenerations extends FOGBase
         ];
     }
     /**
+     * The audit row of a protect or label request.
+     *
+     * @param int    $imageID    The image.
+     * @param string $name       The name of the image.
+     * @param int    $generation The generation.
+     *
+     * @return array
+     */
+    public static function updateAuditRow($imageID, $name, $generation)
+    {
+        return [
+            'type' => Audit::IMAGE_GENERATION_UPDATE_REQUESTED,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.edit',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1,
+            'text' => sprintf('generation %d', (int)$generation)
+        ];
+    }
+    /**
      * The generations and the restore requests of one image.
      *
      * `checked` on a generation is `manifest` when it has imageManifestFiles
@@ -118,6 +181,8 @@ class ImageGenerations extends FOGBase
                 'bytes' => $row['bytes'],
                 'size' => self::formatByteSize($row['bytes']),
                 'created' => $row['created'],
+                'protected' => $row['protected'],
+                'label' => $row['label'],
                 'checked' => $manifests->hasGeneration(
                     (int)$imageID,
                     $row['generation']
@@ -167,12 +232,99 @@ class ImageGenerations extends FOGBase
         // The statement re-checks the state and the restores, so a rival
         // between the reads above and this write still cannot win.
         if (!$archives->markDeleting((int)$imageID, (int)$generation)) {
+            // Read the row again: a protect may have landed first.
+            $now = self::_findArchiveRow($archives, $imageID, $generation);
+            if (null !== $now && $now['protected']) {
+                throw new \Exception(
+                    _('Protected: remove the protection first'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
             throw new \Exception(
                 _('A restore of this generation is queued or running.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         return $answer;
+    }
+    /**
+     * Protects or unprotects a generation, or names it (S5).
+     *
+     * 400 when neither key is given, `protected` is not a boolean, or the
+     * label has a control character or is over 255 characters. 404 when the
+     * generation has no row. 409 when it is `pending` or `deleting`. The
+     * write is one statement on the state, so a trim that marked the row
+     * `deleting` first wins and this answers 409.
+     *
+     * @param int   $imageID    The image.
+     * @param int   $generation The generation.
+     * @param array $body       ['protected' => bool?, 'label' => string?]
+     *
+     * @throws \Exception 400, 404 or 409
+     *
+     * @return array the updated generation row, as forImage() lists it
+     */
+    public static function requestUpdate($imageID, $generation, array $body)
+    {
+        $protected = null;
+        $label = null;
+        if (array_key_exists('protected', $body)) {
+            // Only a JSON boolean, or the form strings the page posts. A
+            // null or "" is refused, not read as false: it would unprotect.
+            $raw = $body['protected'];
+            if (is_bool($raw)) {
+                $protected = $raw;
+            } elseif (in_array($raw, ['1', 'true'], true)) {
+                $protected = true;
+            } elseif (in_array($raw, ['0', 'false'], true)) {
+                $protected = false;
+            } else {
+                throw new \Exception(
+                    _('protected must be true or false.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+        if (array_key_exists('label', $body)) {
+            if (!is_string($body['label'])) {
+                throw new \Exception(
+                    _('The label must be text.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $label = trim($body['label']);
+            if (preg_match('/[\x00-\x1f\x7f]/', $label)
+                || mb_strlen($label) > self::LABEL_MAX
+            ) {
+                throw new \Exception(
+                    sprintf(
+                        _('The label has a control character or is over %d characters.'),
+                        self::LABEL_MAX
+                    ),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+        if (null === $protected && null === $label) {
+            throw new \Exception(
+                _('Give protected, label, or both.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $archives = new ImageArchiveManager();
+        self::_archiveRow($archives, $imageID, $generation);
+        if (!$archives->setPolicy((int)$imageID, (int)$generation, $protected, $label)) {
+            // Nothing changed: the row went to `pending`/`deleting` first, or
+            // it already held these values.
+            $now = self::_archiveRow($archives, $imageID, $generation);
+            if (!in_array($now['state'], ['archived', 'broken'], true)) {
+                throw new \Exception(
+                    _('This generation is being archived or deleted.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
+        return self::_archiveRow($archives, $imageID, $generation);
     }
     /**
      * Asks the service to restore one archived generation as a new image.

@@ -44,6 +44,7 @@
 use FOG\Managers\ImageArchiveManager;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageGenerations;
 
 $dsn = (string)getenv('FOG_TEST_DSN');
 if ('' === $dsn) {
@@ -78,6 +79,7 @@ if ($sqlite) {
         . " `iaPendingPath` varchar(255) NOT NULL DEFAULT '',"
         . ' `iaBytes` bigint NOT NULL DEFAULT 0,'
         . ' `iaCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,'
+        . ' `iaProtected` tinyint NOT NULL DEFAULT 0, `iaLabel` varchar(255) NOT NULL DEFAULT \'\','
         . ' UNIQUE (`iaImageID`, `iaGeneration`))'
     );
     $pdo->exec(
@@ -124,6 +126,21 @@ if ($sqlite) {
                 $pdo->exec($sql);
             }
         }
+    }
+    // Step 565 adds the policy columns of imageArchive (S5). Its statements
+    // are read out of the step text, so a change to the step shows here.
+    require_once __DIR__ . '/lib/schema-step-text.php';
+    preg_match_all(
+        '/"(ALTER TABLE `imageArchive` ADD COLUMN [^"]*)"/',
+        fogSchemaStepText($schema, 565),
+        $alters
+    );
+    if (2 !== count($alters[1])) {
+        fwrite(STDERR, "FAIL: step 565 does not add two columns to imageArchive\n");
+        exit(1);
+    }
+    foreach ($alters[1] as $sql) {
+        $pdo->exec($sql);
     }
 }
 // The node rows, as far as nodeIDsWithPath() reads them: the id and the
@@ -175,6 +192,7 @@ eval(
     "namespace FOGTestArchive;\n"
     . "use FOG\\Items\\Image;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Util\\ImageGenerations;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
@@ -357,6 +375,22 @@ function aivCycle(\FOGTestArchive\Svc $svc): ?array
 }
 
 /**
+ * Sets the global IMAGEARCHIVEGENERATIONS where both readers look: the lifted
+ * pass's own getSetting() double, and the real FOGBase cache that
+ * ImageGenerations::keepFor() reads (S5).
+ */
+function aivGlobalKeep(int $n): void
+{
+    \FOGTestArchive\Svc::$settings['IMAGEARCHIVEGENERATIONS'] = $n;
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        ['IMAGEARCHIVEGENERATIONS' => ['value' => (string)$n, 'ts' => \time() + 86400]]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+}
+
+/**
  * The inode, mtime and size of a file: not its atime, which a read of the
  * file (the sweep reads every recipe) can move.
  */
@@ -533,6 +567,7 @@ $slow = aivSetpriv($stubs, 'slow', 3);
     'IMAGEARCHIVEGENERATIONS' => 2,
     'FOG_UUID' => 'aivA',
 ];
+aivGlobalKeep(2);
 // The children run here, so they write this machine's id into the owner
 // file; the parent must read the same one.
 \FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
@@ -879,7 +914,7 @@ addRow($pdo, 13, 1, 3, 'archived', '');
 addRow($pdo, 13, 2, 3, 'archived', '');
 $rowG = addRow($pdo, 13, 3, 3, 'pending', '.chunks/fog-aivA/pending/img13.gen3');
 $rowH = addRow($pdo, 14, 1, 3, 'pending', '.chunks/fog-aivA/pending/img14.gen1');
-\FOGTestArchive\Svc::$settings['IMAGEARCHIVEGENERATIONS'] = 0;
+aivGlobalKeep(0);
 aivCycle($svc);
 $st = $pdo->prepare('SELECT `iaState` FROM `imageArchive` WHERE `iaImageID` = 13 ORDER BY `iaGeneration`');
 $st->execute();
@@ -893,7 +928,7 @@ $t->check(
     ['archived', 'archived', 'archived'] === $st->fetchAll(\PDO::FETCH_COLUMN)
         && 0 === $archives->trim(13, 0)
 );
-\FOGTestArchive\Svc::$settings['IMAGEARCHIVEGENERATIONS'] = 2;
+aivGlobalKeep(2);
 
 // ---------------------------------------------------------------------------
 // Rows gone by cascade: recipe folders, pending folders and chunks follow.
@@ -1249,5 +1284,231 @@ $t->check(
     'a sweep on a folder another machine id owns deletes nothing and exits refusing, naming the claim',
     1 === $rc && false !== strpos($err, 'claimed by another FOG server') && $beforeSwp === aivSnapshot($swp2)
 );
+
+// ---------------------------------------------------------------------------
+// S5 (#2331): the image's own keep number, protected generations, the trim
+// races. MySQL only: the integration part needs the real images table.
+// ---------------------------------------------------------------------------
+if (!$sqlite) {
+    $manifest = require $repo . '/packages/web/commons/schema-expected.php';
+    $pdo->exec($manifest['tables']['images']['create']);
+    // The Image model answers from this table, through the fake's responder.
+    $fakeDb->responder = function ($sql, $binds) use ($pdo) {
+        // The model's load joins four more tables; the keep number is a
+        // column of images alone, so answer that row.
+        if (0 !== strpos($sql, 'SELECT `images`.*')) {
+            return null;
+        }
+        $id = (int)($binds['id'] ?? $binds[':id'] ?? 0);
+        $st = $pdo->prepare('SELECT * FROM `images` WHERE `imageID` = ?');
+        $st->execute([$id]);
+        // A load reads one row, not a list.
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        return false === $row ? [] : $row + [
+            'imageTypeName' => '', 'imageTypeValue' => '',
+            'imagePartitionTypeName' => '', 'imagePartitionTypeValue' => ''
+        ];
+    };
+    $mkImage = function (int $id, ?int $keep) use ($pdo) {
+        $pdo->prepare(
+            'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`,'
+            . ' `imagePartitionTypeID`, `imageArchiveKeep`) VALUES (?, ?, ?, 1, 1, ?)'
+        )->execute([$id, 'img' . $id, 'p' . $id, $keep]);
+    };
+    $states = function (int $imageID) use ($pdo) {
+        $st = $pdo->prepare(
+            'SELECT `iaGeneration`, `iaState` FROM `imageArchive` WHERE `iaImageID` = ? ORDER BY `iaGeneration`'
+        );
+        $st->execute([$imageID]);
+        return $st->fetchAll(\PDO::FETCH_KEY_PAIR);
+    };
+    $protect = function (int $imageID, int $gen, int $on) use ($pdo) {
+        $pdo->prepare('UPDATE `imageArchive` SET `iaProtected` = ? WHERE `iaImageID` = ? AND `iaGeneration` = ?')
+            ->execute([$on, $imageID, $gen]);
+    };
+    $gens = function (int $imageID, int $n, string $state = 'archived') use ($pdo) {
+        $ids = [];
+        for ($g = 1; $g <= $n; $g++) {
+            $ids[$g] = addRow($pdo, $imageID, $g, 3, $state, '');
+        }
+        return $ids;
+    };
+
+    // keepFor(): the image's own number, else the global one.
+    aivGlobalKeep(0);
+    $t->check(
+        'keepFor: global 0 and image keep 5 gives 5',
+        5 === ImageGenerations::keepFor((new \FOG\Items\Image())->set('archiveKeep', 5))
+    );
+    aivGlobalKeep(2);
+    $t->check(
+        'keepFor: global 2 and image keep 0 gives 0',
+        0 === ImageGenerations::keepFor((new \FOG\Items\Image())->set('archiveKeep', 0))
+            && 0 === ImageGenerations::keepFor((new \FOG\Items\Image())->set('archiveKeep', '0'))
+    );
+    $t->check(
+        'keepFor: no own number (null or empty) gives the global 2',
+        2 === ImageGenerations::keepFor((new \FOG\Items\Image())->set('archiveKeep', null))
+            && 2 === ImageGenerations::keepFor((new \FOG\Items\Image())->set('archiveKeep', ''))
+    );
+    $mkImage(60, 4);
+    $mkImage(61, null);
+    $t->check(
+        'keepFor takes an image id too, read from the images table',
+        4 === ImageGenerations::keepFor(60) && 2 === ImageGenerations::keepFor(61)
+    );
+
+    // Keep 2, generations 1-5 archived, generation 1 protected: 5 and 4 stay,
+    // 3 and 2 are deleting, 1 stays archived.
+    $gens(70, 5);
+    $protect(70, 1, 1);
+    $t->check('trim marks two generations', 2 === $archives->trim(70, 2));
+    $t->check(
+        'protected 1 stays archived with 5 and 4; 3 and 2 are deleting',
+        ['archived', 'deleting', 'deleting', 'archived', 'archived'] === array_values($states(70))
+    );
+    $t->check(
+        'with keep 0 there are no candidates and trim marks nothing',
+        [] === $archives->trimCandidates(70, 0) && 0 === $archives->trim(70, 0)
+    );
+    // A protected generation does not count toward the keep number.
+    $gens(71, 4);
+    $protect(71, 4, 1);
+    $archives->trim(71, 1);
+    $t->check(
+        'a protected newest generation does not count toward N: keep 1 keeps 4 (protected) and 3',
+        ['deleting', 'deleting', 'archived', 'archived'] === array_values($states(71))
+    );
+
+    // The race: a protect lands between trimCandidates() and markTrimmed().
+    $ids = $gens(72, 3);
+    $cand = $archives->trimCandidates(72, 1);
+    $t->check('the candidates are generations 2 and 1', [$ids[2], $ids[1]] === $cand);
+    $protect(72, 1, 1);
+    $t->check('markTrimmed marks only the row still unprotected', 1 === $archives->markTrimmed($cand));
+    $t->check(
+        'the row protected after trimCandidates() stays archived; 2 is deleting',
+        ['archived', 'deleting', 'archived'] === array_values($states(72))
+    );
+
+    // markDeleting() and requestDelete() on a protected generation.
+    $gens(73, 2);
+    $protect(73, 1, 1);
+    $t->check('markDeleting refuses a protected generation', false === $archives->markDeleting(73, 1));
+    $code = 0;
+    $msg = '';
+    try {
+        ImageGenerations::requestDelete(73, 1);
+    } catch (\Exception $e) {
+        $code = $e->getCode();
+        $msg = $e->getMessage();
+    }
+    $t->check(
+        'requestDelete of a protected generation is 409 "Protected: remove the protection first"',
+        409 === $code && 'Protected: remove the protection first' === $msg
+            && 'archived' === $states(73)[1]
+    );
+    $protect(73, 1, 0);
+    $answer = ImageGenerations::requestDelete(73, 1);
+    $t->check(
+        'after the protection is removed the same delete works',
+        isset($answer['title']) && 'deleting' === $states(73)[1]
+    );
+
+    // requestUpdate(): protect, unprotect, label, and the refusals.
+    $gens(74, 1);
+    $row = ImageGenerations::requestUpdate(74, 1, ['protected' => true, 'label' => '  before the upgrade ']);
+    $t->check(
+        'requestUpdate sets protected and a trimmed label',
+        true === $row['protected'] && 'before the upgrade' === $row['label'] && 'archived' === $row['state']
+    );
+    $row = ImageGenerations::requestUpdate(74, 1, ['protected' => false]);
+    $t->check(
+        'requestUpdate clears protected and leaves the label',
+        false === $row['protected'] && 'before the upgrade' === $row['label']
+    );
+    $row = ImageGenerations::requestUpdate(74, 1, ['label' => '']);
+    $t->check('requestUpdate clears the label', '' === $row['label']);
+    $row = ImageGenerations::requestUpdate(74, 1, ['label' => 'same']);
+    $row = ImageGenerations::requestUpdate(74, 1, ['label' => 'same']);
+    $t->check('a write that changes nothing is still 200', 'same' === $row['label']);
+    $refuse = function (array $body, int $img = 74, int $gen = 1) {
+        try {
+            ImageGenerations::requestUpdate($img, $gen, $body);
+        } catch (\Exception $e) {
+            return $e->getCode();
+        }
+        return 0;
+    };
+    $t->check('requestUpdate: an empty body is 400', 400 === $refuse([]));
+    $t->check('requestUpdate: a control character in the label is 400', 400 === $refuse(['label' => "a\nb"]));
+    $t->check('requestUpdate: a 256-character label is 400', 400 === $refuse(['label' => str_repeat('x', 256)]));
+    $t->check('requestUpdate: a 255-character label is accepted', 0 === $refuse(['label' => str_repeat('x', 255)]));
+    $t->check('requestUpdate: protected "maybe" is 400', 400 === $refuse(['protected' => 'maybe']));
+    $t->check('requestUpdate: no such generation is 404', 404 === $refuse(['protected' => true], 74, 99));
+    $pendingIds = $gens(75, 1, 'pending');
+    $t->check(
+        'requestUpdate: a pending generation is 409 and is not changed',
+        409 === $refuse(['protected' => true], 75, 1) && '0' === (string)$pdo->query(
+            'SELECT `iaProtected` FROM `imageArchive` WHERE `iaImageID` = 75'
+        )->fetchColumn()
+    );
+    // A trim that marks the row deleting first wins: the update answers 409
+    // and protects nothing.
+    $gens(76, 3);
+    $cand = $archives->trimCandidates(76, 1);
+    $archives->markTrimmed($cand);
+    $t->check(
+        'a trim that marked generation 1 deleting first makes the protect answer 409',
+        409 === $refuse(['protected' => true], 76, 1)
+            && 0 === (int)$pdo->query(
+                'SELECT COUNT(*) FROM `imageArchive` WHERE `iaImageID` = 76 AND `iaProtected` = 1'
+            )->fetchColumn()
+            && 'deleting' === $states(76)[1]
+    );
+    $gens(77, 1, 'broken');
+    $t->check('requestUpdate: a broken generation can be protected', 0 === $refuse(['protected' => true], 77, 1));
+
+    // _archiveSettle() trims by the image's own number. Image 80 has keep 1
+    // under a global 0; image 81 has keep 0 under a global 2.
+    $mkImage(80, 1);
+    $mkImage(81, 0);
+    foreach ([80 => '3', 81 => '3'] as $imgId => $gen) {
+        putFiles(
+            $root . '/.chunks/fog-aivA/pending/img' . $imgId . '.gen' . $gen,
+            ['d1p1.img' => aivSeeded('fog-archive-s5-' . $imgId, 20000)]
+        );
+        aivRun($script, [
+            $classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA',
+            '.chunks/fog-aivA/pending/img' . $imgId . '.gen' . $gen, (string)$imgId, $gen
+        ]);
+        addRow($pdo, $imgId, 1, 3, 'archived', '');
+        addRow($pdo, $imgId, 2, 3, 'archived', '');
+        addRow($pdo, $imgId, 3, 3, 'pending', '.chunks/fog-aivA/pending/img' . $imgId . '.gen' . $gen);
+    }
+    \FOGTestArchive\Svc::$nodes = [(object)['id' => 3, 'ftppath' => $root, 'name' => 'n3']];
+    \FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
+    \FOGTestArchive\Svc::$settings['FOG_UUID'] = 'aivA';
+    $svc = new \FOGTestArchive\Svc();
+    aivGlobalKeep(0);
+    aivCycle($svc);
+    aivCycle($svc);
+    aivGlobalKeep(2);
+    $s80 = $states(80);
+    $t->check(
+        'the pass trims image 80 by its own keep 1 under a global 0: 3 stays, 2 and 1 are marked and removed',
+        [3 => 'archived'] === $s80
+            && [] !== preg_grep('/Deleted archived generation 1 of image ID 80/', \FOGTestArchive\Svc::$log)
+            && [] !== preg_grep('/Deleted archived generation 2 of image ID 80/', \FOGTestArchive\Svc::$log)
+    );
+    // Image 81 settles under global 2 with its own 0: nothing is trimmed.
+    $pdo->exec("UPDATE `imageArchive` SET `iaState` = 'pending', `iaPendingPath` = '.chunks/fog-aivA/pending/img81.gen3' WHERE `iaImageID` = 81 AND `iaGeneration` = 3");
+    aivCycle($svc);
+    aivCycle($svc);
+    $t->check(
+        'the pass trims nothing for image 81, whose own keep 0 beats a global 2',
+        ['archived', 'archived', 'archived'] === array_values($states(81))
+    );
+}
 
 $t->finish();

@@ -223,6 +223,10 @@ foreach ([false, true] as $v1) {
     $t->check("$label document: put exists on many /{class}/{id} paths ($withPut)", $withPut > 20);
     $t->check("$label document: every put has an identical patch (" . implode('; ', array_slice($bad, 0, 3)) . ')', [] === $bad);
     foreach ($doc['paths'] as $path => $ops) {
+        // The one exemption: the generation update is its own PATCH operation (S5), not a PUT alias.
+        if ('/image/{id}/generations/{gen}' === $path) {
+            continue;
+        }
         if (isset($ops['patch']) && !isset($ops['put'])) {
             $bad[] = "$path has patch and no put";
         }
