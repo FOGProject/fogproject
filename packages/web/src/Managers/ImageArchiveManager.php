@@ -34,4 +34,169 @@ class ImageArchiveManager extends FOGManagerController
      * @var string
      */
     public $tablename = 'imageArchive';
+    /**
+     * The rows of some nodes in one state, oldest generation first (S2).
+     *
+     * @param int[]  $nodeIDs The nodes.
+     * @param string $state   The state.
+     *
+     * @return array each ['id', 'imageID', 'generation', 'pendingPath'], ints
+     *               but the path; by generation, then id
+     */
+    public function rowsInState(array $nodeIDs, $state)
+    {
+        $nodeIDs = array_values(array_map('intval', $nodeIDs));
+        if (count($nodeIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT `iaID`, `iaImageID`, `iaGeneration`, `iaPendingPath`'
+            . ' FROM `imageArchive` WHERE `iaState` = ? AND `iaNodeID` IN ('
+            . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+            . ' ORDER BY `iaGeneration`, `iaID`'
+        );
+        $st->execute(array_merge([(string)$state], $nodeIDs));
+        $rows = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = [
+                'id' => (int)$row['iaID'],
+                'imageID' => (int)$row['iaImageID'],
+                'generation' => (int)$row['iaGeneration'],
+                'pendingPath' => (string)$row['iaPendingPath']
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Every node row whose ftppath is this one, enabled or not, on any
+     * machine. The sweep keeps their archives: keeping too much only leaves
+     * an orphan, but keeping too little deletes an archive.
+     *
+     * @param string $ftppath The ftppath.
+     *
+     * @return int[] the node ids
+     */
+    public function nodeIDsWithPath($ftppath)
+    {
+        $want = rtrim((string)$ftppath, '/');
+        $ids = [];
+        $st = self::$DB->link()->query(
+            'SELECT `ngmID`, `ngmFTPPath` FROM `nfsGroupMembers`'
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (rtrim((string)$row['ngmFTPPath'], '/') === $want) {
+                $ids[] = (int)$row['ngmID'];
+            }
+        }
+        return $ids;
+    }
+    /**
+     * The generations whose recipe folders the sweep keeps: every row of
+     * the nodes, in any state but `deleting`.
+     *
+     * @param int[] $nodeIDs The nodes that share one ftppath.
+     *
+     * @return string[] "<imageID>/<generation>", sorted
+     */
+    public function keepList(array $nodeIDs)
+    {
+        $nodeIDs = array_values(array_map('intval', $nodeIDs));
+        if (count($nodeIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive`"
+            . " WHERE `iaState` <> 'deleting' AND `iaNodeID` IN ("
+            . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+        );
+        $st->execute($nodeIDs);
+        $keep = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $keep[] = (int)$row['iaImageID'] . '/' . (int)$row['iaGeneration'];
+        }
+        sort($keep, SORT_STRING);
+        return $keep;
+    }
+    /**
+     * Marks a pending row archived, with the bytes it added to the store.
+     *
+     * @param int $id    The row.
+     * @param int $bytes The bytes newly stored.
+     *
+     * @return void
+     */
+    public function markArchived($id, $bytes)
+    {
+        self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'archived', `iaBytes` = ?,"
+            . " `iaPendingPath` = '' WHERE `iaID` = ? AND `iaState` = 'pending'"
+        )->execute([(int)$bytes, (int)$id]);
+    }
+    /**
+     * Marks a pending row broken: its folder is gone and it was never
+     * archived.
+     *
+     * @param int $id The row.
+     *
+     * @return void
+     */
+    public function markBroken($id)
+    {
+        self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'broken'"
+            . " WHERE `iaID` = ? AND `iaState` = 'pending'"
+        )->execute([(int)$id]);
+    }
+    /**
+     * Marks the archived generations of an image beyond the newest $keep
+     * as `deleting`. $keep below 1 trims nothing.
+     *
+     * @param int $imageID The image.
+     * @param int $keep    How many archived generations to keep.
+     *
+     * @return int How many rows were marked
+     */
+    public function trim($imageID, $keep)
+    {
+        if ((int)$keep < 1) {
+            return 0;
+        }
+        $st = self::$DB->link()->prepare(
+            "SELECT `iaID` FROM `imageArchive` WHERE `iaImageID` = ?"
+            . " AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
+        );
+        $st->execute([(int)$imageID]);
+        $ids = array_slice(
+            array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)),
+            (int)$keep
+        );
+        if (count($ids) < 1) {
+            return 0;
+        }
+        $mark = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'deleting'"
+            . " WHERE `iaState` = 'archived' AND `iaID` IN ("
+            . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $mark->execute($ids);
+        return $mark->rowCount();
+    }
+    /**
+     * Deletes a `deleting` generation's rows: its manifest rows, then its
+     * archive row. The caller has seen its recipe folder gone.
+     *
+     * @param array $row ['id', 'imageID', 'generation'], from rowsInState().
+     *
+     * @return void
+     */
+    public function dropGeneration(array $row)
+    {
+        self::$DB->link()->prepare(
+            'DELETE FROM `imageManifestFiles`'
+            . ' WHERE `imfImageID` = ? AND `imfGeneration` = ?'
+        )->execute([(int)$row['imageID'], (int)$row['generation']]);
+        self::$DB->link()->prepare(
+            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'deleting'"
+        )->execute([(int)$row['id']]);
+    }
 }

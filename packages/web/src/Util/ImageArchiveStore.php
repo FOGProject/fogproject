@@ -1,0 +1,1094 @@
+<?php
+/**
+ * The chunk store and the recipes of the archive tier on a storage node.
+ *
+ * PHP version 7.4+
+ *
+ * @category ImageArchiveStore
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+declare(strict_types=1);
+
+namespace FOG\Util;
+
+/**
+ * The archive tier's files on one storage root (#2331, S2).
+ *
+ * A capture with IMAGEARCHIVEGENERATIONS above 0 moves the replaced
+ * generation to <root>/.chunks/pending/<image path>.gen<N> (S1). ingest()
+ * turns it into:
+ * - the store: <root>/.chunks/store/<sha[0..1]>/<sha[2..3]>/<sha256hex>, one
+ *   raw file per chunk. A chunk already there is not written again, so the
+ *   chunks dedupe across every generation and image of the root.
+ * - the recipes: <root>/.chunks/archive/<imageID>/<generation>/<file>.idx,
+ *   one per regular file of the generation, in the chunk index format of
+ *   ImageChunker: a JSON header line (format, params, file, size, sha256),
+ *   then one "<offset> <length> <sha256hex>" line per chunk.
+ * - .done in the same folder, written last: {"bytes": <bytes newly stored>,
+ *   "files": {"<file>": "<sha256>"}}. A generation with .done is never
+ *   ingested again.
+ * A recipe depends on the store alone, never on the live image files.
+ * sweep() deletes the recipe folders and the pending folders it is not told
+ * to keep, then every store file no remaining recipe lists.
+ *
+ * chunk-index.php runs ingest() and sweep() as the storage account, never as
+ * root, and requires this file and ImageChunker.php only. FOGImageVerify (as
+ * root) uses the static readers only: they write nothing and follow no link.
+ *
+ * No step follows a symbolic link. No folder from .chunks down may be one; a
+ * link inside a pending folder is skipped; a delete removes a link, never its
+ * target.
+ *
+ * Needs 64-bit PHP, as ImageChunker does.
+ *
+ * @category ImageArchiveStore
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class ImageArchiveStore
+{
+    /**
+     * The folder of the generations waiting to be archived, below .chunks.
+     *
+     * @var string
+     */
+    const PENDING_DIR = 'pending';
+    /**
+     * The folder of the recipes, below .chunks.
+     *
+     * @var string
+     */
+    const ARCHIVE_DIR = 'archive';
+    /**
+     * The folder of the chunk files, below .chunks.
+     *
+     * @var string
+     */
+    const STORE_DIR = 'store';
+    /**
+     * The file that marks a generation archived.
+     *
+     * @var string
+     */
+    const DONE = '.done';
+    /**
+     * The most bytes of a .done file a reader takes.
+     *
+     * @var int
+     */
+    const DONE_MAX = 16777216;
+    /**
+     * Seconds after which a pending folder that no pending row names is an
+     * orphan (its row went by cascade). S1 renames the folder before it
+     * writes the row, so a younger one may not have its row yet.
+     *
+     * @var int
+     */
+    const ORPHAN_AGE = 86400;
+    /**
+     * The most chunk ids the sweep holds in memory at once: about 60 MB at
+     * about 116 bytes each, under the 128M memory_limit some php-cli builds
+     * ship. Past it, the sweep splits the store by the first byte of the
+     * sha256 (up to 256 parts, one per store/<aa> folder) and reads the
+     * recipes once per part.
+     *
+     * @var int
+     */
+    const SWEEP_SET_MAX = 524288;
+    /**
+     * The real path of the root; null when it does not resolve.
+     *
+     * @var string|null
+     */
+    private $_realRoot;
+    /**
+     * How many errors were logged.
+     *
+     * @var int
+     */
+    private $_errors = 0;
+    /**
+     * The store folders this run checked: "<aa>/<bb>" => the folder.
+     *
+     * @var array
+     */
+    private $_storeDirs = [];
+    /**
+     * The folders this run made a folder in: path => true.
+     *
+     * @var array
+     */
+    private $_madeIn = [];
+    /**
+     * Sets the root. Each log line goes to stderr, which FOGImageVerify
+     * reads from chunk-index.php.
+     *
+     * @param string $root The node's ftppath.
+     */
+    public function __construct(string $root)
+    {
+        $real = realpath($root);
+        $this->_realRoot = false === $real || !is_dir($real) ? null : $real;
+    }
+    /**
+     * How many errors this instance logged.
+     *
+     * @return int
+     */
+    public function errorCount(): int
+    {
+        return $this->_errors;
+    }
+    /**
+     * Whether a pending path is one ingest() and sweep() take: below
+     * .chunks/pending/, with no empty, "." or ".." part and no control
+     * character.
+     *
+     * @param string $rel The path, relative to the root.
+     *
+     * @return bool
+     */
+    public static function validPending(string $rel): bool
+    {
+        $prefix = ImageChunker::CHUNK_DIR . '/' . self::PENDING_DIR . '/';
+        if (0 !== strpos($rel, $prefix)
+            || 1 === preg_match('/[\x00-\x1f\x7f]/', $rel)
+        ) {
+            return false;
+        }
+        foreach (explode('/', substr($rel, strlen($prefix))) as $part) {
+            if ('' === $part || '.' === $part || '..' === $part) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * Whether the root holds any of .chunks/archive, .chunks/store or
+     * .chunks/pending (a link counts, so the sweep can remove it).
+     *
+     * @param string $root The node's ftppath.
+     *
+     * @return bool
+     */
+    public static function hasTree(string $root): bool
+    {
+        $base = rtrim($root, '/') . '/' . ImageChunker::CHUNK_DIR;
+        clearstatcache();
+        if (is_link($base) || !is_dir($base)) {
+            return false;
+        }
+        foreach ([self::ARCHIVE_DIR, self::STORE_DIR, self::PENDING_DIR] as $dir) {
+            if (is_link($base . '/' . $dir) || file_exists($base . '/' . $dir)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Whether .chunks/pending is there, a real folder. When it is not (the
+     * storage is not mounted), a missing pending folder says nothing.
+     *
+     * @param string $root The node's ftppath.
+     *
+     * @return bool
+     */
+    public static function pendingRootExists(string $root): bool
+    {
+        return is_string((new self($root))->_dir([self::PENDING_DIR], false));
+    }
+    /**
+     * Whether a pending folder is there: a valid path, a real folder, and no
+     * part of it from .chunks down a link.
+     *
+     * @param string $root The node's ftppath.
+     * @param string $rel  The pending path, relative to the root.
+     *
+     * @return bool
+     */
+    public static function pendingExists(string $root, string $rel): bool
+    {
+        if (!self::validPending($rel)) {
+            return false;
+        }
+        return is_string(
+            (new self($root))->_dir(array_slice(explode('/', $rel), 1), false)
+        );
+    }
+    /**
+     * Whether anything is at the recipe folder of a generation: a folder, a
+     * file or a link.
+     *
+     * @param string $root       The node's ftppath.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation.
+     *
+     * @return bool
+     */
+    public static function recipeExists(string $root, int $imageID, int $generation): bool
+    {
+        $path = sprintf(
+            '%s/%s/%s/%d/%d',
+            rtrim($root, '/'),
+            ImageChunker::CHUNK_DIR,
+            self::ARCHIVE_DIR,
+            $imageID,
+            $generation
+        );
+        clearstatcache();
+        return is_link($path) || file_exists($path);
+    }
+    /**
+     * The entries of .chunks/pending, by name, with their ctime. A rename
+     * keeps a folder's mtime but sets its ctime, so the ctime says when S1
+     * moved it there.
+     *
+     * @param string $root The node's ftppath.
+     *
+     * @return array name => ctime; empty when there is no pending folder
+     */
+    public static function pendingEntries(string $root): array
+    {
+        $dir = (new self($root))->_dir([self::PENDING_DIR], false);
+        if (!is_string($dir)) {
+            return [];
+        }
+        $out = [];
+        foreach (self::_names($dir) ?? [] as $name) {
+            $st = @lstat($dir . '/' . $name);
+            if (false !== $st) {
+                $out[$name] = (int)$st['ctime'];
+            }
+        }
+        return $out;
+    }
+    /**
+     * The .done of a generation, read safely: no part of its path from
+     * .chunks down a link, opened without blocking, a regular file, at most
+     * DONE_MAX bytes, and the shape ingest() writes.
+     *
+     * @param string $root       The node's ftppath.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation.
+     *
+     * @return array|null ['bytes' => int, 'files' => [file => sha256]]; null
+     *                    when there is none or it cannot be read
+     */
+    public static function readDone(string $root, int $imageID, int $generation): ?array
+    {
+        $dir = (new self($root))->_dir(
+            [self::ARCHIVE_DIR, (string)$imageID, (string)$generation],
+            false
+        );
+        if (!is_string($dir)) {
+            return null;
+        }
+        $fh = self::_openRegular($dir . '/' . self::DONE);
+        if (null === $fh) {
+            return null;
+        }
+        $text = fread($fh, self::DONE_MAX + 1);
+        fclose($fh);
+        if (!is_string($text) || strlen($text) > self::DONE_MAX) {
+            return null;
+        }
+        $done = json_decode($text, true);
+        if (!is_array($done)
+            || !is_int($done['bytes'] ?? null)
+            || $done['bytes'] < 0
+            || !is_array($done['files'] ?? null)
+        ) {
+            return null;
+        }
+        return $done;
+    }
+    /**
+     * Ingests one pending generation: the chunks the store lacks, a recipe
+     * per regular file, then .done, then the pending folder is deleted.
+     *
+     * Already done (.done exists): nothing is read or written, and the
+     * pending folder stays for the sweep. On an error the partial recipe
+     * folder is deleted and the pending folder stays; the store files
+     * written stay, for a later sweep.
+     *
+     * @param string $pendingRel The pending folder, relative to the root.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation.
+     *
+     * @return bool True on success or when already done
+     */
+    public function ingest(string $pendingRel, int $imageID, int $generation): bool
+    {
+        if (null === $this->_realRoot || !self::validPending($pendingRel)
+            || $imageID < 1 || $generation < 0
+        ) {
+            $this->_fail(_('Archive path refused'), $pendingRel);
+            return false;
+        }
+        $recipeParts = [self::ARCHIVE_DIR, (string)$imageID, (string)$generation];
+        if (null !== self::readDone($this->_realRoot, $imageID, $generation)) {
+            return true;
+        }
+        $pending = $this->_dir(array_slice(explode('/', $pendingRel), 1), false);
+        if (!is_string($pending)) {
+            $this->_fail(_('Archive pending folder is missing or refused'), $pendingRel);
+            return false;
+        }
+        // A recipe folder with no .done is what a crash left: start over.
+        // Deleted through its checked parent, so no link is followed.
+        $imageDir = $this->_dir([self::ARCHIVE_DIR, (string)$imageID], false);
+        $recipeAbs = $this->_path($recipeParts);
+        if (false === $imageDir || !$this->_deleteTree($recipeAbs)) {
+            $this->_fail(_('Archive cannot delete the folder'), $recipeAbs);
+            return false;
+        }
+        try {
+            $files = [];
+            $this->_walk($pending, '', $files);
+            ksort($files, SORT_STRING);
+            $synced = [];
+            $bytes = 0;
+            $shas = [];
+            foreach ($files as $rel => $abs) {
+                list($shas[$rel], $added) = $this->_ingestFile(
+                    $abs,
+                    (string)$rel,
+                    $recipeParts,
+                    $synced
+                );
+                $bytes += $added;
+            }
+            $recipeDir = $this->_dir($recipeParts, true);
+            if (!is_string($recipeDir)) {
+                throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $recipeAbs);
+            }
+            // The folders written to, and the parents of the folders this
+            // run made, so a new store or recipe folder survives a crash.
+            foreach (array_keys($synced + $this->_madeIn) as $dir) {
+                self::_syncDir((string)$dir);
+            }
+            $this->_writeFile(
+                $recipeDir . '/' . self::DONE,
+                (string)json_encode(
+                    ['bytes' => $bytes, 'files' => (object)$shas],
+                    JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+                )
+            );
+            self::_syncDir($recipeDir);
+        } catch (\RuntimeException $e) {
+            $this->_errors++;
+            $this->_log($e->getMessage());
+            if (is_string($this->_dir([self::ARCHIVE_DIR, (string)$imageID], false))) {
+                $this->_deleteTree($recipeAbs);
+                // The image folder too, when this generation was all of it.
+                @rmdir($this->_path([self::ARCHIVE_DIR, (string)$imageID]));
+            }
+            return false;
+        }
+        if (!$this->_deleteTree($pending)) {
+            // .done is written, so the generation is archived; the next
+            // sweep deletes the folder.
+            $this->_fail(_('Archive cannot delete the folder'), $pending);
+            return false;
+        }
+        return true;
+    }
+    /**
+     * Deletes what the archive no longer needs, in this order: each recipe
+     * folder not in $keep, each pending folder in $deletePending, then each
+     * store file no remaining recipe lists. When any remaining recipe cannot
+     * be read, no store file is deleted. Logs the bytes freed.
+     *
+     * @param string[] $keep          "<imageID>/<generation>" of each recipe
+     *                                folder to keep.
+     * @param string[] $deletePending The pending folders to delete, relative
+     *                                to the root.
+     *
+     * @return bool True when there was no error
+     */
+    public function sweep(array $keep, array $deletePending): bool
+    {
+        if (null === $this->_realRoot) {
+            $this->_fail(_('Archive path refused'), '');
+            return false;
+        }
+        foreach ($keep as $one) {
+            if (1 !== preg_match('/^[0-9]+\/[0-9]+$/D', (string)$one)) {
+                $this->_fail(_('Archive path refused'), (string)$one);
+                return false;
+            }
+        }
+        foreach ($deletePending as $rel) {
+            if (!self::validPending((string)$rel)) {
+                $this->_fail(_('Archive path refused'), (string)$rel);
+                return false;
+            }
+        }
+        $keep = array_fill_keys(array_map('strval', $keep), true);
+        $archive = $this->_dir([self::ARCHIVE_DIR], false);
+        $store = $this->_dir([self::STORE_DIR], false);
+        // A refused archive folder hides recipes: with none read, every
+        // chunk would look unneeded. So nothing is deleted.
+        if (false === $archive || false === $store) {
+            $this->_fail(_('Archive path refused'), $this->_path([]));
+            return false;
+        }
+        if (null !== $archive) {
+            $this->_dropRecipes($archive, $keep);
+        }
+        foreach ($deletePending as $rel) {
+            $this->_dropPending((string)$rel);
+        }
+        if ($this->_errors > 0) {
+            return false;
+        }
+        try {
+            $recipes = [];
+            if (null !== $archive) {
+                $this->_walk($archive, '', $recipes, true);
+            }
+            $recipes = array_filter(
+                $recipes,
+                function ($rel) {
+                    return '.idx' === substr((string)$rel, -4);
+                },
+                ARRAY_FILTER_USE_KEY
+            );
+            ksort($recipes, SORT_STRING);
+            // Every recipe is read whole before any store file is deleted.
+            $lines = 0;
+            foreach ($recipes as $idx) {
+                foreach (self::recipeChunks($idx) as $chunk) {
+                    $lines++;
+                }
+            }
+            $parts = 1;
+            while ($parts < 256 && intdiv($lines, $parts) > self::SWEEP_SET_MAX) {
+                $parts *= 2;
+            }
+            $freed = 0;
+            for ($part = 0; null !== $store && $part < $parts; $part++) {
+                $needed = [];
+                foreach ($recipes as $idx) {
+                    foreach (self::recipeChunks($idx) as $chunk) {
+                        if ((int)hexdec(substr($chunk[2], 0, 2)) % $parts === $part) {
+                            $needed[(string)hex2bin($chunk[2])] = true;
+                        }
+                    }
+                }
+                $freed += $this->_dropChunks($store, $needed, $parts, $part);
+            }
+        } catch (\RuntimeException $e) {
+            $this->_errors++;
+            $this->_log($e->getMessage());
+            return false;
+        }
+        $this->_log(sprintf(_('Archive sweep freed %d bytes'), $freed));
+        return 0 === $this->_errors;
+    }
+    /**
+     * The chunk lines of a recipe, streamed, after its header is checked.
+     *
+     * @param string $idx The recipe file.
+     *
+     * @return \Generator yields [offset, length, sha256hex]
+     *
+     * @throws \RuntimeException when the recipe cannot be read or parsed
+     */
+    public static function recipeChunks(string $idx): \Generator
+    {
+        $fh = self::_openRegular($idx);
+        if (null === $fh) {
+            throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $idx);
+        }
+        try {
+            $line = fgets($fh, ImageChunker::HEADER_MAX);
+            $header = is_string($line) && "\n" === substr($line, -1)
+                ? json_decode($line, true) : null;
+            if (!is_array($header)
+                || ImageChunker::FORMAT !== ($header['format'] ?? null)
+                || ImageChunker::params() !== ($header['params'] ?? null)
+                || !is_int($header['size'] ?? null)
+                || 1 !== preg_match('/^[0-9a-f]{64}$/D', (string)($header['sha256'] ?? ''))
+            ) {
+                throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $idx);
+            }
+            $next = 0;
+            while (false !== ($line = fgets($fh, ImageChunker::LINE_MAX))) {
+                $f = explode(' ', rtrim($line, "\n"));
+                if ("\n" !== substr($line, -1)
+                    || 3 !== count($f)
+                    || !ctype_digit($f[0])
+                    || !ctype_digit($f[1])
+                    || (int)$f[0] !== $next
+                    || 1 !== preg_match('/^[0-9a-f]{64}$/D', $f[2])
+                ) {
+                    throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $idx);
+                }
+                $next += (int)$f[1];
+                yield [(int)$f[0], (int)$f[1], $f[2]];
+            }
+            if (!feof($fh) || $next !== $header['size']) {
+                throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $idx);
+            }
+        } finally {
+            fclose($fh);
+        }
+    }
+    /**
+     * Stores the chunks of one file the store lacks, and writes its recipe.
+     *
+     * @param string $abs         The file in the pending folder.
+     * @param string $rel         The file, relative to the pending folder.
+     * @param array  $recipeParts The recipe folder, below .chunks.
+     * @param array  $synced      The folders written to, as keys; added to.
+     *
+     * @return array [the file's sha256, the bytes newly stored]
+     *
+     * @throws \RuntimeException on any error
+     */
+    private function _ingestFile(string $abs, string $rel, array $recipeParts, array &$synced): array
+    {
+        $src = self::_openRegular($abs);
+        if (null === $src) {
+            throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $abs);
+        }
+        $out = null;
+        $tmp = '';
+        try {
+            $st = fstat($src);
+            $size = false === $st ? -1 : (int)$st['size'];
+            $dirs = explode('/', $rel);
+            $name = (string)array_pop($dirs);
+            $dir = $this->_dir(array_merge($recipeParts, $dirs), true);
+            if (!is_string($dir)) {
+                throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $rel);
+            }
+            $idx = $dir . '/' . $name . '.idx';
+            $tmp = $idx . '.' . getmypid() . '.tmp';
+            $out = @fopen($tmp, 'xb');
+            if (!is_resource($out)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
+            }
+            $line = json_encode(
+                [
+                    'format' => ImageChunker::FORMAT,
+                    'params' => ImageChunker::params(),
+                    'file' => $rel,
+                    'size' => $size,
+                    'sha256' => ImageChunker::ZERO_SHA
+                ],
+                JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+            ) . "\n";
+            // The sha256 is the last field; its zeros are overwritten in
+            // place once the read ends, as ImageChunker::indexFile() does.
+            $shaAt = strrpos($line, ImageChunker::ZERO_SHA);
+            self::_put($out, $line, $tmp);
+            // chunks() logs nothing: it throws on a read error.
+            $chunks = (new ImageChunker((string)$this->_realRoot))->chunks($abs);
+            $buffer = '';
+            $total = 0;
+            $added = 0;
+            foreach ($chunks as $chunk) {
+                $added += $this->_storeChunk($src, $abs, $chunk, $synced);
+                $total += $chunk[1];
+                $buffer .= $chunk[0] . ' ' . $chunk[1] . ' ' . $chunk[2] . "\n";
+                if (strlen($buffer) >= ImageChunker::WRITE_BUFFER) {
+                    self::_put($out, $buffer, $tmp);
+                    $buffer = '';
+                }
+            }
+            self::_put($out, $buffer, $tmp);
+            $sha = (string)$chunks->getReturn();
+            if ($total !== $size || false === $shaAt) {
+                throw new \RuntimeException(_('Archive file changed during the read') . ': ' . $abs);
+            }
+            if (0 !== fseek($out, $shaAt)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
+            }
+            self::_put($out, $sha, $tmp);
+            self::_close($out, $tmp);
+            $out = null;
+            if (!@rename($tmp, $idx)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $idx);
+            }
+            $synced[$dir] = true;
+            return [$sha, $added];
+        } finally {
+            fclose($src);
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            if ('' !== $tmp && !is_link($tmp) && is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+    }
+    /**
+     * Writes one chunk to the store unless it is there: its bytes are read
+     * from the file at the chunk's offset and checked against its sha256.
+     *
+     * @param resource $src    The file, open.
+     * @param string   $abs    The file's path, for the messages.
+     * @param array    $chunk  [offset, length, sha256hex].
+     * @param array    $synced The folders written to, as keys; added to.
+     *
+     * @return int The bytes written: 0 when the chunk was there
+     *
+     * @throws \RuntimeException on any error
+     */
+    private function _storeChunk($src, string $abs, array $chunk, array &$synced): int
+    {
+        list($offset, $length, $sha) = $chunk;
+        $parts = [self::STORE_DIR, substr($sha, 0, 2), substr($sha, 2, 2)];
+        $file = $this->_path($parts) . '/' . $sha;
+        // The folder is checked first, so a linked folder is never looked
+        // through for a chunk that is "already there". A checked folder is
+        // remembered: the run is the only writer (one child per machine).
+        $key = $parts[1] . '/' . $parts[2];
+        $dir = $this->_storeDirs[$key] ?? $this->_dir($parts, false);
+        if (false === $dir || is_link($file)) {
+            throw new \RuntimeException(_('Archive path refused') . ': ' . $file);
+        }
+        if (is_string($dir)) {
+            $this->_storeDirs[$key] = $dir;
+            if (is_file($file)) {
+                return 0;
+            }
+        }
+        if (0 !== fseek($src, $offset)) {
+            throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $abs);
+        }
+        $bytes = '';
+        while (strlen($bytes) < $length) {
+            $read = fread($src, $length - strlen($bytes));
+            if (false === $read || '' === $read) {
+                throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $abs);
+            }
+            $bytes .= $read;
+        }
+        if (hash('sha256', $bytes) !== $sha) {
+            throw new \RuntimeException(_('Archive file changed during the read') . ': ' . $abs);
+        }
+        $dir = $this->_storeDirs[$key] ?? $this->_dir($parts, true);
+        if (!is_string($dir)) {
+            throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $file);
+        }
+        $this->_storeDirs[$key] = $dir;
+        $this->_writeFile($file, $bytes);
+        $synced[$dir] = true;
+        return $length;
+    }
+    /**
+     * Writes a file whole: a temp name in the same folder, fsync, rename.
+     *
+     * @param string $file The file.
+     * @param string $text The contents.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException on any error
+     */
+    private function _writeFile(string $file, string $text): void
+    {
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        if (is_link($tmp) || is_file($tmp)) {
+            @unlink($tmp);
+        }
+        $out = @fopen($tmp, 'xb');
+        if (!is_resource($out)) {
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
+        }
+        try {
+            self::_put($out, $text, $tmp);
+            self::_close($out, $tmp);
+            $out = null;
+            if (!@rename($tmp, $file)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $file);
+            }
+        } finally {
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            if (!is_link($tmp) && is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+    }
+    /**
+     * Writes all of a string.
+     *
+     * @param resource $fh   The stream.
+     * @param string   $text The text.
+     * @param string   $path The file, for the message.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when the write fails
+     */
+    private static function _put($fh, string $text, string $path): void
+    {
+        $length = strlen($text);
+        for ($done = 0; $done < $length;) {
+            $n = fwrite($fh, substr($text, $done));
+            if (false === $n || 0 === $n) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $path);
+            }
+            $done += $n;
+        }
+    }
+    /**
+     * Flushes a written file to disk and closes it.
+     *
+     * @param resource $fh   The stream.
+     * @param string   $path The file, for the message.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when the flush fails
+     */
+    private static function _close($fh, string $path): void
+    {
+        // fsync() is PHP 8.1+; before it, the flush to the kernel is all.
+        if (!fflush($fh) || (function_exists('fsync') && !fsync($fh))) {
+            fclose($fh);
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $path);
+        }
+        fclose($fh);
+    }
+    /**
+     * Flushes a folder's entries to disk, so a rename in it survives a
+     * crash. Best effort: PHP before 8.1 has no fsync().
+     *
+     * @param string $dir The folder.
+     *
+     * @return void
+     */
+    private static function _syncDir(string $dir): void
+    {
+        if (!function_exists('fsync')) {
+            return;
+        }
+        $fh = @fopen($dir, 'r');
+        if (is_resource($fh)) {
+            @fsync($fh);
+            fclose($fh);
+        }
+    }
+    /**
+     * Deletes each folder below .chunks/archive that is not kept: a
+     * "<imageID>/<generation>" not in $keep, and anything else there. An
+     * image folder left empty is removed.
+     *
+     * @param string $archive The archive folder.
+     * @param array  $keep    "<imageID>/<generation>" => true.
+     *
+     * @return void
+     */
+    private function _dropRecipes(string $archive, array $keep): void
+    {
+        foreach (self::_names($archive) ?? [] as $image) {
+            $path = $archive . '/' . $image;
+            clearstatcache();
+            if (is_link($path) || !is_dir($path)) {
+                $this->_dropOrFail($path);
+                continue;
+            }
+            foreach (self::_names($path) ?? [] as $gen) {
+                if (!isset($keep[$image . '/' . $gen])) {
+                    $this->_dropOrFail($path . '/' . $gen);
+                }
+            }
+            @rmdir($path);
+        }
+    }
+    /**
+     * Deletes one pending folder (or a link in its place); one that is gone
+     * already is fine.
+     *
+     * @param string $rel The pending folder, relative to the root.
+     *
+     * @return void
+     */
+    private function _dropPending(string $rel): void
+    {
+        $parts = array_slice(explode('/', $rel), 1);
+        $name = (string)array_pop($parts);
+        // Through its checked parent: a linked parent is never followed.
+        $parent = $this->_dir($parts, false);
+        if (false === $parent) {
+            $this->_fail(_('Archive path refused'), $rel);
+        } elseif (is_string($parent)) {
+            $this->_dropOrFail($parent . '/' . $name);
+        }
+    }
+    /**
+     * Deletes every chunk file of one part of the store that is not needed,
+     * and every .tmp: a write that a crash left (the archive and the chunk
+     * index share one child, so no write is running).
+     *
+     * @param string $store  The store folder.
+     * @param array  $needed Binary sha256 => true: the chunks of this part
+     *                       that a recipe lists.
+     * @param int    $parts  How many parts the store is split into.
+     * @param int    $part   This part.
+     *
+     * @return int The bytes freed
+     */
+    private function _dropChunks(string $store, array $needed, int $parts, int $part): int
+    {
+        $freed = 0;
+        foreach (self::_names($store) ?? [] as $a) {
+            if (1 !== preg_match('/^[0-9a-f]{2}$/D', $a)
+                || (int)hexdec($a) % $parts !== $part
+            ) {
+                continue;
+            }
+            $dirA = $store . '/' . $a;
+            if (is_link($dirA) || !is_dir($dirA)) {
+                continue;
+            }
+            foreach (self::_names($dirA) ?? [] as $b) {
+                $dirB = $dirA . '/' . $b;
+                if (is_link($dirB) || !is_dir($dirB)) {
+                    continue;
+                }
+                foreach (self::_names($dirB) ?? [] as $name) {
+                    $file = $dirB . '/' . $name;
+                    clearstatcache();
+                    if (is_link($file) || !is_file($file)) {
+                        continue;
+                    }
+                    $chunk = 1 === preg_match('/^[0-9a-f]{64}$/D', $name);
+                    if (($chunk && !isset($needed[(string)hex2bin($name)]))
+                        || (!$chunk && '.tmp' === substr($name, -4))
+                    ) {
+                        $size = (int)@filesize($file);
+                        if (@unlink($file)) {
+                            $freed += $size;
+                        } else {
+                            $this->_fail(_('Archive cannot delete the file'), $file);
+                        }
+                    }
+                }
+                @rmdir($dirB);
+            }
+            @rmdir($dirA);
+        }
+        return $freed;
+    }
+    /**
+     * Deletes a path, logging an error when it cannot.
+     *
+     * @param string $path The path.
+     *
+     * @return void
+     */
+    private function _dropOrFail(string $path): void
+    {
+        if (!$this->_deleteTree($path)) {
+            $this->_fail(_('Archive cannot delete the folder'), $path);
+        }
+    }
+    /**
+     * Deletes a path and everything below it. A link is removed, never
+     * followed. A path that is not there is a success.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    private function _deleteTree(string $path): bool
+    {
+        clearstatcache();
+        if (is_link($path) || (file_exists($path) && !is_dir($path))) {
+            return @unlink($path);
+        }
+        if (!file_exists($path)) {
+            return true;
+        }
+        $ok = true;
+        foreach (self::_names($path) ?? [] as $name) {
+            $ok = $this->_deleteTree($path . '/' . $name) && $ok;
+        }
+        return @rmdir($path) && $ok;
+    }
+    /**
+     * The regular files below a folder, links skipped and never followed.
+     *
+     * @param string $dir     The folder.
+     * @param string $rel     Its path below the walk's start; '' for it.
+     * @param array  $files   relative path => absolute path; added to.
+     * @param bool   $strict  True to throw on a link or a folder that cannot
+     *                        be read (the sweep's recipes); false skips a
+     *                        link (a pending folder).
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when a folder cannot be read
+     */
+    private function _walk(string $dir, string $rel, array &$files, bool $strict = false): void
+    {
+        $names = self::_names($dir);
+        if (null === $names) {
+            throw new \RuntimeException(_('Archive cannot read the folder') . ': ' . $dir);
+        }
+        foreach ($names as $name) {
+            $path = $dir . '/' . $name;
+            $sub = '' === $rel ? $name : $rel . '/' . $name;
+            clearstatcache();
+            if (is_link($path)) {
+                // In the kept recipe folders a link can hide recipes (a
+                // linked generation folder): the sweep stops, so no chunk
+                // they list is deleted.
+                if ($strict) {
+                    throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $path);
+                }
+                continue;
+            }
+            if (is_dir($path)) {
+                $this->_walk($path, $sub, $files, $strict);
+            } elseif (is_file($path)) {
+                $files[$sub] = $path;
+            }
+        }
+    }
+    /**
+     * The names in a folder, sorted, without "." and "..".
+     *
+     * @param string $dir The folder.
+     *
+     * @return string[]|null null when it cannot be read
+     */
+    private static function _names(string $dir): ?array
+    {
+        $dh = @opendir($dir);
+        if (false === $dh) {
+            return null;
+        }
+        $names = [];
+        while (false !== ($name = readdir($dh))) {
+            if ('.' !== $name && '..' !== $name) {
+                $names[] = (string)$name;
+            }
+        }
+        closedir($dh);
+        sort($names, SORT_STRING);
+        return $names;
+    }
+    /**
+     * The path of folders below <real root>/.chunks, unchecked.
+     *
+     * @param string[] $parts The folders below .chunks.
+     *
+     * @return string
+     */
+    private function _path(array $parts): string
+    {
+        return implode('/', array_merge([$this->_realRoot ?? '', ImageChunker::CHUNK_DIR], $parts));
+    }
+    /**
+     * A folder below <real root>/.chunks, checked part by part from the
+     * root: no part a link, each a real folder. Creates the missing parts
+     * when asked. Logs nothing: the caller says what failed, in one line.
+     *
+     * @param string[] $parts  The folders below .chunks.
+     * @param bool     $create True to create a missing folder.
+     *
+     * @return string|false|null The folder; null when a part is missing (and
+     *                           not created); false when a part is refused
+     *                           (a link, not a folder, a bad name) or
+     *                           cannot be created
+     */
+    private function _dir(array $parts, bool $create)
+    {
+        if (null === $this->_realRoot) {
+            return false;
+        }
+        $path = $this->_realRoot;
+        foreach (array_merge([ImageChunker::CHUNK_DIR], $parts) as $part) {
+            if ('' === $part || '.' === $part || '..' === $part) {
+                return false;
+            }
+            $path .= '/' . $part;
+            clearstatcache();
+            if (is_link($path)) {
+                return false;
+            }
+            if (!file_exists($path)) {
+                if (!$create) {
+                    return null;
+                }
+                if (!@mkdir($path, 0755) && !is_dir($path)) {
+                    return false;
+                }
+                $this->_madeIn[dirname($path)] = true;
+                clearstatcache();
+            }
+            if (is_link($path) || !is_dir($path) || realpath($path) !== $path) {
+                return false;
+            }
+        }
+        return $path;
+    }
+    /**
+     * Opens a file to read: not a link, opened without blocking (a FIFO
+     * cannot hang the reader, which can be root), and a regular file.
+     *
+     * @param string $path The file.
+     *
+     * @return resource|null
+     */
+    private static function _openRegular(string $path)
+    {
+        clearstatcache();
+        $before = @lstat($path);
+        if (false === $before || 0100000 !== ($before['mode'] & 0170000)) {
+            return null;
+        }
+        $fh = @fopen($path, 'rbn');
+        if (!is_resource($fh)) {
+            return null;
+        }
+        // fopen() follows a link: a link put in place after the lstat()
+        // opens another file, which this refuses by its device and inode.
+        $st = fstat($fh);
+        if (false === $st || 0100000 !== ($st['mode'] & 0170000)
+            || $st['dev'] !== $before['dev'] || $st['ino'] !== $before['ino']
+        ) {
+            fclose($fh);
+            return null;
+        }
+        return $fh;
+    }
+    /**
+     * Logs an error, which makes chunk-index.php exit non-zero.
+     *
+     * @param string $message The message.
+     * @param string $path    The path; '' for none.
+     *
+     * @return void
+     */
+    private function _fail(string $message, string $path): void
+    {
+        $this->_errors++;
+        $this->_log('' === $path ? $message : $message . ': ' . $path);
+    }
+    /**
+     * Writes one log line, with no control character in it.
+     *
+     * @param string $line The line.
+     *
+     * @return void
+     */
+    private function _log(string $line): void
+    {
+        $line = (string)preg_replace('/[\x00-\x1f\x7f]/', '?', $line);
+        fwrite(STDERR, $line . "\n");
+    }
+}

@@ -499,6 +499,7 @@ return array(
     'FOG\\Util\\FirmwareHold' => $baseDir . '/src/Util/FirmwareHold.php',
     'FOG\\Util\\FosScriptImport' => $baseDir . '/src/Util/FosScriptImport.php',
     'FOG\\Util\\FosScriptStore' => $baseDir . '/src/Util/FosScriptStore.php',
+    'FOG\\Util\\ImageArchiveStore' => $baseDir . '/src/Util/ImageArchiveStore.php',
     'FOG\\Util\\ImageChunker' => $baseDir . '/src/Util/ImageChunker.php',
     'FOG\\Util\\ImageIntegrity' => $baseDir . '/src/Util/ImageIntegrity.php',
     'FOG\\Util\\IpxeImport' => $baseDir . '/src/Util/IpxeImport.php',

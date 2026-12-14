@@ -2382,6 +2382,84 @@ msgstr ""
 msgid "Architectures"
 msgstr ""
 
+#, fuzzy
+msgid "Archive cannot create the folder"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Archive cannot delete the file"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Archive cannot delete the folder"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Archive cannot read the file"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Archive cannot read the folder"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Archive cannot write the file"
+msgstr "无法读取tmp文件。"
+
+#, php-format
+msgid "Archive child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Archive failed for generation %1$d of image ID %2$d on %3$s; the next pass tries again"
+msgstr ""
+
+#, fuzzy
+msgid "Archive file changed during the read"
+msgstr "|文件或无法达成通道"
+
+#, php-format
+msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
+msgstr ""
+
+msgid "Archive path refused"
+msgstr ""
+
+msgid "Archive pending folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe cannot be read"
+msgstr "|文件或无法达成通道"
+
+#, php-format
+msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive step failed for %s"
+msgstr "图片更新"
+
+#, php-format
+msgid "Archive sweep done for %s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive sweep failed for %s"
+msgstr "图片更新"
+
+#, php-format
+msgid "Archive sweep freed %d bytes"
+msgstr ""
+
+#, php-format
+msgid "Archive sweep started for %s"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
+
 msgid "Area"
 msgstr ""
 
@@ -4581,6 +4659,10 @@ msgstr "已删除"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+#, php-format
+msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
 #, fuzzy
@@ -19970,6 +20052,14 @@ msgstr ""
 #, fuzzy
 msgid "architecture not recorded"
 msgstr "无法读取临时文件"
+
+#, php-format
+msgid "archive of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "archive sweep of %s"
+msgstr "有"
 
 msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
 msgstr ""

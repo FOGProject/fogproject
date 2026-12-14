@@ -170,6 +170,10 @@ const TABLE = [
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
     'ImageChunker' => 'Util',
+    // The image archive chunk store (#2806). It extends nothing, and
+    // chunk-index.php requires it beside ImageChunker by its installed path,
+    // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
+    'ImageArchiveStore' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.

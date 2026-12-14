@@ -7,10 +7,15 @@
  *
  *   php chunk-index.php <class file> <ftppath> index <image path> <file>...
  *   php chunk-index.php <class file> <ftppath> sweep
+ *   php chunk-index.php <class file> <ftppath> archive-ingest <pending path> <image id> <generation>
+ *   php chunk-index.php <class file> <ftppath> archive-sweep --keep <image id/generation>... --delete-pending <pending path>...
+ *
+ * The archive modes are the archive tier (#2331, S2): see ImageArchiveStore.
  *
  * <class file> is the absolute path of the installed ImageChunker.php, which
  * the root daemon resolved from its own autoloader. This script requires
- * that one file and nothing else: it boots no FOG, opens no database and
+ * that one file, and for an archive mode ImageArchiveStore.php beside it,
+ * and nothing else: it boots no FOG, opens no database and
  * reads no FOG config (commons/config.class.php is the web account's, 0640,
  * and the storage account must never read it).
  *
@@ -55,18 +60,52 @@ if (!\FOG\Util\ImageChunker::isSupported()) {
 $root = (string)($args[2] ?? '');
 $command = (string)($args[3] ?? '');
 $chunker = new \FOG\Util\ImageChunker($root);
+// The archive modes (#2331, S2) take the archive class from beside the
+// class file, by its installed name, and not a link to one.
+$archive = null;
+if (0 === strpos($command, 'archive-')) {
+    $archiveFile = dirname($classFile) . '/ImageArchiveStore.php';
+    if (is_link($archiveFile) || !is_file($archiveFile)) {
+        fwrite(STDERR, 'Chunk index class file refused: ' . $archiveFile . "\n");
+        exit(2);
+    }
+    require $archiveFile;
+    $archive = new \FOG\Util\ImageArchiveStore($root);
+}
+// archive-sweep's lists: --keep <imageID/gen>... --delete-pending <path>...
+$keepAt = array_search('--keep', $args, true);
+$pendingAt = array_search('--delete-pending', $args, true);
 if ('sweep' === $command && 4 === count($args)) {
     $chunker->sweep();
 } elseif ('index' === $command && count($args) > 5) {
     foreach (array_slice($args, 5) as $file) {
         $chunker->indexFile((string)$args[4], (string)$file);
     }
+} elseif (null !== $archive
+    && 'archive-ingest' === $command
+    && 7 === count($args)
+    && ctype_digit((string)$args[5])
+    && ctype_digit((string)$args[6])
+) {
+    $archive->ingest((string)$args[4], (int)$args[5], (int)$args[6]);
+} elseif (null !== $archive
+    && 'archive-sweep' === $command
+    && 4 === $keepAt
+    && is_int($pendingAt)
+    && $pendingAt > $keepAt
+) {
+    $archive->sweep(
+        array_map('strval', array_slice($args, 5, $pendingAt - 5)),
+        array_map('strval', array_slice($args, $pendingAt + 1))
+    );
 } else {
     fwrite(
         STDERR,
         'Usage: chunk-index.php <class file> <ftppath>'
-        . " index <image path> <file>... | sweep\n"
+        . ' index <image path> <file>... | sweep'
+        . ' | archive-ingest <pending path> <image id> <generation>'
+        . " | archive-sweep --keep <image id/generation>... --delete-pending <pending path>...\n"
     );
     exit(2);
 }
-exit($chunker->errorCount() > 0 ? 1 : 0);
+exit($chunker->errorCount() + (null === $archive ? 0 : $archive->errorCount()) > 0 ? 1 : 0);
