@@ -242,6 +242,8 @@ $cases = [
     'a "client secret" in the query string (a space is mangled too)' => [$req('POST', OC_URI . '?client%20secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
     'a client[secret in the query string (an open bracket with no close is mangled to _)' => [$req('POST', OC_URI . '?client%5Bsecret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
     'a " client_secret" in the query string (a leading space is dropped)' => [$req('POST', OC_URI . '?%20client_secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a client_secret[] in the query string (PHP reads it as client_secret)' => [$req('POST', OC_URI . '?client_secret%5B%5D=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a client_secret%00x in the query string (PHP cuts the name at the NUL)' => [$req('POST', OC_URI . '?client_secret%00x=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
     'a client.id in the query string' => [$req('POST', OC_URI . '?client.id=' . OC_ID_A, $grant, $auth), 'invalid_request'],
     'client_secret and client.secret in the body (one name to PHP)' => [$tok($grant . '&client_id=' . OC_ID_A . '&client_secret=a&client.secret=b'), 'invalid_request'],
     'client_id and "client id" in the body' => [$tok($grant . '&client_id=a&client%20id=a'), 'invalid_request'],
@@ -284,7 +286,7 @@ $t->check('an empty client_secret in the body is no secret: invalid_client (R1)'
 $r = $tok($grant . '&client_id=' . urlencode(OC_ID_A) . '&client.secret=' . urlencode(OC_SECRET_A));
 $t->check('a body client.secret is the client_secret parameter (R2)', 200 === $r['status']);
 $r = $tok($grant . '&client_id=' . urlencode(OC_ID_A) . '&client_secret%5B%5D=' . urlencode(OC_SECRET_A));
-$t->check('an array-style client_secret[] is no secret: invalid_client (R2)', $rfc($r, 400, 'invalid_client'));
+$t->check('an array-style client_secret[] in the body is malformed: invalid_request (R2)', $rfc($r, 400, 'invalid_request'));
 $pdo->exec('DELETE FROM `apiRateLimits`');
 
 // ---------------------------------------------------------------------------
@@ -549,11 +551,12 @@ $t->check('...but still reads hosts: the flag is the credential routes only', 20
 $person = \FOG\Items\APIToken::PREFIX . 'person_minted_token_for_user_20';
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (20, ?, ?, 1, \'["*"]\')')->execute(['person', hash('sha256', $person)]);
 $t->check('a token a person minted, with the same scope and owner, passes the permission gate', 403 !== $api('/fog/api/v1/user/22', $person, 'PUT', '{"description":"x"}')['status']);
-// The machine-credential routes are gated on host.create and host.edit, which
-// a machine client holds, so only the route-name deny can refuse them. They
-// live on the unversioned prefix only (/api/v1 answers 404 for /agent/*).
-$t->check('a client token is refused minting an agent enrollment token (403)', 403 === $api('/fog/agent/token', $token, 'POST', '{}')['status']);
-$t->check('...and approving an enrollment (403)', 403 === $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
+// Agent enrollment is open to a client token that holds host.create and
+// host.edit: a provisioning client enrolling agents is what those scopes
+// grant. The routes live on the unversioned prefix only (/api/v1 answers 404
+// for /agent/*).
+$t->check('a client token passes the gate to mint an agent enrollment token', 403 !== $api('/fog/agent/token', $token, 'POST', '{}')['status']);
+$t->check('...and to decide an enrollment', 403 !== $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
 $t->check('...while the person token, same owner and scope, passes that gate', 403 !== $api('/fog/agent/token', $person, 'POST', '{}')['status']);
 $t->check('...and the person token passes the approve gate too', 403 !== $api('/fog/agent/enrollment/1/approve', $person, 'POST', '{}')['status']);
 // The boot PIN and webhook secret routes are gated on task.task and

@@ -643,22 +643,19 @@ class Authorization extends FOGBase
     ];
     /**
      * API routes a token an OAuth client issued may never call, whatever its
-     * scopes (ADR 0054 D3). Each route here creates or decides a machine
-     * credential: an agent enrollment token (agenttokenmint), an enrollment
-     * decision (agentenrollmentdecide, which serves approve and deny, and
-     * both are refused: the fail-closed reading), a boot PIN
-     * (multicastsessionpin, imagepin) and a webhook signing secret
-     * (webhookcreate, webhookrotate). They are gated on host.*, task.task
-     * and webhook.* nodes, which a machine client legitimately holds, so
-     * CLIENT_EXCLUDED_NODES cannot cover them. The revoke routes
-     * (agenttokenrevoke, bootpinrevoke) and webhookdelete only narrow, so
-     * they stay open. requireApiPermission() reads this.
+     * scopes (ADR 0054 D3). Each route here creates a machine credential:
+     * a boot PIN (multicastsessionpin, imagepin) or a webhook signing secret
+     * (webhookcreate, webhookrotate). They are gated on task.task and
+     * webhook.*, which a machine client may hold, so CLIENT_EXCLUDED_NODES
+     * cannot cover them. bootpinrevoke and webhookdelete only narrow, so
+     * they stay open. Agent enrollment (agenttokenmint and
+     * agentenrollmentdecide) is deliberately not here: a provisioning
+     * client enrolling agents is a use the host.create and host.edit
+     * scopes are meant to grant. requireApiPermission() reads this.
      *
      * @var array
      */
     const CLIENT_DENIED_ROUTES = [
-        'agenttokenmint',
-        'agentenrollmentdecide',
         'multicastsessionpin',
         'imagepin',
         'webhookcreate',
@@ -1538,8 +1535,9 @@ class Authorization extends FOGBase
      * For an inline refusal that answers with its own body (a JSON error, a
      * warning box, a code-0 throw) rather than the 403 exception that
      * assertPermission() throws. The caller keeps its own answer and writes
-     * `if (Authorization::refuses('x')) { ... }`. This is the one writer of
-     * the `inline` DENIED row (#2559), and assertPermission() uses it.
+     * `if (Authorization::refuses('x')) { ... }`. It writes the `inline`
+     * DENIED row (#2559) through recordInlineDenied(), the one writer of
+     * that row, and assertPermission() uses it.
      * Unlike a try around assertPermission(), a failure inside can() is not
      * caught here, so a database fault is never turned into a refusal.
      *
@@ -2350,12 +2348,9 @@ class Authorization extends FOGBase
             $routeName,
             (string)($_SERVER['REQUEST_METHOD'] ?? 'GET')
         );
-        // ADR 0054 D3: a token an OAuth client issued never mints a machine
-        // credential or decides an enrollment (the decision route serves
-        // approve and deny, and both are refused on purpose). Those routes
-        // are gated on nodes a machine client exists to hold (host.*,
-        // task.task, webhook.*), so the node deny in can() cannot reach
-        // them; the route name can.
+        // ADR 0054 D3: the routes in CLIENT_DENIED_ROUTES are refused to a
+        // token an OAuth client issued, whatever its scopes; the node deny
+        // in can() cannot reach them.
         $clientDenied = in_array(
             (string)$routeName,
             self::CLIENT_DENIED_ROUTES,

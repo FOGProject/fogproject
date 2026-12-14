@@ -409,6 +409,12 @@ class OAuthToken extends FOGBase
             if ('' === $pair[1]) {
                 continue;
             }
+            if ($pair[2]) {
+                // "a[]" or "a[x]": PHP makes it an array, and every
+                // parameter of this endpoint is a single value.
+                $out['error'] = _('A parameter must be a single value.');
+                return $out;
+            }
             if (array_key_exists($pair[0], $out['params'])) {
                 // A parameter given twice (section 3.2).
                 $out['error'] = _('A parameter was sent more than once.');
@@ -420,7 +426,8 @@ class OAuthToken extends FOGBase
     }
 
     /**
-     * Splits a form-urlencoded string into decoded [name, value] pairs.
+     * Splits a form-urlencoded string into decoded [name, value, isArray]
+     * triples; isArray is true for an "a[]" or "a[x]" name.
      *
      * The name gets PHP's own mangling, a "." or a space becoming "_", so
      * every name check here sees the name PHP would give the parameter.
@@ -439,14 +446,26 @@ class OAuthToken extends FOGBase
                 continue;
             }
             $bits = explode('=', $part, 2);
-            // PHP drops leading spaces from a name, then turns "." and " "
-            // into "_", and a "[" with no later "]" into "_".
-            $name = str_replace(['.', ' '], '_', ltrim(urldecode($bits[0]), ' '));
-            $open = strpos($name, '[');
-            if (false !== $open && false === strpos($name, ']', $open)) {
-                $name[$open] = '_';
+            // PHP cuts a name at a NUL, drops leading spaces, turns "." and
+            // " " into "_", turns a "[" with no later "]" into "_", and
+            // reads "a[]" or "a[x]" as the parameter "a" (an array).
+            $name = urldecode($bits[0]);
+            $nul = strpos($name, "\0");
+            if (false !== $nul) {
+                $name = substr($name, 0, $nul);
             }
-            $pairs[] = [$name, urldecode($bits[1] ?? '')];
+            $name = str_replace(['.', ' '], '_', ltrim($name, ' '));
+            $open = strpos($name, '[');
+            $isArray = false;
+            if (false !== $open) {
+                if (false === strpos($name, ']', $open)) {
+                    $name[$open] = '_';
+                } else {
+                    $name = substr($name, 0, $open);
+                    $isArray = true;
+                }
+            }
+            $pairs[] = [$name, urldecode($bits[1] ?? ''), $isArray];
         }
         return $pairs;
     }
