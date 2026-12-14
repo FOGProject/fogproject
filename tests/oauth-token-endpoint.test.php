@@ -235,8 +235,16 @@ $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (20, 'im
 $reset();
 $auth = $basic(OC_ID_A, OC_SECRET_A);
 $cases = [
-    'Basic plus body credentials' => [$tok($grant . '&client_id=' . OC_ID_A, $auth), 'invalid_request'],
+    'Basic plus a body client_id for another client' => [$tok($grant . '&client_id=' . OC_ID_WILD, $auth), 'invalid_request'],
     'Basic plus a body secret' => [$tok($grant . '&client_secret=x', $auth), 'invalid_request'],
+    'Basic plus a body secret that equals the Basic one' => [$tok($grant . '&client_secret=' . urlencode(OC_SECRET_A), $auth), 'invalid_request'],
+    'a client.secret in the query string (PHP names it client_secret)' => [$req('POST', OC_URI . '?client.secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a "client secret" in the query string (a space is mangled too)' => [$req('POST', OC_URI . '?client%20secret=' . urlencode(OC_SECRET_A), $grant, $auth), 'invalid_request'],
+    'a client.id in the query string' => [$req('POST', OC_URI . '?client.id=' . OC_ID_A, $grant, $auth), 'invalid_request'],
+    'client_secret and client.secret in the body (one name to PHP)' => [$tok($grant . '&client_id=' . OC_ID_A . '&client_secret=a&client.secret=b'), 'invalid_request'],
+    'client_id and "client id" in the body' => [$tok($grant . '&client_id=a&client%20id=a'), 'invalid_request'],
+    'Basic plus a body client.secret' => [$tok($grant . '&client.secret=x', $auth), 'invalid_request'],
+    'an empty grant_type is omitted' => [$tok('grant_type=', $auth), 'invalid_request'],
     'a duplicated grant_type' => [$tok($grant . '&' . $grant, $auth), 'invalid_request'],
     'a duplicated scope' => [$tok($grant . '&scope=host.view&scope=host.view', $auth), 'invalid_request'],
     'a duplicated client_id' => [$tok($grant . '&client_id=a&client_id=a'), 'invalid_request'],
@@ -255,6 +263,27 @@ foreach ($cases as $label => $case) {
 $t->check('a body that is too large is invalid_request', $rfc($tok($grant . '&pad=' . str_repeat('x', 9000), $auth), 400, 'invalid_request'));
 $t->check('a form content type with a charset is accepted', 200 === $tok($grant, $auth, 'application/x-www-form-urlencoded; charset=UTF-8')['status']);
 $t->check('none of those counted as a failed sign-in', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'"));
+// R3: a body client_id equal to the Basic id is not "both methods".
+$r = $tok($grant . '&client_id=' . urlencode(OC_ID_A), $auth);
+$t->check('Basic plus a body client_id equal to the Basic id is accepted (R3)', 200 === $r['status'] && 0 === strpos((string)($json($r)['access_token'] ?? ''), 'fog_'));
+// R1 (RFC 6749 section 3.2): an empty parameter is omitted.
+$r = $tok($grant . '&client_id=', $auth);
+$t->check('Basic plus an empty client_id is not "both methods" (R1)', 200 === $r['status']);
+$r = $tok($grant . '&client_secret=', $auth);
+$t->check('Basic plus an empty client_secret is not "both methods" (R1)', 200 === $r['status']);
+$r = $tok($grant . '&scope=', $auth);
+$t->check('an empty scope is omitted, so the token gets all of the client\'s scopes (R1)', 200 === $r['status'] && 'host.edit host.view image.view' === ($json($r)['scope'] ?? ''));
+$r = $tok($grant . '&scope=&scope=host.view', $auth);
+$t->check('an empty scope beside a real one is not a duplicate (R1)', 200 === $r['status'] && 'host.view' === ($json($r)['scope'] ?? ''));
+$r = $tok($grant . '&client_id=' . urlencode(OC_ID_A) . '&client_secret=');
+$t->check('an empty client_secret in the body is no secret: invalid_client (R1)', $rfc($r, 400, 'invalid_client'));
+// R2: client.secret in a body with no client_secret is read as the secret, the
+// same name PHP gives it, and the answer is the same as client_secret would be.
+$r = $tok($grant . '&client_id=' . urlencode(OC_ID_A) . '&client.secret=' . urlencode(OC_SECRET_A));
+$t->check('a body client.secret is the client_secret parameter (R2)', 200 === $r['status']);
+$r = $tok($grant . '&client_id=' . urlencode(OC_ID_A) . '&client_secret%5B%5D=' . urlencode(OC_SECRET_A));
+$t->check('an array-style client_secret[] is no secret: invalid_client (R2)', $rfc($r, 400, 'invalid_client'));
+$pdo->exec('DELETE FROM `apiRateLimits`');
 
 // ---------------------------------------------------------------------------
 // invalid_client: the same answer for every cause, 401 only for Basic.
@@ -302,14 +331,12 @@ $t->check('every invalid_client wrote one refused audit row', 8 <= $audit('oauth
 // Methods and paths: 405 problem document, 404 unversioned, the API switch.
 // ---------------------------------------------------------------------------
 $reset();
-foreach (['GET', 'PUT', 'PATCH', 'DELETE'] as $method) {
-    $r = $req($method, OC_URI, $method === 'GET' ? '' : $grant, $basic(OC_ID_A, OC_SECRET_A));
+foreach (['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE'] as $method) {
+    $r = $req($method, OC_URI, in_array($method, ['GET', 'HEAD', 'OPTIONS'], true) ? '' : $grant, $basic(OC_ID_A, OC_SECRET_A));
     $t->check("$method answers 405 as a problem document with Allow: POST", 405 === $r['status'] && 'application/problem+json' === $r['type'] && 'POST' === ($r['headers']['allow'] ?? '') && 'no-store' === ($r['headers']['cache-control'] ?? ''));
 }
 $r = $req('GET', OC_URI);
 $t->check('a GET with no credentials is still 405, not 401', 405 === $r['status']);
-$before = $count('SELECT COUNT(*) FROM `apiTokens`');
-$r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A), OC_FORM);
 $before = $count('SELECT COUNT(*) FROM `apiTokens`');
 foreach (['POST', 'GET', 'DELETE'] as $method) {
     $r = $req($method, '/fog/oauth/token', $grant, $basic(OC_ID_A, OC_SECRET_A));
@@ -318,8 +345,8 @@ foreach (['POST', 'GET', 'DELETE'] as $method) {
 $r = $req('POST', '/fog/oauth/token', $grant);
 $t->check('...and 404 with no credentials, not 401', 404 === $r['status']);
 $t->check('...and issued nothing', $before === $count('SELECT COUNT(*) FROM `apiTokens`'));
-$r = $req('POST', '/fog/api/v1/oauth/token/', $grant, $basic(OC_ID_A, OC_SECRET_A));
-$t->check('a trailing slash on the unversioned path is still 404', 404 === $r['status'] && $before === $count('SELECT COUNT(*) FROM `apiTokens`'));
+$r = $req('POST', '/fog/oauth/token/', $grant, $basic(OC_ID_A, OC_SECRET_A));
+$t->check('a trailing slash on the unversioned path /fog/oauth/token/ is still 404', 404 === $r['status'] && $before === $count('SELECT COUNT(*) FROM `apiTokens`'));
 $set(['FOG_API_ENABLED' => 0]);
 $before = $count('SELECT COUNT(*) FROM `apiTokens`');
 $r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
@@ -341,9 +368,17 @@ $t->check('the 21st bad secret answers 429', 429 === $r21['status']);
 $t->check('...as a problem document, rate_limit.auth_failures, with Retry-After', 'application/problem+json' === $r21['type'] && 'rate_limit.auth_failures' === ($json($r21)['code'] ?? '') && isset($r21['headers']['retry-after']));
 $t->check('...and no-store', 'no-store' === ($r21['headers']['cache-control'] ?? ''));
 $refusedBefore = $audit('oauth.token.refused');
+$failCountBefore = $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'");
 $good = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
 $t->check('after that, the CORRECT secret is refused too (429)', 429 === $good['status'] && !isset($json($good)['access_token']));
-$t->check('...and it never reached authenticate(): no refused audit row, no further count', $refusedBefore === $audit('oauth.token.refused'));
+$t->check('...and it never reached authenticate(): no further failed-sign-in count', $failCountBefore === $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'"));
+// U1: the 429 is audited, with the client id.
+$t->check('...but the 429 wrote one refused audit row naming the client (U1)', $refusedBefore + 1 === $audit('oauth.token.refused') && 1 <= $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alSubjectLabel` = '" . OC_ID_A . "' AND `alText` LIKE '%rate_limit.auth_failures%' AND `alText` LIKE '%client_id=" . OC_ID_A . "%'"));
+for ($i = 0; $i < 20; $i++) {
+    $tok($grant, $basic('fogc_neverseen', 'x' . $i));
+}
+$mark = $audit('oauth.token.refused');
+$t->check('a 429 for an id that matches no client is audited without that id (U1)', 429 === $tok($grant, $basic('fogc_neverseen', 'x'))['status'] && $mark + 1 === $audit('oauth.token.refused') && 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%neverseen%' OR `alSubjectLabel` LIKE '%neverseen%'"));
 $goodBody = $tok($grant . '&client_id=' . OC_ID_A . '&client_secret=' . urlencode(OC_SECRET_A));
 $t->check('...also when it is sent in the body (one bucket per address and client)', 429 === $goodBody['status']);
 $other = $tok($grant, $basic(OC_ID_WILD, OC_SECRET_WILD));
@@ -382,7 +417,7 @@ $t->check('four requests wrote four audit rows', 4 === $count('SELECT COUNT(*) F
 $reset();
 $t->check('lifetime() takes the setting when there is no limit', 3600 === \FOG\Router\OAuthToken::lifetime(3600, null, 1000));
 $t->check('lifetime() clamps to the limit when it is nearer', 500 === \FOG\Router\OAuthToken::lifetime(3600, date('Y-m-d H:i:s', 1500), 1000));
-$t->check('lifetime() under 60 is what the caller refuses', \FOG\Router\OAuthToken::lifetime(3600, date('Y-m-d H:i:s', 1030), 1000) < \FOG\Router\OAuthToken::MIN_LIFETIME);
+$t->check('lifetime() under 60 is what the caller refuses', \FOG\Router\OAuthToken::lifetime(3600, date('Y-m-d H:i:s', 1030), 1000) < \FOG\Items\OAuthClient::MIN_TTL);
 $set(['FOG_OAUTH_TOKEN_TTL' => 120]);
 $r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
 $t->check('the setting sets expires_in', 120 === ($json($r)['expires_in'] ?? 0));
@@ -455,6 +490,42 @@ $pdo->exec("CREATE TRIGGER `oc_no_delete` BEFORE DELETE ON `apiTokens` FOR EACH 
 $r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
 $t->check('a cleanup that fails never fails the issue', 200 === $r['status'] && 0 === strpos((string)($json($r)['access_token'] ?? ''), 'fog_'));
 $pdo->exec('DROP TRIGGER `oc_no_delete`');
+
+// R4: the 5xx path. A BEFORE INSERT trigger on apiTokens makes the issue fail
+// after the client authenticated: the answer is a Problem 500, no-store, and
+// not an RFC error object.
+$reset();
+$pdo->exec('DELETE FROM `apiTokens`');
+$pdo->exec("CREATE TRIGGER `oc_no_insert` BEFORE INSERT ON `apiTokens` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'");
+$r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
+$pdo->exec('DROP TRIGGER `oc_no_insert`');
+$b = $json($r);
+$t->check('a token insert that fails answers 500', 500 === $r['status']);
+$t->check('...as application/problem+json', 'application/problem+json' === $r['type']);
+$t->check('...with Cache-Control: no-store', 'no-store' === ($r['headers']['cache-control'] ?? ''));
+$t->check('...and no RFC error object: no error_description and no RFC error code', !isset($b['error_description']) && !in_array($b['error'] ?? '', ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope', 'server_error'], true) && 'server.internal' === ($b['code'] ?? ''));
+$t->check('...and the body holds no database text', false === strpos($r['body'], 'forced'));
+$t->check('...and one refused audit row says server_error', 1 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alText` LIKE '%error=server_error%'"));
+$t->check('...and nothing was issued', 0 === $count('SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` IS NOT NULL'));
+$t->check('the next request, trigger gone, is issued', 200 === $tok($grant, $basic(OC_ID_A, OC_SECRET_A))['status']);
+
+// A2: a rotate or a disable that commits between authenticate() and the
+// issue. The child runs the rival UPDATE just before the lock on the client
+// row, so the secret that authenticated is no longer the stored one.
+$reset();
+$pdo->exec('DELETE FROM `apiTokens`');
+$rival = static function ($sql) {
+    return ['SNAP_RACE_MATCH' => '/FOR UPDATE/', 'SNAP_RACE_SQL' => $sql];
+};
+$r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A) + $rival("UPDATE `oauthClients` SET `ocSecretHash` = '" . hash('sha256', 'rotated-between') . "' WHERE `ocClientID` = '" . OC_ID_A . "'"));
+$t->check('a rotate between authenticate and issue answers invalid_client (A2)', $rfc($r, 401, 'invalid_client'));
+$t->check('...and issued no token', 0 === $count('SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` IS NOT NULL'));
+$t->check('...and the answer is the same as a wrong secret, byte for byte', $sameAnswer($r, $tok($grant, $basic(OC_ID_A, 'wrong'))));
+$pdo->exec("UPDATE `oauthClients` SET `ocSecretHash` = '" . hash('sha256', OC_SECRET_A) . "' WHERE `ocClientID` = '" . OC_ID_A . "'");
+$r = $tok($grant, $basic(OC_ID_A, OC_SECRET_A) + $rival("UPDATE `oauthClients` SET `ocEnabled` = 0 WHERE `ocClientID` = '" . OC_ID_A . "'"));
+$t->check('a disable between authenticate and issue answers invalid_client (A2)', $rfc($r, 401, 'invalid_client') && 0 === $count('SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` IS NOT NULL'));
+$pdo->exec("UPDATE `oauthClients` SET `ocEnabled` = 1 WHERE `ocClientID` = '" . OC_ID_A . "'");
+$t->check('with no rival write the same request is issued', 200 === $tok($grant, $basic(OC_ID_A, OC_SECRET_A))['status']);
 
 // ---------------------------------------------------------------------------
 // D3 at request time: a client token never writes the credential routes.

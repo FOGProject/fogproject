@@ -594,7 +594,7 @@ foreach ([false, true] as $v1) {
         if (!$v1 && isset(CONTRACT_UNVERSIONED_REFUSED[$key])) {
             $t->check(
                 "unversioned: registered $key is refused by the unversioned router, so that document does not list it",
-                count($undocumented) > 0 && !isset($docByKey[$key])
+                isset($undocByKey[$key]) && in_array('/oauth/token', $undocumented, true) && !isset($docByKey[$key])
             );
             continue;
         }

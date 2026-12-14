@@ -23,6 +23,7 @@ use FOG\Managers\APITokenManager;
 use FOG\Managers\OAuthClientManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\OpenAPI;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\TokenIssueForm;
 
@@ -1186,10 +1187,15 @@ class UserManagement extends FOGPage
         $mayDelete = Authorization::can('oauthclient.delete');
 
         $body = '<p>'
-            . _('A machine client exchanges its client ID and secret for a '
-                . 'short-lived Bearer token at /fog/api/v1/oauth/token. '
-                . 'Each token acts with this user\'s roles, limited to the '
-                . 'permissions listed here.')
+            // The URL is the v1 document's server base plus /oauth/token,
+            // so it is right when the webroot is not /fog/.
+            . sprintf(
+                _('A machine client exchanges its client ID and secret for a '
+                    . 'short-lived Bearer token at %s. '
+                    . 'Each token acts with this user\'s roles, limited to the '
+                    . 'permissions listed here.'),
+                \Initiator::e(OpenAPI::tokenUrl())
+            )
             . '</p>';
         if (!$this->obj->isAPIOnly()) {
             $body .= '<p class="text-warning">'
@@ -1574,7 +1580,12 @@ class UserManagement extends FOGPage
         }
         $enabled = (int)filter_input(INPUT_POST, 'enabled') === 1;
         $changed = 0;
-        foreach ($this->_oauthPosted() as $client) {
+        $clients = $this->_oauthPosted();
+        // Disabling hands nothing over; enabling follows the issuer rule.
+        if ($enabled) {
+            $this->_oauthAssertMayHandOver($clients);
+        }
+        foreach ($clients as $client) {
             if ($client->setEnabled($enabled)) {
                 $changed++;
             }
@@ -1623,6 +1634,7 @@ class UserManagement extends FOGPage
                 _('Select one client to rotate.')
             );
         }
+        $this->_oauthAssertMayHandOver($clients);
         $secret = $clients[0]->rotate();
         if (!is_string($secret)) {
             self::_oauthRefuse(
@@ -1694,10 +1706,13 @@ class UserManagement extends FOGPage
     private function _oauthPosted()
     {
         if (!$this->_oauthUserInScope()) {
-            return [];
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to manage this user.')
+            );
         }
         $out = [];
-        foreach ((array)($_POST['remitems'] ?? []) as $id) {
+        foreach ((array)self::requestParam('remitems', []) as $id) {
             $client = new OAuthClient((int)$id);
             if ($client->isValid()
                 && (int)$client->get('userID') === (int)$this->obj->get('id')
@@ -1706,6 +1721,57 @@ class UserManagement extends FOGPage
             }
         }
         return $out;
+    }
+    /**
+     * Ends the request with a 403 unless the acting user may hand over every
+     * one of these clients (ADR 0054 D6, the issuer rule of D3).
+     *
+     * Rotating hands the holder of the new secret the client's scopes, and
+     * enabling brings a client back to life, so both follow the rule create
+     * follows: the actor holds every scope the client carries, and the bound
+     * user's permissions nest inside the actor's (APIToken::ownerNestsInside(),
+     * rule 5 of APIToken::_checkScopes()). Disable and delete hand nothing
+     * over and stay open to oauthclient.edit and oauthclient.delete. A
+     * refusal writes an access.inline DENIED row, like Authorization::refuses().
+     * Nothing is changed before the check ends: every client is tested first.
+     *
+     * @param array $clients OAuthClient objects.
+     *
+     * @return void
+     */
+    private function _oauthAssertMayHandOver(array $clients)
+    {
+        $actorPerms = Authorization::getPermissions(
+            (int)self::$FOGUser->get('id')
+        );
+        foreach ($clients as $client) {
+            $allowed = APIToken::ownerNestsInside(
+                Authorization::ownerPermissions((int)$client->get('userID')),
+                $actorPerms
+            );
+            foreach ($client->scopes() as $scope) {
+                if (!Authorization::covers($actorPerms, $scope)) {
+                    $allowed = false;
+                }
+            }
+            if ($allowed) {
+                continue;
+            }
+            Audit::record(
+                [
+                    'type' => 'access.inline',
+                    'outcome' => Audit::DENIED,
+                    'permission' => 'oauthclient.edit',
+                    'subjectType' => 'oauthclient',
+                    'subjectID' => (int)$client->get('id'),
+                    'renderable' => 1
+                ]
+            );
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You cannot rotate or enable a client that holds more than you do.')
+            );
+        }
     }
     /**
      * May the acting user reach the account on this page?
@@ -1852,7 +1918,7 @@ class UserManagement extends FOGPage
         // account it is displayed under. Without it anyone who may edit one
         // user could revoke any token on the server by posting its number.
         $revoked = (new APITokenManager())->revokeMany(
-            array_map('intval', (array)($_POST['remitems'] ?? [])),
+            array_map('intval', (array)self::requestParam('remitems', [])),
             (int)self::$FOGUser->get('id'),
             (int)$this->obj->get('id')
         );
@@ -1899,7 +1965,7 @@ class UserManagement extends FOGPage
 
         $enabled = (int)filter_input(INPUT_POST, 'enabled') === 1;
         $changed = (new APITokenManager())->setEnabledMany(
-            array_map('intval', (array)($_POST['remitems'] ?? [])),
+            array_map('intval', (array)self::requestParam('remitems', [])),
             $enabled,
             (int)self::$FOGUser->get('id'),
             (int)$this->obj->get('id')

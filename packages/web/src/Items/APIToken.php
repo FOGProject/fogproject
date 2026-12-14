@@ -263,7 +263,7 @@ class APIToken extends FOGController
         // Written only with a value. A column left unset takes its NULL
         // default, so '' never reaches either column.
         if (null !== $scopes) {
-            $row->set('scopes', json_encode(self::_normalizeScopes($scopes)));
+            $row->set('scopes', json_encode(self::normalizeScopes($scopes)));
         }
         if (null !== $expires) {
             $row->set('expires', $expires);
@@ -429,7 +429,7 @@ class APIToken extends FOGController
      *
      * @return array
      */
-    private static function _normalizeScopes(array $scopes)
+    public static function normalizeScopes(array $scopes)
     {
         $out = [];
         foreach ($scopes as $scope) {
@@ -438,19 +438,6 @@ class APIToken extends FOGController
         $out = array_values(array_unique($out));
         sort($out, SORT_STRING);
         return $out;
-    }
-
-    /**
-     * Normalizes a scope list for storage: trimmed, lowercase, unique, sorted.
-     * The public spelling of _normalizeScopes(), for OAuthClient.
-     *
-     * @param array $scopes The requested scopes.
-     *
-     * @return array
-     */
-    public static function normalizeScopes(array $scopes)
-    {
-        return self::_normalizeScopes($scopes);
     }
 
     /**
@@ -498,6 +485,39 @@ class APIToken extends FOGController
     }
 
     /**
+     * Do the owner's permissions nest inside the issuer's?
+     *
+     * A full token hands over everything the owner holds, so the owner has
+     * to nest inside the issuer by the rule impersonation uses: '*' needs
+     * '*', and each of the owner's wildcards is expanded to the node's
+     * declared actions (Identity::expandPermissions) before comparing.
+     * Issuer actions held one by one therefore cover a 'node.*'. This is
+     * rule 5 of _checkScopes() for a null scope list, and the rule an
+     * OAuth client's rotate and enable follow (ADR 0054 D6).
+     *
+     * @param array $ownerPerms  The owner's permissions.
+     * @param array $issuerPerms The issuer's permissions.
+     *
+     * @return bool
+     */
+    public static function ownerNestsInside(array $ownerPerms, array $issuerPerms)
+    {
+        if (in_array('*', $ownerPerms, true)) {
+            return in_array('*', $issuerPerms, true);
+        }
+        $held = Identity::expandPermissions($issuerPerms);
+        $needs = array_keys(Identity::expandPermissions($ownerPerms));
+        foreach ($needs as $need) {
+            if (!isset($held[$need])
+                && !Authorization::covers($issuerPerms, $need)
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Applies the scope rules of generate(), in order.
      *
      * @param int        $userID   The owner.
@@ -514,7 +534,7 @@ class APIToken extends FOGController
             if (!is_array($scopes) || [] === $scopes) {
                 return self::INVALID_SCOPE;
             }
-            $scopes = self::_normalizeScopes($scopes);
+            $scopes = self::normalizeScopes($scopes);
             foreach ($scopes as $scope) {
                 if ('' === $scope || !self::_scopeParses($scope)) {
                     return self::INVALID_SCOPE;
@@ -547,28 +567,8 @@ class APIToken extends FOGController
         if (null !== $issuerID && (int)$issuerID !== (int)$userID) {
             $issuerPerms = Authorization::getPermissions((int)$issuerID);
             if (null === $scopes) {
-                // A full token hands over everything the owner holds, so
-                // the owner has to nest inside the issuer by the rule
-                // impersonation uses: '*' needs '*', and each of the
-                // owner's wildcards is expanded to the node's declared
-                // actions (Identity::expandPermissions) before comparing.
-                // Issuer actions held one by one therefore cover a 'node.*'.
-                if (in_array('*', $ownerPerms, true)) {
-                    if (!in_array('*', $issuerPerms, true)) {
-                        return self::SCOPE_NOT_HELD;
-                    }
-                } else {
-                    $held = Identity::expandPermissions($issuerPerms);
-                    $needs = array_keys(
-                        Identity::expandPermissions($ownerPerms)
-                    );
-                    foreach ($needs as $need) {
-                        if (!isset($held[$need])
-                            && !Authorization::covers($issuerPerms, $need)
-                        ) {
-                            return self::SCOPE_NOT_HELD;
-                        }
-                    }
+                if (!self::ownerNestsInside($ownerPerms, $issuerPerms)) {
+                    return self::SCOPE_NOT_HELD;
                 }
             } else {
                 foreach ($scopes as $scope) {
@@ -603,7 +603,7 @@ class APIToken extends FOGController
         if (!is_array($scopes) || [] === $scopes) {
             return self::INVALID_SCOPE;
         }
-        foreach (self::_normalizeScopes($scopes) as $scope) {
+        foreach (self::normalizeScopes($scopes) as $scope) {
             if (self::isScopeExcluded($scope)) {
                 return self::SCOPE_EXCLUDED;
             }
@@ -657,7 +657,7 @@ class APIToken extends FOGController
             ->set('hash', self::hashToken($token))
             ->set('enabled', '1')
             ->set('createdBy', $label)
-            ->set('scopes', json_encode(self::_normalizeScopes($scopes)))
+            ->set('scopes', json_encode(self::normalizeScopes($scopes)))
             ->set('expires', (string)$expires)
             ->set('clientID', (int)$client->get('id'));
         if (!$row->save()) {

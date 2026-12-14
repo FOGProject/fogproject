@@ -226,6 +226,17 @@ $t->check('a client audit row was written', 1 <= $count("SELECT COUNT(*) FROM `a
 $t->check('ocLastUsed starts NULL', null === $row['ocLastUsed']);
 $client = $made['client'];
 $ocid = (int)$client->get('id');
+// D4: createdBy is the user the client was created for, by the id passed in,
+// not by whoever the session global names. User 12 is the session here.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(12));
+$byOther = OAuthClient::create(10, 'by-issuer', ['host.view'], 11);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(11));
+$t->check(
+    'createdBy is the issuing user, not the session user',
+    is_array($byOther)
+        && 'issuer' === (string)$admin->query('SELECT `ocCreatedBy` FROM `oauthClients` WHERE `ocID` = ' . (int)$byOther['client']->get('id'))->fetchColumn()
+);
+$admin->exec('DELETE FROM `oauthClients` WHERE `ocName` = \'by-issuer\'');
 
 // ---------------------------------------------------------------------------
 // 3. authenticate().
@@ -307,6 +318,8 @@ $t->check(
 );
 $t->check('revoke() reports failure when the token update fails', false === (new OAuthClient($ocid))->revoke());
 $t->check('...and the client still exists (rolled back)', 1 === $count("SELECT COUNT(*) FROM `oauthClients` WHERE `ocID` = $ocid"));
+// U2: the delete is recorded after the transaction, so a rollback leaves no row.
+$t->check('...and no delete audit row was written for the delete that rolled back', 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauthclient.deleted'"));
 $trigger(false);
 $t->check('two tokens are still enabled after the failed attempts', 2 === $enabledTokens());
 
@@ -349,15 +362,25 @@ $personal = APIToken::generate(10, 'personal', ['host.view'], null, 11);
 $t->check('a token with no client still works for a non-API-only owner', null !== APIToken::lookup((string)$personal, $reason));
 $admin->exec('UPDATE `users` SET `uAPIOnly` = 1 WHERE `uId` = 10');
 $t->check('the owner API-only again, the token works', null !== APIToken::lookup($tokD, $reason));
-$admin->exec('SET FOREIGN_KEY_CHECKS = 0');
+// The cascade is skipped by dropping the named foreign key in this throwaway
+// database and putting it back, not by a session switch that would also skip
+// every other key the next statement touches.
+$admin->exec('ALTER TABLE `apiTokens` DROP FOREIGN KEY `fk_apiTokens_atClientID`');
 $admin->exec('DELETE FROM `oauthClients` WHERE `ocID` = ' . $ocid);
-$admin->exec('SET FOREIGN_KEY_CHECKS = 1');
 $t->check(
     'a missing client ends its token (the cascade was skipped)',
     1 <= $count("SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` = $ocid")
         && null === APIToken::lookup($tokD, $reason)
 );
 $admin->exec('DELETE FROM `apiTokens` WHERE `atClientID` IS NOT NULL');
+$admin->exec(
+    'ALTER TABLE `apiTokens` ADD CONSTRAINT `fk_apiTokens_atClientID` FOREIGN KEY (`atClientID`) '
+    . 'REFERENCES `oauthClients` (`ocID`) ON DELETE CASCADE'
+);
+$t->check(
+    'the foreign key is back',
+    1 === $count("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'fk_apiTokens_atClientID'")
+);
 
 // ---------------------------------------------------------------------------
 // 6. TokenScope's flag.
@@ -426,8 +449,7 @@ $t->check('the registry names the oauthclient node', ['view', 'create', 'edit', 
 // ---------------------------------------------------------------------------
 // 8. A user delete removes the user's clients and their tokens.
 // ---------------------------------------------------------------------------
-$admin->exec('SET FOREIGN_KEY_CHECKS = 1');
-$made2 = OAuthClient::create(10, 'second', ['host.view'], 11);
+$made2 =OAuthClient::create(10, 'second', ['host.view'], 11);
 $oc2 = (int)$made2['client']->get('id');
 APIToken::issueForClient(new OAuthClient($oc2), ['host.view'], $future(600));
 $t->check('a second client and its token exist', 1 === $count("SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` = $oc2"));

@@ -214,6 +214,9 @@ class OAuthClient extends FOGController
         }
         $clientID = self::ID_PREFIX . bin2hex(random_bytes(16));
         $secret = self::_newSecret();
+        // The acting user, by the id passed in, not by whoever the session
+        // global names: the issuer is the one the scope rules were applied to.
+        $issuer = new User((int)$issuerID);
         $row = (new OAuthClient())
             ->set('clientID', $clientID)
             ->set('secretHash', self::hashSecret($secret))
@@ -224,6 +227,9 @@ class OAuthClient extends FOGController
                 json_encode(APIToken::normalizeScopes((array)$scopes))
             )
             ->set('enabled', '1');
+        if ($issuer->isValid()) {
+            $row->set('createdBy', trim((string)$issuer->get('name')));
+        }
         if (!$row->save() || !(int)$row->get('id')) {
             return false;
         }
@@ -393,8 +399,9 @@ class OAuthClient extends FOGController
     /**
      * Deletes this client and every token it issued, in one transaction.
      *
-     * Recorded first, for the reason APIToken::revoke() is: afterward there
-     * is nothing left to read the name off. The tokens are disabled before
+     * Recorded after the transaction succeeds, so a delete that rolled back
+     * leaves no row saying it happened. This object still holds the name and
+     * the bound user the row is written from. The tokens are disabled before
      * the delete, so a skipped cascade still leaves none usable
      * (APIToken::lookup() refuses a token whose client is missing).
      *
@@ -403,7 +410,6 @@ class OAuthClient extends FOGController
     public function revoke()
     {
         $id = (int)$this->get('id');
-        $this->audit(Audit::OAUTH_CLIENT_DELETED, 'oauthclient.delete');
         try {
             self::$DB->transaction(
                 static function () use ($id) {
@@ -421,6 +427,7 @@ class OAuthClient extends FOGController
             );
             return false;
         }
+        $this->audit(Audit::OAUTH_CLIENT_DELETED, 'oauthclient.delete');
         return true;
     }
 

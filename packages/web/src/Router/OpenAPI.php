@@ -401,28 +401,59 @@ class OpenAPI extends FOGBase
      */
     private static function _servers()
     {
-        $base = sprintf(
-            '%s://%s%s',
-            self::$httpproto,
-            self::$httphost,
-            rtrim((string)Route::webrootbase(), '/')
-        );
         // ADR 0050 section 9: each document names the one base its schemas
         // describe. Paths stay relative to it.
         if (self::$_v1) {
             return [
                 [
-                    'url' => $base . '/' . Route::API_V1_SEGMENT,
+                    'url' => self::v1Base(),
                     'description' => _('API v1')
                 ]
             ];
         }
         return [
             [
-                'url' => $base,
+                'url' => self::_unversionedBase(),
                 'description' => _('Unversioned (frozen) contract')
             ]
         ];
+    }
+    /**
+     * The scheme, host and webroot every document base starts from.
+     *
+     * @return string
+     */
+    private static function _unversionedBase()
+    {
+        return sprintf(
+            '%s://%s%s',
+            self::$httpproto,
+            self::$httphost,
+            rtrim((string)Route::webrootbase(), '/')
+        );
+    }
+    /**
+     * The server base of the v1 document, the one _servers() names.
+     *
+     * Public so a page that names an endpoint to a person builds the URL from
+     * the same base the document does, and cannot drift from it when the
+     * webroot is not /fog/.
+     *
+     * @return string
+     */
+    public static function v1Base()
+    {
+        return self::_unversionedBase() . '/' . Route::API_V1_SEGMENT;
+    }
+    /**
+     * The OAuth token endpoint's URL: the v1 server base plus /oauth/token,
+     * the path the v1 document lists (ADR 0054 D1).
+     *
+     * @return string
+     */
+    public static function tokenUrl()
+    {
+        return self::v1Base() . '/oauth/token';
     }
     /**
      * The response headers the API documents once, for operations to
@@ -637,16 +668,15 @@ class OpenAPI extends FOGBase
             }
             $schemes['oauth2'] = [
                 'type' => 'oauth2',
-                'description' => implode(' ', [
-                    _('The client credentials grant (RFC 6749 section 4.4).'),
-                    _('A client is created on the API tab of an API-only'),
-                    _('user. Its token acts with that user\'s roles, limited'),
-                    _('to the scopes asked for. The token is an ordinary'),
-                    _('Bearer token: send it as `Authorization: Bearer`.')
-                ]),
+                'description' => _('The client credentials grant (RFC 6749 '
+                    . 'section 4.4). A client is created on the API tab of an '
+                    . 'API-only user. Its token acts with that user\'s roles, '
+                    . 'limited to the scopes asked for. The token is an '
+                    . 'ordinary Bearer token: send it as `Authorization: '
+                    . 'Bearer`.'),
                 'flows' => [
                     'clientCredentials' => [
-                        'tokenUrl' => '/fog/api/v1/oauth/token',
+                        'tokenUrl' => self::tokenUrl(),
                         'scopes' => $scopes
                     ]
                 ]

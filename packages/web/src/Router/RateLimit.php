@@ -431,14 +431,21 @@ class RateLimit extends FOGBase
      * the counts, never on whether an account exists.
      *
      * @param string $ip         REMOTE_ADDR. '' (no address) is not checked.
-     * @param array  $identities The identities the request presents, from
-     *                           Route::_presentedIdentities(). An empty list
-     *                           (nothing presented) is not checked.
+     * @param array         $identities The identities the request presents,
+     *                                  from Route::_presentedIdentities(). An
+     *                                  empty list (nothing presented) is not
+     *                                  checked.
+     * @param callable|null $onRefuse   Called once, just before the 429 is
+     *                                  sent, for a caller that audits it. Not
+     *                                  called when the request is allowed.
      *
      * @return void
      */
-    public static function refuseBlockedSource($ip, array $identities)
-    {
+    public static function refuseBlockedSource(
+        $ip,
+        array $identities,
+        $onRefuse = null
+    ) {
         if ('' === $ip || [] === $identities) {
             return;
         }
@@ -472,6 +479,9 @@ class RateLimit extends FOGBase
             return;
         }
         if (null !== $over) {
+            if (null !== $onRefuse) {
+                $onRefuse();
+            }
             self::_refuse(
                 'rate_limit.auth_failures',
                 _('Too many failed sign-in attempts. Retry after the time in the Retry-After header.'),

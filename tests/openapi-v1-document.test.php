@@ -199,9 +199,25 @@ $t->check(
 $t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
-    '/fog/api/v1/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')
+    $v1['servers'][0]['url'] . '/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')
     && !isset($old['components']['securitySchemes']['oauth2'])
 );
+// D2: the URL is the document's own server base plus the path the document
+// lists, not a literal /fog/api/v1/..., and the page that names it to a
+// person builds it from the same place.
+$t->check(
+    'tokenUrl is the v1 server base plus the documented path, and OpenAPI::tokenUrl() says the same',
+    \FOG\Router\OpenAPI::tokenUrl() === $v1['servers'][0]['url'] . array_keys(array_filter($v1['paths'], static function ($p) { return isset($p['post']['operationId']) && 'Oauth_Token' === $p['post']['operationId']; }))[0]
+);
+$openapiSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/OpenAPI.php');
+$userPageSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/UserManagement.php');
+// D3: one whole msgid per sentence, never an implode of translated fragments.
+$t->check(
+    'the oauth2 scheme description is one msgid, not an implode of fragments',
+    false === strpos($openapiSrc, "implode(' ', [\n                    _('The client credentials grant")
+    && "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`." === $v1['components']['securitySchemes']['oauth2']['description']
+);
+$t->check("no source names the token URL as a literal '/fog/api/v1/oauth/token'", false === strpos($openapiSrc, "'/fog/api/v1/oauth/token'") && false === strpos($userPageSrc, '/fog/api/v1/oauth/token'));
 $t->check('bearerAuth stays the first requirement in v1', ['bearerAuth' => []] === $v1['security'][0] && ['oauth2' => []] === $v1['security'][1] && ['bearerAuth' => []] === $old['security'][0]);
 $oauthScopes = array_keys($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']);
 $t->check(

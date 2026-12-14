@@ -36,8 +36,8 @@ use FOG\Items\User;
  * authFailed() on every invalid_client.
  *
  * The request is read from a plain array the router builds, so the parsing
- * here never touches a superglobal except through FOGBase::rawRequestParam(),
- * which reads the secret exactly as sent.
+ * here never touches a superglobal. The secret is read from the parsed raw
+ * body, exactly as sent.
  *
  * @category OAuthToken
  * @package  FOGProject
@@ -54,14 +54,6 @@ class OAuthToken extends FOGBase
      * @var int
      */
     const MAX_LIVE_TOKENS = 100;
-
-    /**
-     * The shortest lifetime worth issuing, in seconds. A token with less left
-     * under FOG_API_TOKEN_MAX_DAYS is refused as invalid_request.
-     *
-     * @var int
-     */
-    const MIN_LIFETIME = 60;
 
     /**
      * The largest request body read, in bytes. A client credentials request is
@@ -146,8 +138,16 @@ class OAuthToken extends FOGBase
         }
         $params = $parsed['params'];
         $basic = $parsed['basic'];
-        $hasBody = isset($params['client_id']) || isset($params['client_secret']);
-        if (null !== $basic && $hasBody) {
+        // Two methods at once is a body client_secret, or a body client_id
+        // that names a different client than the header does. A body
+        // client_id equal to the Basic id is what several client libraries
+        // send, and says nothing the header does not (RFC 6749 section 2.3).
+        // An empty parameter was dropped by _parse(), so it is not "sent".
+        if (null !== $basic
+            && (isset($params['client_secret'])
+                || (isset($params['client_id'])
+                    && $params['client_id'] !== (string)$basic[0]))
+        ) {
             self::_fail(
                 'invalid_request',
                 _('Send the client credentials one way: an Authorization header or the request body, not both.'),
@@ -171,19 +171,26 @@ class OAuthToken extends FOGBase
             $secret = (string)$basic[1];
         } else {
             $clientID = (string)($params['client_id'] ?? '');
-            // Read raw, never the trimmed $_POST: a secret is compared byte
-            // for byte. An array value is unusable and falls to '' here.
-            $rawSecret = self::rawRequestParam('client_secret', '');
-            $secret = is_string($rawSecret) ? $rawSecret : '';
+            // Read from the parsed raw body, never $_POST (the boot trims
+            // it) and never filter_input (PHP's name mangling would let
+            // client.secret reach a different check than client_secret):
+            // a secret is compared byte for byte, and every name check in
+            // _parse() uses the same mangled names as this read.
+            $secret = (string)($params['client_secret'] ?? '');
         }
         $viaBasic = $parsed['basicHeader'];
 
         // D7: refuse a source that used up its failures BEFORE the credential
-        // test. It only ever answers 429; it never skips authenticate().
+        // test. It only ever answers 429; it never skips authenticate(). The
+        // refusal is audited first (U1), with the client id when that id
+        // names a client.
         if ('' !== $identity) {
             RateLimit::refuseBlockedSource(
                 User::requestAddress(),
-                [$identity]
+                [$identity],
+                static function () use ($clientID) {
+                    self::_auditRateLimited($clientID);
+                }
             );
         }
 
@@ -239,7 +246,9 @@ class OAuthToken extends FOGBase
             APIToken::expiryLimit(),
             $now
         );
-        if ($ttl < self::MIN_LIFETIME) {
+        // A token with less than OAuthClient::MIN_TTL left under
+        // FOG_API_TOKEN_MAX_DAYS is not worth issuing.
+        if ($ttl < OAuthClient::MIN_TTL) {
             self::_fail(
                 'invalid_request',
                 _('The server limits how long an API token may live, so none can be issued.'),
@@ -252,6 +261,11 @@ class OAuthToken extends FOGBase
         // lock on the client row so two requests cannot both take the last
         // slot.
         $result = self::_issue($client, $granted, $expires, $now);
+        if (null === $result) {
+            // A rotate or a disable committed after authenticate() read the
+            // client: the secret that was presented is no longer valid.
+            self::_refuseClient($identity, $viaBasic, $client);
+        }
         if (is_int($result)) {
             self::_audit(
                 Audit::OAUTH_TOKEN_REFUSED,
@@ -314,7 +328,7 @@ class OAuthToken extends FOGBase
      *
      * FOG_API_TOKEN_MAX_DAYS is a last day (APIToken::expiryLimit()), not
      * seconds, so the lifetime is min(setting, limit - now). A result under
-     * MIN_LIFETIME is refused by the caller.
+     * OAuthClient::MIN_TTL is refused by the caller.
      *
      * @param int         $ttl   The lifetime in seconds, from tokenTTL().
      * @param string|null $limit The storage-zone last moment, or null.
@@ -354,6 +368,8 @@ class OAuthToken extends FOGBase
         ];
         // Credentials in the query string are refused: the web server logs
         // query strings.
+        // Names are compared as PHP names them (_pairs()), so client.secret
+        // and "client secret" are the parameter client_secret.
         foreach (self::_pairs((string)($request['query'] ?? '')) as $pair) {
             if (in_array($pair[0], ['client_id', 'client_secret'], true)) {
                 $out['error'] = _('Client credentials must not be sent in the query string.');
@@ -387,6 +403,12 @@ class OAuthToken extends FOGBase
             return $out;
         }
         foreach (self::_pairs($body) as $pair) {
+            // RFC 6749 section 3.2: a parameter sent without a value is
+            // treated as if it was omitted. Dropped before the duplicate
+            // check, so an empty copy is neither a duplicate nor "sent".
+            if ('' === $pair[1]) {
+                continue;
+            }
             if (array_key_exists($pair[0], $out['params'])) {
                 // A parameter given twice (section 3.2).
                 $out['error'] = _('A parameter was sent more than once.');
@@ -400,6 +422,11 @@ class OAuthToken extends FOGBase
     /**
      * Splits a form-urlencoded string into decoded [name, value] pairs.
      *
+     * The name gets PHP's own mangling, a "." or a space becoming "_", so
+     * every name check here sees the name PHP would give the parameter.
+     * Otherwise client.secret would pass a check on client_secret and still
+     * be the parameter PHP's superglobals call client_secret.
+     *
      * @param string $raw The raw string.
      *
      * @return array
@@ -412,7 +439,10 @@ class OAuthToken extends FOGBase
                 continue;
             }
             $bits = explode('=', $part, 2);
-            $pairs[] = [urldecode($bits[0]), urldecode($bits[1] ?? '')];
+            $pairs[] = [
+                str_replace(['.', ' '], '_', urldecode($bits[0])),
+                urldecode($bits[1] ?? '')
+            ];
         }
         return $pairs;
     }
@@ -512,9 +542,12 @@ class OAuthToken extends FOGBase
      * @param string      $expires Storage-zone expiry.
      * @param int         $now     The storage-zone time, as a timestamp.
      *
-     * @return string|int|false The plaintext token; or the seconds until the
-     *                          soonest live token expires when the cap is
-     *                          reached; or false when the row did not store.
+     * @return string|int|false|null The plaintext token; or the seconds until
+     *                               the soonest live token expires when the cap
+     *                               is reached; or false when the row did not
+     *                               store; or null when the client's secret or
+     *                               enabled flag changed since authenticate()
+     *                               read it.
      */
     private static function _issue(OAuthClient $client, array $granted, $expires, $now)
     {
@@ -522,11 +555,29 @@ class OAuthToken extends FOGBase
         try {
             return self::$DB->transaction(
                 static function () use ($client, $granted, $expires, $now, $id) {
-                    self::$DB->query(
-                        'SELECT `ocID` FROM `oauthClients` WHERE `ocID` = :id FOR UPDATE',
-                        [],
-                        [':id' => $id]
-                    );
+                    $locked = self::$DB
+                        ->query(
+                            'SELECT `ocSecretHash`, `ocEnabled` FROM `oauthClients`'
+                            . ' WHERE `ocID` = :id FOR UPDATE',
+                            [],
+                            [':id' => $id]
+                        )
+                        ->fetch()
+                        ->get();
+                    // A rotate or a disable commits under this same row lock
+                    // (OAuthClient::rotate(), setEnabled()). One that landed
+                    // after authenticate() read the row leaves a different
+                    // hash or flag here, so the old secret issues nothing
+                    // (ADR 0054 D6: a rotate is immediate).
+                    if (!is_array($locked)
+                        || !hash_equals(
+                            (string)$client->get('secretHash'),
+                            (string)($locked['ocSecretHash'] ?? '')
+                        )
+                        || '1' !== (string)($locked['ocEnabled'] ?? '')
+                    ) {
+                        return null;
+                    }
                     // "Live" is enabled and not expired.
                     $row = self::$DB
                         ->query(
@@ -574,6 +625,43 @@ class OAuthToken extends FOGBase
         } catch (\Throwable $e) {
             self::logFault('OAuth token cleanup failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Audits a request the failed-credential limit refused (U1).
+     *
+     * The limit answers before authenticate(), so the client is looked up
+     * here by the presented id alone. The row names the client only when the
+     * id matches one exactly, as for every other row (see _audit()). A fault
+     * here never changes the 429.
+     *
+     * @param string $clientID The presented client id, '' for none.
+     *
+     * @return void
+     */
+    private static function _auditRateLimited($clientID)
+    {
+        $named = null;
+        try {
+            if ('' !== $clientID) {
+                $row = (new OAuthClient())
+                    ->set('clientID', $clientID)
+                    ->load('clientID');
+                if ($row->isValid()
+                    && hash_equals((string)$row->get('clientID'), $clientID)
+                ) {
+                    $named = $row;
+                }
+            }
+        } catch (\Throwable $e) {
+            self::logFault('OAuth client was not read for the 429 audit row: ' . $e->getMessage());
+        }
+        self::_audit(
+            Audit::OAUTH_TOKEN_REFUSED,
+            Audit::DENIED,
+            $named,
+            'error=rate_limit.auth_failures'
+        );
     }
 
     /**

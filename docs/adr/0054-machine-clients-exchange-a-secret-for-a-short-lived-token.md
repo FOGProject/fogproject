@@ -87,8 +87,9 @@ Yes, for a narrow and real gain, stated with its limit.
 - **Client authentication (§2.3).**
   - HTTP Basic is preferred. The id and the secret are form-urlencoded before base64 (§2.3.1), so they are decoded after base64.
   - `client_id` and `client_secret` in the body are accepted for a client that cannot send Basic.
-  - Both methods in one request is `invalid_request`.
-  - The secret is read raw, with `FOGBase::rawRequestParam()`, never the trimmed `$_POST`.
+  - Both methods in one request is `invalid_request`: a body `client_secret`, or a body `client_id` that differs from the Basic id. A body `client_id` equal to the Basic id is accepted, because several client libraries send it with the header.
+  - A parameter sent with an empty value is treated as omitted (§3.2). It is dropped before the duplicate check.
+  - The secret is read from the parsed raw body, never from `$_POST` (the boot trims it) and never with `rawRequestParam()`. PHP turns `.` and a space in a parameter name into `_`, so `client.secret` is the parameter `client_secret` to PHP. The endpoint applies the same mapping to every name check (the query-string refusal, the duplicate check and the two-methods check), so no spelling of the name passes a check and is then read as the secret.
 - **Success (§5.1).**
   - `200` with `{"access_token", "token_type": "Bearer", "expires_in", "scope"}`.
   - `Cache-Control: no-store` and `Pragma: no-cache`.
@@ -131,12 +132,12 @@ Yes, for a narrow and real gain, stated with its limit.
   - A scope that equals, or lies under, `*`, `apitoken`, `oauthclient`, `user`, `usergroup` or `role` is refused, so a client can never mint or widen a credential, or change who holds which permission. (Group membership grants roles, so `usergroup` is on the list.)
   - The check is a new public wrapper over `APIToken::_checkScopes()`. The bound user and the creating user must both hold each scope (ADR 0052 D1 and D3).
 - **At issue.**
-  - A request may name a subset of the client's scopes. With no `scope`, the token gets all of them. A scope outside the client's list is `invalid_scope`.
+  - A request may name a subset of the client's scopes. With no `scope`, the token gets all of them. A scope that the client's list does not cover (`Authorization::covers()`) is `invalid_scope`.
   - The scopes are checked again against the bound user only. The creator may have left since.
   - A scope the user no longer holds is dropped. The response's `scope` names what was granted (§3.3). If nothing is left, the answer is `invalid_scope`.
   - That is not the main control: `TokenScope::bind()` still narrows by the owner's permissions on every request.
 - **At request time.**
-  - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. Those routes are the API token, OAuth client, user, user group and role writes.
+  - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. The refusal covers writes only: the `view` permission of those nodes is not refused. Those routes are the API token, OAuth client, user, user group and role writes.
   - A new request-scoped flag in `TokenScope` carries this. `Route::_testBearer()` sets it from `atClientID` when it calls `bind()`. `TokenScope::clear()` resets it. `Authorization` reads it. The flag is never written to a shared cache.
   - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach them.
 
@@ -150,7 +151,7 @@ Yes, for a narrow and real gain, stated with its limit.
 
 - A new setting, `FOG_OAUTH_TOKEN_TTL`: seconds, default 3600, minimum 60, maximum 86400.
 - `FOG_API_TOKEN_MAX_DAYS` is a last day (`APIToken::expiryLimit()`), not seconds. So the TTL is `min(FOG_OAUTH_TOKEN_TTL, limit − now)`. Under 60 s, the answer is `invalid_request`.
-- A client holds at most 100 live tokens. "Live" means enabled and not expired. Over the cap, the answer is 429 with an ADR 0049 problem document and `Retry-After`, set to the soonest live expiry.
+- A client holds at most 100 live tokens. "Live" means enabled and not expired. Over the cap, the answer is 429 with an ADR 0049 problem document (code `rate_limit.exceeded`) and `Retry-After`, set to the soonest live expiry.
 - On each issue, rows that have `atClientID` set and expired more than one day ago are deleted: `ORDER BY atExpires LIMIT 100`, compared in the storage time zone (`APIToken::storageNow`). The cleanup is best-effort: a failed delete never fails an issue. A minted token is never touched.
 
 ### D6. Revocation is atomic and fails closed, in the UI only
@@ -158,6 +159,8 @@ Yes, for a narrow and real gain, stated with its limit.
 - **UI only.** A user's API tab gains an "OAuth clients" card: create (it shows the id and the secret once), list, enable or disable, rotate secret, and delete. Nothing else changes.
 - **No REST class in this phase.** `apitoken` is kept off REST for the same reason: a generic class would expose the hash on GET and let PUT mass-assign the user, the hash and the scopes. A REST class needs its own decision.
 - **Permissions.** New nodes `oauthclient.view`, `.create`, `.edit` and `.delete`, through the permission registry. A user manages clients for a user only when they may issue tokens for that user (ADR 0052 D3).
+- **Rotate and enable follow the issuer rule of D3.** The acting user must hold every scope of the client (`Authorization::covers()`), and the bound user's permissions must nest inside the acting user's, the rule of `APIToken::_checkScopes()` rule 5. A refusal answers 403 and writes an `access.inline` audit row. Disable and delete stay open to `oauthclient.edit` and `oauthclient.delete`, because they hand nothing over.
+- **Rotate and issue are serialized.** The token request re-reads the secret hash and the enabled flag under its lock on the client row. A rotate or disable that committed after `authenticate()` makes the old secret answer `invalid_client`.
 - **Disable, delete and rotate.** Each runs in one transaction. Disabling or deleting a client also disables every `apiTokens` row with its `atClientID`. Rotating the secret also disables every token already issued, since a leaked secret means the holder already has tokens.
 - **The foreign key.** `atClientID` references `oauthClients(ocID)` `ON DELETE CASCADE` (ADR 0031), so deleting a client deletes its tokens.
 - **The lookup net.** This is the fail-closed backstop. `APIToken::lookup()` refuses a row with `atClientID` set when:
@@ -176,7 +179,7 @@ Yes, for a narrow and real gain, stated with its limit.
 - A limiter read error lets the request through. That is RateLimit's documented behavior, and it never skips the credential test.
 - **The network rule.** The role's allowed-networks check (`Route.php` ~1750) never runs on an unauthenticated route. So the endpoint calls it for the bound user at issue. A network the user's role refuses answers `invalid_client`.
 - `uAllowAPI` is not read, which is consistent with ADR 0052.
-- **The audit.** Every token request writes an audit row, with the result or error code and the client id, never the secret.
+- **The audit.** Every token request writes an audit row, with the result or error code and the client id, never the secret. That includes a request the limit answers 429. A presented id that matches no client is not written down.
 
 ### D8. OpenAPI
 
