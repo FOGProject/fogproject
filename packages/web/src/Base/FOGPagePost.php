@@ -38,6 +38,37 @@ use FOG\Util\FOGCron;
 trait FOGPagePost
 {
     /**
+     * The HTTP status for a failed page action.
+     *
+     * One mapping for every handler: an exception the code gave 403 stays a
+     * 403 (a refusal), an EditConflict is a 409 when the handler has that
+     * arm, a server fault is a 500, anything else is a 400. The 409 arm
+     * comes first, then the 403 arm, as on the edit path.
+     *
+     * @param \Throwable $e           What stopped the action.
+     * @param bool       $serverFault True when the server is at fault (500).
+     * @param bool       $withConflict True for a handler with a 409 arm.
+     *
+     * @return int
+     */
+    protected static function failureCode(
+        \Throwable $e,
+        bool $serverFault,
+        bool $withConflict = false
+    ): int {
+        if ($withConflict && $e instanceof EditConflict) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
+            return HTTPResponseCodes::HTTP_FORBIDDEN;
+        }
+
+        return $serverFault ?
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+            HTTPResponseCodes::HTTP_BAD_REQUEST;
+    }
+
+    /**
      * A warning an edit handler wants shown with its success (see
      * handleEditPost()). Empty means none.
      *
@@ -505,11 +536,9 @@ trait FOGPagePost
             if ($e instanceof ServerFault) {
                 $serverFault = true;
             }
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            // An exception with code 403 is a refusal (a site the user may
+            // not manage), as on the edit path.
+            $code = self::failureCode($e, $serverFault);
             $hook = $hookBase . '_FAIL';
             $msg = json_encode(
                 [
@@ -675,15 +704,11 @@ trait FOGPagePost
                 $serverFault = true;
             }
             // An EditConflict (#2693): another user changed what this user
-            // changed. Not a server fault.
-            $code = (
-                $e instanceof EditConflict ?
-                HTTPResponseCodes::HTTP_CONFLICT : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            // changed. Not a server fault. An exception the builder gave the
+            // code 403 is a refusal (a catch-all change by a restricted
+            // user, a bundle change outside the user's sites), so it is a
+            // 403 and not a 400 or a 500.
+            $code = self::failureCode($e, $serverFault, true);
             $hook = $hookBase . '_FAIL';
             $body = [
                 'error' => $e->getMessage(),
@@ -768,7 +793,15 @@ trait FOGPagePost
         if ('' === $method) {
             return;
         }
-        foreach (self::positiveIntIds($items) as $ownerID) {
+        // When the owner is a site, this changes that site's grants from the
+        // role or user group page. A restricted user may change the grants of
+        // only the sites they belong to, never the catch-all. All the ids are
+        // checked first, so a refusal (403) leaves every site unchanged.
+        $ownerIDs = self::positiveIntIds($items);
+        if ('Site' === $ownerClass) {
+            Site::assertCanManage($ownerIDs, 'site.edit');
+        }
+        foreach ($ownerIDs as $ownerID) {
             $owner = self::getClass($ownerClass, $ownerID);
             if (!$owner->isValid()) {
                 continue;
@@ -1031,7 +1064,23 @@ trait FOGPagePost
         // names a deleted site is refused with the memberships untouched;
         // the delete used to run first and a refused post then left the
         // object in no site at all.
-        $this->assertPostedSiteExists();
+        $this->assertPostedSiteAllowed();
+
+        // Putting an object in a site widens that site, and taking it out
+        // narrows one, so both follow the same rule as editing the site's own
+        // member tabs: a restricted user may change only the sites they
+        // belong to, never the catch-all. It would otherwise let a user add
+        // themselves (the user page) to any site, or remove anyone from a
+        // site that is not theirs. So the chosen site AND every site the
+        // object is in now are checked, even when the object is already in
+        // the chosen one: the tab replaces every membership. A blank choice
+        // still checks the current sites. Refused (403) before the
+        // transaction, so nothing is written.
+        // assertCanManage applies unique(positiveIntIds) itself.
+        Site::assertCanManage(
+            array_merge($current, [$siteID]),
+            $node . '.edit'
+        );
 
         // One transaction for the replace: if the insert fails after the
         // delete, the delete rolls back and the old membership stands.
@@ -1095,15 +1144,27 @@ trait FOGPagePost
      * otherwise sit there granting scope for an id that could later be
      * reused by a different site.
      *
-     * @throws \Exception When the posted site does not exist.
+     * A create form passes its node. Then a posted site is also held to the
+     * same rule as the edit tab (Site::assertCanManage): a restricted user
+     * may create an object only in a site they belong to, never in the
+     * catch-all. Refused (403) before the insert, so nothing is created.
+     *
+     * @param string $node the create form's node (user|group|usergroup), or
+     *                     '' for the edit tab, which gates for itself
+     *
+     * @throws \Exception When the posted site does not exist (400), or when
+     *                    the caller may not manage it (code 403).
      *
      * @return void
      */
-    protected function assertPostedSiteExists()
+    protected function assertPostedSiteAllowed($node = '')
     {
         $siteID = (int)filter_input(INPUT_POST, 'site');
         if ($siteID > 0 && !(new Site($siteID))->isValid()) {
             throw new \Exception(_('The selected site no longer exists'));
+        }
+        if ($siteID > 0 && '' !== $node) {
+            Site::assertCanManage([$siteID], $node . '.create');
         }
     }
     /**

@@ -640,7 +640,7 @@ class SyncPathManagement extends FOGPage
                 false,
                 -1,
                 SyncPathRules::MAX_LENGTH,
-                '',
+                $builtIn ? '' : self::fogField('name'),
                 $builtIn
             ),
             self::makeLabel(
@@ -658,7 +658,7 @@ class SyncPathManagement extends FOGPage
                 false,
                 -1,
                 SyncPathRules::MAX_LENGTH,
-                '',
+                $builtIn ? '' : self::fogField('path'),
                 $builtIn
             )
             . (
@@ -679,7 +679,7 @@ class SyncPathManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $isen
+                $isen . self::fogField('isEnabled')
             ),
             self::makeLabel(
                 $labelClass,
@@ -696,7 +696,7 @@ class SyncPathManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $torep
+                $torep . self::fogField('toReplicate')
             ),
             self::makeLabel(
                 $labelClass,

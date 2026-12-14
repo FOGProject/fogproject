@@ -68,6 +68,10 @@ version and does not nest.
 - They are **not** marked deprecated in 1.x. A Deprecation header on every
   call would be noise to every existing script. **Provisional.**
 - They are documented as the second entry in `servers[]`.
+- A fix that narrows access, and answers with a status the route already
+  documents (403, 404, 409), is not a contract break. It needs a row in the
+  release notes' status-code table. Examples: the duplicate create answers
+  409 (#2756), and the catch-all and site management gate answers 403 (#2748).
 
 ### 3. What `v1` adds over the unversioned routes
 

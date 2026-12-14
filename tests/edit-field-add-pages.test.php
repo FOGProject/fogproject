@@ -1,7 +1,10 @@
 <?php
 /**
  * The create forms do not change when their edit form declares its columns
- * (#2748 slices 3a and 3b).
+ * (#2748 slices 3a, 3b and 4a).
+ *
+ * Slice 4a adds Bundle, Module, Site, StorageGroup, SyncPath and UserGroup;
+ * their pins were taken before the slice.
  *
  * Printer, Image, Snapin and Ipxe build their create form and their edit
  * form from the same helpers. The edit form passes an $extra (a
@@ -108,6 +111,19 @@ const PINNED = [
     'ipxe addModal' => '9a04ce09bb387fbbde81b01df2937c63274f3ef2:5190:0',
     'storagenode add' => 'fab88b1cd73c1b9d94628bc0653279c94f1104ca:7905:0',
     'storagenode addModal' => '0088fce9f0302ec0d186e59e17c74282bfd3b98f:7557:0',
+    // Taken from dev-branch before slice 4a.
+    'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
+    'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',
+    'module add' => 'e958d2f6a949043976b175634dfa5c4052466eba:1643:0',
+    'module addModal' => 'b63092f0b44f71e764eac0802c2ed1ae94ce1f2c:1311:0',
+    'site add' => 'c90330c28afa4408586949c751a9f5046cb22d68:1075:0',
+    'site addModal' => '9333057723d0fc63b1949dbef319556edd70d844:749:0',
+    'storagegroup add' => '85f6ef2c3ddde77f10210ac1e9e35b2f066c2918:1560:0',
+    'storagegroup addModal' => '9283acdc98fd3fd70e0121e94aa70125f9ebd25c:1209:0',
+    'syncpath add' => 'ab732fd007ce0daaad2d0f05c23f9a09d1c39973:2103:0',
+    'syncpath addModal' => '722e051867403bedb340bdf88688936107092ad0:1756:0',
+    'usergroup add' => 'bd0995c5da05044b48f8f5d3ea9ebffe5f852209:1125:0',
+    'usergroup addModal' => '3ac85e49bb8f78fb9fb133b50687bbfcd005f078:783:0',
 ];
 $pages = [
     'printer add' => ['FOG\\Pages\\PrinterManagement', 'printer', 'add'],
@@ -120,6 +136,18 @@ $pages = [
     'ipxe addModal' => ['FOG\\Pages\\IpxeManagement', 'ipxe', 'addModal', true],
     'storagenode add' => ['FOG\\Pages\\StorageNodeManagement', 'storagenode', 'add'],
     'storagenode addModal' => ['FOG\\Pages\\StorageNodeManagement', 'storagenode', 'addModal'],
+    'bundle add' => ['FOG\\Pages\\BundleManagement', 'bundle', 'add'],
+    'bundle addModal' => ['FOG\\Pages\\BundleManagement', 'bundle', 'addModal'],
+    'module add' => ['FOG\\Pages\\ModuleManagement', 'module', 'add'],
+    'module addModal' => ['FOG\\Pages\\ModuleManagement', 'module', 'addModal'],
+    'site add' => ['FOG\\Pages\\SiteManagement', 'site', 'add'],
+    'site addModal' => ['FOG\\Pages\\SiteManagement', 'site', 'addModal'],
+    'storagegroup add' => ['FOG\\Pages\\StorageGroupManagement', 'storagegroup', 'add'],
+    'storagegroup addModal' => ['FOG\\Pages\\StorageGroupManagement', 'storagegroup', 'addModal'],
+    'syncpath add' => ['FOG\\Pages\\SyncPathManagement', 'syncpath', 'add'],
+    'syncpath addModal' => ['FOG\\Pages\\SyncPathManagement', 'syncpath', 'addModal'],
+    'usergroup add' => ['FOG\\Pages\\UserGroupManagement', 'usergroup', 'add'],
+    'usergroup addModal' => ['FOG\\Pages\\UserGroupManagement', 'usergroup', 'addModal'],
 ];
 $got = [];
 foreach ($pages as $label => $spec) {

@@ -959,6 +959,9 @@ msgstr ""
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
 
+msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -3206,6 +3209,12 @@ msgstr ""
 msgid "Clear selected"
 msgstr ""
 
+msgid "Cleared the catch-all site"
+msgstr ""
+
+msgid "Cleared the catch-all site (site deleted)"
+msgstr ""
+
 #, php-format
 msgid "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minute after its last change, because the directory may still apply it."
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
@@ -3466,6 +3475,9 @@ msgstr ""
 
 #, php-format
 msgid "Could not apply %s: %s"
+msgstr ""
+
+msgid "Could not check for the catch-all site, so the change is refused"
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -9880,6 +9892,12 @@ msgstr ""
 msgid "Only an administrator may grant full access."
 msgstr ""
 
+msgid "Only an unrestricted user can change the catch-all site"
+msgstr ""
+
+msgid "Only an unrestricted user can delete the catch-all site"
+msgstr ""
+
 msgid "Only false is accepted. It resumes a paused endpoint and sets its dead count to 0. The sender pauses an endpoint, never a client."
 msgstr ""
 
@@ -11028,7 +11046,29 @@ msgstr ""
 msgid "Refused"
 msgstr ""
 
+msgid "Refused: could not check for the catch-all site"
+msgstr ""
+
 msgid "Refused: the change to this retention window could not be recorded in the audit log, and shortening a window that cannot be recorded is exactly what the audit log is for"
+msgstr ""
+
+msgid "Refused: the site is not one of the caller's sites"
+msgstr ""
+
+#, php-format
+msgid "Refused: tried to add %s %d, which the caller cannot see"
+msgstr ""
+
+msgid "Refused: tried to change the catch-all site"
+msgstr ""
+
+msgid "Refused: tried to clear the catch-all site"
+msgstr ""
+
+msgid "Refused: tried to delete the catch-all site"
+msgstr ""
+
+msgid "Refused: tried to set the catch-all site"
 msgstr ""
 
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
@@ -12347,6 +12387,9 @@ msgstr ""
 msgid "Set on all"
 msgstr ""
 
+msgid "Set the catch-all site"
+msgstr ""
+
 msgid "Set the options on Windows DHCP and others."
 msgstr ""
 
@@ -12569,6 +12612,9 @@ msgid "Site User Group Associations"
 msgstr ""
 
 msgid "Site added!"
+msgstr ""
+
+msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
 msgstr ""
 
 msgid "Site only"
@@ -17408,6 +17454,12 @@ msgid "You are now viewing FOG as %s."
 msgstr ""
 
 msgid "You are only allowed to assign"
+msgstr ""
+
+msgid "You can add only the objects you can see to a site"
+msgstr ""
+
+msgid "You can change only the sites you belong to"
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
