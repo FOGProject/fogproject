@@ -250,19 +250,18 @@ class SoftwareManagement extends FOGPage
      * @param string $name     the field name
      * @param mixed  $selected the selected snapin id
      * @param string $none     the label of the empty option
-     * @param bool   $edit     true on the General tab, which declares the
-     *                         model key; the create form passes false
+     * @param string $extra    raw attribute text for the select, such as
+     *                         fogField('key') on the General tab; the
+     *                         create form passes none. Not escaped.
      *
      * @return string
      */
-    private static function _snapinSelect($name, $selected, $none, $edit = false)
+    private static function _snapinSelect($name, $selected, $none, $extra = '')
     {
         $selected = (int)$selected;
-        // The field name is the model key (#2748), on the edit tab only.
-        $tag = $edit ? self::fogField($name) : '';
         $html = '<select class="form-control" id="' . \Initiator::e($name)
             . '" name="' . \Initiator::e($name) . '"'
-            . $tag . '>'
+            . $extra . '>'
             . '<option value="">- ' . \Initiator::e($none) . ' -</option>';
         foreach ((array)Route::getList('snapin') as $Snapin) {
             $id = (int)$Snapin->id;
@@ -300,9 +299,6 @@ class SoftwareManagement extends FOGPage
     private function _fieldsFor(array $v, $edit = false)
     {
         $labelClass = 'col-sm-3 col-form-label';
-        $f = static function ($key) use ($edit) {
-            return $edit ? self::fogField($key) : '';
-        };
 
         $stateOptions = [
             'present' => _('Present'),
@@ -346,7 +342,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('name')
+                self::fogFieldIf($edit, 'name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -360,7 +356,7 @@ class SoftwareManagement extends FOGPage
                 $v['description'],
                 false,
                 false,
-                $f('description')
+                self::fogFieldIf($edit, 'description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -373,7 +369,7 @@ class SoftwareManagement extends FOGPage
                 true,
                 '',
                 false,
-                $f('backend')
+                self::fogFieldIf($edit, 'backend')
             ),
             self::makeLabel(
                 $labelClass,
@@ -390,7 +386,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('package')
+                self::fogFieldIf($edit, 'package')
             )
             . '<p class="form-text">'
             . _('The id the package manager knows, e.g. googlechrome.')
@@ -410,7 +406,7 @@ class SoftwareManagement extends FOGPage
                 // declare it. Under the pinned policy both are visible and a
                 // client finds two inputs for the key and names none. Under
                 // latest or any the text is hidden and the select is the one.
-                $f('version')
+                self::fogFieldIf($edit, 'version')
             )
             . '<div class="softwareversion-pinned'
             . ('pinned' === $v['versionPolicy'] ? '' : ' d-none')
@@ -426,7 +422,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('version')
+                self::fogFieldIf($edit, 'version')
             )
             . '</div>',
             self::makeLabel(
@@ -440,7 +436,7 @@ class SoftwareManagement extends FOGPage
                 true,
                 '',
                 false,
-                $f('state')
+                self::fogFieldIf($edit, 'state')
             )
             . '<p class="form-text">'
             . _('Absent removes the package if it is installed.')
@@ -460,7 +456,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('source')
+                self::fogFieldIf($edit, 'source')
             )
             . '<p class="form-text">'
             . _(
@@ -486,7 +482,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('args')
+                self::fogFieldIf($edit, 'args')
             ),
             self::makeLabel(
                 $labelClass,
@@ -506,7 +502,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('timeout')
+                self::fogFieldIf($edit, 'timeout')
             ),
             self::makeLabel(
                 $labelClass,
@@ -521,7 +517,7 @@ class SoftwareManagement extends FOGPage
                 $v['returnCodes'],
                 false,
                 false,
-                'rows="5"' . $f('returnCodes')
+                'rows="5"' . self::fogFieldIf($edit, 'returnCodes')
             )
             . '<p class="form-text">'
             . _(
@@ -549,7 +545,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $v['enabledChecked'] . $f('isEnabled')
+                $v['enabledChecked'] . self::fogFieldIf($edit, 'isEnabled')
             )
             . '<p class="form-text">'
             . _(
@@ -572,7 +568,8 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $v['stopSnapinsChecked'] . $f('stopSnapins')
+                $v['stopSnapinsChecked']
+                . self::fogFieldIf($edit, 'stopSnapins')
             )
             . '<p class="form-text">'
             . _(
@@ -597,7 +594,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $v['cacheChecked'] . $f('cache')
+                $v['cacheChecked'] . self::fogFieldIf($edit, 'cache')
             )
             . '<p class="form-text">'
             . _(
@@ -618,7 +615,7 @@ class SoftwareManagement extends FOGPage
                 'installSnapin',
                 $v['installSnapin'],
                 _('Please select an option'),
-                $edit
+                self::fogFieldIf($edit, 'installSnapin')
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -629,7 +626,7 @@ class SoftwareManagement extends FOGPage
                 'uninstallSnapin',
                 $v['uninstallSnapin'],
                 _('None'),
-                $edit
+                self::fogFieldIf($edit, 'uninstallSnapin')
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -643,7 +640,7 @@ class SoftwareManagement extends FOGPage
                 true,
                 '',
                 false,
-                $f('detectType')
+                self::fogFieldIf($edit, 'detectType')
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -658,7 +655,7 @@ class SoftwareManagement extends FOGPage
                 $v['detectValue'],
                 false,
                 false,
-                'rows="5"' . $f('detectValue')
+                'rows="5"' . self::fogFieldIf($edit, 'detectValue')
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -676,7 +673,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('revision')
+                self::fogFieldIf($edit, 'revision')
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>'
         ];

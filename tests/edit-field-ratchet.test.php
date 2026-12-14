@@ -885,7 +885,7 @@ function ratchetScanPlans()
             [
                 ['edit'],
                 ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                ['_fields' => ['$f']],
+                ['_fields' => []],
                 'FOG\\Pages\\RegProfileManagement'
             ],
             ['edit', 'regprofileGeneral', '_fields']
@@ -894,7 +894,7 @@ function ratchetScanPlans()
             [
                 ['edit'],
                 ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                ['_fieldsFor' => ['$f'], '_snapinSelect' => ['$tag']],
+                ['_fieldsFor' => [], '_snapinSelect' => ['$extra']],
                 'FOG\\Pages\\SoftwareManagement'
             ],
             ['edit', 'softwareGeneral', '_fieldsFor', '_snapinSelect']

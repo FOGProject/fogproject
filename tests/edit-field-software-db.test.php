@@ -53,10 +53,12 @@ class EfsPage extends \FOG\Pages\SoftwareManagement
  * @param \PDO   $pdo     the connection
  * @param bool   $checked the three boxes
  * @param string $version the stored version column
+ * @param bool   $nulls   store swDetectValue and swReturnCodes as NULL, the
+ *                        state of a row from before #2804
  *
  * @return void
  */
-function efsSeed(\PDO $pdo, $checked, $version)
+function efsSeed(\PDO $pdo, $checked, $version, $nulls = false)
 {
     efdClear($pdo, ['software', 'snapins']);
     // Two snapins, so the install and uninstall selects have an option to
@@ -77,6 +79,9 @@ function efsSeed(\PDO $pdo, $checked, $version)
         . " 'efargs', 600, '0=success', ?, ?, ?, '')"
     );
     $q->execute([$version, (int)$checked, (int)$checked, (int)$checked]);
+    if ($nulls) {
+        $pdo->exec('UPDATE `software` SET `swDetectValue` = NULL, `swReturnCodes` = NULL WHERE `swID` = 1');
+    }
 }
 
 $cfg = [
@@ -208,6 +213,28 @@ $t->check(
 // secret.
 // ---------------------------------------------------------------------------
 efdConflictChecks($t, $cfg, efdStaleConflict($pdo, $cfg));
+
+// A row from before #2804 holds NULL in swDetectValue and swReturnCodes. The
+// page renders them empty, and a browser posts '' back with the baseline. The
+// save must read '' against the NULL baseline as no change, so nothing is
+// written and no 409 comes.
+efsSeed($pdo, true, '1.2.3', true);
+$rendered = efdDefaults(efdElements(efdGeneralForm($cfg)));
+$rendered['fog_base'] = json_encode(efdBaseline(EfsPage::class, 'software'));
+$before = efdRow($pdo, 'software', 'swID');
+list($status, $error) = efdPost(EfsPage::class, 'software', 'software-general', efdBrowserPost($rendered));
+$after = efdRow($pdo, 'software', 'swID');
+$t->check(
+    'NULL swDetectValue and swReturnCodes: the page as rendered saves with its baseline (202) ['
+    . "$status $error]",
+    202 === $status
+);
+$t->check(
+    'NULL swDetectValue and swReturnCodes: nothing is written ['
+    . implode(',', efdChangedColumns($before, $after)) . ']',
+    [] === efdChangedColumns($before, $after)
+    && null === $after['swDetectValue'] && null === $after['swReturnCodes']
+);
 
 // A stale `version` conflict with the policy at latest or any: the pinned text
 // is hidden, so the select is the sole declared input. The other admin pins a

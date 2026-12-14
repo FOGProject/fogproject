@@ -6569,6 +6569,21 @@ abstract class FOGPage extends FOGBase
         return ' data-fog-field="' . \Initiator::e($key) . '"';
     }
     /**
+     * The fogField() attribute when $declare is true, else ''.
+     *
+     * For a form that the create page and the edit page share: the edit page
+     * declares the key, and the create form emits no attribute (#2748).
+     *
+     * @param bool   $declare true on the edit page.
+     * @param string $key     The $databaseFields key the input writes.
+     *
+     * @return string
+     */
+    public static function fogFieldIf(bool $declare, string $key): string
+    {
+        return $declare ? self::fogField($key) : '';
+    }
+    /**
      * Raw attribute text for an edit input that is not one model column.
      *
      * For a password confirm, a file upload, an "ignore" toggle, or a value

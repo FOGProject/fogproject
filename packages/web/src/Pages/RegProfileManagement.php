@@ -144,9 +144,6 @@ class RegProfileManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
         // On the General tab each input declares the model key it writes
         // (#2748). The create form shares these fields and declares nothing.
-        $f = static function ($key) use ($isNew) {
-            return $isNew ? '' : self::fogField($key);
-        };
         $imageSelector = (new ImageManager())->buildSelectBox(
             $v['imageID'],
             'imageID',
@@ -155,9 +152,9 @@ class RegProfileManagement extends FOGPage
             false,
             'id',
             '',
-            $f('imageID')
+            self::fogFieldIf(!$isNew, 'imageID')
         );
-        $checkbox = function ($id, $on) use ($f) {
+        $checkbox = function ($id, $on) use ($isNew) {
             return self::makeInput(
                 'regprofile' . strtolower($id) . '-input',
                 $id,
@@ -169,7 +166,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                ($on ? ' checked' : '') . $f($id)
+                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id)
             );
         };
         $fields = [
@@ -188,7 +185,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('name')
+                self::fogFieldIf(!$isNew, 'name')
             ),
             self::makeLabel(
                 $labelClass,
@@ -205,7 +202,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 64,
-                $f('slug')
+                self::fogFieldIf(!$isNew, 'slug')
             )
             . '<p class="form-text">'
             . _(
@@ -225,7 +222,7 @@ class RegProfileManagement extends FOGPage
                 $v['description'],
                 false,
                 false,
-                $f('description')
+                self::fogFieldIf(!$isNew, 'description')
             ),
             self::makeLabel(
                 $labelClass,
@@ -242,7 +239,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $f('mask')
+                self::fogFieldIf(!$isNew, 'mask')
             )
             . '<p class="form-text">'
             . _(
