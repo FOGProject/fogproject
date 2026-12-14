@@ -1420,11 +1420,26 @@ class RemoteServerManagement extends FOGPage
             );
         }
         if ($okCode !== $status || '' !== $error) {
-            // The cause only: a response body can hold anything.
+            // The cause only: a response body can hold anything. A status the
+            // pull did not expect comes first: the body callback refuses that
+            // answer, so curl's own error then only says the write stopped.
+            if (0 === $status || $okCode === $status) {
+                if (23 === $errno) {
+                    // CURLE_WRITE_ERROR with the expected status: the body
+                    // ran past $max and the callback stopped it.
+                    throw new \Exception(
+                        _('The source server sent a larger answer than this server accepts.'),
+                        HTTPResponseCodes::HTTP_BAD_GATEWAY
+                    );
+                }
+                $cause = '' !== $error ? $error : 'HTTP ' . $status;
+            } else {
+                $cause = 'HTTP ' . $status;
+            }
             throw new \Exception(
                 sprintf(
                     _('The source server did not answer as expected: %s'),
-                    mb_substr('' !== $error ? $error : 'HTTP ' . $status, 0, 200)
+                    mb_substr($cause, 0, 200)
                 ),
                 in_array($status, [404, 409], true) ? $status : HTTPResponseCodes::HTTP_BAD_GATEWAY
             );

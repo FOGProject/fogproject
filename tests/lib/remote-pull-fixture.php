@@ -50,6 +50,8 @@ class RpfWorld
     public $listErrno = 0;
     /** @var string the list's curl error text */
     public $listError = '';
+    /** @var bool the list answers 200 with a body past RemotePull::LIST_MAX */
+    public $listOversize = false;
     /** @var int the grant's HTTP status */
     public $grantStatus = 201;
     /** @var string the pin of the content server */
@@ -142,6 +144,10 @@ class RpfWorld
             $this->_hook('list');
             if (0 !== $this->listErrno) {
                 return ['status' => 0, 'error' => $this->listError, 'errno' => $this->listErrno, 'headers' => []];
+            }
+            if ($this->listOversize) {
+                // A 200 whose body runs past the cap: the callback stops it.
+                return $deliver(str_repeat('x', \FOG\Service\RemotePull::LIST_MAX + 1), 200);
             }
             if (200 !== $this->listStatus || RPF_API_TOKEN !== $bearer) {
                 return $deliver('x', 200 !== $this->listStatus ? $this->listStatus : 401);

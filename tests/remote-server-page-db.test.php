@@ -386,6 +386,27 @@ $world->listErrno = 0;
 $world->listStatus = 500;
 list($status) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
 $t->check('token: a 500 from the source stores nothing', 502 === $status && $noCipher($server()));
+// The fixture answers that 500 as real curl does: the body callback refuses
+// an answer with the wrong status, so curl adds CURLE_WRITE_ERROR (23). The
+// message names the source's status, not curl's write error.
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$t->check(
+    'token: a refused status names the source\'s HTTP status, not curl\'s write error',
+    502 === $status && false !== strpos((string)($body['error'] ?? ''), 'HTTP 500')
+    && false === strpos((string)($body['error'] ?? ''), 'Failure writing')
+);
+// A 200 whose body runs past the cap: the callback stops it, so curl reports
+// a write error on the expected status.
+$world->listStatus = 200;
+$world->listOversize = true;
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
+$world->listOversize = false;
+$t->check(
+    'token: a write error on the expected status is an answer too large',
+    502 === $status && false !== strpos((string)($body['error'] ?? ''), 'larger answer') && $noCipher($server())
+);
+$world->listErrno = 0;
+$world->listError = '';
 $world->listStatus = 200;
 list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
 $cipher = (string)$server()['rsTokenCipher'];

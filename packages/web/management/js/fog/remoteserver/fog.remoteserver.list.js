@@ -51,8 +51,26 @@
     $.apiCall('POST', base + sub, data, done);
   }
 
+  // A read. $.apiCall toasts every answer, and a list carries no message, so
+  // it showed "Bad Response" on each reload. A read toasts only a refusal.
+  function get(sub, done) {
+    $.ajax({
+      type: 'GET',
+      url: base + sub,
+      cache: false,
+      dataType: 'json',
+      success: function(res) {
+        done(null, res);
+      },
+      error: function(jqXHR) {
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        done(jqXHR, jqXHR.responseJSON);
+      }
+    });
+  }
+
   function reloadCards() {
-    $.apiCall('GET', base + 'getRemoteServerList', null, function(err, res) {
+    get('getRemoteServerList', function(err, res) {
       if (err) {
         return;
       }
@@ -163,7 +181,7 @@
 
   function showImages(card) {
     var id = card.data('id'), box = card.find('.remoteserver-images');
-    $.apiCall('GET', base + 'getRemoteImages&id=' + encodeURIComponent(id), null, function(err, res) {
+    get('getRemoteImages&id=' + encodeURIComponent(id), function(err, res) {
       var html = '';
       if (err) {
         return;
