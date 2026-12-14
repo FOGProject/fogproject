@@ -3254,6 +3254,48 @@ abstract class FOGBase
         );
     }
     /**
+     * Reads a stored AD password or product key in any of its stored shapes:
+     * plain, base64, sealed ("iv|cipher|key"), or sealed base64.
+     *
+     * Three shapes have to read back, because FOG's own settings accept all
+     * of them: what an admin types (raw), what a script may store (base64),
+     * and an aesdecrypt-able value written by an older tool. aesdecrypt()
+     * returns anything without a `|` unchanged, so it is safe to run over
+     * all of them. A value aesdecrypt() cannot decrypt comes back as ''.
+     *
+     * The base64 test is STRICT, deliberately. The older copies of this idiom
+     * asked `if ($x = base64_decode($test))`, and non-strict base64_decode
+     * does not fail on a non-base64 string: it skips the characters outside
+     * the alphabet and decodes whatever is left. Fed an ordinary password or
+     * a dashed product key it hands back a few bytes of garbage, which
+     * mb_detect_encoding accepts as UTF-8 often enough to matter, and a
+     * sealed plain key kept its raw ciphertext (#2831). Round-tripping the
+     * encode is the only check that distinguishes the two. A plain value
+     * that is itself valid base64 (such as `QUJD`) still reads as base64;
+     * that is ambiguous by design.
+     *
+     * @param mixed $stored the stored value
+     *
+     * @return string
+     */
+    public static function decodeStoredText($stored)
+    {
+        $pass = trim((string)$stored);
+        if ('' === $pass) {
+            return '';
+        }
+        $pass = (string)self::aesdecrypt($pass);
+        $decoded = base64_decode($pass, true);
+        if (false !== $decoded
+            && '' !== $decoded
+            && base64_encode($decoded) === $pass
+            && mb_detect_encoding($decoded, 'utf-8', true)
+        ) {
+            return $decoded;
+        }
+        return $pass;
+    }
+    /**
      * AES Decrypt function.
      *
      * @param mixed  $encdata the item to decrypt
@@ -3272,7 +3314,9 @@ abstract class FOGBase
             return $encdata;
         }
         $data = explode('|', $encdata);
-        if (!($iv = pack('H*', $data[0]))) {
+        // An IV of the wrong length is not a ciphertext of this cipher:
+        // openssl would pad it and warn (#2831).
+        if (!($iv = pack('H*', $data[0])) || strlen($iv) !== $iv_size) {
             return '';
         }
         if (!($encoded = pack('H*', $data[1]))) {

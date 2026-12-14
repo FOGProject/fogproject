@@ -343,15 +343,8 @@ try {
     // With useAD off nothing on the client consumes it, so it stays here.
     $adUser = $pass = '';
     if (FOGCore::$Host->get('useAD')) {
-        $pass = FOGCore::$Host->get('ADPass');
-        $passtest = FOGCore::aesdecrypt($pass);
-        if ($test_base64 = base64_decode($passtest)) {
-            if (mb_detect_encoding($test_base64, 'utf-8', true)) {
-                $pass = $test_base64;
-            }
-        } elseif (mb_detect_encoding($passtest, 'utf-8', true)) {
-            $pass = $passtest;
-        }
+        // One decoder for every stored shape (#2831).
+        $pass = FOGCore::decodeStoredText(FOGCore::$Host->get('ADPass'));
         // The account for the host's domain, which a plugin may supply
         // (GH-1887): FOS gets the same join account the clients do.
         list($adUser, $pass) = DirectoryJoin::account(
@@ -360,15 +353,7 @@ try {
             (string)$pass
         );
     }
-    $productKey = FOGCore::$Host->get('productKey');
-    $productKeytest = FOGCore::aesdecrypt($productKey);
-    if ($test_base64 = base64_decode($productKeytest)) {
-        if (mb_detect_encoding($test_base64, 'utf-8', true)) {
-            $productKey = $test_base64;
-        }
-    } elseif (mb_detect_encoding($productKeytest, 'utf-8', true)) {
-        $productKey = $productKeytest;
-    }
+    $productKey = FOGCore::decodeStoredText(FOGCore::$Host->get('productKey'));
     // GHSA-666x-5fjv-v8j9: the token that opens this reply comes from an
     // unauthenticated, MAC-resolved request (status/hostgetkey.php), and FOS
     // holds no secret that could make it otherwise. So the join password and

@@ -245,8 +245,8 @@ class DirectoryPlacement extends FOGBase
      * One of FOG's stored secrets, as it was typed.
      *
      * Public because DirectoryJoin reads the host's `hostADPass` with the
-     * same three shapes and the same trap; a third copy of the dance is how
-     * the buggy version in `Client\HostnameChanger` came to exist.
+     * same three shapes and the same trap. The one decoder, and the reason
+     * its base64 test is strict, are on FOGBase::decodeStoredText() (#2831).
      *
      * @param string $stored what the column or setting holds
      *
@@ -254,19 +254,6 @@ class DirectoryPlacement extends FOGBase
      */
     public static function decodeStored($stored)
     {
-        $pass = trim((string)$stored);
-        if ('' === $pass) {
-            return '';
-        }
-        $pass = (string)self::aesdecrypt($pass);
-        $decoded = base64_decode($pass, true);
-        if (false !== $decoded
-            && '' !== $decoded
-            && base64_encode($decoded) === $pass
-            && mb_detect_encoding($decoded, 'utf-8', true)
-        ) {
-            return $decoded;
-        }
-        return $pass;
+        return self::decodeStoredText($stored);
     }
 }

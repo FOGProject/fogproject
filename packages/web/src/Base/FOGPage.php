@@ -6314,20 +6314,12 @@ abstract class FOGPage extends FOGBase
                         }
                         $primac = array_shift($macs);
                         if (array_key_exists('productkey', $rowVals)) {
-                            $pk = $rowVals['productkey'];
-                            $test_encryption = self::aesdecrypt($pk);
-                            $test_base64 = mb_detect_encoding(
-                                $test_encryption,
-                                'utf-8',
-                                true
+                            // Decode the decrypted value. It used to
+                            // base64-decode the raw value, so a sealed key
+                            // was stored as ciphertext (#2831).
+                            $rowVals['productkey'] = self::decodeStoredText(
+                                $rowVals['productkey']
                             );
-                            if ($test_base64 = base64_decode($pk)) {
-                                if (mb_detect_encoding($test_base64, 'utf-8', true)) {
-                                    $rowVals['productkey'] = $test_base64;
-                                }
-                            } elseif ($test_base64) {
-                                $rowVals['productkey'] = $test_encryption;
-                            }
                         }
                     }
                     if ($ItemMan->exists($rowVals['name'])) {
