@@ -32,6 +32,7 @@ use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\OSManager;
+use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -903,6 +904,32 @@ class ImageManagement extends FOGPage
                 $allowpull . self::fogField('allowRemotePull')
             )
         ];
+
+        // A pulled image says where it comes from (ADR 0055, slice 3b), and
+        // why it may stay disabled (Image::save() refuses to enable it).
+        $linked = (int)$this->obj->get('id') > 0
+            ? (new RemoteImageManager())->linkOf((int)$this->obj->get('id'))
+            : null;
+        if (null !== $linked) {
+            $fields[
+                self::makeLabel($labelClass, 'pulled-from', _('Pulled from'))
+            ] = '<p class="form-control-plaintext" id="pulled-from">'
+                . \Initiator::e(
+                    sprintf(
+                        _('Pulled from %1$s (%2$s)'),
+                        $linked['serverName'],
+                        $linked['remoteName']
+                    )
+                )
+                . (
+                    (new RemoteImageManager())->enableLocked((int)$this->obj->get('id'))
+                    ? '<br>' . \Initiator::e(
+                        _('This image stays disabled until its first pull finishes, and while its files move.')
+                    )
+                    : ''
+                )
+                . '</p>';
+        }
 
         $buttons = self::makeButton(
             'general-send',

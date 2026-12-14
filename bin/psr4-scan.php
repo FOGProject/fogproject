@@ -149,6 +149,13 @@ const TABLE = [
     // places them. Service: the replicator is their only caller.
     'ImagePull' => 'Service',
     'MasterPin' => 'Service',
+    // The pull's two sources, their interface, and the remote pull pass
+    // (ADR 0055, slice 3b). No parent, so no RULES ancestry rule places them.
+    // Service: the replicator is their only caller.
+    'ImagePullSource' => 'Service',
+    'ImagePullNodeSource' => 'Service',
+    'ImagePullRemoteSource' => 'Service',
+    'RemotePull' => 'Service',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -538,6 +545,10 @@ const TABLE = [
     // The 500 a page post answers when a write fails below its build
     // closure (#2791). It extends \Exception, which RULES does not place.
     'ServerFault' => 'Exception',
+    // The key and the cipher for a remote server's API token (ADR 0055, slice
+    // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
+    // reads through PkiSecret as SecretBox does, and no entity owns it.
+    'RemoteSecret' => 'Util',
     // Outbound webhooks (ADR 0051 section 6). Both are static. The outbox
     // extends FOGBase only for the database handle and the fault log, and
     // the box extends nothing (it calls FOGBase::aesencrypt()), so no RULES

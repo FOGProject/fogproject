@@ -960,6 +960,10 @@ msgid "A folder in the path %s, or something below it, is a symlink."
 msgstr ""
 
 #, fuzzy
+msgid "A folder with this path exists on the storage node already."
+msgstr "Um nome de host com esse nome já existe."
+
+#, fuzzy
 msgid "A group already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
 
@@ -1014,6 +1018,10 @@ msgstr "Um nome de host com esse nome já existe."
 #, fuzzy
 msgid "A host with this mac already exists with name"
 msgstr "Um anfitrião com este MAC já existe com Hostname: %s"
+
+#, fuzzy
+msgid "A link could not be deleted."
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
@@ -1256,6 +1264,10 @@ msgstr " não existe mais"
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "A server named %s exists already."
+msgstr "Um nome de host com esse nome já existe."
+
 #, fuzzy
 msgid "A session id is required."
 msgstr "Um nome de imagem é necessário!"
@@ -1475,6 +1487,10 @@ msgstr ""
 msgid "API route is not mapped to a permission"
 msgstr ""
 
+#, fuzzy
+msgid "API token"
+msgstr "token de acesso"
+
 #, fuzzy, php-format
 msgid "API token issued for %s."
 msgstr "Token inválido passado"
@@ -1510,6 +1526,17 @@ msgid "Absent"
 msgstr ""
 
 msgid "Absent removes the package if it is installed."
+msgstr ""
+
+#, fuzzy
+msgid "Accept Fail"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
+msgid "Accept Success"
+msgstr "Bem sucedido"
+
+msgid "Accept source copy"
 msgstr ""
 
 msgid "Accepted for v6."
@@ -1679,6 +1706,10 @@ msgstr ""
 msgid "Add a Server Name"
 msgstr "Nome do servidor LDAP"
 
+#, fuzzy
+msgid "Add a remote FOG server"
+msgstr "Não há snapins neste servidor."
+
 msgid "Add an address range before you enable this scope."
 msgstr ""
 
@@ -1778,6 +1809,10 @@ msgstr "Impressora"
 
 #, fuzzy
 msgid "Add selected as groups"
+msgstr "Impressora"
+
+#, fuzzy
+msgid "Add server"
 msgstr "Impressora"
 
 #, fuzzy
@@ -2226,6 +2261,10 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "An image named %s exists already."
+msgstr "Um nome de host com esse nome já existe."
+
 msgid "An image with every field null: the session has no image."
 msgstr ""
 
@@ -2663,6 +2702,14 @@ msgstr "Configurações"
 #, fuzzy
 msgid "Auto Logout Time"
 msgstr "Padrão log out tempo (em minutos)"
+
+#, fuzzy
+msgid "Auto Update Fail"
+msgstr "Grupo Criar falhou"
+
+#, fuzzy
+msgid "Auto Update Success"
+msgstr "Instalar / Atualizar sucesso!"
 
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
@@ -3735,6 +3782,9 @@ msgstr "domínio usuário"
 msgid "Common name (CN)"
 msgstr ""
 
+msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
+msgstr ""
+
 msgid "Complete"
 msgstr "Completo"
 
@@ -3802,6 +3852,14 @@ msgid "Confirm each new VLAN on the VLANs page after the service applies it."
 msgstr ""
 
 #, fuzzy
+msgid "Confirm new pin"
+msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
+
+#, fuzzy
+msgid "Confirm pin"
+msgstr "tarefa inválido"
+
+#, fuzzy
 msgid "Confirm power action"
 msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
@@ -3822,6 +3880,12 @@ msgstr ""
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr ""
 
+msgid "Confirm the pin and save a token first."
+msgstr ""
+
+msgid "Confirm the pin of the source before you save a token."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Confirm you would like to delete this %s"
 msgstr "Erro: falha ao baixar do kernel"
@@ -3840,6 +3904,10 @@ msgstr "tarefa inválido"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "tarefa inválido"
+
+#, fuzzy
+msgid "Confirmed pin:"
 msgstr "tarefa inválido"
 
 #, fuzzy
@@ -4769,12 +4837,19 @@ msgstr "Delete Selected"
 msgid "Delete selected"
 msgstr "Delete Selected"
 
+#, fuzzy
+msgid "Delete server"
+msgstr "Delete Selected"
+
 msgid "Delete sync items one at a time, from each item's page."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Não foi possível ler arquivo temporário"
+
+msgid "Delete this server? Its images stay on this server as local images."
+msgstr ""
 
 #, fuzzy
 msgid "Delete this version"
@@ -5287,6 +5362,10 @@ msgstr "modificar Grupo"
 #, fuzzy
 msgid "Edit selected hosts"
 msgstr "Aprovar Hosts selecionados"
+
+#, fuzzy
+msgid "Edit this server"
+msgstr "Não existem grupos neste servidor."
 
 #. translators: %d is the number of selected hosts
 #, php-format
@@ -6696,6 +6775,9 @@ msgstr "Localização Atualizado"
 msgid "Go to line %d"
 msgstr "não conseguiu iniciar sessão"
 
+msgid "Gone from the source"
+msgstr ""
+
 msgid "Got in line at"
 msgstr ""
 
@@ -7596,6 +7678,10 @@ msgstr ""
 msgid "Image"
 msgstr "Imagem"
 
+#, fuzzy, php-format
+msgid "Image %1$s: %2$s"
+msgstr "usuário criado"
+
 #, php-format
 msgid "Image %1$s: %2$s built from chunks: %3$d taken locally, %4$d downloaded, %5$d of %6$d bytes downloaded"
 msgstr ""
@@ -7662,6 +7748,10 @@ msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
+msgstr ""
+
+#, php-format
+msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
@@ -7793,6 +7883,9 @@ msgstr "Nome da imagem"
 msgid "Image architecture"
 msgstr "Protegido"
 
+msgid "Image created. It is pulled at the next pass."
+msgstr ""
+
 #, fuzzy
 msgid "Image generation"
 msgstr "Descrição da imagem"
@@ -7822,6 +7915,14 @@ msgstr "Protegido"
 msgid "Image is protected and cannot be deleted"
 msgstr "A imagem está protegida e não pode ser excluído"
 
+#, fuzzy
+msgid "Image name"
+msgstr "Nome da imagem"
+
+#, php-format
+msgid "Image pull from %1$s: image %2$d stopped: %3$s"
+msgstr ""
+
 #, php-format
 msgid "Image pull helper stopped: %s"
 msgstr ""
@@ -7837,6 +7938,10 @@ msgstr "Snapin Replicator"
 #, fuzzy
 msgid "Image to deploy"
 msgstr "imagens"
+
+#, fuzzy
+msgid "Image unlinked."
+msgstr "imagem Ativado"
 
 #, fuzzy
 msgid "Image update failed!"
@@ -8898,11 +9003,19 @@ msgid "Last check-in"
 msgstr ""
 
 #, fuzzy
+msgid "Last contact:"
+msgstr "Unidos Task"
+
+#, fuzzy
 msgid "Last deployed"
 msgstr "Última Implantado"
 
 #, fuzzy
 msgid "Last error"
+msgstr "Erro"
+
+#, fuzzy
+msgid "Last error:"
 msgstr "Erro"
 
 msgid "Last flush"
@@ -9235,6 +9348,10 @@ msgid "List FOS Secrets"
 msgstr "Configurações"
 
 #, fuzzy
+msgid "List Remote FOG Servers"
+msgstr "Não há snapins neste servidor."
+
+#, fuzzy
 msgid "List of MACs"
 msgstr "Listar todos os %s"
 
@@ -9288,12 +9405,24 @@ msgid "Loading data to field"
 msgstr "Carregamento de dados para o campo %s"
 
 #, fuzzy
+msgid "Local copy"
+msgstr "localizações"
+
+#, fuzzy
+msgid "Local copy changed"
+msgstr "localizações"
+
+#, fuzzy
 msgid "Local domain"
 msgstr "localizações"
 
 #, fuzzy
 msgid "Local files"
 msgstr "localizações"
+
+#, fuzzy
+msgid "Local image path"
+msgstr "anfitrião Localização"
 
 msgid "Location"
 msgstr "Localização"
@@ -9915,6 +10044,10 @@ msgstr ""
 msgid "Move up"
 msgstr ""
 
+#, fuzzy
+msgid "Moving files"
+msgstr "localizações"
+
 msgid "Multicast"
 msgstr "multicast"
 
@@ -10121,6 +10254,9 @@ msgstr ""
 
 msgid "Never the secret, its hash or its ciphertext."
 msgstr ""
+
+msgid "New"
+msgstr "Novo"
 
 #, fuzzy
 msgid "New Address"
@@ -10542,6 +10678,9 @@ msgstr "Não existem grupos neste servidor."
 msgid "No release was selected"
 msgstr "Hotéis em Task"
 
+msgid "No remote server is set up."
+msgstr ""
+
 msgid "No report text supplied"
 msgstr ""
 
@@ -10730,6 +10869,10 @@ msgid "No such image."
 msgstr "imagens"
 
 #, fuzzy
+msgid "No such linked image."
+msgstr "imagens"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Iniciar Sessão Multicast"
 
@@ -10738,6 +10881,10 @@ msgstr ""
 
 msgid "No such route."
 msgstr ""
+
+#, fuzzy
+msgid "No such server."
+msgstr "imagens"
 
 #, fuzzy
 msgid "No such task."
@@ -10932,6 +11079,10 @@ msgstr ""
 #, fuzzy
 msgid "Not discovered"
 msgstr "Não disponível"
+
+#, php-format
+msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
+msgstr ""
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
@@ -11758,6 +11909,18 @@ msgstr ""
 msgid "Paused"
 msgstr "Do utilizador"
 
+#, fuzzy, php-format
+msgid "Paused: the grant request failed: %s"
+msgstr "imagem atualizada"
+
+#, php-format
+msgid "Paused: the manifest request failed (%s). The next pass resumes the pull."
+msgstr ""
+
+#, php-format
+msgid "Paused: the request for %1$s failed (%2$s). The next pass resumes the pull."
+msgstr ""
+
 #, fuzzy
 msgid "Pending"
 msgstr "Pendente..."
@@ -11857,9 +12020,28 @@ msgstr ""
 msgid "Pick at least one permission."
 msgstr ""
 
+#, fuzzy
+msgid "Pin Confirm Fail"
+msgstr "Configuração de serviço"
+
+#, fuzzy
+msgid "Pin Confirm Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Pin confirmed."
+msgstr "tarefa inválido"
+
+#, fuzzy
+msgid "Pin from the source server"
+msgstr "Eu não sou o servidor web nevoeiro"
+
 #, fuzzy, php-format
 msgid "Pin of %s updated"
 msgstr "Nome Plugin"
+
+msgid "Pin the source presents now:"
+msgstr ""
 
 msgid "Ping Hosts"
 msgstr "Hosts Ping"
@@ -12505,9 +12687,51 @@ msgstr ""
 msgid "Publisher"
 msgstr ""
 
+msgid "Pull"
+msgstr ""
+
+#, fuzzy
+msgid "Pull Fail"
+msgstr "fracassado"
+
+msgid "Pull Pick Fail"
+msgstr ""
+
+#, fuzzy
+msgid "Pull Pick Success"
+msgstr "Acesso"
+
+#, fuzzy
+msgid "Pull Success"
+msgstr "Acesso"
+
+msgid "Pull again when the source has a new generation"
+msgstr ""
+
 #, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "reinicialização"
+
+#, fuzzy
+msgid "Pull into storage group"
+msgstr "Snapin grupo de armazenamento"
+
+msgid "Pull now"
+msgstr ""
+
+#, fuzzy
+msgid "Pull this image"
+msgstr "multicast"
+
+msgid "Pulled from"
+msgstr ""
+
+#, php-format
+msgid "Pulled from %1$s (%2$s)"
+msgstr ""
+
+msgid "Pulling"
+msgstr ""
 
 msgid "Pushbullet Accounts"
 msgstr "Contas Pushbullet"
@@ -12622,6 +12846,9 @@ msgid "Reading the DHCP leases failed"
 msgstr "atualização da impressora falhou!"
 
 msgid "Ready"
+msgstr ""
+
+msgid "Ready to pull"
 msgstr ""
 
 #, fuzzy
@@ -12862,6 +13089,13 @@ msgid "Reloaded %d setting(s) into cache"
 msgstr ""
 
 msgid "Remember Me"
+msgstr ""
+
+#, fuzzy
+msgid "Remote FOG Servers"
+msgstr "Não há snapins neste servidor."
+
+msgid "Remote FOG Servers (pull image bytes from another FOG server)"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -13621,6 +13855,9 @@ msgstr "atualização da impressora falhou!"
 msgid "Save a secret"
 msgstr "atualização da impressora falhou!"
 
+msgid "Save an API token of the source. The token is tested before it is saved and is never shown again."
+msgstr ""
+
 #, fuzzy
 msgid "Save changes"
 msgstr "Salvar alterações"
@@ -13637,6 +13874,10 @@ msgstr ""
 msgid "Save the site before setting catch-all"
 msgstr ""
 
+#, fuzzy
+msgid "Save token and test"
+msgstr "Falha ao criar tarefa"
+
 msgid "Saved"
 msgstr ""
 
@@ -13644,6 +13885,9 @@ msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
 msgid "Saved filters for one grid"
+msgstr ""
+
+msgid "Saved."
 msgstr ""
 
 msgid "Saved. It takes effect the next time the installer runs."
@@ -14135,6 +14379,22 @@ msgid "Server"
 msgstr "Serviço"
 
 #, fuzzy
+msgid "Server Add Fail"
+msgstr "Nome do servidor LDAP"
+
+#, fuzzy
+msgid "Server Add Success"
+msgstr "usuário criado"
+
+#, fuzzy
+msgid "Server Delete Fail"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
+msgid "Server Delete Success"
+msgstr "usuário criado"
+
+#, fuzzy
 msgid "Server Information"
 msgstr "Informação geral"
 
@@ -14146,6 +14406,17 @@ msgstr "Shell servidor"
 msgid "Server URL"
 msgstr "Shell servidor"
 
+#, fuzzy
+msgid "Server Update Fail"
+msgstr "Kernel Atualização"
+
+#, fuzzy
+msgid "Server Update Success"
+msgstr "Instalar / Atualizar sucesso!"
+
+msgid "Server added. Compare its pin and confirm it."
+msgstr ""
+
 msgid "Server appears to be offline or unavailable!"
 msgstr ""
 
@@ -14155,6 +14426,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Server default (%s)"
 msgstr "Informação geral"
+
+#, fuzzy
+msgid "Server deleted!"
+msgstr "Impressora atualizado!"
 
 msgid "Server facts. Every field is a string, and is empty rather than absent when the installer has not published it yet."
 msgstr ""
@@ -14179,6 +14454,10 @@ msgstr ""
 
 msgid "Server status, export and metadata."
 msgstr ""
+
+#, fuzzy
+msgid "Server updated!"
+msgstr "Impressora atualizado!"
 
 #, fuzzy
 msgid "Server version and paging bounds"
@@ -14387,6 +14666,10 @@ msgstr ""
 #, fuzzy
 msgid "Show password"
 msgstr "Gerenciamento de senha"
+
+#, fuzzy
+msgid "Show source images"
+msgstr "imagens"
 
 msgid "Show with"
 msgstr ""
@@ -14992,6 +15275,10 @@ msgstr ""
 msgid "Source"
 msgstr ""
 
+#, fuzzy
+msgid "Source Images Fail"
+msgstr "Carga falhou: %s"
+
 msgid "Space variable must be boolean"
 msgstr ""
 
@@ -15139,6 +15426,10 @@ msgstr ""
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Stopped: %s"
+msgstr "Removido"
 
 #, fuzzy
 msgid "Storage"
@@ -15385,6 +15676,10 @@ msgstr "Nó de Armazenamento Atualizado"
 
 #, fuzzy
 msgid "Storage group"
+msgstr "Grupo de armazenamento"
+
+#, fuzzy
+msgid "Storage group:"
 msgstr "Grupo de armazenamento"
 
 #, fuzzy
@@ -16264,6 +16559,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "O método não existe"
 
+msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
+msgstr ""
+
 msgid "The TLS pin of the chosen node, the base64 of a SHA-256."
 msgstr ""
 
@@ -16329,6 +16627,13 @@ msgstr ""
 
 msgid "The address must be an IPv4 or IPv6 address, not a hostname"
 msgstr ""
+
+msgid "The address must be an https address of another machine, with no user name in it."
+msgstr ""
+
+#, fuzzy
+msgid "The address of this server is not allowed."
+msgstr "Não há snapins neste servidor."
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
@@ -16476,6 +16781,10 @@ msgstr ""
 #, fuzzy
 msgid "The certificate was refused"
 msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
+msgid "The change could not be saved."
+msgstr "foi atualizado com sucesso"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -16694,6 +17003,9 @@ msgstr ""
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
+msgid "The files of the local copy changed since the last pull. Accept the source copy to replace it."
+msgstr ""
+
 #, php-format
 msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
 msgstr ""
@@ -16849,6 +17161,10 @@ msgstr "O nó de armazenamento grupos de armazenamento associado não é válido
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
+#, fuzzy
+msgid "The image could not be unlinked."
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
 msgstr ""
 
@@ -16881,6 +17197,10 @@ msgstr "A imagem não está habilitado"
 msgid "The image name %s has a control character."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+#, fuzzy, php-format
+msgid "The image name must be 1 to %d characters."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
@@ -16900,8 +17220,24 @@ msgid "The image path cannot be used"
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
+msgid "The image path has a . or .. folder. Use a path without them."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
+msgid "The image path has a control character."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
+msgid "The image path is empty."
+msgstr "tipo de tarefa não é válido"
+
+#, fuzzy
 msgid "The image path is not valid."
 msgstr "A imagem não está habilitado"
+
+#, fuzzy
+msgid "The image path must be one folder name, without a /."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
 msgid "The image pull helper could not be started"
@@ -16990,6 +17326,12 @@ msgstr "Nenhuma tarefa ativa encontrada para o Host"
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
+msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
+msgstr ""
+
+msgid "The key of the source server does not match the confirmed pin."
+msgstr ""
+
 msgid "The key will be assigned to registered hosts when a"
 msgstr ""
 
@@ -17008,6 +17350,10 @@ msgstr ""
 msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<window seconds>` (draft-ietf-httpapi-ratelimit-headers). Sent on every limited response, a success included. A request on /agent/v1/ or with a session cookie is not limited and carries neither header."
 msgstr ""
 
+#, fuzzy
+msgid "The link could not be saved."
+msgstr "foi atualizado com sucesso"
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -17015,6 +17361,15 @@ msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
 msgid "The live identity matches the certificate principal."
+msgstr ""
+
+msgid "The local copy changed. Accept the source copy first."
+msgstr ""
+
+msgid "The local copy has no verified file list. Verify the image first."
+msgstr ""
+
+msgid "The local copy was changed since the last pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
@@ -17052,6 +17407,10 @@ msgid "The manifest cannot be read"
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
+msgid "The manifest does not match the grant"
+msgstr "O método não existe"
+
+#, fuzzy
 msgid "The manifest does not match the versionData hash"
 msgstr "O método não existe"
 
@@ -17072,6 +17431,14 @@ msgstr "imagem atualizada"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
+
+#, fuzzy
+msgid "The master node of the storage group is not on this machine."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
+#, fuzzy
+msgid "The master node of this storage group is not on this machine."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -17107,6 +17474,10 @@ msgstr "O método não existe"
 #, fuzzy
 msgid "The name is blank."
 msgstr "Nome de usuário"
+
+#, fuzzy
+msgid "The name must be 1 to 255 characters."
+msgstr "não foi capaz de salvar"
 
 msgid "The name must be text of 255 characters or fewer."
 msgstr ""
@@ -17152,6 +17523,9 @@ msgstr ""
 #, fuzzy
 msgid "The next number must be a whole number, zero or more."
 msgstr "Evento deve ser uma string"
+
+msgid "The next pass replaces the local copy."
+msgstr ""
 
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
@@ -17319,6 +17693,10 @@ msgstr ""
 msgid "The payload bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The pin does not match the key the source presented. Nothing was confirmed."
+msgstr "O método não existe"
+
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
@@ -17385,6 +17763,13 @@ msgid "The provider returned a configuration for a different issuer"
 msgstr ""
 
 msgid "The public half of the keypair fog-client encrypts its check-in to."
+msgstr ""
+
+#, php-format
+msgid "The pull from the remote server %1$s stopped: %2$s"
+msgstr ""
+
+msgid "The pull starts at the next pass."
 msgstr ""
 
 #, fuzzy
@@ -17527,6 +17912,10 @@ msgstr "atualização da impressora falhou!"
 msgid "The saved filter."
 msgstr "atualização da impressora falhou!"
 
+#, fuzzy
+msgid "The saved token cannot be read. Save it again."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
 msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
 msgstr ""
 
@@ -17621,6 +18010,10 @@ msgstr ""
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr ""
+
+#, fuzzy
+msgid "The server could not be deleted."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, php-format
 msgid "The server creates these rows, so a create over REST is always refused: %s `validation.invalid` when hostID is sent (it is server-owned), and %s `validation.required` when it is not (it is required)."
@@ -17755,6 +18148,59 @@ msgstr ""
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source accepted the token. It is saved."
+msgstr ""
+
+#, fuzzy
+msgid "The source does not list this image."
+msgstr "O método não existe"
+
+#, fuzzy
+msgid "The source has no verified copy of this image now."
+msgstr "Uma imagem já existe com este nome!"
+
+#, fuzzy
+msgid "The source no longer lists this image."
+msgstr " não existe mais"
+
+msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
+msgstr ""
+
+#, php-format
+msgid "The source refused a grant (HTTP %d)."
+msgstr ""
+
+#, php-format
+msgid "The source refused a grant (HTTP %d). The image stays disabled until a pull finishes."
+msgstr ""
+
+#, fuzzy
+msgid "The source sent a grant that cannot be used."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, php-format
+msgid "The source server did not answer as expected: %s"
+msgstr ""
+
+#, php-format
+msgid "The source server refused the API token (HTTP %d)."
+msgstr ""
+
+msgid "The source server refused the API token (HTTP 401)."
+msgstr ""
+
+#, php-format
+msgid "The source server refused the token (HTTP %d)."
+msgstr ""
+
+#, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "A imagem está protegida e não pode ser excluído"
+
+#, fuzzy
+msgid "The source server sent a list that cannot be read."
+msgstr "A imagem está protegida e não pode ser excluído"
+
 msgid "The stable machine key, such as host.not_found or validation.required."
 msgstr ""
 
@@ -17820,12 +18266,20 @@ msgid "The token cannot carry a permission that its owner, or you, do not hold."
 msgstr ""
 
 #, fuzzy
+msgid "The token could not be protected, so nothing was saved."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 msgid "The token expired"
 msgstr "Conexão FTP falhou"
 
 #, fuzzy
 msgid "The token is not valid"
 msgstr "tipo de tarefa não é válido"
+
+#, fuzzy, php-format
+msgid "The token must be 1 to %d bytes."
+msgstr "não foi capaz de salvar"
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
 msgstr ""
@@ -17898,6 +18352,9 @@ msgid "The version data lists no version"
 msgstr ""
 
 msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
+msgstr ""
+
+msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
 msgid "The web application can read the following private keys. It should not be able to read any of them, and anything able to run code in this web application can copy them."
@@ -18012,6 +18469,10 @@ msgstr "não foi capaz de salvar"
 #, fuzzy
 msgid "There is no manifest yet."
 msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "There is no pin to confirm."
+msgstr " não existe mais"
 
 #, fuzzy
 msgid "There is no relay scope yet."
@@ -18233,6 +18694,17 @@ msgid "This identity is linked to a different FOG account"
 msgstr ""
 
 msgid "This identity is linked to more than one FOG account"
+msgstr ""
+
+#, fuzzy
+msgid "This image has no conflict."
+msgstr "Nenhuma tarefa ativa encontrada para o Host"
+
+#, fuzzy
+msgid "This image is picked already."
+msgstr "A imagem não está habilitado"
+
+msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
 msgid "This installation process may take a few minutes"
@@ -18537,8 +19009,20 @@ msgstr " | Este não é o nó mestre"
 msgid "This server has no hostname"
 msgstr " | Este não é o nó mestre"
 
+#, fuzzy, php-format
+msgid "This server has no image type named %s."
+msgstr " | Este não é o nó mestre"
+
 #, fuzzy
 msgid "This server has no interface with this name."
+msgstr " | Este não é o nó mestre"
+
+#, fuzzy, php-format
+msgid "This server has no operating system named %s."
+msgstr " | Este não é o nó mestre"
+
+#, fuzzy, php-format
+msgid "This server has no partition type named %s."
 msgstr " | Este não é o nó mestre"
 
 msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
@@ -18732,6 +19216,14 @@ msgstr "Conexão FTP falhou"
 
 #, fuzzy
 msgid "Token Revoke Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Token Save Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Token Save Success"
 msgstr "Impressora já existe"
 
 msgid "Token created. Copy it now."
@@ -19191,6 +19683,30 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
+msgid "Unlink"
+msgstr ""
+
+#, fuzzy
+msgid "Unlink Fail"
+msgstr "Carga falhou: %s"
+
+#, fuzzy
+msgid "Unlink Success"
+msgstr "Instalar / Atualizar sucesso!"
+
+msgid "Unlink its images before you change the address."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink its images before you change the storage group."
+msgstr "Snapin grupo de armazenamento"
+
+msgid "Unlink this image? It stays on this server as a local image."
+msgstr ""
+
+msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
+msgstr ""
+
 #, fuzzy
 msgid "Unmark selected client ignore"
 msgstr "Aprovar Hosts selecionados"
@@ -19208,6 +19724,10 @@ msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr ""
+
+#, fuzzy
+msgid "Unreachable since:"
+msgstr "Não disponível"
 
 #, fuzzy
 msgid "Unregistered"
@@ -19251,6 +19771,10 @@ msgstr ""
 
 msgid "Up"
 msgstr ""
+
+#, fuzzy
+msgid "Up to date"
+msgstr "Atualizar"
 
 msgid "Up, port closed"
 msgstr ""
@@ -19742,6 +20266,9 @@ msgstr "Esperando mysql para estar disponível"
 msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
+msgid "Waiting: a task uses this image"
+msgstr ""
+
 #, fuzzy
 msgid "Wake On Lan"
 msgstr "Wake on LAN?"
@@ -19794,6 +20321,10 @@ msgstr ""
 
 msgid "Web Server"
 msgstr "Servidor web"
+
+#, fuzzy
+msgid "Web address"
+msgstr "Endereço de IP"
 
 msgid "Web server certificate"
 msgstr ""
@@ -21276,6 +21807,9 @@ msgstr ""
 msgid "relative to each storage node's FTP path, for example drivers"
 msgstr ""
 
+msgid "remote.key is missing, so no token can be saved. Run the FOG installer again to create it."
+msgstr ""
+
 #, fuzzy
 msgid "removed"
 msgstr "Removido"
@@ -22353,9 +22887,6 @@ msgstr[1] "Não é um número"
 #~ msgid "Network  Settings"
 #~ msgstr "impressora de rede"
 
-#~ msgid "New"
-#~ msgstr "Novo"
-
 #~ msgid "New Search"
 #~ msgstr "Nova pesquisa"
 
@@ -22494,10 +23025,6 @@ msgstr[1] "Não é um número"
 #~ msgid "Save Changes"
 #~ msgstr "Salvar alterações"
 
-#, fuzzy
-#~ msgid "Save order and states"
-#~ msgstr "Falha ao criar tarefa"
-
 #~ msgid "Schedule"
 #~ msgstr "Cronograma"
 
@@ -22632,10 +23159,6 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
 #~ msgstr "Não há snapins neste servidor."
-
-#, fuzzy
-#~ msgid "The script directory does not exist and cannot be created."
-#~ msgstr "A imagem está protegida e não pode ser excluído"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "O nó de armazenamento grupos de armazenamento associado não é válido"

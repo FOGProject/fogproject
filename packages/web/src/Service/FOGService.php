@@ -2216,7 +2216,9 @@ abstract class FOGService extends FOGBase
      * here that is not a master and has pullHttps = 1 pulls its group's
      * eligible images over HTTPS. It obeys SYNCREPLICATORIMAGESENABLED like
      * the image push; a missing row is on. The writer runs as the storage
-     * account through setpriv, as the lftp push does (#2366).
+     * account through setpriv, as the lftp push does (#2366). The same pass
+     * then pulls the linked images of the remote FOG servers (ADR 0055),
+     * inside one PULL_PASS_SECONDS budget, even when no node here pulls.
      *
      * @return void
      */
@@ -2227,10 +2229,10 @@ abstract class FOGService extends FOGBase
             return;
         }
         try {
+            // No node here pulls does not end the pass: the remote pass
+            // (ADR 0055) runs on its own, and the sweep of each storage root
+            // runs once after both.
             $nodes = ImagePull::localPullNodes();
-            if (!$nodes) {
-                return;
-            }
             $runAs = static::_runAsAccount();
             // The installed imagepull.php, beside the daemon's own script.
             $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));

@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
+use FOG\Managers\RemoteImageManager;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
@@ -304,6 +305,17 @@ class Image extends FOGController
             );
             if (null !== $why) {
                 throw new \InvalidArgumentException($why, 400);
+            }
+        }
+        // A pulled image stays disabled while its files move and until its
+        // first pull finishes (ADR 0055, decision 7). The puller writes the
+        // flag itself; the UI and the API come through here.
+        if ((int)$this->get('id') > 0 && 1 === (int)$this->get('isEnabled')) {
+            if ((new RemoteImageManager())->enableLocked((int)$this->get('id'))) {
+                throw new \InvalidArgumentException(
+                    _('This image stays disabled until its first pull finishes, and while its files move.'),
+                    400
+                );
             }
         }
         // Propagate a failed write rather than reporting success; the

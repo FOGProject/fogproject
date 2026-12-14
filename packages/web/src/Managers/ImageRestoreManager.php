@@ -18,7 +18,7 @@ use FOG\Base\FOGManagerController;
 /**
  * Image restore manager class
  *
- * The collection side of the restore requests (schema step 563, #2331).
+ * The collection side of the restore requests (schema step 564, #2331).
  *
  * @category ImageRestoreManager
  * @package  FOGProject
@@ -176,7 +176,9 @@ class ImageRestoreManager extends FOGManagerController
         $db = self::$DB->link();
         $db->beginTransaction();
         try {
-            (new ImageManifestFileManager())->replace($newImageID, $generation, $files);
+            // Inside this transaction: the rows commit with the enable and
+            // the `done`, or roll back with them.
+            (new ImageManifestFileManager())->replace($newImageID, $generation, $files, null, true);
             $db->prepare('UPDATE `images` SET `imageEnabled` = 1 WHERE `imageID` = ?')
                 ->execute([(int)$newImageID]);
             $st = $db->prepare(

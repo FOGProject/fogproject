@@ -1,0 +1,350 @@
+/**
+ * The Remote FOG Servers page (ADR 0055, slice 3b).
+ *
+ * One card per server, drawn from one JSON list. The card shows the next
+ * step for the server's state: confirm the pin, save a token, then list the
+ * source's images and pull them. A token is write-only: the box is cleared
+ * after every save and the list never holds a token. The images of a source
+ * are asked live when the administrator opens them. Nothing here polls.
+ * Every value from the server is escaped before it goes into markup.
+ */
+(function($) {
+  var root = $('#remoteserver-cards'),
+    addBtn = $('#remoteserver-add'),
+    modal = $('#remoteserver-pull-modal'),
+    editModal = $('#remoteserver-edit-modal'),
+    base = '../management/index.php?node=' + Common.node + '&sub=',
+    pulling = null,
+    editing = null,
+    states = {};
+
+  if (!root.length) {
+    return;
+  }
+
+  // A text from a data- attribute of the card list.
+  function t(key) {
+    return root.attr('data-' + key) || '';
+  }
+
+  // The server states the page tests, as the page names them (one map).
+  try {
+    states = JSON.parse(t('states')) || {};
+  } catch (err) {
+    states = {};
+  }
+
+  function e(value) {
+    return $.escapeHtml(value === null || value === undefined ? '' : String(value));
+  }
+
+  function size(bytes) {
+    var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'], i = 0, n = Number(bytes) || 0;
+    while (n >= 1024 && i < units.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    return (i === 0 ? n : n.toFixed(1)) + ' ' + units[i];
+  }
+
+  function post(sub, data, done) {
+    $.apiCall('POST', base + sub, data, done);
+  }
+
+  // A read. $.apiCall toasts every answer, and a list carries no message, so
+  // it showed "Bad Response" on each reload. A read toasts only a refusal.
+  function get(sub, done) {
+    $.ajax({
+      type: 'GET',
+      url: base + sub,
+      cache: false,
+      dataType: 'json',
+      success: function(res) {
+        done(null, res);
+      },
+      error: function(jqXHR) {
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        done(jqXHR, jqXHR.responseJSON);
+      }
+    });
+  }
+
+  function reloadCards() {
+    get('getRemoteServerList', function(err, res) {
+      if (err) {
+        return;
+      }
+      draw(res.data || []);
+    });
+  }
+
+  function stateSection(s) {
+    var html = '';
+    if (s.state === states.pinNew || s.state === states.pinChanged) {
+      html += '<p>' + e(t('pin-compare')) + '</p>';
+      if (s.state === states.pinChanged) {
+        html += '<p>' + e(t('pin-current')) + ' <code>' + e(s.pin) + '</code></p>';
+      }
+      html += '<p>' + e(t('pin-seen')) + ' <code>' + e(s.pendingPin) + '</code></p>'
+        + '<input type="text" class="form-control remoteserver-pin-input" '
+        + 'placeholder="' + e(t('pin-placeholder')) + '" spellcheck="false">';
+    } else if (s.state === states.needsToken) {
+      html += '<p>' + e(t('token-help')) + '</p>'
+        + '<input type="password" class="form-control remoteserver-token" '
+        + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
+    } else {
+      html += '<div class="remoteserver-images"></div>';
+    }
+    return html;
+  }
+
+  function stateButton(s) {
+    if (s.state === states.pinNew || s.state === states.pinChanged) {
+      return '<button class="btn btn-primary float-end remoteserver-confirm-pin">'
+        + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
+    }
+    if (s.state === states.needsToken) {
+      return '<button class="btn btn-primary float-end remoteserver-save-token">'
+        + e(t('save-token')) + '</button>';
+    }
+    return '<button class="btn btn-primary float-end remoteserver-show-images">'
+      + e(t('show-images')) + '</button>';
+  }
+
+  function status(s) {
+    var parts = [e(s.url), e(t('group')) + ' ' + e(s.group)];
+    if (s.lastContact) {
+      parts.push(e(t('last-contact')) + ' ' + e(s.lastContact));
+    }
+    if (s.unreachableSince) {
+      parts.push(e(t('unreachable-since')) + ' ' + e(s.unreachableSince));
+    }
+    if (s.lastError) {
+      parts.push(e(t('last-error')) + ' ' + e(s.lastError));
+    }
+    return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
+  }
+
+  function draw(servers) {
+    var html = '';
+    if (!servers.length) {
+      root.html('<p>' + e(t('no-servers')) + '</p>');
+      return;
+    }
+    $.each(servers, function(i, s) {
+      // The card holds its own values for the edit modal, escaped.
+      html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
+        + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
+        + '" data-enabled="' + e(s.enabled) + '">'
+        + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
+        + '<div class="card-body">' + status(s) + stateSection(s) + '</div>'
+        + '<div class="card-footer">'
+        + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+        // Bare floats in a block footer: the first emitted lands rightmost.
+        + stateButton(s)
+        + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + '</div></div>';
+    });
+    root.html(html);
+  }
+
+  function imageRow(s, img) {
+    var link = img.link, cells = '', actions = '';
+    cells += '<td>' + e(img.name) + '</td><td>' + e(img.generation) + '</td><td>' + e(size(img.size)) + '</td>'
+      + '<td>' + e(img.transferable ? t('yes') : t('no')) + '</td>';
+    if (link) {
+      // A pulling link with a message is paused: a cut or a wait.
+      var label = link.state === states.linkPulling && link.message ? 'state-paused' : 'state-' + link.state;
+      cells += '<td>' + e(t(label) || t('state-unknown'))
+        + (link.message ? ' - ' + e(link.message) : '') + '</td>';
+      // A flex row in a fixed order: Unlink (danger) left, Update (primary) right.
+      actions += '<div class="d-flex align-items-center gap-2">'
+        + '<button class="btn btn-sm btn-danger remoteserver-unlink" data-state="'
+        + e(link.state) + '">' + e(t('unlink')) + '</button>'
+        + '<label class="mb-0"><input type="checkbox" class="remoteserver-auto" '
+        + (link.auto ? 'checked' : '') + '> ' + e(t('auto')) + '</label>'
+        + '<button class="btn btn-sm btn-success remoteserver-pull-now">' + e(t('pull-now')) + '</button>';
+      if (link.state === states.linkConflict) {
+        actions += '<button class="btn btn-sm btn-warning remoteserver-accept">' + e(t('accept')) + '</button>';
+      }
+      actions += '<button class="btn btn-sm btn-primary remoteserver-update-auto">' + e(t('update')) + '</button>'
+        + '</div>';
+    } else {
+      cells += '<td></td>';
+      actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
+        + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
+    }
+    return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
+      + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
+      + (link ? ' data-link="' + e(link.id) + '"' : '') + '>' + cells + '<td>' + actions + '</td></tr>';
+  }
+
+  function showImages(card) {
+    var id = card.data('id'), box = card.find('.remoteserver-images');
+    get('getRemoteImages&id=' + encodeURIComponent(id), function(err, res) {
+      var html = '';
+      if (err) {
+        return;
+      }
+      html = '<table class="table table-bordered"><thead><tr>'
+        + '<th>' + e(t('col-name')) + '</th><th>' + e(t('col-generation')) + '</th>'
+        + '<th>' + e(t('col-size')) + '</th><th>' + e(t('col-transferable')) + '</th>'
+        + '<th>' + e(t('col-local')) + '</th><th></th></tr></thead><tbody>';
+      $.each(res.data || [], function(i, img) {
+        html += imageRow({id: id}, img);
+      });
+      box.html(html + '</tbody></table>');
+    });
+  }
+
+  addBtn.on('click', function() {
+    addBtn.prop('disabled', true);
+    post('addserver', {
+      name: $('#remoteserver-name').val(),
+      url: $('#remoteserver-url').val(),
+      groupid: $('#remoteserver-group').val()
+    }, function(err) {
+      addBtn.prop('disabled', false);
+      if (!err) {
+        $('#remoteserver-name, #remoteserver-url').val('');
+        reloadCards();
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-confirm-pin', function() {
+    var card = $(this).closest('.remoteserver-card');
+    post('confirmpin', {id: card.data('id'), pin: card.find('.remoteserver-pin-input').val()}, function(err) {
+      if (!err) {
+        reloadCards();
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-save-token', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-token');
+    btn.prop('disabled', true);
+    post('settoken', {id: card.data('id'), token: box.val()}, function(err) {
+      // Cleared whatever the answer was: a token is never kept on the page.
+      box.val('');
+      btn.prop('disabled', false);
+      if (!err) {
+        reloadCards();
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-show-images', function() {
+    showImages($(this).closest('.remoteserver-card'));
+  });
+
+  root.on('click', '.remoteserver-delete', function() {
+    var card = $(this).closest('.remoteserver-card');
+    if (!window.confirm(t('confirm-delete'))) {
+      return;
+    }
+    post('deleteserver', {id: card.data('id'), confirmdel: 1}, function(err) {
+      if (!err) {
+        reloadCards();
+      }
+    });
+  });
+
+  // The edit modal: the card's own values in, the four fields out. A refusal
+  // (a new address or group while images are linked) comes back as a toast.
+  root.on('click', '.remoteserver-edit', function() {
+    var card = $(this).closest('.remoteserver-card');
+    editing = card.attr('data-id');
+    $('#remoteserver-edit-name').val(card.attr('data-name'));
+    $('#remoteserver-edit-url').val(card.attr('data-url'));
+    $('#remoteserver-edit-group').val(card.attr('data-group'));
+    $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
+    editModal.modal('show');
+  });
+
+  $('#remoteserver-edit-commit').on('click', function() {
+    var btn = $(this);
+    if (!editing) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post('editserver', {
+      id: editing,
+      name: $('#remoteserver-edit-name').val(),
+      url: $('#remoteserver-edit-url').val(),
+      groupid: $('#remoteserver-edit-group').val(),
+      enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
+    }, function(err) {
+      btn.prop('disabled', false);
+      if (!err) {
+        editModal.modal('hide');
+        reloadCards();
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-pull-open', function() {
+    var tr = $(this).closest('tr');
+    pulling = {id: $(this).closest('.remoteserver-card').data('id'), remote: tr.data('remote')};
+    $('#remoteserver-pull-source').text(tr.attr('data-title'));
+    $('#remoteserver-pull-name').val(tr.attr('data-name'));
+    $('#remoteserver-pull-path').val(tr.attr('data-path'));
+    $('#remoteserver-pull-auto').prop('checked', false);
+    modal.modal('show');
+  });
+
+  $('#remoteserver-pull-commit').on('click', function() {
+    var btn = $(this);
+    if (!pulling) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post('pick', {
+      id: pulling.id,
+      remoteid: pulling.remote,
+      name: $('#remoteserver-pull-name').val(),
+      path: $('#remoteserver-pull-path').val(),
+      auto: $('#remoteserver-pull-auto').is(':checked') ? 1 : 0
+    }, function(err) {
+      var card = root.find('.remoteserver-card[data-id="' + pulling.id + '"]');
+      btn.prop('disabled', false);
+      if (!err) {
+        modal.modal('hide');
+        showImages(card);
+      }
+    });
+  });
+
+  function linkAction(btn, sub, extra, confirmText) {
+    var tr = btn.closest('tr'), card = btn.closest('.remoteserver-card');
+    if (confirmText && !window.confirm(confirmText)) {
+      return;
+    }
+    post(sub, $.extend({link: tr.data('link')}, extra), function(err) {
+      if (!err) {
+        showImages(card);
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-pull-now', function() {
+    linkAction($(this), 'pullnow', {});
+  });
+  root.on('click', '.remoteserver-accept', function() {
+    linkAction($(this), 'accept', {});
+  });
+  root.on('click', '.remoteserver-update-auto', function() {
+    var tr = $(this).closest('tr');
+    linkAction($(this), 'setauto', {auto: tr.find('.remoteserver-auto').is(':checked') ? 1 : 0});
+  });
+  root.on('click', '.remoteserver-unlink', function() {
+    linkAction(
+      $(this),
+      'unlink',
+      {},
+      $(this).attr('data-state') === states.linkMoving ? t('confirm-unlink-moving') : t('confirm-unlink')
+    );
+  });
+
+  reloadCards();
+})(jQuery);

@@ -13110,6 +13110,13 @@ _ensureBootPinKey() {
 _ensureWebhookKey() {
     _ensureSecretKey webhook.key "webhook signing"
 }
+# The key that encrypts the API token of a remote server this server pulls
+# images from (remoteServers.rsTokenCipher, ADR 0055). PHP reads it in
+# FOG\Util\RemoteSecret, and the web tier and the replicator both run as
+# ${apacheuser}.
+_ensureRemoteKey() {
+    _ensureSecretKey remote.key "remote server token"
+}
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
 #
@@ -16436,6 +16443,9 @@ createSSLCA() {
     # The webhook signing-secret key. Not fatal: with no key an endpoint
     # cannot be created or rotated, and the sender skips what it cannot sign.
     _ensureWebhookKey
+    # The remote server token key. Not fatal: with no key a remote server
+    # cannot be saved, and the pass skips a token it cannot read.
+    _ensureRemoteKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths

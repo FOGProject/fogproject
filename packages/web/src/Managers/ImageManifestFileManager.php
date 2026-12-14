@@ -84,17 +84,18 @@ class ImageManifestFileManager extends FOGManagerController
      * @param int    $generation The generation.
      * @param array  $files      relative path => ['size', 'sha256']
      * @param string $now        The storage-zone datetime; only a test passes it
+     * @param bool   $inOuter    True when the caller already holds a
+     *                           transaction (PDODB::transaction()): the
+     *                           rows are written in it, with no begin, commit
+     *                           or rollback of their own
      *
      * @return void
      */
-    public function replace($imageID, $generation, array $files, $now = null)
+    public function replace($imageID, $generation, array $files, $now = null, $inOuter = false)
     {
         $now = null === $now ? self::storageNow() : (string)$now;
         $db = self::$DB->link();
-        // Inside a transaction of the caller (the restore's Place), this is
-        // part of it: the caller commits or rolls back.
-        $own = !$db->inTransaction();
-        if ($own) {
+        if (!$inOuter) {
             $db->beginTransaction();
         }
         try {
@@ -119,11 +120,11 @@ class ImageManifestFileManager extends FOGManagerController
                     ]
                 );
             }
-            if ($own) {
+            if (!$inOuter) {
                 $db->commit();
             }
         } catch (\Throwable $e) {
-            if ($own) {
+            if (!$inOuter) {
                 $db->rollBack();
             }
             throw $e;

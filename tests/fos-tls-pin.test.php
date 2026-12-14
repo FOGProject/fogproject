@@ -24,6 +24,19 @@ namespace {
     $root = dirname(__DIR__);
     require_once $root . '/packages/web/src/Boot/FosTlsPin.php';
 
+    // The one seam remotePin() calls: what urlAllowed() answered. Its own
+    // rules are pinned in tests/remote-pull-request.test.php; here it says
+    // "refused" (null) or names the checked address, so remotePin()'s own part
+    // is under test: refuse on null, connect to the CHECKED address, read the
+    // served key, with no "is it this machine" rule. Declared in eval() so
+    // that PHPStan, which reads the real class, does not see two.
+    $remoteStub = 'FOG\Service\RemotePull';
+    eval(
+        'namespace FOG\Service; class RemotePull {'
+        . ' public static $answer = null;'
+        . ' public static function urlAllowed(string $url): ?array { return self::$answer; } }'
+    );
+
     foreach (['openssl', 'curl'] as $tool) {
         if ('' === trim((string)shell_exec('command -v ' . $tool))) {
             fwrite(STDERR, "FAIL: $tool is required\n");
@@ -216,6 +229,31 @@ namespace {
     );
     $got = $pin('https://no-such-host.invalid/fog/');
     $check('7b. a name that does not resolve gets no pin', '' === $got, "got '$got'");
+
+    // 8. remotePin() (ADR 0055): the pin of a remote source, read for the
+    //    confirm-the-new-pin screen. A URL urlAllowed() refuses gets no
+    //    connection even when a TLS server listens there.
+    $remoteStub::$answer = null;
+    $check(
+        '8. remotePin() refuses a URL that urlAllowed() refuses, though a TLS server answers there',
+        '' === \FOG\Boot\FosTlsPin::remotePin("https://127.0.0.1:$p1/fog")
+    );
+    // The checked address is the one it connects to, and the name is the
+    // SNI/host only: the URL's own host is not looked up again. No
+    // isLocalAddress() rule applies (the source is another machine), so the
+    // pin comes back for a checked address whatever it is.
+    $remoteStub::$answer = ['host' => 'no-such-host.invalid', 'port' => $p1, 'ip' => '127.0.0.1', 'path' => '/fog'];
+    $got = \FOG\Boot\FosTlsPin::remotePin('https://no-such-host.invalid/fog');
+    $check(
+        '8b. remotePin() connects to the checked address, not to a second lookup of the name, and returns the served key',
+        $pinA === $got,
+        "got '$got', want '$pinA'"
+    );
+    $remoteStub::$answer = ['host' => 'localhost', 'port' => $freePort(), 'ip' => '127.0.0.1', 'path' => ''];
+    $check(
+        '8c. remotePin() on a port nothing listens on gives no pin',
+        '' === \FOG\Boot\FosTlsPin::remotePin('https://localhost/fog', 2)
+    );
 
     echo "\nfos-tls-pin: $checks checks, $failures failed\n";
     exit($failures ? 1 : 0);

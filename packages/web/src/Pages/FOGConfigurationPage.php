@@ -6172,7 +6172,7 @@ class FOGConfigurationPage extends FOGPage
             'IMAGEVERIFYVALIDDAYS' => ['min' => 0, 'max' => 3650],
             'IMAGEVERIFYMAXJOBS' => ['min' => 0, 'max' => 64],
             'IMAGEVERIFYREADLIMIT' => ['min' => 0, 'max' => 100000],
-            // Archive tier (schema 563, #2331). 0 archives nothing new.
+            // Archive tier (schema 564, #2331). 0 archives nothing new.
             'IMAGEARCHIVEGENERATIONS' => ['min' => 0, 'max' => 100],
             // FOG Linux Service Logs
             'SERVICE_LOG_SIZE' => true,

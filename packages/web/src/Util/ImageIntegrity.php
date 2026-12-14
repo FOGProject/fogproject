@@ -97,6 +97,14 @@ class ImageIntegrity extends FOGBase
      */
     const EXPIRED = 'expired';
     /**
+     * A pull is moving the checked files of a new generation into the image
+     * folder on this node (ADR 0055). The REST API shows it as Not Verified,
+     * so its enum stays the seven states of API_STATES.
+     *
+     * @var string
+     */
+    const PULLING = 'pulling';
+    /**
      * ivRequested: an administrator asked for a verify. Every file is hashed
      * again, and the row shows Pending.
      *
@@ -132,6 +140,22 @@ class ImageIntegrity extends FOGBase
         self::FAILED => 'danger',
         self::UNAVAILABLE => 'warning',
         self::STALE => 'warning',
+        self::EXPIRED => 'warning',
+        self::PULLING => 'info'
+    ];
+    /**
+     * The states the REST API names: STATES without PULLING. The OpenAPI enum
+     * is these, and apiRows() maps a Pulling row to Not Verified.
+     *
+     * @var array
+     */
+    const API_STATES = [
+        self::NOT_VERIFIED => 'secondary',
+        self::PENDING => 'info',
+        self::VERIFIED => 'success',
+        self::FAILED => 'danger',
+        self::UNAVAILABLE => 'warning',
+        self::STALE => 'warning',
         self::EXPIRED => 'warning'
     ];
     /**
@@ -156,8 +180,29 @@ class ImageIntegrity extends FOGBase
                 return _('Stale');
             case self::EXPIRED:
                 return _('Expired');
+            case self::PULLING:
+                return _('Pulling');
         }
         return _('Not Verified');
+    }
+    /**
+     * The rows of rows() for the REST API: a Pulling row shows as Not
+     * Verified, so the API's state enum does not change.
+     *
+     * @param array $rows The rows of rows().
+     *
+     * @return array
+     */
+    public static function apiRows(array $rows)
+    {
+        foreach ($rows as &$row) {
+            if (self::PULLING === ($row['state'] ?? null)) {
+                $row['state'] = self::NOT_VERIFIED;
+                $row['label'] = self::label(self::NOT_VERIFIED);
+            }
+        }
+        unset($row);
+        return $rows;
     }
     /**
      * Checks the IMAGEVERIFYSCHEDULE value and returns it in one form.

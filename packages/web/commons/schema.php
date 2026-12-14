@@ -16024,6 +16024,61 @@ $this->schema[] = array_values(
 );
 // 563
 $this->schema[] = [
+    // The puller side of an image transfer (ADR 0055, slice 3b). remoteServers
+    // holds one independent FOG server this one pulls from: its web root
+    // (rsURL), the TLS pin of its certificate (rsPin, with rsPendingPin for a
+    // pin change that waits for an admin), the API token sealed under the
+    // remote.key file (rsTokenCipher, never the token), and the storage group
+    // the pulled images land in. remoteImages links one remote image to the
+    // local image it became, and carries the pull state. The foreign keys are
+    // declared in commons/schema-constraints.php (group 20) and the trailing
+    // reconcile applies them. Each foreign key column has its own key, so the
+    // foreign keys add no index the manifest does not list. A NULL
+    // rsStorageGroupID is never 0: the pass skips a server with no group.
+    "CREATE TABLE IF NOT EXISTS `remoteServers` ( "
+    . "`rsID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`rsName` varchar(255) NOT NULL, "
+    . "`rsURL` varchar(255) NOT NULL, "
+    . "`rsPin` varchar(64) NOT NULL DEFAULT '', "
+    . "`rsPendingPin` varchar(64) NOT NULL DEFAULT '', "
+    . "`rsTokenCipher` text DEFAULT NULL, "
+    . "`rsStorageGroupID` int(11) DEFAULT NULL, "
+    . "`rsEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`rsLastContact` datetime DEFAULT NULL, "
+    . "`rsUnreachableSince` datetime DEFAULT NULL, "
+    . "`rsLastError` varchar(255) NOT NULL DEFAULT '', "
+    . "`rsCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`rsID`), "
+    . "UNIQUE KEY `rsName` (`rsName`), "
+    . "KEY `rsStorageGroupID` (`rsStorageGroupID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // riState is new, pulling, moving, idle, conflict, gone or failed.
+    "CREATE TABLE IF NOT EXISTS `remoteImages` ( "
+    . "`riID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`riRemoteServerID` int(11) NOT NULL, "
+    . "`riRemoteImageID` int(11) NOT NULL, "
+    . "`riRemoteName` varchar(255) NOT NULL DEFAULT '', "
+    . "`riLocalImageID` int(11) NOT NULL, "
+    . "`riRemoteGeneration` int(11) DEFAULT NULL, "
+    . "`riLocalGeneration` int(11) DEFAULT NULL, "
+    . "`riPullGeneration` int(11) DEFAULT NULL, "
+    . "`riManifestSha256` char(64) NOT NULL DEFAULT '', "
+    . "`riAuto` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`riPullRequested` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`riWasEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`riState` varchar(16) NOT NULL DEFAULT 'new', "
+    . "`riMessage` varchar(1000) NOT NULL DEFAULT '', "
+    . "`riLastAttempt` datetime DEFAULT NULL, "
+    . "`riLastSuccess` datetime DEFAULT NULL, "
+    . "`riCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`riID`), "
+    . "UNIQUE KEY `riLocalImageID` (`riLocalImageID`), "
+    . "UNIQUE KEY `riServerImage` (`riRemoteServerID`,`riRemoteImageID`), "
+    . "KEY `riState` (`riState`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 564
+$this->schema[] = [
     // The archive tier, restore side (#2331). One row per request to restore
     // an archived generation of an image as a new image. irSourceImageID is
     // the image the generation came from, irNewImageID the disabled image the

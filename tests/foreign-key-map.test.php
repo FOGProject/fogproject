@@ -78,6 +78,10 @@ $notAReference = [
     // The same port VLAN id, kept in the connection history. Untrusted
     // display data, not a row id (schema 536, #2477).
     'hostNetworkConnection.hncPVID',
+    // The image id on the REMOTE server (schema 563, ADR 0055, slice 3b). It
+    // names a row in another server's database, so no local table can be its
+    // parent. riLocalImageID is the local reference, and it is declared.
+    'remoteImages.riRemoteImageID',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -454,7 +458,13 @@ $expected = [
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
     'contentTransfers.ctAPITokenID',
-    // A restore request of the archive tier (schema 563, #2331). satellite,
+    // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
+    // goes with its server and its local image (satellite, CASCADE). A
+    // server's storage group is config, SET NULL: the server stays, with none.
+    'remoteImages.riRemoteServerID',
+    'remoteImages.riLocalImageID',
+    'remoteServers.rsStorageGroupID',
+    // A restore request of the archive tier (schema 564, #2331). satellite,
     // CASCADE: a row belongs to the image it came from and to the image it
     // made.
     'imageRestore.irSourceImageID',

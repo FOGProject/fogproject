@@ -18,10 +18,14 @@
  *    "keep"}}. "sources" are the image folders chunks may come from, this
  *    image first. "class" is the installed ImageChunker.php;
  *  - child -> daemon, for each manifest file: {"have": path, "size",
- *    "mtime", "ctime", "sha256"} or {"need": path}, with {"hashing": path}
- *    at least every HASHING_EVERY seconds while a file is hashed or a local
- *    index is scanned, then {"listed": n}, with "chunked": [paths] when a
- *    local index with the current chunk parameters exists for the needs;
+ *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
+ *    in the temporary folder, not live) or {"need": path}, with {"hashing":
+ *    path} at least every HASHING_EVERY seconds while a file is hashed or a
+ *    local index is scanned, then {"listed": n}, with "chunked": [paths] when
+ *    a local index with the current chunk parameters exists for the needs.
+ *    When the needs do not fit in the free space (their size and
+ *    FREE_RESERVE), {"nospace": {"need": bytes, "free": bytes}} replaces
+ *    "listed", the temporary folder stays and the child exits 0;
  *  - daemon -> child, for each need: {"file": path, "size": S} and exactly S
  *    raw bytes; or, for a path in "chunked": {"chunked": path, "size": S,
  *    "index": N} and exactly N bytes of the master's index of the file;
@@ -34,15 +38,24 @@
  *    exactly l bytes, or {"abandon": path}, which ends the chunked try
  *    (the daemon then sends a "file" frame). The file ends with "wrote" or
  *    {"mismatch": path}; the daemon then sends a "file" frame, once;
- *  - child -> daemon, for each file: {"wrote": path, "size", "mtime",
- *    "ctime", "sha256"} (a chunked file adds "local", "downloaded" chunks and
- *    "bytes" downloaded) or {"error": path, "message"};
- *  - child -> daemon at the end: {"done": true} after the deletes, or
- *    {"failed": message}.
+ *  - child -> daemon, for each file: {"wrote": path, "size", "sha256"} (a
+ *    chunked file adds "local", "downloaded" chunks and "bytes" downloaded)
+ *    or {"error": path, "message"}. The file is checked and staged in the
+ *    temporary folder. Nothing goes in the image folder yet;
+ *  - child -> daemon when no need is left: {"ready": {"staged": n, "extra":
+ *    m}}: n files wait to move and m files of the image folder are not named
+ *    by the manifest. The daemon answers one line {"move": true}; end of
+ *    input keeps the staged files and ends the job with no reply;
+ *  - child -> daemon, for each staged file it moves: {"moved": path, "size",
+ *    "mtime", "ctime", "sha256"}, the lstat() after the rename;
+ *  - child -> daemon at the end: {"done": true} after the moves and the
+ *    deletes, or {"failed": message}.
  *
  * End of input where a file frame is due ends the job with no reply: the
- * daemon paused the pull or stopped it. Input that ends inside a frame exits
- * non-zero; the daemon handles that as a crash.
+ * daemon paused the pull or stopped it. Input that ends inside a frame
+ * removes that frame's temporary file, keeps the others and exits 3; the
+ * daemon handles that as a cut or a crash. A move that stops half way is
+ * finished by the next job: a moved file is then "have".
  *
  * PHP version 7.4+
  *
@@ -60,9 +73,12 @@ declare(strict_types=1);
  * Safety. The image folder must resolve below the real ftppath. No symlink is
  * followed: each folder and file is checked with lstat(), and a symlink
  * where a file or a folder is expected is deleted. The temporary files live
- * in <ftppath>/.fog-pull/<image id>, outside every image folder, and each is
- * renamed over its target only after its size and sha256 match the
- * manifest.
+ * in <ftppath>/.fog-pull/<image id>, outside every image folder. A file is
+ * checked there against its size and sha256 and kept as <sha256 of the
+ * path>.ok with a sidecar <sha256 of the path>.ok.json (path, size, sha256 and
+ * the lstat() of the .ok file). No file goes in the image folder until every
+ * file of the manifest is staged and the daemon says "move": a cut pull
+ * leaves the image folder at the old generation.
  *
  * @category ImagePull
  * @package  FOGProject
@@ -85,6 +101,13 @@ class ImagePullChild
      * @var int
      */
     const HASHING_EVERY = 60;
+    /**
+     * The bytes that must stay free on the storage root on top of the files
+     * the pull fetches: 256 MiB.
+     *
+     * @var int
+     */
+    const FREE_RESERVE = 268435456;
     /**
      * The mode of a pulled file: the mode a file of an FTP-pushed image has.
      *
@@ -180,6 +203,13 @@ class ImagePullChild
      * @var callable
      */
     public $devOf;
+    /**
+     * The free bytes on the file system of a path: fn(string $path):
+     * float|int|false. A test replaces it to stand for a full disk.
+     *
+     * @var callable
+     */
+    public $freeOf = 'disk_free_space';
     /**
      * The bytes of memory this process may still use: fn(): int. The
      * memory_limit this process started with (not a raised one) less what is
@@ -442,22 +472,33 @@ class ImagePullChild
                 'The temporary folder cannot be used: it must be a folder of mode 0700 owned by the storage account'
             );
         }
-        // The listing: what is present and right, and what is needed.
+        // The listing: what is live and right, what is staged and right, and
+        // what is needed. A part file and a staged file the manifest does not
+        // name are removed first.
+        $this->_cleanStaging($tmp, $manifest);
         $needs = [];
+        $staged = [];
         foreach ($manifest as $path => $want) {
             // A key of digits only is an int in PHP.
             $path = (string)$path;
             $have = $this->_have($realFolder, $path, $want, (array)($cached[$path] ?? []));
-            if (null === $have) {
-                $needs[$path] = true;
-                $this->_send(['need' => $path]);
+            if (null !== $have) {
+                // A live file that is right makes a staged copy useless.
+                $this->_dropStaged($tmp, $path);
+                $this->_send(['have' => $path] + $have);
                 continue;
             }
-            $this->_send(['have' => $path] + $have);
+            if ($this->_staged($tmp, $path, $want)) {
+                $staged[$path] = true;
+                $this->_send(['staged' => $path]);
+                continue;
+            }
+            $needs[$path] = true;
+            $this->_send(['need' => $path]);
         }
         // rename() must stay on one file system, so it is atomic and never
         // fails with EXDEV.
-        if ($needs && ($this->devOf)($tmp) !== ($this->devOf)($realFolder)) {
+        if (($needs || $staged) && ($this->devOf)($tmp) !== ($this->devOf)($realFolder)) {
             return $this->_fail(
                 $tmp,
                 sprintf(
@@ -465,6 +506,18 @@ class ImagePullChild
                     addcslashes($root, "\0..\37\177")
                 )
             );
+        }
+        // The files to fetch must fit before the first byte is fetched. No
+        // in-place fallback: the staged copy is the only way a cut pull
+        // leaves the old generation whole. The staged files stay.
+        $need = 0;
+        foreach (array_keys($needs) as $path) {
+            $need += $manifest[(string)$path]['size'];
+        }
+        $free = $needs ? ($this->freeOf)($tmp) : false;
+        if (false !== $free && (float)$free < $need + self::FREE_RESERVE) {
+            $this->_send(['nospace' => ['need' => $need, 'free' => (int)$free]]);
+            return 0;
         }
         $this->_realRoot = $realRoot;
         $this->_jobFolder = $folder;
@@ -496,7 +549,7 @@ class ImagePullChild
             }
             $frame = json_decode($line, true);
             if (is_array($frame) && isset($frame['chunked'])) {
-                $end = $this->_chunkedFrame($frame, $realFolder, $tmp, $manifest, $chunked, $needs, $tried);
+                $end = $this->_chunkedFrame($frame, $tmp, $manifest, $chunked, $needs, $staged, $tried);
                 if (null !== $end) {
                     return $end;
                 }
@@ -509,10 +562,10 @@ class ImagePullChild
             ) {
                 return $this->_fail($tmp, 'The image pull helper got a frame it did not ask for');
             }
-            $wrote = $this->_write($realFolder, $tmp, $path, $size, $manifest[$path]);
+            $wrote = $this->_write($tmp, $path, $size, $manifest[$path]);
             if (null === $wrote) {
-                // The input ended inside the frame.
-                $this->_remove($tmp);
+                // The input ended inside the frame: _write() removed that
+                // part file; the staged files stay for the next pass.
                 return 3;
             }
             if (isset($wrote['error'])) {
@@ -520,7 +573,25 @@ class ImagePullChild
                 return $this->_fail($tmp, $wrote['error']);
             }
             unset($needs[$path]);
+            $staged[$path] = true;
             $this->_send(['wrote' => $path] + $wrote);
+        }
+        // Every file is staged. The daemon decides when the move starts.
+        $this->_send(
+            ['ready' => [
+                'staged' => count($staged),
+                'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
+            ]]
+        );
+        $line = fgets($this->_in);
+        $answer = false === $line ? null : json_decode($line, true);
+        if (!is_array($answer) || true !== ($answer['move'] ?? null)) {
+            // Paused or stopped by the daemon: no reply, nothing moved.
+            return 0;
+        }
+        $error = $this->_move($realFolder, $tmp, $manifest, array_keys($staged));
+        if (null !== $error) {
+            return $this->_fail($tmp, $error);
         }
         $this->_deleteExtra($realFolder, '', $manifest);
         $this->_remove($tmp);
@@ -528,15 +599,187 @@ class ImagePullChild
         return 0;
     }
     /**
+     * The path of a staged file or of its sidecar.
+     *
+     * @param string $tmp    The temporary folder of the image.
+     * @param string $path   The manifest path.
+     * @param string $suffix .ok, .ok.json or .part.
+     *
+     * @return string
+     */
+    private static function _stagePath(string $tmp, string $path, string $suffix): string
+    {
+        return $tmp . '/' . hash('sha256', $path) . $suffix;
+    }
+    /**
+     * Removes the staged file and the sidecar of a path.
+     *
+     * @param string $tmp  The temporary folder of the image.
+     * @param string $path The manifest path.
+     *
+     * @return void
+     */
+    private function _dropStaged(string $tmp, string $path): void
+    {
+        @unlink(self::_stagePath($tmp, $path, '.ok'));
+        @unlink(self::_stagePath($tmp, $path, '.ok.json'));
+    }
+    /**
+     * Removes every part and index file of the temporary folder, and every
+     * staged file or sidecar the manifest does not name. A sidecar with no
+     * staged file goes too. What the manifest names is judged by _staged().
+     *
+     * @param string $tmp      The temporary folder of the image.
+     * @param array  $manifest path => size, sha256.
+     *
+     * @return void
+     */
+    private function _cleanStaging(string $tmp, array $manifest): void
+    {
+        $named = [];
+        foreach (array_keys($manifest) as $path) {
+            $named[hash('sha256', (string)$path)] = true;
+        }
+        foreach ((array)@scandir($tmp) as $name) {
+            if (1 !== preg_match('/^([0-9a-f]{64})\.(part|idx|ok|ok\.json)$/D', (string)$name, $m)) {
+                continue;
+            }
+            $drop = 'part' === $m[2] || 'idx' === $m[2] || !isset($named[$m[1]])
+                || ('ok.json' === $m[2] && !is_file($tmp . '/' . $m[1] . '.ok'));
+            if ($drop) {
+                @unlink($tmp . '/' . $name);
+            }
+        }
+    }
+    /**
+     * Whether a manifest file is staged and right. The sidecar must name the
+     * path, size and sha256 of the manifest, and the staged file is hashed
+     * again at every listing: it is kept only if its sha256 matches. One that
+     * fails is removed.
+     *
+     * @param string $tmp  The temporary folder of the image.
+     * @param string $path The manifest path.
+     * @param array  $want size, sha256.
+     *
+     * @return bool
+     */
+    private function _staged(string $tmp, string $path, array $want): bool
+    {
+        $ok = self::_stagePath($tmp, $path, '.ok');
+        clearstatcache(true, $ok);
+        $st = @lstat($ok);
+        $side = is_array($st) && 0100000 === ($st['mode'] & 0170000)
+            ? json_decode((string)@file_get_contents($ok . '.json'), true)
+            : null;
+        if (is_array($side) && ($side['path'] ?? null) === $path
+            && ($side['size'] ?? null) === $want['size'] && (int)$st['size'] === $want['size']
+            && is_string($side['sha256'] ?? null) && hash_equals($want['sha256'], $side['sha256'])
+        ) {
+            // The stat is never trusted: lstat() has a 1 s resolution, so it
+            // cannot prove a file is unchanged. Only a hash of the bytes can
+            // say it is right. Staged files are the changed files only.
+            $sha = $this->_hash($ok, $path, $st);
+            if (null !== $sha && hash_equals($want['sha256'], $sha)) {
+                return $this->_writeSidecar($ok, $path, $want) === null;
+            }
+        }
+        $this->_dropStaged($tmp, $path);
+        return false;
+    }
+    /**
+     * The fields of a staged file's lstat() the sidecar keeps.
+     *
+     * @param array $st The lstat().
+     *
+     * @return array dev, ino, mtime, ctime
+     */
+    private function _sideStat(array $st): array
+    {
+        return [
+            'dev' => (int)$st['dev'],
+            'ino' => (int)$st['ino'],
+            'mtime' => (int)$st['mtime'],
+            'ctime' => (int)$st['ctime']
+        ];
+    }
+    /**
+     * Writes the sidecar of a staged file, from the file's own lstat().
+     *
+     * @param string $ok   The staged file.
+     * @param string $path The manifest path.
+     * @param array  $want size, sha256.
+     *
+     * @return string|null an error message; null when it is written
+     */
+    private function _writeSidecar(string $ok, string $path, array $want): ?string
+    {
+        clearstatcache(true, $ok);
+        $st = @lstat($ok);
+        if (false === $st) {
+            return 'The file cannot be put in place';
+        }
+        $body = json_encode(
+            ['path' => $path, 'size' => $want['size'], 'sha256' => $want['sha256']] + $this->_sideStat($st),
+            JSON_UNESCAPED_SLASHES
+        );
+        return strlen($body) === @file_put_contents($ok . '.json', $body)
+            ? null
+            : 'The temporary file cannot be written';
+    }
+    /**
+     * Moves every staged file into the image folder: renames it over its
+     * target, reads the target with lstat(), and sends it as moved. The
+     * sidecar goes after the line, so a move that stops here leaves no
+     * staged file that is already live.
+     *
+     * @param string $folder   The real image folder.
+     * @param string $tmp      The temporary folder of the image.
+     * @param array  $manifest path => size, sha256.
+     * @param array  $paths    The staged manifest paths.
+     *
+     * @return string|null an error message; null when every file moved
+     */
+    private function _move(string $folder, string $tmp, array $manifest, array $paths): ?string
+    {
+        foreach ($paths as $path) {
+            $path = (string)$path;
+            $dir = dirname($path);
+            if (null === $this->_ensureDirs($folder, '.' === $dir ? '' : $dir)) {
+                return 'A folder of the file cannot be created';
+            }
+            $ok = self::_stagePath($tmp, $path, '.ok');
+            $target = $folder . '/' . $path;
+            if (!@rename($ok, $target)) {
+                return 'The file cannot be put in place';
+            }
+            clearstatcache(true, $target);
+            $st = @lstat($target);
+            if (false === $st) {
+                return 'The file cannot be put in place';
+            }
+            $this->_send(
+                [
+                    'moved' => $path,
+                    'size' => (int)$st['size'],
+                    'mtime' => (int)$st['mtime'],
+                    'ctime' => (int)$st['ctime'],
+                    'sha256' => $manifest[$path]['sha256']
+                ]
+            );
+            @unlink($ok . '.json');
+        }
+        return null;
+    }
+    /**
      * Handles one {"chunked"} frame of a job: checks it, builds the file from
      * chunks and sends the result.
      *
      * @param array  $frame      The frame.
-     * @param string $realFolder The real image folder.
      * @param string $tmp        The temporary folder of the image.
      * @param array  $manifest   path => size, sha256.
      * @param array  $chunked    The paths the daemon may send an index for.
      * @param array  $needs      The paths still needed; a written one is removed.
+     * @param array  $staged     The staged paths; a written one is added.
      * @param array  $tried      The paths that had a chunked frame; updated.
      *
      * @return int|null The exit status when the job ends; null to read the
@@ -544,11 +787,11 @@ class ImagePullChild
      */
     private function _chunkedFrame(
         array $frame,
-        string $realFolder,
         string $tmp,
         array $manifest,
         array $chunked,
         array &$needs,
+        array &$staged,
         array &$tried
     ): ?int {
         $path = (string)$frame['chunked'];
@@ -564,10 +807,10 @@ class ImagePullChild
             return $this->_fail($tmp, 'The image pull helper got a frame it did not ask for');
         }
         $tried[$path] = true;
-        $res = $this->_chunked($realFolder, $tmp, $path, $bytes, $manifest[$path]);
+        $res = $this->_chunked($tmp, $path, $bytes, $manifest[$path]);
         if (isset($res['eof'])) {
-            // The input ended inside the frame.
-            $this->_remove($tmp);
+            // The input ended inside the frame: _build() removed that part
+            // file; the staged files stay for the next pass.
             return 3;
         }
         if (isset($res['frame'])) {
@@ -584,6 +827,7 @@ class ImagePullChild
         }
         if (isset($res['wrote'])) {
             unset($needs[$path]);
+            $staged[$path] = true;
             $this->_send(['wrote' => $path] + $res['wrote']);
         }
         return null;
@@ -747,21 +991,19 @@ class ImagePullChild
         return hash_final($ctx);
     }
     /**
-     * Writes one file frame to a temporary file, checks it and renames it
-     * over the target.
+     * Writes one file frame to a temporary file, checks it and stages it.
      *
-     * @param string $folder The real image folder.
      * @param string $tmp    The temporary folder of the image.
      * @param string $path   The manifest path.
      * @param int    $size   The frame size: the manifest size.
      * @param array  $want   size, sha256.
      *
-     * @return array|null size, mtime, ctime, sha256, or error => message;
-     *                    null when the input ended inside the frame
+     * @return array|null size, sha256, or error => message; null when the
+     *                    input ended inside the frame
      */
-    private function _write(string $folder, string $tmp, string $path, int $size, array $want): ?array
+    private function _write(string $tmp, string $path, int $size, array $want): ?array
     {
-        list($fh, $part, $error) = $this->_openPart($folder, $tmp, $path);
+        list($fh, $part, $error) = $this->_openPart($tmp, $path);
         $ctx = hash_init('sha256');
         // A failed write keeps reading, so the frame is drained.
         $complete = $this->_readPieces($size, function (string $chunk) use ($ctx, &$fh, $part, &$error): bool {
@@ -789,31 +1031,24 @@ class ImagePullChild
             @unlink($part);
             return ['error' => 'The file does not match the manifest'];
         }
-        return $this->_place($folder, $part, $path, $want);
+        return $this->_stage($tmp, $path, $want);
     }
     /**
-     * Makes the folders of a file and opens its temporary file.
+     * Opens the temporary file of a path. The folders of the file in the
+     * image folder are made later, by the move.
      *
-     * @param string $folder The real image folder.
-     * @param string $tmp    The temporary folder of the image.
-     * @param string $path   The manifest path.
+     * @param string $tmp  The temporary folder of the image.
+     * @param string $path The manifest path.
      *
      * @return array [handle or false, the temporary path, an error or null]
      */
-    private function _openPart(string $folder, string $tmp, string $path): array
+    private function _openPart(string $tmp, string $path): array
     {
-        $dir = dirname($path);
         $error = null;
-        if (null === $this->_ensureDirs($folder, '.' === $dir ? '' : $dir)) {
-            $error = 'A folder of the file cannot be created';
-        }
-        $part = $tmp . '/' . hash('sha256', $path) . '.part';
-        $fh = false;
-        if (null === $error) {
-            $fh = $this->_freshFile($part);
-            if (false === $fh) {
-                $error = 'The temporary file cannot be created';
-            }
+        $part = self::_stagePath($tmp, $path, '.part');
+        $fh = $this->_freshFile($part);
+        if (false === $fh) {
+            $error = 'The temporary file cannot be created';
         }
         return [$fh, $part, $error];
     }
@@ -859,34 +1094,30 @@ class ImagePullChild
         return true;
     }
     /**
-     * Renames a checked temporary file over its target.
+     * Stages a checked temporary file: mode 0644, renamed to .ok in the same
+     * folder, with its sidecar. Nothing goes in the image folder.
      *
-     * @param string $folder The real image folder.
-     * @param string $part   The temporary file.
-     * @param string $path   The manifest path.
-     * @param array  $want   size, sha256.
+     * @param string $tmp  The temporary folder of the image.
+     * @param string $path The manifest path.
+     * @param array  $want size, sha256.
      *
-     * @return array size, mtime, ctime, sha256, or error => message
+     * @return array size, sha256, or error => message
      */
-    private function _place(string $folder, string $part, string $path, array $want): array
+    private function _stage(string $tmp, string $path, array $want): array
     {
+        $part = self::_stagePath($tmp, $path, '.part');
+        $ok = self::_stagePath($tmp, $path, '.ok');
         ($this->chmod)($part, self::FILE_MODE);
-        $target = $folder . '/' . $path;
-        if (!@rename($part, $target)) {
+        if (!@rename($part, $ok)) {
             @unlink($part);
             return ['error' => 'The file cannot be put in place'];
         }
-        clearstatcache(true, $target);
-        $st = @lstat($target);
-        if (false === $st) {
-            return ['error' => 'The file cannot be put in place'];
+        $error = $this->_writeSidecar($ok, $path, $want);
+        if (null !== $error) {
+            $this->_dropStaged($tmp, $path);
+            return ['error' => $error];
         }
-        return [
-            'size' => (int)$st['size'],
-            'mtime' => (int)$st['mtime'],
-            'ctime' => (int)$st['ctime'],
-            'sha256' => $want['sha256']
-        ];
+        return ['size' => $want['size'], 'sha256' => $want['sha256']];
     }
     /**
      * Starts a long read of one path: a keepalive line goes out now, and
@@ -1406,7 +1637,6 @@ class ImagePullChild
      * Builds one file from the master's index: the chunks a source holds are
      * copied (each checked), the others come from the daemon in runs.
      *
-     * @param string $folder   The real image folder.
      * @param string $tmp      The temporary folder of the image.
      * @param string $path     The manifest path.
      * @param string $idxFile  The master's index.
@@ -1418,7 +1648,6 @@ class ImagePullChild
      *               eof, frame, error
      */
     private function _build(
-        string $folder,
         string $tmp,
         string $path,
         string $idxFile,
@@ -1426,7 +1655,7 @@ class ImagePullChild
         array $srcTable,
         array $want
     ): array {
-        list($fh, $part, $error) = $this->_openPart($folder, $tmp, $path);
+        list($fh, $part, $error) = $this->_openPart($tmp, $path);
         if (false === $fh) {
             return ['error' => (string)$error];
         }
@@ -1491,7 +1720,7 @@ class ImagePullChild
             @unlink($part);
             return ['mismatch' => true];
         }
-        $placed = $this->_place($folder, $part, $path, $want);
+        $placed = $this->_stage($tmp, $path, $want);
         if (isset($placed['error'])) {
             return $placed;
         }
@@ -1500,7 +1729,6 @@ class ImagePullChild
     /**
      * Builds one file from chunks (a {"chunked"} frame).
      *
-     * @param string $folder The real image folder.
      * @param string $tmp    The temporary folder of the image.
      * @param string $path   The manifest path.
      * @param int    $bytes  The size of the master's index that follows.
@@ -1510,7 +1738,7 @@ class ImagePullChild
      *               need-set has no room; nolocal when no local index holds a
      *               chunk of the file.
      */
-    private function _chunked(string $folder, string $tmp, string $path, int $bytes, array $want): array
+    private function _chunked(string $tmp, string $path, int $bytes, array $want): array
     {
         $this->_busyStart($path);
         $idxFile = $tmp . '/' . hash('sha256', $path) . '.idx';
@@ -1537,7 +1765,7 @@ class ImagePullChild
             if ([] === $srcTable) {
                 return ['nolocal' => true];
             }
-            return $this->_build($folder, $tmp, $path, $idxFile, $need, $srcTable, $want);
+            return $this->_build($tmp, $path, $idxFile, $need, $srcTable, $want);
         } finally {
             $this->_closeHandles();
             @unlink($idxFile);
@@ -1551,11 +1779,13 @@ class ImagePullChild
      * @param string $folder   The real image folder.
      * @param string $rel      The folder below it now, '' for the top.
      * @param array  $manifest path => size, sha256.
+     * @param bool   $dry      True to delete nothing and only count.
      *
-     * @return void
+     * @return int The files the manifest does not name.
      */
-    private function _deleteExtra(string $folder, string $rel, array $manifest): void
+    private function _deleteExtra(string $folder, string $rel, array $manifest, bool $dry = false): int
     {
+        $count = 0;
         $dir = '' === $rel ? $folder : $folder . '/' . $rel;
         foreach ((array)@scandir($dir) as $name) {
             $name = (string)$name;
@@ -1570,11 +1800,12 @@ class ImagePullChild
             }
             if (0040000 !== ($st['mode'] & 0170000)) {
                 if (!isset($manifest[$child])) {
-                    @unlink($full);
+                    $count++;
+                    $dry || @unlink($full);
                 }
                 continue;
             }
-            $this->_deleteExtra($folder, $child, $manifest);
+            $count += $this->_deleteExtra($folder, $child, $manifest, $dry);
             $holds = false;
             foreach (array_keys($manifest) as $path) {
                 if (0 === strpos((string)$path, $child . '/')) {
@@ -1582,10 +1813,11 @@ class ImagePullChild
                     break;
                 }
             }
-            if (!$holds) {
+            if (!$holds && !$dry) {
                 @rmdir($full);
             }
         }
+        return $count;
     }
     /**
      * Removes a file or a folder and all below it. A symlink is deleted,

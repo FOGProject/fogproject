@@ -1,0 +1,443 @@
+<?php
+/**
+ * The remote pull pass against a scratch database (ADR 0055, slice 3b).
+ *
+ * The REAL pass (RemotePull::pass() through ImagePull::run()), the REAL remote
+ * source and the REAL database; the source server is stubbed at
+ * ImagePull::$fetcher. It pins what the pass decides before and around a pull:
+ *
+ *  - an auto image at the source's generation, idle: the list is the only
+ *    request;
+ *  - an unreachable source (curl error 7): the cause and the first time are
+ *    recorded, the last contact is kept, the time of the first failure is not
+ *    moved by the second;
+ *  - a changed key (curl error 90): the new pin is kept as pending, the error
+ *    is pin_mismatch, the images get a message, no grant is asked;
+ *  - a refused token (401): the error is http_401;
+ *  - an image the source no longer lists: gone;
+ *  - a local generation or a local manifest that is not the one the last pull
+ *    left: conflict, and no grant is asked;
+ *  - a task on the image: beforeMove() disables the image BEFORE it looks for
+ *    a task (a task queued in between would otherwise start on files that are
+ *    about to move), then restores it and waits;
+ *  - the sweep: staged files of an image that is pulling stay, those of an
+ *    image nobody pulls go;
+ *  - Image::save() refuses isEnabled = 1 while the link is moving and before
+ *    the first pull ever finished (decision 7).
+ *
+ * Needs FOG_TEST_DSN; skips without it.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=13503' php tests/remote-pull-pass-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP remote pull pass DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/remote-pull-fixture.php';
+
+use FOG\Service\ImagePull;
+
+$ctx = rpfBoot('rppass');
+$t = new FogChecks();
+$pdo = $ctx['pdo'];
+$root = $ctx['root'];
+$world = $ctx['world'];
+
+$gen1 = ['A.img' => str_repeat('a1', 40), 'B.img' => str_repeat('b1', 50)];
+$gen2 = ['A.img' => str_repeat('a2', 40), 'B.img' => str_repeat('b2', 50)];
+rpfLocalImage($pdo, $root, 10, 'win11', $gen1, 1, 1);
+rpfLink(
+    $pdo,
+    10,
+    [
+        'riRemoteGeneration' => 1, 'riLocalGeneration' => 1, 'riManifestSha256' => rpfLocalManifestSha(10, 1),
+        'riLastSuccess' => '2026-01-01 00:00:00', 'riWasEnabled' => 1,
+    ],
+    $world
+);
+$sha1 = rpfLocalManifestSha(10, 1);
+$pass = function () use ($world): string {
+    $world->forget();
+    $log = '';
+    rpfPuller($log)->run([]);
+    return $log;
+};
+$kinds = function () use ($world): array {
+    return array_map(function ($e) {
+        return $e[1];
+    }, $world->log);
+};
+$link = function () use ($pdo) {
+    return rpfRow($pdo, 'SELECT * FROM remoteImages WHERE riID = 1');
+};
+$server = function () use ($pdo) {
+    return rpfRow($pdo, 'SELECT * FROM remoteServers WHERE rsID = 1');
+};
+$reset = function () use ($pdo, $world, $sha1) {
+    $pdo->exec(
+        "UPDATE remoteImages SET riState = 'idle', riMessage = '', riPullGeneration = NULL, riPullRequested = 0, "
+        . "riAuto = 1, riRemoteGeneration = 1, riLocalGeneration = 1, riManifestSha256 = '$sha1', "
+        . "riLastSuccess = '2026-01-01 00:00:00', riWasEnabled = 1"
+    );
+    $pdo->exec('UPDATE images SET imageEnabled = 1, imageGeneration = 1 WHERE imageID = 10');
+    $pdo->exec("UPDATE remoteServers SET rsLastError = '', rsUnreachableSince = NULL, rsPendingPin = '', rsLastContact = NULL");
+    $world->listErrno = 0;
+    $world->listError = '';
+    $world->listStatus = 200;
+    $world->listed = true;
+    $world->transferable = true;
+    $world->grantStatus = 201;
+};
+
+// ---------------------------------------------------------------------------
+// An auto image at the source's generation, idle: the list is all.
+// ---------------------------------------------------------------------------
+$reset();
+$world->generation = 1;
+$world->files = $gen1;
+$pass();
+$t->check('idle, same generation: the list is the only request', ['list'] === $kinds());
+$t->check('idle, same generation: the server records a contact and no error', '' !== (string)$server()['rsLastContact'] && '' === (string)$server()['rsLastError']);
+$t->check('idle, same generation: the link is untouched', 'idle' === $link()['riState'] && 1 === (int)$link()['riRemoteGeneration']);
+
+// ---------------------------------------------------------------------------
+// Unreachable.
+// ---------------------------------------------------------------------------
+$reset();
+$world->generation = 1;
+$world->files = $gen1;
+$pass();
+$pdo->exec("UPDATE remoteServers SET rsLastContact = '2026-02-02 02:02:02'");
+$world->listErrno = 7;
+$world->listError = 'Failed to connect to src.example.test port 443';
+$pass();
+$s = $server();
+$firstDown = (string)$s['rsUnreachableSince'];
+$t->check(
+    'unreachable (7): the cause and the first time are recorded, the last contact is kept, no grant is asked',
+    '' !== $firstDown && 0 === strpos((string)$s['rsLastError'], 'Failed to connect') && '2026-02-02 02:02:02' === (string)$s['rsLastContact']
+    && ['list'] === $kinds()
+);
+$pdo->exec("UPDATE remoteServers SET rsUnreachableSince = '2026-03-03 03:03:03'");
+$pass();
+$t->check('unreachable again: the time of the first failure does not move', '2026-03-03 03:03:03' === (string)$server()['rsUnreachableSince']);
+foreach ([6, 28] as $errno) {
+    $pdo->exec("UPDATE remoteServers SET rsUnreachableSince = NULL, rsLastError = ''");
+    $world->listErrno = $errno;
+    $pass();
+    $t->check("unreachable ($errno) is recorded like 7", '' !== (string)$server()['rsUnreachableSince']);
+}
+$world->listErrno = 0;
+$pass();
+$t->check('the source answers again: the unreachable time is cleared', null === $server()['rsUnreachableSince'] && '' === (string)$server()['rsLastError']);
+
+// ---------------------------------------------------------------------------
+// A changed key.
+// ---------------------------------------------------------------------------
+$reset();
+$newPin = str_repeat('N', 43) . '=';
+RpfRemote::$livePin = $newPin;
+$world->listErrno = 90;
+$world->listError = 'SSL: public key does not match pinned public key';
+$pass();
+$s = $server();
+$t->check(
+    'a changed key (90): pin_mismatch, the new pin is kept as pending, the confirmed pin is not replaced, no grant is asked',
+    'pin_mismatch' === $s['rsLastError'] && $newPin === $s['rsPendingPin'] && str_repeat('B', 43) . '=' === $s['rsPin'] && ['list'] === $kinds()
+);
+$t->check('a changed key: the linked image gets a message', '' !== (string)$link()['riMessage']);
+RpfRemote::$livePin = '';
+
+// ---------------------------------------------------------------------------
+// A refused token and a vanished image.
+// ---------------------------------------------------------------------------
+$reset();
+$world->listStatus = 401;
+$pass();
+$t->check('a refused token: the error is http_401 and a message is shown', 'http_401' === $server()['rsLastError'] && '' !== (string)$link()['riMessage'] && ['list'] === $kinds());
+$reset();
+$world->listed = false;
+$pass();
+$t->check('an image the source no longer lists: gone', 'gone' === $link()['riState'] && ['list'] === $kinds());
+
+// ---------------------------------------------------------------------------
+// Conflicts: the local copy is not the one the last pull left.
+// ---------------------------------------------------------------------------
+$reset();
+$world->generation = 2;
+$world->files = $gen2;
+$pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+$pass();
+$t->check('a local generation that is not the last pull\'s: conflict, no grant', 'conflict' === $link()['riState'] && ['list'] === $kinds());
+$reset();
+$pdo->exec("UPDATE remoteImages SET riManifestSha256 = '" . str_repeat('0', 64) . "'");
+$pass();
+$t->check('a local manifest that is not the last pull\'s: conflict, no grant', 'conflict' === $link()['riState'] && ['list'] === $kinds());
+
+// ---------------------------------------------------------------------------
+// A task on the image: the order of beforeMove().
+// ---------------------------------------------------------------------------
+$reset();
+$world->generation = 2;
+$world->files = $gen2;
+RpfSource::forget();
+RpfSource::$taskHook = function () {
+    return true;
+};
+$pass();
+$l = $link();
+$t->check(
+    'a task uses the image: beforeMove() had disabled the image when it looked for the task',
+    '0' === implode(',', RpfSource::$enabledAtCheck)
+);
+$t->check(
+    'a task uses the image: the image is enabled again, the link is pulling, with a Waiting message, nothing moved',
+    1 === (int)rpfRow($pdo, 'SELECT imageEnabled FROM images WHERE imageID = 10')['imageEnabled'] && 'pulling' === $l['riState']
+    && 0 === strpos((string)$l['riMessage'], 'Waiting') && rpfLive($root . '/win11') === $gen1
+);
+$staging = $root . '/.fog-pull/10';
+$t->check('a task uses the image: the staged files are kept for the next pass', is_dir($staging) && 2 === count(glob($staging . '/*.ok')));
+
+// ---------------------------------------------------------------------------
+// The sweep: a staged folder of an image nobody pulls goes; this one stays.
+// ---------------------------------------------------------------------------
+mkdir($root . '/.fog-pull/99', 0755, true);
+file_put_contents($root . '/.fog-pull/99/' . hash('sha256', 'X.img') . '.ok', 'x');
+$pass();
+$t->check('the sweep keeps the staged folder of a pulling image and removes that of an image nobody pulls', is_dir($staging) && !file_exists($root . '/.fog-pull/99'));
+RpfSource::$taskHook = null;
+
+// ---------------------------------------------------------------------------
+// Image::save() lock (decision 7).
+// ---------------------------------------------------------------------------
+$reset();
+$trySave = function () {
+    $Image = new \FOG\Items\Image(10);
+    $Image->set('isEnabled', 1);
+    try {
+        $Image->save();
+        return 'saved';
+    } catch (\InvalidArgumentException $e) {
+        return 'refused ' . $e->getCode();
+    }
+};
+$t->check('Image::save(): a pulled image with a finished first pull may be enabled', 'saved' === $trySave());
+$pdo->exec("UPDATE remoteImages SET riState = 'moving'");
+$t->check('Image::save(): refuses isEnabled = 1 while the link is moving', 'refused 400' === $trySave());
+$pdo->exec("UPDATE remoteImages SET riState = 'idle', riLastSuccess = NULL");
+$t->check('Image::save(): refuses isEnabled = 1 before the first pull finished', 'refused 400' === $trySave());
+$pdo->exec("UPDATE remoteImages SET riLastSuccess = '2026-01-01 00:00:00'");
+$Image = new \FOG\Items\Image(10);
+$Image->set('isEnabled', 0)->set('name', 'renamed');
+$pdo->exec("UPDATE remoteImages SET riState = 'moving'");
+$t->check('Image::save(): disabling or renaming a moving image is not refused', false !== $Image->save());
+
+// ---------------------------------------------------------------------------
+// A pull at the generation the link records, after a local file changed: the
+// moves ran, so done() must record them and enable the image again.
+// ---------------------------------------------------------------------------
+$clearStaging = function () use ($root) {
+    foreach (glob($root . '/.fog-pull/*/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    foreach (glob($root . '/.fog-pull/*') ?: [] as $d) {
+        @rmdir($d);
+    }
+};
+$clearStaging();
+$reset();
+file_put_contents($root . '/win11/A.img', 'changed locally');
+$world->generation = 1;
+$world->files = $gen1;
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1');
+$pass();
+$l = $link();
+$img = rpfRow($pdo, 'SELECT imageEnabled, imageGeneration FROM images WHERE imageID = 10');
+$live = rpfLive($root . '/win11');
+$rows = [];
+foreach ($pdo->query('SELECT imfPath, imfSha256 FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = ' . (int)$img['imageGeneration']) as $r) {
+    $rows[$r['imfPath']] = $r['imfSha256'];
+}
+ksort($rows);
+$t->check('a pull at the recorded generation that moved a file: A is the source\'s again', $gen1 === $live);
+$t->check('a pull at the recorded generation that moved a file: the image is enabled again', 1 === (int)$img['imageEnabled']);
+$t->check(
+    'a pull at the recorded generation that moved a file: the local master row is Verified at the new generation',
+    'verified' === rpfRow($pdo, 'SELECT ivState FROM imageVerifications WHERE ivImageID = 10 AND ivNodeID = 7')['ivState']
+    && (int)$img['imageGeneration'] === (int)rpfRow($pdo, 'SELECT ivGeneration FROM imageVerifications WHERE ivImageID = 10 AND ivNodeID = 7')['ivGeneration']
+    && 2 === (int)$img['imageGeneration']
+);
+$t->check(
+    'a pull at the recorded generation that moved a file: the manifest rows match the files',
+    array_map(function ($b) {
+        return hash('sha256', $b);
+    }, $gen1) === $rows
+);
+$t->check('a pull at the recorded generation that moved a file: the link is idle', 'idle' === $l['riState'] && 0 === (int)$l['riPullRequested']);
+
+// ---------------------------------------------------------------------------
+// A first pull that waits for a task leaves the image disabled (it has no
+// files of the source yet).
+// ---------------------------------------------------------------------------
+$clearStaging();
+$reset();
+$pdo->exec(
+    "UPDATE remoteImages SET riState = 'new', riRemoteGeneration = NULL, riLocalGeneration = NULL, "
+    . "riManifestSha256 = NULL, riLastSuccess = NULL, riWasEnabled = 1"
+);
+$pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 10');
+$world->generation = 2;
+$world->files = $gen2;
+RpfSource::forget();
+RpfSource::$taskHook = function () {
+    return true;
+};
+$pass();
+RpfSource::$taskHook = null;
+$l = $link();
+$t->check(
+    'a first pull that waits for a task: the image stays disabled and the link is pulling',
+    0 === (int)rpfRow($pdo, 'SELECT imageEnabled FROM images WHERE imageID = 10')['imageEnabled'] && 'pulling' === $l['riState']
+    && 0 === strpos((string)$l['riMessage'], 'Waiting')
+);
+$clearStaging();
+
+// ---------------------------------------------------------------------------
+// The sweep keys a root by its real path: a folder and a symlink to it are
+// one root, and a cut image's staged files stay whichever of them is asked.
+// ---------------------------------------------------------------------------
+$linkPath = $ctx['work'] . '/images-link';
+symlink($root, $linkPath);
+class RpfSweepPull extends RpfPull
+{
+    /** @var list<array{0: string, 1: array}> the sweeps: ftppath, keep */
+    public static $swept = [];
+
+    public function sweep($node, array $keep): void
+    {
+        self::$swept[] = [(string)$node->ftppath, $keep];
+    }
+
+    /**
+     * @return array the sweeps so far
+     */
+    public static function sweeps(): array
+    {
+        return self::$swept;
+    }
+}
+$reset();
+$pdo->exec("UPDATE remoteImages SET riState = 'pulling'");
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
+RpfSweepPull::$swept = [];
+$sweepLog = '';
+(new RpfSweepPull(
+    ['uid' => 4242, 'gid' => 4343, 'name' => 'a', 'dir' => '/'],
+    '/usr/bin/setpriv',
+    [],
+    RpfPull::$script,
+    function ($line) use (&$sweepLog) {
+        $sweepLog .= $line . "\n";
+    }
+))->run([
+    (object)['id' => 7, 'name' => 'master', 'ip' => '127.0.0.1', 'ftppath' => $root, 'storagegroupID' => 1],
+    (object)['id' => 8, 'name' => 'alias', 'ip' => '127.0.0.2', 'ftppath' => $linkPath, 'storagegroupID' => 1],
+]);
+$pdo->exec('UPDATE remoteServers SET rsEnabled = 1');
+$t->check(
+    'a folder and a symlink to it sweep once, and the cut image\'s id is kept',
+    1 === count(RpfSweepPull::sweeps()) && [10] === RpfSweepPull::sweeps()[0][1]
+);
+$t->check(
+    'the sweep key of a folder and of a symlink to it is the real path; a path that does not resolve keeps its own text',
+    realpath($root) === ImagePull::sweepKey((object)['ftppath' => $linkPath])
+    && realpath($root) === ImagePull::sweepKey((object)['ftppath' => $root . '/'])
+    && '/no/such/root' === ImagePull::sweepKey((object)['ftppath' => '/no/such/root/'])
+);
+
+// ---------------------------------------------------------------------------
+// A failed auto link waits for the source to change; Pull now still runs it.
+// ---------------------------------------------------------------------------
+// The pulls above moved the local copy on: put back generation 1 and its manifest rows.
+$restoreLocal = function () use ($pdo, $root, $gen1) {
+    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10');
+    $gen1Manifest = [];
+    foreach ($gen1 as $path => $bytes) {
+        file_put_contents($root . '/win11/' . $path, $bytes);
+        $gen1Manifest[$path] = ['size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+    }
+    (new \FOG\Managers\ImageManifestFileManager())->replace(10, 1, $gen1Manifest);
+};
+$restoreLocal();
+$clearStaging();
+$reset();
+$failNext = new \ArrayObject(['on' => false]);
+$world->onRequest = function ($kind) use ($world, $failNext) {
+    // A file that is not in the grant's manifest: the manifest check fails the image.
+    if ($failNext['on'] && 'manifest' === $kind) {
+        $world->files['Z.img'] = 'zz';
+    }
+};
+$world->generation = 2;
+$world->files = $gen2;
+$failNext['on'] = true;
+$pass();
+$world->files = $gen2;
+$failNext['on'] = false;
+$l = $link();
+$t->check(
+    'an auto link that fails is failed, with the failed generation in riPullGeneration',
+    'failed' === $l['riState'] && 2 === (int)$l['riPullGeneration'] && ['list', 'grant', 'manifest'] === $kinds()
+);
+$pass();
+$t->check('a failed auto link at the same listed generation does not run again: the list is the only request', ['list'] === $kinds() && 'failed' === $link()['riState']);
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1');
+$pass();
+$t->check('Pull now runs a failed link at the same listed generation', in_array('grant', $kinds(), true) && 'idle' === $link()['riState']);
+$restoreLocal();
+$clearStaging();
+$reset();
+$world->generation = 2;
+$failNext['on'] = true;
+$pass();
+$world->files = $gen2;
+$failNext['on'] = false;
+$world->generation = 3;
+$pass();
+$t->check(
+    'a failed auto link runs again when the listed generation changes',
+    in_array('grant', $kinds(), true) && 'idle' === $link()['riState'] && 3 === (int)$link()['riRemoteGeneration']
+);
+$world->onRequest = null;
+
+// ---------------------------------------------------------------------------
+// The admin disabled an idle image; the source moves on with the same files.
+// The pull moves and removes nothing, so done() records the generation and
+// leaves the image as the admin set it.
+// ---------------------------------------------------------------------------
+$restoreLocal();
+$clearStaging();
+$reset();
+$pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 10');
+$world->generation = 2;
+$world->files = $gen1;
+$pass();
+$t->check(
+    'an idle image the admin disabled stays disabled after a pull that changed no file',
+    ['list', 'grant', 'manifest'] === $kinds() && 'idle' === $link()['riState'] && 2 === (int)$link()['riRemoteGeneration']
+    && 0 === (int)rpfRow($pdo, 'SELECT imageEnabled FROM images WHERE imageID = 10')['imageEnabled']
+);
+
+ImagePull::$fetcher = null;
+$t->finish();

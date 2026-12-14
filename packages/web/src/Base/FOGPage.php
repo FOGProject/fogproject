@@ -624,6 +624,11 @@ abstract class FOGPage extends FOGBase
                 _('Storage Groups'),
                 'far fa-object-group'
             ],
+            // Other FOG servers this one pulls images from (ADR 0055).
+            'remoteserver' => [
+                _('Remote FOG Servers'),
+                'fas fa-server'
+            ],
             'storagenode' => [
                 _('Storage Nodes'),
                 'fas fa-server'
@@ -1184,6 +1189,9 @@ abstract class FOGPage extends FOGBase
                 // One page: the list and the save card share it. There is
                 // no create page, so no 'add' entry (#2607).
                 return ['list' => _('List FOS Secrets')];
+            case 'remoteserver':
+                // One page: the list and the add card share it (ADR 0055).
+                return ['list' => _('List Remote FOG Servers')];
             case 'ipxe':
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];

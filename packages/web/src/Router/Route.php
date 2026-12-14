@@ -758,6 +758,14 @@ class Route extends FOGBase
         'fossecret' => [
             'secretValue',
         ],
+        // A remote server's API token, sealed (ADR 0055, slice 3b).
+        // remoteserver is not in $validClasses, so no route emits it. The
+        // entry is here because the audit trail reads this registry too, and
+        // a credential column that no route happens to expose is still a
+        // credential column.
+        'remoteserver' => [
+            'tokenCipher',
+        ],
         // A webhook endpoint's signing secret, as a hash and as ciphertext
         // (ADR 0051 section 6). webhookendpoint is not in $validClasses
         // (the webhook routes are a fixed set that shows a secret once, on
@@ -6689,7 +6697,7 @@ class Route extends FOGBase
             );
         }
         self::printer(
-            ['rows' => ImageIntegrity::rows((int)$id)],
+            ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
             HTTPResponseCodes::HTTP_SUCCESS
         );
     }
@@ -6719,7 +6727,7 @@ class Route extends FOGBase
             ImageIntegrity::requestAuditRow((int)$id, $Image->get('name'))
         );
         self::printer(
-            ['rows' => ImageIntegrity::rows((int)$id)],
+            ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
             HTTPResponseCodes::HTTP_ACCEPTED
         );
     }

@@ -74,9 +74,23 @@ class TestPull extends ImagePull
     {
         $this->stallSeconds = $s;
     }
+    // The remote pass (ADR 0055) has its own tests; this one is the node pull.
+    protected function remotePass(): void
+    {
+    }
+    protected function remoteKeep(string $root): array
+    {
+        return [];
+    }
     protected function now(): int
     {
         return self::$clock;
+    }
+    protected function statSecond(): int
+    {
+        // Later than any file the test writes, so _store keeps their rows. Not
+        // self::$clock: real files get real ctimes, which pass a fixed clock.
+        return PHP_INT_MAX;
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {
@@ -322,7 +336,10 @@ $fresh();
 $reset();
 $pass();
 $t->check('first pull: every file of the manifest is written with its bytes', $same());
-$t->check('first pull: one Verified row', [ImageIntegrity::VERIFIED] === $state());
+$t->check(
+    'first pull: a Pulling row at the gate, then one Verified row',
+    [ImageIntegrity::PULLING, ImageIntegrity::VERIFIED] === $state()
+);
 $row = $lastRow();
 $t->check(
     'first pull: the Verified row is for image 10 on node 7 at the manifest generation',
@@ -558,7 +575,7 @@ $pass();
 $t->check(
     'a planted temp-file symlink is removed, not written through',
     $same() && 'outside' === file_get_contents($outside . '/keep.txt')
-    && [ImageIntegrity::VERIFIED] === $state()
+    && [ImageIntegrity::PULLING, ImageIntegrity::VERIFIED] === $state()
 );
 $rmTree($root . '/.fog-pull');
 mkdir($outside . '/pull');
@@ -650,7 +667,8 @@ $crashCases = [
     'a listed count that is not the manifest' => ['echo json_encode(["listed" => 99]), "\n"; sleep(5);', 'Image pull helper stopped: an unexpected reply'],
     'an exit code that is not 0' => [
         '$j = json_decode($job, true)["job"]; foreach ($j["manifest"] as $f) { echo json_encode(["have" => $f["path"], "size" => $f["size"], "mtime" => 1, "ctime" => 1, "sha256" => $f["sha256"]]), "\n"; }'
-        . ' echo json_encode(["listed" => count($j["manifest"])]), "\n", json_encode(["done" => true]), "\n"; exit(4);',
+        . ' echo json_encode(["listed" => count($j["manifest"])]), "\n", json_encode(["ready" => ["staged" => 0, "extra" => 0]]), "\n";'
+        . ' fgets(STDIN); echo json_encode(["done" => true]), "\n"; exit(4);',
         'Image pull helper stopped: exit 4'
     ],
 ];
@@ -677,7 +695,8 @@ TestPull::$command = $fakeChild(
     '$j = json_decode($job, true)["job"];'
     . ' for ($i = 0; $i < 5; $i++) { echo json_encode(["hashing" => "d1p1.img"]), "\n"; usleep(400000); }'
     . ' foreach ($j["manifest"] as $f) { echo json_encode(["have" => $f["path"], "size" => $f["size"], "mtime" => 1, "ctime" => 1, "sha256" => $f["sha256"]]), "\n"; }'
-    . ' echo json_encode(["listed" => count($j["manifest"])]), "\n", json_encode(["done" => true]), "\n";'
+    . ' echo json_encode(["listed" => count($j["manifest"])]), "\n", json_encode(["ready" => ["staged" => 0, "extra" => 0]]), "\n";'
+    . ' fgets(STDIN); echo json_encode(["done" => true]), "\n";'
 );
 $pass($pull);
 $t->check(
@@ -702,18 +721,23 @@ $t->check(
     [] === TestPull::$records && [' * Image Win11: pull paused, continues next cycle'] === $log
 );
 $t->check(
-    'the time bound: one file was fetched; .fog-pull/10 is kept, empty',
+    'the time bound: one file was fetched and is staged (.ok and sidecar) in .fog-pull/10; nothing is live',
     1 === count(array_filter($requests, function ($r) {
         return 'file' === $r['q']['op'];
     }))
-    && ['.fog-pull/', '.fog-pull/10/'] === preg_grep('#^\.fog-pull#', $filesBelow($root))
+    && 4 === count(preg_grep('#^\.fog-pull#', $filesBelow($root)))
+    && 2 === count(preg_grep('#^\.fog-pull/10/[0-9a-f]{64}\.ok(\.json)?$#', $filesBelow($root)))
     && [] === preg_grep('/\.part$/', $filesBelow($root))
+    && [] === preg_grep('#^win11/.#', $filesBelow($root))
 );
 $reset();
 $pass();
 $t->check(
-    'the next cycle resumes: 3 fetched, 1 kept, Verified, and .fog-pull/10 is gone',
-    [' * Image Win11: pulled over HTTPS, 3 fetched, 1 kept'] === $log && $same()
+    'the next cycle resumes: 3 file requests, 4 moved, Verified, and .fog-pull/10 is gone',
+    [' * Image Win11: pulled over HTTPS, 4 fetched, 0 kept'] === $log && $same()
+    && 3 === count(array_filter($requests, function ($r) {
+        return 'file' === $r['q']['op'];
+    }))
     && ['.fog-pull/'] === preg_grep('#^\.fog-pull#', $filesBelow($root))
 );
 $reset();
@@ -857,26 +881,28 @@ $frame = function ($path, $content) {
 };
 list($code, $lines, $chmods) = $runChild(
     ['image' => 10, 'root' => $root, 'folder' => 'img', 'manifest' => [$entry('a/b/c.img', 'abc')], 'cached' => []],
-    $frame('a/b/c.img', 'abc')
+    $frame('a/b/c.img', 'abc') . "{\"move\":true}\n"
 );
 $t->check(
-    'the child: need, listed, wrote, done',
-    0 === $code && ['need', 'listed', 'wrote', 'done'] === array_map(function ($l) {
+    'the child: need, listed, wrote, ready, moved, done',
+    0 === $code && ['need', 'listed', 'wrote', 'ready', 'moved', 'done'] === array_map(function ($l) {
         return array_keys($l)[0];
     }, $lines)
+    && ['staged' => 1, 'extra' => 0] === $lines[3]['ready']
 );
 $t->check(
-    'the child: the file gets FILE_MODE and each folder it makes DIR_MODE, through the seam',
+    'the child: the file gets FILE_MODE in the temporary folder, and each folder it makes DIR_MODE at the move, through the seam',
     [
         [$root . '/img', ImagePullChild::DIR_MODE],
         [$root . '/.fog-pull', 0700],
         [$root . '/.fog-pull/10', 0700],
+    ] === array_slice($chmods, 0, 3)
+    && ImagePullChild::FILE_MODE === $chmods[3][1]
+    && 0 === strpos($chmods[3][0], $root . '/.fog-pull/10/')
+    && [
         [$root . '/img/a', ImagePullChild::DIR_MODE],
         [$root . '/img/a/b', ImagePullChild::DIR_MODE],
-    ] === array_slice($chmods, 0, 5)
-    && ImagePullChild::FILE_MODE === $chmods[5][1]
-    && 0 === strpos($chmods[5][0], $root . '/.fog-pull/10/')
-    && 6 === count($chmods)
+    ] === array_slice($chmods, 4)
 );
 $t->check(
     'the modes are the ones an FTP-pushed image has in the lab: files 0644, folders 0755',
@@ -905,17 +931,21 @@ list($code, $lines) = $runChild(
         };
     }
 );
-$t->check('the child: no need, no st_dev check', ['done' => true] === end($lines));
+$t->check(
+    'the child: no need and nothing staged, no st_dev check: it is ready with nothing to move',
+    ['ready' => ['staged' => 0, 'extra' => 0]] === end($lines)
+);
 list($code, $lines) = $runChild(
     ['image' => 10, 'root' => $root, 'folder' => 'img', 'manifest' => [$entry('z.img', 'zzzz')], 'cached' => []],
     json_encode(['file' => 'z.img', 'size' => 4]) . "\nzz"
 );
 $t->check(
-    'the child: input that ends inside a frame exits 3, with no reply after listed',
+    'the child: input that ends inside a frame exits 3, with no reply after listed, and keeps the temporary folder',
     3 === $code && ['need', 'listed'] === array_map(function ($l) {
         return array_keys($l)[0];
     }, $lines)
-    && !file_exists($root . '/img/z.img') && !file_exists($root . '/.fog-pull/10')
+    && !file_exists($root . '/img/z.img') && is_dir($root . '/.fog-pull/10')
+    && [] === array_diff((array)scandir($root . '/.fog-pull/10'), ['.', '..'])
 );
 list($code, $lines) = $runChild(
     ['image' => 10, 'root' => $root, 'folder' => 'img', 'manifest' => [$entry('z.img', 'zzzz')], 'cached' => []],
@@ -1010,14 +1040,19 @@ fwrite($pipes[0], json_encode(['file' => 'missing.img', 'size' => 4]) . "\ngone"
 $tail = [];
 while (false !== ($l = fgets($pipes[1]))) {
     $tail[] = json_decode($l, true);
+    // The child waits for the move line after "ready".
+    if (isset($tail[count($tail) - 1]['ready'])) {
+        fwrite($pipes[0], "{\"move\":true}\n");
+    }
 }
 fclose($pipes[0]);
 fclose($pipes[1]);
 $exit = proc_close($proc);
 $t->check(
-    'the script: 5000 have, 1 need, then wrote and done, exit 0, no deadlock',
+    'the script: 5000 have, 1 need, then wrote, ready, moved and done, exit 0, no deadlock',
     5000 === $have && ['missing.img'] === $need && 'missing.img' === ($tail[0]['wrote'] ?? null)
-    && ['done' => true] === ($tail[1] ?? null) && 0 === $exit && microtime(true) - $t0 < 60
+    && ['staged' => 1, 'extra' => 0] === ($tail[1]['ready'] ?? null) && 'missing.img' === ($tail[2]['moved'] ?? null)
+    && ['done' => true] === ($tail[3] ?? null) && 0 === $exit && microtime(true) - $t0 < 60
 );
 $proc = proc_open([PHP_BINARY, $script], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
 fwrite($pipes[0], "not a job\n");

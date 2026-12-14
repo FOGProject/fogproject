@@ -81,6 +81,7 @@ class RoleManagement extends FOGPage
             'ipxe' => _('iPXE Menu'),
             'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
+            'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'task' => _('Tasks'),
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),

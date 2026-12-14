@@ -114,7 +114,7 @@ if ($sqlite) {
     );
     // The two tables as the installer makes them: steps 558 and 519.
     $schema = (string)file_get_contents($repo . '/packages/web/commons/schema.php');
-    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '563' => 'imageRestore'] as $step => $table) {
+    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore'] as $step => $table) {
         if (!preg_match('/\n\/\/ ' . $step . '\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
             fwrite(STDERR, "FAIL: step $step not found in schema.php\n");
             exit(1);

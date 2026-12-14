@@ -16,7 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 
 /**
- * One restore request of the archive tier (schema step 563, #2331).
+ * One restore request of the archive tier (schema step 564, #2331).
  *
  * The request route writes the row with the state `queued`, beside the new
  * (disabled) image it made. The state is queued, running, placing, done or
