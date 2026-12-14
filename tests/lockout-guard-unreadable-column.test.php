@@ -152,6 +152,12 @@ class ColumnFakeDB
         return 1;
     }
 
+    /** A new row was written: save() reads this after an upsert (#2844). */
+    public function affectedRows()
+    {
+        return 1;
+    }
+
     public function fetch($mode = null, $type = '')
     {
         return $this;

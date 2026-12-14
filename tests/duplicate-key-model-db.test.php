@@ -21,8 +21,8 @@
  *     index.
  *  3. The mode is narrow: an object WITHOUT plainInsert() still upserts (the
  *     internal callers rely on it: Host::setModuleState), an object that
- *     names an id keeps the upsert, and the old insertId = 0 path still
- *     returns false.
+ *     names an id keeps the upsert, and a no-change upsert keeps the
+ *     existing row's id (#2844; it used to return false).
  *  4. The exception, the history table and the logs never hold the entry
  *     value, for a user, an API token and a FOS secret (F1), with the quiet
  *     duplicate path on and with throwOnQueryError on.
@@ -204,11 +204,13 @@ try {
 }
 $t->check('an object with an id and no row keeps the upsert', 'threw' !== $idSave);
 
-// The old insertId = 0 path: an upsert that changes nothing returns false, as before.
+// #2844: an upsert that changes nothing keeps the existing row's id and is a
+// success (it used to be insertId 0 and false).
 $pdo->exec('DELETE FROM `imageTypes`');
 $pdo->exec("INSERT INTO `imageTypes` (`imageTypeName`, `imageTypeValue`) VALUES ('Same', 'k2')");
+$sameId = (int)$pdo->query("SELECT `imageTypeID` FROM `imageTypes` WHERE `imageTypeValue` = 'k2'")->fetchColumn();
 $same = $modelOf('ImageType')->set('name', 'Same')->set('type', 'k2');
-$t->check('a no-change upsert (insertId 0) still returns false', false === $same->save());
+$t->check('a no-change upsert is a success with the existing id', false !== $same->save() && $sameId === (int)$same->get('id'));
 $same = $modelOf('ImageType')->set('name', 'Same')->set('type', 'k2')->plainInsert();
 $caught = false;
 try {

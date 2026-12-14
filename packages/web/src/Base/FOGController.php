@@ -1575,6 +1575,23 @@ abstract class FOGController extends FOGBase
                 // Only for a new object; an id that names no row keeps the
                 // upsert it always had.
                 $plainInsert = $isNew && $this->plainInsertCreate;
+                if (!$plainInsert) {
+                    // #2844: when the unique key meets an existing row and
+                    // no value differs, the server reports insertId() 0, and
+                    // the "no valid ID" check below fails a save that stored
+                    // the data. LAST_INSERT_ID(expr) sets the value
+                    // insertId() returns (MySQL and MariaDB), so the existing
+                    // row's id comes back, changed or not. A real insert
+                    // still returns its new id. The server counts rows 1 for
+                    // an insert, 2 for a changed duplicate and 0 for an
+                    // unchanged one (save() reads that below).
+                    $idColumn = trim($this->databaseFields['id']);
+                    $updateData[] = sprintf(
+                        '`%s`=LAST_INSERT_ID(`%s`)',
+                        $idColumn,
+                        $idColumn
+                    );
+                }
                 $query = sprintf(
                     $this->insertQueryTemplate,
                     $this->databaseTable,
@@ -1612,6 +1629,11 @@ abstract class FOGController extends FOGBase
             } finally {
                 PDODB::$quietDuplicateKey = $wasQuiet;
             }
+            // #2844: read the row count first, before any other query on
+            // the shared handle replaces it. Only the upsert reads it.
+            $upsertRows = (!$isExisting && !$plainInsert)
+                ? self::$DB->affectedRows()
+                : null;
             // Read the failure before anything else runs a query on the
             // shared handle and replaces it (manifest() asks the server for
             // its version). Only for a plain INSERT: every other save reads
@@ -1655,6 +1677,24 @@ abstract class FOGController extends FOGBase
              */
             if (self::$DB->error) {
                 throw new \Exception((string) self::$DB->error);
+            }
+            // #2844: an upsert that met an existing row and changed nothing
+            // reports 0 rows, and LAST_INSERT_ID() gave insertId() that row's
+            // id. Like an existing object with no change (above), it is a
+            // clean save: no history line and no audit row.
+            if (!$isExisting && !$plainInsert && 0 === (int)$upsertRows) {
+                $existingId = (int)self::$DB->insertId();
+                if ($existingId > 0) {
+                    if (false === filter_var(
+                        $this->get('id'),
+                        FILTER_VALIDATE_INT,
+                        ['options' => ['min_range' => 1]]
+                    )) {
+                        $this->set('id', $existingId);
+                    }
+                    $this->_savedClean();
+                    return $this;
+                }
             }
             // An UPDATE that matched no row is a success only if the row is
             // still there: MySQL also counts 0 when every value was already
