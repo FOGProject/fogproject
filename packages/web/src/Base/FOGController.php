@@ -1630,8 +1630,10 @@ abstract class FOGController extends FOGBase
                 PDODB::$quietDuplicateKey = $wasQuiet;
             }
             // #2844: read the row count first, before any other query on
-            // the shared handle replaces it.
-            $upsertRows = self::$DB->affectedRows();
+            // the shared handle replaces it. Only the upsert reads it.
+            $upsertRows = (!$isExisting && !$plainInsert)
+                ? self::$DB->affectedRows()
+                : null;
             // Read the failure before anything else runs a query on the
             // shared handle and replaces it (manifest() asks the server for
             // its version). Only for a plain INSERT: every other save reads
