@@ -349,13 +349,31 @@ the clashing fields in `errors[]`, and nothing written. The name check keeps
 its own answer, 409 `request.conflict`. Evidence: `tests/api-duplicate-create-409-db.test.php`
 runs the imagetype case through the real router on both prefixes, and
 `tests/duplicate-key-model-db.test.php` covers every unique key of every REST
-class. Updates keep their path: an update onto a taken unique value still
-answers 500 (scorecard gap 19). Two outcomes change with it, with no status,
+class. Updates kept their path in 1.7.2 at first: an update onto a taken unique
+value answered 500 (scorecard gap 19). Batch C1 changes that, see the next
+paragraph. Two outcomes change with it, with no status,
 key, type or envelope change: an import row that hits a non-name unique key is
 now a per-row failure in the 202 warning (it overwrote the row and counted as a
 success), and the web UI Add pages show their own failure message ('Add X
 failed!', or 'Database Update Failed' on the storage group and sync path pages)
 with the field names as a 400 (they overwrote the row).
+
+**Two more unversioned status changes (2026-12-14, batch C1, scorecard gaps 19
+and 43).** Tom approved both on 2026-12-14. First, an update (`PUT` or `PATCH
+/{class}/{id}`, and `PUT /{class}/join`) onto a unique value another row holds
+answered 500 `server.internal`, because `FOGController::save()` swallowed MySQL
+error 1062 on an UPDATE and returned false. It now throws the same
+`DuplicateKey` as a create, and the router answers 409 `resource.duplicate` on
+both prefixes. A clash on the name keeps 409 `request.conflict`. Another
+database error keeps 500. The update path also logged and recorded the value the
+caller sent (for example a token hash); it is now as quiet as the create path.
+Second, `POST /group/join` with a `hosts` that is not a list (a non-empty
+string, a non-zero number, `true` or an object) threw a `TypeError` after the
+first group was created, and answered 500. It now answers 400
+`validation.invalid` before any write (422 on v1, as every `validation.*` code).
+`PUT /group/join` is unchanged. The generic task create on v1 now answers 405
+(`POST /api/v1/task`); that is a v1 change and needs no exception here, and the
+unversioned route keeps its answer.
 
 **A second status change on the same code: a host write with a MAC another host
 owns (2026-12-13, #2763).** Tom approved it on 2026-12-13. `POST /host`, `PUT` or

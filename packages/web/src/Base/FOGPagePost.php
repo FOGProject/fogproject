@@ -26,6 +26,7 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
 use FOG\Items\Site;
@@ -710,8 +711,12 @@ trait FOGPagePost
             // 403 and not a 400 or a 500.
             $code = self::failureCode($e, $serverFault, true);
             $hook = $hookBase . '_FAIL';
+            // #2756: a duplicate unique key names the field, never the value
+            // or the schema (the exception's own sentence).
             $body = [
-                'error' => $e->getMessage(),
+                'error' => $e instanceof DuplicateKey
+                    ? $e->sentence()
+                    : $e->getMessage(),
                 'title' => $failTitle
             ];
             // `error` and `title` stay for an old cached script, which shows
