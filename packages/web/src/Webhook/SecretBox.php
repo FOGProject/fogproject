@@ -13,7 +13,6 @@
 
 namespace FOG\Webhook;
 
-use FOG\Base\FOGBase;
 use FOG\Util\PkiSecret;
 
 /**
@@ -35,12 +34,11 @@ use FOG\Util\PkiSecret;
 class SecretBox
 {
     /**
-     * The cipher, named at every call. aesdecrypt() defaults to a 128-bit
-     * cipher, which would turn a 256-bit ciphertext into garbage.
+     * The key file under secrets/, named once for every read.
      *
      * @var string
      */
-    const CIPHER = 'aes-256-cbc';
+    const KEY_FILE = 'webhook.key';
 
     /**
      * The key: 64 hex characters from the installer's key file.
@@ -53,7 +51,7 @@ class SecretBox
      */
     public static function key()
     {
-        return PkiSecret::read('webhook.key');
+        return PkiSecret::read(self::KEY_FILE);
     }
 
     /**
@@ -68,18 +66,17 @@ class SecretBox
      */
     public static function encrypt($secret)
     {
-        $key = self::key();
-        if (null === $key) {
+        $sealed = PkiSecret::seal(self::KEY_FILE, (string)$secret);
+        if (null === $sealed) {
             throw new \RuntimeException('webhook key file is missing or bad');
         }
-        return FOGBase::aesencrypt((string)$secret, $key, self::CIPHER);
+        return $sealed;
     }
 
     /**
      * Decrypts one stored secret.
      *
-     * The ciphertext is checked for shape first, because aesdecrypt()
-     * answers a malformed one with exit().
+     * PkiSecret::open() checks the ciphertext's shape before it decrypts.
      *
      * @param string|null $stored The stored ciphertext.
      *
@@ -88,20 +85,7 @@ class SecretBox
      */
     public static function decrypt($stored)
     {
-        $key = self::key();
-        if (null === $key
-            || 1 !== preg_match(
-                '/^[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/',
-                (string)$stored
-            )
-        ) {
-            return null;
-        }
-        $secret = FOGBase::aesdecrypt(
-            (string)$stored,
-            hex2bin($key),
-            self::CIPHER
-        );
+        $secret = PkiSecret::open(self::KEY_FILE, $stored);
         return '' === $secret ? null : $secret;
     }
 

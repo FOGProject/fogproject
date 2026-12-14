@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Util\PkiSecret;
 
 /**
  * One named secret of the FOS secret store (#2607).
@@ -56,12 +57,6 @@ class FosSecret extends FOGController
      * @var int
      */
     const MAX_BYTES = 4096;
-    /**
-     * The cipher of the stored value.
-     *
-     * @var string
-     */
-    const CIPHER = 'aes-256-cbc';
     /**
      * The table.
      *
@@ -118,17 +113,16 @@ class FosSecret extends FOGController
      */
     public static function seal(string $value): ?string
     {
-        $key = BootPin::revealKey();
-        if (null === $key || '' === $value || strlen($value) > self::MAX_BYTES) {
+        if ('' === $value || strlen($value) > self::MAX_BYTES) {
             return null;
         }
-        return self::aesencrypt(base64_encode($value), $key, self::CIPHER);
+        return PkiSecret::seal(BootPin::KEY_FILE, base64_encode($value));
     }
     /**
      * Opens a stored value.
      *
-     * The shape is checked first, because aesdecrypt() answers a malformed
-     * ciphertext with exit(). CBC with no padding returns garbage under a
+     * PkiSecret::open() checks the ciphertext's shape before it decrypts.
+     * CBC with no padding returns garbage under a
      * wrong key, so the result must also be strict base64.
      *
      * @param mixed $stored the fsValue column
@@ -137,20 +131,10 @@ class FosSecret extends FOGController
      */
     public static function open($stored): ?string
     {
-        $key = BootPin::revealKey();
-        if (null === $key
-            || 1 !== preg_match(
-                '/^[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/',
-                (string)$stored
-            )
-        ) {
+        $b64 = PkiSecret::open(BootPin::KEY_FILE, $stored);
+        if (null === $b64) {
             return null;
         }
-        $b64 = (string)self::aesdecrypt(
-            (string)$stored,
-            self::hex2bin($key),
-            self::CIPHER
-        );
         $value = base64_decode($b64, true);
         if (false === $value || '' === $value || base64_encode($value) !== $b64) {
             return null;

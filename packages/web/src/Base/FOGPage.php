@@ -3913,6 +3913,8 @@ abstract class FOGPage extends FOGBase
         $extra = '';
         if ($this->obj instanceof Group) {
             $extra .= '<br/>';
+            // Posted to sub=delete, which deletes the member hosts. An edit
+            // save never reads it, so it opts out (#2748).
             $extra .= self::makeLabel(
                 'col-form-label',
                 'andHosts',
@@ -3921,7 +3923,13 @@ abstract class FOGPage extends FOGBase
                     'andHosts',
                     '',
                     'checkbox',
-                    'andHosts'
+                    'andHosts',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
                 )
                 . ' '
                 . _('Delete associated hosts')
@@ -6569,6 +6577,21 @@ abstract class FOGPage extends FOGBase
         return ' data-fog-field="' . \Initiator::e($key) . '"';
     }
     /**
+     * The fogField() attribute when $declare is true, else ''.
+     *
+     * For a form that the create page and the edit page share: the edit page
+     * declares the key, and the create form emits no attribute (#2748).
+     *
+     * @param bool   $declare true on the edit page.
+     * @param string $key     The $databaseFields key the input writes.
+     *
+     * @return string
+     */
+    public static function fogFieldIf(bool $declare, string $key): string
+    {
+        return $declare ? self::fogField($key) : '';
+    }
+    /**
      * Raw attribute text for an edit input that is not one model column.
      *
      * For a password confirm, a file upload, an "ignore" toggle, or a value
@@ -6668,10 +6691,11 @@ abstract class FOGPage extends FOGBase
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        // The cron form writes a power management row, never a column of
-        // the page's own object, so its inputs opt out (#2748). The
-        // on-demand form posts to a task and is left as it was.
-        $noField = $ondemand ? '' : self::fogNoField();
+        // Neither form writes a column of the page's own object, so every
+        // input opts out (#2748). The cron form writes a power management
+        // row. The on-demand form fans out to the member hosts (Wake On LAN,
+        // or one power management row each).
+        $noField = self::fogNoField();
         $actionSelector = (new PowerManagementManager())->getActionSelect(
             $action,
             false,
@@ -8829,6 +8853,8 @@ abstract class FOGPage extends FOGBase
      * @param int    $onlyID     One object id to export, or 0 for every row.
      *                           exportRow() uses it. The id is ANDed into the
      *                           WHERE beside the scope boundary.
+     * @param int    $memberOf   Host rows only: the hosts in this group, or 0
+     *                           for every row. ANDed the same way.
      *
      * @return array [string[] $headers, array $data, bool $truncated]
      */
@@ -8836,7 +8862,8 @@ abstract class FOGPage extends FOGBase
         array $request,
         array $keepSecrets,
         array $scopes = [],
-        int $onlyID = 0
+        int $onlyID = 0,
+        int $memberOf = 0
     ) {
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns($keepSecrets);
@@ -8858,6 +8885,18 @@ abstract class FOGPage extends FOGBase
             $scopeWhere = null === $scopeWhere
                 ? $idWhere
                 : $scopeWhere . ' AND ' . $idWhere;
+        }
+        if ($memberOf > 0) {
+            // An int, so it is safe in the SQL text.
+            $where = sprintf(
+                '`%s`.`%s` IN (SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = %d)',
+                $table,
+                $tableID,
+                $memberOf
+            );
+            $scopeWhere = null === $scopeWhere
+                ? $where
+                : $scopeWhere . ' AND ' . $where;
         }
         $result = FOGManagerController::complex(
             $request,
@@ -8945,14 +8984,39 @@ abstract class FOGPage extends FOGBase
         string $scopeClass,
         bool &$truncated
     ): string {
-        list($headers, $data, $truncated) = $this->_exportRows(
+        return self::exportGroupJson($this, $scopeClass, 0, $truncated);
+    }
+    /**
+     * exportJson() narrowed to one host group (ADR 0055 D10).
+     *
+     * For the host class: the hosts in the group. For the group class: the
+     * group itself. The narrowing is ANDed beside the site boundary, so it
+     * can only remove rows. Static, so it is not a page sub.
+     *
+     * @param FOGPage $page       The page of the class.
+     * @param string  $scopeClass The route class to scope the rows as.
+     * @param int     $groupID    The group, or 0 for every row.
+     * @param bool    $truncated  Set true when the row cap cut the export.
+     *
+     * @return string
+     */
+    public static function exportGroupJson(
+        FOGPage $page,
+        string $scopeClass,
+        int $groupID,
+        bool &$truncated
+    ): string {
+        $isGroup = 'group' === $scopeClass;
+        list($headers, $data, $truncated) = $page->_exportRows(
             ['start' => 0, 'length' => -1],
             [],
-            [$scopeClass]
+            [$scopeClass],
+            $isGroup ? $groupID : 0,
+            $isGroup ? 0 : $groupID
         );
         $data = Route::siteScopedRows($scopeClass, $data);
         return self::exportJsonDocument(
-            $this->node,
+            $page->node,
             $headers,
             $data,
             $truncated

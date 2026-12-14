@@ -945,6 +945,14 @@ msgstr "この名前のホストは既に存在します！"
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
+#, fuzzy
+msgid "A host group name. Only that group."
+msgstr "このグループは既にサブネットグループで使用されています。"
+
+#, fuzzy
+msgid "A host group name. Only the hosts in that group."
+msgstr "このグループは既にサブネットグループで使用されています。"
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "指定期間内にイメージ処理されたホストは現在のものとして扱われます。それ以外は終了日を基準に遡って判定されます。"
 
@@ -3276,6 +3284,10 @@ msgstr "Chocolatey パッケージソース"
 
 #, fuzzy
 msgid "Choose a group"
+msgstr "イメージをストレージグループへ"
+
+#, fuzzy
+msgid "Choose a group."
 msgstr "イメージをストレージグループへ"
 
 #, fuzzy
@@ -6806,6 +6818,10 @@ msgstr "ホストを追加しました！"
 msgid "Host devices"
 msgstr "システム概要"
 
+#, fuzzy
+msgid "Host group"
+msgstr "ホスト数"
+
 msgid "Host has no active task to cancel"
 msgstr "このホストにはキャンセルできる実行中のタスクがありません"
 
@@ -9633,6 +9649,14 @@ msgid "No group exists with that ID"
 msgstr "この名前のストレージグループは既に存在します！"
 
 #, fuzzy
+msgid "No group has the name in group."
+msgstr "個人設定を保存しました。"
+
+#, fuzzy
+msgid "No group has this name."
+msgstr "個人設定を保存しました。"
+
+#, fuzzy
 msgid "No group matches."
 msgstr "グループ別の一致結果。"
 
@@ -11707,6 +11731,14 @@ msgstr ""
 msgid "Pull Fail"
 msgstr "プラグインのインストールに失敗しました"
 
+#, fuzzy
+msgid "Pull Group Fail"
+msgstr "プラグインのインストールに失敗しました"
+
+#, fuzzy
+msgid "Pull Group Success"
+msgstr "アクセス"
+
 msgid "Pull Pick Fail"
 msgstr ""
 
@@ -11722,6 +11754,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull group"
+msgstr "グループ"
+
+#, fuzzy
 msgid "Pull images over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
 
@@ -11730,6 +11766,9 @@ msgid "Pull into storage group"
 msgstr "スナップインをストレージグループへ"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -13600,6 +13639,10 @@ msgid "Show password"
 msgstr "パスワードを表示"
 
 #, fuzzy
+msgid "Show source groups"
+msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
 msgid "Show source images"
 msgstr "該当するユーザーが存在しません。"
 
@@ -14128,6 +14171,10 @@ msgstr "簡潔で分かりやすい説明を入力してください。"
 
 msgid "Source"
 msgstr "ソース"
+
+#, fuzzy
+msgid "Source Groups Fail"
+msgstr "イメージ処理に失敗しました"
 
 #, fuzzy
 msgid "Source Images Fail"
@@ -16042,6 +16089,10 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The import failed: %s."
 msgstr "インポートに失敗しました！"
 
+#, fuzzy
+msgid "The import is not available."
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
 msgstr ""
 
@@ -16930,6 +16981,10 @@ msgid "The source does not list this image."
 msgstr "ファイルが存在しません"
 
 #, fuzzy
+msgid "The source has no group with this name."
+msgstr "このサーバーはマスターノードではありません"
+
+#, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
@@ -16952,6 +17007,10 @@ msgstr ""
 msgid "The source sent a grant that cannot be used."
 msgstr "ファイルまたはパスにアクセスできません"
 
+#, fuzzy
+msgid "The source server cut the export short. Nothing was imported."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
 #, fuzzy, php-format
 msgid "The source server did not answer as expected: %s"
 msgstr "アーカイブを想定どおりに展開できませんでした。"
@@ -16973,6 +17032,10 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 #, fuzzy
 msgid "The source server sent a list that cannot be read."
+msgstr "存在せず、作成することもできません"
+
+#, fuzzy
+msgid "The source server sent an export that cannot be read."
 msgstr "存在せず、作成することもできません"
 
 msgid "The stable machine key, such as host.not_found or validation.required."

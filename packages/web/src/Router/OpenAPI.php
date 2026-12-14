@@ -3483,7 +3483,20 @@ class OpenAPI extends FOGBase
                                 ]
                             ]
                         ]
-                    ]
+                    ] + (in_array($class, ['host', 'group'], true)
+                        ? ['404' => ['description' => _('No group has the name in group.')]]
+                        : []),
+                    in_array($class, ['host', 'group'], true)
+                        ? [[
+                            'name' => 'group',
+                            'in' => 'query',
+                            'required' => false,
+                            'description' => 'host' === $class
+                                ? _('A host group name. Only the hosts in that group.')
+                                : _('A host group name. Only that group.'),
+                            'schema' => ['type' => 'string']
+                        ]]
+                        : []
                 )
             ];
             $paths['/' . $class . '/import'] = [
@@ -8084,6 +8097,15 @@ class OpenAPI extends FOGBase
             'description' => _('The plaintext signing secret, 64 hex '
                 . 'characters. It is in this answer only.')
         ];
+        // v1 sends zoned RFC 3339, null in the storage boundary window; the
+        // unversioned document is frozen (ADR 0050) and keeps the plain string.
+        $attemptTime = ['type' => 'string'];
+        $nextAttempt = ['type' => 'string', 'nullable' => true];
+        if (self::$_v1) {
+            $attemptTime['format'] = 'date-time';
+            $attemptTime['nullable'] = true;
+            $nextAttempt['format'] = 'date-time';
+        }
         $delivery = [
             'type' => 'object',
             'properties' => [
@@ -8098,7 +8120,7 @@ class OpenAPI extends FOGBase
                     'items' => [
                         'type' => 'object',
                         'properties' => [
-                            'time' => ['type' => 'string'],
+                            'time' => $attemptTime,
                             'status' => ['type' => 'integer', 'description' => _('The HTTP status, or 0 when no answer came.')],
                             'durationMs' => ['type' => 'integer'],
                             'error' => [
@@ -8113,7 +8135,7 @@ class OpenAPI extends FOGBase
                         ]
                     ]
                 ],
-                'nextAttempt' => ['type' => 'string', 'nullable' => true],
+                'nextAttempt' => $nextAttempt,
                 'lastStatus' => ['type' => 'integer', 'nullable' => true],
                 'lastDurationMs' => ['type' => 'integer', 'nullable' => true],
                 'lastResponse' => [

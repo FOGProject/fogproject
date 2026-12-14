@@ -24,6 +24,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
+use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
@@ -7541,7 +7542,41 @@ class Route extends FOGBase
             self::_sendWebhookProblem($e);
             return;
         }
+        // v1 only: attempts[].time leaves as zoned RFC 3339, like every other
+        // v1 date-time. The unversioned wire keeps the stored string (ADR 0050).
+        if (Problem::$strict) {
+            $rows = self::_v1DeliveryTimes($rows);
+        }
         self::_webhookPrintList($rows, $total, $start, $length, 'webhookdelivery');
+    }
+    /**
+     * Rewrites attempts[].time of delivery rows to v1 spelling.
+     *
+     * webhookAttempts.watTime is a DATETIME, so V1Shape::dateTimeOut() reads
+     * it with the same zone context every other v1 date-time uses. A value it
+     * cannot place (the boundary window) answers null, as elsewhere on v1.
+     * nextAttempt is not done here: _v1Shape() already shapes it, because it
+     * is a databaseFields key of WebhookDelivery (wdlNextAttempt).
+     *
+     * @param array $rows The rows Endpoints::deliveries() built.
+     *
+     * @return array
+     */
+    private static function _v1DeliveryTimes(array $rows)
+    {
+        $ctx = self::_v1Context();
+        foreach ($rows as &$row) {
+            // Endpoints::deliveries() always sets 'attempts' to an array.
+            foreach ($row['attempts'] as $i => $attempt) {
+                $row['attempts'][$i]['time'] = V1Shape::dateTimeOut(
+                    $attempt['time'],
+                    V1Shape::DATETIME,
+                    $ctx
+                );
+            }
+        }
+        unset($row);
+        return $rows;
     }
     /**
      * Puts a dead or delivered delivery back to pending. The sender sends it
@@ -7755,7 +7790,34 @@ class Route extends FOGBase
                 return;
             }
             $truncated = false;
-            $document = $page->exportJson(strtolower((string)$class), $truncated);
+            $scope = strtolower((string)$class);
+            // ?group=<name> narrows a host export to the group's hosts and a
+            // group export to the group (ADR 0055 D10). An unknown name is a
+            // 404, never an export of every row.
+            $groupName = trim((string)self::queryParam('group'));
+            if ('' !== $groupName && in_array($scope, ['host', 'group'], true)) {
+                $st = self::$DB->link()->prepare(
+                    'SELECT `groupID` FROM `groups` WHERE `groupName` = :n LIMIT 1'
+                );
+                $st->execute([':n' => $groupName]);
+                $groupID = (int)$st->fetchColumn();
+                // A group outside the caller's site scope answers as unknown,
+                // so the name of a group cannot be probed.
+                $inScope = Authorization::scopedObjectIDs('group');
+                if (is_array($inScope) && !in_array($groupID, array_map('intval', $inScope), true)) {
+                    $groupID = 0;
+                }
+                if ($groupID < 1) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        json_encode(['error' => _('No group has this name.')])
+                    );
+                    return;
+                }
+                $document = FOGPage::exportGroupJson($page, $scope, $groupID, $truncated);
+            } else {
+                $document = $page->exportJson($scope, $truncated);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
             return;

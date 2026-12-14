@@ -156,7 +156,14 @@ class BootPin extends FOGController
      *
      * @var string
      */
-    const REVEAL_CIPHER = 'aes-256-cbc';
+    const REVEAL_CIPHER = PkiSecret::CIPHER;
+
+    /**
+     * The Reveal PIN key file under secrets/. FosSecret seals under it too.
+     *
+     * @var string
+     */
+    const KEY_FILE = 'bootpin.key';
 
     /**
      * The table.
@@ -222,7 +229,7 @@ class BootPin extends FOGController
      */
     public static function revealKey()
     {
-        return PkiSecret::read('bootpin.key');
+        return PkiSecret::read(self::KEY_FILE);
     }
 
     /**
@@ -234,18 +241,14 @@ class BootPin extends FOGController
      */
     public static function sealPin($pin)
     {
-        $key = self::revealKey();
-        if (null === $key) {
-            return null;
-        }
-        return self::aesencrypt((string)$pin, $key, self::REVEAL_CIPHER);
+        return PkiSecret::seal(self::KEY_FILE, (string)$pin);
     }
 
     /**
      * Decrypts a stored Reveal PIN copy, and proves it is this row's PIN.
      *
-     * The ciphertext is checked for shape first, because aesdecrypt() answers
-     * a malformed one with exit(). The result is then compared with the
+     * PkiSecret::open() checks the ciphertext's shape before it decrypts.
+     * The result is then compared with the
      * stored hash: CBC with no padding returns garbage under a wrong key
      * rather than failing, and garbage must never be shown as a PIN.
      *
@@ -256,20 +259,10 @@ class BootPin extends FOGController
      */
     public static function openPin($secret, $hash)
     {
-        $key = self::revealKey();
-        if (null === $key
-            || 1 !== preg_match(
-                '/^[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/',
-                (string)$secret
-            )
-        ) {
+        $pin = PkiSecret::open(self::KEY_FILE, $secret);
+        if (null === $pin) {
             return null;
         }
-        $pin = self::aesdecrypt(
-            (string)$secret,
-            self::hex2bin($key),
-            self::REVEAL_CIPHER
-        );
         return hash_equals((string)$hash, self::hashPin($pin)) ? $pin : null;
     }
 

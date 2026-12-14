@@ -350,6 +350,8 @@ foreach ([['dead', 6], ['delivered', 1], ['pending', 0]] as $i => $s) {
 $at->execute([$delivery['dead'], 500, 120, 'first answer', '']);
 $at->execute([$delivery['dead'], 503, 250, 'upstream said: <b>down</b>', 'late failure']);
 $at->execute([$delivery['delivered'], 200, 30, null, '']);
+// A pending delivery waits for its next attempt: a stored, zone-less value.
+$pdo->exec("UPDATE `webhookDeliveries` SET `wdlNextAttempt` = '2026-03-04 05:06:07' WHERE `wdlID` = " . $delivery['pending']);
 foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
     $r = $req('GET', $prefix . "webhook/$id1/deliveries");
     $b = $json($r);
@@ -359,7 +361,16 @@ foreach (['/fog/' => false, '/fog/api/v1/' => true] as $prefix => $v1) {
     $t->check("{$prefix} a row has the delivery id, event id, type, state, attempts, next attempt, last status and duration", ['id', 'eventId', 'type', 'state', 'attemptCount', 'nextAttempt', 'lastStatus', 'lastDurationMs', 'attempts'] === array_slice(array_keys($deadRow), 0, 9) && 'dead' === $deadRow['state'] && 2 === $deadRow['attemptCount'] && 'task.failed' === $deadRow['type'] && 503 === $deadRow['lastStatus'] && 250 === $deadRow['lastDurationMs'] && null === $deadRow['nextAttempt']);
     $t->check("{$prefix} the caller with edit sees the last response snippet", 'upstream said: <b>down</b>' === ($deadRow['lastResponse'] ?? null));
     $list = $deadRow['attempts'] ?? [];
-    $t->check("{$prefix} attempts lists every attempt, newest first, with time, status, duration, error and response", 2 === count($list) && [503, 500] === array_column($list, 'status') && [250, 120] === array_column($list, 'durationMs') && ['late failure', ''] === array_column($list, 'error') && 'upstream said: <b>down</b>' === ($list[0]['response'] ?? null) && 'first answer' === ($list[1]['response'] ?? null) && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)($list[0]['time'] ?? '')));
+    $t->check("{$prefix} attempts lists every attempt, newest first, with time, status, duration, error and response", 2 === count($list) && [503, 500] === array_column($list, 'status') && [250, 120] === array_column($list, 'durationMs') && ['late failure', ''] === array_column($list, 'error') && 'upstream said: <b>down</b>' === ($list[0]['response'] ?? null) && 'first answer' === ($list[1]['response'] ?? null));
+    // #2818: v1 sends the two times as zoned RFC 3339 (like every v1
+    // date-time); the unversioned wire (ADR 0050) keeps the stored string.
+    $wire = $v1 ? '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/' : '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/';
+    $t->check("{$prefix} attempts[].time is " . ($v1 ? 'zoned ISO-8601 (...Z)' : 'the stored string'), 1 === preg_match($wire, (string)($list[0]['time'] ?? '')) && 1 === preg_match($wire, (string)($list[1]['time'] ?? '')));
+    if ($v1) {
+        $t->check("{$prefix} nextAttempt is zoned ISO-8601 (...Z) for a pending delivery", 1 === preg_match($wire, (string)($rows[0]['nextAttempt'] ?? '')));
+    } else {
+        $t->check("{$prefix} nextAttempt is the stored string for a pending delivery", '2026-03-04 05:06:07' === ($rows[0]['nextAttempt'] ?? null));
+    }
     $t->check("{$prefix} a delivery with no attempt has an empty attempts list", [] === ($rows[0]['attempts'] ?? null));
     $t->check("{$prefix} a delivery with no attempt has null last status and duration", array_key_exists('lastStatus', $rows[0] ?? []) && null === $rows[0]['lastStatus'] && null === $rows[0]['lastDurationMs']);
 }

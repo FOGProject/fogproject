@@ -246,12 +246,16 @@ class Authorization extends FOGBase
         // listed, so the sub map and not the naming convention decides. Edit
         // covers the pin confirm, the token and the image actions. Pick also
         // creates an image, so it needs image.create too: that check is in
-        // the handler, because one route holds one permission.
+        // the handler, because one route holds one permission. Pull group
+        // (slice 3c) imports a group and hosts, so it also needs group.create
+        // and host.create, checked in its handler the same way.
         'remoteserver' => [
             '' => 'remoteserver.view',
             'list' => 'remoteserver.view',
             'getremoteserverlist' => 'remoteserver.view',
             'getremoteimages' => 'remoteserver.view',
+            'getremotegroups' => 'remoteserver.view',
+            'pullgroup' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
             'confirmpin' => 'remoteserver.edit',
             'settoken' => 'remoteserver.edit',

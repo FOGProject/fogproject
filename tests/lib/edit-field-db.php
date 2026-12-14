@@ -6,6 +6,7 @@
  * edit-field-image-db.test.php, edit-field-snapin-db.test.php,
  * edit-field-storagenode-db.test.php and edit-field-ipxe-db.test.php, and in
  * slice 4a edit-field-{bundle,module,site,storagegroup,syncpath,usergroup}-db
+ * and in slice 4b edit-field-{group,regprofile,software}-db
  * (through efdGeneralChecks() and efdStaleConflict() below), prove,
  * against a real database and through the page's own edit() and editPost(),
  * that each data-fog-field tag on an edit input names the column the input
@@ -537,6 +538,21 @@ function efdKeys($model)
 require_once __DIR__ . '/edit-field-optouts.php';
 
 /**
+ * Empty a list of tables, for a seed.
+ *
+ * @param \PDO  $pdo    the connection
+ * @param array $tables the table names (literals from the test)
+ *
+ * @return void
+ */
+function efdClear(\PDO $pdo, array $tables)
+{
+    foreach ($tables as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+}
+
+/**
  * What a post of an opt-out input may write, from the pinned allowlist.
  *
  * @param string $class the page class name in RATCHET_OPTOUTS, such as Site
@@ -615,7 +631,9 @@ function efdSeededPost(\PDO $pdo, array $cfg, $checked, array $post)
  * table, idCol, seed (fn(\PDO, bool $checked)), names (the input names the
  * form posts), known (name => value or fn($current), as efdChanged()),
  * siblings (tables an edit may also write, default ['history']), states
- * (list of $checked values, default [true, false]).
+ * (list of $checked values, default [true, false]), alsoWrites (model key =>
+ * ['columns' => raw columns, 'tables' => tables] that saving a DECLARED input
+ * also writes, besides its own column).
  *
  * @param FogChecks $t   the checks
  * @param \PDO      $pdo the connection
@@ -680,13 +698,20 @@ function efdGeneralChecks(FogChecks $t, \PDO $pdo, array $cfg)
             );
             $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
             if (null !== $tagged) {
+                // A declared input's own side effects, named by the page's
+                // config: raw columns of the row and other tables its save
+                // also writes (RegProfile's menu entry).
+                $also = ($cfg['alsoWrites'] ?? [])[$tagged] ?? ['columns' => [], 'tables' => []];
+                $columns = array_merge([$map[$tagged] ?? '?'], $also['columns']);
+                sort($columns);
                 $t->check(
-                    "$what writes exactly the column of $tagged (" . ($map[$tagged] ?? '?') . ")$shown",
-                    isset($map[$tagged]) && 202 === $status && [$map[$tagged]] === $changed
+                    "$what writes exactly the column of $tagged (" . implode(',', $columns) . ")$shown",
+                    isset($map[$tagged]) && 202 === $status && $columns === $changed
                 );
                 $t->check(
-                    "$what writes no other table but the audit row" . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
-                    [] === array_diff($sib, $audit)
+                    "$what writes no other table but the audit row" . ($also['tables'] ? ' and ' . implode(',', $also['tables']) : '')
+                    . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+                    [] === array_diff($sib, $audit, $also['tables'])
                 );
             } else {
                 $writes = efdOptOut($cfg['optClass'], $r['name'], $map);
