@@ -957,7 +957,7 @@ $t->check(
 );
 $p = $page('updategenerationPost', 130, 5, 'image.view,image.edit', json_encode(['protected' => '1', 'label' => 'page label']));
 $t->check(
-    'page update: 200, protected and labelled, got ' . ($p['code'] ?? '?') . ' ' . substr((string)($p['body'] ?? ''), 0, 200)
+    'page update: 200, protected and labeled, got ' . ($p['code'] ?? '?') . ' ' . substr((string)($p['body'] ?? ''), 0, 200)
     . ' ' . substr((string)($p['log'] ?? ''), -300),
     200 === ($p['code'] ?? 0) && [1, 'page label'] === $flags(130, 5)
 );

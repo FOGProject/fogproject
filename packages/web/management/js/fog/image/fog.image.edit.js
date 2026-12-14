@@ -447,7 +447,7 @@
     function genLabelCell(r) {
         var gen = parseInt(r.generation, 10) || 0,
             badge = r.protected
-                ? '<span class="badge bg-secondary me-1">'
+                ? '<span class="badge text-bg-secondary me-1">'
                     + $.escapeHtml(genI18n.protectedBadge || '') + '</span>'
                 : '';
         if (genCanEdit && (r.state === 'archived' || r.state === 'broken')) {
