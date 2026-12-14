@@ -98,6 +98,16 @@ const CONTRACT_V1_REFUSED = [
 ];
 
 /**
+ * The reverse: routes registered that the UNVERSIONED prefix refuses on
+ * purpose. The Route constructor answers 404 for /fog/oauth/token, because
+ * the token endpoint exists on /api/v1 only (ADR 0054 D1). The unversioned
+ * document leaves it out; the v1 document lists it.
+ */
+const CONTRACT_UNVERSIONED_REFUSED = [
+    'POST oauthtoken' => true,
+];
+
+/**
  * Routes that exist on /api/v1 only (ADR 0055, D3): the handler answers 404
  * on the unversioned prefix, so the unversioned document does not list them.
  * The v1 document does.
@@ -588,6 +598,13 @@ foreach ([false, true] as $v1) {
             $t->check(
                 "v1: registered $key is refused by the v1 router, so the v1 document does not list it",
                 count($undocumented) > 0 && !isset($docByKey[$key])
+            );
+            continue;
+        }
+        if (!$v1 && isset(CONTRACT_UNVERSIONED_REFUSED[$key])) {
+            $t->check(
+                "unversioned: registered $key is refused by the unversioned router, so that document does not list it",
+                isset($undocByKey[$key]) && in_array('/oauth/token', $undocumented, true) && !isset($docByKey[$key])
             );
             continue;
         }

@@ -1,6 +1,6 @@
 <?php
 /**
- * Schema step 562 creates the puller's tables and the reconcile declares their
+ * Schema step 563 creates the puller's tables and the reconcile declares their
  * foreign keys (ADR 0055, slice 3b).
  *
  * THE RISK. remoteServers holds the sealed API token of another server, and
@@ -12,7 +12,7 @@
  * upgrade.
  *
  * WHAT THIS RUNS, against a scratch database of its own:
- *   - the CREATE statements of step 562, read out of commons/schema.php,
+ *   - the CREATE statements of step 563, read out of commons/schema.php,
  *     and the parent tables (images, nfsGroups) from the manifest;
  *   - the group 20 statements that SchemaReconciler::planConstraints() plans;
  *   - the columns, the unique keys and the three foreign keys with their rules;
@@ -23,7 +23,7 @@
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
- * Usage: FOG_TEST_DSN=... php tests/schema-562-remote-pull.test.php
+ * Usage: FOG_TEST_DSN=... php tests/schema-563-remote-pull.test.php
  * Exit status 0 = pass, 1 = fail.
  *
  * PHP version 7.4+
@@ -41,17 +41,17 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/schema-step-text.php';
 
 if (!getenv('FOG_TEST_DSN')) {
-    echo "SKIP schema 562 remote pull: FOG_TEST_DSN not set\n";
+    echo "SKIP schema 563 remote pull: FOG_TEST_DSN not set\n";
     exit(0);
 }
 
-FogTestHarness::boot('schema-562-remote-pull');
+FogTestHarness::boot('schema-563-remote-pull');
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 
 // The step's own statements, from the source text.
-$step = fogSchemaStepText((string)file_get_contents($web . '/commons/schema.php'), 562);
-$t->check('schema.php carries a step 562', '' !== $step);
+$step = fogSchemaStepText((string)file_get_contents($web . '/commons/schema.php'), 563);
+$t->check('schema.php carries a step 563', '' !== $step);
 preg_match_all('/"(CREATE TABLE IF NOT EXISTS `remote\w+` .*?)"(?:,|\n\];)/s', $step, $m);
 $creates = array_map(static function ($sql) {
     return str_replace("\\'", "'", $sql);
@@ -67,7 +67,7 @@ $t->check(
 $user = false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER');
 $pass = false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS');
 $server = rtrim((string)preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';');
-$name = 'fog_s562_' . getmypid();
+$name = 'fog_s563_' . getmypid();
 $opts = [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION];
 $admin = new \PDO($server, $user, $pass, $opts);
 $admin->exec('CREATE DATABASE IF NOT EXISTS `' . $name . '`');

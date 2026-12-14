@@ -78,7 +78,7 @@ $notAReference = [
     // The same port VLAN id, kept in the connection history. Untrusted
     // display data, not a row id (schema 536, #2477).
     'hostNetworkConnection.hncPVID',
-    // The image id on the REMOTE server (schema 562, ADR 0055, slice 3b). It
+    // The image id on the REMOTE server (schema 563, ADR 0055, slice 3b). It
     // names a row in another server's database, so no local table can be its
     // parent. riLocalImageID is the local reference, and it is declared.
     'remoteImages.riRemoteImageID',
@@ -441,6 +441,10 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // OAuth client credentials (schema 562, ADR 0054). A client goes with its
+    // bound user, and a token a client issued goes with the client.
+    'oauthClients.ocUserID',
+    'apiTokens.atClientID',
     // The archive tier (schema 558, #2331). satellite, CASCADE: a row belongs
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',

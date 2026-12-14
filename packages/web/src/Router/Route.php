@@ -224,6 +224,14 @@ class Route extends FOGBase
      */
     private static $_identities = [];
     /**
+     * Is this request for the OAuth token endpoint, on either spelling of the
+     * path? Set once in the constructor, before _presentedIdentities() reads
+     * it. ADR 0054.
+     *
+     * @var bool
+     */
+    private static $_oauthTokenPath = false;
+    /**
      * Where a plugin-contributed route must live.
      *
      * A reserved mount point rather than "anywhere core is not currently
@@ -767,6 +775,13 @@ class Route extends FOGBase
             'secretHash',
             'secretEnc',
             'prevSecretEnc',
+        ],
+        // An OAuth client's secret hash (ADR 0054). oauthclient is not in
+        // $validClasses either: no generic route emits it. The entry is here
+        // for the same reason as webhookendpoint's, the audit trail reads
+        // this registry too.
+        'oauthclient' => [
+            'secretHash',
         ],
     ];
     /**
@@ -1587,6 +1602,26 @@ class Route extends FOGBase
             $webrootbase
         );
         self::$_logicalRequestPath = $requripath;
+        // ADR 0054: the OAuth token endpoint. An answer from it must never be
+        // cached, whatever the status and whichever layer sends it, so the
+        // header is set here, before any of them can answer.
+        self::$_oauthTokenPath = rtrim($requripath, '/')
+            === $webrootbase . 'oauth/token';
+        if (self::$_oauthTokenPath) {
+            header('Cache-Control: no-store');
+            header('Pragma: no-cache');
+            // The route exists on /api/v1 only (ADR 0050). The unversioned
+            // spelling is a path no route owns. Answered here because the
+            // endpoint is the one route that is reachable without a login:
+            // an unversioned request would otherwise be asked to sign in
+            // first and answer 401 where every other unknown path says 404.
+            if (!$apiVersion) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound('')
+                );
+            }
+        }
         if ($apiVersion) {
             // Versioned requests get the ADR 0049 status rules and
             // application/problem+json.
@@ -1678,6 +1713,12 @@ class Route extends FOGBase
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
+        // ADR 0054 D1: the token endpoint is public, on /api/v1 only. The
+        // unversioned spelling was answered 404 above and never reaches here,
+        // so this exact match cannot open /fog/oauth/token.
+        if (self::$_oauthTokenPath && $apiVersion) {
+            $isunauth = true;
+        }
         /**
          * Snapshot auth state BEFORE running the token/basic-auth tests.
          * At this point FOGUser is valid only when the request arrived
@@ -3974,6 +4015,11 @@ class Route extends FOGBase
         );
         self::_registerRoute($r, 'HEAD|GET', '/system/[status|info]', [__CLASS__, 'status'], 'status');
         self::_registerRoute($r, 'GET', '/system/openapi', [__CLASS__, 'openapi'], 'openapi');
+        // ADR 0054: the OAuth 2.0 token endpoint, client credentials only.
+        // Public on /api/v1 only: the constructor makes the exact versioned
+        // path unauthenticated and answers the unversioned spelling 404
+        // before this table is read. POST only, so another method answers 405.
+        self::_registerRoute($r, 'POST', '/oauth/token', [__CLASS__, 'oauthToken'], 'oauthtoken');
         // fog-agent (protocol v1). The enroll route is public, listed in
         // $unauthexact above. GET on the same path is public too: a static
         // probe of the directory features this server understands. The other
@@ -4803,11 +4849,21 @@ class Route extends FOGBase
      * RateLimit stores only a hash of each value.
      *
      * @return array The identity of each presented credential, keyed
-     *               `bearer`, or `api-token`, `user-token` and `basic`.
+     *               `bearer`, or `api-token`, `user-token` and `basic`;
+     *               or `oauth` alone on the token endpoint.
      *               Empty when nothing was presented.
      */
     private static function _presentedIdentities()
     {
+        // ADR 0054 D7: the token endpoint's own identity kind, `oauth`:
+        // the client id the request presents, from the Basic header or the
+        // body. It is the only identity there, because the endpoint reads no
+        // other credential, and OAuthToken::handle() is what reads it (this
+        // route is unauthenticated, so the gate below never does).
+        if (self::$_oauthTokenPath) {
+            $identity = OAuthToken::identity(self::_oauthTokenRequest());
+            return '' === $identity ? [] : ['oauth' => $identity];
+        }
         $bearer = self::bearerCredential();
         if (null !== $bearer && '' !== $bearer) {
             return ['bearer' => 'bearer:' . $bearer];
@@ -4843,7 +4899,7 @@ class Route extends FOGBase
      * this request. '' (nothing is counted) when that credential was not
      * presented.
      *
-     * @param string $kind bearer, api-token, user-token or basic.
+     * @param string $kind bearer, api-token, user-token, basic or oauth.
      *
      * @return string
      */
@@ -4896,7 +4952,14 @@ class Route extends FOGBase
             self::$FOGUser = $user;
             // ADR 0052: the token's scope list narrows the owner's
             // permissions for this request. NULL narrows nothing.
-            TokenScope::bind((int)$user->get('id'), $row->scopes());
+            // ADR 0054 D3: a token an OAuth client issued carries the flag
+            // that Authorization::can() reads to refuse the credential-
+            // management nodes. Set here from the row, per request.
+            TokenScope::bind(
+                (int)$user->get('id'),
+                $row->scopes(),
+                (int)$row->get('clientID') > 0
+            );
             self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
             self::$_bearerTokenID = (int)$row->get('id');
             return true;
@@ -5774,6 +5837,58 @@ class Route extends FOGBase
             // cannot disagree.
             'paging' => OpenAPI::pagingLimits(),
             'msg' => _('success')
+        ];
+    }
+    /**
+     * The OAuth 2.0 token endpoint (ADR 0054). Everything that decides lives
+     * in OAuthToken; this only hands it the request.
+     *
+     * @return void
+     */
+    public static function oauthToken()
+    {
+        OAuthToken::handle(
+            self::_oauthTokenRequest(),
+            self::_failIdentity('oauth')
+        );
+    }
+    /**
+     * The token request as OAuthToken reads it: the Authorization header, the
+     * content type, the raw query string and the raw body.
+     *
+     * A Basic header PHP already decoded into PHP_AUTH_USER is put back into
+     * header form, the same recovery _basicAuthCredentials() does. The body is
+     * read raw and capped, since this route is open to anyone.
+     *
+     * @return array
+     */
+    private static function _oauthTokenRequest()
+    {
+        $header = '';
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $key) {
+            $value = trim(self::_serverVar($key));
+            if ('' !== $value) {
+                $header = $value;
+                break;
+            }
+        }
+        if ('' === $header && '' !== self::_serverVar('PHP_AUTH_USER')) {
+            $header = 'Basic ' . base64_encode(
+                self::_serverVar('PHP_AUTH_USER')
+                . ':' . self::_serverVar('PHP_AUTH_PW')
+            );
+        }
+        return [
+            'authorization' => $header,
+            'contentType' => self::_serverVar('CONTENT_TYPE'),
+            'query' => self::_serverVar('QUERY_STRING'),
+            'body' => (string)file_get_contents(
+                'php://input',
+                false,
+                null,
+                0,
+                OAuthToken::MAX_BODY + 1
+            )
         ];
     }
     /**
@@ -16535,7 +16650,12 @@ class Route extends FOGBase
                     // owner will not load, so a future miss here fails
                     // closed rather than authenticating as nobody. Both,
                     // deliberately: this is the fix and that is the net.
-                    'apitoken' => $findWhere
+                    'apitoken' => $findWhere,
+                    // ADR 0054 D6: a client is bound to this user and goes
+                    // with the account. The tokens it issued go with it
+                    // (apiTokens.atClientID, ON DELETE CASCADE), and
+                    // APIToken::lookup() refuses one whose client is gone.
+                    'oauthclient' => $findWhere
                 ];
                 break;
             case 'role':

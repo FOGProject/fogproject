@@ -250,6 +250,18 @@ msgid "%d certificates in this file"
 msgstr "このファイルに含まれる証明書: %d 件"
 
 #, fuzzy, php-format
+msgid "%d client(s) deleted."
+msgstr "%s を削除しました。"
+
+#, fuzzy, php-format
+msgid "%d client(s) disabled."
+msgstr "%d 件のトークンを無効にしました。"
+
+#, fuzzy, php-format
+msgid "%d client(s) enabled."
+msgstr "%d 件のトークンを有効にしました。"
+
+#, fuzzy, php-format
 msgid "%d day"
 msgid_plural "%d days"
 msgstr[0] "残り %d 日"
@@ -831,6 +843,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
+msgid "A client cannot hold a permission that manages users, user groups, roles, API tokens or OAuth clients."
+msgstr ""
+
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
@@ -960,6 +975,10 @@ msgstr "この名前のロケーションは既に存在します！"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+#, php-format
+msgid "A machine client exchanges its client ID and secret for a short-lived Bearer token at %s. Each token acts with this user's roles, limited to the permissions listed here."
+msgstr ""
+
 #, fuzzy
 msgid "A matching item already exists"
 msgstr "そのマッピングは既に存在します。"
@@ -1024,6 +1043,14 @@ msgstr ""
 
 msgid "A page of results."
 msgstr "結果の 1 ページ分。"
+
+#, fuzzy
+msgid "A parameter must be a single value."
+msgstr "クラス名は文字列で指定してください"
+
+#, fuzzy
+msgid "A parameter was sent more than once."
+msgstr "%s には複数のホストが必要です"
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -1947,6 +1974,9 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "この名前の LDAP サーバーは既に存在します！"
 
+msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
+msgstr ""
+
 msgid "An OU already exists with this name!"
 msgstr "この名前の OU は既に存在します！"
 
@@ -1954,6 +1984,9 @@ msgid "An OpenAPI document."
 msgstr "OpenAPI ドキュメント。"
 
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
+msgstr ""
+
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 msgid "An SQL error occurred"
@@ -2210,6 +2243,99 @@ msgstr "アーキテクチャ"
 
 msgid "Architectures"
 msgstr "アーキテクチャ"
+
+#, fuzzy
+msgid "Archive cannot create the folder"
+msgstr "一時ファイルを作成できませんでした。"
+
+#, fuzzy
+msgid "Archive cannot delete the file"
+msgstr "一時ファイルを作成できませんでした。"
+
+#, fuzzy
+msgid "Archive cannot delete the folder"
+msgstr "一時ファイルを作成できませんでした。"
+
+#, fuzzy
+msgid "Archive cannot read the file"
+msgstr "一時ファイルを読み取れませんでした。"
+
+#, fuzzy
+msgid "Archive cannot read the folder"
+msgstr "ディレクトリを読み取れません"
+
+#, fuzzy
+msgid "Archive cannot write the file"
+msgstr "一時ファイルを作成できませんでした。"
+
+#, php-format
+msgid "Archive child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, php-format
+msgid "Archive failed for generation %1$d of image ID %2$d on %3$s; the next pass tries again"
+msgstr ""
+
+#, fuzzy
+msgid "Archive file changed during the read"
+msgstr "ファイルを読み取れません"
+
+#, fuzzy
+msgid "Archive folder claimed by another FOG server"
+msgstr "ファイルを読み取れません"
+
+#, php-format
+msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
+msgstr ""
+
+#, php-format
+msgid "Archive of generation %1$d of image ID %2$d on %3$s is broken: its pending folder is gone"
+msgstr ""
+
+#, fuzzy
+msgid "Archive path refused"
+msgstr "アーキテクチャ"
+
+msgid "Archive pending folder is missing or refused"
+msgstr ""
+
+#, fuzzy
+msgid "Archive recipe cannot be read"
+msgstr "ファイルを読み取れません"
+
+#, php-format
+msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive step failed for %s"
+msgstr "インポートに失敗しました！"
+
+msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
+msgstr ""
+
+msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+#, php-format
+msgid "Archive sweep done for %s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive sweep failed for %s"
+msgstr "インポートに失敗しました！"
+
+#, php-format
+msgid "Archive sweep freed %d bytes"
+msgstr ""
+
+#, php-format
+msgid "Archive sweep started for %s"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
 
 msgid "Area"
 msgstr "領域"
@@ -3237,15 +3363,32 @@ msgstr "クライアント設定"
 msgid "Client Version"
 msgstr "クライアントバージョン"
 
+#, fuzzy
+msgid "Client authentication failed."
+msgstr "認証できません"
+
 msgid "Client communication certificate"
 msgstr "クライアント通信用証明書"
+
+msgid "Client credentials must not be sent in the query string."
+msgstr ""
 
 #, fuzzy
 msgid "Client hostname"
 msgstr "クライアント管理"
 
+#, fuzzy
+msgid "Client secret"
+msgstr "クライアントシークレット"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "既に Secure Boot が強制されているクライアントでは、このタスクを実行できません。そもそも FOS を起動できないためです。該当するクライアントでは、以下の手動手順を使用してください。"
+
+msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
+msgstr ""
+
+msgid "Clients can be created only for an API-only user."
+msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "セットアップモードのクライアントは、「Enroll Secure Boot」タスクをスケジュールすることで登録できます。USB メモリ、ライブイメージ、MOK Manager 画面、パスワードは必要ありません"
@@ -3355,6 +3498,10 @@ msgstr "不明な電源操作"
 msgid "Confirm revoke"
 msgstr "削除の確認"
 
+#, fuzzy
+msgid "Confirm rotate"
+msgstr "削除の確認"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
 
@@ -3460,6 +3607,10 @@ msgid "Could not apply %s: %s"
 msgstr "%s を適用できませんでした: %s"
 
 msgid "Could not create the catch-all site"
+msgstr "キャッチオールサイトを作成できませんでした"
+
+#, fuzzy
+msgid "Could not create the client!"
 msgstr "キャッチオールサイトを作成できませんでした"
 
 msgid "Could not create the core group for directory group"
@@ -3579,6 +3730,10 @@ msgstr "インポートしたルート証明書を削除できませんでした
 msgid "Could not replace the existing %s. Is %s writable?"
 msgstr "既存の %s を置き換えられませんでした。%s に書き込み権限がありますか？"
 
+#, fuzzy
+msgid "Could not rotate the secret!"
+msgstr "パスフレーズをステージングできませんでした"
+
 msgid "Could not save that preference"
 msgstr "個人設定を保存できませんでした"
 
@@ -3636,6 +3791,10 @@ msgstr "国コード（C、2 文字）"
 
 msgid "Create"
 msgstr "作成"
+
+#, fuzzy
+msgid "Create Client"
+msgstr "トークンを作成"
 
 msgid "Create Enrollment Token"
 msgstr "登録トークンを作成"
@@ -3793,6 +3952,10 @@ msgstr "%s を作成"
 #, fuzzy
 msgid "Create a webhook endpoint"
 msgstr "新しいスナップインを作成"
+
+#, fuzzy
+msgid "Create an OAuth client"
+msgstr "作成して関連付け"
 
 #, fuzzy
 msgid "Create host"
@@ -4217,6 +4380,10 @@ msgstr "削除済み"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
+
+#, php-format
+msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
+msgstr ""
 
 #, fuzzy
 msgid "Deleted at"
@@ -4898,6 +5065,10 @@ msgstr ""
 
 msgid "Example: 192.168.20.2/24"
 msgstr ""
+
+#, fuzzy
+msgid "Exchange client credentials for an access token"
+msgstr "アクセストークンを入力してください"
 
 #, fuzzy
 msgid "Exclude selected"
@@ -5927,6 +6098,10 @@ msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
 msgstr ""
+
+#, fuzzy
+msgid "Give the client a name saying what it is for."
+msgstr "トークンの用途が分かる名前を付けてください。"
 
 msgid "Give the endpoint a URL."
 msgstr ""
@@ -9690,6 +9865,10 @@ msgid "None in the last year"
 msgstr ""
 
 #, fuzzy
+msgid "None of the requested scopes may be granted."
+msgstr "追加するホストが選択されていません"
+
+#, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
 
@@ -9979,6 +10158,34 @@ msgstr "最終ページの場合は null になります。"
 msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_name whose meaning has changed between releases; prefer FOG_os_name."
 msgstr "インストーラーが記録した OS ファミリーの数値 ID です。FOG_os_name の別形式ですが、その意味はリリースによって変更されています。FOG_os_name の使用を推奨します。"
 
+#, fuzzy
+msgid "OAuth Client Created"
+msgstr "API トークンを作成しました"
+
+#, fuzzy
+msgid "OAuth Client Failed"
+msgstr "API トークンの処理に失敗しました"
+
+#, fuzzy
+msgid "OAuth Client Updated"
+msgstr "クライアントアップデーター"
+
+#, fuzzy
+msgid "OAuth Clients"
+msgstr "クライアント"
+
+#, fuzzy
+msgid "OAuth Clients Deleted"
+msgstr "ブートファイルを削除しました"
+
+#, fuzzy
+msgid "OAuth Clients Updated"
+msgstr "クライアントアップデーター"
+
+#, fuzzy
+msgid "OAuth client created!"
+msgstr "セッションを作成しました！"
+
 msgid "OS"
 msgstr "OS"
 
@@ -10206,7 +10413,13 @@ msgstr ""
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "プライベート CA を使用した HTTPS ネットワークブートにのみ必要で、インストールのたびにビルドに 10～25 分かかります。また、Secure Boot を簡単にするどころか複雑にします。プライベート CA を含むバイナリは upstream が署名したものではないため、MOK で署名した FOG ビルドにブートチェーンを引き継ぐ必要があり、その前に MOK を登録しなければなりません。"
 
+msgid "Only the client_credentials grant is supported."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only when no Authorization header is sent."
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -12441,6 +12654,10 @@ msgid "Seconds to wait before the same request is tried again. Sent with a 429, 
 msgstr ""
 
 #, fuzzy
+msgid "Seconds until the token expires."
+msgstr "%d 件のトークンを失効させました。"
+
+#, fuzzy
 msgid "Seconds."
 msgstr "秒"
 
@@ -12483,6 +12700,10 @@ msgstr "サイトを更新しました！"
 #, fuzzy
 msgid "Secret name"
 msgstr "LDAP サーバー名"
+
+#, fuzzy
+msgid "Secret rotated!"
+msgstr "サイトを更新しました！"
 
 #, fuzzy
 msgid "Secret updated!"
@@ -12587,6 +12808,10 @@ msgstr "有効なイメージを選択してください"
 msgid "Select at least one item to restore."
 msgstr ""
 
+#, fuzzy
+msgid "Select one client to rotate."
+msgstr "実行するスナップインを選択"
+
 msgid "Select the secret and copy it by hand."
 msgstr ""
 
@@ -12613,6 +12838,9 @@ msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
+msgstr ""
+
+msgid "Send the client credentials one way: an Authorization header or the request body, not both."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
@@ -13387,6 +13615,9 @@ msgstr "ソース"
 
 msgid "Space variable must be boolean"
 msgstr "Space 変数はブール値である必要があります"
+
+msgid "Space-separated scopes, a subset of the client's. Absent means all of them."
+msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr "指定されたダウンロード URL は許可されていません！"
@@ -14339,6 +14570,10 @@ msgid "The %s package is not installed and could not be built from source."
 msgstr "%s パッケージはインストールされておらず、ソースからのビルドにも失敗しました。"
 
 #, fuzzy, php-format
+msgid "The %s permission."
+msgstr "権限"
+
+#, fuzzy, php-format
 msgid "The %s section of the file has the wrong shape."
 msgstr "および、その上のファイルの保存場所"
 
@@ -14491,6 +14726,12 @@ msgstr ""
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
+msgid "The OAuth 2.0 client credentials grant (RFC 6749 section 4.4), and no other grant. Not signed in: the client authenticates with its client ID and secret, as an Authorization: Basic header or as client_id and client_secret in the form body, never both, and never in the query string. The access token is an ordinary Bearer token that acts as the API-only user the client is bound to. The 400 and 401 bodies are the RFC 6749 section 5.2 error object, not the Problem document, so an OAuth client library can parse them; every other error is a Problem. Every answer carries Cache-Control: no-store. A failed sign-in counts against the source address and client ID: past the limit the answer is 429, even for the correct secret. A client may hold 100 live tokens; the 101st request answers 429 with Retry-After."
+msgstr ""
+
+msgid "The OAuth 2.0 token endpoint: the client credentials grant."
+msgstr ""
+
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
 
@@ -14568,6 +14809,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The URL points at this server (%s)"
 msgstr "また、サーバーへの負荷も大幅に軽減されます"
+
+#, fuzzy
+msgid "The access token."
+msgstr "アクセストークン"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
@@ -14724,6 +14969,9 @@ msgstr ""
 
 msgid "The certificate was refused"
 msgstr "証明書が拒否されました"
+
+msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
+msgstr ""
 
 msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
 msgstr ""
@@ -14976,6 +15224,10 @@ msgstr "インデックス %d のファイルにファイル名が設定され�
 #, fuzzy
 msgid "The grant."
 msgstr "件数。"
+
+#, fuzzy
+msgid "The grant_type parameter is required."
+msgstr "グループ名は必須です！"
 
 msgid "The grid key."
 msgstr "グリッドキー。"
@@ -15293,6 +15545,9 @@ msgstr "ファイルまたはパスが存在しません"
 msgid "The most VLANs are already defined."
 msgstr "このタスクは既に終了しています。"
 
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgstr ""
+
 #, fuzzy
 msgid "The most scopes are already defined."
 msgstr "このタスクは既に終了しています。"
@@ -15405,6 +15660,9 @@ msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
+msgstr ""
+
+msgid "The old secret stops working at once, and every token this client already holds is disabled."
 msgstr ""
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
@@ -15635,8 +15893,15 @@ msgid "The request body is not a JSON object."
 msgstr ""
 
 #, fuzzy
+msgid "The request body is too large."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "The request body must be a JSON object"
 msgstr "現在のユーザーが無効です。"
+
+msgid "The request body must be application/x-www-form-urlencoded."
+msgstr ""
 
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
@@ -15729,6 +15994,10 @@ msgid "The schedule needs five fields: minute, hour, day of month, month and day
 msgstr ""
 
 #, fuzzy
+msgid "The scope is outside what this client may request."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy
 msgid "The scope was deleted."
 msgstr "フィルターを削除しました。"
 
@@ -15739,6 +16008,10 @@ msgstr "個人設定を保存しました。"
 #, fuzzy
 msgid "The scope was enabled."
 msgstr "個人設定をクリアしました。"
+
+#, fuzzy
+msgid "The scopes granted, space-separated."
+msgstr "フィルターを削除しました。"
 
 #, fuzzy
 msgid "The script check could not run."
@@ -15826,6 +16099,9 @@ msgstr "サーバーはこのホストのインストール済みソフトウェ
 #, fuzzy
 msgid "The server is busy"
 msgstr "このサーバーの IP アドレス"
+
+msgid "The server limits how long an API token may live, so none can be issued."
+msgstr ""
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "サーバーがこのプラグインの有効化を拒否したか、プラグインが schema() によるマイグレーションを定義していない状態で既にインストールされているため、インストーラーを再実行するとテーブルが削除・再作成されます。どちらに該当するかはメッセージに表示されます。"
@@ -16265,6 +16541,9 @@ msgstr ""
 msgid "This cannot be undone."
 msgstr "この操作は元に戻せません。"
 
+msgid "This cannot be undone. Every token the client issued is deleted with it."
+msgstr ""
+
 msgid "This change would leave no user with administrator access."
 msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
@@ -16274,6 +16553,9 @@ msgstr ""
 #, fuzzy
 msgid "This client already has a reservation."
 msgstr "この名前のストレージノードは既に存在します！"
+
+msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr "この操作では、現時点でこのグループに所属するホストが保持している電源管理スケジュールを削除します。グループの実行許可には影響しません。また、それらのホストに個別に設定されたスケジュールも削除されます。"
@@ -16542,6 +16824,10 @@ msgstr "この認証情報が表示されるのは今回限りです。発行先
 
 #, fuzzy
 msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
+msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
+
+#, fuzzy
+msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
@@ -18143,6 +18429,9 @@ msgstr "%s として FOG を表示しています。"
 msgid "You are only allowed to assign"
 msgstr "割り当て可能なのは次のみです"
 
+msgid "You cannot rotate or enable a client that holds more than you do."
+msgstr ""
+
 msgid "You do not have permission to access this item."
 msgstr "この項目にアクセスする権限がありません。"
 
@@ -18159,6 +18448,10 @@ msgstr "API トークンを変更する権限がありません。"
 
 msgid "You do not have permission to change LDAP group associations."
 msgstr "LDAP グループの関連付けを変更する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to change OAuth clients."
+msgstr "API トークンを変更する権限がありません。"
 
 msgid "You do not have permission to change boot files."
 msgstr "ブートファイルを変更する権限がありません。"
@@ -18181,8 +18474,16 @@ msgstr "サイトへのアクセス許可を変更する権限がありません
 msgid "You do not have permission to change the server names."
 msgstr "サイトへのアクセス許可を変更する権限がありません。"
 
+#, fuzzy
+msgid "You do not have permission to create OAuth clients."
+msgstr "グループを作成する権限がありません。"
+
 msgid "You do not have permission to create groups."
 msgstr "グループを作成する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to delete OAuth clients."
+msgstr "この項目にアクセスする権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to delete hosts. Nothing was deleted."
@@ -18229,6 +18530,10 @@ msgstr "API トークンを発行する権限がありません。"
 msgid "You do not have permission to manage VLANs."
 msgstr "API トークンを変更する権限がありません。"
 
+#, fuzzy
+msgid "You do not have permission to manage this user."
+msgstr "API トークンを変更する権限がありません。"
+
 msgid "You do not have permission to perform this action."
 msgstr "この操作を実行する権限がありません。"
 
@@ -18267,6 +18572,10 @@ msgid "You do not have permission to start %s tasks."
 msgstr "%s タスクを開始する権限がありません。"
 
 msgid "You do not have permission to view API tokens."
+msgstr "API トークンを表示する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to view OAuth clients."
 msgstr "API トークンを表示する権限がありません。"
 
 #, fuzzy
@@ -18414,6 +18723,14 @@ msgstr "approve は CSR に署名し、証明書をホストに紐付けて保�
 
 msgid "architecture not recorded"
 msgstr "アーキテクチャが記録されていません"
+
+#, php-format
+msgid "archive of generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "archive sweep of %s"
+msgstr "アーカイブに %s が含まれていません。"
 
 msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
 msgstr ""
@@ -18834,6 +19151,9 @@ msgstr "Initrd（初期 RAM ディスク）の更新"
 
 msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
 msgstr "代わりに使用してください。こちらはファームウェアの NIC ドライバーではなく、iPXE 内蔵の NIC ドライバーを使用します。Arm64 クライアントでは secureboot/arm64-efi/ 以下のファイルを使用します"
+
+msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
+msgstr ""
 
 #, php-format
 msgid "is `%s` but the manifest says `%s`"
@@ -19477,6 +19797,10 @@ msgid "weekday"
 msgstr "曜日"
 
 #, fuzzy
+msgid "what this client is for"
+msgstr "このトークンの用途"
+
+#, fuzzy
 msgid "what this endpoint is for"
 msgstr "このトークンの用途"
 
@@ -19820,12 +20144,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Client Modules Change Success"
 #~ msgstr "クライアントモジュールを変更しました"
 
-#~ msgid "Client Updater"
-#~ msgstr "クライアントアップデーター"
-
-#~ msgid "Clients"
-#~ msgstr "クライアント"
-
 #~ msgid "Comma separated relations to inline. Forces the page size to EXPAND_MAX_ITEMS, so an expanded page can come back smaller than the length asked for."
 #~ msgstr "インライン展開する関連項目をカンマ区切りで指定します。ページサイズは EXPAND_MAX_ITEMS に制限されるため、展開後に返される項目数が指定した件数より少なくなる場合があります。"
 
@@ -19853,9 +20171,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Create Rule?"
 #~ msgstr "ルールを作成しますか？"
-
-#~ msgid "Create and associate"
-#~ msgstr "作成して関連付け"
 
 #~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
 #~ msgstr "クロスプラットフォームに対応し、より安全かつ高速で、サーバーへの負荷も軽減されます。特に多数のホストを管理する組織で効果的です"
@@ -21185,9 +21500,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Please enter a valid ip"
 #~ msgstr "有効な IP アドレスを入力してください"
-
-#~ msgid "Please enter an access token"
-#~ msgstr "アクセストークンを入力してください"
 
 #~ msgid "Please input a session name"
 #~ msgstr "セッション名を入力してください"

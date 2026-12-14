@@ -523,7 +523,8 @@ class ContentEndpoint extends FOGBase
                 return FOGBase::storageNow();
             },
             // Whether the API token that minted a transfer still passes: it
-            // resolves (enabled, not expired, owner present, by the one
+            // resolves (enabled, not expired, owner present, and for a token
+            // an OAuth client issued, the client still enabled: the one
             // check APIToken::lookup() uses), its owner's permissions
             // narrowed by its scope list still cover imagetransfer.pull, and
             // the image is still in the owner's scope. Any error is false.

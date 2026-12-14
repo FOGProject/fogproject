@@ -7,10 +7,20 @@
  *
  *   php chunk-index.php <class file> <ftppath> index <image path> <file>...
  *   php chunk-index.php <class file> <ftppath> sweep
+ *   php chunk-index.php <class file> <ftppath> archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>
+ *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...
+ *
+ * The archive modes are the archive tier (#2331, S2): see ImageArchiveStore.
+ * <server dir> is the per-server folder below .chunks ("fog-<ID>"); the
+ * archive reads, writes and deletes nothing outside it. FOGImageVerify
+ * checks the claim on the folder before it starts either mode; each mode
+ * claims the folder again here, and the first one writes the owner file
+ * (this machine's id).
  *
  * <class file> is the absolute path of the installed ImageChunker.php, which
  * the root daemon resolved from its own autoloader. This script requires
- * that one file and nothing else: it boots no FOG, opens no database and
+ * that one file, and for an archive mode ImageArchiveStore.php beside it,
+ * and nothing else: it boots no FOG, opens no database and
  * reads no FOG config (commons/config.class.php is the web account's, 0640,
  * and the storage account must never read it).
  *
@@ -55,18 +65,63 @@ if (!\FOG\Util\ImageChunker::isSupported()) {
 $root = (string)($args[2] ?? '');
 $command = (string)($args[3] ?? '');
 $chunker = new \FOG\Util\ImageChunker($root);
+// The archive modes (#2331, S2) take the archive class from beside the
+// class file, by its installed name, and not a link to one.
+$archive = null;
+if (0 === strpos($command, 'archive-')) {
+    $archiveFile = dirname($classFile) . '/ImageArchiveStore.php';
+    if (is_link($archiveFile) || !is_file($archiveFile)) {
+        fwrite(STDERR, 'Chunk index class file refused: ' . $archiveFile . "\n");
+        exit(2);
+    }
+    require $archiveFile;
+    $archive = new \FOG\Util\ImageArchiveStore($root, (string)($args[4] ?? ''));
+}
+// archive-sweep's lists: --keep <imageID/gen>... --delete-pending <path>...
+$keepAt = array_search('--keep', $args, true);
+$pendingAt = array_search('--delete-pending', $args, true);
 if ('sweep' === $command && 4 === count($args)) {
     $chunker->sweep();
 } elseif ('index' === $command && count($args) > 5) {
     foreach (array_slice($args, 5) as $file) {
         $chunker->indexFile((string)$args[4], (string)$file);
     }
+} elseif (null !== $archive
+    && 'archive-ingest' === $command
+    && 9 === count($args)
+    && ctype_digit((string)$args[7])
+    && ctype_digit((string)$args[8])
+) {
+    // The owner file first: the first archive work on a folder claims it,
+    // and a folder another machine claimed is not touched. A refused path
+    // goes straight to ingest(), which says so and writes nothing.
+    if (!\FOG\Util\ImageArchiveStore::validPending((string)$args[4], (string)$args[6])
+        || $archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())
+    ) {
+        $archive->ingest((string)$args[6], (int)$args[7], (int)$args[8]);
+    }
+} elseif (null !== $archive
+    && 'archive-sweep' === $command
+    && 6 === $keepAt
+    && is_int($pendingAt)
+    && $pendingAt > $keepAt
+) {
+    // A sweep claims the folder too: it deletes chunks, so it must be the
+    // one machine that owns it. Another machine's folder is left alone.
+    if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        $archive->sweep(
+            array_map('strval', array_slice($args, 7, $pendingAt - 7)),
+            array_map('strval', array_slice($args, $pendingAt + 1))
+        );
+    }
 } else {
     fwrite(
         STDERR,
         'Usage: chunk-index.php <class file> <ftppath>'
-        . " index <image path> <file>... | sweep\n"
+        . ' index <image path> <file>... | sweep'
+        . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
+        . " | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>...\n"
     );
     exit(2);
 }
-exit($chunker->errorCount() > 0 ? 1 : 0);
+exit($chunker->errorCount() + (null === $archive ? 0 : $archive->errorCount()) > 0 ? 1 : 0);

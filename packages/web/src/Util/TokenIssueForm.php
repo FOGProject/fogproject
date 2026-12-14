@@ -72,6 +72,26 @@ final class TokenIssueForm
     }
 
     /**
+     * The permission strings an OAuth client may hold (ADR 0054 D3).
+     *
+     * scopeChoices() without '*' and without the credential-management nodes
+     * a client may never hold.
+     *
+     * @return array
+     */
+    public static function clientScopeChoices()
+    {
+        return array_values(
+            array_filter(
+                self::scopeChoices(),
+                static function ($scope) {
+                    return !APIToken::isScopeExcluded($scope);
+                }
+            )
+        );
+    }
+
+    /**
      * The form rows: access mode, the Custom list, the expiry date.
      *
      * The list row ships hidden (d-none) and the page's JS shows it only for

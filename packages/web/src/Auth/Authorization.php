@@ -392,7 +392,17 @@ class Authorization extends FOGBase
             'userapitokenlist' => 'apitoken.view',
             'userapitokenenable' => 'apitoken.edit',
             'userapitokendelete' => 'apitoken.delete',
-            'issueapitoken' => 'apitoken.create'
+            'issueapitoken' => 'apitoken.create',
+            // The OAuth clients card on the same tab (ADR 0054 D6). Gated on
+            // oauthclient.*, for the reason the Bearer card is gated on
+            // apitoken.*: "can edit users" is not "can mint a machine
+            // credential for them". Each action is its own sub, so one POST
+            // endpoint never decides internally which grant it needs.
+            'useroauthclientlist' => 'oauthclient.view',
+            'useroauthclientcreate' => 'oauthclient.create',
+            'useroauthclientenable' => 'oauthclient.edit',
+            'useroauthclientrotate' => 'oauthclient.edit',
+            'useroauthclientdelete' => 'oauthclient.delete'
         ]
     ];
     /**
@@ -549,6 +559,11 @@ class Authorization extends FOGBase
         // for its credential), and it decides nothing an admin did not
         // approve -- see FOG\Agent\Enrollment. The admin side reads and
         // edits hosts, so it carries the host permissions.
+        // The OAuth token endpoint (ADR 0054): public, because the caller is
+        // asking for its credential. It authenticates the client itself
+        // (OAuthClient::authenticate()) and issues nothing a client was not
+        // given. Public on /api/v1 only: see Route::__construct().
+        'oauthtoken' => null,
         'agentenroll' => null,
         'agentfeatures' => null,             // public, read-only enrollment feature probe
         'agentidentitycheck' => null,        // existing /agent/v1/ client-certificate gate
@@ -632,6 +647,25 @@ class Authorization extends FOGBase
      * @var string
      */
     const UNMAPPED_PREFIX = 'unmapped.';
+    /**
+     * The permission nodes a machine client may never hold or exercise
+     * (ADR 0054 D3): the API token and OAuth client nodes, and the nodes that
+     * decide who holds which permission (a user group grants roles, so
+     * usergroup is here). Two readers keep one list. APIToken::
+     * checkClientScopes() refuses a scope under any of them when a client is
+     * created, and can() refuses a write on any of them to a token an OAuth
+     * client issued, whatever its stored scopes say. '*' is refused by the
+     * first reader on its own account.
+     *
+     * @var array
+     */
+    const CLIENT_EXCLUDED_NODES = [
+        'apitoken',
+        'oauthclient',
+        'user',
+        'usergroup',
+        'role'
+    ];
     /**
      * Whether a permission name is in a reserved namespace that no role may
      * hold: 'adminonly' or 'unmapped', bare or as a prefix, any case.
@@ -940,6 +974,13 @@ class Authorization extends FOGBase
             // to the issuer rather than the owner, which is why it is not
             // folded into edit.
             'apitoken' => ['view', 'create', 'edit', 'delete'],
+            // OAuth clients (ADR 0054). A machine client is bound to one
+            // API-only user and trades a secret for a short-lived token.
+            // Its own node for the reason apitoken is: "can edit users" is
+            // not "can mint a credential". No schema step seeds it: only a
+            // holder of '*' has it until an administrator grants it. A client
+            // can never hold it (CLIENT_EXCLUDED_NODES).
+            'oauthclient' => ['view', 'create', 'edit', 'delete'],
             // Outbound webhooks (ADR 0051 section 6). An endpoint is a URL
             // that FOG sends task outcomes to, signed with a secret. No
             // schema step seeds it, as for `software`: only a holder of '*'
@@ -1450,6 +1491,20 @@ class Authorization extends FOGBase
                 return false;
             }
         }
+        // ADR 0054 D3: a token an OAuth client issued never writes to the
+        // credential-management nodes, whatever its scope list says. Checked
+        // before '*' on purpose, so a hand-edited scope of '*' or 'user.*'
+        // cannot reach it. Reads stay with the scope list, which the create
+        // rule already keeps off these nodes. The flag is request-scoped
+        // (TokenScope), and a question about another user is not this
+        // request's token.
+        if (false !== $node
+            && in_array($node, self::CLIENT_EXCLUDED_NODES, true)
+            && 'view' !== substr($perm, strlen($node) + 1)
+            && TokenScope::isClientToken($userID)
+        ) {
+            return false;
+        }
         $perms = self::getPermissions($userID);
         if (in_array('*', $perms, true)
             || in_array($perm, $perms, true)
@@ -1498,8 +1553,9 @@ class Authorization extends FOGBase
      * For an inline refusal that answers with its own body (a JSON error, a
      * warning box, a code-0 throw) rather than the 403 exception that
      * assertPermission() throws. The caller keeps its own answer and writes
-     * `if (Authorization::refuses('x')) { ... }`. This is the one writer of
-     * the `inline` DENIED row (#2559), and assertPermission() uses it.
+     * `if (Authorization::refuses('x')) { ... }`. It writes the `inline`
+     * DENIED row (#2559) through recordInlineDenied(), the one writer of
+     * that row, and assertPermission() uses it.
      * Unlike a try around assertPermission(), a failure inside can() is not
      * caught here, so a database fault is never turned into a refusal.
      *
@@ -1513,13 +1569,29 @@ class Authorization extends FOGBase
             return false;
         }
         $node = strstr((string)$perm, '.', true);
-        self::_auditGate(
+        self::recordInlineDenied(
             $perm,
-            Audit::DENIED,
-            'inline',
             false !== $node ? $node : (string)$perm
         );
         return true;
+    }
+    /**
+     * Write the `access.inline` DENIED audit row (#2559).
+     *
+     * The one writer of that row. refuses() uses it for a permission check,
+     * and a handler that refuses on its own rule (a client the actor may not
+     * hand over) calls it with the permission, the subject type and the
+     * subject id, so the row has one shape.
+     *
+     * @param string $perm    the permission the refusal is recorded under
+     * @param string $subject the subject type ('host', 'oauthclient')
+     * @param int    $id      the subject id, 0 when there is none
+     *
+     * @return void
+     */
+    public static function recordInlineDenied($perm, $subject, $id = 0)
+    {
+        self::_auditGate($perm, Audit::DENIED, 'inline', $subject, $id);
     }
     /**
      * Resolve a management page request to a required permission.

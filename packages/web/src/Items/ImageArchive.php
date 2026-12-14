@@ -19,9 +19,13 @@ use FOG\Base\FOGController;
  * One archived generation of an image (schema step 558, #2331).
  *
  * TaskQueue::_moveUpload() writes the row with the state `pending` when it
- * moves the replaced generation to the node's .chunks/pending folder. The
- * state is pending, archived or broken. The path is relative to the node's
- * ftppath.
+ * moves the replaced generation to the node's .chunks/fog-<ID>/pending
+ * folder. The state is pending, archived, deleting or broken. The path is
+ * relative to the node's ftppath. FOGImageVerify moves the row on (S2,
+ * ImageVerify::_archiveSettle()): pending to archived once the generation
+ * is in the chunk store, archived to deleting past the newest
+ * IMAGEARCHIVEGENERATIONS, and pending to broken when its folder is gone
+ * with no .done.
  *
  * DELIBERATELY ABSENT FROM Route::$validClasses: the rows are internal to
  * the archive tier.

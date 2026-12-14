@@ -149,6 +149,13 @@ const TABLE = [
     // places them. Service: the replicator is their only caller.
     'ImagePull' => 'Service',
     'MasterPin' => 'Service',
+    // The pull's two sources, their interface, and the remote pull pass
+    // (ADR 0055, slice 3b). No parent, so no RULES ancestry rule places them.
+    // Service: the replicator is their only caller.
+    'ImagePullSource' => 'Service',
+    'ImagePullNodeSource' => 'Service',
+    'ImagePullRemoteSource' => 'Service',
+    'RemotePull' => 'Service',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -170,6 +177,10 @@ const TABLE = [
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
     'ImageChunker' => 'Util',
+    // The image archive chunk store (#2806). It extends nothing, and
+    // chunk-index.php requires it beside ImageChunker by its installed path,
+    // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
+    'ImageArchiveStore' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
@@ -225,6 +236,10 @@ const TABLE = [
     // on, and Authorization::getPermissions() reads it to narrow the owner's
     // permissions (ADR 0052).
     'TokenScope' => 'Auth',
+    // Router: the OAuth token endpoint (ADR 0054). It extends FOGBase only
+    // for the database handle and the fault log, so no RULES ancestry rule
+    // places it. It sits beside RateLimit, which it calls.
+    'OAuthToken' => 'Router',
     // Assign, not Items: it is policy, not a row. Resolver decides WHAT A
     // HOST IS ASSIGNED out of its own associations plus what its groups
     // grant, and putting it next to the ORM models in Items would say it

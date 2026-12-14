@@ -102,6 +102,19 @@ class Audit extends FOGBase
     const TOKEN_DISABLED = 'apitoken.disabled';
     const TOKEN_DELETED = 'apitoken.deleted';
     /*
+     * OAuth client lifecycle and token requests (ADR 0054). The secret and
+     * its hash are never recorded, only the client id. OAUTH_TOKEN_ISSUED and
+     * OAUTH_TOKEN_REFUSED are written by the token endpoint once per request,
+     * the refusal with the RFC 6749 error code in its text.
+     */
+    const OAUTH_CLIENT_CREATED = 'oauthclient.created';
+    const OAUTH_CLIENT_ENABLED = 'oauthclient.enabled';
+    const OAUTH_CLIENT_DISABLED = 'oauthclient.disabled';
+    const OAUTH_CLIENT_ROTATED = 'oauthclient.rotated';
+    const OAUTH_CLIENT_DELETED = 'oauthclient.deleted';
+    const OAUTH_TOKEN_ISSUED = 'oauth.token.issued';
+    const OAUTH_TOKEN_REFUSED = 'oauth.token.refused';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The

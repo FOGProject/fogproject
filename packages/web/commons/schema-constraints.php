@@ -553,6 +553,14 @@ return [
     ['child' => 'webhookDeliveries', 'column' => 'wdlEndpointID', 'parent' => 'webhookEndpoints', 'pcolumn' => 'wepID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookAttempts', 'column' => 'watDeliveryID', 'parent' => 'webhookDeliveries', 'pcolumn' => 'wdlID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookEvents', 'column' => 'wevTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
+    // OAuth client credentials (schema 562, ADR 0054). A client is bound to
+    // its user and goes with the account (`satellite`, CASCADE, the call
+    // apiTokens makes). A token a client issued belongs to that client, so
+    // deleting the client deletes its tokens (D6). apiTokens.atClientID is
+    // nullable: NULL is a token a person minted. The tables and the column are
+    // new, so there is nothing to sweep.
+    ['child' => 'oauthClients', 'column' => 'ocUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 18],
+    ['child' => 'apiTokens', 'column' => 'atClientID', 'parent' => 'oauthClients', 'pcolumn' => 'ocID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 18],
     // The archive tier (schema 558, #2331). `satellite` and CASCADE on both,
     // as the image integrity tables above are: an archive row belongs to its
     // image and to the node that holds the archive, and means nothing once
@@ -572,7 +580,7 @@ return [
     ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
     ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 19],
-    // The puller's tables (schema 562, ADR 0055, slice 3b). A remoteImages row
+    // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is
     // `config`: deleting the group keeps the server, with no group (SET NULL),

@@ -32,6 +32,17 @@
   }, {
     order: [[0, 'asc']],
     rowId: 'id',
+    // A token an OAuth client's secret was exchanged for is read-only: marked
+    // here as the user tab marks it, and the server refuses to enable it.
+    // Appended to the already escaped name cell (column 1), so the column
+    // keeps $.escapedColumn() and sorting sees the plain name.
+    createdRow: function(row, data) {
+      if (data.oauth) {
+        $('td', row).eq(1).append(
+          ' <span class="badge text-bg-info">OAuth</span>'
+        );
+      }
+    },
     ajax: {
       url: '../management/index.php?node=about&sub=apitokenlist',
       type: 'post'

@@ -15967,6 +15967,62 @@ if (!count($columnimageAllowRemotePull ?: [])) {
 }
 $this->schema[] = $step561;
 // 562
+// OAuth 2.0 client credentials (ADR 0054). Additive only. The foreign keys are
+// declared in commons/schema-constraints.php (group 18). The column is guarded
+// on its own, for the reason steps 312, 314, 360 and 555 are: an install that
+// crossed between branches may already carry it.
+$columnatClientID = array_filter(
+    (array)DatabaseManager::getColumns('apiTokens', 'atClientID')
+);
+$this->schema[] = array_values(
+    array_filter(
+        [
+            // A machine client, bound to one API-only user. ocClientID is the
+            // public id. ocSecretHash is the SHA-256 of a 256-bit random secret
+            // that is shown once. ocScopes is a JSON array and is never NULL:
+            // a client always names its scopes. ocLastUsed is NULL until the
+            // first token is issued, never ''. The user and the client id each
+            // have a key, so the foreign key on ocUserID adds no index the
+            // manifest does not list.
+            "CREATE TABLE IF NOT EXISTS `oauthClients` ( "
+            . "`ocID` int(11) NOT NULL AUTO_INCREMENT, "
+            . "`ocClientID` varchar(64) NOT NULL, "
+            . "`ocSecretHash` char(64) NOT NULL DEFAULT '', "
+            . "`ocUserID` int(11) NOT NULL, "
+            . "`ocName` varchar(255) NOT NULL DEFAULT '', "
+            . "`ocScopes` text NOT NULL, "
+            . "`ocEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+            . "`ocCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
+            . "`ocCreatedBy` varchar(255) NOT NULL DEFAULT '', "
+            . "`ocLastUsed` datetime DEFAULT NULL, "
+            . "PRIMARY KEY (`ocID`), "
+            . "UNIQUE KEY `ocClientID` (`ocClientID`), "
+            . "KEY `ocUserID` (`ocUserID`) "
+            . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+            // The client that issued a token. NULL is a token a person minted
+            // in the UI, so every token issued before this step is unchanged.
+            // The explicit DEFAULT NULL keeps a later ALTER from re-deriving a
+            // default for it. The key is for the foreign key on this column
+            // and for the per-client token count.
+            count($columnatClientID ?: []) ? null
+                : "ALTER TABLE `apiTokens` "
+                . "ADD COLUMN `atClientID` int(11) NULL DEFAULT NULL, "
+                . "ADD KEY `atClientID` (`atClientID`)",
+            // The lifetime in seconds of a token a client exchanges its
+            // secret for. 60 to 86400 is enforced in code, and a value outside
+            // it is clamped there. INSERT IGNORE keeps an administrator's
+            // value if the step runs again. The description holds no
+            // apostrophe: the value is a single-quoted SQL literal.
+            "INSERT IGNORE INTO `globalSettings` "
+            . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+            . "VALUES "
+            . "('FOG_OAUTH_TOKEN_TTL','Lifetime in seconds of an access token "
+            . "issued to an OAuth client. 60 to 86400. It never changes a "
+            . "token that exists. (Default 3600)','3600','API System')"
+        ]
+    )
+);
+// 563
 $this->schema[] = [
     // The puller side of an image transfer (ADR 0055, slice 3b). remoteServers
     // holds one independent FOG server this one pulls from: its web root

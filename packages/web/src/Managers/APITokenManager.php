@@ -116,7 +116,7 @@ class APITokenManager extends FOGManagerController
      * @param int $actingUserID Whose visibility applies.
      *
      * @return array Rows: id, userID, userName, name, enabled, createdTime,
-     *               createdBy, lastUsed, scopes, expires. Empty when the
+     *               createdBy, lastUsed, scopes, expires, clientID. Empty when the
      *               user may see none.
      */
     public function visibleTo($actingUserID)
@@ -144,7 +144,7 @@ class APITokenManager extends FOGManagerController
         $sql = 'SELECT `t`.`atID`, `t`.`atUserID`, `t`.`atName`,'
             . ' `t`.`atEnabled`, `t`.`atCreatedTime`, `t`.`atCreatedBy`,'
             . ' `t`.`atLastUsed`, `t`.`atScopes`, `t`.`atExpires`,'
-            . ' `u`.`uName`'
+            . ' `t`.`atClientID`, `u`.`uName`'
             . ' FROM `apiTokens` `t`'
             . ' LEFT JOIN `users` `u` ON `u`.`uID` = `t`.`atUserID`'
             . $where
@@ -170,7 +170,10 @@ class APITokenManager extends FOGManagerController
                 // null is full access; an unreadable list is [] (deny all),
                 // the same reading APIToken::scopes() gives the router.
                 'scopes' => APIToken::decodeScopes($row['atScopes'] ?? ''),
-                'expires' => trim((string)($row['atExpires'] ?? ''))
+                'expires' => trim((string)($row['atExpires'] ?? '')),
+                // ADR 0054: the OAuth client that issued it, 0 for a token a
+                // person minted. The grids mark a client token read-only.
+                'clientID' => (int)($row['atClientID'] ?? 0)
             ];
         }
         return $out;

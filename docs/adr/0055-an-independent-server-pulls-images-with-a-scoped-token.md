@@ -28,7 +28,7 @@ Build changes against the text below:
   `riLastAttempt` and `riCreated`. `remoteServers` holds `rsPin`,
   `rsPendingPin`, `rsTokenCipher`, `rsStorageGroupID`, `rsEnabled`,
   `rsLastContact`, `rsUnreachableSince`, `rsLastError` and `rsCreated`.
-- The schema step is 562. The foreign keys are in group 20.
+- The schema step is 563. The foreign keys are in group 20.
 - The verification state `pulling` is shown in the UI. The API reports it as
   `notverified` (D8).
 - A picked image starts with `isEnabled = 0` and `allowRemotePull = 0`. The

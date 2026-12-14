@@ -226,6 +226,17 @@ const CFW_DROP_ALLOWED = [];
 const CFW_SECRETS_BY_DESIGN = [
     'GET /system/export' => 'The response is a dump of the whole database, credentials included: a backup, admin only.',
 ];
+/**
+ * Operations whose 400 and 401 are NOT a Problem, with the reason. The error
+ * body check validates every 4xx against the Problem schema; these are
+ * validated against the document's OAuthError schema instead. A ratchet row:
+ * the count is pinned and may only go down, and each entry must have been
+ * walked to a 4xx this run (ADR 0054 D1).
+ */
+const CFW_RFC_ERROR_BODY = [
+    'POST /oauth/token' => 'The OAuth 2.0 token endpoint answers the RFC 6749 section 5.2 error object so that an OAuth client library can parse it.',
+];
+const CFW_RFC_ERROR_COUNT = 1;
 /** The expanded skip counts. They may only go down: lower one with its entry. */
 const CFW_SKIP_COUNT = 37;
 const CFW_SKIP_COUNT_UNVERSIONED = 37;
@@ -639,7 +650,8 @@ $find = static function ($key, $msg) use (&$findings) {
 // A generator: `$r = yield from $walk(...)` sends the request and checks it.
 $logAllowedSeen = [];  // CFW_LOG_ALLOWED entries whose line appeared
 $dropSeen = [];  // "POST /path: field": a create that dropped a field the server refused
-$walk = static function ($method, $template, $path, $body = null, array $more = []) use ($request, $doc, $validator, $defsId, $problemRef, &$canaries, $allow, &$seen, &$logAllowedSeen, $classes, $find, $cfg) {
+$rfcSeen = [];  // "VERB template" => [status => true]: a 400 or 401 checked as an RFC error body
+$walk = static function ($method, $template, $path, $body = null, array $more = []) use ($request, $doc, $validator, $defsId, $problemRef, &$canaries, $allow, &$seen, &$logAllowedSeen, $classes, $find, $cfg, &$rfcSeen) {
     $key = strtoupper($method) . ' ' . $template;
     $r = yield $request($method, $path, $body, $more);
     $r['json'] = json_decode($r['body'], false);
@@ -720,8 +732,25 @@ $walk = static function ($method, $template, $path, $body = null, array $more = 
             $find($key, "$label: the error body is not JSON");
             return $r;
         }
-        foreach (openapi_contract_validate($validator, $r['json'], $problemRef, $defsId) as $problem) {
-            $find($key, "$label (Problem) $problem");
+        if (isset(CFW_RFC_ERROR_BODY[$key]) && in_array($status, [400, 401], true)) {
+            // The RFC 6749 error object, named by the document itself.
+            $rfcSeen[$key][$status] = true;
+            $conv = openapi_contract_convert($doc['components']['schemas']['OAuthError'], $cfg['versioned']);
+            foreach (openapi_contract_validate($validator, $r['json'], $conv, $defsId) as $problem) {
+                $find($key, "$label (RFC error) $problem");
+            }
+            if (!is_object($r['json']) || !isset($r['json']->error)) {
+                $find($key, "$label: the RFC error body has no error member");
+            }
+            if (!isset($op['responses'][(string)$status]['content']['application/json']['schema']['$ref'])
+                || '#/components/schemas/OAuthError' !== $op['responses'][(string)$status]['content']['application/json']['schema']['$ref']
+            ) {
+                $find($key, "$label: the document does not name OAuthError for this status");
+            }
+        } else {
+            foreach (openapi_contract_validate($validator, $r['json'], $problemRef, $defsId) as $problem) {
+                $find($key, "$label (Problem) $problem");
+            }
         }
     }
 
@@ -1035,7 +1064,8 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 };
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
-$fixedJob = static function () use ($walk, $rowIds, $pdo, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes) {
+$oauthDirect = [];  // label => the answer of a request the document has no operation for
+$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
     // made (the child points Route::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
@@ -1133,6 +1163,47 @@ $fixedJob = static function () use ($walk, $rowIds, $pdo, &$hook, $doc, $iso, $a
     yield from $walk('GET', '/system/userpref/{key}', '/system/userpref/cfw.key');
     yield from $walk('PUT', '/system/userpref/{key}', '/system/userpref/cfw.key', ['value' => 'two']);
     yield from $walk('DELETE', '/system/userpref/{key}', '/system/userpref/cfw.key');
+
+    // The OAuth token endpoint (ADR 0054): /api/v1 only. A client bound to an
+    // API-only user that holds host.view, then the grant, then the errors.
+    $cfwSecret = 'cfw-oauth-client-secret';
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIOnly`) VALUES (9101, 'cfwoauth', 'x', 1, 1)");
+    $pdo->exec("INSERT INTO `roles` (`rID`, `rName`, `rAllowedNetworks`) VALUES (9101, 'cfwoauthrole', '')");
+    $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (9101, 'host.view')");
+    $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (9101, 9101)');
+    $pdo->prepare(
+        'INSERT INTO `oauthClients` (`ocClientID`, `ocSecretHash`, `ocUserID`, `ocName`, `ocScopes`, `ocEnabled`) VALUES (?, ?, 9101, ?, ?, 1)'
+    )->execute(['fogc_cfw0000000000000000000000000000', hash('sha256', $cfwSecret), 'cfw', '["host.view"]']);
+    $canaries[hash('sha256', $cfwSecret)] = 'the stored hash of the OAuth client secret';
+    $canaries[$cfwSecret] = 'the OAuth client secret';
+    $form = ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'];
+    $basic = static function ($secret) {
+        return ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('fogc_cfw0000000000000000000000000000:' . $secret)];
+    };
+    if (isset($doc['paths']['/oauth/token'])) {
+        $r = yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials', $form + $basic($cfwSecret));
+        $issued = is_object($r['json']) ? (string)($r['json']->access_token ?? '') : '';
+        if ('' !== $issued) {
+            // Returned once, here. Only its hash is stored.
+            $allow->by[$issued] = 'POST /oauth/token';
+            $canaries[hash('sha256', $issued)] = 'the stored hash of the issued OAuth access token';
+        }
+        // 401 (Basic, wrong secret), 400 (a grant that is not supported, an
+        // unknown scope, a body client with a wrong secret).
+        yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials', $form + $basic('wrong'));
+        yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=password', $form + $basic($cfwSecret));
+        yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&scope=snapin.view', $form + $basic($cfwSecret));
+        yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&client_id=fogc_cfw0000000000000000000000000000&client_secret=wrong', $form);
+    }
+    // Every other method on the path, and the path on the unversioned prefix:
+    // the document has no operation for these, so they are not walked; the
+    // answer is checked after the walk (405 on /api/v1, 404 unversioned).
+    foreach (['GET', 'PUT', 'PATCH', 'DELETE', 'POST'] as $method) {
+        if ('POST' === $method && isset($doc['paths']['/oauth/token'])) {
+            continue;
+        }
+        $oauthDirect[$method] = yield $request($method, '/oauth/token', 'POST' === $method ? 'grant_type=client_credentials' : '', $form + $basic($cfwSecret));
+    }
 };
 
 $slots = max(2, (int)getenv('CFW_SLOTS') ?: 10);
@@ -1236,6 +1307,29 @@ if ($cfg['versioned']) {
         . implode('; ', array_diff($refusedPaths, $knownRefused)) . '; gone: ' . implode('; ', array_diff($knownRefused, $refusedPaths)) . ')',
         $refusedPaths === $knownRefused
     );
+}
+// ---- the token endpoint on this prefix, and its RFC error-body ratchet row.
+if ($cfg['versioned']) {
+    foreach (['GET', 'PUT', 'PATCH', 'DELETE'] as $method) {
+        $t->check(
+            "$method /oauth/token answers 405 as a Problem with Allow: POST (got " . ($oauthDirect[$method]['status'] ?? 'none') . ')',
+            405 === ($oauthDirect[$method]['status'] ?? 0) && 'POST' === ($oauthDirect[$method]['headers']['allow'] ?? '')
+        );
+    }
+    // The exemption actually used this run is the pinned count, and it is the
+    // listed one: a second operation that answers an RFC body, or one that
+    // stops, changes the number.
+    $t->check('the RFC error-body exemption is pinned at ' . CFW_RFC_ERROR_COUNT . ' (it used ' . count($rfcSeen) . '; it may only shrink)', CFW_RFC_ERROR_COUNT === count($rfcSeen) && array_keys($rfcSeen) === array_keys(CFW_RFC_ERROR_BODY));
+    foreach (array_keys(CFW_RFC_ERROR_BODY) as $key) {
+        $t->check("the RFC error-body exemption $key was walked to a 400 and a 401", isset($rfcSeen[$key][400], $rfcSeen[$key][401]));
+    }
+} else {
+    foreach (['GET', 'PUT', 'PATCH', 'DELETE', 'POST'] as $method) {
+        $t->check(
+            "$method /fog/oauth/token (the unversioned path) answers 404 (got " . ($oauthDirect[$method]['status'] ?? 'none') . ')',
+            404 === ($oauthDirect[$method]['status'] ?? 0)
+        );
+    }
 }
 // An operation that answered no 2xx was only exercised as an error.
 $never2xx = [];

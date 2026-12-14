@@ -108,6 +108,17 @@
         }, {
             order: [[0, 'asc']],
             rowId: 'id',
+            // A token an OAuth client's secret was exchanged for is
+            // read-only: marked here, and the server refuses to enable it.
+            // Appended to the already escaped name cell, so the name column
+            // keeps $.escapedColumn() and sorting sees the plain name.
+            createdRow: function(row, data) {
+                if (data.oauth) {
+                    $('td', row).eq(0).append(
+                        ' <span class="badge text-bg-info">OAuth</span>'
+                    );
+                }
+            },
             ajax: {url: tokenBase + 'userAPITokenList' + tokenId, type: 'post'},
             columns: [
                 $.escapedColumn('name'),
@@ -306,6 +317,202 @@
         $('#apitoken-fresh-header').text('');
         if (tokenTable) {
             tokenTable.ajax.reload(null, false);
+        }
+    });
+
+    // ----------------------------------------------------
+    // OAUTH CLIENTS CARD (ADR 0054)
+    //
+    // Wired like the Bearer card above, with its own table id and endpoints.
+    // The client id and secret come back once, in the reply to the click
+    // that made them, and are shown in a modal that is emptied on close.
+    var oauthTable,
+        oauthDeleteBtn = $('#oauthclient-delete-selected'),
+        oauthEnableBtn = $('#oauthclient-enable-selected'),
+        oauthDisableBtn = $('#oauthclient-disable-selected'),
+        oauthRotateBtn = $('#oauthclient-rotate-selected'),
+        oauthCreateBtn = $('#oauthclient-create'),
+        oauthCreateModal = $('#userOAuthCreateModal'),
+        oauthFreshModal = $('#userOAuthFreshModal'),
+        oauthRotateModal = $('#oauthClientRotateModal'),
+        oauthConfirmCreate = $('#confirmUserOAuthCreate'),
+        oauthConfirmRotate = $('#confirmOAuthClientRotate');
+
+    function oauthButtons(sel) {
+        var n = sel === true ? 0 : sel;
+        oauthDeleteBtn.prop('disabled', n === 0);
+        oauthEnableBtn.prop('disabled', n === 0);
+        oauthDisableBtn.prop('disabled', n === 0);
+        // A rotation names one client, so it needs exactly one row.
+        oauthRotateBtn.prop('disabled', n !== 1);
+    }
+
+    function oauthSelectedIds() {
+        return oauthTable.rows({selected: true}).ids().toArray();
+    }
+
+    if ($('#user-oauthclient-table').length) {
+        oauthButtons(0);
+
+        oauthTable = $('#user-oauthclient-table').registerTable(function(sel) {
+            oauthButtons(sel.count());
+        }, {
+            order: [[0, 'asc']],
+            rowId: 'id',
+            ajax: {
+                url: tokenBase + 'userOAuthClientList' + tokenId,
+                type: 'post'
+            },
+            columns: [
+                $.escapedColumn('name'),
+                $.escapedColumn('clientID'),
+                $.escapedColumn('scopes'),
+                $.escapedColumn('createdTime'),
+                $.escapedColumn('createdBy'),
+                $.escapedColumn('lastUsed'),
+                {data: 'enabled'}
+            ],
+            columnDefs: [
+                {
+                    render: function(data, type) {
+                        if (type !== 'display') {
+                            return data;
+                        }
+                        if (data > 0) {
+                            return '<span class="badge text-bg-success">'
+                                + '<i class="fas fa-circle-check"></i></span>';
+                        }
+                        return '<span class="badge text-bg-danger">'
+                            + '<i class="fas fa-circle-xmark"></i></span>';
+                    },
+                    targets: 6
+                }
+            ]
+        });
+    }
+
+    function showFreshSecret(data) {
+        $('#oauthclient-fresh-id').val(data.clientID);
+        $('#oauthclient-fresh-secret').val(data.secret);
+        oauthFreshModal.modal('show');
+    }
+
+    function setClientsEnabled(enabled) {
+        var ids = oauthSelectedIds();
+        if (ids.length < 1) {
+            return;
+        }
+        oauthButtons(0);
+        $.apiCall(
+            'post',
+            tokenBase + 'userOAuthClientEnable' + tokenId,
+            {remitems: ids, enabled: enabled ? 1 : 0},
+            function(err) {
+                oauthTable.ajax.reload(null, false);
+                if (err) {
+                    oauthButtons(ids.length);
+                }
+            }
+        );
+    }
+    oauthEnableBtn.on('click', function() { setClientsEnabled(true); });
+    oauthDisableBtn.on('click', function() { setClientsEnabled(false); });
+
+    oauthDeleteBtn.on('click', function() {
+        oauthButtons(0);
+        $.deleteSelected(oauthTable, function(err) {
+            oauthTable.ajax.reload(null, false);
+            if (err) {
+                oauthButtons(oauthSelectedIds().length);
+            }
+        }, {
+            node: 'user',
+            url: tokenBase + 'userOAuthClientDelete' + tokenId,
+            modal: '#oauthClientDeleteModal',
+            confirmSel: '#confirmOAuthClientDelete',
+            noun: 'OAuth client'
+        });
+    });
+
+    oauthCreateBtn.on('click', function(e) {
+        e.preventDefault();
+        $('#newclientname').val('');
+        $('#newclientscopes').val(null).trigger('change');
+        oauthCreateModal.modal('show');
+    });
+
+    oauthConfirmCreate.on('click', function(e) {
+        e.preventDefault();
+        var name = $.trim($('#newclientname').val() || '');
+        // The server refuses too, and that is the refusal that counts.
+        if ('' === name) {
+            $.notifyFromAPI(
+                {
+                    error: 'Give the client a name saying what it is for.',
+                    title: 'OAuth Client Failed'
+                },
+                false
+            );
+            return;
+        }
+        oauthConfirmCreate.prop('disabled', true);
+        $.apiCall(
+            'post',
+            tokenBase + 'userOAuthClientCreate' + tokenId,
+            {
+                newclientname: name,
+                newclientscopes: $('#newclientscopes').val() || []
+            },
+            function(err, data) {
+                oauthConfirmCreate.prop('disabled', false);
+                if (err || !data || !data.secret) {
+                    // The modal stays open, holding what was typed.
+                    return;
+                }
+                $.hideModal(oauthCreateModal);
+                showFreshSecret(data);
+            }
+        );
+    });
+
+    oauthRotateBtn.on('click', function(e) {
+        e.preventDefault();
+        oauthRotateModal.modal('show');
+    });
+    oauthConfirmRotate.on('click', function(e) {
+        e.preventDefault();
+        var ids = oauthSelectedIds();
+        if (ids.length !== 1) {
+            return;
+        }
+        oauthConfirmRotate.prop('disabled', true);
+        $.apiCall(
+            'post',
+            tokenBase + 'userOAuthClientRotate' + tokenId,
+            {remitems: ids},
+            function(err, data) {
+                oauthConfirmRotate.prop('disabled', false);
+                $.hideModal(oauthRotateModal);
+                if (err || !data || !data.secret) {
+                    return;
+                }
+                showFreshSecret(data);
+            }
+        );
+    });
+
+    oauthFreshModal.on('shown.bs.modal', function() {
+        $('#oauthclient-fresh-secret').trigger('focus').trigger('select');
+    });
+    $('#oauthclient-fresh-id, #oauthclient-fresh-secret').on('click', function() {
+        this.select();
+    });
+    // Emptied on close, and the grid reloads then, as the token card does.
+    oauthFreshModal.on('hidden.bs.modal', function() {
+        $('#oauthclient-fresh-id').val('');
+        $('#oauthclient-fresh-secret').val('');
+        if (oauthTable) {
+            oauthTable.ajax.reload(null, false);
         }
     });
 
