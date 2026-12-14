@@ -194,6 +194,11 @@
 
         function loadList(refresh) {
             var seq = ++listSeq;
+            // A search or filter load must draw. A poll can overtake it and
+            // drop its answer, so the poll must not skip as "unchanged".
+            if (refresh !== true) {
+                lastList = '';
+            }
             $.ajax({
                 url: '../management/index.php?node=' + node + '&sub=' + listSub,
                 data: $.extend(
