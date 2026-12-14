@@ -4086,6 +4086,8 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/image/[i:id]/generations', [__CLASS__, 'imageGenerations'], 'imagegenerations');
         self::_registerRoute($r, 'POST', '/image/[i:id]/generations/[i:gen]/restore', [__CLASS__, 'imageRestore'], 'imagerestore');
         self::_registerRoute($r, 'DELETE', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationDelete'], 'imagegenerationdelete');
+        // Protect a generation from the trim, or name it (S5).
+        self::_registerRoute($r, 'PATCH', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationUpdate'], 'imagegenerationupdate');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -6798,18 +6800,51 @@ class Route extends FOGBase
         );
     }
     /**
-     * The shared body of imageRestore() and imageGenerationDelete(): scope
-     * check, load the image (404), run the work, audit it, answer 202.
+     * Protects or unprotects one generation, or names it. The answer is 200
+     * with the updated row.
      *
-     * @param int      $id    the image
-     * @param int      $gen   the generation
-     * @param callable $work  takes the Image, returns the 202 body
-     * @param callable $audit builds the audit row from (id, name, generation)
+     * @param int $id  the image
+     * @param int $gen the generation
      *
      * @return void
      */
-    private static function _generationRequest($id, $gen, callable $work, callable $audit)
+    public static function imageGenerationUpdate($id, $gen)
     {
+        // As the page does (ImageManagement::updategenerationPost()).
+        self::_generationRequest(
+            $id,
+            $gen,
+            function ($Image) use ($id, $gen) {
+                return ImageGenerations::requestUpdate(
+                    (int)$id,
+                    (int)$gen,
+                    self::_jsonBody()
+                );
+            },
+            [ImageGenerations::class, 'updateAuditRow'],
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * The shared body of imageRestore(), imageGenerationDelete() and
+     * imageGenerationUpdate(): scope check, load the image (404), run the
+     * work, audit it, answer with the status (202 unless given).
+     *
+     * @param int      $id     the image
+     * @param int      $gen    the generation
+     * @param callable $work   takes the Image, returns the body
+     * @param callable $audit  builds the audit row from (id, name, generation)
+     * @param int      $status the status of the answer
+     *
+     * @return void
+     */
+    private static function _generationRequest(
+        $id,
+        $gen,
+        callable $work,
+        callable $audit,
+        $status = HTTPResponseCodes::HTTP_ACCEPTED
+    ) {
         Authorization::requireApiObjectScope('image', (int)$id);
         $Image = new Image((int)$id);
         if (!$Image->isValid()) {
@@ -6825,7 +6860,7 @@ class Route extends FOGBase
             return;
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
-        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+        self::printer($body, $status);
     }
     /**
      * Answers a refusal of ImageGenerations: its exception code is the status.

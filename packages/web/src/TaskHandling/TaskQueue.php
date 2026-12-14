@@ -838,7 +838,8 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
-        // The archive tier (#2331): with IMAGEARCHIVEGENERATIONS above 0 the
+        // The archive tier (#2331): with the image's keep number above 0 (its
+        // own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) the
         // replaced generation is handed to the node's
         // .chunks/fog-<ID>/pending folder
         // instead of being deleted, and the node's FOGImageVerify ingests it
@@ -858,7 +859,7 @@ class TaskQueue extends TaskingElement
         $archived = false;
         $archiveError = '';
         $leftover = $backup;
-        if ($moved && (int)self::getSetting('IMAGEARCHIVEGENERATIONS') > 0) {
+        if ($moved && \FOG\Util\ImageGenerations::keepFor($this->Image) > 0) {
             $archiveGen = (int)$this->Image->get('generation');
             // Everything the archive writes lives in one folder per FOG
             // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node

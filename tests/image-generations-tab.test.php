@@ -35,6 +35,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\StorageGroupManagement;
@@ -119,12 +120,14 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
  * Sets the acting user's permissions and IMAGEARCHIVEGENERATIONS, draws the
  * Generations tab, and answers its output.
  *
- * @param array  $perms       The permissions of user 1.
- * @param string $generations The setting's value.
+ * @param array       $perms       The permissions of user 1.
+ * @param string      $generations The setting's value.
+ * @param string|null $keep        The image's own keep number (S5); null
+ *                                 inherits the setting.
  *
  * @return string
  */
-function drawGenerations(array $perms, $generations)
+function drawGenerations(array $perms, $generations, $keep = null)
 {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
     FogTestHarness::setStatic(
@@ -137,7 +140,12 @@ function drawGenerations(array $perms, $generations)
         public function __construct()
         {
         }
+        public function useObj($obj)
+        {
+            $this->obj = $obj;
+        }
     };
+    $page->useObj((new Image())->set('archiveKeep', $keep));
     ob_start();
     $page->imageGenerations();
     return (string)ob_get_clean();
@@ -219,7 +227,7 @@ $t->check(
 );
 $t->check(
     'the column headings of both tables',
-    ['Generation', 'State', 'Size', 'Checked against', 'Created', '']
+    ['Generation', 'State', 'Size', 'Checked against', 'Created', 'Label', '']
         === ($i18n['generationHeadings'] ?? null)
         && ['Generation', 'New image', 'State', 'Checked against', 'Message', 'Created']
             === ($i18n['restoreHeadings'] ?? null)
@@ -258,6 +266,34 @@ $t->check(
         && '1' === ($delete['data-can-delete'] ?? null)
 );
 
+// S5: the off flag follows the image. Global 0 with an own keep of 5 is on
+// (no note); global 3 with an own keep of 0 is off, and the image does not
+// inherit, so the script shows "off for this image" and no settings link.
+$own5 = attrsOf(drawGenerations(['image.view'], '0', '5'), 'image-generations-table');
+$t->check(
+    'global 0 and image keep 5: the off flag is 0 and the image does not inherit',
+    '0' === ($own5['data-history-off'] ?? null) && '0' === ($own5['data-inherits'] ?? null)
+);
+$own0 = attrsOf(drawGenerations(['image.view'], '3', '0'), 'image-generations-table');
+$t->check(
+    'global 3 and image keep 0: the off flag is 1 and the image does not inherit',
+    '1' === ($own0['data-history-off'] ?? null) && '0' === ($own0['data-inherits'] ?? null)
+);
+$inh = attrsOf(drawGenerations(['image.view'], '0'), 'image-generations-table');
+$t->check(
+    'global 0 and no own number: the off flag is 1 and the image inherits',
+    '1' === ($inh['data-history-off'] ?? null) && '1' === ($inh['data-inherits'] ?? null)
+);
+$t->check(
+    'image.edit sets the edit flag, and image.view alone does not',
+    '1' === (attrsOf(drawGenerations(['image.edit'], '3'), 'image-generations-table')['data-can-edit'] ?? null)
+        && '0' === ($view['data-can-edit'] ?? null)
+);
+$t->check(
+    'the off-for-this-image text is in data-i18n',
+    'Generation history is off for this image.' === ($i18n['offImage'] ?? null)
+);
+
 // 2. The wiring: the tab follows Integrity, and the script's load.
 $src = (string)file_get_contents($root . '/src/Pages/ImageManagement.php');
 $integrityAt = strpos($src, "'id' => 'image-integrity'");
@@ -294,6 +330,14 @@ $t->check(
     false !== strpos($js, 'window.confirm(')
         && 1 !== preg_match('/setTimeout\(\s*loadGenerations/', $js)
         && 1 !== preg_match('/setInterval\(\s*loadGenerations/', $js)
+);
+$t->check(
+    'the script posts updategeneration for Protect and for the label, shows the off note by inheritance, and hides Delete on a protected row',
+    false !== strpos($js, "generationAction('updategeneration', btn, {\n                protected:")
+        && false !== strpos($js, "generationAction('updategeneration', btn, {\n                label:")
+        && false !== strpos($js, 'class="btn btn-secondary btn-sm image-generation-protect"')
+        && false !== strpos($js, 'genOff && !genInherits')
+        && false !== strpos($js, 'genCanDelete && !r.protected')
 );
 $t->check(
     'the buttons use the classes of the button table',

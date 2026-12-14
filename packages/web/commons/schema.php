@@ -16117,3 +16117,36 @@ $this->schema[] = [
     . "one extra full copy of your largest image. (Default 0)','0',"
     . "'Image Verification')",
 ];
+// 565
+// The archive tier, policy (#2331, S5). Each column is guarded on its own, as
+// steps 312, 314, 360 and 555 are: an install that crossed between branches
+// may already carry it.
+$columnimageArchiveKeep = array_filter(
+    (array)DatabaseManager::getColumns('images', 'imageArchiveKeep')
+);
+$columniaProtected = array_filter(
+    (array)DatabaseManager::getColumns('imageArchive', 'iaProtected')
+);
+$columniaLabel = array_filter(
+    (array)DatabaseManager::getColumns('imageArchive', 'iaLabel')
+);
+$step565 = [];
+// How many older generations this image keeps. NULL inherits the global
+// IMAGEARCHIVEGENERATIONS setting. A value of 0 turns history off for this
+// image, and a value from 1 to 100 keeps that many. Never '': the edit page
+// saves an empty field as NULL.
+if (!count($columnimageArchiveKeep ?: [])) {
+    $step565[] = "ALTER TABLE `images` "
+        . "ADD COLUMN `imageArchiveKeep` int(11) DEFAULT NULL";
+}
+// A protected generation is never trimmed. iaLabel is a name the admin gives
+// a generation. Neither is a key or a foreign key.
+if (!count($columniaProtected ?: [])) {
+    $step565[] = "ALTER TABLE `imageArchive` "
+        . "ADD COLUMN `iaProtected` tinyint(1) NOT NULL DEFAULT 0";
+}
+if (!count($columniaLabel ?: [])) {
+    $step565[] = "ALTER TABLE `imageArchive` "
+        . "ADD COLUMN `iaLabel` varchar(255) NOT NULL DEFAULT ''";
+}
+$this->schema[] = $step565;

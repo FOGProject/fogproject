@@ -235,6 +235,24 @@ try {
     fwrite(STDERR, 'step 558: ' . $e->getMessage() . "\n");
 }
 $t->check('step 558 runs twice without error', $ran558);
+// Step 565 (#2331, S5) adds the policy columns of imageArchive. Its statements
+// are read out of the step text; the step guards each column, so it runs once.
+require_once __DIR__ . '/lib/schema-step-text.php';
+preg_match_all(
+    '/"(ALTER TABLE `imageArchive` ADD COLUMN [^"]*)"/',
+    fogSchemaStepText($schema, 565),
+    $alters565
+);
+$ran565 = 2 === count($alters565[1]);
+try {
+    foreach ($alters565[1] as $sql) {
+        $pdo->exec($sql);
+    }
+} catch (\Throwable $e) {
+    $ran565 = false;
+    fwrite(STDERR, 'step 565: ' . $e->getMessage() . "\n");
+}
+$t->check('step 565 adds the two imageArchive columns', $ran565);
 $t->check(
     'the four settings are there once, with the values the plan names',
     [

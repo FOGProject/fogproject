@@ -588,8 +588,10 @@ if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
 foreach ([
     ['packages/web/src/Pages/ImageManagement.php', 'public function restoregenerationPost(', 'restoreAuditRow('],
     ['packages/web/src/Pages/ImageManagement.php', 'public function deletegenerationPost(', 'deleteAuditRow('],
-    // The two routes share _generationRequest(), which holds the
+    ['packages/web/src/Pages/ImageManagement.php', 'public function updategenerationPost(', 'updateAuditRow('],
+    // The three routes share _generationRequest(), which holds the
     // Audit::record() call; each names its own row builder to it.
+    ['packages/web/src/Router/Route.php', 'public static function imageGenerationUpdate(', 'updateAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageRestore(', 'restoreAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationDelete(', 'deleteAuditRow', '_generationRequest('],
 ] as $entry) {
@@ -634,6 +636,7 @@ $generations = (string) @file_get_contents(
 foreach ([
     'restoreAuditRow' => ['IMAGE_GENERATION_RESTORE_REQUESTED', 'image.create'],
     'deleteAuditRow' => ['IMAGE_GENERATION_DELETE_REQUESTED', 'image.delete'],
+    'updateAuditRow' => ['IMAGE_GENERATION_UPDATE_REQUESTED', 'image.edit'],
 ] as $fn => list($const, $perm)) {
     $body = (string) methodBody($generations, 'public static function ' . $fn . '(');
     $end = strpos($body, "\n    }\n");

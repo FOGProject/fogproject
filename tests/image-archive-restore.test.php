@@ -23,6 +23,12 @@
  *     archive node is not the master of the primary group, 409 on a duplicate
  *     name or path; else a disabled image with the copied fields, the same
  *     groups and primary group, a `queued` row, and one audit row.
+ * 6. S5 (#2331): the policy of a generation. PATCH
+ *    /image/{id}/generations/{gen} needs image.edit, sets and clears
+ *    `protected` and `label`, refuses with 400, 404 and 409, and is atomic on
+ *    the state; DELETE on a protected generation is 409; the list shows
+ *    `protected` and `label`; PATCH /image/{id} refuses an archiveKeep that is
+ *    not NULL or a whole number 0 to 100.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it. The database is
@@ -100,6 +106,7 @@ if ('1' === (string)getenv('PAGE_CHILD')) {
         . '  protected static function jsonSend($code, $body) { throw new Captured($body, $code); }'
         . '  protected function _postedImageID() { return (int)getenv("IAR_IMAGE"); }'
         . '  protected function _postedGeneration() { return (int)getenv("IAR_GEN"); }'
+        . '  protected function _postedGenerationUpdate() { return (array)json_decode((string)getenv("IAR_BODY"), true); }'
         . '}'
     );
     $method = (string)getenv('IAR_METHOD');
@@ -540,7 +547,7 @@ $t->check(
 );
 
 // 6. The page subs: the permission each resolves to, and the real handlers.
-$page = static function ($method, $image, $gen) use ($db) {
+$page = static function ($method, $image, $gen, $perms = 'image.view,image.create,image.delete', $body = '') use ($db) {
     // GET: CSRF::requireForStateChanging() skips it by design, and the CSRF
     // check is not what is under test. The handlers are called directly.
     $r = apiRouteRun(
@@ -555,7 +562,7 @@ $page = static function ($method, $image, $gen) use ($db) {
                 'PAGE_CHILD' => '1', 'IAR_METHOD' => $method, 'IAR_IMAGE' => (string)$image,
                 // Not '*': an unrestricted user is in scope of every object
                 // before the scope listener is asked.
-                'IAR_GEN' => (string)$gen, 'SNAP_PERMS' => 'image.view,image.create,image.delete',
+                'IAR_GEN' => (string)$gen, 'SNAP_PERMS' => $perms, 'IAR_BODY' => $body,
                 'IAR_DENY_IMAGE' => '3',
             ]
         )
@@ -738,5 +745,243 @@ $t->check('REST: a path Image::save() refuses is 400, got ' . $r['status'] . ' '
 $p = $page('restoregenerationPost', 22, 1);
 $t->check('page: a path Image::save() refuses is 400, got ' . ($p['code'] ?? '?'), 400 === ($p['code'] ?? 0));
 $t->check('400: nothing was written', $imagesBefore === $count('images') && $rowsBefore === $count('imageRestore') && $noOrphanGroups());
+
+// 8. S5 (#2331): protect and label a generation, and the keep number.
+// Images 130 (policy), 131 (a pending row) and 132 (the keep number).
+foreach ([[130, 'pol', 'pol'], [131, 'pend', 'pend'], [132, 'keep', 'keep']] as $im) {
+    $image->execute([$im[0], $im[1], $im[2], '', '1']);
+    $assoc->execute([$im[0], 1, 1]);
+}
+foreach ([[130, 1, 5, 'archived', 10], [130, 2, 5, 'archived', 10], [130, 3, 5, 'archived', 10], [130, 4, 5, 'broken', 10],
+    [130, 5, 5, 'archived', 10], [130, 6, 5, 'archived', 10], [131, 1, 5, 'pending', 0]] as $row) {
+    $archive->execute($row);
+}
+$patch = static function ($image, $gen, $body, $token = 'edit', array $env = []) use ($db) {
+    return wsafeRequest(
+        __FILE__,
+        $db,
+        'PATCH',
+        '/fog/api/v1/image/' . $image . '/generations/' . $gen,
+        is_string($body) ? $body : json_encode($body),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_iar_' . $token, 'CONTENT_TYPE' => 'application/json'] + $env,
+        false
+    );
+};
+$flags = static function ($image, $gen) use ($pdo) {
+    $q = $pdo->prepare('SELECT `iaProtected`, `iaLabel` FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?');
+    $q->execute([$image, $gen]);
+    $row = $q->fetch(\PDO::FETCH_NUM);
+    return [(int)$row[0], (string)$row[1]];
+};
+
+// Permissions: only image.edit is allowed.
+foreach (['view', 'create', 'delete', 'edit'] as $have) {
+    $r = $patch(130, 6, ['label' => 'perm ' . $have], $have);
+    if ('edit' === $have) {
+        $t->check('PATCH with image.edit is allowed, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), 200 === $r['status']);
+    } else {
+        $t->check("PATCH with image.$have is refused (403), got " . $r['status'], 403 === $r['status']);
+    }
+}
+$t->check('the refused PATCH wrote nothing, the allowed one did', [0, 'perm edit'] === $flags(130, 6));
+
+// Scope: an image the listener refuses is 404 or 403 and nothing is written.
+$r = $patch(3, 1, ['protected' => true], 'edit', ['IAR_DENY_IMAGE' => '3']);
+$t->check(
+    'PATCH out of scope is refused, got ' . $r['status'],
+    in_array($r['status'], [403, 404], true) && [0, ''] === $flags(3, 1)
+);
+
+// Set, read back, clear.
+$auditBefore = count($audit('image.generation.update.requested'));
+$r = $patch(130, 1, ['protected' => true, 'label' => "  before the upgrade  "]);
+$body = $json($r);
+$t->check(
+    'PATCH sets protected and a trimmed label: 200 with the row, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    200 === $r['status'] && true === ($body['protected'] ?? null) && 'before the upgrade' === ($body['label'] ?? null)
+        && 1 === ($body['generation'] ?? 0) && 'archived' === ($body['state'] ?? '')
+        && [1, 'before the upgrade'] === $flags(130, 1)
+);
+$rows = $audit('image.generation.update.requested');
+$last = end($rows);
+$t->check(
+    'PATCH writes one audit row with image.edit',
+    count($rows) === $auditBefore + 1 && 130 === (int)$last['alSubjectID'] && 'image.edit' === $last['alPermission']
+        && 'allowed' === $last['alOutcome'] && false !== strpos((string)$last['alText'], '1')
+);
+$list = $json($as('view', 'GET', $base . '130/generations'));
+$g1 = [];
+foreach ((array)($list['generations'] ?? []) as $g) {
+    if (1 === $g['generation']) {
+        $g1 = $g;
+    }
+}
+$t->check(
+    'the list shows protected (bool) and label (string)',
+    true === ($g1['protected'] ?? null) && 'before the upgrade' === ($g1['label'] ?? null)
+);
+$r = $patch(130, 1, ['protected' => false]);
+$t->check(
+    'PATCH clears protected and keeps the label, got ' . $r['status'],
+    200 === $r['status'] && [0, 'before the upgrade'] === $flags(130, 1)
+);
+$r = $patch(130, 1, ['label' => '']);
+$t->check('PATCH clears the label, got ' . $r['status'], 200 === $r['status'] && [0, ''] === $flags(130, 1));
+
+// Refusals.
+$r = $patch(130, 1, []);
+$t->check('PATCH with no key is 400, got ' . $r['status'], 400 === $r['status']);
+$r = $patch(130, 1, 'not json');
+$t->check('PATCH with no JSON object is 400, got ' . $r['status'], 400 === $r['status']);
+$r = $patch(130, 1, ['label' => "tab\there"]);
+$t->check('PATCH with a control character in the label is 400, got ' . $r['status'], 400 === $r['status'] && [0, ''] === $flags(130, 1));
+$r = $patch(130, 1, ['label' => str_repeat('x', 256)]);
+$t->check('PATCH with a 256-character label is 400, got ' . $r['status'], 400 === $r['status'] && [0, ''] === $flags(130, 1));
+$r = $patch(130, 1, ['protected' => 'maybe']);
+$t->check('PATCH with protected "maybe" is 400, got ' . $r['status'], 400 === $r['status']);
+// A null or "" is refused, not read as false: it would silently unprotect.
+$patch(130, 1, ['protected' => true]);
+$r = $patch(130, 1, ['protected' => null]);
+$t->check('PATCH with protected null is 400 and the row stays protected, got ' . $r['status'], 400 === $r['status'] && [1, ''] === $flags(130, 1));
+$r = $patch(130, 1, ['protected' => '']);
+$t->check('PATCH with protected "" is 400 and the row stays protected, got ' . $r['status'], 400 === $r['status'] && [1, ''] === $flags(130, 1));
+$patch(130, 1, ['protected' => false]);
+$r = $patch(130, 99, ['protected' => true]);
+$t->check('PATCH on a generation with no row is 404, got ' . $r['status'], 404 === $r['status']);
+$r = $patch(99, 1, ['protected' => true]);
+$t->check('PATCH on no image is 404, got ' . $r['status'], 404 === $r['status']);
+$r = $patch(131, 1, ['protected' => true]);
+$t->check(
+    'PATCH on a pending generation is 409 and changes nothing, got ' . $r['status'],
+    409 === $r['status'] && [0, ''] === $flags(131, 1)
+);
+$r = $patch(130, 4, ['protected' => true]);
+$t->check('PATCH on a broken generation is allowed, got ' . $r['status'], 200 === $r['status'] && [1, ''] === $flags(130, 4));
+
+// DELETE on a protected generation: 409, nothing changes, no audit row.
+$r = $patch(130, 2, ['protected' => true]);
+$auditBefore = count($audit('image.generation.delete.requested'));
+$r = $del(130, 2);
+$t->check(
+    'DELETE on a protected generation is 409 "Protected: remove the protection first" and changes nothing, got '
+    . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    409 === $r['status'] && false !== strpos($r['body'], 'Protected: remove the protection first')
+        && 'archived' === $state(130, 2) && $auditBefore === count($audit('image.generation.delete.requested'))
+);
+$patch(130, 2, ['protected' => false]);
+$r = $del(130, 2);
+$t->check('after the protection is removed the DELETE is 202, got ' . $r['status'], 202 === $r['status'] && 'deleting' === $state(130, 2));
+
+// Atomic on the state: a trim marks the row deleting between the PATCH's
+// reads and its UPDATE. The PATCH answers 409 and protects nothing.
+$r = $patch(
+    130,
+    3,
+    ['protected' => true],
+    'edit',
+    ['SNAP_RACE_MATCH' => '/UPDATE `?imageArchive`? SET `iaProtected`/i',
+     'SNAP_RACE_SQL' => "UPDATE `imageArchive` SET `iaState` = 'deleting' WHERE `iaImageID` = 130 AND `iaGeneration` = 3"]
+);
+$t->check(
+    'a trim that marks the row deleting first makes the PATCH answer 409 and protects nothing, got '
+    . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    409 === $r['status'] && 'deleting' === $state(130, 3) && [0, ''] === $flags(130, 3)
+);
+
+// The keep number, through the generic PATCH /image/{id} and PUT.
+$keepOf = static function ($image) use ($pdo) {
+    $q = $pdo->prepare('SELECT `imageArchiveKeep` FROM `images` WHERE `imageID` = ?');
+    $q->execute([$image]);
+    $v = $q->fetchColumn();
+    return null === $v ? null : (int)$v;
+};
+$setKeep = static function ($value, $method = 'PATCH') use ($db) {
+    return wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/api/v1/image/132',
+        json_encode(['archiveKeep' => $value]),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_iar_edit', 'CONTENT_TYPE' => 'application/json'],
+        false
+    );
+};
+foreach ([500, -1, 101] as $bad) {
+    $r = $setKeep($bad);
+    $t->check(
+        'REST PATCH /image/132 with archiveKeep ' . json_encode($bad) . ' is 400 and saves nothing, got '
+        . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        400 === $r['status'] && null === $keepOf(132)
+    );
+}
+// Text and a fraction do not pass the router's own integer check (422), and
+// reach Image::save() only from the page, which the next block runs.
+foreach (['abc', 2.5] as $bad) {
+    $r = $setKeep($bad);
+    $t->check(
+        'REST PATCH /image/132 with archiveKeep ' . json_encode($bad) . ' is refused (4xx) and saves nothing, got '
+        . $r['status'],
+        $r['status'] >= 400 && $r['status'] < 500 && null === $keepOf(132)
+    );
+}
+// The edit page sets the posted text and saves through Image::save(): every
+// value that is not empty or a whole number 0 to 100 throws a 400 there.
+foreach (['abc', '2.5', '101', '-1', '1e2', ' 5x'] as $bad) {
+    $code = 0;
+    try {
+        (new \FOG\Items\Image())->set('name', 'x')->set('path', 'x')->set('archiveKeep', $bad)->save();
+    } catch (\InvalidArgumentException $e) {
+        $code = $e->getCode();
+    }
+    $t->check('Image::save() refuses archiveKeep ' . json_encode($bad) . ' with 400, got ' . $code, 400 === $code);
+}
+$r = $setKeep(500, 'PUT');
+$t->check('REST PUT /image/132 with archiveKeep 500 is 400 too, got ' . $r['status'], 400 === $r['status'] && null === $keepOf(132));
+foreach ([[5, 5], [0, 0], [100, 100], ['7', 7]] as list($in, $want)) {
+    $r = $setKeep($in);
+    $t->check(
+        'REST PATCH /image/132 with archiveKeep ' . json_encode($in) . ' saves ' . $want . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 160),
+        200 === $r['status'] && $want === $keepOf(132)
+    );
+}
+$r = $setKeep('');
+$t->check('REST PATCH /image/132 with an empty archiveKeep saves NULL, got ' . $r['status'], 200 === $r['status'] && null === $keepOf(132));
+$r = $setKeep(null);
+$t->check('REST PATCH /image/132 with a null archiveKeep keeps NULL, got ' . $r['status'], 200 === $r['status'] && null === $keepOf(132));
+
+// The page sub: permission, the real handler, GET.
+$t->check(
+    'the updategeneration sub needs image.edit on POST and on GET',
+    'image.edit' === $perm('updategeneration', true) && 'image.edit' === $perm('updategeneration', false)
+        && 'image.edit' === \FOG\Auth\Authorization::resolveApiPermission('imagegenerationupdate')
+);
+$p = $page('updategenerationPost', 130, 5, 'image.view,image.edit', json_encode(['protected' => '1', 'label' => 'page label']));
+$t->check(
+    'page update: 200, protected and labelled, got ' . ($p['code'] ?? '?') . ' ' . substr((string)($p['body'] ?? ''), 0, 200)
+    . ' ' . substr((string)($p['log'] ?? ''), -300),
+    200 === ($p['code'] ?? 0) && [1, 'page label'] === $flags(130, 5)
+);
+// $.notifyFromAPI reads title and msg: a bare row shows a red "Bad Response".
+$pb = json_decode((string)($p['body'] ?? ''), true);
+$t->check(
+    'page update: the answer carries a title and a msg, and keeps the row',
+    is_array($pb) && '' !== trim((string)($pb['title'] ?? '')) && '' !== trim((string)($pb['msg'] ?? ''))
+        && 5 === ($pb['generation'] ?? 0) && 'page label' === ($pb['label'] ?? '')
+);
+$auditBefore = count($audit('image.generation.update.requested'));
+$p = $page('updategenerationPost', 130, 5, 'image.view,image.edit', json_encode(['label' => 'second']));
+$t->check(
+    'page update: one audit row, the label changes and protected stays',
+    200 === ($p['code'] ?? 0) && [1, 'second'] === $flags(130, 5)
+        && count($audit('image.generation.update.requested')) === $auditBefore + 1
+);
+$p = $page('updategenerationPost', 3, 1, 'image.view,image.edit', json_encode(['protected' => '1']));
+$t->check('page update: an image out of scope is 404, got ' . ($p['code'] ?? '?'), 404 === ($p['code'] ?? 0));
+$p = $page('updategenerationPost', 131, 1, 'image.view,image.edit', json_encode(['protected' => '1']));
+$t->check('page update: a pending generation is 409, got ' . ($p['code'] ?? '?'), 409 === ($p['code'] ?? 0));
+$p = $page('updategenerationPost', 130, 5, 'image.view,image.edit', json_encode([]));
+$t->check('page update: no key is 400, got ' . ($p['code'] ?? '?'), 400 === ($p['code'] ?? 0));
+$p = $page('updategeneration', 130, 5);
+$t->check('page update by GET answers 405', 405 === ($p['code'] ?? 0));
 
 $t->finish();

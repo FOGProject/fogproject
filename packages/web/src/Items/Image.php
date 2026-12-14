@@ -88,7 +88,12 @@ class Image extends FOGController
         'generation' => 'imageGeneration',
         // The Allow remote pull box (ADR 0055, D2): off by default. Last, so
         // no grid column position moves.
-        'allowRemotePull' => 'imageAllowRemotePull'
+        'allowRemotePull' => 'imageAllowRemotePull',
+        // How many older generations of this image the archive keeps (schema
+        // step 565, #2331). NULL inherits IMAGEARCHIVEGENERATIONS, 0 turns
+        // history off for this image, 1 to 100 keeps that many. Last, so no
+        // grid column position moves.
+        'archiveKeep' => 'imageArchiveKeep'
     ];
     /**
      * The required fields
@@ -306,6 +311,27 @@ class Image extends FOGController
             if (null !== $why) {
                 throw new \InvalidArgumentException($why, 400);
             }
+        }
+        // The keep number is NULL (inherit), or a whole number 0 to 100. The
+        // REST PUT and PATCH and the edit page save through here, so they
+        // share this one check. Checked only for a new image or a changed
+        // number, as the name and the path are, so an unrelated save never
+        // trips on the stored value.
+        $keep = $this->get('archiveKeep');
+        if (((int)$this->get('id') < 1
+            || !array_key_exists('archiveKeep', $this->original)
+            || (string)$this->original['archiveKeep'] !== (string)$keep)
+            && null !== $keep && '' !== trim((string)$keep)
+            && (false === filter_var(
+                trim((string)$keep),
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 0, 'max_range' => 100]]
+            ))
+        ) {
+            throw new \InvalidArgumentException(
+                _('Generations to keep must be empty or a whole number from 0 to 100.'),
+                400
+            );
         }
         // A pulled image stays disabled while its files move and until its
         // first pull finishes (ADR 0055, decision 7). The puller writes the

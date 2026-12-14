@@ -169,34 +169,63 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$imageID, (int)$generation]);
     }
     /**
-     * Marks the archived generations of an image beyond the newest $keep
-     * as `deleting`. $keep below 1 trims nothing.
+     * Marks the unprotected archived generations of an image beyond the
+     * newest $keep as `deleting`. $keep below 1 trims nothing.
      *
      * @param int $imageID The image.
-     * @param int $keep    How many archived generations to keep.
+     * @param int $keep    How many unprotected archived generations to keep.
      *
      * @return int How many rows were marked
      */
     public function trim($imageID, $keep)
     {
+        return $this->markTrimmed($this->trimCandidates($imageID, $keep));
+    }
+    /**
+     * The archive rows a trim would remove: the unprotected `archived`
+     * generations of an image beyond the newest $keep (S5). A protected
+     * generation is not a candidate and does not count toward $keep.
+     *
+     * @param int $imageID The image.
+     * @param int $keep    How many unprotected archived generations to keep.
+     *
+     * @return int[] the iaID values; none when $keep is below 1
+     */
+    public function trimCandidates($imageID, $keep)
+    {
         if ((int)$keep < 1) {
-            return 0;
+            return [];
         }
         $st = self::$DB->link()->prepare(
             "SELECT `iaID` FROM `imageArchive` WHERE `iaImageID` = ?"
-            . " AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
+            . " AND `iaState` = 'archived' AND `iaProtected` = 0"
+            . " ORDER BY `iaGeneration` DESC"
         );
         $st->execute([(int)$imageID]);
-        $ids = array_slice(
+        return array_slice(
             array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)),
             (int)$keep
         );
+    }
+    /**
+     * Marks some archive rows `deleting`.
+     *
+     * The statement re-checks the state and the protection, so a protect
+     * that lands after trimCandidates() read the row wins (S5).
+     *
+     * @param int[] $ids The iaID values.
+     *
+     * @return int How many rows were marked
+     */
+    public function markTrimmed(array $ids)
+    {
+        $ids = array_values(array_map('intval', $ids));
         if (count($ids) < 1) {
             return 0;
         }
         $mark = self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaState` = 'deleting'"
-            . " WHERE `iaState` = 'archived' AND `iaID` IN ("
+            . " WHERE `iaState` = 'archived' AND `iaProtected` = 0 AND `iaID` IN ("
             . implode(',', array_fill(0, count($ids), '?')) . ')'
             // Never a generation with a restore queued, running or placing.
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
@@ -230,13 +259,15 @@ class ImageArchiveManager extends FOGManagerController
      * @param int $imageID The image.
      *
      * @return array each ['id', 'generation', 'nodeID', 'state', 'bytes',
-     *               'created']; ints but the state and the date
+     *               'created', 'protected', 'label']; ints but the state,
+     *               the date, the flag (bool) and the label
      */
     public function forImage($imageID)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `iaID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaBytes`,'
-            . ' `iaCreated` FROM `imageArchive` WHERE `iaImageID` = ?'
+            . ' `iaCreated`, `iaProtected`, `iaLabel` FROM `imageArchive`'
+            . ' WHERE `iaImageID` = ?'
             . ' ORDER BY `iaGeneration`, `iaID`'
         );
         $st->execute([(int)$imageID]);
@@ -248,7 +279,9 @@ class ImageArchiveManager extends FOGManagerController
                 'nodeID' => (int)$row['iaNodeID'],
                 'state' => (string)$row['iaState'],
                 'bytes' => (int)$row['iaBytes'],
-                'created' => (string)$row['iaCreated']
+                'created' => (string)$row['iaCreated'],
+                'protected' => 1 === (int)$row['iaProtected'],
+                'label' => (string)$row['iaLabel']
             ];
         }
         return $rows;
@@ -297,8 +330,8 @@ class ImageArchiveManager extends FOGManagerController
      *
      * One statement, so the checks and the write cannot be split by a
      * rival: a `pending` generation is not touched (the service is still
-     * moving it), and neither is one that has a restore `queued`, `running`
-     * or `placing`.
+     * moving it), and neither is a protected one (S5) or one that has a
+     * restore `queued`, `running` or `placing`.
      *
      * @param int $imageID    The image.
      * @param int $generation The generation.
@@ -310,7 +343,7 @@ class ImageArchiveManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             "UPDATE `imageArchive` SET `iaState` = 'deleting'"
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ?"
-            . " AND `iaState` IN ('archived', 'broken')"
+            . " AND `iaState` IN ('archived', 'broken') AND `iaProtected` = 0"
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = ? AND `irGeneration` = ?'
             . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
@@ -318,6 +351,44 @@ class ImageArchiveManager extends FOGManagerController
         $st->execute(
             [(int)$imageID, (int)$generation, (int)$imageID, (int)$generation]
         );
+        return $st->rowCount() > 0;
+    }
+    /**
+     * Sets the protection or the label of one generation (S5).
+     *
+     * One statement on the state, so a trim that marked the row `deleting`
+     * first wins: the row is no longer `archived` or `broken`, and nothing
+     * is written.
+     *
+     * @param int         $imageID    The image.
+     * @param int         $generation The generation.
+     * @param bool|null   $protected  The new flag, or null to leave it.
+     * @param string|null $label      The new label, or null to leave it.
+     *
+     * @return bool true when the row was changed or already held the values
+     */
+    public function setPolicy($imageID, $generation, $protected, $label)
+    {
+        $set = [];
+        $args = [];
+        if (null !== $protected) {
+            $set[] = '`iaProtected` = ?';
+            $args[] = $protected ? 1 : 0;
+        }
+        if (null !== $label) {
+            $set[] = '`iaLabel` = ?';
+            $args[] = (string)$label;
+        }
+        $args[] = (int)$imageID;
+        $args[] = (int)$generation;
+        $st = self::$DB->link()->prepare(
+            'UPDATE `imageArchive` SET ' . implode(', ', $set)
+            . ' WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+            . " AND `iaState` IN ('archived', 'broken')"
+        );
+        $st->execute($args);
+        // MySQL counts a row that already holds the values as unchanged, so
+        // the caller re-reads the row when this is false.
         return $st->rowCount() > 0;
     }
 }

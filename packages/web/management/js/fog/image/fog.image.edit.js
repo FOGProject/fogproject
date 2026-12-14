@@ -392,7 +392,9 @@
         genI18n = genTable.data('i18n') || {},
         genCanRestore = String(genTable.data('can-restore')) === '1',
         genCanDelete = String(genTable.data('can-delete')) === '1',
+        genCanEdit = String(genTable.data('can-edit')) === '1',
         genOff = String(genTable.data('history-off')) === '1',
+        genInherits = String(genTable.data('inherits')) === '1',
         restoreTable = $('#image-restores-table'),
         genTab = $('a[data-bs-toggle="tab"][href="#image-generations"]'),
         genSeq = 0;
@@ -413,11 +415,23 @@
     function genButtons(r) {
         var gen = parseInt(r.generation, 10) || 0, html = '';
         // Destructive on the left, the primary action on the right.
-        if (genCanDelete && (r.state === 'archived' || r.state === 'broken')) {
+        // A protected generation has no Delete button: remove the protection
+        // first (S5).
+        if (genCanDelete && !r.protected
+            && (r.state === 'archived' || r.state === 'broken')
+        ) {
             html += '<button type="button" '
                 + 'class="btn btn-danger btn-sm image-generation-delete" '
                 + 'data-generation="' + gen + '">'
                 + $.escapeHtml(genI18n['delete'] || '') + '</button> ';
+        }
+        if (genCanEdit && (r.state === 'archived' || r.state === 'broken')) {
+            html += '<button type="button" '
+                + 'class="btn btn-secondary btn-sm image-generation-protect" '
+                + 'data-generation="' + gen + '" '
+                + 'data-protect="' + (r.protected ? '0' : '1') + '">'
+                + $.escapeHtml((r.protected ? genI18n.unprotect : genI18n.protect) || '')
+                + '</button> ';
         }
         if (genCanRestore && r.state === 'archived') {
             html += '<button type="button" '
@@ -426,6 +440,29 @@
                 + $.escapeHtml(genI18n.restore || '') + '</button>';
         }
         return html;
+    }
+
+    // The label cell: an editable box with its Save button when the user may
+    // edit a settled row, else the text.
+    function genLabelCell(r) {
+        var gen = parseInt(r.generation, 10) || 0,
+            badge = r.protected
+                ? '<span class="badge bg-secondary me-1">'
+                    + $.escapeHtml(genI18n.protectedBadge || '') + '</span>'
+                : '';
+        if (genCanEdit && (r.state === 'archived' || r.state === 'broken')) {
+            return badge + '<div class="input-group input-group-sm">'
+                + '<input type="text" maxlength="255" '
+                + 'class="form-control image-generation-label" '
+                + 'data-generation="' + gen + '" '
+                + 'placeholder="' + $.escapeHtml(genI18n.labelPlaceholder || '') + '" '
+                + 'value="' + $.escapeHtml(r.label || '') + '"/>'
+                + '<button type="button" '
+                + 'class="btn btn-secondary btn-sm image-generation-label-save" '
+                + 'data-generation="' + gen + '">'
+                + $.escapeHtml(genI18n.labelSave || '') + '</button></div>';
+        }
+        return badge + $.escapeHtml(r.label || '');
     }
 
     function renderGenerations(data) {
@@ -437,15 +474,19 @@
                 + '</td><td>' + (r.state === 'pending' ? '' : $.escapeHtml(r.size || ''))
                 + '</td><td>' + genLabel(i18n.checked, r.checked)
                 + '</td><td>' + $.escapeHtml(r.created || '')
+                + '</td><td>' + genLabelCell(r)
                 + '</td><td class="text-end text-nowrap">' + genButtons(r)
                 + '</td></tr>';
         });
         if (html === '') {
-            html = '<tr><td colspan="6" class="text-muted">'
+            // The note follows the image: its own number when it has one, so
+            // the settings link shows only when the image inherits (S5).
+            html = '<tr><td colspan="7" class="text-muted">'
                 + $.escapeHtml(i18n.empty || '')
-                + (genOff ? '<br/><a href="?node=about&sub=settings&search='
+                + (genOff && genInherits ? '<br/><a href="?node=about&sub=settings&search='
                     + 'IMAGEARCHIVEGENERATIONS">' + $.escapeHtml(i18n.off || '')
                     + '</a>' : '')
+                + (genOff && !genInherits ? '<br/>' + $.escapeHtml(i18n.offImage || '') : '')
                 + '</td></tr>';
         }
         genTable.find('thead').html(genHead(i18n.generationHeadings));
@@ -489,23 +530,24 @@
                     return;
                 }
                 genTable.find('tbody').html(
-                    '<tr><td colspan="6" class="text-danger">'
+                    '<tr><td colspan="7" class="text-danger">'
                     + $.escapeHtml(genI18n.loadFail || '') + '</td></tr>'
                 );
             }
         });
     }
 
-    // Restore and Delete post through $.apiCall, which shows the server's
-    // answer as a toast. The table redraws after either answer: a refusal
-    // (409) usually means the row changed state under the page.
-    function generationAction(sub, btn) {
+    // Restore, Delete, Protect and the label save post through $.apiCall,
+    // which shows the server's answer as a toast. The table redraws after
+    // any answer: a refusal (409) usually means the row changed state under
+    // the page. extra carries the update's own field (protected or label).
+    function generationAction(sub, btn, extra) {
         var gen = parseInt(btn.data('generation'), 10) || 0;
         btn.prop('disabled', true);
         $.apiCall(
             'post',
             '../management/index.php?node=' + Common.node + '&sub=' + sub,
-            {imageid: Common.id, generation: gen},
+            $.extend({imageid: Common.id, generation: gen}, extra || {}),
             function() {
                 loadGenerations();
             }
@@ -517,6 +559,20 @@
         genTable.on('click', '.image-generation-restore', function(e) {
             e.preventDefault();
             generationAction('restoregeneration', $(this));
+        });
+        genTable.on('click', '.image-generation-protect', function(e) {
+            e.preventDefault();
+            var btn = $(this);
+            generationAction('updategeneration', btn, {
+                protected: String(btn.data('protect')) === '1' ? '1' : '0'
+            });
+        });
+        genTable.on('click', '.image-generation-label-save', function(e) {
+            e.preventDefault();
+            var btn = $(this);
+            generationAction('updategeneration', btn, {
+                label: btn.closest('td').find('.image-generation-label').val()
+            });
         });
         genTable.on('click', '.image-generation-delete', function(e) {
             e.preventDefault();

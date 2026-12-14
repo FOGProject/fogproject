@@ -697,6 +697,13 @@ class ImageManagement extends FOGPage
             _('Partclone Zstd Split 200MiB')
         );
 
+        // NULL reads back as '', and '' saves NULL.
+        $archiveKeep = trim((string)(
+            filter_has_var(INPUT_POST, 'archiveKeep')
+            ? filter_input(INPUT_POST, 'archiveKeep')
+            : $this->obj->get('archiveKeep')
+        ));
+
         $labelClass = 'col-sm-3 col-form-label';
 
         $fields = [
@@ -825,6 +832,42 @@ class ImageManagement extends FOGPage
                 'imagemanage',
                 _('Image Manager')
             ) => $format,
+            // The keep number of the archive tier (S5, #2331). Empty saves
+            // NULL, which inherits the global setting.
+            self::makeLabel(
+                $labelClass,
+                'archiveKeep',
+                _('Generations to keep')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'image-archive-keep-info',
+                    _(
+                        'How many older generations of this image FOG keeps'
+                        . ' when it is captured again. Empty uses the global'
+                        . ' setting. 0 keeps no new history for this image.'
+                        . ' A change takes effect at the next archived'
+                        . ' capture of this image. Protected generations do'
+                        . ' not count.'
+                    )
+                )
+            ) => self::makeInput(
+                'form-control imagearchivekeep-input',
+                'archiveKeep',
+                sprintf(
+                    _('Inherit (global %d)'),
+                    (int)self::getSetting('IMAGEARCHIVEGENERATIONS')
+                ),
+                'number',
+                'archiveKeep',
+                $archiveKeep,
+                false,
+                false,
+                -1,
+                -1,
+                'min="0" max="100" step="1" '
+                . self::fogField('archiveKeep')
+            ),
             // Checkboxes
             self::makeLabel(
                 $labelClass,
@@ -990,6 +1033,10 @@ class ImageManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'archID')
         );
         $archID = '' === $archID ? null : (int)$archID;
+        // The keep number: empty is NULL (inherit the global setting). Any
+        // other text goes to Image::save(), which refuses all but 0 to 100.
+        $archiveKeep = trim((string)filter_input(INPUT_POST, 'archiveKeep'));
+        $archiveKeep = '' === $archiveKeep ? null : $archiveKeep;
         $protected = (int)isset($_POST['isProtected']);
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
@@ -1016,6 +1063,7 @@ class ImageManagement extends FOGPage
             ->set('imageTypeID', $itID)
             ->set('imagePartitionTypeID', $iptID)
             ->set('archID', $archID)
+            ->set('archiveKeep', $archiveKeep)
             ->set('format', $imagemanage)
             ->set('protected', $protected)
             ->set('compress', $compress)
@@ -1652,6 +1700,7 @@ class ImageManagement extends FOGPage
                 _('Size'),
                 _('Checked against'),
                 _('Created'),
+                _('Label'),
                 ''
             ],
             'restoreHeadings' => [
@@ -1664,6 +1713,12 @@ class ImageManagement extends FOGPage
             ],
             'empty' => _('No archived generations.'),
             'off' => _('Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration.'),
+            'offImage' => _('Generation history is off for this image.'),
+            'protect' => _('Protect'),
+            'unprotect' => _('Unprotect'),
+            'protectedBadge' => _('Protected'),
+            'labelPlaceholder' => _('Label'),
+            'labelSave' => _('Save label'),
             'noRestores' => _('No restore requests.'),
             'loadFail' => _('Unable to load the generations of this image.'),
             'restore' => _('Restore'),
@@ -1686,8 +1741,10 @@ class ImageManagement extends FOGPage
     public function imageGenerations()
     {
         // 0, or no settings row, archives no new generation (the setting's
-        // own description). History already kept still lists.
-        $off = (int)self::getSetting('IMAGEARCHIVEGENERATIONS') < 1;
+        // own description). History already kept still lists. The number is
+        // the image's own, else the global one (S5).
+        $off = 0 === ImageGenerations::keepFor($this->obj);
+        $inherits = ImageGenerations::inherits($this->obj);
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -1705,7 +1762,10 @@ class ImageManagement extends FOGPage
             . (Authorization::can('image.create') ? '1' : '0')
             . '" data-can-delete="'
             . (Authorization::can('image.delete') ? '1' : '0')
+            . '" data-can-edit="'
+            . (Authorization::can('image.edit') ? '1' : '0')
             . '" data-history-off="' . ($off ? '1' : '0')
+            . '" data-inherits="' . ($inherits ? '1' : '0')
             . '" data-i18n="'
             . \Initiator::e((string)json_encode(self::_generationsI18n()))
             . '">';
@@ -1850,6 +1910,15 @@ class ImageManagement extends FOGPage
         $this->_postOnly(_('Delete Generation Failed'));
     }
     /**
+     * Dispatch anchor for sub=updategeneration. A GET never does the work.
+     *
+     * @return void
+     */
+    public function updategeneration()
+    {
+        $this->_postOnly(_('Update Generation Failed'));
+    }
+    /**
      * Answers 405 for a generation sub reached by GET.
      *
      * @param string $title the failure title
@@ -1877,6 +1946,23 @@ class ImageManagement extends FOGPage
     protected function _postedGeneration()
     {
         return (int)filter_input(INPUT_POST, 'generation', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The keys an update click posts: protected (1 or 0) and label, each
+     * only when it was posted.
+     *
+     * @return array
+     */
+    protected function _postedGenerationUpdate()
+    {
+        $body = [];
+        if (filter_has_var(INPUT_POST, 'protected')) {
+            $body['protected'] = (string)filter_input(INPUT_POST, 'protected');
+        }
+        if (filter_has_var(INPUT_POST, 'label')) {
+            $body['label'] = (string)filter_input(INPUT_POST, 'label');
+        }
+        return $body;
     }
     /**
      * The archived generations and restore requests of an image.
@@ -1946,6 +2032,50 @@ class ImageManagement extends FOGPage
                     )
                 );
                 return [HTTPResponseCodes::HTTP_ACCEPTED, $body];
+            }
+        );
+    }
+    /**
+     * Protects or unprotects an archived generation, or names it (S5).
+     *
+     * The route-level permission is image.edit. The body keys are the
+     * REST ones: protected (1 or 0) and label.
+     *
+     * @return void
+     */
+    public function updategenerationPost()
+    {
+        $this->_generationSub(
+            _('Update Generation Failed'),
+            function ($Image, $id) {
+                $generation = $this->_postedGeneration();
+                $row = ImageGenerations::requestUpdate(
+                    $id,
+                    $generation,
+                    $this->_postedGenerationUpdate()
+                );
+                Audit::record(
+                    ImageGenerations::updateAuditRow(
+                        $id,
+                        $Image->get('name'),
+                        $generation
+                    )
+                );
+                // The title and msg are what $.notifyFromAPI reads: a bare
+                // row shows a red "Bad Response". The row stays in the body.
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    array_merge(
+                        $row,
+                        [
+                            'title' => _('Generation Updated'),
+                            'msg' => sprintf(
+                                _('Generation %d updated.'),
+                                $generation
+                            )
+                        ]
+                    )
+                ];
             }
         );
     }
