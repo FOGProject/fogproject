@@ -690,10 +690,14 @@ class Snapin extends FOGController
     }
     /**
      * Whether a snapin row names a file where an upload would put it. A row
-     * counts when it is on the same storage group, or on a group whose master
-     * node has the same IP and the same snapin path as the upload's node.
-     * The name is already cleaned to [-\w.] by sanitizeSnapinFileName(), so
-     * no '%' or '*' reaches the query's filter as a wildcard.
+     * counts when it is on the same storage group, or on a group any of whose
+     * nodes (master or not, enabled or not) has the same IP and the same
+     * snapin path as the upload's node.
+     *
+     * Every snapin row counts, whoever asks. The rows are read with a direct
+     * query, not Route::getIds(), which narrows to the caller's sites: a
+     * site-restricted caller must not overwrite a file that a snapin it
+     * cannot see names. A failed read refuses (fails closed).
      *
      * @param string $snapinfile   the sanitized file name
      * @param int    $storagegroup the group the upload goes to
@@ -705,26 +709,40 @@ class Snapin extends FOGController
     {
         $ip = (string)$StorageNode->get('ip');
         $path = trim((string)$StorageNode->get('snapinpath'), '/');
-        foreach (Route::getIds('snapin', ['file' => $snapinfile]) ?: [] as $otherId) {
-            $Other = new Snapin($otherId);
-            foreach (array_map('intval', (array)$Other->get('storagegroups')) as $groupId) {
-                if ($groupId === (int)$storagegroup) {
-                    return true;
-                }
-                try {
-                    $OtherNode = (new StorageGroup($groupId))->getMasterStorageNode();
-                } catch (\Throwable $e) {
-                    // No master node: that group has no location to share.
-                    continue;
-                }
-                if ((string)$OtherNode->get('ip') === $ip
-                    && trim((string)$OtherNode->get('snapinpath'), '/') === $path
-                ) {
-                    return true;
-                }
-            }
+        try {
+            // One statement, no Route call and no node ping. A snapin with no
+            // group row is on the lowest group id, as loadStoragegroups()
+            // reads it. A group's location is any node of it, enabled or
+            // not: getMasterStorageNode() falls back to another member when
+            // no master is online, so a group with no enabled master can
+            // still be the upload's place (a 409 is the safe side).
+            $statement = self::$DB->link()->prepare(
+                'SELECT COUNT(*) FROM `snapins` `s` '
+                . 'LEFT JOIN `snapinGroupAssoc` `sga` '
+                . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
+                . 'WHERE `s`.`sFilePath` = :file AND ('
+                . 'COALESCE(`sga`.`sgaStorageGroupID`, '
+                . '(SELECT MIN(`ngID`) FROM `nfsGroups`)) = :group '
+                . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
+                . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
+                . '(SELECT MIN(`ngID`) FROM `nfsGroups`)) '
+                . 'AND `n`.`ngmHostname` = :ip '
+                . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path))"
+            );
+            $statement->execute(
+                [
+                    ':file' => (string)$snapinfile,
+                    ':group' => (int)$storagegroup,
+                    ':ip' => $ip,
+                    ':path' => $path
+                ]
+            );
+            $count = (int)$statement->fetchColumn();
+            $statement->closeCursor();
+        } catch (\Throwable $e) {
+            return true;
         }
-        return false;
+        return $count > 0;
     }
     /**
      * Removes the temporary file uploadAndCreate() put on a node, after its

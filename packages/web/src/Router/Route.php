@@ -13262,8 +13262,10 @@ class Route extends FOGBase
      * Closes #823.
      *
      * Multi-file: pass files as snapinfiles[]=@file1 snapinfiles[]=@file2.
-     * Collision: existing files with the same basename are overwritten
-     * (matches the createwithfile / UI behavior).
+     * Collision: existing files with the same basename are overwritten,
+     * including a file that another snapin names at the same place.
+     * createwithfile and the Add Snapin page refuse that with a 409
+     * (scorecard row 22); this route does not (scorecard row 61).
      *
      * @param int $id Storage Group ID
      *

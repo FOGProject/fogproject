@@ -163,7 +163,8 @@ class DupFakeUrlRequests
 {
     public function isAvailable($ip, $timeout = 1, $port = 80)
     {
-        return [true];
+        // SNAP_NODES_OFFLINE=1: no node answers (the offline-node case).
+        return ['1' === (string)getenv('SNAP_NODES_OFFLINE') ? false : true];
     }
 }
 
@@ -181,6 +182,35 @@ function apiRouteRigHook($db)
         return;
     }
     $race = json_decode((string)getenv('SNAP_DUP_RACE'), true);
+    // SNAP_HIDE_SNAPINS=<ids>: the caller is site-restricted and cannot see
+    // those snapins (a site plugin's boundary).
+    $hidden = array_filter(array_map('intval', explode(',', (string)getenv('SNAP_HIDE_SNAPINS'))));
+    if ($hidden) {
+        // A hook manager that answers API_SCOPE_WHERE for `snapin` as a site
+        // plugin does: the caller sees every snapin but the hidden ones.
+        FogTestHarness::setStatic(
+            'FOGBase',
+            'HookManager',
+            new class ($hidden) extends \FOG\Base\HookManager {
+                private $_hidden;
+
+                public function __construct(array $hidden)
+                {
+                    parent::__construct();
+                    $this->_hidden = $hidden;
+                }
+
+                public function processEvent($event, $arguments = [])
+                {
+                    if ('API_SCOPE_WHERE' === $event && 'snapin' === $arguments['classname']) {
+                        $arguments['where'] = $arguments['idExpr'] . ' NOT IN (' . implode(',', $this->_hidden) . ')';
+                        return;
+                    }
+                    parent::processEvent($event, $arguments);
+                }
+            }
+        );
+    }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new DupFakeUrlRequests());
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new DupFakeSsh($log, is_array($race) ? $race : null));
 }
@@ -378,6 +408,42 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
     $t->check("$label createwithfile: the same file on a group at another location is allowed", in_array($r['status'], $v1 ? [201] : [200, 201], true));
     $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
+    $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+    $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
+    $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
+
+    // Row 22, site-restricted caller: snapin 77 is on a site the caller
+    // cannot see (a plugin boundary hides it from Route::getIds()), and it
+    // names the file. The check reads every snapin, so the caller still gets
+    // 409 and the bytes stay. Case 1: same group. Case 2: another group at
+    // the same place. Case 3: as case 2, with no node answering a probe.
+    $scoped = ['SNAP_PERMS' => 'snapin.create,snapin.view', 'SNAP_HIDE_SNAPINS' => '77'];
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'other')");
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, '
+        . '`ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) '
+        . "VALUES ('node2', '1', 2, '/images', '/images', '/opt/fog/snapin', '1', '127.0.0.1', 'u', 'p')"
+    );
+    foreach (
+        [
+            'same group' => [1, []],
+            'another group at the same place' => [2, []],
+            'another group at the same place, nodes offline' => [2, ['SNAP_NODES_OFFLINE' => '1']],
+        ] as $what => $case
+    ) {
+        $pdo->exec('DELETE FROM `snapins`');
+        $pdo->exec('DELETE FROM `snapinGroupAssoc`');
+        $pdo->prepare("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (77, 'hiddenowner', ?, '')")->execute([$file]);
+        $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (77, ' . (int)$case[0] . ', 1)');
+        $setFiles(['/opt/fog/snapin/' . $file => 'OWNER-BYTES']);
+        $before = $dump('snapins');
+        $r = $upload($prefix, $random('scopedname-'), $file, null, ['storagegroup' => '1'], $scoped + $case[1]);
+        $body = json_decode($r['body'], true) ?: [];
+        $t->check("$label createwithfile: a site-restricted caller, a hidden snapin's file ($what) answers 409 resource.duplicate [" . $r['status'] . ']', 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
+        $t->check("$label createwithfile: that 409 names the field file ($what)", ['file'] === $fieldsOf($body));
+        $t->check("$label createwithfile: the hidden snapin's bytes are unchanged ($what)", ['/opt/fog/snapin/' . $file => 'OWNER-BYTES'] === $getFiles());
+        $t->check("$label createwithfile: the hidden snapin's row is unchanged and no row was added ($what)", $before === $dump('snapins'));
+    }
     $pdo->exec('DELETE FROM `snapinGroupAssoc`');
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
     $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
