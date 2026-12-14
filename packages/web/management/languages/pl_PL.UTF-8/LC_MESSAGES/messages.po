@@ -19287,6 +19287,9 @@ msgstr "Po usunięciu wtyczki przypisany klucz pozostanie"
 msgid "When the transfer token expires, RFC 3339 in UTC."
 msgstr ""
 
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
+msgstr ""
+
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr "Jeśli wykonanie tej pozycji zakończy się niepowodzeniem, pakiety komputera będą oczekiwać. Agent ponowi operację na oprogramowaniu przy następnym połączeniu, a po jej powodzeniu uruchomi pakiety. Użyj tej opcji dla pakietu oprogramowania wymaganego przez później uruchamiany pakiet FOG, np. Sysprep."
 
