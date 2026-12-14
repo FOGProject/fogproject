@@ -2037,7 +2037,15 @@ foreach ($classes as $class => $model) {
     // declared key of every page is checked against the redaction registry
     // (Redaction::isSensitive: the declared secrets and the credential-shaped
     // names), not against a list of names that this file keeps.
+    // COPIED_VALUE_SECRETS (Printer uri, Snapin args, iPXE params) are the
+    // exception: they are ordinary edit fields that may embed a credential,
+    // posted verbatim. They stay declared, so a stale edit of one still gets
+    // a 409, and _editConflictEntry() withholds their values in that 409.
+    $copied = \FOG\Auth\Redaction::COPIED_VALUE_SECRETS[strtolower($model)] ?? [];
     foreach (array_unique($declared) as $key) {
+        if (in_array(strtolower($key), $copied, true)) {
+            continue;
+        }
         $t->check(
             "$class: declared key $key is not a redaction secret (a secret opts out)",
             !\FOG\Auth\Redaction::isSensitive($model, $key)
