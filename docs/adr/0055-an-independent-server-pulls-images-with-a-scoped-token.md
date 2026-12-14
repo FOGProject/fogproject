@@ -2,7 +2,10 @@
 
 ## Status
 
-proposed, 2026-12-14
+accepted, 2026-12-14, on the maintainer's approval of 2026-12-14 of the
+trust changes below: the `imagetransfer.pull` node, the Bearer-only grant
+route, the transfer token on the `content.php` Bearer path, and the pin that
+the puller's admin confirms.
 
 This is step 3 of ADR 0046, for #2497.
 
