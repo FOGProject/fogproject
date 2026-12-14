@@ -1205,6 +1205,17 @@ msgstr "Un site porte déjà ce nom !"
 msgid "A snapin already exists with this name!"
 msgstr "Un snapin porte déjà ce nom !"
 
+msgid "A snapin entry has no source to track; set an exact version or leave it empty."
+msgstr ""
+
+#, fuzzy
+msgid "A snapin entry needs a detection rule."
+msgstr "Une entrée épinglée nécessite une version."
+
+#, fuzzy
+msgid "A snapin entry needs an install snapin."
+msgstr "Une entrée épinglée nécessite une version."
+
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "Un snapin attribué ici l’est à tous les hôtes du groupe, y compris ceux ajoutés ultérieurement. Cette attribution ne l’exécute pas : lancez son déploiement depuis l’onglet Tâches."
 
@@ -1957,6 +1968,10 @@ msgid "An SQL error occurred"
 msgstr "Une erreur SQL s'est produite."
 
 #, fuzzy
+msgid "An absent snapin entry needs an uninstall snapin."
+msgstr "Une entrée épinglée nécessite une version."
+
+#, fuzzy
 msgid "An address is required"
 msgstr "Une URL d'émetteur est requise."
 
@@ -2052,6 +2067,10 @@ msgstr "Un autre objet porte déjà ce nom. Les classes dont le nom n'a pas beso
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Un autre enregistrement fait toujours référence à celui-ci et la base de données a refusé la suppression. Le message indique l'élément qui le bloque ; veuillez réessayer une fois qu'il aura été réattribué ou supprimé."
+
+#, fuzzy
+msgid "Another snapin entry already uses this package id."
+msgstr "Une image existe déjà avec ce nom!"
 
 #, fuzzy, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4284,6 +4303,14 @@ msgid "Details"
 msgstr "Détails"
 
 #, fuzzy
+msgid "Detection type"
+msgstr "Sélectionnez un type de cron"
+
+#, fuzzy
+msgid "Detection value"
+msgstr "Service de purge des données anciennes"
+
+#, fuzzy
 msgid "Device"
 msgstr "Service"
 
@@ -5583,6 +5610,10 @@ msgstr "Fichier téléversé sur le nœud de stockage, puis signé à nouveau po
 
 msgid "File uploaded to storage node!"
 msgstr "Fichier téléversé sur le nœud de stockage !"
+
+#, fuzzy
+msgid "File version"
+msgstr "Toute version"
 
 msgid "Files Deleted List"
 msgstr "Liste des fichiers supprimés"
@@ -7248,6 +7279,10 @@ msgid "Install selected"
 msgstr "Installer la sélection"
 
 #, fuzzy
+msgid "Install snapin"
+msgstr "Installer un plugin"
+
+#, fuzzy
 msgid "Install the FOG Agent"
 msgstr "Téléchargez l'agent FOG"
 
@@ -8369,6 +8404,9 @@ msgstr "NAVIGATION PRINCIPALE"
 
 msgid "MSI -- Network Installer"
 msgstr "MSI -- Programme d'installation réseau"
+
+msgid "MSI product code"
+msgstr ""
 
 msgid "Machine Details"
 msgstr "Détails de la machine"
@@ -11355,6 +11393,10 @@ msgid "Registration profile updated!"
 msgstr "Tous les contrôles d'accès"
 
 #, fuzzy
+msgid "Registry value"
+msgstr "Échec de la destruction"
+
+#, fuzzy
 msgid "Relay"
 msgstr "Différé"
 
@@ -11788,6 +11830,14 @@ msgstr "Inverse"
 msgid "Reverse"
 msgstr "Inverse"
 
+#, fuzzy
+msgid "Revision"
+msgstr "Décidé."
+
+#, fuzzy
+msgid "Revision must be a whole number, zero or more."
+msgstr "Le délai d'attente doit être un nombre entier de secondes, zéro ou plus."
+
 msgid "Revoke"
 msgstr "Révoquer"
 
@@ -12184,6 +12234,10 @@ msgstr "Périmètres d'autorisation (scopes)"
 
 msgid "Scopes"
 msgstr "Périmètres d'autorisation (scopes)"
+
+#, fuzzy
+msgid "Script"
+msgstr "Script VB"
 
 #, fuzzy
 msgid "Script Create Fail"
@@ -13144,6 +13198,10 @@ msgstr "Snapin utilisé"
 
 msgid "Snapin added!"
 msgstr "Snapin ajouté !"
+
+#, fuzzy
+msgid "Snapin backend only."
+msgstr "snapin fichier"
 
 #, fuzzy
 msgid "Snapin files with a hash"
@@ -14554,7 +14612,8 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
 
-msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
+#, fuzzy
+msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr "Les octets associés à un élément d'une capacité. Pour snapin, il s'agit du fichier d'une tâche du travail de l'hôte ; son téléchargement indique que la tâche est en cours. Une route pour chaque type de charge utile. Même passerelle que pour poll."
 
 #, fuzzy
@@ -14684,6 +14743,10 @@ msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "État souhaité : révision, capacités et un bloc par capacité répertoriée. Absent lorsque l’agent est à jour."
+
+#, fuzzy
+msgid "The detection rule is too long."
+msgstr "Ce nom est trop long."
 
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
@@ -17024,6 +17087,10 @@ msgstr "La désinstallation des plugins a échoué !"
 
 msgid "Uninstall selected"
 msgstr "Désinstaller la sélection"
+
+#, fuzzy
+msgid "Uninstall snapin"
+msgstr "Plugins installés"
 
 msgid "Unit"
 msgstr ""
@@ -20248,10 +20315,6 @@ msgstr[1] "Problème"
 
 #~ msgid "Snapin Log"
 #~ msgstr "Journal des snapins"
-
-#, fuzzy
-#~ msgid "Snapin Pack File"
-#~ msgstr "snapin fichier"
 
 #~ msgid "Snapin Path"
 #~ msgstr "Chemin du snapin"
