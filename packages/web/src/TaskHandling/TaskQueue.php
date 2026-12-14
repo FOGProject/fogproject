@@ -893,7 +893,8 @@ class TaskQueue extends TaskingElement
                         $archiveError = 'the archive row was not saved';
                     }
                 } catch (\Throwable $e) {
-                    $archiveError = $e->getMessage();
+                    // An exception with no message must still record a PARTIAL.
+                    $archiveError = $e->getMessage() ?: 'the archive row was not saved';
                 }
                 // A folder with no row is never ingested. Put it back, so
                 // the delete below treats it like any other copy. When it
