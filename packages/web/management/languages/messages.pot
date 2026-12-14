@@ -15559,6 +15559,9 @@ msgstr ""
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
+msgid "The place was interrupted too often"
+msgstr ""
+
 msgid "The placed files do not match the expected files"
 msgstr ""
 

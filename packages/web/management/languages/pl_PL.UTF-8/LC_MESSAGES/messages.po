@@ -16424,6 +16424,10 @@ msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
 #, fuzzy
+msgid "The place was interrupted too often"
+msgstr "Certyfikat został odrzucony"
+
+#, fuzzy
 msgid "The placed files do not match the expected files"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 

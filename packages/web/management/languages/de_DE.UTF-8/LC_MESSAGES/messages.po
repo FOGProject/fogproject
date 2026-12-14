@@ -17945,6 +17945,10 @@ msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
 #, fuzzy
+msgid "The place was interrupted too often"
+msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy
 msgid "The placed files do not match the expected files"
 msgstr "Diese Methode ist nicht vorhanden"
 
