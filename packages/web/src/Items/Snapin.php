@@ -767,8 +767,8 @@ class Snapin extends FOGController
     {
         $failure = new \RuntimeException(
             sprintf(
-                _('Failed to move the uploaded snapin file into place. It remains at: %s'),
-                $tmp
+                _('Failed to move the uploaded snapin file into place: %s'),
+                basename($dest)
             )
         );
         if (!self::_connectSftp($StorageNode)) {

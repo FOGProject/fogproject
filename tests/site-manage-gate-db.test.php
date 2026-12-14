@@ -797,40 +797,6 @@ foreach ([false, true] as $asJson) {
 // Back to the shipped chunk size for the rest of the file.
 FogTestHarness::setStatic('FOGPage', 'importCheckChunkRows', 500);
 
-// The upload size bound: a file over the constant is refused where the PHP
-// upload limit is checked, and a small file opens.
-$open = new \ReflectionMethod(SmgHost::class, 'openImportUpload');
-if (PHP_VERSION_ID < 80100) {
-    $open->setAccessible(true);
-}
-$bigFile = tempnam(sys_get_temp_dir(), 'fog-imp-big-');
-$fhBig = fopen($bigFile, 'wb');
-ftruncate($fhBig, \FOG\Base\FOGPage::IMPORT_MAX_UPLOAD_BYTES + 1);
-fclose($fhBig);
-$smallFile = tempnam(sys_get_temp_dir(), 'fog-imp-small-');
-file_put_contents($smallFile, "name,primac\n");
-$page = new SmgHost();
-foreach ([[$bigFile, true], [$smallFile, false]] as $case) {
-    list($path, $refused) = $case;
-    $_FILES = ['file' => ['name' => 'h.csv', 'type' => 'text/csv', 'error' => 0, 'tmp_name' => $path, 'size' => filesize($path)]];
-    $serverFault = false;
-    $msg = null;
-    try {
-        $got = $open->invokeArgs($page, [&$serverFault]);
-        fclose($got[0]);
-    } catch (\Exception $e) {
-        $msg = $e->getMessage();
-    }
-    if ($refused) {
-        $t->check('import upload: a file over IMPORT_MAX_UPLOAD_BYTES is refused with a 400 refusal [' . (string)$msg . ']', null !== $msg && false !== strpos($msg, (string)\FOG\Base\FOGPage::IMPORT_MAX_UPLOAD_BYTES));
-    } else {
-        $t->check('import upload: a small file opens', null === $msg);
-    }
-}
-@unlink($bigFile);
-@unlink($smallFile);
-$_FILES = [];
-
 // A restricted user who is NOT in the catch-all imports a host into their own
 // site. The new host is in no site yet, so Site::save() (G1) would refuse it
 // as an object the caller cannot see. Site::applyHostSite() writes the row

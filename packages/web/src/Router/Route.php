@@ -17671,16 +17671,14 @@ class Route extends FOGBase
 
             // Scorecard row 40: a class with no `name` field answers
             // {"data": []}, as it always did, but without reading the
-            // missing key and without the query that read made fail.
+            // missing key and without the query that read made fail. The
+            // filter is still validated below first, so a refused filter
+            // answers exactly as it did before (frozen route, ADR 0050).
             $nameColumn = $classVars['databaseFields']['name'] ?? null;
-            if (null === $nameColumn) {
-                self::$data = ['data' => []];
-                return;
-            }
             $sql = 'SELECT `'
                 . $classVars['databaseFields']['id']
                 . '`,`'
-                . $nameColumn
+                . (string)$nameColumn
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -17719,6 +17717,11 @@ class Route extends FOGBase
                         : null
                 )
             );
+            if (null === $nameColumn) {
+                // No name column: nothing to select (scorecard row 40).
+                self::$data = ['data' => []];
+                return;
+            }
             // false from get() (a failed query) reads as an empty list. See ids().
             $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
             // Same value oracle listem() answers per row, and worse here:

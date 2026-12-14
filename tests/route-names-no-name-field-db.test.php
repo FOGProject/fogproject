@@ -43,6 +43,19 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("$label: with no warning in the log", 1 !== preg_match('/Undefined|Warning|Notice|Deprecated/i', $r['log']));
     $t->check("$label: and no query error in the log", 1 !== preg_match('/SQL|syntax|query/i', $r['log']));
 
+    // A refused filter is still refused first. _refuseOperators() turns an
+    // operator map into _sendInvalid(): 400 and code validation.invalid, which
+    // is what origin/dev-branch answers on this route (the early return for a
+    // missing name column must not run ahead of that check). The versioned
+    // prefix is strict, and Problem::build() turns a 400 validation.* into
+    // 422 there (ADR 0049 rule 7); the code stays.
+    $refusedStatus = '/fog' === $prefix ? 400 : 422;
+    $f = wsafeRequest(__FILE__, $db, 'GET', $prefix . '/groupassociation/names?filter=' . rawurlencode('hostID[gte]=1'));
+    $problem = json_decode($f['body'], true);
+    $t->check("$label: an operator filter on a no-name class answers $refusedStatus", $refusedStatus === $f['status']);
+    $t->check("$label: with code validation.invalid", 'validation.invalid' === ($problem['code'] ?? null));
+    $t->check("$label: and the refusal message, not an empty list", false !== strpos((string)($problem['error'] ?? ''), 'not supported on this route'));
+
     $c = wsafeRequest(__FILE__, $db, 'GET', $prefix . '/group/names');
     $body = json_decode($c['body'], true);
     $t->check("$label: the control class still lists id and name", 200 === $c['status'] && [['id' => 5, 'name' => 'control']] === ($body['data'] ?? null));

@@ -60,14 +60,6 @@ abstract class FOGPage extends FOGBase
      */
     const OVERVIEW_CHART_DAYS = 30;
     /**
-     * The largest import upload, in bytes. openImportUpload() refuses a larger
-     * file, past the limits PHP applies (upload_max_filesize, post_max_size).
-     * importText() holds the file as one string.
-     *
-     * @var int
-     */
-    const IMPORT_MAX_UPLOAD_BYTES = 67108864;
-    /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
      * lowers it to use a small chunk.
@@ -5822,16 +5814,6 @@ abstract class FOGPage extends FOGBase
         );
         if (!file_exists($file)) {
             throw new \Exception(_('Could not find temp filename'));
-        }
-        // The size bound sits beside the PHP upload-limit check above (error
-        // > 0 is UPLOAD_ERR_INI_SIZE and its kin). A refusal, so 400.
-        if ((int)filesize($file) > self::IMPORT_MAX_UPLOAD_BYTES) {
-            throw new \Exception(
-                sprintf(
-                    _('The import file is larger than the limit of %d bytes.'),
-                    self::IMPORT_MAX_UPLOAD_BYTES
-                )
-            );
         }
         $fh = fopen($file, 'rb');
         self::skipUtf8Bom($fh);
