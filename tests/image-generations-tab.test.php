@@ -333,8 +333,10 @@ $t->check(
 );
 $t->check(
     'the script posts updategeneration for Protect and for the label, shows the off note by inheritance, and hides Delete on a protected row',
-    false !== strpos($js, "generationAction('updategeneration', btn, {\n                protected:")
-        && false !== strpos($js, "generationAction('updategeneration', btn, {\n                label:")
+    1 === preg_match("/generationAction\\('updategeneration',\\s*btn,\\s*\\{\\s*protected:/", $js)
+        && 1 === preg_match("/generationAction\\('updategeneration',\\s*btn,\\s*\\{\\s*label:/", $js)
+        // The field reaches the post only through this merge.
+        && false !== strpos($js, '$.extend({imageid: Common.id, generation: gen}, extra || {})')
         && false !== strpos($js, 'class="btn btn-secondary btn-sm image-generation-protect"')
         && false !== strpos($js, 'genOff && !genInherits')
         && false !== strpos($js, 'genCanDelete && !r.protected')

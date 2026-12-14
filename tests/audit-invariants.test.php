@@ -579,9 +579,9 @@ if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
 }
 
 /*
- * 9. The archive tier requests (#2331, S3).
+ * 9. The archive tier requests (#2331, S3 and S5).
  *
- * A restore request and a delete request each write one row at the web page
+ * A restore, delete or update request each writes one row at the web page
  * and at the API route, as the real user, with the permission the route
  * required. Listing writes none.
  */
@@ -614,8 +614,8 @@ foreach ([
         || false === strpos($body, $row)
     ) {
         $failures[] = "$path $sig does not record its request: it must call "
-            . $recorder . ' with ImageGenerations::' . $row . '. A restore '
-            . 'or delete an administrator asked for would leave no row.';
+            . $recorder . ' with ImageGenerations::' . $row . '. A restore, '
+            . 'delete or update an administrator asked for would leave no row.';
     }
 }
 $helper = (string) methodBody(
@@ -628,7 +628,7 @@ $checks++;
 if ('' === $helper || false === strpos($helper, 'Audit::record($audit(')) {
     $failures[] = 'packages/web/src/Router/Route.php _generationRequest() '
         . 'does not record the request with Audit::record($audit(...)). The '
-        . 'restore and delete routes would leave no row.';
+        . 'restore, delete and update routes would leave no row.';
 }
 $generations = (string) @file_get_contents(
     $root . '/packages/web/src/Util/ImageGenerations.php'
