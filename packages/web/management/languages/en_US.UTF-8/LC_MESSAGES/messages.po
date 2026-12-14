@@ -803,6 +803,12 @@ msgstr "An image already exists with this name!"
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`mac`, `primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
+msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -9200,10 +9206,6 @@ msgstr "MAC Format is invalid"
 msgid "MAC Update Fail"
 msgstr "Group create failed"
 
-#, fuzzy
-msgid "MAC address is already in use by another host"
-msgstr "MAC address is already in use by another host"
-
 msgid "MAC or DUID"
 msgstr ""
 
@@ -11060,6 +11062,9 @@ msgid "One saved filter."
 msgstr "Printer update failed!"
 
 msgid "Online"
+msgstr ""
+
+msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
 msgstr ""
 
 msgid "Only a CSV or JSON file can be imported."
@@ -19456,7 +19461,7 @@ msgstr "Windows 8"
 msgid "Windows Product key"
 msgstr "Host Product Key"
 
-msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported."
+msgid "Windows directory polls declare directory-join-target-v1 and directory-task-operations-v1 when supported. directory-cleared-failure-v1 says the agent reads a ready plan's cleared_attempt and archives the failed marker it names."
 msgstr ""
 
 #, fuzzy
@@ -21680,6 +21685,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Login accepted"
 #~ msgstr "Load failed: %s"
+
+#, fuzzy
+#~ msgid "MAC address is already in use by another host"
+#~ msgstr "MAC address is already in use by another host"
 
 #~ msgid "Main Menu"
 #~ msgstr "Main Menu"

@@ -271,6 +271,86 @@ $t->check(
         && 0 === ($untriggeredJoin['task_id'] ?? null)
 );
 
+// Forum 18363: a join failed with 0xAAC, and an operator cleared its review.
+// The agent still holds its failed marker for that attempt. The server stops
+// blocking, and the ready plan names the cleared attempt so the agent may
+// archive that marker, and only that one.
+$clearedFailed = str_repeat('c', 32);
+$clearedState = [
+    'version' => 1,
+    'protocol' => 2,
+    'reason' => 'operator_cleared',
+    'last_deploy_task_id' => 500,
+    'cleared_attempt' => $clearedFailed,
+    'cleared_phase' => 'failed',
+    'cleared_by' => 'local-marker-db-test',
+    'cleared_at' => gmdate('c')
+] + array_intersect_key($verifiedState, array_flip(FOG\Agent\DirectoryRejoin::KEPT_AFTER_ATTEMPT));
+$failedBody = ['features' => [FOG\Agent\DirectoryOperation::CLEARED_FAILURE_FEATURE], 'directory_attempt' => [
+    'phase' => 'failed',
+    'attempt_id' => $clearedFailed,
+    'host_id' => 7,
+    'fingerprint' => str_repeat('f', 64)
+]];
+$writeState->execute([json_encode($config), json_encode($clearedState)]);
+$clearedJoin = FOG\Agent\DirectoryOperation::plan($host, $failedBody);
+$clearedStored = FOG\Agent\DirectoryRejoin::settings($host)['state'];
+$t->check(
+    'a failed marker an operator cleared gets a join plan that names the cleared attempt',
+    'ready' === ($clearedJoin['phase'] ?? null)
+        && 'join' === ($clearedJoin['operation'] ?? null)
+        && 0 === ($clearedJoin['task_id'] ?? null)
+        && $clearedFailed === ($clearedJoin['cleared_attempt'] ?? null)
+        && $clearedFailed === ($clearedStored['cleared_attempt'] ?? null)
+        && 'failed' === ($clearedStored['cleared_phase'] ?? null)
+);
+$clearedAgain = FOG\Agent\DirectoryOperation::plan($host, $failedBody);
+$t->check(
+    'the next poll, with the failed marker still there, gets the same plan and clear',
+    ($clearedJoin['attempt_id'] ?? null) === ($clearedAgain['attempt_id'] ?? null)
+        && $clearedFailed === ($clearedAgain['cleared_attempt'] ?? null)
+);
+$archived = FOG\Agent\DirectoryOperation::plan($host, ['directory_attempt' => ['phase' => 'none']]);
+$t->check(
+    'once the agent archived its marker, the plan no longer names a clear',
+    ($clearedJoin['attempt_id'] ?? null) === ($archived['attempt_id'] ?? null)
+        && !array_key_exists('cleared_attempt', (array)$archived)
+);
+$notCleared = [
+    'another cleared attempt' => ['cleared_attempt' => str_repeat('d', 32)] + $clearedState,
+    'cleared by a superseding plan' => ['cleared_phase' => 'ready'] + $clearedState,
+    'failed attempt FOG dropped after a newer Deploy' => ['cleared_by' => 'FOG'] + $clearedState,
+    'state removed by hand, no clear' => array_diff_key($clearedState, array_flip(FOG\Agent\DirectoryRejoin::CLEARED_KEYS))
+];
+foreach ($notCleared as $label => $state) {
+    $writeState->execute([json_encode($config), json_encode($state)]);
+    $refused = FOG\Agent\DirectoryOperation::plan($host, $failedBody);
+    $t->check(
+        'a failed marker stays blocked: ' . $label,
+        'blocked' === ($refused['phase'] ?? null)
+            && 'directory_local_operation_requires_review' === ($refused['reason'] ?? null)
+            && $state === FOG\Agent\DirectoryRejoin::settings($host)['state']
+    );
+}
+$writeState->execute([json_encode($config), json_encode($clearedState)]);
+$otherKey = $failedBody;
+$otherKey['directory_attempt']['fingerprint'] = str_repeat('9', 64);
+$refused = FOG\Agent\DirectoryOperation::plan($host, $otherKey);
+$t->check(
+    'a cleared failure from another key stays blocked',
+    'directory_local_operation_requires_review' === ($refused['reason'] ?? null)
+);
+// An agent that does not declare the feature cannot use the clear, so it
+// keeps the blocked answer, and no plan is stored for it.
+$olderAgent = $failedBody;
+unset($olderAgent['features']);
+$refused = FOG\Agent\DirectoryOperation::plan($host, $olderAgent);
+$t->check(
+    'an older agent with a cleared failure keeps the blocked answer and gets no plan',
+    'directory_local_operation_requires_review' === ($refused['reason'] ?? null)
+        && $clearedState === FOG\Agent\DirectoryRejoin::settings($host)['state']
+);
+
 // With no eligible Deploy, a workgroup PC that cannot reach a DC waits
 // quietly, so an off-site laptop does not report a refusal on every poll.
 $offSiteObservation = ['dc_reachable' => false] + $workgroupObservation;

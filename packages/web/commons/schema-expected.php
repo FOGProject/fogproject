@@ -900,6 +900,19 @@ return [
                 'husLastSeen' => 'datetime DEFAULT NULL',
             ],
         ],
+        'imageArchive' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'iaID' => 'int(11) NOT NULL',
+                'iaImageID' => 'int(11) NOT NULL',
+                'iaGeneration' => 'int(11) NOT NULL',
+                'iaNodeID' => 'int(11) NOT NULL',
+                'iaState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'iaPendingPath' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'iaBytes' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iaCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'imageGroupAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageGroupAssoc` ( `igaID` mediumint(9) NOT NULL AUTO_INCREMENT, `igaImageID` int(11) NOT NULL, `igaStorageGroupID` int(11) NOT NULL, `igaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`igaID`), UNIQUE KEY `igaImageID` (`igaImageID`,`igaStorageGroupID`), UNIQUE KEY `igaImageID_2` (`igaImageID`,`igaStorageGroupID`), KEY `fk_imageGroupAssoc_igaStorageGroupID` (`igaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

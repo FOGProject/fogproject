@@ -553,7 +553,13 @@ return [
     ['child' => 'webhookDeliveries', 'column' => 'wdlEndpointID', 'parent' => 'webhookEndpoints', 'pcolumn' => 'wepID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookAttempts', 'column' => 'watDeliveryID', 'parent' => 'webhookDeliveries', 'pcolumn' => 'wdlID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookEvents', 'column' => 'wevTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
-    // Transfer tokens (schema 558, ADR 0055, D4). A row means nothing once
+    // The archive tier (schema 558, #2331). `satellite` and CASCADE on both,
+    // as the image integrity tables above are: an archive row belongs to its
+    // image and to the node that holds the archive, and means nothing once
+    // either is gone. The table is new, so there is nothing to sweep.
+    ['child' => 'imageArchive', 'column' => 'iaImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    ['child' => 'imageArchive', 'column' => 'iaNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    // Transfer tokens (schema 559, ADR 0055, D4). A row means nothing once
     // its image, its serving node or the API token that minted it is gone, so
     // each goes with its parent (`satellite`, CASCADE). The table is new, so
     // there is nothing to sweep.

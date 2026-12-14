@@ -437,7 +437,11 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
-    // Transfer tokens (schema 558, ADR 0055, D4). satellite, CASCADE: a row
+    // The archive tier (schema 558, #2331). satellite, CASCADE: a row belongs
+    // to its image and to the node that holds the archive.
+    'imageArchive.iaImageID',
+    'imageArchive.iaNodeID',
+    // Transfer tokens (schema 559, ADR 0055, D4). satellite, CASCADE: a row
     // goes with its image, its serving node or the API token that minted it.
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',

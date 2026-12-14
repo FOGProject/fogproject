@@ -15861,12 +15861,41 @@ $this->schema[] = [
     . "'FOG Linux Service TTY Output')",
 ];
 // 558
+$this->schema[] = [
+    // The archive tier (#2331). One row per archived generation of an image,
+    // and per capture that is waiting to be archived. A capture with
+    // IMAGEARCHIVEGENERATIONS above 0 moves the replaced generation to the
+    // storage node's .chunks/pending folder (TaskQueue::_moveUpload()) and
+    // writes the row, with iaState `pending` and iaPendingPath relative to
+    // the node's ftppath. iaState is pending, archived or broken.
+    // iaNodeID is the storage node that holds the archive. The setting is
+    // not added here: it ships with the restore, so nobody can turn the
+    // archive on before something restores it. The foreign keys are declared
+    // in commons/schema-constraints.php (group 17). iaNodeID leads no unique
+    // key, so it has its own key, and so the foreign key adds no index the
+    // manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `imageArchive` ( "
+    . "`iaID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`iaImageID` int(11) NOT NULL, "
+    . "`iaGeneration` int(11) NOT NULL, "
+    . "`iaNodeID` int(11) NOT NULL, "
+    . "`iaState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`iaPendingPath` varchar(255) NOT NULL DEFAULT '', "
+    . "`iaBytes` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iaCreated` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`iaID`), "
+    . "UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), "
+    . "KEY `iaNodeID` (`iaNodeID`), "
+    . "KEY `iaState` (`iaState`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 559
 // The column is guarded as step 555's are: an install that crossed between
 // branches may already carry it.
 $columnimageAllowRemotePull = array_filter(
     (array)DatabaseManager::getColumns('images', 'imageAllowRemotePull')
 );
-$step558 = [
+$step559 = [
     // Transfer tokens for an independent server's pull (ADR 0055, D4). The
     // grant route stores the sha256 of the token it minted, never the token.
     // ctAPITokenID names the API token that minted it: content.php checks
@@ -15896,7 +15925,7 @@ $step558 = [
 // whose box is ticked. 0 for every existing image, so nothing is shared on
 // upgrade. Never NULL, never ''.
 if (!count($columnimageAllowRemotePull ?: [])) {
-    $step558[] = "ALTER TABLE `images` "
+    $step559[] = "ALTER TABLE `images` "
         . "ADD COLUMN `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0";
 }
-$this->schema[] = $step558;
+$this->schema[] = $step559;

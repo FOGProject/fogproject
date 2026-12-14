@@ -185,8 +185,10 @@ $world->macOwned = true;
 $refused = false;
 try {
     (new \FOG\Items\Host())->addPriMAC($mac);
-} catch (\Exception $e) {
-    $refused = false !== strpos($e->getMessage(), 'already in use');
+} catch (\FOG\Exception\DuplicateKey $e) {
+    // #2763: a DuplicateKey (still an \Exception), so Route answers 409 and
+    // the text names the key, never the MAC.
+    $refused = ['mac'] === $e->fields();
 }
 $t->check('addPriMAC() still refuses a MAC another host owns', $refused);
 
