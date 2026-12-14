@@ -2144,7 +2144,7 @@ class OpenAPI extends FOGBase
                         + self::_errorResponse('400', self::_editBadRequest($class))
                         + self::_errorResponse(
                             '409',
-                            self::_nameTaken() . self::_macOwned($class)
+                            self::_nameTaken() . self::_macOwned($class, true)
                         )
                         + self::_preconditionResponses(),
                         [['$ref' => '#/components/parameters/IfMatch']],
@@ -3832,13 +3832,21 @@ class OpenAPI extends FOGBase
      * every other class.
      *
      * @param string $class The class the operation belongs to.
+     * @param bool   $edit  True for PUT and PATCH, which take no body `mac`.
      *
      * @return string
      */
-    private static function _macOwned($class)
+    private static function _macOwned($class, $edit = false)
     {
         if ('host' !== $class) {
             return '';
+        }
+        if ($edit) {
+            return ' ' . _('A MAC address that another host owns answers '
+                . '`resource.duplicate`, with the field that carried it '
+                . '(`primac` or `macs`) in `errors`. The MAC is not '
+                . 'moved and nothing is written. A MAC this host already '
+                . 'owns is not refused.');
         }
         return ' ' . _('A MAC address that another host owns answers '
             . '`resource.duplicate`, with the field that carried it '
@@ -3854,7 +3862,7 @@ class OpenAPI extends FOGBase
      */
     private static function _macOwnedJoin()
     {
-        return _('`macs` only; applies to every id in the body. A MAC '
+        return _('Only `macs` is checked, for every id in the body. A MAC '
             . 'can be given to one host only, so more than one id with `macs` '
             . 'answers `resource.duplicate`, as does a MAC that another host '
             . 'owns. Nothing is written.');

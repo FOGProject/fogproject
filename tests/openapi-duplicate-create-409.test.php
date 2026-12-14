@@ -67,6 +67,21 @@ foreach ([false => 'unversioned', true => 'v1'] as $v1 => $label) {
         '#/components/schemas/ProblemFieldError' === ($doc['components']['schemas']['Problem']['properties']['errors']['items']['$ref'] ?? '')
     );
     $t->check("$label: the document names the legacy error key", isset($doc['components']['schemas']['Problem']['properties']['error']));
+
+    // A host write with a MAC another host owns answers 409 (#2763). The
+    // group join takes no MAC, so it documents none.
+    $macOwned = function ($path, $method) use ($doc) {
+        $r = $doc['paths'][$path][$method]['responses']['409'] ?? null;
+        $text = is_array($r) ? (string)($r['description'] ?? '') : '';
+        return false !== strpos($text, 'MAC') && false !== strpos($text, 'resource.duplicate');
+    };
+    foreach ([['/host', 'post'], ['/host/{id}', 'put'], ['/host/{id}', 'patch'], ['/host/join', 'put']] as $op) {
+        $t->check("$label: $op[1] $op[0] documents the owned-MAC 409", $macOwned($op[0], $op[1]));
+    }
+    $t->check("$label: post /group/join documents no owned-MAC 409", !$macOwned('/group/join', 'post'));
+    $editText = (string)($doc['paths']['/host/{id}']['put']['responses']['409']['description'] ?? '');
+    $t->check("$label: the edit 409 names primac and macs, not a body mac", false !== strpos($editText, '(`primac` or `macs`)') && false === strpos($editText, '`mac`,'));
+    $t->check("$label: the join 409 opens with a complete sentence", 0 === strpos((string)($doc['paths']['/host/join']['put']['responses']['409']['description'] ?? ''), 'Only `macs` is checked'));
 }
 
 $t->finish();

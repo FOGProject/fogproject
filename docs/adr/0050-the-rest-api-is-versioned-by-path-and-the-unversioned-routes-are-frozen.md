@@ -348,14 +348,22 @@ with the field names as a 400 (they overwrote the row).
 
 **A second status change on the same code: a host write with a MAC another host
 owns (2026-12-13, #2763).** Tom approved it on 2026-12-13. `POST /host`, `PUT` or
-`PATCH /host/{id}` and `PUT /host/join` used to move a MAC that another host
-owned to the host being written (an upsert on the unique `hmMAC`) and answer 200.
-Both prefixes now answer 409 `resource.duplicate`, with the field that carried the
-MAC (`mac`, `primac` or `macs`) in `errors[]`, and nothing written. A MAC the host
-already owns is not refused. A MAC belongs to one host, so `PUT /host/join` with
-`macs` for more than one id also answers 409. The non-REST writers (agent
-enrollment, client registration, boot registration, CSV import) keep moving an
-owned MAC (scorecard gap 45). A narrow race between two concurrent writes remains:
+`PATCH /host/{id}` and `PUT /host/join` treated a MAC that another host owned in
+two ways. A MAC in an extra `macs` entry moved to the host being written (an
+upsert on the unique `hmMAC`) with a 200. A MAC in `mac`, `primac` or the first
+`macs` entry was refused with a 406 whose text named the MAC and the owning host.
+Both prefixes now answer 409 `resource.duplicate` for all of them, with the field
+that carried the MAC in `errors[]` (`mac`, `primac` or `macs` on a create;
+`primac` or `macs` on an edit, which takes no body `mac`; only `macs` on the
+join), and nothing written. A MAC the host already owns is not refused. A MAC
+belongs to one host, so `PUT /host/join` with `macs` for more than one id also
+answers 409. The non-REST writers (agent enrollment, client registration, boot
+registration, CSV import, `addPendMAC`) still move an owned additional MAC. Their
+primary MAC already goes through `Host::addPriMAC`, which refuses it (scorecard
+gap 45). Tom approved a second behavior change on 2026-12-14: `PUT`/`PATCH
+/host/{id}` with `primac` set to one of the host's own additional MACs now swaps
+the primary and answers 200, on both prefixes. It used to answer 406 after the
+writes and leave the host with no primary MAC. A narrow race between two concurrent writes remains:
 the unique index is the last guard and its upsert is unchanged.
 
 **Frozen from 1.7.2.** After 1.7.2 ships, a breaking change to v1 needs
