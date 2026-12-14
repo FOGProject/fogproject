@@ -1117,8 +1117,12 @@ foreach (['name' => ['efrenamed', ''], 'description' => [null, 'efnewdesc']] as 
 
 // The router. A php-cgi child per request: a restricted caller holds only
 // site.edit and is in site 2, not in the catch-all (1) or site 3.
-$rrename = static function ($prefix, $method, $path, $body, $perms) use ($rdb, $rpdo) {
+$rrename = static function ($prefix, $method, $path, $body, $perms, $extraSql = null) use ($rdb, $rpdo) {
     smgRouterSeed($rpdo);
+    // Rows added after the seed, which would otherwise delete them.
+    if (null !== $extraSql) {
+        $rpdo->exec($extraSql);
+    }
     return wsafeRequest(
         __FILE__,
         $rdb,
@@ -1177,12 +1181,35 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("router $label: description-only join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
 
     // "%" resolves through the LIKE to every site: the check runs on the
-    // resolved ids, so the join is refused as a whole.
+    // resolved ids, so the join is refused as a whole. This is a 403/no-change
+    // guard only. It cannot go red with this seed: the catch-all (site 1)
+    // saves first and is refused before any write, even without the
+    // resolved-id pre-check.
     $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":"%","description":"efjoindesc"}', 'site.edit');
     $t->check("router $label: a restricted PUT /site/join with ids '%' answers 403 [{$r['status']}]", 403 === $r['status']);
     $descs = array_column($siteNames($rpdo), 1);
     $t->check("router $label: join with ids '%': no site's description changed [" . json_encode($descs) . ']', ['', '', '', ''] === $descs);
     $t->check("router $label: join with ids '%': a denied row was written [" . json_encode(smgDenied($rpdo)) . ']', [] !== smgDenied($rpdo));
+
+    // "2%" resolves through the LIKE to sites 2 (own) and 21 (a stranger's,
+    // named to sort after efown). It skips the catch-all, so only the
+    // pre-check on the resolved ids stops the own site from being saved
+    // first: reverting it to the raw body ids changes site 2's description.
+    $r = $rrename(
+        $prefix,
+        'PUT',
+        '/site/join',
+        '{"ids":"2%","description":"efwild"}',
+        'site.edit',
+        "INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`, `siteCatchAll`) VALUES (21, 'efzzwild', '', NULL)"
+    );
+    $t->check("router $label: a restricted PUT /site/join with ids '2%' answers 403 [{$r['status']}]", 403 === $r['status']);
+    // MariaDB 11.8 returns the id as a string, so cast it.
+    $wild = array_map(static function ($row) {
+        return [(int)$row[0], $row[1]];
+    }, $rpdo->query('SELECT `siteID`, `siteDesc` FROM `sites` WHERE `siteID` IN (2, 21) ORDER BY `siteID`')->fetchAll(\PDO::FETCH_NUM));
+    $t->check("router $label: join with ids '2%': neither site 2 nor site 21 changed [" . json_encode($wild) . ']', [[2, ''], [21, '']] === $wild);
+    $t->check("router $label: join with ids '2%': one DENIED site.manage row for site 21 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 21]] === smgDenied($rpdo));
 
     // A nonexistent id resolves to nothing: only the own site is saved, and
     // nothing is refused.
