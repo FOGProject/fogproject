@@ -461,7 +461,7 @@ class OpenAPI extends FOGBase
             list($name, $summary, $what) = $meta;
             $webhooks[$wire] = [
                 'post' => [
-                    'tags' => ['webhook'],
+                    'tags' => ['webhook-event'],
                     'operationId' => 'Webhook_On' . $name,
                     'summary' => $summary,
                     'description' => $what . ' ' . self::_webhookSignatureProse(),
@@ -788,12 +788,23 @@ class OpenAPI extends FOGBase
         if (1 === preg_match('#^PUT /[a-z]+/join$#', $key)) {
             $note = _('An id that matches no object is skipped: nothing is '
                 . 'written for it and the answer is still 202.');
-        } elseif ('POST /user' === $key || 'POST /storagenode' === $key) {
+        } elseif ('POST /user' === $key) {
+            $note = _('The example values are placeholders. Edit them before '
+                . 'you send the request. Sending it creates an account that '
+                . 'can sign in.');
+        } elseif ('POST /storagenode' === $key) {
             $note = _('The example values are placeholders. Edit them before '
                 . 'you send the request.');
+        } elseif ('POST /pxemenuoptions' === $key) {
+            $note = _('Creating an item adds it to the boot menu.');
         }
-        // The agent bodies name no record. A webhook is not sent by a reader.
-        if (1 === preg_match('#^(POST|PUT|PATCH) /(?!agent/v1/)#', $key)) {
+        // Only the generic entity create, update and join bodies carry ids
+        // that name a record. The hand-built bodies and a webhook do not.
+        $classes = implode('|', array_map('preg_quote', self::_classes()));
+        if (1 === preg_match(
+            '#^(POST /(' . $classes . ')|PUT /(' . $classes . ')/(\{id\}|join))$#',
+            $key
+        )) {
             $note = trim($note . ' ' . _('The example names no existing '
                 . 'record; set the ids before sending.'));
         }
@@ -803,6 +814,7 @@ class OpenAPI extends FOGBase
     /**
      * A hand-written request example, or null when the body is sampled.
      * Only a body whose value the schema cannot say is written by hand: a
+     * boot menu item (hidden from every menu), a
      * webhook delivery (its state fits the event), a task create, an import
      * (its `type` is its own class), a lease import, a seat removal and the
      * two agent bodies.
@@ -824,7 +836,7 @@ class OpenAPI extends FOGBase
             // state, 6 Failed) and the Hardware Inventory task type, which only
             // reads the host. A delivery names no record that can exist.
             foreach ([
-                \FOG\Webhook\Outbox::TASK_COMPLETED => 4,
+                \FOG\Webhook\Outbox::TASK_COMPLETED => self::COMPLETE_STATE,
                 \FOG\Webhook\Outbox::TASK_FAILED => 6,
                 \FOG\Webhook\Outbox::TASK_CANCELED => 5
             ] as $wire => $state) {
@@ -847,7 +859,7 @@ class OpenAPI extends FOGBase
             // documentation MAC and address (RFC 7042, RFC 5737).
             $mac = '00:00:5e:00:53:01';
             $exact['POST /network/leases/import'] = [
-                'source' => 'dhcp-1',
+                'source' => 'example-invalid',
                 'leases' => [[
                     'family' => 'v4',
                     'address' => '192.0.2.50',
@@ -857,6 +869,12 @@ class OpenAPI extends FOGBase
                 ]]
             ];
             $exact['POST /host/{id}/seat/remove'] = ['os' => 'windows'];
+            // regMenu 7 hides the item from every menu (RegProfile::MENU_HIDDEN).
+            $exact['POST /pxemenuoptions'] = [
+                'name' => 'example',
+                'description' => 'An example',
+                'regMenu' => \FOG\Items\RegProfile::MENU_HIDDEN
+            ];
             $exact['POST /agent/v1/enroll'] = [
                 'protocol' => 1,
                 'agent_version' => '1.0.0',
@@ -896,9 +914,9 @@ class OpenAPI extends FOGBase
     /**
      * A deterministic sample of a Schema Object, for a request example.
      *
-     * Required properties first, then up to three optional ones. A
-     * readOnly, x-fog-server-owned, writeOnly or x-fog-sensitive property
-     * is never an optional pick. A required writeOnly or sensitive one gets
+     * Required properties first, then up to three optional ones. A readOnly
+     * property is never sampled, required or not. A x-fog-server-owned,
+     * writeOnly or x-fog-sensitive property is never an optional pick. A required writeOnly or sensitive one gets
      * "<secret>", and a pattern it cannot meet throws. Values come from the
      * format, then from a hint in the property name, then from a plain
      * "example". The top-level `id` of a body is never sampled: the server
@@ -997,6 +1015,9 @@ class OpenAPI extends FOGBase
                     $n = TaskType::INVENTORY;
                 } elseif ('stateID' === $name) {
                     $n = self::COMPLETE_STATE;
+                } elseif (isset($schema['default']) && is_int($schema['default'])) {
+                    // The schema's own default is the safe starting value.
+                    $n = $schema['default'];
                 } elseif ($ref || self::_isReference($name)) {
                     // No row has this id, so Send changes nothing.
                     $n = self::NO_RECORD;
@@ -1027,8 +1048,17 @@ class OpenAPI extends FOGBase
     private static function _isReference($name)
     {
         $name = (string)$name;
-        return 'id' === $name || 'ids' === $name
-            || 1 === preg_match('/(ID|Id|IDs)$/', $name);
+        if ('id' === $name || 'ids' === $name
+            || 1 === preg_match('/(ID|Id|IDs|_id|_ids)$/', $name)
+        ) {
+            return true;
+        }
+        // A name that is a route class, singular or plural (storagegroup,
+        // users): the integer is the id of a row of that class.
+        $lower = strtolower($name);
+        $classes = array_map('strtolower', self::_classes());
+        return in_array($lower, $classes, true)
+            || ('s' === substr($lower, -1) && in_array(substr($lower, 0, -1), $classes, true));
     }
 
     /**
@@ -1111,9 +1141,14 @@ class OpenAPI extends FOGBase
             $def = self::_resolveSchema((array)$def, $schemas, $depth + 1);
             $isRequired = in_array($prop, $required, true);
             $sensitive = !empty($def['writeOnly']) || isset($def['x-fog-sensitive']);
+            // readOnly with required means required in a response only, so
+            // a request example never sends one.
+            if (!empty($def['readOnly'])) {
+                continue;
+            }
             if (!$isRequired) {
                 if ($optional >= 3 || 'id' === $prop || $sensitive
-                    || !empty($def['readOnly']) || !empty($def['x-fog-server-owned'])
+                    || !empty($def['x-fog-server-owned'])
                 ) {
                     continue;
                 }
@@ -1179,7 +1214,8 @@ class OpenAPI extends FOGBase
             }
             $candidates = [$hint, 'example', 'Example1', 'host1', '0', '1', 'a'];
             if (self::_isFlag($schema, $name) || 1 === (int)($schema['maxLength'] ?? 0)) {
-                // A flag is off: "0" comes before anything else.
+                // A flag is off: "0" comes before anything else. A string with
+                // maxLength 1 is treated as a flag and samples "0".
                 array_unshift($candidates, '0');
             }
         }
@@ -1745,6 +1781,13 @@ class OpenAPI extends FOGBase
                 'name' => 'oauth',
                 'description' => _('The OAuth 2.0 token endpoint: the client '
                     . 'credentials grant.')
+            ];
+            // The webhooks operations carry their own tag: sharing `webhook`
+            // makes openapi-generator write webhook_api.py twice.
+            $tags[] = [
+                'name' => 'webhook-event',
+                'description' => _('Requests FOG sends to a registered '
+                    . 'webhook endpoint.')
             ];
         }
         foreach (self::_documentedClasses() as $class) {

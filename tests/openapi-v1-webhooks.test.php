@@ -67,7 +67,7 @@ $ids = [];
 foreach ($hooks as $wire => $item) {
     $op = $item['post'] ?? [];
     $t->check("$wire: one POST and nothing else", ['post'] === array_keys($item));
-    $t->check("$wire: tag webhook", ['webhook'] === ($op['tags'] ?? null));
+    $t->check("$wire: tag webhook-event", ['webhook-event'] === ($op['tags'] ?? null));
     $t->check("$wire: security is the empty list", [] === ($op['security'] ?? null) && array_key_exists('security', $op));
     $t->check("$wire: operationId, summary and description are set", '' !== (string)($op['operationId'] ?? '') && '' !== (string)($op['summary'] ?? '') && '' !== (string)($op['description'] ?? ''));
     $ids[] = $op['operationId'] ?? '';
