@@ -559,4 +559,10 @@ return [
     // either is gone. The table is new, so there is nothing to sweep.
     ['child' => 'imageArchive', 'column' => 'iaImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'imageArchive', 'column' => 'iaNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    // The snapins a software entry runs (schema 559, #2793). `config` and SET
+    // NULL: the entry has a life of its own and stays when a snapin is
+    // deleted, naming none. NULL is the "no snapin" sentinel, never 0. The
+    // columns are new, so there is nothing to sweep.
+    ['child' => 'software', 'column' => 'swInstallSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 18],
+    ['child' => 'software', 'column' => 'swUninstallSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 18],
 ];

@@ -4987,7 +4987,10 @@ class OpenAPI extends FOGBase
                     _('FOG Agent payload'),
                     _('The bytes behind one thing under a capability. For '
                         . 'snapin, the file for one task of the host\'s own '
-                        . 'job; fetching it marks the task in progress. One '
+                        . 'job; fetching it marks the task in progress. For '
+                        . 'software, the file of a snapin that one of the '
+                        . 'host\'s own snapin software entries runs; the id is '
+                        . 'a snapin id and nothing is marked. One '
                         . 'route for every kind of payload. Same gate as poll.'),
                     [
                         '200' => [
@@ -5003,7 +5006,7 @@ class OpenAPI extends FOGBase
                             'name' => 'capability',
                             'in' => 'path',
                             'required' => true,
-                            'schema' => ['type' => 'string', 'enum' => ['snapin']]
+                            'schema' => ['type' => 'string', 'enum' => ['snapin', 'software', 'update']]
                         ],
                         self::_idParameter()
                     ]

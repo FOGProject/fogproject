@@ -15889,3 +15889,40 @@ $this->schema[] = [
     . "KEY `iaState` (`iaState`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 559
+$this->schema[] = [
+    // The snapin backend of a software entry (#2793). A snapin runs once; the
+    // entry is checked at every drift check, so it carries its own detection
+    // rule and revision. swInstallSnapinID and swUninstallSnapinID name the
+    // snapins that install and remove the package. NULL means no snapin, never
+    // 0: a foreign key accepts NULL and nothing else as "no reference". The
+    // foreign keys are declared in commons/schema-constraints.php (group 18)
+    // with SET NULL: deleting a snapin must not delete the entry. swDetectType
+    // is registry, fileversion, msi or script; swDetectValue is the rule's
+    // value; a higher swRevision re-runs the install snapin. Every column is
+    // ignored by an entry on any other backend.
+    "ALTER TABLE `software` "
+    . "ADD COLUMN `swInstallSnapinID` int(11) DEFAULT NULL, "
+    . "ADD COLUMN `swUninstallSnapinID` int(11) DEFAULT NULL, "
+    . "ADD COLUMN `swDetectType` varchar(16) NOT NULL DEFAULT '', "
+    . "ADD COLUMN `swDetectValue` text DEFAULT NULL, "
+    . "ADD COLUMN `swRevision` int(10) unsigned NOT NULL DEFAULT 0",
+    // Each key is its own statement, as taskMulticastSessionID's is. On an
+    // upgrade from 1.5, a reconcile in an earlier step adds the columns from
+    // the manifest first. The ADD COLUMN above then fails with 1060, which the
+    // updater tolerates, and a key in the same statement would be skipped.
+    "ALTER TABLE `software` "
+    . "ADD KEY `swInstallSnapinID` (`swInstallSnapinID`)",
+    "ALTER TABLE `software` "
+    . "ADD KEY `swUninstallSnapinID` (`swUninstallSnapinID`)",
+];
+// 560
+// The foreign keys for the columns step 559 just added, per ADR 0031, group
+// eighteen. Nothing to sweep first: the columns are new, so no row holds an
+// id.
+$this->schema[] =
+    function () {
+        \FOG\Db\SchemaReconciler::applyConstraints(18);
+
+        return true;
+    };

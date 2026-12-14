@@ -64,7 +64,7 @@ $t->check('_fail() keeps the code, for Route::_sendCaught', $caught && 503 === $
 $src = file(dirname(__DIR__) . '/packages/web/src/Agent/Snapins.php');
 $t->check('the source is readable', is_array($src) && count($src) > 0);
 
-foreach (['stream', '_node'] as $method) {
+foreach (['stream', 'openStream', '_node'] as $method) {
     $r = new \ReflectionMethod(Snapins::class, $method);
     $body = implode(
         '',

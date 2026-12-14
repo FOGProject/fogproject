@@ -17,6 +17,7 @@ use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\Items\Snapin;
 use FOG\Items\Software;
 use FOG\Items\SoftwareStatus;
 use FOG\Router\Route;
@@ -222,26 +223,11 @@ class SoftwareSet extends FOGBase
      */
     public static function desired(Host $Host, $allBackends = false)
     {
-        $hostID = (int)$Host->get('id');
-        $links = Resolver::resolveSoftwareDetail([$hostID])[$hostID] ?? [];
         $entries = [];
-        $rows = [];
-        $loaded = [];
-        $byID = [];
-        foreach ($links as $link) {
-            $Software = new Software((int)$link['id']);
-            if (!$Software->isValid()) {
-                continue;
-            }
-            $loaded[(int)$Software->get('id')] = $Software;
-            $byID[(int)$Software->get('id')] = $link;
-            $rows[(int)$Software->get('id')] = [
-                'backend' => (string)$Software->get('backend'),
-                'package' => (string)$Software->get('package'),
-                'enabled' => (bool)$Software->get('isEnabled')
-            ];
-        }
-        list($gets, $retained) = self::splitResolved($links, $rows, $allBackends);
+        list($loaded, $byID, $gets, $retained) = self::_resolvedSet(
+            $Host,
+            $allBackends
+        );
         $retain = [];
         foreach ($retained as $row) {
             $retain[] = [
@@ -271,6 +257,12 @@ class SoftwareSet extends FOGBase
             if (null !== $cache) {
                 $entry['cache'] = $cache;
             }
+            // A snapin entry carries its detection rule, revision and
+            // snapins (#2793). No other backend reads the five columns, so
+            // its JSON has no `snapin` key whatever its row holds.
+            if (Software::BACKEND_SNAPIN === $entry['backend']) {
+                $entry['snapin'] = self::_snapinBlock($Software);
+            }
             $entries[] = $entry;
         }
         $desired = [
@@ -295,6 +287,155 @@ class SoftwareSet extends FOGBase
             }
         }
         return $desired;
+    }
+
+    /**
+     * A host's resolved software, loaded and split. The one path both
+     * desired() and payloadSnapin() take, so the set the agent is sent and
+     * the set it may download from cannot drift apart.
+     *
+     * @param Host $Host        the principal
+     * @param bool $allBackends whether every backend is sent
+     *
+     * @return array [loaded, byID, gets, retained]: loaded and byID are
+     *               keyed by software id (Software, resolver link); gets
+     *               and retained are splitResolved()'s two lists
+     */
+    private static function _resolvedSet(Host $Host, $allBackends)
+    {
+        $hostID = (int)$Host->get('id');
+        $links = Resolver::resolveSoftwareDetail([$hostID])[$hostID] ?? [];
+        $rows = [];
+        $loaded = [];
+        $byID = [];
+        foreach ($links as $link) {
+            $Software = new Software((int)$link['id']);
+            if (!$Software->isValid()) {
+                continue;
+            }
+            $loaded[(int)$Software->get('id')] = $Software;
+            $byID[(int)$Software->get('id')] = $link;
+            $rows[(int)$Software->get('id')] = [
+                'backend' => (string)$Software->get('backend'),
+                'package' => (string)$Software->get('package'),
+                'enabled' => (bool)$Software->get('isEnabled')
+            ];
+        }
+        list($gets, $retained) = self::splitResolved($links, $rows, $allBackends);
+        return [$loaded, $byID, $gets, $retained];
+    }
+
+    /**
+     * The `snapin` object of a snapin entry in the desired state.
+     *
+     * @param Software $Software a snapin entry
+     *
+     * @return array revision, detect, install, uninstall
+     */
+    private static function _snapinBlock(Software $Software)
+    {
+        return [
+            'revision' => (int)$Software->get('revision'),
+            'detect' => [
+                'type' => (string)$Software->get('detectType'),
+                'value' => (string)$Software->get('detectValue')
+            ],
+            'install' => self::_snapinAction($Software->get('installSnapin')),
+            'uninstall' => self::_snapinAction($Software->get('uninstallSnapin'))
+        ];
+    }
+
+    /**
+     * One snapin of a snapin entry as the agent runs it, or null when there
+     * is none: no id, the snapin is gone, or it is disabled.
+     *
+     * @param mixed $snapinID the stored snapin id
+     *
+     * @return array|null
+     */
+    private static function _snapinAction($snapinID)
+    {
+        $snapinID = (int)$snapinID;
+        if ($snapinID < 1) {
+            return null;
+        }
+        $Snapin = new Snapin($snapinID);
+        if (!$Snapin->isValid() || !$Snapin->get('isEnabled')) {
+            return null;
+        }
+        return [
+            'id' => (int)$Snapin->get('id'),
+            'file' => (string)$Snapin->get('file'),
+            'size' => (int)$Snapin->get('size'),
+            'sha512' => strtolower((string)$Snapin->get('hash')),
+            'args' => (string)$Snapin->get('args'),
+            'run_with' => (string)$Snapin->get('runWith'),
+            'run_with_args' => (string)$Snapin->get('runWithArgs'),
+            'pack' => (bool)$Snapin->get('packtype')
+        ];
+    }
+
+    /**
+     * The snapin a software payload request may fetch, or a 404.
+     *
+     * The snapin must exist and be enabled, and be the install or uninstall
+     * snapin of an enabled snapin entry that desired() sends to this host.
+     * The sent set is splitResolved() with every backend allowed: the
+     * request carries no feature level, and the snapin route checks none
+     * either. One message for every refusal, so the id space is no oracle.
+     *
+     * @param Host $Host     the principal
+     * @param int  $snapinID the snapin id
+     *
+     * @throws \RuntimeException 404 "no such software payload"
+     *
+     * @return Snapin
+     */
+    public static function payloadSnapin(Host $Host, $snapinID)
+    {
+        $snapinID = (int)$snapinID;
+        $Snapin = new Snapin($snapinID);
+        if ($snapinID < 1
+            || !$Snapin->isValid()
+            || !$Snapin->get('isEnabled')
+        ) {
+            throw new \RuntimeException('no such software payload', 404);
+        }
+        list($loaded, , $gets) = self::_resolvedSet($Host, true);
+        foreach ($gets as $row) {
+            if (Software::BACKEND_SNAPIN !== $row['backend']) {
+                continue;
+            }
+            $Software = $loaded[$row['id']];
+            if ($snapinID === (int)$Software->get('installSnapin')
+                || $snapinID === (int)$Software->get('uninstallSnapin')
+            ) {
+                return $Snapin;
+            }
+        }
+        throw new \RuntimeException('no such software payload', 404);
+    }
+
+    /**
+     * Streams a snapin file of the host's own snapin software entries. Does
+     * not return. Marks no task, job or host task: openStream() and emit()
+     * only.
+     *
+     * @param Host $Host     the principal
+     * @param int  $snapinID the snapin id
+     *
+     * @throws \RuntimeException 404 (see payloadSnapin), 503 when no node
+     *                           can serve the file
+     *
+     * @return void
+     */
+    public static function payload(Host $Host, $snapinID)
+    {
+        $Snapin = self::payloadSnapin($Host, $snapinID);
+        Snapins::emit(
+            Snapins::openStream($Host, $Snapin),
+            (string)$Snapin->get('file')
+        );
     }
 
     /**
