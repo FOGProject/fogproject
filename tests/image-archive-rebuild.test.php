@@ -969,13 +969,12 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
     }
     // A test that dies while the child is stopped and reparented would leave
     // it stopped forever: end it on the way out.
-    // $state->done is set once the child is known gone or killed, so the hook never
+    // $state['done'] is set once the child is known gone or killed, so the hook never
     // kills a later process that was given the same pid.
-    $state = new \stdClass();
-    $state->done = false;
+    $state = new \ArrayObject(['done' => false]);
     if ($childPid > 0) {
         register_shutdown_function(static function () use ($childPid, $sigKill, $state) {
-            if (!$state->done && null !== arbProc($childPid)) {
+            if (!$state['done'] && null !== arbProc($childPid)) {
                 posix_kill($childPid, $sigKill);
             }
         });
@@ -1017,7 +1016,7 @@ function arbOrphan(string $script, array $args, callable $ready, ?string $payloa
             . ' ' . (string)@readlink('/proc/' . $childPid . '/fd/0');
         posix_kill($childPid, $sigKill);
     }
-    $state->done = true;
+    $state['done'] = true;
     $out['stderr'] = (string)@file_get_contents($base . '.err');
     foreach (['.pid', '.err'] as $ext) {
         @unlink($base . $ext);
