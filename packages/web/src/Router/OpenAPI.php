@@ -3591,11 +3591,17 @@ class OpenAPI extends FOGBase
                         . 'in ids. Fields left out of the body keep their '
                         . 'current value on each object, so this edits rather '
                         . 'than replaces. It never creates anything, and it '
-                        . 'matches on nothing but the ids given: a body with '
-                        . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.'),
+                        . 'matches on nothing but the ids given: ids must be a '
+                        . 'non-empty list of whole numbers, and a body '
+                        . 'without one answers 400.'),
                     self::_acceptedResponse()
-                    + self::_errorResponse('400', self::_bodyNotObject())
+                    + self::_errorResponse(
+                        '400',
+                        self::_bodyNotObject() . ' ' . _('Or ids is not a '
+                            . 'non-empty list of whole numbers (each at least '
+                            . '1). A value such as "%" is refused, and nothing '
+                            . 'is written.')
+                    )
                     + ('host' === $class
                         ? self::_errorResponse(
                             '409',
@@ -4800,10 +4806,12 @@ class OpenAPI extends FOGBase
             'properties' => [
                 'ids' => [
                     'type' => 'array',
-                    'items' => ['type' => 'integer'],
+                    'minItems' => 1,
+                    'items' => ['type' => 'integer', 'minimum' => 1],
                     'description' => _('The objects to apply these values '
-                        . 'to. An empty or absent list matches nothing and '
-                        . 'edits nothing.')
+                        . 'to. A whole number of 1 or more each. An empty, '
+                        . 'absent or non-numeric list answers 400 and edits '
+                        . 'nothing.')
                 ]
             ]
         ];

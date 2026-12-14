@@ -17905,6 +17905,52 @@ class Route extends FOGBase
         }
     }
     /**
+     * The ids a PUT join body names, as whole positive numbers (#2843).
+     *
+     * listem() compiles a '%' or '*' in a scalar filter value to LIKE, so an
+     * id of '%' would name every row of the class and the bulk edit would
+     * write them all. The body must hold a non-empty list of ints or digit
+     * strings, each at least 1. Anything else answers 400, with nothing read
+     * or written. The exception reaches joining()'s _sendCaught(), as the
+     * other join refusals do.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws \Exception 400 when ids is not such a list.
+     *
+     * @return array The ids as ints.
+     */
+    private static function _joinIds($vars)
+    {
+        $raw = $vars->ids ?? null;
+        $ids = [];
+        if (is_array($raw) && count($raw) > 0) {
+            foreach ($raw as $id) {
+                if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                    $ids = [];
+                    break;
+                }
+                $whole = filter_var(
+                    $id,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                );
+                if (false === $whole) {
+                    $ids = [];
+                    break;
+                }
+                $ids[] = $whole;
+            }
+        }
+        if ([] === $ids) {
+            throw new \Exception(
+                _('ids must be a non-empty list of whole numbers'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return $ids;
+    }
+    /**
      * Applies one PUT body to every item the join names.
      *
      * The bulk half of joining(): re-reads the named ids through listem()
@@ -17929,12 +17975,16 @@ class Route extends FOGBase
      */
     private static function _joiningUpdate($classname, $classVars, $vars)
     {
+        // Whole numbers only, before anything else reads the body: listem()
+        // compiles a '%' or '*' in an id to LIKE, so '%' named every row
+        // of the class (#2843).
+        $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
         self::_assertGrantIdsWhole($classname, $vars);
         Route::listem(
             $classname,
-            ['id' => $vars->ids]
+            ['id' => $ids]
         );
         $classes = json_decode(
             Route::getData()
@@ -17953,8 +18003,8 @@ class Route extends FOGBase
         // manage is refused once, for every site the loop below will save,
         // before the first one is saved: Site::save() would refuse the second
         // site only after the first was renamed (#2748). It checks the ids
-        // listem() resolved, not the raw body ids, because a body id such as
-        // '%' resolves to many sites.
+        // listem() resolved, not the raw body ids. The body ids are whole
+        // numbers (_joinIds()), so they no longer resolve to many sites.
         if ('site' === $classname
             && (isset($vars->name) || isset($vars->description))
         ) {
