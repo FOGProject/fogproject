@@ -183,7 +183,7 @@ class ImageGenerations extends FOGBase
      * @param Image $Image      The source image, loaded and valid.
      * @param int   $generation The generation.
      *
-     * @throws \Exception 404, 409 or 500
+     * @throws \Exception 400, 404, 409 or 500
      *
      * @return array ['title', 'msg', 'restoreID', 'imageID'] for the 202
      */
@@ -256,39 +256,43 @@ class ImageGenerations extends FOGBase
         // A plain INSERT: a duplicate name or path writes nothing and
         // throws, where the default would overwrite the row that has it.
         $New->plainInsert();
+        $Restore = null;
+        $changed = _('The image or the generation changed while the '
+            . 'request ran. Nothing was restored.');
+        // Every step from the image insert to the second read of the
+        // generation runs in one rollback scope: any failure, a false return
+        // or a throw (the storage group link, the primary group, the request
+        // row's foreign key, the read), removes what this request wrote, so
+        // no disabled image is left that nothing will ever fill.
         try {
-            $saved = $New->save();
-        } catch (DuplicateKey $e) {
-            throw new \Exception(
-                _('Add image failed!') . ' ' . $e->sentence(),
-                HTTPResponseCodes::HTTP_CONFLICT
-            );
-        }
-        if (!$saved) {
-            throw new \Exception(
-                _('Add image failed!'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
-        }
-        $newID = (int)$New->get('id');
-        Image::setPrimaryGroup((int)$primary->get('id'), $newID);
-        $Restore = (new ImageRestore())
-            ->set('sourceImageID', $imageID)
-            ->set('generation', (int)$generation)
-            ->set('newImageID', $newID)
-            ->set('state', 'queued')
-            ->set('created', self::storageNow());
-        // The row insert can throw (the foreign key, when the source image
-        // was deleted since the check above) as well as answer false.
-        $failure = null;
-        try {
-            if (!$Restore->save()) {
-                $failure = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            try {
+                $saved = $New->save();
+            } catch (DuplicateKey $e) {
+                throw new \Exception(
+                    _('Add image failed!') . ' ' . $e->sentence(),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
             }
-        } catch (\Exception $e) {
-            $failure = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        if (null === $failure) {
+            if (!$saved) {
+                throw new \Exception(
+                    _('Add image failed!'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $newID = (int)$New->get('id');
+            Image::setPrimaryGroup((int)$primary->get('id'), $newID);
+            $Restore = (new ImageRestore())
+                ->set('sourceImageID', $imageID)
+                ->set('generation', (int)$generation)
+                ->set('newImageID', $newID)
+                ->set('state', 'queued')
+                ->set('created', self::storageNow());
+            if (!$Restore->save()) {
+                throw new \Exception(
+                    _('Add image failed!'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
             // Read the generation again, now that the row exists. A delete
             // either sees the row (markDeleting() refuses while a restore is
             // queued) or this read sees `deleting`.
@@ -298,24 +302,30 @@ class ImageGenerations extends FOGBase
                 $generation
             );
             if (null === $again || 'archived' !== $again['state']) {
-                $Restore->destroy();
-                $failure = HTTPResponseCodes::HTTP_CONFLICT;
+                throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
             }
-        }
-        if (null !== $failure) {
-            // No request row: the disabled image would never be filled.
-            $New->destroy();
-            if (HTTPResponseCodes::HTTP_CONFLICT !== $failure
-                && !(new Image($imageID))->isValid()
+        } catch (\Exception $e) {
+            if (null !== $Restore && (int)$Restore->get('id') > 0) {
+                $Restore->destroy();
+            }
+            if ((int)$New->get('id') > 0) {
+                $New->destroy();
+            }
+            // A 400 (Image::save() refused the path) and a 409 keep their
+            // own answer. Anything else is a 409 when the source image went
+            // away meanwhile, else a 500.
+            $code = (int)$e->getCode();
+            if (HTTPResponseCodes::HTTP_BAD_REQUEST === $code
+                || HTTPResponseCodes::HTTP_CONFLICT === $code
             ) {
-                $failure = HTTPResponseCodes::HTTP_CONFLICT;
+                throw new \Exception($e->getMessage(), $code);
+            }
+            if (!(new Image($imageID))->isValid()) {
+                throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
             }
             throw new \Exception(
-                HTTPResponseCodes::HTTP_CONFLICT === $failure
-                    ? _('The image or the generation changed while the '
-                        . 'request ran. Nothing was restored.')
-                    : _('Add image failed!'),
-                $failure
+                _('Add image failed!'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
         return [

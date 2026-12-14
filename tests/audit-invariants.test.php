@@ -611,8 +611,8 @@ foreach ([
     if (false === strpos($body, $recorder)
         || false === strpos($body, $row)
     ) {
-        $failures[] = "$path $sig does not record its request with "
-            . 'Audit::record(ImageGenerations::' . $row . '...). A restore '
+        $failures[] = "$path $sig does not record its request: it must call "
+            . $recorder . ' with ImageGenerations::' . $row . '. A restore '
             . 'or delete an administrator asked for would leave no row.';
     }
 }

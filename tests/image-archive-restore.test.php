@@ -186,8 +186,11 @@ $image->execute([20, 'race', 'race', '', '1']);
 $image->execute([21, 'slash', 'slash/', '', '1']);
 $image->execute([22, 'ctl', "ct\nl", '', '1']);
 $image->execute([23, 'race2', 'race2', '', '1']);
+// 24: a rival renames the archive table mid-request, so the second read of
+// the generation throws after the new image and the request row exist.
+$image->execute([24, 'race3', 'race3', '', '1']);
 $assoc = $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, ?, ?)');
-foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1], [20, 1, 1], [21, 1, 1], [22, 1, 1], [23, 1, 1]] as $a) {
+foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1], [20, 1, 1], [21, 1, 1], [22, 1, 1], [23, 1, 1], [24, 1, 1]] as $a) {
     $assoc->execute($a);
 }
 $archive = $pdo->prepare(
@@ -216,6 +219,7 @@ foreach (
         [3, 4, 5, 'archived', 10],
         [20, 1, 5, 'archived', 10],
         [23, 1, 5, 'archived', 10],
+        [24, 1, 5, 'archived', 10],
         [21, 1, 5, 'archived', 10],
         [22, 1, 5, 'archived', 10],
     ] as $row
@@ -536,7 +540,7 @@ $t->check(
 );
 
 // 6. The page subs: the permission each resolves to, and the real handlers.
-$page = static function ($method, $image, $gen, array $extra = []) use ($db) {
+$page = static function ($method, $image, $gen) use ($db) {
     // GET: CSRF::requireForStateChanging() skips it by design, and the CSRF
     // check is not what is under test. The handlers are called directly.
     $r = apiRouteRun(
@@ -553,7 +557,7 @@ $page = static function ($method, $image, $gen, array $extra = []) use ($db) {
                 // before the scope listener is asked.
                 'IAR_GEN' => (string)$gen, 'SNAP_PERMS' => 'image.view,image.create,image.delete',
                 'IAR_DENY_IMAGE' => '3',
-            ] + $extra
+            ]
         )
     );
     $out = json_decode(strrchr("\n" . $r['body'], "\n") ?: '', true);
@@ -692,6 +696,27 @@ $t->check(
     'race: the request row and the new image are removed, and nothing is audited',
     $imagesBefore === $count('images') && $rowsBefore === $count('imageRestore')
         && $noOrphanGroups() && $auditBefore === count($audit('image.generation.restore.requested'))
+);
+
+// 7b2. The second read of the generation throws (the archive table is gone
+// for a moment) after the new image and the request row are written. Both
+// are removed, and the answer is a 500.
+$imagesBefore = $count('images');
+$rowsBefore = $count('imageRestore');
+$r = $as(
+    'create',
+    'POST',
+    $base . '24/generations/1/restore',
+    ['SNAP_RACE_MATCH' => $insertRestore, 'SNAP_RACE_SQL' => 'RENAME TABLE `imageArchive` TO `imageArchive_away`']
+);
+$pdo->exec('RENAME TABLE `imageArchive_away` TO `imageArchive`');
+$t->check(
+    'race: a throw after the image and the request row exist answers 500, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+    500 === $r['status']
+);
+$t->check(
+    'race: after that throw, the request row and the new image are removed',
+    $imagesBefore === $count('images') && $rowsBefore === $count('imageRestore') && $noOrphanGroups()
 );
 
 // 7c. A trailing slash on the source path: `slash/` gives `slash_gen1`.

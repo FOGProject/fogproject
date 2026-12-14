@@ -5508,8 +5508,9 @@ class OpenAPI extends FOGBase
                         ]
                     ] + self::_conflictResponse(
                         _('The archive is not on the master node of the '
-                            . 'primary storage group, or an image with the '
-                            . 'new name or path exists.')
+                            . 'primary storage group, an image with the '
+                            . 'new name or path exists, or the image or the '
+                            . 'generation changed while the request ran.')
                     ),
                     [self::_idParameter(), self::_generationParameter()]
                 )
