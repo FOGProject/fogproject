@@ -13,8 +13,10 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\EditConflict;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -1472,7 +1474,16 @@ class StorageNodeManagement extends FOGPage
                 . ' data-placeholder="'
                 . \Initiator::e($keyEmptyText) . '"'
             )
+            // Regenerate posts regeneratekey with the normal edit post
+            // (fog.storagenode.edit.js), after the confirm modal below.
+            . self::makeButton(
+                'regenerate-node-key',
+                _('Regenerate node key'),
+                'btn btn-sm btn-outline-warning',
+                'type="button"'
+            )
             . '</div>'
+            . $this->_nodeKeyModals()
             . '<div class="form-text">'
             . _(
                 'Only for a peer running its own FOG database. On that '
@@ -1684,11 +1695,32 @@ class StorageNodeManagement extends FOGPage
         // Write-only like pass: an empty field keeps the stored node key.
         // Remove node key posts clearapikey, which wins over a typed key
         // (as Ipxe's clearpassword does) and empties it on purpose.
+        // Regenerate node key posts regeneratekey, which wins over both: the
+        // server makes the key, so a typed one is ignored. The new key is
+        // kept in $this->regeneratedKey for editPost() to reveal after the
+        // save. It goes through no message and no hook.
         $apikey = trim((string)filter_input(INPUT_POST, 'apikey'));
-        if (null !== filter_input(INPUT_POST, 'clearapikey')) {
+        $this->keyAuditAction = '';
+        $this->regeneratedKey = '';
+        if (null !== filter_input(INPUT_POST, 'regeneratekey')) {
+            // A new key over a key another admin changed since this page
+            // loaded can never match what they set, so Take theirs would
+            // loop. A plain 409, with no per-field entry.
+            if ($this->obj->keyMovedSinceBaseline()) {
+                throw new EditConflict(
+                    _('The node key changed since this page loaded. Reload the page, then regenerate again if you still need to.')
+                );
+            }
+            $apikey = bin2hex(random_bytes(32));
+            $this->regeneratedKey = $apikey;
+            $this->keyAuditAction = 'regenerated';
+        } elseif (null !== filter_input(INPUT_POST, 'clearapikey')) {
             $apikey = '';
+            $this->keyAuditAction = 'cleared';
         } elseif ('' === $apikey) {
             $apikey = (string)$this->obj->get('key');
+        } else {
+            $this->keyAuditAction = 'set';
         }
         if (!$storagenode) {
             throw new \Exception(_('Storage Node Name is required'));
@@ -2096,9 +2128,126 @@ class StorageNodeManagement extends FOGPage
                 ) {
                     $this->_makeSoleMaster();
                 }
+                if ('storagenode-general' === $tab) {
+                    $this->_recordNodeKeyChange();
+                }
             },
             _('Storage Node Update Warning')
         );
+    }
+
+    /**
+     * The two modals of the node key controls: the confirm that a typed
+     * key, Remove and Regenerate all show, and the one that shows a
+     * regenerated key once. fog.storagenode.edit.js drives both.
+     *
+     * @return string
+     */
+    private function _nodeKeyModals()
+    {
+        $confirmText = _(
+            'This server signs requests to this node with the new key, and '
+            . 'stops accepting the old one, at once. A node that shares this '
+            . 'server\'s database follows on its own. A standalone FOG server '
+            . 'stops working with this server in both directions until you '
+            . 'run `php bin/fog-node-key.php --set` on it with the new key; '
+            . 'its services pick the change up within 5 minutes.'
+        );
+
+        return '<div class="modal fade" id="node-key-confirm-modal" '
+            . 'tabindex="-1" role="dialog" aria-hidden="true">'
+            . '<div class="modal-dialog"><div class="modal-content">'
+            . '<div class="modal-header"><h5 class="modal-title">'
+            . _('Change the node key')
+            . '</h5><button type="button" class="btn-close" '
+            . 'data-bs-dismiss="modal" aria-label="Close"></button></div>'
+            . '<div class="modal-body"><p>'
+            . \Initiator::e($confirmText)
+            . '</p></div>'
+            . '<div class="modal-footer">'
+            . '<button type="button" class="btn btn-outline-secondary '
+            . 'float-start" data-bs-dismiss="modal">'
+            . _('Cancel')
+            . '</button>'
+            . '<button type="button" class="btn btn-danger" '
+            . 'id="node-key-confirm">'
+            . _('Change the node key')
+            . '</button></div></div></div></div>'
+            . '<div class="modal fade" id="node-key-reveal-modal" '
+            . 'tabindex="-1" role="dialog" aria-hidden="true">'
+            . '<div class="modal-dialog"><div class="modal-content">'
+            . '<div class="modal-header"><h5 class="modal-title">'
+            . _('New node key')
+            . '</h5><button type="button" class="btn-close" '
+            . 'data-bs-dismiss="modal" aria-label="Close"></button></div>'
+            . '<div class="modal-body"><p>'
+            . _('Copy the key now. It is shown once and never again.')
+            . '</p><code class="d-block user-select-all text-break" '
+            . 'id="node-key-reveal"></code>'
+            . '<button type="button" class="btn btn-outline-secondary mt-2" '
+            . 'id="node-key-copy">'
+            . _('Copy')
+            . '</button></div>'
+            . '<div class="modal-footer">'
+            . '<button type="button" class="btn btn-primary" '
+            . 'data-bs-dismiss="modal">'
+            . _('Close')
+            . '</button></div></div></div></div>';
+    }
+
+    /**
+     * What the General post did to the node key: set, cleared, regenerated,
+     * or '' for nothing.
+     *
+     * @var string
+     */
+    private $keyAuditAction = '';
+
+    /**
+     * The key Regenerate made in this post, until it is revealed.
+     *
+     * @var string
+     */
+    private $regeneratedKey = '';
+
+    /**
+     * After a successful save: one audit header when the node key was
+     * written, and the regenerated key to the response's private slot.
+     *
+     * The header names the action and never the value. The redacted change
+     * row comes from save(). The key goes to $editPostReveal, which is
+     * merged into the body after the result hook, so a hook listener and
+     * the message never hold it.
+     *
+     * @return void
+     */
+    private function _recordNodeKeyChange()
+    {
+        $action = $this->keyAuditAction;
+        $key = $this->regeneratedKey;
+        $this->keyAuditAction = '';
+        $this->regeneratedKey = '';
+        if ('' === $action
+            || !isset($this->obj->editBaselineWritten()['fields']['key'])
+        ) {
+            return;
+        }
+        // Aside: this header is not the request's gate header, so the
+        // change rows of later saves in the request stay with their own.
+        Audit::recordAside(
+            [
+                'type' => 'storagenode.key',
+                'subjectType' => 'storagenode',
+                'subjectID' => (int)$this->obj->get('id'),
+                'subjectLabel' => (string)$this->obj->get('name'),
+                'permission' => 'storagenode.edit',
+                'renderable' => 1,
+                'text' => 'node key ' . $action
+            ]
+        );
+        if ('regenerated' === $action && '' !== $key) {
+            $this->editPostReveal = ['nodekey' => $key];
+        }
     }
 
     /**

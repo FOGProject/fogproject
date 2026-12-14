@@ -410,7 +410,8 @@ foreach ([true, false] as $checked) {
         );
         $t->check(
             "$label writes no other table but the audit row" . ($other ? ' [' . implode(',', $other) . ']' : ''),
-            [] === array_diff($other, EFN_SIBLINGS)
+            // Writing the node key also writes its audit header (auditLog).
+            [] === array_diff($other, 'apikey' === $r['name'] ? array_merge(EFN_SIBLINGS, ['auditLog']) : EFN_SIBLINGS)
         );
         $t->check("$label opens no SSH connection (the probe fails first)", 0 === $connects);
     }
@@ -711,5 +712,99 @@ foreach (['ip' => '127.0.0.2', 'user' => 'efuser-other', 'ftpport' => '2199'] as
 list($status, $error) = efnSecretPost($pdo, ['description' => 'same target', 'pass' => '']);
 $t->check("target guard: a blank password with the same target still saves [$status $error]", 202 === $status);
 fclose($listener);
+
+// (i) Regenerate node key and the key audit header. regeneratekey rides the
+// normal edit post. The server makes the key; the body carries it once as
+// nodekey; the success hook never sees it; the audit header names the action
+// and no value; and save() writes a redacted change row.
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'STORAGENODE_EDIT_SUCCESS',
+    function ($arguments) {
+        $GLOBALS['efn_hook_saw'] = (string)$arguments['msg'];
+    }
+);
+/**
+ * The key audit headers, newest last, with the change rows' text joined on,
+ * so a test can look for a value anywhere in them.
+ */
+function efnKeyAudit(\PDO $pdo)
+{
+    $rows = $pdo->query("SELECT `alID`, `alText`, `alOutcome`, `alPermission`, `alSubjectID` FROM `auditLog` WHERE `alType` = 'storagenode.key' ORDER BY `alID`")->fetchAll(\PDO::FETCH_ASSOC);
+    $changes = $pdo->query("SELECT `acField`, `acOldValue`, `acNewValue`, `acRedacted` FROM `auditChange` WHERE `acSubjectType` LIKE 'storagenode%'")->fetchAll(\PDO::FETCH_ASSOC);
+    return [$rows, $changes];
+}
+efnSeed($pdo, false, $seedPort);
+$pdo->exec('DELETE FROM `auditLog`');
+$pdo->exec('DELETE FROM `auditChange`');
+$GLOBALS['efn_hook_saw'] = '';
+list($status, $error, $pass, $key, , $body) = efnSecretPost($pdo, ['regeneratekey' => '1', 'apikey' => 'efkey-typed']);
+$sent = (array)json_decode($body, true);
+$t->check("regenerate: 202 [$status $error]", 202 === $status);
+$t->check('regenerate: the stored key is a new 64-hex key, not the old or the typed one', 1 === preg_match('/^[0-9a-f]{64}$/', $key) && !in_array($key, ['efkey', 'efkey-typed'], true));
+$t->check('regenerate: the body carries the new key once, as nodekey', ($sent['nodekey'] ?? null) === $key);
+$t->check('regenerate: the success hook saw a message without the key', '' !== $GLOBALS['efn_hook_saw'] && false === strpos($GLOBALS['efn_hook_saw'], $key) && false === strpos($GLOBALS['efn_hook_saw'], 'nodekey'));
+$t->check('regenerate: the password is kept', 'efpass' === $pass);
+list($rows, $changes) = efnKeyAudit($pdo);
+$t->check(
+    'regenerate: one storagenode.key header, "node key regenerated", allowed, no value',
+    1 === count($rows) && 'node key regenerated' === $rows[0]['alText'] && 'allowed' === $rows[0]['alOutcome']
+    && 'storagenode.edit' === $rows[0]['alPermission'] && false === strpos(json_encode([$rows, $changes]), $key)
+);
+// save() hangs a change row off the request's gate header, and this harness
+// writes none, so a key change row is only checked when one exists.
+$t->check('regenerate: any change row for key is redacted', [] === array_filter($changes, function ($c) {
+    return 'key' === $c['acField'] && '1' !== (string)$c['acRedacted'];
+}));
+// A page that does not post regeneratekey never reveals a key.
+$GLOBALS['efn_hook_saw'] = '';
+list($status, $error, $pass, $key, , $body) = efnSecretPost($pdo, ['description' => 'plain save']);
+$t->check("regenerate: a plain save has no nodekey in the body [$status $error]", 202 === $status && !array_key_exists('nodekey', (array)json_decode($body, true)));
+list($rows) = efnKeyAudit($pdo);
+$t->check('regenerate: a plain save writes no key header', 1 === count($rows));
+
+// (j) A stale key baseline: another admin changed the key after this page
+// loaded. A plain 409, the key stays, and no header is written.
+efnSeed($pdo, false, $seedPort);
+$pdo->exec('DELETE FROM `auditLog`');
+$pdo->exec('DELETE FROM `auditChange`');
+list($status, $error, $pass, $key, , $body) = efnSecretPost($pdo, ['regeneratekey' => '1'], ['ngmKey' => 'efkey-by-other']);
+$sent = (array)json_decode($body, true);
+$t->check("regenerate conflict: 409 [$status $error]", 409 === $status);
+$t->check('regenerate conflict: the other admin\'s key stays', 'efkey-by-other' === $key);
+$t->check(
+    'regenerate conflict: a plain 409, with the message and no conflicts[]',
+    0 === strpos($error, 'The node key changed since this page loaded.') && !isset($sent['conflicts']) && !isset($sent['nodekey'])
+);
+list($rows) = efnKeyAudit($pdo);
+$t->check('regenerate conflict: no key header', 0 === count($rows));
+
+// (k) Typed and cleared keys write one header each, and no value.
+efnSeed($pdo, false, $seedPort);
+$pdo->exec('DELETE FROM `auditLog`');
+efnSecretPost($pdo, ['apikey' => 'efkey-typed-audit']);
+efnSecretPost($pdo, ['clearapikey' => '1']);
+list($rows, $changes) = efnKeyAudit($pdo);
+$t->check(
+    'key audit: a typed key writes "set", and Remove writes "cleared"',
+    2 === count($rows) && 'node key set' === $rows[0]['alText'] && 'node key cleared' === $rows[1]['alText']
+    && false === strpos(json_encode([$rows, $changes]), 'efkey-typed-audit')
+);
+// A blank save writes none.
+efnSeed($pdo, false, $seedPort);
+$pdo->exec('DELETE FROM `auditLog`');
+efnSecretPost($pdo, ['description' => 'no key change']);
+list($rows) = efnKeyAudit($pdo);
+$t->check('key audit: a save that leaves the key alone writes no header', 0 === count($rows));
+
+// (l) The page draws the Regenerate button and both modals, and the reveal
+// modal is empty on load.
+efnSeed($pdo, false, $seedPort);
+$doc = efdParse(efdRender(EfnPage::class, 'storagenode'));
+$btn = $doc->getElementById('regenerate-node-key');
+$t->check('regenerate: the button is drawn, type=button', null !== $btn && 'button' === $btn->getAttribute('type'));
+$t->check('regenerate: the confirm modal names the standalone step and the 5 minutes', null !== $doc->getElementById('node-key-confirm-modal')
+    && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'fog-node-key.php --set')
+    && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'within 5 minutes'));
+$t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->textContent));
 
 $t->finish();
