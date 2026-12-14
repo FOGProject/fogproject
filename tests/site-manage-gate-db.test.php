@@ -1,19 +1,22 @@
 <?php
 /**
- * A site's members, grants and existence are managed only by those who may
- * (#2748, the catch-all and site management gate).
+ * A site's name, description, members, grants and existence are managed only
+ * by those who may (#2748, the catch-all and site management gate).
  *
- * Rule (2026-12-14): a user without full access may change a site's members
- * or grants, or delete a site, only for sites they belong to, and never the
- * catch-all site. The refusal is a 403 and a denied audit row, and nothing
- * is written. A user with full access is allowed everywhere. If the check
- * cannot answer, the change is refused.
+ * Rule (2026-12-14): a user without full access may rename a site, change its
+ * description, members or grants, or delete it, only for sites they belong
+ * to, and never the catch-all site. The refusal is a 403 and a denied audit
+ * row, and nothing is written. A user with full access is allowed everywhere.
+ * If the check cannot answer, the change is refused.
  *
  * Every write path, through the real page or the real router:
  *
- * - the site edit page's Hosts, Users, Groups, User Groups, Grant Roles and
- *   Grant User Groups tabs (Site::save() is their one choke point, so the
- *   REST-side caller of save() is covered with them);
+ * - the site edit page's General tab (a rename or a description change) and
+ *   its Hosts, Users, Groups, User Groups, Grant Roles and Grant User Groups
+ *   tabs (Site::save() is their one choke point, so REST PUT/PATCH
+ *   /site/{id} is covered with them);
+ * - REST PUT /site/join (the route has no PATCH), a bulk rename: Route::_joiningUpdate() checks
+ *   every id in the body once, so a refusal writes nothing;
  * - the Site tab of the user and user group pages, through the shared
  *   FOGPagePost::siteTabPost();
  * - the Site Grants tab of the role and user group pages, through
@@ -40,7 +43,8 @@ require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/base-filter-input-array-fixture.php';
 
 // SNAP_CHILD=1 is one real router request in a php-cgi child (the parent's
-// wsafeRequest(), used by the host import cases at the end of this file).
+// wsafeRequest(), used by the host import, the rename, the description
+// change and the PUT/PATCH join cases at the end of this file).
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
@@ -147,10 +151,14 @@ function smgSeed(\PDO $pdo, $ownOnly = false)
  */
 function smgDenied(\PDO $pdo)
 {
-    return $pdo->query(
+    // The driver returns alSubjectID as an int on some servers and as a
+    // string on others (MariaDB 11.8), so compare it as an int.
+    return array_map(static function ($row) {
+        return [$row[0], $row[1], (int)$row[2]];
+    }, $pdo->query(
         "SELECT `alType`, `alOutcome`, `alSubjectID` FROM `auditLog` "
         . "WHERE `alType` IN ('site.catchall', 'site.manage') AND `alOutcome` = 'denied' ORDER BY `alID`"
-    )->fetchAll(\PDO::FETCH_NUM);
+    )->fetchAll(\PDO::FETCH_NUM));
 }
 
 /**
@@ -886,6 +894,16 @@ $t->check("no real sites: a restricted member tab change is allowed (202) [$stat
 $t->check('no real sites: the member landed', $has(['siteUserMembers', 1, 7]));
 $t->check('no real sites: the member change writes no gate row', 0 === smgGateRows($pdo));
 
+// A rename while only the catch-all exists: assertCanManage() is off then (the
+// existing no-real-sites decision), so a restricted rename of the catch-all is
+// allowed. The catch-all box stays as it was (posted ticked).
+smgOnlyCatchAll($pdo);
+smgAs(SMG_RESTRICTED);
+list($status, $error) = smgPost(SmgSite::class, 'site', 'site-general', 1, ['site' => 'efrenamed', 'description' => '', 'catchall' => '']);
+$t->check("no real sites: a restricted rename of the catch-all is allowed (202) [$status $error]", 202 === $status);
+$t->check('no real sites: the catch-all was renamed', 'efrenamed' === $pdo->query('SELECT `siteName` FROM `sites` WHERE `siteID` = 1')->fetchColumn());
+$t->check('no real sites: the rename writes no denied row', [] === smgDenied($pdo));
+
 smgOnlyCatchAll($pdo);
 $pdo->exec('DELETE FROM `hosts`');
 $pdo->exec('DELETE FROM `hostMAC`');
@@ -980,10 +998,18 @@ foreach (
 // ---------------------------------------------------------------------------
 $rdb = wsafeSetup();
 $rpdo = wsafePdo($rdb);
-$importCsv = "name,primac,associations\n"
-    . "efh1,aa:bb:cc:00:00:01,site:efown\n"
-    . "efh2,aa:bb:cc:00:00:02,site:efother\n";
-foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) {
+/**
+ * Seeds the router database: the catch-all (1), efown (2, the caller is a
+ * member), efother (3) and efzstranger (4), and no hosts, host rows or audit
+ * rows. Site 4 sorts after efown, so a bulk edit over [2, 4] reaches the
+ * caller's own site first.
+ *
+ * @param \PDO $rpdo the router database connection
+ *
+ * @return void
+ */
+function smgRouterSeed(\PDO $rpdo)
+{
     $rpdo->exec('DELETE FROM `sites`');
     $rpdo->exec('DELETE FROM `siteUserMembers`');
     $rpdo->exec('DELETE FROM `hosts`');
@@ -993,9 +1019,16 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $rpdo->exec('DELETE FROM `auditChange`');
     $rpdo->exec(
         "INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`, `siteCatchAll`) VALUES"
-        . " (1, 'efcatch', '', 1), (2, 'efown', '', NULL), (3, 'efother', '', NULL)"
+        . " (1, 'efcatch', '', 1), (2, 'efown', '', NULL), (3, 'efother', '', NULL),"
+        . " (4, 'efzstranger', '', NULL)"
     );
     $rpdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+}
+$importCsv = "name,primac,associations\n"
+    . "efh1,aa:bb:cc:00:00:01,site:efown\n"
+    . "efh2,aa:bb:cc:00:00:02,site:efother\n";
+foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) {
+    smgRouterSeed($rpdo);
     $r = wsafeRequest(
         __FILE__,
         $rdb,
@@ -1024,14 +1057,118 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("router $label: no host row was created [$hosts]", 0 === $hosts);
     $siteRows = (int)$rpdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn();
     $t->check("router $label: no host site row was written [$siteRows]", 0 === $siteRows);
-    // The driver returns alSubjectID as an int on some servers and as a
-    // string on others (MariaDB 11.8), so compare it as an int.
-    $denied = array_map(static function ($row) {
-        return [$row[0], (int)$row[1]];
-    }, $rpdo->query(
-        "SELECT `alOutcome`, `alSubjectID` FROM `auditLog` WHERE `alType` = 'site.manage' ORDER BY `alID`"
-    )->fetchAll(\PDO::FETCH_NUM));
-    $t->check("router $label: one DENIED site.manage row for site 3 [" . json_encode($denied) . ']', [['denied', 3]] === $denied);
+    $t->check("router $label: one DENIED site.manage row for site 3 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 3]] === smgDenied($rpdo));
+}
+
+// ---------------------------------------------------------------------------
+// A rename, or a description change, of a site that exists (#2748). A caller
+// without full access may do it only for a site they belong to and never the
+// catch-all: Site::save() calls assertCanManage() when `name` or `description`
+// is dirty. Through the General tab post and through the router, PUT
+// /fog/site/{id} and /fog/api/v1/site/{id}. A refusal changes nothing.
+// ---------------------------------------------------------------------------
+$siteNames = static function (\PDO $p) {
+    return $p->query('SELECT `siteName`, `siteDesc` FROM `sites` ORDER BY `siteID`')->fetchAll(\PDO::FETCH_NUM);
+};
+$general = static function ($site, $name, $desc = '') {
+    // The catch-all box is posted as it is stored, so the rename is the only change.
+    return smgPost(SmgSite::class, 'site', 'site-general', $site, ['site' => $name, 'description' => $desc] + (1 === $site ? ['catchall' => ''] : []));
+};
+
+foreach (['name' => ['efrenamed', ''], 'description' => [null, 'efnewdesc']] as $what => $change) {
+    list($newName, $newDesc) = $change;
+    $name = static function ($site) use ($newName) {
+        return $newName ?? ['efcatch', 'efown', 'efother'][$site - 1];
+    };
+
+    smgSeed($pdo);
+    smgAs(SMG_RESTRICTED);
+    $before = $siteNames($pdo);
+    list($status, $error) = $general(3, $name(3), $newDesc);
+    $t->check("rename ($what), General tab: a restricted user on a stranger's site answers 403 [$status $error]", 403 === $status);
+    $t->check("rename ($what), General tab: the stranger's site is unchanged", $before === $siteNames($pdo));
+    $t->check("rename ($what), General tab: one denied site.manage row for site 3 [" . json_encode(smgDenied($pdo)) . ']', [['site.manage', 'denied', 3]] === smgDenied($pdo));
+
+    smgSeed($pdo);
+    smgAs(SMG_RESTRICTED);
+    $before = $siteNames($pdo);
+    list($status, $error) = $general(1, $name(1), $newDesc);
+    $t->check("rename ($what), General tab: a restricted user on the catch-all answers 403 [$status $error]", 403 === $status);
+    $t->check("rename ($what), General tab: the catch-all is unchanged", $before === $siteNames($pdo));
+    $t->check("rename ($what), General tab: one denied site.catchall row for site 1 [" . json_encode(smgDenied($pdo)) . ']', [['site.catchall', 'denied', 1]] === smgDenied($pdo));
+
+    smgSeed($pdo);
+    smgAs(SMG_RESTRICTED);
+    list($status, $error) = $general(2, $name(2), $newDesc);
+    $t->check("rename ($what), General tab: a restricted user on their own site is allowed (202) [$status $error]", 202 === $status);
+    $t->check("rename ($what), General tab: their own site changed [" . json_encode($siteNames($pdo)[1]) . ']', [$name(2), $newDesc] === $siteNames($pdo)[1]);
+    $t->check("rename ($what), General tab: an allowed change writes no site gate row", 0 === smgGateRows($pdo));
+
+    foreach ([1, 3] as $site) {
+        smgSeed($pdo);
+        smgAs(['*']);
+        list($status, $error) = $general($site, $name($site), $newDesc);
+        $t->check("rename ($what), General tab: a full-access user on site $site is allowed (202) [$status $error]", 202 === $status);
+        $t->check("rename ($what), General tab: site $site changed", [$name($site), $newDesc] === $siteNames($pdo)[$site - 1]);
+        $t->check("rename ($what), General tab: no denied row for a full-access user on site $site", [] === smgDenied($pdo));
+    }
+}
+
+// The router. A php-cgi child per request: a restricted caller holds only
+// site.edit and is in site 2, not in the catch-all (1) or site 3.
+$rrename = static function ($prefix, $method, $path, $body, $perms) use ($rdb, $rpdo) {
+    smgRouterSeed($rpdo);
+    return wsafeRequest(
+        __FILE__,
+        $rdb,
+        $method,
+        $prefix . $path,
+        $body,
+        null === $perms ? [] : ['SNAP_PERMS' => $perms]
+    );
+};
+foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) {
+    $rename = '{"name":"efrenamed"}';
+    $r = $rrename($prefix, 'PUT', '/site/3', $rename, 'site.edit');
+    $t->check("router $label: a restricted PUT /site/3 renaming a stranger's site answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: the stranger's site keeps its name [" . json_encode($siteNames($rpdo)) . ']', 'efother' === $siteNames($rpdo)[2][0]);
+    $t->check("router $label: one DENIED site.manage row for site 3 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 3]] === smgDenied($rpdo));
+
+    $r = $rrename($prefix, 'PUT', '/site/1', $rename, 'site.edit');
+    $t->check("router $label: a restricted PUT /site/1 renaming the catch-all answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: the catch-all keeps its name [" . json_encode($siteNames($rpdo)) . ']', 'efcatch' === $siteNames($rpdo)[0][0]);
+    $t->check("router $label: one DENIED site.catchall row for site 1 [" . json_encode(smgDenied($rpdo)) . ']', [['site.catchall', 'denied', 1]] === smgDenied($rpdo));
+
+    $r = $rrename($prefix, 'PUT', '/site/2', $rename, 'site.edit');
+    $t->check("router $label: a restricted PUT /site/2 renaming their own site succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+    $t->check("router $label: their own site was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efrenamed' === $siteNames($rpdo)[1][0]);
+
+    foreach ([1, 3] as $site) {
+        $r = $rrename($prefix, 'PUT', '/site/' . $site, $rename, null);
+        $t->check("router $label: a full-access PUT /site/$site succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+        $t->check("router $label: site $site was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efrenamed' === $siteNames($rpdo)[$site - 1][0]);
+    }
+
+    // A description change is gated the same way: PATCH /site/3 by a
+    // restricted caller on a stranger's site.
+    $r = $rrename($prefix, 'PATCH', '/site/3', '{"description":"efnewdesc"}', 'site.edit');
+    $t->check("router $label: a restricted PATCH /site/3 changing a stranger's description answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: the stranger's description is unchanged [" . json_encode($siteNames($rpdo)) . ']', '' === $siteNames($rpdo)[2][1]);
+    $t->check("router $label: one DENIED site.manage row for site 3 (description) [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 3]] === smgDenied($rpdo));
+
+    // The bulk rename, PUT /site/join (the route has no PATCH): one refused
+    // id refuses all of them, so the caller's own site is not renamed first.
+    foreach (['PUT'] as $method) {
+        $r = $rrename($prefix, $method, '/site/join', '{"ids":[2,4],"name":"efrenamed"}', 'site.edit');
+        $t->check("router $label: a restricted $method /site/join over [own, stranger] answers 403 [{$r['status']}]", 403 === $r['status']);
+        $t->check("router $label: $method /site/join over [own, stranger]: neither site was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efown' === $siteNames($rpdo)[1][0] && 'efzstranger' === $siteNames($rpdo)[3][0]);
+        $t->check("router $label: $method /site/join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
+
+        $r = $rrename($prefix, $method, '/site/join', '{"ids":[2],"name":"efrenamed"}', 'site.edit');
+        $t->check("router $label: a restricted $method /site/join over their own site succeeds [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+        $t->check("router $label: $method /site/join over their own site: it was renamed [" . json_encode($siteNames($rpdo)) . ']', 'efrenamed' === $siteNames($rpdo)[1][0]);
+        $t->check("router $label: $method /site/join over their own site: no denied row [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
+    }
 }
 
 $t->finish();

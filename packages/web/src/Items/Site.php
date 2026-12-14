@@ -288,16 +288,20 @@ class Site extends FOGController
      */
     public function save()
     {
-        // Changing the members or the grants of a site that exists is
-        // refused here, before parent::save() writes anything, unless the
-        // caller is unrestricted or the site is one of their own and not the
-        // catch-all. Every path funnels through this save(): the six
-        // association tabs of the site edit page, and the grant tabs of the
-        // role and user group pages (assocPostInverse()). A new site (no id
-        // yet) has no members to protect.
+        // Changing the name, the description, the members or the grants of a
+        // site that exists is refused here, before parent::save() writes
+        // anything, unless the caller is unrestricted or the site is one of
+        // their own and not the catch-all. Every path funnels through this
+        // save(): the General tab and the six association tabs of the site
+        // edit page, REST PUT/PATCH, and the grant tabs of the role and user
+        // group pages (assocPostInverse()). A new site (no id yet) has no
+        // members to protect.
         if ((int)$this->get('id') > 0) {
+            // A rename or a description change is the same decision as a
+            // member or grant change, so one loop makes the one decision.
             foreach (
                 [
+                    'name', 'description',
                     'users', 'hosts', 'groups', 'usergroups',
                     'grantroles', 'grantusergroups'
                 ] as $list
@@ -742,7 +746,7 @@ class Site extends FOGController
             $audit = _('Refused: tried to delete the catch-all site');
             $error = _('Only an unrestricted user can delete the catch-all site');
         } else {
-            $audit = _('Refused: tried to change the members or grants of the catch-all site');
+            $audit = _('Refused: tried to change the catch-all site');
         }
         return self::_refuseCatchAll($catchAllID, $name, $permission, $audit, $error);
     }
@@ -895,7 +899,7 @@ class Site extends FOGController
             'site.manage'
         );
         throw new \Exception(
-            _('You can change the members, grants and existence of only the sites you belong to'),
+            _('You can change only the sites you belong to'),
             HTTPResponseCodes::HTTP_FORBIDDEN
         );
     }

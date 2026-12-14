@@ -417,30 +417,29 @@ foreach ([
     $t->check("gate: restricted $what writes no change row", [] === eftChanges($pdo));
 }
 
-// Restricted, box unchanged: the catch-all site saves with the box still
-// ticked, a non-catch-all site saves unticked. Both 202, no site.catchall row.
+// Restricted, box unchanged, a description change: the catch-all site is
+// refused (403, one DENIED site.catchall row), and a site the caller does not
+// belong to is refused too (403, a site.manage row, so no site.catchall row).
+// Nothing is written either way (#2748: the description follows the gate).
 ($cfg['seed'])($pdo, true);
 eftClearAudit($pdo);
+$rowsBefore = eftRows($pdo);
 eftAs(['site.edit']);
 list($status, $error) = eftPost($cfg, ['description' => 'saved by restricted, box ticked']);
-$t->check("gate: restricted save of the catch-all site, box still ticked, answers 202 [$status $error]", 202 === $status);
-$rows = eftRows($pdo);
+$t->check("gate: restricted description change of the catch-all site, box still ticked, answers 403 [$status $error]", 403 === $status);
+$t->check('gate: that save writes nothing', $rowsBefore === eftRows($pdo));
 $t->check(
-    'gate: that save writes the description and keeps the flag',
-    'saved by restricted, box ticked' === $rows[0]['siteDesc'] && 1 === (int)$rows[0]['siteCatchAll'] && null === $rows[1]['siteCatchAll']
+    'gate: that save writes one DENIED site.catchall header and no change row [' . json_encode(eftHeaders($pdo)) . ']',
+    1 === count(eftHeaders($pdo)) && 'denied' === eftHeaders($pdo)[0][0] && [] === eftChanges($pdo)
 );
-$t->check('gate: that save writes no site.catchall row', [] === eftHeaders($pdo) && [] === eftChanges($pdo));
 
 ($cfg['seed'])($pdo, false);
 eftClearAudit($pdo);
+$rowsBefore = eftRows($pdo);
 eftAs(['site.edit']);
 list($status, $error) = eftPost($cfg, ['description' => 'saved by restricted, box unticked']);
-$t->check("gate: restricted save of a non-catch-all site, box unticked, answers 202 [$status $error]", 202 === $status);
-$rows = eftRows($pdo);
-$t->check(
-    'gate: that save writes the description and leaves the other site the catch-all',
-    'saved by restricted, box unticked' === $rows[0]['siteDesc'] && null === $rows[0]['siteCatchAll'] && 1 === (int)$rows[1]['siteCatchAll']
-);
+$t->check("gate: restricted description change of a site they do not belong to, box unticked, answers 403 [$status $error]", 403 === $status);
+$t->check('gate: that save writes nothing', $rowsBefore === eftRows($pdo));
 $t->check('gate: that save writes no site.catchall row', [] === eftHeaders($pdo) && [] === eftChanges($pdo));
 
 // A refused save (409, stale baseline) by an unrestricted user: no flag change
@@ -479,11 +478,14 @@ foreach ([['unrestricted', ['*']], ['restricted', ['site.edit']]] as $caller) {
         eftAs($caller[1]);
         $before = eftRows($pdo);
         $site = new \FOG\Items\Site(1);
-        $body = (object)['name' => 'efsite', 'catchall' => 1, 'siteCatchAll' => 1];
+        // No `name` in the body: set() marks a key dirty even for the value
+        // it already holds, and a restricted caller is refused a write to
+        // the name of the catch-all (#2748). This case is about the flag.
+        $body = (object)['catchall' => 1, 'siteCatchAll' => 1];
         $applyEdit->invoke(null, $site, 'site', $classVars(), $body);
         $site->save();
         $t->check("REST edit body with catchall=1 ($state): no column changed", $before === eftRows($pdo));
-        $body = (object)['name' => 'efsite', 'catchall' => null, 'siteCatchAll' => null];
+        $body = (object)['catchall' => null, 'siteCatchAll' => null];
         $site = new \FOG\Items\Site(1);
         $applyEdit->invoke(null, $site, 'site', $classVars(), $body);
         $site->save();
