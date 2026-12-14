@@ -194,6 +194,33 @@ class ContentToken extends FOGBase
         if ((int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')) {
             return null;
         }
+        return self::nodeOffer($Image, $StorageNode, $io);
+    }
+    /**
+     * The URL and the pin of a node that can serve an image, with no task.
+     *
+     * These are the checks of _offer() that need no task: the node has
+     * serveHttps set and an address, it has a verified row for the image's
+     * current generation, and it has a pin. _offer() calls this after its
+     * task checks, so the deploy path is unchanged. The transfer grant
+     * (ADR 0055, D3a) calls it for each candidate node.
+     *
+     * @param object      $Image       the image: get()
+     * @param object|null $StorageNode the node: get()
+     * @param array       $io          the seams
+     *
+     * @return array|null url, pin, and the image and generation that were
+     *                    checked as verified
+     */
+    public static function nodeOffer(
+        $Image,
+        $StorageNode,
+        array $io = []
+    ): ?array {
+        $io += self::defaultIo();
+        if (!$StorageNode || !$StorageNode->get('id')) {
+            return null;
+        }
         if (1 !== (int)$StorageNode->get('serveHttps')) {
             return null;
         }

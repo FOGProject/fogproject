@@ -553,4 +553,11 @@ return [
     ['child' => 'webhookDeliveries', 'column' => 'wdlEndpointID', 'parent' => 'webhookEndpoints', 'pcolumn' => 'wepID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookAttempts', 'column' => 'watDeliveryID', 'parent' => 'webhookDeliveries', 'pcolumn' => 'wdlID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'webhookEvents', 'column' => 'wevTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
+    // Transfer tokens (schema 558, ADR 0055, D4). A row means nothing once
+    // its image, its serving node or the API token that minted it is gone, so
+    // each goes with its parent (`satellite`, CASCADE). The table is new, so
+    // there is nothing to sweep.
+    ['child' => 'contentTransfers', 'column' => 'ctImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 18],
+    ['child' => 'contentTransfers', 'column' => 'ctNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 18],
+    ['child' => 'contentTransfers', 'column' => 'ctAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 18],
 ];

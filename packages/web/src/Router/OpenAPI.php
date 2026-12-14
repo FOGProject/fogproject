@@ -2718,6 +2718,9 @@ class OpenAPI extends FOGBase
             'imageverify' => 'Verify',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
+            // The image transfer routes (ADR 0055).
+            'imagetransferlist' => 'List',
+            'imagetransfergrant' => 'Grant',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
             'webhooklist' => 'List',
@@ -2779,6 +2782,8 @@ class OpenAPI extends FOGBase
             'imageverify' => 'Image',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
+            'imagetransferlist' => 'Imagetransfer',
+            'imagetransfergrant' => 'Imagetransfer',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
             'webhookcreate' => 'Webhook',
@@ -6127,7 +6132,155 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
-        ] + self::_webhookPaths();
+        ] + self::_webhookPaths() + self::_imageTransferPaths();
+    }
+
+    /**
+     * The two image transfer routes (ADR 0055, D3), for /api/v1 only.
+     *
+     * The routes answer 404 on the unversioned prefix, so the unversioned
+     * document does not list them. Both need a Bearer API token that holds
+     * imagetransfer.pull. The 409 carries one of two problem codes, which
+     * the description names.
+     *
+     * @return array
+     */
+    private static function _imageTransferPaths()
+    {
+        if (!self::$_v1) {
+            return [];
+        }
+        $bearer = _('This route needs a Bearer API token. A session, basic '
+            . 'auth or the legacy token pair answers `auth.bearer_required` '
+            . 'with a `WWW-Authenticate: Bearer` header.');
+        $string = ['type' => 'string'];
+        $grant = [
+            'type' => 'object',
+            'required' => [
+                'image', 'generation', 'manifest', 'url', 'pin', 'token',
+                'expires'
+            ],
+            'properties' => [
+                'image' => [
+                    'type' => 'object',
+                    'additionalProperties' => true,
+                    'description' => _('The image definition, in the shape '
+                        . 'GET /image/export gives one row. References go by '
+                        . 'name.')
+                ],
+                'generation' => ['type' => 'integer'],
+                'manifest' => $string + [
+                    'description' => _('The SHA-256 of the manifest body the '
+                        . 'node serves for this generation.')
+                ],
+                'url' => $string + [
+                    'description' => _('The content URL of the chosen node.')
+                ],
+                'pin' => $string + [
+                    'description' => _('The TLS pin of the chosen node, the '
+                        . 'base64 of a SHA-256.')
+                ],
+                'token' => $string + [
+                    'description' => _('The transfer token. It is shown '
+                        . 'once. It reads this one generation of this one '
+                        . 'image from the chosen node, until it expires or '
+                        . 'the API token that minted it is revoked.')
+                ],
+                'expires' => $string + [
+                    'format' => 'date-time',
+                    'description' => _('When the transfer token expires, '
+                        . 'RFC 3339 in UTC.')
+                ]
+            ]
+        ];
+        $listItem = [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'],
+                'name' => $string,
+                'generation' => ['type' => 'integer'],
+                'size' => [
+                    'type' => 'integer',
+                    'description' => _('The sum of the file sizes of the '
+                        . 'current generation, 0 when it has no manifest.')
+                ],
+                'transferable' => [
+                    'type' => 'boolean',
+                    'description' => _('True when a node holds a verified '
+                        . 'copy of the current generation and can serve it '
+                        . 'over HTTPS.')
+                ]
+            ]
+        ];
+        return [
+            '/imagetransfer' => [
+                'get' => self::_op(
+                    '',
+                    'imagetransferlist',
+                    _('List the images the caller may pull'),
+                    _('The images whose Allow remote pull box is ticked and '
+                        . 'that the acting user\'s object scope allows. Core '
+                        . 'does not scope images; a plugin can. On /api/v1 '
+                        . 'only.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('The images.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'data' => [
+                                        'type' => 'array',
+                                        'items' => $listItem
+                                    ]
+                                ]
+                            ]]]
+                        ]
+                    ] + self::_errorResponse('401', $bearer)
+                )
+            ],
+            '/imagetransfer/{id}' => [
+                'parameters' => [self::_idParameter()],
+                'post' => self::_op(
+                    '',
+                    'imagetransfergrant',
+                    _('Mint a transfer grant for one image'),
+                    _('Names one node, the generation, the manifest hash, the '
+                        . 'node URL and pin, and a transfer token. Only the '
+                        . 'token hash is stored. The answer is sent with '
+                        . '`Cache-Control: no-store`. On /api/v1 only.')
+                    . ' ' . $bearer,
+                    [
+                        '201' => [
+                            'description' => _('The grant.'),
+                            'headers' => [
+                                'Cache-Control' => [
+                                    'schema' => $string,
+                                    'description' => _('Always `no-store`.')
+                                ]
+                            ],
+                            'content' => ['application/json' => ['schema' => $grant]]
+                        ]
+                    ]
+                    + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse(
+                        '404',
+                        _('No such image, an image without the Allow remote '
+                            . 'pull box ticked, or an image outside the '
+                            . 'caller\'s object scope (core does not scope '
+                            . 'images; a plugin can). The three are not told '
+                            . 'apart.')
+                    )
+                    + self::_errorResponse(
+                        '409',
+                        _('`imagetransfer.not_verified`: no node holds a '
+                            . 'verified copy of the current generation. '
+                            . '`imagetransfer.no_serving_node`: a verified '
+                            . 'copy exists, but no node that holds it has '
+                            . 'serveHttps and a pin.')
+                    )
+                )
+            ]
+        ];
     }
 
     /**

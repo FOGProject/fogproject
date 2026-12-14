@@ -190,7 +190,19 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 // Same paths, same operations.
 // Except the five agent management paths: /api/v1 answers 404 for /agent/*.
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
-$t->check('both documents list the same paths', array_keys($v1['paths']) === array_values(array_diff(array_keys($old['paths']), $agentOnly)));
+// And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
+// and the unversioned prefix answers 404, so only the v1 document lists them.
+$v1Only = ['/imagetransfer', '/imagetransfer/{id}'];
+$t->check(
+    'both documents list the same paths',
+    array_values(array_diff(array_keys($v1['paths']), $v1Only))
+        === array_values(array_diff(array_keys($old['paths']), $agentOnly))
+);
+$t->check(
+    'the image transfer paths are in the v1 document and not in the unversioned one',
+    [] === array_diff($v1Only, array_keys($v1['paths']))
+    && [] === array_intersect($v1Only, array_keys($old['paths']))
+);
 $t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 5);
 // The refused-create note sits on the response whose status it names: the 400
 // unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the

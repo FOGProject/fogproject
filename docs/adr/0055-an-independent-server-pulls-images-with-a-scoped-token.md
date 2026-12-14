@@ -77,9 +77,18 @@ requirement in #2497.
   it until an admin grants it to a role.
 - It is a new node, not `image.transfer`. A role or a token that holds
   `image.*` today must not gain the bytes of every image on upgrade.
-- The token reads the images that its owner's site scope allows (ADR 0052
-  D7). On a source with sites, the user must be in the image's site, even
-  with role `*`.
+- Sites do not limit which images a token reads. Core does not scope images
+  by site: `SiteScope` scopes hosts, users, groups and user groups, and leaves
+  images unscoped on purpose (its class docblock). The routes and
+  `content.php` still call `Authorization::objectInScope('image', ...)`, so a
+  plugin that scopes images through `OBJECT_SCOPE_CHECK`, `API_SCOPE_WHERE`
+  or `API_SCOPE_IDS` narrows the list, the grant and every content request.
+  (Corrected 2026-12-14 in the slice 3a PR. The first text said the owner's
+  site limits the images. That was wrong.)
+- Each image has an **Allow remote pull** box, off by default
+  (`imageAllowRemotePull`). The list, the grant and every content request need
+  it. So a token reads only the images that the source's admin ticked.
+  Approved by the maintainer on 2026-12-14.
 - An expiry on the token is the source admin's choice. It is not required.
 - ADR 0054 (client credentials) is accepted but not built. When it ships, a
   remote server record can hold a client id and a secret in place of a token.
@@ -117,7 +126,7 @@ The response carries `Cache-Control: no-store`.
 
 | Status | Code | When |
 |---|---|---|
-| 404 | the standard not-found code | No such image, or an image outside the caller's site. The two are not told apart. |
+| 404 | the standard not-found code | No such image, an image without the **Allow remote pull** box, or an image outside the caller's object scope (only a plugin scopes images; see D2). The three are not told apart. |
 | 409 | `imagetransfer.not_verified` | No node holds a verified copy of the current generation. |
 | 409 | `imagetransfer.no_serving_node` | A verified copy exists, but no node that holds it has `serveHttps` and a pin. |
 
@@ -128,8 +137,9 @@ path under `/image/...` would change a frozen unversioned answer, because
 `GET /image/transfer` matches the list route today. So the class is a new
 name, `imagetransfer`, that no unversioned route owns. Its routes are
 dispatched only when the request version is 1. An unversioned request to
-`/imagetransfer` answers 404, and a test pins that. `OpenAPI::_fixedPaths()`
-lists both, with a per-operation `servers` entry for `/api/v1`.
+`/imagetransfer` answers 404, and a test pins that. Both routes are listed
+only in the v1 document (`OpenAPI::_imageTransferPaths()`, emitted when the
+document is v1). The unversioned document omits them.
 
 ### D3a. The grant names one node, chosen by a rule with no task
 
@@ -163,9 +173,10 @@ lists both, with a per-operation `servers` entry for `/api/v1`.
     present);
   - the owner's permissions intersected with `atScopes` still cover
     `imagetransfer.pull`;
-  - the image is still inside the owner's site scope.
+  - the image is still inside the owner's object scope (a plugin's; core
+    does not scope images, see D2).
   Any failed lookup or error answers 401. It fails closed.
-- So a revoked API token, a narrowed scope or a site change stops every
+- So a revoked API token, a narrowed scope or a plugin scope change stops every
   transfer that the token started, at the next request.
 - A capture on the source purges the older manifest rows
   (`ImageManifestFileManager::purgeOlder()`). A grant for the old generation
@@ -388,7 +399,7 @@ pull works. Each one fails with a message.
 |---|---|---|---|
 | Source | `FOG_API_ENABLED` | on | The routes answer as any API call does with the API off. |
 | Source | An API-only user whose role holds `imagetransfer.pull`, and a Bearer token scoped to it | none | The connect test answers 401 or 403. |
-| Source | With sites: the user is in the image's site | | The image is not listed, and the grant answers 404. |
+| Source | The image has **Allow remote pull** ticked | off | Not listed; the grant answers 404. |
 | Source | The image is verified at its current generation on a node | not verified | `transferable: false`; the grant answers 409 `imagetransfer.not_verified`. |
 | Source | That node has **Serve images over HTTPS** (`serveHttps`) and a pin | off | The grant answers 409 `imagetransfer.no_serving_node`. |
 | Puller | It reaches the source's web URL over HTTPS | | Unreachable (D9). |
@@ -412,18 +423,20 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `Authorization` registry and `resolveApiPermission()` | `imagetransfer.pull`, a new node, required by both routes. |
 | `ContentToken::nodeOffer()` | The offer checks, now reachable with no task. `_offer()` keeps its task checks first. |
 | The puller's request code | A source's certificate, when it matches the pin the admin confirmed. |
+| The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
 | The image save path (UI and API) | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while it is `pulling`. |
 
 ## Paths around the checks
 
 The design claims two properties: the serving node is not trusted for
-integrity, and a token reads only the images its owner may pull. Each path
+integrity, and a token reads only the images that carry the **Allow remote pull** box
+and that its owner may pull. Each path
 below goes around one of them.
 
 | Path | Gap | Decision for Tom |
 |---|---|---|
 | The first connect | The pin is trusted on first use. An admin who does not compare it with the source's page can confirm an attacker's pin. The token is not sent before the confirm, so the attacker gets the token only if the admin confirms the wrong pin. | Show both pins and require the confirm. No stronger check without a shared CA. |
-| `*` holders | A role with `*` holds `imagetransfer.pull` on upgrade. A full-scope Bearer token of such an owner can mint grants. | Accept. `*` already holds the SQL export and every storage password. Name it in the release notes. |
+| `*` holders | A role with `*` holds `imagetransfer.pull` on upgrade. A full-scope Bearer token of such an owner can mint grants, but only for an image with the **Allow remote pull** box ticked. | Accept. The box limits what the token reads. `*` already holds the SQL export and every storage password. Name it in the release notes. |
 | A stolen portable server | Root on the puller has both the database and `remote.key`, so it has the token. | The source revokes the token. The docs say so. An expiry limits the window. |
 | A leaked transfer token | It reads one generation of one image, from one node, for up to an hour, until the minting token is revoked. | Accept. Same shape as the task token. |
 | A source admin | The source's admin controls what the grant names. A hostile source can serve a bad image with a matching manifest. | Accept. The puller's admin chose to trust that source. The image row shows where it came from. |

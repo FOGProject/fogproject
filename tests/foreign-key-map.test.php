@@ -437,6 +437,11 @@ $expected = [
     'webhookDeliveries.wdlEventID',
     'webhookDeliveries.wdlEndpointID',
     'webhookAttempts.watDeliveryID',
+    // Transfer tokens (schema 558, ADR 0055, D4). satellite, CASCADE: a row
+    // goes with its image, its serving node or the API token that minted it.
+    'contentTransfers.ctImageID',
+    'contentTransfers.ctNodeID',
+    'contentTransfers.ctAPITokenID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

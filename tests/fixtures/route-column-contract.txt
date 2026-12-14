@@ -273,6 +273,7 @@ image	21	imageArchID	archID	-	-
 image	22	imageArchID	arch	f	architecture
 image	23	imageSectorSize	sectorsize	-	-
 image	24	imageGeneration	generation	-	-
+image	25	imageAllowRemotePull	allowRemotePull	-	-
 imageassociation	0	igaID	id	-	-
 imageassociation	1	igaID	DT_RowId	f	-
 imageassociation	2	igaImageID	imageID	-	-

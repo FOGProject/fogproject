@@ -117,6 +117,11 @@ $io = [
             $r = $tables['nodes'][$binds[':id']] ?? null;
             return $r ? [$r] : [];
         }
+        // A Bearer token no task holds is looked up as a transfer token
+        // (ADR 0055). This fixture has none.
+        if (false !== strpos($sql, 'FROM `contentTransfers`')) {
+            return [];
+        }
         if (false !== strpos($sql, 'FROM `images`')) {
             $r = $tables['images'][$binds[':id']] ?? null;
             return $r ? [$r] : [];
