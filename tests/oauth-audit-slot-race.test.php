@@ -132,8 +132,9 @@ $pdo->exec('DELETE FROM `apiRateLimits`');
 $minute();
 $now = time();
 $old = $now - ($now % 60) - 60;
-$key = FogTestHarness::callStatic('FOG\Router\RateLimit', '_auditKey', ['203.0.113.11', 'error=invalid_client', 0]);
-$pdo->prepare('INSERT INTO `apiRateLimits` (`rlKey`, `rlWindow`, `rlCount`) VALUES (?, ?, 5)')->execute([$key, $old]);
+$prefix = FogTestHarness::callStatic('FOG\Router\RateLimit', '_auditPrefix', ['203.0.113.11', 'error=invalid_client', 0]);
+$seed = $pdo->prepare('INSERT INTO `apiRateLimits` (`rlKey`, `rlWindow`, `rlCount`) VALUES (?, ?, ?)');
+$seed->execute([$prefix . $old, $old, 5]);
 $answers = $race('203.0.113.11', 'error=invalid_client', 0);
 $t->check(
     'two concurrent requests over a rolled window: one writes, carrying 4, the other is suppressed (' . json_encode($answers) . ')',
@@ -143,6 +144,36 @@ $t->check(
     'the carried count is cleared: the next refusal of the window writes nothing',
     null === RateLimit::auditSlot('203.0.113.11', 'error=invalid_client', 0)
 );
+$t->check(
+    'the key is a:<ip>:<32 hex>:<window start>, 91 characters at most',
+    1 === preg_match('/^a:203\.0\.113\.11:[0-9a-f]{32}:\d{10}$/', $prefix . $old) && strlen($prefix . $old) <= 91
+);
+
+// ---- The carry sums every older window and consumes the rows it summed, so
+// a second writer in a later window does not count them again.
+$pdo->exec('DELETE FROM `apiRateLimits`');
+$minute();
+$now = time();
+$cur = $now - ($now % 60);
+$prefix = FogTestHarness::callStatic('FOG\Router\RateLimit', '_auditPrefix', ['203.0.113.13', 'error=invalid_client', 0]);
+$other = FogTestHarness::callStatic('FOG\Router\RateLimit', '_auditPrefix', ['203.0.113.130', 'error=invalid_client', 0]);
+$seed->execute([$prefix . ($cur - 120), $cur - 120, 5]);
+$seed->execute([$prefix . ($cur - 60), $cur - 60, 3]);
+$seed->execute([$other . ($cur - 60), $cur - 60, 9]);
+$use($connA);
+$first = RateLimit::auditSlot('203.0.113.13', 'error=invalid_client', 0);
+$t->check('the first writer carries (5 - 1) + (3 - 1) = 6 (' . json_encode($first) . ')', 6 === $first);
+$t->check(
+    'the rows it summed are deleted; another address is untouched',
+    0 === (int)$pdo->query("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '" . $prefix . "%' AND `rlWindow` < $cur")->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = '" . $other . ($cur - 60) . "'")->fetchColumn()
+);
+// Make the current window an older one, as if a minute passed: the next
+// writer must carry only that window's own count, not the 6 again.
+$pdo->prepare('UPDATE `apiRateLimits` SET `rlKey` = ?, `rlWindow` = ? WHERE `rlKey` = ?')
+    ->execute([$prefix . ($cur - 180), $cur - 180, $prefix . $cur]);
+$second = RateLimit::auditSlot('203.0.113.13', 'error=invalid_client', 0);
+$t->check('a second writer in a later window does not count the first carry again (' . json_encode($second) . ')', 0 === $second);
 
 // ---- The key holds the client row id.
 $pdo->exec('DELETE FROM `apiRateLimits`');

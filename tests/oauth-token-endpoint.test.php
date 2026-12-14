@@ -353,7 +353,9 @@ $t->check('(b) a second address in the same minute writes its own row', $tok('gr
 $t->check('the store key holds no client id or secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%' AND (`rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%unsupported%')"));
 // Move the first address's window back one minute: the next request is the
 // first of a new window and carries the four it did not write.
-$pdo->exec("UPDATE `apiRateLimits` SET `rlWindow` = `rlWindow` - 60 WHERE `rlKey` LIKE 'a:198.51.100.1:%'");
+// The key ends in the 10-digit window start, so the key moves with the window
+// (the rlKey assignment runs first and reads the old rlWindow).
+$pdo->exec("UPDATE `apiRateLimits` SET `rlKey` = CONCAT(LEFT(`rlKey`, CHAR_LENGTH(`rlKey`) - 10), `rlWindow` - 60), `rlWindow` = `rlWindow` - 60 WHERE `rlKey` LIKE 'a:198.51.100.1:%'");
 $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
 $t->check('(a) the next window writes a row carrying suppressed=4', $dedupeBase + 3 === $refusedRows('%error=unsupported_grant_type%') && 1 === $refusedRows('%error=unsupported_grant_type suppressed=4%'));
 
@@ -384,14 +386,46 @@ $ipD = ['REMOTE_ADDR' => '198.51.100.4'];
 $buckets = static function () use ($count) {
     return $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'i:%' OR `rlKey` LIKE 'f:%' OR `rlKey` LIKE 'p:%'");
 };
+$snapshot = static function () use ($pdo) {
+    return $pdo->query('SELECT `rlKey`, `rlCount` FROM `apiRateLimits`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$delta = static function (array $from, array $to) {
+    $out = [];
+    foreach ($to as $key => $n) {
+        if ((int)$n !== (int)($from[$key] ?? 0)) {
+            $out[$key] = (int)$n - (int)($from[$key] ?? 0);
+        }
+    }
+
+    return $out;
+};
 $rowsBefore = $refusedRows('%error=invalid_client%');
 $s0 = $buckets();
+$m0 = $snapshot();
 $first = $tok($grant, $basic(OC_ID_A, 'dedupe-wrong') + $ipD);
 $s1 = $buckets();
+$m1 = $snapshot();
 $second = $tok($grant, $basic(OC_ID_A, 'dedupe-wrong') + $ipD);
 $s2 = $buckets();
+$m2 = $snapshot();
 $t->check('the first refusal wrote a row and the second did not', $rowsBefore + 1 === $refusedRows('%error=invalid_client%'));
 $t->check('a deduplicated refusal moves i:, f: and p: counts as the first did', $s1 > $s0 && $s1 - $s0 === $s2 - $s1);
+// Beyond the first request's i:/f:/p: deltas, the deduplicated request adds or
+// changes only a: rows.
+$d1 = $delta($m0, $m1);
+$d2 = $delta($m1, $m2);
+$notAudit = static function (array $d) {
+    return array_filter($d, static function ($k) {
+        return 0 !== strpos($k, 'a:');
+    }, ARRAY_FILTER_USE_KEY);
+};
+$t->check(
+    'the deduplicated request changes only the rows the first one changed (same deltas) plus a: rows',
+    $notAudit($d1) === $notAudit($d2) && [] !== $notAudit($d2)
+    && [] === array_filter(array_keys($notAudit($d2)), static function ($k) {
+        return 1 !== preg_match('/^[ifp]:/', $k);
+    })
+);
 $t->check(
     'a deduplicated refusal answers the same status, body and Retry-After',
     $first['status'] === $second['status'] && $first['body'] === $second['body']
