@@ -544,7 +544,7 @@ foreach (['a.img', 'b.img', 'sub/c.img'] as $p) {
 }
 $t->check('the hash rows of the pull match the live files lstat() (daemon)', [] === $bad);
 // _store: a stat from the current second stores no row, an older one does.
-$store = new ReflectionMethod(StagedPull::class, '_store');
+$store = new \ReflectionMethod(StagedPull::class, '_store');
 $store->setAccessible(true);
 $storer = $newPull();
 $now = time();

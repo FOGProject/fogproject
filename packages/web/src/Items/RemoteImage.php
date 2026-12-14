@@ -103,7 +103,7 @@ class RemoteImage extends FOGController
         'message' => 'riMessage',
         'lastAttempt' => 'riLastAttempt',
         'lastSuccess' => 'riLastSuccess',
-        'created' => 'riCreated'
+        'createdTime' => 'riCreated'
     ];
 
     /**

@@ -82,7 +82,7 @@ class RemoteServer extends FOGController
         'lastContact' => 'rsLastContact',
         'unreachableSince' => 'rsUnreachableSince',
         'lastError' => 'rsLastError',
-        'created' => 'rsCreated'
+        'createdTime' => 'rsCreated'
     ];
 
     /**
