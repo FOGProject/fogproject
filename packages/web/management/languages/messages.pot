@@ -6004,6 +6004,16 @@ msgstr ""
 msgid "Generation"
 msgstr ""
 
+#, php-format
+msgid "Generation %d updated."
+msgstr ""
+
+msgid "Generation Updated"
+msgstr ""
+
+msgid "Generation history is off for this image."
+msgstr ""
+
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
@@ -6011,6 +6021,12 @@ msgid "Generations"
 msgstr ""
 
 msgid "Generations Failed"
+msgstr ""
+
+msgid "Generations to keep"
+msgstr ""
+
+msgid "Generations to keep must be empty or a whole number from 0 to 100."
 msgstr ""
 
 msgid "Generic LDAP"
@@ -6043,6 +6059,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give protected, label, or both."
 msgstr ""
 
 msgid "Give the client a name saying what it is for."
@@ -6682,6 +6701,9 @@ msgstr ""
 
 #, php-format
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
+msgstr ""
+
+msgid "How many older generations of this image FOG keeps when it is captured again. Empty uses the global setting. 0 keeps no new history for this image. A change takes effect at the next archived capture of this image. Protected generations do not count."
 msgstr ""
 
 msgid "I am not the fog web server"
@@ -7332,6 +7354,10 @@ msgstr ""
 msgid "Inherit"
 msgstr ""
 
+#, php-format
+msgid "Inherit (global %d)"
+msgstr ""
+
 msgid "Inherit - use the system ldap.conf setting"
 msgstr ""
 
@@ -7889,6 +7915,9 @@ msgid "LDAP Server updated!"
 msgstr ""
 
 msgid "LDAP Servers"
+msgstr ""
+
+msgid "Label"
 msgstr ""
 
 msgid "Language"
@@ -8580,7 +8609,7 @@ msgstr ""
 msgid "Marked no report, task"
 msgstr ""
 
-msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. A protected generation answers 409: remove the protection first. Needs image.delete."
 msgstr ""
 
 msgid "Mass Edit Fail"
@@ -11158,7 +11187,16 @@ msgstr ""
 msgid "Proposed address"
 msgstr ""
 
+msgid "Protect"
+msgstr ""
+
+msgid "Protect or label an archived generation"
+msgstr ""
+
 msgid "Protected"
+msgstr ""
+
+msgid "Protected: remove the protection first"
 msgstr ""
 
 msgid "Protocol/Port"
@@ -12301,6 +12339,9 @@ msgstr ""
 msgid "Save completed but no valid ID was assigned (insertId=0). Possible duplicate-key update or missing auto-increment."
 msgstr ""
 
+msgid "Save label"
+msgstr ""
+
 msgid "Save or undo the software changes below first."
 msgstr ""
 
@@ -12930,6 +12971,9 @@ msgid "Set the relay (helper) address on each router interface that faces a clie
 msgstr ""
 
 msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
+msgid "Sets `protected` and the `label` of a generation. A protected generation is never removed by the trim that keeps the newest generations, does not count toward the keep number, and cannot be deleted until the protection is removed. Give at least one key. The label is trimmed, has no control character and is at most 255 characters. The change applies only to an `archived` or `broken` generation. Needs image.edit."
 msgstr ""
 
 msgid "Setting"
@@ -14726,6 +14770,9 @@ msgstr ""
 msgid "The bearer token is not valid."
 msgstr ""
 
+msgid "The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid."
+msgstr ""
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -15064,7 +15111,10 @@ msgstr ""
 msgid "The generation is not archived"
 msgstr ""
 
-msgid "The generation is pending, or a restore of it is queued, running or placing."
+msgid "The generation is pending or deleting."
+msgstr ""
+
+msgid "The generation is pending, it is protected, or a restore of it is queued, running or placing."
 msgstr ""
 
 msgid "The generation number."
@@ -15323,6 +15373,13 @@ msgid "The key of the source server does not match the confirmed pin."
 msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
+msgstr ""
+
+#, php-format
+msgid "The label has a control character or is over %d characters."
+msgstr ""
+
+msgid "The label must be text."
 msgstr ""
 
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
@@ -16281,6 +16338,9 @@ msgstr ""
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr ""
 
+msgid "The updated generation."
+msgstr ""
+
 msgid "The upload did not arrive."
 msgstr ""
 
@@ -16564,6 +16624,9 @@ msgid "This file is not a FOG network profile."
 msgstr ""
 
 msgid "This file is not valid JSON."
+msgstr ""
+
+msgid "This generation is being archived or deleted."
 msgstr ""
 
 msgid "This generation is not archived."
@@ -17560,6 +17623,9 @@ msgstr ""
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr ""
 
+msgid "Unprotect"
+msgstr ""
+
 msgid "Unreachable since:"
 msgstr ""
 
@@ -17610,6 +17676,9 @@ msgid "Updatable"
 msgstr ""
 
 msgid "Update"
+msgstr ""
+
+msgid "Update Generation Failed"
 msgstr ""
 
 msgid "Update ID"
@@ -19364,6 +19433,9 @@ msgid "plugins need a database update"
 msgstr ""
 
 msgid "present"
+msgstr ""
+
+msgid "protected must be true or false."
 msgstr ""
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
