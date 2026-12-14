@@ -2461,6 +2461,9 @@ msgstr ""
 msgid "Area"
 msgstr "領域"
 
+msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
+msgstr ""
+
 msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
 msgstr ""
 
@@ -3239,6 +3242,9 @@ msgstr "FOG_TFTP_PXE_KERNEL_DIR を確認してください。"
 msgid "Check before you apply:"
 msgstr ""
 
+msgid "Check that the source is on, and that its web server answers over https."
+msgstr ""
+
 msgid "Check the capture folder is owned by and writable to the storage node user"
 msgstr "キャプチャ先フォルダーの所有者がストレージノードのユーザーであり、そのユーザーに書き込み権限があることを確認してください"
 
@@ -3481,6 +3487,9 @@ msgstr "一致するすべての項目をエクスポートするには、「CSV
 
 #, php-format
 msgid "Click %shere%s to log in."
+msgstr ""
+
+msgid "Click Confirm pin on this card."
 msgstr ""
 
 msgid "Click Here"
@@ -5020,6 +5029,9 @@ msgstr "グループを編集"
 
 msgid "Edit selected hosts"
 msgstr "選択したホストを編集"
+
+msgid "Edit the server and give its https address."
+msgstr ""
 
 #, fuzzy
 msgid "Edit this server"
@@ -7357,6 +7369,13 @@ msgstr ""
 
 #, php-format
 msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Image replication is off: %s. Nothing is pulled."
+msgstr "スナップインレプリケーション"
+
+msgid "Image replication is on, so FOGSyncReplicator pulls."
 msgstr ""
 
 #, fuzzy
@@ -10093,6 +10112,10 @@ msgstr "グループ別の一致結果。"
 msgid "No targeted host has reported an installed version."
 msgstr "このグループにはまだホストが関連付けられていません"
 
+#, fuzzy
+msgid "No token is saved."
+msgstr "API トークンを発行しました！"
+
 msgid "No token passed to authenticate this host"
 msgstr "このホストを認証するためのトークンが渡されていません"
 
@@ -10632,6 +10655,27 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr "再起動後、新しいノードの検出を試みます"
 
+#, fuzzy
+msgid "On the source server"
+msgstr "このサーバーは FOG Web サーバーではありません"
+
+msgid "On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "On the source, give the token's user %s."
+msgstr "ID プロバイダーがサインインを拒否しました（%s）"
+
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgstr ""
+
+msgid "On the source, tick Allow remote pull on each image to share."
+msgstr ""
+
+#, fuzzy
+msgid "On this server"
+msgstr "また、サーバーへの負荷も大幅に軽減されます"
+
 msgid "One IP or CIDR range per line (or comma separated)"
 msgstr "IP アドレスまたは CIDR 範囲を 1 行に 1 つ入力（カンマ区切りも可）"
 
@@ -10756,6 +10800,13 @@ msgstr "次への VNC 接続を開く"
 #, fuzzy
 msgid "Open the new session"
 msgstr "新しいセッションタスクを作成"
+
+#, fuzzy
+msgid "Open the page"
+msgstr "新しいセッションタスクを作成"
+
+msgid "Open the page on the source"
+msgstr ""
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -11019,6 +11070,9 @@ msgstr "3～50 文字で指定してください。"
 msgid "Password reset requires a user account"
 msgstr "パスワードをリセットするには対象のユーザーアカウントが必要です"
 
+msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
 msgid "Path"
 msgstr "パス"
 
@@ -11135,6 +11189,9 @@ msgstr "権限"
 
 msgid "Persistent file"
 msgstr "永続ファイル"
+
+msgid "Pick a storage group whose master node is this server, or make this server its master."
+msgstr ""
 
 msgid "Pick an access mode."
 msgstr ""
@@ -13400,6 +13457,10 @@ msgstr "削除しました"
 msgid "Server Information"
 msgstr "サーバー情報"
 
+#, fuzzy
+msgid "Server Test Fail"
+msgstr "削除に失敗しました"
+
 msgid "Server URI"
 msgstr "サーバー URI"
 
@@ -14978,6 +15039,10 @@ msgid "Temp (°C)"
 msgstr ""
 
 #, fuzzy
+msgid "Test"
+msgstr "最終確認日時"
+
+#, fuzzy
 msgid "Test Email Failed"
 msgstr "ブートファイルの処理に失敗しました"
 
@@ -16240,6 +16305,14 @@ msgstr "インポートに失敗しました！"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, php-format
+msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
+msgstr ""
+
+#, php-format
+msgid "The master node is on this machine. The free space of %s cannot be read."
+msgstr ""
+
 #, fuzzy
 msgid "The master node of the storage group is not on this machine."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
@@ -16525,6 +16598,10 @@ msgstr "ペイロードの実データ。"
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
+#, fuzzy
+msgid "The pin of the source is not confirmed."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
@@ -16741,6 +16818,10 @@ msgstr "保存済みフィルター。"
 
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
+
+#, fuzzy
+msgid "The saved token cannot be read."
+msgstr "ファイルまたはパスにアクセスできません"
 
 #, fuzzy
 msgid "The saved token cannot be read. Save it again."
@@ -16976,6 +17057,18 @@ msgstr ""
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
+#, php-format
+msgid "The source accepts the token. It offers %1$d images, %2$d ready to pull."
+msgstr ""
+
+#, fuzzy
+msgid "The source answers with the confirmed pin."
+msgstr "このサーバーはマスターノードではありません"
+
+#, fuzzy
+msgid "The source does not answer on its address."
+msgstr "ファイルが存在しません"
+
 #, fuzzy
 msgid "The source does not list this image."
 msgstr "ファイルが存在しません"
@@ -16994,6 +17087,10 @@ msgstr "ホストは既に存在しません"
 
 msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
 msgstr ""
+
+#, fuzzy
+msgid "The source presents a different pin."
+msgstr "ID トークンに指定された発行者が一致しません"
 
 #, php-format
 msgid "The source refused a grant (HTTP %d)."
@@ -17099,7 +17196,15 @@ msgstr "検索語です。パスの一部分として指定するため、/ ? # 
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+#, php-format
+msgid "The token can read %s for Pull group."
+msgstr ""
+
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, php-format
+msgid "The token cannot read %s. Only Pull group needs it."
 msgstr ""
 
 #, fuzzy
@@ -18161,6 +18266,9 @@ msgstr "次のイメージのサイズを取得しています:"
 #, fuzzy
 msgid "Trying image verification for"
 msgstr "次のイメージのサイズを取得しています:"
+
+msgid "Turn these settings on in FOG Settings."
+msgstr ""
 
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Let's Encrypt または購入した証明書を使用する場合は、この設定を有効にしてください。FOG によるリーフ証明書の再発行を停止し、更新処理で秘密鍵を書き込めなくならないよう、秘密鍵を root 専用に制限する処理も停止します。また、公開 CA は upstream の iPXE で既にクロス認証されているため、iPXE を再ビルドせずにネットワークブートを HTTPS に切り替えます。"
