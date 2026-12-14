@@ -511,6 +511,8 @@ class Snapin extends FOGController
      * @throws \InvalidArgumentException
      * @throws \RuntimeException
      * @throws SnapinSaveException
+     * @throws DuplicateKey another snapin row names this uploaded file on
+     *                      the group, or a unique key refused the insert
      */
     public static function uploadAndCreate(array $post, array $files)
     {
@@ -565,6 +567,18 @@ class Snapin extends FOGController
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
         $StorageGroup = new StorageGroup($storagegroup);
         $StorageNode = $StorageGroup->getMasterStorageNode();
+        if ($uploadfile) {
+            // Scorecard row 22: another snapin row that names this file on
+            // this group owns the bytes at $dest. Refuse before any node
+            // call, as the 409 a unique key gives. `sName` is the only
+            // unique key of `snapins` (`sFilePath` has none), so this check
+            // is what produces the 409 for a shared file name.
+            // A group with any node at the same IP and snapin path as this
+            // upload's node is the same place, so it counts too.
+            if (self::_fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+            }
+        }
         if ($uploadfile && (int)($files['snapinfile']['error'] ?? 0) > 0) {
             throw new \InvalidArgumentException(
                 (new UploadException((int)$files['snapinfile']['error']))->getMessage()
@@ -583,6 +597,7 @@ class Snapin extends FOGController
         set_time_limit(0);
         $hash = '';
         $size = 0;
+        $tmp = '';
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);
             $size = self::getFilesize($src);
@@ -606,18 +621,16 @@ class Snapin extends FOGController
                     );
                 }
             }
-            if (self::$FOGSSH->exists($dest)) {
-                // unlinkFile, not delete: delete() recurses into a
-                // directory when the unlink fails (035 / 2.3.1). This
-                // guard is also now live -- delete() returned $this on
-                // every path, so the !delete() test could never fire.
-                if (!self::$FOGSSH->unlinkFile($dest)) {
-                    throw new \RuntimeException(
-                        _('Failed to delete existing snapin file')
-                    );
-                }
+            // Scorecard row 22: upload under a temporary name. The file
+            // at $dest is never unlinked first; the temporary file takes
+            // its place only after the insert succeeds.
+            $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
+            try {
+                self::$FOGSSH->put($src, $tmp);
+            } catch (\Throwable $e) {
+                self::_removeTempFile($StorageNode, $tmp, true);
+                throw $e;
             }
-            self::$FOGSSH->put($src, $dest);
             self::$FOGSSH->disconnect();
         }
         $Snapin = (new Snapin())
@@ -642,53 +655,167 @@ class Snapin extends FOGController
             ->set('rerunLimit', $rerunLimit)
             ->addGroup($storagegroup);
         // #2756: no overwrite. The name was checked above, so a duplicate
-        // here is a race or another unique key. The file is already on the
-        // node: take it back off, so a refused create leaves nothing behind.
+        // here is a race or another unique key. The upload is on the node
+        // under its temporary name only: take that off, so a refused create
+        // leaves nothing behind and no other file is touched.
         $Snapin->plainInsert();
         try {
             $saved = $Snapin->save();
-        } catch (DuplicateKey $e) {
+        } catch (\Throwable $e) {
             if ($uploadfile) {
-                self::_removeUploadedFile($StorageNode, $dest, $snapinfile);
+                self::_removeTempFile($StorageNode, $tmp);
             }
             throw $e;
         }
         if (!$saved) {
+            if ($uploadfile) {
+                self::_removeTempFile($StorageNode, $tmp);
+            }
             throw new SnapinSaveException(_('Add snapin failed!'));
+        }
+        if ($uploadfile) {
+            try {
+                self::_moveIntoPlace($StorageNode, $tmp, $dest);
+            } catch (\Throwable $e) {
+                // A row with no file at its name and no primary group is
+                // worse than no row: take the row and the temporary file
+                // off, then answer the error.
+                $Snapin->destroy();
+                self::_removeTempFile($StorageNode, $tmp);
+                throw $e;
+            }
         }
         self::setPrimaryGroup($storagegroup, $Snapin->get('id'));
         return $Snapin;
     }
     /**
-     * Removes the file uploadAndCreate() put on a node, after its create was
-     * refused as a duplicate. Best effort: the refusal is the answer, and a
-     * file that stays is the state before this fix. A file that another
-     * snapin row names is left, because that row needs it.
+     * Whether a snapin row names a file where an upload would put it. A row
+     * counts when it is on the same storage group, or on a group any of whose
+     * nodes (master or not, enabled or not) has the same IP and the same
+     * snapin path as the upload's node.
+     *
+     * Every snapin row counts, whoever asks. The rows are read with a direct
+     * query, not Route::getIds(), which narrows to the caller's sites: a
+     * site-restricted caller must not overwrite a file that a snapin it
+     * cannot see names. A failed read refuses (fails closed).
+     *
+     * @param string $snapinfile   the sanitized file name
+     * @param int    $storagegroup the group the upload goes to
+     * @param object $StorageNode  that group's master node
+     *
+     * @return bool
+     */
+    private static function _fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)
+    {
+        $ip = (string)$StorageNode->get('ip');
+        $path = trim((string)$StorageNode->get('snapinpath'), '/');
+        try {
+            // One statement, no Route call and no node ping. A snapin with no
+            // group row is on the lowest group id, as loadStoragegroups()
+            // reads it. A group's location is any node of it, enabled or
+            // not: getMasterStorageNode() falls back to another member when
+            // no master is online, so a group with no enabled master can
+            // still be the upload's place (a 409 is the safe side).
+            $statement = self::$DB->link()->prepare(
+                'SELECT COUNT(*) FROM `snapins` `s` '
+                . 'LEFT JOIN `snapinGroupAssoc` `sga` '
+                . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
+                . 'WHERE `s`.`sFilePath` = :file AND ('
+                . 'COALESCE(`sga`.`sgaStorageGroupID`, '
+                . '(SELECT MIN(`ngID`) FROM `nfsGroups`)) = :group '
+                . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
+                . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
+                . '(SELECT MIN(`ngID`) FROM `nfsGroups`)) '
+                . 'AND `n`.`ngmHostname` = :ip '
+                . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path))"
+            );
+            $statement->execute(
+                [
+                    ':file' => (string)$snapinfile,
+                    ':group' => (int)$storagegroup,
+                    ':ip' => $ip,
+                    ':path' => $path
+                ]
+            );
+            $count = (int)$statement->fetchColumn();
+            $statement->closeCursor();
+        } catch (\Throwable $e) {
+            return true;
+        }
+        return $count > 0;
+    }
+    /**
+     * Removes the temporary file uploadAndCreate() put on a node, after its
+     * create was refused or failed. Best effort: the refusal is the answer.
+     * The path is the temporary name only, never a file a snapin row owns.
      *
      * @param object $StorageNode the node the file went to
-     * @param string $dest        the remote path
-     * @param string $snapinfile  the file name
+     * @param string $tmp         the remote temporary path
+     * @param bool   $connected   whether the SFTP connection is open
      *
      * @return void
      */
-    private static function _removeUploadedFile($StorageNode, $dest, $snapinfile)
+    private static function _removeTempFile($StorageNode, $tmp, $connected = false)
     {
         try {
-            if (count(Route::getIds('snapin', ['file' => $snapinfile]) ?: []) > 0) {
+            if (!$connected && !self::_connectSftp($StorageNode)) {
                 return;
             }
-            if (!self::_connectSftp($StorageNode)) {
-                return;
-            }
-            self::$FOGSSH->unlinkFile($dest);
+            self::$FOGSSH->unlinkFile($tmp);
             self::$FOGSSH->disconnect();
         } catch (\Throwable $e) {
             return;
         }
     }
     /**
+     * Renames the temporary upload to its final name, after the row was saved.
+     * A file already at the final name (no snapin row on this group names
+     * it) moves aside first and goes only once the rename succeeded; on a
+     * failed rename it moves back.
+     *
+     * @param object $StorageNode the node the file went to
+     * @param string $tmp         the remote temporary path
+     * @param string $dest        the remote final path
+     *
+     * @throws \RuntimeException when the file cannot be put in place
+     *
+     * @return void
+     */
+    private static function _moveIntoPlace($StorageNode, $tmp, $dest)
+    {
+        $failure = new \RuntimeException(
+            sprintf(
+                _('Failed to move the uploaded snapin file into place: %s'),
+                basename($dest)
+            )
+        );
+        if (!self::_connectSftp($StorageNode)) {
+            throw $failure;
+        }
+        $aside = null;
+        if (self::$FOGSSH->exists($dest)) {
+            $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
+            if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+                self::$FOGSSH->disconnect();
+                throw $failure;
+            }
+        }
+        if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            if (null !== $aside) {
+                self::$FOGSSH->sftp_rename($aside, $dest);
+            }
+            self::$FOGSSH->disconnect();
+            throw $failure;
+        }
+        if (null !== $aside) {
+            self::$FOGSSH->unlinkFile($aside);
+        }
+        self::$FOGSSH->disconnect();
+    }
+    /**
      * Opens the SSH connection to a node and starts SFTP on it. The one
-     * connection setup that uploadAndCreate() and _removeUploadedFile() share.
+     * connection setup that uploadAndCreate(), _removeTempFile() and
+     * _moveIntoPlace() share.
      *
      * @param object $StorageNode the node
      *

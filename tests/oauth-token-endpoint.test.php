@@ -329,7 +329,108 @@ $t->check('a client with the right secret and a good state still works afterward
 $t->check('an unknown presented id is not written to the audit log', 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%doesnotexist%' OR `alSubjectLabel` LIKE '%doesnotexist%'"));
 $t->check('no secret is in the audit log', 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%wrong%' OR `alText` LIKE '%" . OC_SECRET_A . "%'"));
 $t->check('the limiter table holds a hash prefix, never an id or a secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%wrong%'"));
-$t->check('every invalid_client wrote one refused audit row', 8 <= $audit('oauth.token.refused'));
+$t->check('invalid_client refusals wrote a refused audit row (deduplicated per address, reason and minute, D7)', 1 <= $audit('oauth.token.refused'));
+
+// D7 audit dedupe (scorecard row 48): one refusal row per address, reason and
+// minute, counted in apiRateLimits; the next window's row carries the count.
+$refusedRows = static function ($like = '%') use ($count) {
+    return $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alText` LIKE '$like'");
+};
+// The a:% buckets are the dedupe state. Earlier cases refused from the same
+// address in this same minute, so each case that counts rows starts clean.
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
+$ipA = ['REMOTE_ADDR' => '198.51.100.1'];
+$ipB = ['REMOTE_ADDR' => '198.51.100.2'];
+$dedupeBase = $refusedRows('%error=unsupported_grant_type%');
+// The five requests must not straddle a minute: a new window writes a row.
+$align(60, 30);
+for ($i = 0; $i < 5; $i++) {
+    $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
+}
+$t->check('(a) five bad requests from one address in one minute write one row', $dedupeBase + 1 === $refusedRows('%error=unsupported_grant_type%'));
+$t->check('...and the row has no suppressed count yet', 0 === $refusedRows('%suppressed=%'));
+$t->check('(b) a second address in the same minute writes its own row', $tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipB)['status'] >= 400 && $dedupeBase + 2 === $refusedRows('%error=unsupported_grant_type%'));
+$t->check('the store key holds no client id or secret', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%' AND (`rlKey` LIKE '%fogc_%' OR `rlKey` LIKE '%unsupported%')"));
+// Move the first address's window back one minute: the next request is the
+// first of a new window and carries the four it did not write.
+// The key ends in the 10-digit window start, so the key moves with the window
+// (the rlKey assignment runs first and reads the old rlWindow).
+$pdo->exec("UPDATE `apiRateLimits` SET `rlKey` = CONCAT(LEFT(`rlKey`, CHAR_LENGTH(`rlKey`) - 10), `rlWindow` - 60), `rlWindow` = `rlWindow` - 60 WHERE `rlKey` LIKE 'a:198.51.100.1:%'");
+$tok('grant_type=password', $basic(OC_ID_A, OC_SECRET_A) + $ipA);
+$t->check('(a) the next window writes a row carrying suppressed=4', $dedupeBase + 3 === $refusedRows('%error=unsupported_grant_type%') && 1 === $refusedRows('%error=unsupported_grant_type suppressed=4%'));
+
+// The key holds the client's row id: two real clients refused for the same
+// reason from one address in one minute are two rows.
+$align(60, 30);
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
+$ipC = ['REMOTE_ADDR' => '198.51.100.3'];
+$scopeRows = static function ($clientID) use ($count) {
+    return $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alSubjectLabel` = '" . $clientID . "' AND `alText` LIKE '%error=invalid_scope%'");
+};
+$scopeA = $scopeRows(OC_ID_A);
+$scopeWild = $scopeRows(OC_ID_WILD);
+$tok($grant . '&scope=user.edit', $basic(OC_ID_A, OC_SECRET_A) + $ipC);
+$tok($grant . '&scope=user.edit', $basic(OC_ID_WILD, OC_SECRET_WILD) + $ipC);
+$tok($grant . '&scope=user.edit', $basic(OC_ID_A, OC_SECRET_A) + $ipC);
+$t->check(
+    'two different clients refused from one address in one minute write two rows',
+    $scopeA + 1 === $scopeRows(OC_ID_A) && $scopeWild + 1 === $scopeRows(OC_ID_WILD)
+);
+
+// Dedupe touches neither the buckets nor the answer: the second refusal of a
+// key (no row) moves the counters by what the first (a row) moved them, and
+// answers the same status, body and Retry-After.
+$align(60, 30);
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
+$ipD = ['REMOTE_ADDR' => '198.51.100.4'];
+$buckets = static function () use ($count) {
+    return $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'i:%' OR `rlKey` LIKE 'f:%' OR `rlKey` LIKE 'p:%'");
+};
+$snapshot = static function () use ($pdo) {
+    return $pdo->query('SELECT `rlKey`, `rlCount` FROM `apiRateLimits`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$delta = static function (array $from, array $to) {
+    $out = [];
+    foreach ($to as $key => $n) {
+        if ((int)$n !== (int)($from[$key] ?? 0)) {
+            $out[$key] = (int)$n - (int)($from[$key] ?? 0);
+        }
+    }
+
+    return $out;
+};
+$rowsBefore = $refusedRows('%error=invalid_client%');
+$s0 = $buckets();
+$m0 = $snapshot();
+$first = $tok($grant, $basic(OC_ID_A, 'dedupe-wrong') + $ipD);
+$s1 = $buckets();
+$m1 = $snapshot();
+$second = $tok($grant, $basic(OC_ID_A, 'dedupe-wrong') + $ipD);
+$s2 = $buckets();
+$m2 = $snapshot();
+$t->check('the first refusal wrote a row and the second did not', $rowsBefore + 1 === $refusedRows('%error=invalid_client%'));
+$t->check('a deduplicated refusal moves i:, f: and p: counts as the first did', $s1 > $s0 && $s1 - $s0 === $s2 - $s1);
+// Beyond the first request's i:/f:/p: deltas, the deduplicated request adds or
+// changes only a: rows.
+$d1 = $delta($m0, $m1);
+$d2 = $delta($m1, $m2);
+$notAudit = static function (array $d) {
+    return array_filter($d, static function ($k) {
+        return 0 !== strpos($k, 'a:');
+    }, ARRAY_FILTER_USE_KEY);
+};
+$t->check(
+    'the deduplicated request changes only the rows the first one changed (same deltas) plus a: rows',
+    $notAudit($d1) === $notAudit($d2) && [] !== $notAudit($d2)
+    && [] === array_filter(array_keys($notAudit($d2)), static function ($k) {
+        return 1 !== preg_match('/^[ifp]:/', $k);
+    })
+);
+$t->check(
+    'a deduplicated refusal answers the same status, body and Retry-After',
+    $first['status'] === $second['status'] && $first['body'] === $second['body']
+    && ($first['headers']['retry-after'] ?? '') === ($second['headers']['retry-after'] ?? '')
+);
 
 // ---------------------------------------------------------------------------
 // Methods and paths: 405 problem document, 404 unversioned, the API switch.
@@ -371,6 +472,9 @@ $r21 = $tok($grant, $basic(OC_ID_A, 'bad21'));
 $t->check('the 21st bad secret answers 429', 429 === $r21['status']);
 $t->check('...as a problem document, rate_limit.auth_failures, with Retry-After', 'application/problem+json' === $r21['type'] && 'rate_limit.auth_failures' === ($json($r21)['code'] ?? '') && isset($r21['headers']['retry-after']));
 $t->check('...and no-store', 'no-store' === ($r21['headers']['cache-control'] ?? ''));
+// Clear the dedupe state (a:%): the twenty bad secrets above left a row for
+// this address in this minute, and U1 counts the first 429 row.
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
 $refusedBefore = $audit('oauth.token.refused');
 $failCountBefore = $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'");
 $good = $tok($grant, $basic(OC_ID_A, OC_SECRET_A));
@@ -378,9 +482,15 @@ $t->check('after that, the CORRECT secret is refused too (429)', 429 === $good['
 $t->check('...and it never reached authenticate(): no further failed-sign-in count', $failCountBefore === $count("SELECT COALESCE(SUM(`rlCount`), 0) FROM `apiRateLimits` WHERE `rlKey` LIKE 'f:%'"));
 // U1: the 429 is audited, with the client id.
 $t->check('...but the 429 wrote one refused audit row naming the client (U1)', $refusedBefore + 1 === $audit('oauth.token.refused') && 1 <= $count("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'oauth.token.refused' AND `alSubjectLabel` = '" . OC_ID_A . "' AND `alText` LIKE '%rate_limit.auth_failures%' AND `alText` LIKE '%client_id=" . OC_ID_A . "%'"));
+// A repeated failed-credential 429 from one address is still one row.
+$tok($grant, $basic(OC_ID_A, OC_SECRET_A));
+$tok($grant, $basic(OC_ID_A, OC_SECRET_A));
+$t->check('a repeated failed-credential 429 from one address writes one row', $refusedBefore + 1 === $audit('oauth.token.refused'));
 for ($i = 0; $i < 20; $i++) {
     $tok($grant, $basic('fogc_neverseen', 'x' . $i));
 }
+// Same reason: clear the state the loop above left before counting one row.
+$pdo->exec("DELETE FROM `apiRateLimits` WHERE `rlKey` LIKE 'a:%'");
 $mark = $audit('oauth.token.refused');
 $t->check('a 429 for an id that matches no client is audited without that id (U1)', 429 === $tok($grant, $basic('fogc_neverseen', 'x'))['status'] && $mark + 1 === $audit('oauth.token.refused') && 0 === $count("SELECT COUNT(*) FROM `auditLog` WHERE `alText` LIKE '%neverseen%' OR `alSubjectLabel` LIKE '%neverseen%'"));
 $goodBody = $tok($grant . '&client_id=' . OC_ID_A . '&client_secret=' . urlencode(OC_SECRET_A));

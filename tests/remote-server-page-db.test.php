@@ -145,6 +145,16 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
             $onBody('x', 401);
             return ['status' => 401, 'error' => '', 'errno' => 0, 'headers' => []];
         }
+        if (in_array($m[1], $world->exportDenied, true)) {
+            $onBody('x', 403);
+            return ['status' => 403, 'error' => '', 'errno' => 0, 'headers' => []];
+        }
+        // A source on this slice answers 404 for a group it does not have.
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+        if (!$world->ignoreGroupFilter && isset($query['group']) && 'lab' !== $query['group']) {
+            $onBody('{"error":"No group has this name."}', 404);
+            return ['status' => 404, 'error' => '', 'errno' => 0, 'headers' => []];
+        }
         $ok = $onBody((string)($world->exports[$m[1]] ?? ''), 200);
         return ['status' => 200, 'error' => $ok ? '' : 'write', 'errno' => $ok ? 0 : 23, 'headers' => []];
     }
@@ -233,6 +243,7 @@ $t->check(
 $expected = [
     '' => 'remoteserver.view', 'list' => 'remoteserver.view', 'getremoteserverlist' => 'remoteserver.view',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
+    'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
@@ -303,7 +314,7 @@ foreach (array_keys($map) as $sub) {
 sort($reach);
 $t->check(
     'remoteserver.view alone reaches the view subs and no other',
-    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list'] === $reach
+    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list', 'testserver'] === $reach
 );
 $t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
 
@@ -833,6 +844,80 @@ $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'nosuch']);
 $t->check('a group the source does not have imports nothing', 404 === $status && 0 === $count('hosts'));
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
+
+// Test: each check is a line with a level. A view holder may run it: it
+// writes nothing here and only reads on the source.
+$levels = function (array $body): array {
+    return array_column((array)($body['data'] ?? []), 'level');
+};
+$texts = function (array $body): string {
+    return implode(' | ', array_column((array)($body['data'] ?? []), 'message'));
+};
+$setPerms(['remoteserver.view']);
+RspPage::$pin = RSP_PIN_A;
+$snapshot = function () use ($pdo, $server): array {
+    $out = ['row' => $server(9)];
+    foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
+        $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+    }
+    return $out;
+};
+$before = $snapshot();
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$t->check(
+    'test: a ready server passes every check, ' . $texts($body),
+    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
+);
+$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+$world->exportDenied = ['host'];
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$t->check(
+    'test: a token that cannot read hosts warns that Pull group needs host.view',
+    200 === $status && 'warn' === ($levels($body)[3] ?? '') && false !== strpos($texts($body), 'host.view')
+);
+$hostCheck = $body['data'][3] ?? [];
+$t->check(
+    'test: the host.view step is on the source and links to its user list',
+    'source' === ($hostCheck['side'] ?? '') && '' !== ($hostCheck['fix'] ?? '')
+    && RSP_URL . '/management/index.php?node=user&sub=list' === ($hostCheck['link'] ?? '')
+);
+$world->exportDenied = [];
+RspPage::$pin = RSP_PIN_B;
+$seen->reset();
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$bearers = array_filter(array_column($seen->all(), 'bearer'));
+$t->check(
+    'test: a changed pin fails, and the token is not sent to that key',
+    200 === $status && 'fail' === ($levels($body)[0] ?? '') && [] === $bearers
+);
+// A source that ignores ?group= answers 200 with every row: that is not
+// read as a refusal, and the fix names the older release.
+RspPage::$pin = RSP_PIN_A;
+$world->ignoreGroupFilter = true;
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$world->ignoreGroupFilter = false;
+$groupCheck = $body['data'][2] ?? [];
+$t->check(
+    'test: a source that ignores ?group= is not called a refusal of group.view',
+    'warn' === ($groupCheck['level'] ?? '') && false === strpos((string)($groupCheck['message'] ?? ''), 'cannot read')
+    && false !== strpos((string)($groupCheck['fix'] ?? ''), 'older FOG release')
+);
+RspPage::$pin = RSP_PIN_A;
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('SYNCREPLICATORIMAGESENABLED', '0')");
+\FOG\Base\FOGBase::clearSettingsCache();
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$t->check(
+    'test: image replication off fails and names the setting',
+    'fail' === (array_slice($levels($body), -1)[0] ?? '') && false !== strpos($texts($body), 'SYNCREPLICATORIMAGESENABLED')
+);
+$replCheck = array_slice((array)($body['data'] ?? []), -1)[0] ?? [];
+$t->check(
+    'test: the replication step is here and links to FOG Settings',
+    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings' === ($replCheck['link'] ?? '')
+);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
+\FOG\Base\FOGBase::clearSettingsCache();
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
 // The page markup: every button follows the repo's colors and sides.

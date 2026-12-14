@@ -134,6 +134,10 @@ msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s could not be checked: %2$s"
+msgstr "Nie można usunąć %s."
+
+#, fuzzy, php-format
 msgid "%1$s h"
 msgstr "%1$s: %2$s"
 
@@ -1294,6 +1298,9 @@ msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, 
 
 msgid "A software entry already exists with this name!"
 msgstr "Wpis oprogramowania o tej nazwie już istnieje!"
+
+msgid "A source on an older FOG release cannot be checked for this. Update the source."
+msgstr ""
 
 msgid "A storage group already exists with this name!"
 msgstr "Grupa magazynowania o tej nazwie już istnieje!"
@@ -2480,6 +2487,9 @@ msgstr ""
 msgid "Area"
 msgstr "Obszar"
 
+msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
+msgstr ""
+
 msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
 msgstr ""
 
@@ -3247,6 +3257,9 @@ msgstr "Sprawdź FOG_TFTP_PXE_KERNEL_DIR."
 msgid "Check before you apply:"
 msgstr ""
 
+msgid "Check that the source is on, and that its web server answers over https."
+msgstr ""
+
 msgid "Check the capture folder is owned by and writable to the storage node user"
 msgstr "Sprawdź, czy folder przechwytywania należy do użytkownika węzła magazynu i jest dla niego zapisywalny"
 
@@ -3490,6 +3503,9 @@ msgstr "Kliknij „CSV (All)”, aby wyeksportować wszystkie pasujące elementy
 
 #, php-format
 msgid "Click %shere%s to log in."
+msgstr ""
+
+msgid "Click Confirm pin on this card."
 msgstr ""
 
 msgid "Click Here"
@@ -5022,6 +5038,9 @@ msgstr "Edytuj grupy"
 msgid "Edit selected hosts"
 msgstr "Edytuj wybrane komputery"
 
+msgid "Edit the server and give its https address."
+msgstr ""
+
 #, fuzzy
 msgid "Edit this server"
 msgstr "Ten serwer FOG"
@@ -5812,6 +5831,10 @@ msgstr "Nie udało się usunąć istniejącego pliku pakietu"
 
 #, fuzzy
 msgid "Failed to move the uploaded snapin file into place, it remains at"
+msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place: %s"
 msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
 
 msgid "Failed to move uploaded file."
@@ -7340,6 +7363,13 @@ msgstr ""
 
 #, php-format
 msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Image replication is off: %s. Nothing is pulled."
+msgstr "replikacja pakietów"
+
+msgid "Image replication is on, so FOGSyncReplicator pulls."
 msgstr ""
 
 #, fuzzy
@@ -10047,6 +10077,10 @@ msgstr "Wyniki pogrupowane."
 msgid "No targeted host has reported an installed version."
 msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
+#, fuzzy
+msgid "No token is saved."
+msgstr "Wystawiono token API!"
+
 msgid "No token passed to authenticate this host"
 msgstr "Nie przekazano tokenu do uwierzytelnienia tego komputera"
 
@@ -10581,6 +10615,27 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr "Po restarcie spróbujemy znaleźć nowy węzeł"
 
+#, fuzzy
+msgid "On the source server"
+msgstr "Nie jestem serwerem WWW FOG"
+
+msgid "On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "On the source, give the token's user %s."
+msgstr "Dostawca tożsamości odrzucił logowanie (%s)"
+
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgstr ""
+
+msgid "On the source, tick Allow remote pull on each image to share."
+msgstr ""
+
+#, fuzzy
+msgid "On this server"
+msgstr "Ten serwer FOG"
+
 msgid "One IP or CIDR range per line (or comma separated)"
 msgstr "Jeden adres IP lub zakres CIDR w wierszu (albo lista rozdzielona przecinkami)"
 
@@ -10703,6 +10758,13 @@ msgstr "Otwórz połączenie VNC do"
 #, fuzzy
 msgid "Open the new session"
 msgstr "Utwórz nowe zadanie sesji"
+
+#, fuzzy
+msgid "Open the page"
+msgstr "Utwórz nowe zadanie sesji"
+
+msgid "Open the page on the source"
+msgstr ""
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -10962,6 +11024,9 @@ msgstr "Długość musi wynosić od 3 do 50 znaków."
 msgid "Password reset requires a user account"
 msgstr "Reset hasła wymaga konta użytkownika"
 
+msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
 msgid "Path"
 msgstr "Ścieżka"
 
@@ -11077,6 +11142,9 @@ msgstr "Uprawnienia"
 
 msgid "Persistent file"
 msgstr "Plik trwały"
+
+msgid "Pick a storage group whose master node is this server, or make this server its master."
+msgstr ""
 
 msgid "Pick an access mode."
 msgstr ""
@@ -13312,6 +13380,10 @@ msgstr "Usunięto pomyślnie"
 msgid "Server Information"
 msgstr "Informacje o serwerze"
 
+#, fuzzy
+msgid "Server Test Fail"
+msgstr "Błąd usuwania"
+
 msgid "Server URI"
 msgstr "URI serwera"
 
@@ -14887,6 +14959,10 @@ msgstr "Zespół"
 msgid "Temp (°C)"
 msgstr ""
 
+#, fuzzy
+msgid "Test"
+msgstr "Ostatnio widziany"
+
 msgid "Test Email Failed"
 msgstr "Nie udało się wysłać testowej wiadomości e-mail"
 
@@ -15656,6 +15732,9 @@ msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym ż�
 msgid "The fields a validation failure names."
 msgstr ""
 
+msgid "The fields are `name` and `file`."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The file \"%s\" does not exist."
 msgstr "Obraz nie istnieje."
@@ -16138,6 +16217,14 @@ msgstr "Import nie powiódł się!"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 
+#, php-format
+msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
+msgstr ""
+
+#, php-format
+msgid "The master node is on this machine. The free space of %s cannot be read."
+msgstr ""
+
 #, fuzzy
 msgid "The master node of the storage group is not on this machine."
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
@@ -16420,6 +16507,10 @@ msgstr "Bajty danych."
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
 msgstr ""
 
+#, fuzzy
+msgid "The pin of the source is not confirmed."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
@@ -16640,6 +16731,10 @@ msgstr "Zapisany filtr."
 
 msgid "The saved filter."
 msgstr "Zapisany filtr."
+
+#, fuzzy
+msgid "The saved token cannot be read."
+msgstr "Plik lub ścieżka są niedostępne"
 
 #, fuzzy
 msgid "The saved token cannot be read. Save it again."
@@ -16877,6 +16972,22 @@ msgstr ""
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
+#, php-format
+msgid "The source accepts the token. It offers %1$d images, %2$d ready to pull."
+msgstr ""
+
+#, fuzzy
+msgid "The source answers with the confirmed pin."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "The source did not answer as expected for %s. Pull group may not work."
+msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
+
+#, fuzzy
+msgid "The source does not answer on its address."
+msgstr "Obraz nie istnieje."
+
 #, fuzzy
 msgid "The source does not list this image."
 msgstr "Obraz nie istnieje."
@@ -16895,6 +17006,10 @@ msgstr "komputer już nie istnieje"
 
 msgid "The source no longer lists this image. The image stays disabled until a pull finishes."
 msgstr ""
+
+#, fuzzy
+msgid "The source presents a different pin."
+msgstr "Token ID wskazuje innego wystawcę"
 
 #, php-format
 msgid "The source refused a grant (HTTP %d)."
@@ -17000,7 +17115,15 @@ msgstr "Wyszukiwany termin. Ponieważ jest częścią ścieżki, tekst zawieraj�
 msgid "The time to confirm is over. The server undoes the change."
 msgstr ""
 
+#, php-format
+msgid "The token can read %s for Pull group."
+msgstr ""
+
 msgid "The token cannot carry a permission that its owner, or you, do not hold."
+msgstr ""
+
+#, php-format
+msgid "The token cannot read %s. Only Pull group needs it."
 msgstr ""
 
 #, fuzzy
@@ -18060,6 +18183,9 @@ msgstr "Sprawdzanie rozmiaru obrazu dla"
 #, fuzzy
 msgid "Trying image verification for"
 msgstr "Sprawdzanie rozmiaru obrazu dla"
+
+msgid "Turn these settings on in FOG Settings."
+msgstr ""
 
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Włącz dla certyfikatu Let's Encrypt lub zakupionego. FOG nie będzie ponownie wystawiał certyfikatu końcowego ani ograniczał dostępu do klucza prywatnego tylko dla roota — co blokowałoby jego automatyczne odnawianie — i skieruje netboot na HTTPS bez przebudowy iPXE, ponieważ upstream iPXE zna publiczne CA."
@@ -20094,7 +20220,7 @@ msgid "multi-block MSZIP not supported"
 msgstr ""
 
 #, fuzzy
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. The file name must not be named by another snapin stored in the same place (409 `resource.duplicate`, field `file`); a file that no snapin names is replaced. Names matching /ssl/i are refused -- that path is reserved."
 msgstr "multipart/form-data, nie JSON. Plik jest przesyłany na główny węzeł magazynu wskazanej grupy, a FOGSnapinReplicator replikuje go na pozostałe węzły w zwykłym cyklu. Istniejący plik o tej samej nazwie bazowej zostanie nadpisany — jak w interfejsie. Nazwy pasujące do /ssl/i są odrzucane, ponieważ ta ścieżka jest zarezerwowana."
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."

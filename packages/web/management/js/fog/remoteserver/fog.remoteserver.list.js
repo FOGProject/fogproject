@@ -140,12 +140,14 @@
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
         + '" data-enabled="' + e(s.enabled) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
-        + '<div class="card-body">' + status(s) + stateSection(s) + '</div>'
+        + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
+        + stateSection(s) + '</div>'
         + '<div class="card-footer">'
         + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
     root.html(html);
@@ -239,6 +241,47 @@
 
   root.on('click', '.remoteserver-show-images', function() {
     showImages($(this).closest('.remoteserver-card'));
+  });
+
+  // Test: the setup checklist, grouped by where each step is done. A missing
+  // step shows what to do and a link to the existing page; Test again
+  // rechecks. Only a page here (?node=) or the source's https page is linked.
+  root.on('click', '.remoteserver-test-run', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-test'),
+      icons = {
+        ok: 'fa-check text-success', warn: 'fa-exclamation-triangle text-warning', fail: 'fa-times text-danger'
+      };
+    btn.prop('disabled', true);
+    get('testServer&id=' + encodeURIComponent(card.data('id')), function(err, res) {
+      var html = '';
+      btn.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.each(['source', 'here'], function(i, side) {
+        var items = $.grep(res.data || [], function(c) {
+          return c.side === side;
+        });
+        if (!items.length) {
+          return;
+        }
+        html += '<li class="fw-bold mt-1">' + e(t('side-' + side)) + '</li>';
+        $.each(items, function(j, c) {
+          var link = String(c.link || ''), remote = 0 === link.indexOf('https://');
+          html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message);
+          if (c.fix) {
+            html += '<div class="ms-4 text-muted">' + e(c.fix);
+            if (remote || 0 === link.indexOf('?node=')) {
+              html += ' <a href="' + e(link) + '"' + (remote ? ' target="_blank" rel="noopener noreferrer"' : '')
+                + '>' + e(t(remote ? 'open-source' : 'open-page')) + '</a>';
+            }
+            html += '</div>';
+          }
+          html += '</li>';
+        });
+      });
+      box.html(html);
+    });
   });
 
   // Slice 3c: the source's host groups, each with a one-shot Pull group.
