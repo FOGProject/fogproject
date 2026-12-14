@@ -1557,8 +1557,10 @@ class ImageVerify extends FOGService
      *   and a chunk cause also marks the source generation `broken`. One
      *   whose result says ok waits for _restoreStart(), which places it.
      * - A `placing` restore becomes `done` (manifest rows, image enabled)
-     *   when the folder at the new path holds exactly the expected files,
-     *   else `failed`.
+     *   when the placed list in its result (hashed by the place child, so
+     *   this reads no image file) holds exactly the expected files, else
+     *   `failed`. With no placed list it stays, and _restoreStart() starts
+     *   the place again.
      *
      * @param ImageArchiveManager $archives  The rows.
      * @param string              $ftppath   The ftppath.
@@ -1589,7 +1591,19 @@ class ImageVerify extends FOGService
                 $this->_restoreFail($restores, $row, _('Nothing to check against'));
                 continue;
             }
-            $seen = ImageArchiveStore::folderMatches($ftppath, (string)$New->get('path'), $want['files']);
+            // The place child hashed the placed files and wrote the list in
+            // the result; this only compares it. No placed list yet: the
+            // child stopped before it wrote one, and _restoreStart() starts
+            // the place again.
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result || null === $result['placed']) {
+                continue;
+            }
+            if (false === $result['placed']) {
+                $this->_restoreFail($restores, $row, $result['message']);
+                continue;
+            }
+            $seen = ImageArchiveStore::placedMatches($result['placed'], $want['files']);
             if (null === $seen) {
                 $this->_restoreFail($restores, $row, _('The placed files do not match the expected files'));
                 continue;
@@ -1693,6 +1707,33 @@ class ImageVerify extends FOGService
     {
         $restores = new ImageRestoreManager();
         $nodeID = (int)min($nodeIDs);
+        // A `placing` restore with no placed list: the place child stopped
+        // before it wrote one (the service stopped). Start it again; it
+        // resumes without a move. No result at all leaves nothing to resume.
+        foreach ($restores->rowsForNodes($nodeIDs, ['placing']) as $row) {
+            $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
+            if (null === $result) {
+                $this->_restoreFail($restores, $row, _('The restore was interrupted'));
+                continue;
+            }
+            if (null !== $result['placed']) {
+                continue;
+            }
+            $New = new Image($row['newImageID']);
+            $path = $New->isValid() ? (string)$New->get('path') : '';
+            if (!$New->isValid() || !ImageArchiveStore::validNewPath($path)) {
+                $this->_restoreFail($restores, $row, _('The new image or the source image is gone'));
+                continue;
+            }
+            return $this->startChunkIndex(
+                $ftppath,
+                ['archive-place', $serverDir, $uuid, (string)$row['id'], $path],
+                self::_restoreLog($ftppath, $row),
+                $nodeID,
+                0,
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir]
+            );
+        }
         foreach ($restores->rowsForNodes($nodeIDs, ['running']) as $row) {
             $result = ImageArchiveStore::readRestoreResult($ftppath, $serverDir, $row['id']);
             if (null === $result || !$result['ok']) {
