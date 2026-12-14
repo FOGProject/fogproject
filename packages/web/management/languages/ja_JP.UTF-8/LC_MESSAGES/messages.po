@@ -16653,6 +16653,10 @@ msgid "The source server refused the token (HTTP %d)."
 msgstr "ID プロバイダーがサインインを拒否しました（%s）"
 
 #, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
 msgid "The source server sent a list that cannot be read."
 msgstr "存在せず、作成することもできません"
 

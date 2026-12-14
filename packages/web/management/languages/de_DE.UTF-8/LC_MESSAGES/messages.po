@@ -18081,6 +18081,10 @@ msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
 #, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "Image ist geschützt und kann nicht gelöscht werden"
+
+#, fuzzy
 msgid "The source server sent a list that cannot be read."
 msgstr "Image ist geschützt und kann nicht gelöscht werden"
 

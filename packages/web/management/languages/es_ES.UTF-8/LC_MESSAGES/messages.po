@@ -18163,6 +18163,10 @@ msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
 #, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
 msgid "The source server sent a list that cannot be read."
 msgstr "está protegido, no se permite la eliminación"
 

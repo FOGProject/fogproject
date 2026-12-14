@@ -15703,6 +15703,9 @@ msgstr ""
 msgid "The source server refused the token (HTTP %d)."
 msgstr ""
 
+msgid "The source server sent a larger answer than this server accepts."
+msgstr ""
+
 msgid "The source server sent a list that cannot be read."
 msgstr ""
 

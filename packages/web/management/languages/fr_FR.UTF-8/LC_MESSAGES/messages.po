@@ -16644,6 +16644,10 @@ msgid "The source server refused the token (HTTP %d)."
 msgstr "Le fournisseur d'identité a refusé la connexion (%s)"
 
 #, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
+
+#, fuzzy
 msgid "The source server sent a list that cannot be read."
 msgstr "n'existe pas et ne peut être créé"
 

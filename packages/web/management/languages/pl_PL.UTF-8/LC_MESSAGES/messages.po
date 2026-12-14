@@ -16550,6 +16550,10 @@ msgid "The source server refused the token (HTTP %d)."
 msgstr "Dostawca tożsamości odrzucił logowanie (%s)"
 
 #, fuzzy
+msgid "The source server sent a larger answer than this server accepts."
+msgstr "Zgłoszona lista oprogramowania jest większa, niż serwer akceptuje."
+
+#, fuzzy
 msgid "The source server sent a list that cannot be read."
 msgstr "nie istnieje i nie można utworzyć"
 
