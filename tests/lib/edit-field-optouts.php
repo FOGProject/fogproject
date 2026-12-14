@@ -109,7 +109,21 @@ const RATCHET_OPTOUTS = [
     'UserGroup' => [
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserGroupMembers']
     ],
+    // Slice 4c. The Role permission and Task Types tabs write RolePermission
+    // rows (Role::save() raises its own EditConflict for them, 'permissions').
+    'Role' => [
+        'allperm' => ['the Administrator box writes RolePermission rows (another model)', 'tables: rolePermissions'],
+        'permission[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions'],
+        'tasktypeall' => ['the all-task-types box writes a RolePermission row (another model)', 'tables: rolePermissions'],
+        'tasktype[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions']
+    ],
+    // Slice 4c. The secrets never carry a declaration, so a 409 shows none of
+    // them. returnlocal is declared authsource and is not listed here.
     'User' => [
+        'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
+        'password_name' => ['the password confirm box, never read', 'none'],
+        'apitoken' => ['a secret (the legacy token), never declared; the post writes only the token column', 'columns: token'],
+        'authsource' => ['a read-only display, never read', 'none'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
     'Image' => [

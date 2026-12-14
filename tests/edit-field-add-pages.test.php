@@ -142,6 +142,11 @@ const PINNED = [
     // Their create markup carries no data-fog attribute.
     'software add' => '5849714b16f46eaa773eb71eba281d2bb14314e6:8284:0',
     'software addModal' => 'db1f5029ce9d8b62e1ea44378a07096983653bfa:7946:0',
+    // Taken from the slice 4b tree before slice 4c.
+    'role add' => '1b61d1c06c35de6a73ac7bcb9c25d96c5c30c18e:1829:0',
+    'role addModal' => '7e8ec1167d6764b72661cee77a5738844bf637ff:1503:0',
+    'user add' => '57f507591739a1654915e29ed403e2754a7e65dc:2917:0',
+    'user addModal' => '61a06d029e4d7768e29085a8cd5c2b69e787c843:2591:0',
     'host newPMDisplay(false)' => 'f93e31414cf256d57127c6483222b630fed17c78:1677:1',
 ];
 $pages = [
@@ -175,6 +180,11 @@ $pages = [
     'regprofile addModal' => ['FOG\\Pages\\RegProfileManagement', 'regprofile', 'addModal'],
     'software add' => ['FOG\\Pages\\SoftwareManagement', 'software', 'add'],
     'software addModal' => ['FOG\\Pages\\SoftwareManagement', 'software', 'addModal'],
+    // Slice 4c. Role's create form shares _networksInput() with its edit form.
+    'role add' => ['FOG\\Pages\\RoleManagement', 'role', 'add'],
+    'role addModal' => ['FOG\\Pages\\RoleManagement', 'role', 'addModal'],
+    'user add' => ['FOG\\Pages\\UserManagement', 'user', 'add'],
+    'user addModal' => ['FOG\\Pages\\UserManagement', 'user', 'addModal'],
     'host newPMDisplay(false)' => ['FOG\\Pages\\HostManagement', 'host', 'newPMDisplay', false, [false]],
 ];
 $got = [];
