@@ -578,6 +578,60 @@ if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
         . 'Audit::MACHINE_ACTOR, so a service row reads as a user action.';
 }
 
+/*
+ * 9. The archive tier requests (#2331, S3).
+ *
+ * A restore request and a delete request each write one row at the web page
+ * and at the API route, as the real user, with the permission the route
+ * required. Listing writes none.
+ */
+foreach ([
+    ['packages/web/src/Pages/ImageManagement.php', 'public function restoregenerationPost(', 'restoreAuditRow('],
+    ['packages/web/src/Pages/ImageManagement.php', 'public function deletegenerationPost(', 'deleteAuditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageRestore(', 'restoreAuditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageGenerationDelete(', 'deleteAuditRow('],
+] as list($path, $sig, $row)) {
+    $body = (string) methodBody(
+        (string) @file_get_contents($root . '/' . $path),
+        $sig
+    );
+    $end = strpos($body, "\n    }\n");
+    $body = false === $end ? $body : substr($body, 0, $end);
+    $checks++;
+    if ('' === $body) {
+        $failures[] = "could not locate $sig in $path; this test cannot "
+            . 'check what it cannot find';
+        continue;
+    }
+    $checks++;
+    if (false === strpos($body, 'Audit::record(')
+        || false === strpos($body, 'ImageGenerations::' . $row)
+    ) {
+        $failures[] = "$path $sig does not record its request with "
+            . 'Audit::record(ImageGenerations::' . $row . '...). A restore '
+            . 'or delete an administrator asked for would leave no row.';
+    }
+}
+$generations = (string) @file_get_contents(
+    $root . '/packages/web/src/Util/ImageGenerations.php'
+);
+foreach ([
+    'restoreAuditRow' => ['IMAGE_GENERATION_RESTORE_REQUESTED', 'image.create'],
+    'deleteAuditRow' => ['IMAGE_GENERATION_DELETE_REQUESTED', 'image.delete'],
+] as $fn => list($const, $perm)) {
+    $body = (string) methodBody($generations, 'public static function ' . $fn . '(');
+    $end = strpos($body, "\n    }\n");
+    $body = false === $end ? $body : substr($body, 0, $end);
+    $checks++;
+    if (false === strpos($body, 'Audit::' . $const)
+        || false === strpos($body, "'permission' => '" . $perm . "'")
+        || false !== strpos($body, "'createdBy'")
+    ) {
+        $failures[] = "ImageGenerations::$fn() does not build an Audit::$const "
+            . "row with the $perm permission and no createdBy.";
+    }
+}
+
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");
     foreach ($failures as $f) {

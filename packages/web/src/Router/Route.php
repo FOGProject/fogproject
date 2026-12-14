@@ -71,6 +71,7 @@ use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Webhook\Endpoints;
@@ -4067,6 +4068,14 @@ class Route extends FOGBase
         // again. Neither route writes a result: the service does.
         self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
         self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
+        // The archive tier (#2331, S3). The archived generations of an
+        // image: list them, ask for one to be deleted, or ask for one to be
+        // restored as a new image. The service does the work. ImageArchive
+        // and ImageRestore are not in $validClasses: these are the only
+        // entry points.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/generations', [__CLASS__, 'imageGenerations'], 'imagegenerations');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/generations/[i:gen]/restore', [__CLASS__, 'imageRestore'], 'imagerestore');
+        self::_registerRoute($r, 'DELETE', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationDelete'], 'imagegenerationdelete');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -6711,6 +6720,119 @@ class Route extends FOGBase
         self::printer(
             ['rows' => ImageIntegrity::rows((int)$id)],
             HTTPResponseCodes::HTTP_ACCEPTED
+        );
+    }
+    /**
+     * The archived generations of one image, and its restore requests.
+     *
+     * @param int $id the image
+     *
+     * @return void
+     */
+    public static function imageGenerations($id)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        if (!(new Image((int)$id))->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        self::printer(
+            ImageGenerations::listFor((int)$id),
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Asks for one archived generation to be restored as a new image.
+     *
+     * The new image is disabled until the service has rebuilt and checked
+     * every file. The answer is 202.
+     *
+     * @param int $id  the image
+     * @param int $gen the generation
+     *
+     * @return void
+     */
+    public static function imageRestore($id, $gen)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        try {
+            $body = ImageGenerations::requestRestore($Image, (int)$gen);
+        } catch (\Exception $e) {
+            self::_generationRefusal($e);
+            return;
+        }
+        // As the page does (ImageManagement::restoregenerationPost()).
+        Audit::record(
+            ImageGenerations::restoreAuditRow(
+                (int)$id,
+                $Image->get('name'),
+                (int)$gen
+            )
+        );
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * Asks for one archived generation to be deleted. The service removes it
+     * on its next pass. The answer is 202.
+     *
+     * @param int $id  the image
+     * @param int $gen the generation
+     *
+     * @return void
+     */
+    public static function imageGenerationDelete($id, $gen)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        try {
+            $body = ImageGenerations::requestDelete((int)$id, (int)$gen);
+        } catch (\Exception $e) {
+            self::_generationRefusal($e);
+            return;
+        }
+        // As the page does (ImageManagement::deletegenerationPost()).
+        Audit::record(
+            ImageGenerations::deleteAuditRow(
+                (int)$id,
+                $Image->get('name'),
+                (int)$gen
+            )
+        );
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * Answers a refusal of ImageGenerations: its exception code is the status.
+     *
+     * @param \Exception $e the refusal
+     *
+     * @return void
+     */
+    private static function _generationRefusal(\Exception $e)
+    {
+        $status = (int)$e->getCode();
+        $names = [404 => 'not_found', 409 => 'conflict'];
+        if (!isset($names[$status])) {
+            $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        self::refuse(
+            $status,
+            'imagegeneration.' . ($names[$status] ?? 'failed'),
+            $e->getMessage()
         );
     }
     /**

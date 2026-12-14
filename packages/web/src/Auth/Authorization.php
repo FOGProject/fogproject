@@ -312,7 +312,13 @@ class Authorization extends FOGBase
             // on the base method like requestpin. image.edit on both verbs:
             // it makes every storage node rehash the image's files, which is
             // an action on the image and not a read.
-            'verifyimage' => 'image.edit'
+            'verifyimage' => 'image.edit',
+            // The archive tier (#2331, S3). POST only, each anchored on the
+            // base method like verifyimage. Listing is reading the image;
+            // restoring makes a new image; deleting removes history.
+            'generations' => 'image.view',
+            'restoregeneration' => 'image.create',
+            'deletegeneration' => 'image.delete'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
@@ -575,6 +581,10 @@ class Authorization extends FOGBase
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
         'imageverify' => 'image.edit',
+        // The archive tier (#2331, S3): list, restore as a new image, delete.
+        'imagegenerations' => 'image.view',
+        'imagerestore' => 'image.create',
+        'imagegenerationdelete' => 'image.delete',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.

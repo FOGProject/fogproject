@@ -454,6 +454,11 @@ $expected = [
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
     'contentTransfers.ctAPITokenID',
+    // A restore request of the archive tier (schema 563, #2331). satellite,
+    // CASCADE: a row belongs to the image it came from and to the image it
+    // made.
+    'imageRestore.irSourceImageID',
+    'imageRestore.irNewImageID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',
