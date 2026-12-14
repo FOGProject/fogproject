@@ -94,17 +94,33 @@ function efdBoot($label)
             $pdo->exec($spec['create']);
         }
     }
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'field-tester', 'x')");
+    efdBind($pdo, $database);
+    return $pdo;
+}
+
+/**
+ * Bind the framework to a scratch database and sign in user 1, who may do
+ * anything. User 1 must already be a row in that database.
+ *
+ * efdBoot() calls it after it builds the database. A child process that
+ * shares the parent's database calls it after FogTestHarness::boot().
+ *
+ * @param \PDO   $pdo      the connection to the scratch database
+ * @param string $database the scratch database's name
+ *
+ * @return void
+ */
+function efdBind(\PDO $pdo, $database)
+{
     FogTestHarness::setStatic(PDODB::class, '_link', $pdo);
     FogTestHarness::setStatic(PDODB::class, '_dbName', $database);
     FogTestHarness::setStatic('FOGBase', 'DB', new PDODB());
-
-    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'field-tester', 'x')");
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     $_SESSION = [];
-    return $pdo;
 }
 
 /**
