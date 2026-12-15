@@ -327,6 +327,8 @@ class Registration extends FOGBase
             $this->_useSyntheticMac($smbios);
         }
         if ($action === 'attach') {
+            // Attach only a MAC no other host owns: addMAC() would move it.
+            $macs = $this->_dropOwnedMacs($SmbiosHost, $macs);
             Audit::record([
                 'type' => 'host.register',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
@@ -334,15 +336,39 @@ class Registration extends FOGBase
                 'subjectID' => $smbiosID,
                 'subjectLabel' => (string)$SmbiosHost->get('name'),
                 'renderable' => 1,
-                'text' => sprintf(
-                    'firmware identity: attached %s',
-                    implode(',', $macs)
-                )
+                'text' => $macs
+                    ? sprintf('firmware identity: attached %s', implode(',', $macs))
+                    : 'firmware identity: attached none (every MAC is owned by another host)'
             ]);
-            $SmbiosHost->addMAC($macs);
+            if ($macs) {
+                $SmbiosHost->addMAC($macs);
+            }
             self::$Host = $SmbiosHost;
         }
         return $action;
+    }
+    /**
+     * Drops the MACs that another host owns.
+     *
+     * addMAC() moves a MAC from the host that owns it. A registration
+     * must not take an additional MAC from another host.
+     *
+     * @param Host  $host the host the MACs would go to
+     * @param array $macs the MACs to filter
+     *
+     * @return array
+     */
+    private function _dropOwnedMacs(Host $host, array $macs)
+    {
+        $owned = $host->macsOwnedElsewhere($macs);
+        return array_values(
+            array_filter(
+                $macs,
+                function ($mac) use ($owned) {
+                    return !in_array(Host::macToLower($mac), $owned, true);
+                }
+            )
+        );
     }
     /**
      * Give a new machine on a shared adapter its one MAC.
@@ -540,7 +566,9 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC($this->MACs);
+            self::$Host->addMAC(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1003,7 +1031,9 @@ class Registration extends FOGBase
             // Only after the save, as in _quickReg() and _fullReg():
             // addMAC() writes the hostMAC rows at once with the id the
             // object holds. Without it the secondary MACs were dropped.
-            self::$Host->addMAC($this->MACs);
+            self::$Host->addMAC(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1065,7 +1095,9 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC($this->MACs);
+            self::$Host->addMAC(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),

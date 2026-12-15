@@ -94,6 +94,11 @@ if ($sqlite) {
         . " `irState` varchar(16) NOT NULL DEFAULT 'queued', `irChecked` varchar(16) NOT NULL DEFAULT '',"
         . " `irMessage` varchar(255) NOT NULL DEFAULT '', `irCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     );
+    $pdo->exec(
+        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL PRIMARY KEY,'
+        . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
+        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -114,9 +119,9 @@ if ($sqlite) {
         $pass,
         [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
     );
-    // The two tables as the installer makes them: steps 558 and 519.
+    // The tables as the installer makes them: steps 558, 519, 564 and 566.
     $schema = (string)file_get_contents($repo . '/packages/web/commons/schema.php');
-    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore'] as $step => $table) {
+    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore', '566' => 'imageArchiveStats'] as $step => $table) {
         if (!preg_match('/\n\/\/ ' . $step . '\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
             fwrite(STDERR, "FAIL: step $step not found in schema.php\n");
             exit(1);
@@ -244,6 +249,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
@@ -457,6 +463,43 @@ function chunkShas(string $data): array
     }
     unlink($file);
     return $shas;
+}
+
+/**
+ * The distinct chunks of some generations, counted from the chunker and
+ * not from the store: [how many, their bytes].
+ */
+function uniqueChunks(array $generations): array
+{
+    $unique = [];
+    foreach ($generations as $files) {
+        foreach ($files as $data) {
+            $file = (string)tempnam(sys_get_temp_dir(), 'aiv-chunks-');
+            file_put_contents($file, $data);
+            foreach ((new ImageChunker(dirname($file)))->chunks($file) as $chunk) {
+                $unique[$chunk[2]] = $chunk[1];
+            }
+            unlink($file);
+        }
+    }
+    return [count($unique), (int)array_sum($unique)];
+}
+
+/**
+ * The imageArchiveStats rows: nodeID => [chunks, bytes, logical, at].
+ */
+function statsRows(\PDO $pdo): array
+{
+    $rows = [];
+    foreach ($pdo->query('SELECT * FROM `imageArchiveStats` ORDER BY `iasNodeID`') as $row) {
+        $rows[(int)$row['iasNodeID']] = [
+            (int)$row['iasChunks'],
+            (int)$row['iasBytes'],
+            (int)$row['iasLogical'],
+            (int)$row['iasAt']
+        ];
+    }
+    return $rows;
 }
 
 /**
@@ -729,10 +772,65 @@ $t->check(
     $storeB === storeMap($root) && everyListedChunkStored($root)
         && is_dir($root . '/.chunks/fog-aivA/archive/7/2') && is_dir($root . '/.chunks/fog-aivA/archive/7/3')
 );
+// S6: the sweep writes stats.json. Generations 2 and 3 share most chunks:
+// bytes is the distinct chunk bytes, logical is both generations whole.
+$stats = ImageArchiveStore::readStats($root, 'fog-aivA');
+list($uniqueCount, $uniqueBytes) = uniqueChunks([$gen2, $gen3]);
+$logical = array_sum(array_map('strlen', $gen2)) + array_sum(array_map('strlen', $gen3));
+$t->check(
+    'the sweep writes stats.json: chunks and bytes are the distinct chunks of generations 2 and 3, logical is both sizes (got ' . json_encode($stats) . ')',
+    null !== $stats && $uniqueCount === $stats['chunks'] && $uniqueBytes === $stats['bytes']
+        && $logical === $stats['logical'] && $stats['bytes'] < $logical
+        && $stats['at'] > 0 && $stats['at'] <= \time()
+);
 $t->check(
     'a sweep with the same inputs is not run again on the next pass',
     null === aivCycle($svc)
 );
+// The pass copies the file into one row for each of this machine's node rows
+// on the ftppath (3 and 4), and none for node 5, which shares the ftppath
+// but is not this machine's.
+$want = [$stats['chunks'], $stats['bytes'], $stats['logical'], $stats['at']];
+$t->check(
+    'the pass writes the statistics row of nodes 3 and 4, and none for node 5 (got ' . json_encode(statsRows($pdo)) . ')',
+    [3 => $want, 4 => $want] === statsRows($pdo)
+);
+// A row whose iasAt equals the file's `at` is not written again.
+$pdo->exec('UPDATE `imageArchiveStats` SET `iasChunks` = 999 WHERE `iasNodeID` = 3');
+aivCycle($svc);
+$t->check(
+    'with the file\'s `at` unchanged, the pass writes no row',
+    999 === (statsRows($pdo)[3][0] ?? null)
+);
+// A new `at` (the next sweep) writes both rows again.
+$statsFile = $root . '/.chunks/fog-aivA/stats.json';
+$newer = ['chunks' => 5, 'bytes' => 50, 'logical' => 500, 'at' => $stats['at'] + 60];
+file_put_contents($statsFile, json_encode($newer));
+aivCycle($svc);
+$t->check(
+    'a new `at` in stats.json writes the row of both nodes again',
+    [3 => [5, 50, 500, $stats['at'] + 60], 4 => [5, 50, 500, $stats['at'] + 60]] === statsRows($pdo)
+);
+// The reader takes only ints of 0 or more, from a regular file of at most
+// 1 MiB, never through a link.
+$bad = [
+    'a negative value' => json_encode(['chunks' => -1] + $newer),
+    'a string value' => json_encode(['bytes' => '50'] + $newer),
+    'a float value' => json_encode(['logical' => 1.5] + $newer),
+    'a missing key' => json_encode(['chunks' => 5, 'bytes' => 50, 'logical' => 500]),
+    'not JSON' => 'nope',
+    'over 1 MiB' => json_encode($newer + ['pad' => str_repeat('x', 1048576)])
+];
+foreach ($bad as $label => $text) {
+    file_put_contents($statsFile, $text);
+    $t->check("readStats() refuses stats.json with $label", null === ImageArchiveStore::readStats($root, 'fog-aivA'));
+}
+unlink($statsFile);
+file_put_contents($work . '/stats-target.json', json_encode($newer));
+symlink($work . '/stats-target.json', $statsFile);
+$t->check('readStats() refuses a stats.json that is a link', null === ImageArchiveStore::readStats($root, 'fog-aivA'));
+unlink($statsFile);
+file_put_contents($statsFile, json_encode($newer));
 // The recipes depend on the store alone.
 aivRmTree($root . '/img7');
 $t->check(

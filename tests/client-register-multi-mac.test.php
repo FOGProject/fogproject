@@ -134,6 +134,9 @@ namespace {
         /** @var array */
         public static $post = [];
 
+        /** @var int extra hostMAC rows written by the last registerHost() */
+        public static $rowsWritten = 0;
+
         /**
          * @param int    $type INPUT_GET or INPUT_POST
          * @param string $name the field name
@@ -178,8 +181,9 @@ namespace {
      *
      * @return array
      */
-    function registerHost($db, $hostname, array $macs)
+    function registerHost($db, $hostname, array $macs, array $owned = [])
     {
+        FogTestRequestInput::$rowsWritten = 0;
         FogTestRequestInput::$get = [
             'hostname' => $hostname,
             'mac' => implode('|', $macs),
@@ -189,7 +193,27 @@ namespace {
         FogTestRequestInput::$post = [];
 
         $db->log = [];
-        $db->responder = function ($sql, $params = []) {
+        $db->responder = function ($sql, $params = []) use ($owned) {
+            // Host::macsOwnedElsewhere(): the bound MACs another host owns.
+            if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
+                && false !== strpos($sql, '`hmHostID` <> :id')
+            ) {
+                $rows = [];
+                foreach ($params as $value) {
+                    if (in_array($value, $owned, true)) {
+                        $rows[] = ['hmMAC' => $value];
+                    }
+                }
+                return $rows;
+            }
+            // Counts the extra MAC rows addMAC() writes (one hostID_N each).
+            if (0 === stripos(ltrim($sql), 'INSERT INTO `hostMAC`')) {
+                foreach (array_keys($params) as $key) {
+                    if (1 === preg_match('/^hostID_\d+$/', $key)) {
+                        ++FogTestRequestInput::$rowsWritten;
+                    }
+                }
+            }
             // globalSettings: FOG_ENFORCE_HOST_CHANGES,
             // FOG_QUICKREG_MAX_PENDING_MACS and (from parseMacList())
             // FOG_QUICKREG_PENDING_MAC_FILTER. None of them need a real
@@ -321,6 +345,30 @@ namespace {
     $t->check(
         'registering with a single MAC still completes',
         ['complete' => true] === $payload
+    );
+
+    // ------------------------------------------------------------------
+    // Row 45: a new pending host does not take an additional MAC another
+    // host owns. addMAC() would move it. The reply is unchanged.
+    // ------------------------------------------------------------------
+    $payload = registerHost($db, 'ownedextra', $macs);
+    $t->check(
+        'control: three free MACs write two extra hostMAC rows (got ' . FogTestRequestInput::$rowsWritten . ')',
+        ['complete' => true] === $payload && 2 === FogTestRequestInput::$rowsWritten
+    );
+    $payload = registerHost($db, 'ownedextra', $macs, ['00:11:22:33:44:02']);
+    $t->check(
+        'a new host with one owned extra completes',
+        ['complete' => true] === $payload
+    );
+    $t->check(
+        'a new host with one owned extra writes only the free extra (got ' . FogTestRequestInput::$rowsWritten . ')',
+        1 === FogTestRequestInput::$rowsWritten
+    );
+    registerHost($db, 'ownedextra', $macs, ['00:11:22:33:44:02', '00:11:22:33:44:03']);
+    $t->check(
+        'a new host whose extras are all owned writes no extra row (got ' . FogTestRequestInput::$rowsWritten . ')',
+        0 === FogTestRequestInput::$rowsWritten
     );
 
     $t->finish();

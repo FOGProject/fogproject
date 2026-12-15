@@ -433,10 +433,13 @@
                 + $.escapeHtml((r.protected ? genI18n.unprotect : genI18n.protect) || '')
                 + '</button> ';
         }
+        // The size the restore needs rides on the button for its confirm
+        // (S6); '' when the generation has no manifest.
         if (genCanRestore && r.state === 'archived') {
             html += '<button type="button" '
                 + 'class="btn btn-primary btn-sm image-generation-restore" '
-                + 'data-generation="' + gen + '">'
+                + 'data-generation="' + gen + '" '
+                + 'data-restore-size="' + $.escapeHtml(r.restoreSize || '') + '">'
                 + $.escapeHtml(genI18n.restore || '') + '</button>';
         }
         return html;
@@ -556,9 +559,20 @@
 
     if (genTable.length) {
         genTab.on('shown.bs.tab', loadGenerations);
+        // Restore asks first, and names the free space it needs on the
+        // storage node when the manifest gives the size (S6).
         genTable.on('click', '.image-generation-restore', function(e) {
             e.preventDefault();
-            generationAction('restoregeneration', $(this));
+            var btn = $(this),
+                gen = parseInt(btn.data('generation'), 10) || 0,
+                size = String(btn.attr('data-restore-size') || ''),
+                text = size === ''
+                    ? String(genI18n.confirmRestoreNoSize || '')
+                    : String(genI18n.confirmRestore || '').replace('{size}', size);
+            if (!window.confirm(text.replace('{generation}', gen))) {
+                return;
+            }
+            generationAction('restoregeneration', btn);
         });
         genTable.on('click', '.image-generation-protect', function(e) {
             e.preventDefault();

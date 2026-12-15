@@ -1723,7 +1723,11 @@ class ImageManagement extends FOGPage
             'loadFail' => _('Unable to load the generations of this image.'),
             'restore' => _('Restore'),
             'delete' => _('Delete'),
-            'confirmDelete' => _('Delete generation {generation} of this image? It cannot be restored afterward.')
+            'confirmDelete' => _('Delete generation {generation} of this image? It cannot be restored afterward.'),
+            // S6: the free space the restore needs, when the manifest gives
+            // the sizes; with no manifest, only the question.
+            'confirmRestore' => _('Restore generation {generation} as a new image? It needs about {size} free on the storage node.'),
+            'confirmRestoreNoSize' => _('Restore generation {generation} as a new image?')
         ];
     }
     /**
