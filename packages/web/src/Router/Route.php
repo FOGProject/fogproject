@@ -11078,6 +11078,9 @@ class Route extends FOGBase
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
         self::_assertUserPassword($classname, $vars);
+        // The bulk edit is checked too: a node edit that moves the node
+        // needs a new password, as on the edit page.
+        self::_assertStorageNodePassword($class, $classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -13057,6 +13060,41 @@ class Route extends FOGBase
                 $error,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('password', 'validation.invalid', $error)
+            );
+        }
+    }
+    /**
+     * Refuses a storage node edit that moves the node with no new password.
+     *
+     * The same rule as the edit page (StorageNode::targetChangeRefusal()):
+     * a changed address, user, SSH port or FTP port needs a new non-empty
+     * password, or the stored one would go to the new target. A field the
+     * body does not name keeps its stored value.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertStorageNodePassword($class, $classname, $vars)
+    {
+        if ('storagenode' !== $classname || !$class instanceof StorageNode) {
+            return;
+        }
+        $pass = isset($vars->pass) ? trim((string)$vars->pass) : '';
+        $error = $class->targetChangeRefusal(
+            '' === $pass,
+            isset($vars->ip) ? trim((string)$vars->ip) : $class->get('ip'),
+            isset($vars->user) ? trim((string)$vars->user) : $class->get('user'),
+            isset($vars->sshport) ? $vars->sshport : $class->get('sshport'),
+            isset($vars->ftpport) ? $vars->ftpport : $class->get('ftpport')
+        );
+        if (null !== $error) {
+            self::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('pass', 'validation.invalid', $error)
             );
         }
     }
@@ -18382,23 +18420,71 @@ class Route extends FOGBase
                 );
             }
         }
-        foreach ($classes->data as &$c) {
-            $c = self::getClass($classname, $c->id);
-            // Mirrors edit(), so one object behaves the same through
-            // PUT /{class}/join as through PUT /{class}/{id}. GH-1950.
-            self::_assertEditName($c, $classname, $vars);
-            self::_assertTaskTypeOf($c, $classname);
-            self::_applyEditFields($c, $classname, $classVars, $vars);
-            self::_assertTaskTypeOf($c, $classname);
-            self::_applyJoiningAssociations($c, $classname, $vars);
-            // Store the data and recreate.
-            // If failed present so.
-            if (!$c->save()) {
-                self::sendResponse(
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                );
+        // One transaction for every object (scorecard row 66): a clash, or
+        // any other failure, on object N rolls back objects 1 to N-1, so a
+        // 409 means nothing changed. The history and audit rows save() writes
+        // are rows in the same database, so they roll back with it. A refusal
+        // that ends the request with exit (_assertEditName() and the checks
+        // in _applyEditFields() call setErrorMessage()) leaves the
+        // transaction open; the shutdown function rolls it back.
+        register_shutdown_function(
+            static function () {
+                try {
+                    self::$DB->link()->rollBack();
+                } catch (\Throwable $ignored) {
+                    // No open transaction to roll back.
+                }
             }
-            unset($c);
+        );
+        $saveFailed = false;
+        try {
+            self::$DB->transaction(
+                static function () use (
+                    $classes,
+                    $classname,
+                    $classVars,
+                    $vars,
+                    &$saveFailed
+                ) {
+                    foreach ($classes->data as &$c) {
+                        $c = self::getClass($classname, $c->id);
+                        // Mirrors edit(), so one object behaves the same
+                        // through PUT /{class}/join as through
+                        // PUT /{class}/{id}. GH-1950.
+                        self::_assertEditName($c, $classname, $vars);
+                        self::_assertTaskTypeOf($c, $classname);
+                        self::_applyEditFields(
+                            $c,
+                            $classname,
+                            $classVars,
+                            $vars
+                        );
+                        self::_assertTaskTypeOf($c, $classname);
+                        self::_applyJoiningAssociations(
+                            $c,
+                            $classname,
+                            $vars
+                        );
+                        // Store the data and recreate.
+                        // If failed present so.
+                        if (!$c->save()) {
+                            $saveFailed = true;
+                            throw new \RuntimeException('save failed');
+                        }
+                        unset($c);
+                    }
+                }
+            );
+        } catch (\RuntimeException $e) {
+            // Rolled back. Any other failure (DuplicateKey, a PDOException)
+            // is rolled back by transaction() and reaches joining() as it
+            // did before.
+            if (!$saveFailed) {
+                throw $e;
+            }
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
     }
     /**

@@ -258,6 +258,43 @@ class StorageNode extends FOGController
         return $this->get('storagegroup');
     }
     /**
+     * The refusal for an edit that moves the node and sends no new password.
+     *
+     * The stored password never goes to a changed target: with no new
+     * password, a new address, user, SSH port or FTP port is refused.
+     * Replication sends the password to ip:ftpport, so a new FTP port is a
+     * new target too. The edit page and the REST edit both call this, so the
+     * rule and its message cannot drift.
+     *
+     * @param bool   $passKept Whether the edit carries no new password.
+     * @param string $ip       The address the edit sets.
+     * @param string $user     The user the edit sets.
+     * @param int    $sshPort  The SSH port the edit sets.
+     * @param int    $ftpPort  The FTP port the edit sets.
+     *
+     * @return string|null The message, or null when the edit is allowed.
+     */
+    public function targetChangeRefusal(
+        $passKept,
+        $ip,
+        $user,
+        $sshPort,
+        $ftpPort
+    ) {
+        if (!$passKept) {
+            return null;
+        }
+        if ((string)$ip === (string)$this->get('ip')
+            && (string)$user === (string)$this->get('user')
+            && (int)$sshPort === (int)$this->get('sshport')
+            && (int)$ftpPort === (int)$this->get('ftpport')
+        ) {
+            return null;
+        }
+
+        return _('Type the password again to change the node address, user, SSH port or FTP port.');
+    }
+    /**
      * The SSH port to use for this node.
      *
      * The node's own port when set, else FOG_SSH_PORT, else 22. 0 on the

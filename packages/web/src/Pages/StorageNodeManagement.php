@@ -1570,17 +1570,16 @@ class StorageNodeManagement extends FOGPage
         // field blank, a new address, user, SSH port or FTP port is refused
         // before any connection is made. Replication sends the password to
         // ip:ftpport, so a new FTP port is a new target too.
-        if ($passKept
-            && (
-                $ip !== (string)$this->obj->get('ip')
-                || $user !== (string)$this->obj->get('user')
-                || (int)$sshPort !== (int)$this->obj->get('sshport')
-                || (int)$ftpPort !== (int)$this->obj->get('ftpport')
-            )
-        ) {
-            throw new \Exception(
-                _('Type the password again to change the node address, user, SSH port or FTP port.')
-            );
+        // The rule lives in StorageNode, so the REST edit applies the same one.
+        $refusal = $this->obj->targetChangeRefusal(
+            $passKept,
+            $ip,
+            $user,
+            $sshPort,
+            $ftpPort
+        );
+        if (null !== $refusal) {
+            throw new \Exception($refusal);
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
