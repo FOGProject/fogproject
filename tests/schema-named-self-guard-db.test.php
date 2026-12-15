@@ -118,7 +118,7 @@ $guardRun = static function (array $steps) use ($exec, $sink): ?string {
     // The codes _runStatement() tolerates. A step that guards itself never
     // reaches one: the real runner hides the failure, so a guard that did not
     // hold would pass here too. The code is reset before each statement, so
-    // the one read afterwards is this statement's own (PDODB sets errorCode on
+    // the one read afterward is this statement's own (PDODB sets errorCode on
     // a failed query and never clears it). A callable's inner queries count.
     $skip = [1050, 1054, 1060, 1061, 1062, 1091];
     $db = FogTestHarness::getStatic('FOGBase', 'DB');
