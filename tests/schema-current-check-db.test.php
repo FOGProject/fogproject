@@ -122,7 +122,7 @@ $pdo->exec('DROP TABLE `schemaNamedSteps`');
 $pdo->exec(Schema::NAMED_LEDGER_DDL);
 $pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh1-a'), ('gh2-b')");
 $t->check('a real handle reads current again', true === $current());
-FogTestHarness::setStatic('FOGBase', 'DB', new stdClass());
+FogTestHarness::setStatic('FOGBase', 'DB', new \stdClass());
 $t->check('a handle that is not a PDODB: not current', false === $current());
 FogTestHarness::setStatic('FOGBase', 'DB', $pdodb);
 

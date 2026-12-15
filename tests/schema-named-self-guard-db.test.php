@@ -24,9 +24,11 @@
  * that adds one to a setting on every run is reported, and a step that needs
  * a row another step seeds is reported until it names that step.
  *
- * The shipped commons/schema-named.php is checked last. With no step in it
- * nothing is built, so the test is quick; with a step in it, the cutoff is
- * built by running the positional steps, as the upgrade rehearsal does.
+ * The shipped commons/schema-named.php is checked last, on the cutoff built
+ * by running the positional steps, as the upgrade rehearsal does. With no
+ * step shipped, a realistic fixture step stands in, so the build and the
+ * guard run every time. FOG_SELF_GUARD_NAMED_FILE reads another steps file
+ * instead of the shipped one.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP.
  *
@@ -77,7 +79,7 @@ $guardClone = static function (string $from, string $to) use ($pdo, &$guardDbs) 
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
     $tables = $pdo->query(
         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$from' AND TABLE_TYPE = 'BASE TABLE'"
-    )->fetchAll(PDO::FETCH_COLUMN);
+    )->fetchAll(\PDO::FETCH_COLUMN);
     foreach ($tables as $table) {
         $pdo->exec("CREATE TABLE `$to`.`$table` LIKE `$from`.`$table`");
         $pdo->exec("INSERT INTO `$to`.`$table` SELECT * FROM `$from`.`$table`");
@@ -94,14 +96,14 @@ $guardSnapshot = static function (string $db) use ($pdo): array {
     $out = [];
     $tables = $pdo->query(
         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db' AND TABLE_TYPE = 'BASE TABLE'"
-    )->fetchAll(PDO::FETCH_COLUMN);
+    )->fetchAll(\PDO::FETCH_COLUMN);
     foreach ($tables as $table) {
         if ('schemaNamedSteps' === $table) {
             continue;
         }
-        $create = (string)$pdo->query("SHOW CREATE TABLE `$db`.`$table`")->fetch(PDO::FETCH_NUM)[1];
+        $create = (string)$pdo->query("SHOW CREATE TABLE `$db`.`$table`")->fetch(\PDO::FETCH_NUM)[1];
         $create = preg_replace('/ AUTO_INCREMENT=\d+/', '', $create);
-        $sum = $pdo->query("CHECKSUM TABLE `$db`.`$table`")->fetch(PDO::FETCH_ASSOC)['Checksum'];
+        $sum = $pdo->query("CHECKSUM TABLE `$db`.`$table`")->fetch(\PDO::FETCH_ASSOC)['Checksum'];
         $out[$table] = $create . '|' . $sum;
     }
     return $out;
@@ -298,24 +300,56 @@ $got = $guardProblems($fixtureDb, [[
 $t->check('fixture: a statement that is not SQL fails the step', count($got) >= 1 && false !== strpos($got[0], 'gh5-broken'));
 $pdo->exec("USE `$fixtureDb`");
 
-// The shipped steps. Nothing is built when there is none.
-$shipped = Schema::namedSteps();
-if ($shipped) {
-    require __DIR__ . '/lib/rehearsal-runner.php';
-    $base = 'fog_named_' . getmypid();
-    $pdo->exec("USE `$base`");
-    $built = (new RehearsalRunner())->run(0, FOG_SCHEMA);
-    $t->check(
-        'the positional steps build the cutoff: ' . implode('; ', $built['errors']),
-        [] === $built['errors'] && FOG_SCHEMA === $built['landed']
-    );
-    $problems = $guardProblems($base, $shipped);
-    $t->check(
-        'every shipped named step guards itself' . ($problems ? ': ' . implode('; ', $problems) : ''),
-        [] === $problems
-    );
+// The shipped steps, on the real cutoff. FOG_SELF_GUARD_NAMED_FILE points the
+// read at another steps file, to try this path with a step that is not shipped.
+// With no shipped step, a fixture step stands in, so the cutoff build and the
+// guard run on every CI run. One build of the cutoff, shared by every check.
+$envFile = getenv('FOG_SELF_GUARD_NAMED_FILE');
+if (false !== $envFile && '' !== $envFile) {
+    Schema::$namedFile = $envFile;
 } else {
-    $t->check('no named step ships yet, so there is nothing to build', [] === Schema::namedFileProblems());
+    Schema::$namedFile = null;
 }
+$shipped = Schema::namedSteps();
+$source = 'every shipped named step';
+if (!$shipped) {
+    $files = [namedFixture(namedRealisticSteps())];
+    $shipped = Schema::namedSteps();
+    $source = 'the fixture named step';
+}
+
+// schema.php names constants the installer defines (TFTP_HOST, STORAGE_* ...).
+// The collector holds the one list of them. Its own autoloader, which stubs
+// every unknown class, is taken off again: it would hide a real load failure.
+$loaders = spl_autoload_functions();
+require_once __DIR__ . '/lib/fog-schema-collector.php';
+foreach (array_slice(spl_autoload_functions(), count($loaders)) as $loader) {
+    spl_autoload_unregister($loader);
+}
+fogDefineSchemaPlaceholders(dirname(__DIR__) . '/packages/web/commons/schema.php');
+
+// The session the cutoff and the steps run in has no sql_mode, as the
+// rehearsal's own comment says the application's connection has. A strict
+// session refuses positional steps (1292 at step 320) that the application
+// accepts, and the test is about the named steps, not those.
+$pdo->exec("SET SESSION sql_mode=''");
+
+require_once __DIR__ . '/lib/rehearsal-runner.php';
+$base = 'fog_named_' . getmypid();
+$pdo->exec("USE `$base`");
+$built = (new RehearsalRunner())->run(0, FOG_SCHEMA);
+$t->check(
+    'the positional steps build the cutoff: ' . implode('; ', $built['errors']),
+    [] === $built['errors'] && FOG_SCHEMA === $built['landed']
+);
+$problems = $guardProblems($base, $shipped);
+$t->check(
+    "$source guards itself" . ($problems ? ': ' . implode('; ', $problems) : ''),
+    [] === $problems
+);
+foreach ($files ?? [] as $f) {
+    unlink($f);
+}
+Schema::$namedFile = null;
 
 $t->finish();

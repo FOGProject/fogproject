@@ -60,10 +60,10 @@ $sink = new NamedErrorSink();
 $exec = namedExecutor($sink);
 $ledger = static function () use ($pdo) {
     return $pdo->query('SELECT `snsID` FROM `schemaNamedSteps` ORDER BY `snsAppliedAt`, `snsID`')
-        ->fetchAll(PDO::FETCH_COLUMN);
+        ->fetchAll(\PDO::FETCH_COLUMN);
 };
 $tables = static function () use ($pdo) {
-    return $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+    return $pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_COLUMN);
 };
 
 // No ledger table yet: the run creates it. Nothing is pending, so nothing runs.

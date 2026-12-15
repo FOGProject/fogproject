@@ -197,6 +197,11 @@ $storageRequired = [
     // one INSERT ... ON DUPLICATE KEY UPDATE that always names the step and
     // the hash. A row without either is meaningless, so both stay bare.
     'schemasteps' => ['ssstep' => true, 'sshash' => true],
+    // Another raw-SQL store, not a model: Schema::recordNamed() writes it with
+    // one INSERT that always names the step ID, and the updater creates it
+    // from Schema::NAMED_LEDGER_DDL. The ID is the primary key and the
+    // identity of the row, so it stays bare on purpose.
+    'schemanamedsteps' => ['snsid' => true],
     // Another raw-SQL store, not a model: RecycleBin::_captureOne() writes it
     // with one INSERT that always names the type, the name, the snapshot and
     // the time (#2445). A row without the snapshot could not be restored, so

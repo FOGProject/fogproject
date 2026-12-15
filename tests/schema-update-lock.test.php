@@ -54,11 +54,11 @@ $t = new FogChecks();
 $db = 'fog_named_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
-$other = new PDO(
+$other = new \PDO(
     preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')) . ';dbname=' . $db,
     false === $user ? 'root' : $user,
     false === $pass ? '' : $pass,
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 $grab = static function (PDO $c, string $name) {
     return (int)$c->query('SELECT GET_LOCK(' . $c->quote($name) . ', 0)')->fetchColumn();

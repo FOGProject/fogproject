@@ -290,22 +290,13 @@ spl_autoload_register(
  */
 function fogCollectSchemaSteps($schemaFile, $databaseName, $fogSchema)
 {
-    // Guarded because these are one-shot and a caller may have set its own.
     if (!defined('DATABASE_NAME')) {
         define('DATABASE_NAME', $databaseName);
     }
     if (!defined('FOG_SCHEMA')) {
         define('FOG_SCHEMA', $fogSchema);
     }
-    if (!defined('DS')) {
-        define('DS', '/');
-    }
-    foreach (fogDiscoverConstants($schemaFile) as $name) {
-        if (defined($name)) {
-            continue;
-        }
-        define($name, '');
-    }
+    fogDefineSchemaPlaceholders($schemaFile);
 
     SchemaCollector::$DB = new SchemaStubDB();
     $collector = new SchemaCollector();
@@ -322,5 +313,29 @@ function fogCollectSchemaSteps($schemaFile, $databaseName, $fogSchema)
             . "  teach SchemaStub about it -- do not delete the assertion.\n"
         );
         exit(1);
+    }
+}
+
+/**
+ * Define an inert placeholder for every constant commons/schema.php names that
+ * is not defined yet: DS, and each bare constant fetch (TFTP_HOST, STORAGE_*,
+ * FOG_MULTICAST_MAX_SESSIONS ...), which the installer defines on a real
+ * server. A caller that runs schema.php for real calls this first. It never
+ * redefines a constant, so a caller's own FOG_SCHEMA or DATABASE_NAME stays.
+ *
+ * @param string $schemaFile path to commons/schema.php
+ *
+ * @return void
+ */
+function fogDefineSchemaPlaceholders($schemaFile)
+{
+    if (!defined('DS')) {
+        define('DS', '/');
+    }
+    foreach (fogDiscoverConstants($schemaFile) as $name) {
+        if (defined($name)) {
+            continue;
+        }
+        define($name, '');
     }
 }

@@ -99,9 +99,59 @@ function namedExecutor(NamedErrorSink $sink): Closure
         $method->setAccessible(true);
     }
     return static function ($statement, $id, $statements) use ($method, $sink) {
-        $args = [$statement, $id, $statements, '', &$sink->errors];
+        // The server version is what update() passes, so portableDdl()
+        // rewrites for MySQL as it does on a real server.
+        $args = [
+            $statement,
+            $id,
+            $statements,
+            \FOG\Db\SchemaReconciler::serverVersion(),
+            &$sink->errors,
+        ];
         return $method->invokeArgs(null, $args);
     };
+}
+
+/**
+ * A PHP expression for a steps list with one realistic step: a table with a
+ * `longtext NOT NULL DEFAULT ''` column, and an ADD COLUMN on `hosts` that a
+ * callable guards with an information_schema check. Both are idempotent.
+ *
+ * @return string
+ */
+function namedRealisticSteps(): string
+{
+    return <<<'PHP'
+[[
+    'id' => 'gh0-self-guard-fixture',
+    'run' => function (): array {
+        return [
+            "CREATE TABLE IF NOT EXISTS `selfGuardFixture` ("
+            . "`sgID` int(11) NOT NULL AUTO_INCREMENT, "
+            . "`sgNote` longtext NOT NULL DEFAULT '', "
+            . "PRIMARY KEY (`sgID`)) ENGINE=InnoDB",
+            function () {
+                // A step file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                $db = self::$DB;
+                $res = $db->query(
+                    "SELECT COUNT(*) AS `c` FROM information_schema.COLUMNS "
+                    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hosts' "
+                    . "AND COLUMN_NAME = 'hostSelfGuardFixture'"
+                );
+                if (0 < (int)$res->fetch()->get('c')) {
+                    return true;
+                }
+                $res = $db->query(
+                    "ALTER TABLE `hosts` ADD COLUMN `hostSelfGuardFixture` "
+                    . "varchar(32) NOT NULL DEFAULT ''"
+                );
+                return false === $res->error ? true : (string)$db->error;
+            },
+        ];
+    },
+]]
+PHP;
 }
 
 /**
