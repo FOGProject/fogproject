@@ -175,6 +175,15 @@ class ImageVerify extends FOGService
      */
     protected $archiveDeletePending = [];
     /**
+     * When the last archive-claim child of each ftppath failed (#2857):
+     * ftppath => unix time. The claim is not started again before
+     * ImageArchiveStore::CLAIM_RETRY has passed, so the log gets one line per
+     * hour and not one per pass. In memory only: a restart tries again.
+     *
+     * @var int[]
+     */
+    protected $archiveClaimFailed = [];
+    /**
      * The inputs of the last archive sweep started per ftppath: ftppath =>
      * [hash of its keep list, hash of its pending folders to delete]. A
      * sweep with the same keep list, and no folder to delete or the same
@@ -1249,6 +1258,26 @@ class ImageVerify extends FOGService
             );
             return;
         }
+        // The archive is on when the global keep number is above 0 or any
+        // image has its own (#2857): one cheap read per pass. With it off
+        // nothing below makes a folder.
+        // A database error (the images.imageArchiveKeep column is missing
+        // before schema step 565, say) counts as "archive off" for this pass
+        // and is logged once; it must not abort the pass.
+        $archiveOn = (int)self::getSetting('IMAGEARCHIVEGENERATIONS') > 0;
+        if (!$archiveOn) {
+            try {
+                $archiveOn = $archives->anyImageKeeps();
+            } catch (\Throwable $e) {
+                self::outall(
+                    sprintf(
+                        ' * %s: %s',
+                        _('Archive step: the image keep numbers cannot be read; the archive counts as off this pass'),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        }
         foreach (array_unique(array_merge($after, $names)) as $ftppath) {
             try {
                 // Only one machine sweeps a folder. When the owner file
@@ -1271,6 +1300,25 @@ class ImageVerify extends FOGService
                             )
                         )
                     );
+                    continue;
+                }
+                // #2857: the capture hand-off archives only into a folder
+                // this machine has claimed, so the claim comes first. With
+                // no owner file this ftppath gets the claim child, or waits
+                // for the place or the retry time, and no other archive work
+                // this pass.
+                if ($archiveOn && !ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
+                    // Storage that is not mounted is left untouched: the
+                    // installer's mount marker (.mntcheck, which FOS also
+                    // needs) must be there, or the claim would make the
+                    // folder on the disk under an empty mountpoint. Nothing
+                    // starts and nothing is logged for it.
+                    if (!is_file(rtrim($ftppath, '/') . '/.mntcheck')) {
+                        continue;
+                    }
+                    if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
+                        $this->_archiveLast = $ftppath;
+                    }
                     continue;
                 }
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
@@ -1297,6 +1345,45 @@ class ImageVerify extends FOGService
                 );
             }
         }
+    }
+    /**
+     * Starts the archive-claim child for an ftppath, if it may (#2857): no
+     * child runs, and the last claim of this ftppath did not fail within
+     * ImageArchiveStore::CLAIM_RETRY. The child writes the owner file as the
+     * storage account; this parent writes no file.
+     *
+     * @param string $ftppath  The node's ftppath.
+     * @param string $serverDir The per-server archive folder.
+     * @param string $uuid     The FOG_UUID setting.
+     * @param int    $nodeID   A node of the ftppath.
+     *
+     * @return bool True when the child started
+     */
+    private function _archiveClaim($ftppath, $serverDir, $uuid, $nodeID)
+    {
+        if (null !== $this->chunkIndexProc
+            || time() - ($this->archiveClaimFailed[$ftppath] ?? 0) < ImageArchiveStore::CLAIM_RETRY
+        ) {
+            return false;
+        }
+        // A path can hold a control character, which would forge a log line.
+        $path = addcslashes((string)$ftppath, "\0..\37\177");
+        return $this->startChunkIndex(
+            $ftppath,
+            ['archive-claim', $serverDir, $uuid],
+            [
+                'subject' => sprintf(_('archive claim of %s'), $path),
+                'started' => sprintf(_('Archive folder claim started for %s'), $path),
+                'done' => sprintf(_('Archive folder claimed on %s'), $path),
+                'failed' => sprintf(
+                    _('Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)'),
+                    $path
+                )
+            ],
+            $nodeID,
+            0,
+            ['kind' => 'claim', 'ftppath' => $ftppath]
+        );
     }
     /**
      * The id of this machine, the identity of the archive's owner file: the
@@ -2317,6 +2404,10 @@ class ImageVerify extends FOGService
             // completes rows from .done.
             if ($ingest) {
                 $this->archiveFailed[$job['id']] = true;
+            }
+            // A failed claim (#2857) is not started again for an hour.
+            if (is_array($job) && 'claim' === $job['kind']) {
+                $this->archiveClaimFailed[$job['ftppath']] = time();
             }
             self::outall(
                 sprintf(

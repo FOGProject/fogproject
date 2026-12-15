@@ -32,8 +32,12 @@
  *     names the claim, no row. The node's id is read over the SFTP session
  *     (/etc/machine-id, else /var/lib/dbus/machine-id, else /etc/hostname);
  *     the hand-off never writes the owner file. An owner that names this
- *     machine, or no owner, archives as normal. No FOG_UUID folder name, or
- *     no machine id: the same fallback.
+ *     machine archives as normal. No FOG_UUID folder name, or no machine id:
+ *     the same fallback.
+ *  9. Setting 2, and no owner file (#2857): the node service has not claimed
+ *     the folder, so the previous copy is deleted, ONE PARTIAL says the node
+ *     has not claimed its archive folder yet, and no pending folder or row is
+ *     made.
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -170,7 +174,12 @@ function runArchive($setting, array $extraPaths = [], array $fail = [], $files =
         array_merge(['/images/img7', '/images/dev/aabbccddeeff'], $extraPaths),
         true
     );
-    \FOGTest\Ssh::$files = $files ?? ['/etc/machine-id' => "node-machine-1\n"];
+    // The default node has claimed its folder (#2857): the owner file names
+    // this machine. A test of the unclaimed folder passes its own files.
+    \FOGTest\Ssh::$files = $files ?? [
+        '/etc/machine-id' => "node-machine-1\n",
+        '/images/.chunks/fog-test-uuid/owner' => "test-uuid node-machine-1 node-host\n"
+    ];
     \FOGTest\Q::$settings = ['FOG_UUID' => $uuid];
     if (null !== $setting) {
         \FOGTest\Q::$settings['IMAGEARCHIVEGENERATIONS'] = (string)$setting;
@@ -385,6 +394,24 @@ $error = runArchive(
 $t->check(
     'setting 2, the owner file names this machine: archived as normal, no outcome',
     '' === $error && 1 === count(\FOGTest\ImageArchive::$rows) && [] === \FOGTest\Audit::$outcomes
+);
+// No owner file (#2857): the node service has not claimed the folder, so
+// nothing can ingest a pending folder there. The copy is deleted, one
+// PARTIAL says why, and no pending folder or row is made.
+$error = runArchive(2, [], [], ['/etc/machine-id' => "node-machine-1\n"]);
+$t->check(
+    'setting 2, no owner file: no pending folder, no row, the previous copy is deleted, the capture does not fail',
+    '' === $error
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && !isset(\FOGTest\Ssh::$paths[$pending])
+        && !isset(\FOGTest\Ssh::$paths['/images/.chunks/fog-test-uuid/pending'])
+        && isset(\FOGTest\Ssh::$paths['/images/img7'])
+        && [] === \FOGTest\ImageArchive::$rows
+        && [] === preg_grep('/\.chunks/', \FOGTest\Ssh::$log)
+);
+$t->check(
+    'setting 2, no owner file: ONE PARTIAL, naming that the storage node has not claimed its archive folder yet',
+    onePartial(['not archived', 'is deleted', 'the storage node has not claimed its archive folder yet'])
 );
 // The machine id comes from the first file that gives one.
 $error = runArchive(2, [], [], ['/etc/machine-id' => "\n", '/var/lib/dbus/machine-id' => "dbus-id\n", $owner => "test-uuid dbus-id h\n"]);

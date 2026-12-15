@@ -148,6 +148,13 @@ class ImageArchiveStore
      */
     const OWNER = 'owner';
     /**
+     * How many seconds the node service waits after a failed claim of a
+     * folder before it starts the claim again (#2857).
+     *
+     * @var int
+     */
+    const CLAIM_RETRY = 3600;
+    /**
      * The folder of the restores in progress, below the per-server folder
      * (#2331, S3): restore/<irID>/ and restore/<irID>.result.json.
      *
@@ -405,6 +412,42 @@ class ImageArchiveStore
             return null;
         }
         return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
+    }
+    /**
+     * Whether the owner file of a per-server folder is there, checked safely
+     * on this machine (#2857): no part of the path a link, each a real
+     * folder, the same path rules as claimedBy(). A link in the owner place
+     * counts as there, as it does in claim().
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function ownerExists(string $root, string $serverDir): bool
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return false;
+        }
+        clearstatcache();
+        return is_link($dir . '/' . self::OWNER) || file_exists($dir . '/' . self::OWNER);
+    }
+    /**
+     * Whether the owner file of a per-server folder is there on a node, over
+     * the capture hand-off's SFTP session (#2857). The same path as
+     * remoteClaimedBy().
+     *
+     * @param object $ssh       An object with exists($path).
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function remoteOwnerExists($ssh, string $root, string $serverDir): bool
+    {
+        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
+        return (bool)$ssh->exists($owner);
     }
     /**
      * Makes the per-server folder and its owner file when the owner file is

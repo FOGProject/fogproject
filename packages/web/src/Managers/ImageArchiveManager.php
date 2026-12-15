@@ -68,6 +68,21 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
+     * Whether any image has its own archive keep number above 0 (#2857).
+     * The node service reads it with IMAGEARCHIVEGENERATIONS to know that
+     * the archive is on, so it claims no folder on an install that never
+     * turned the archive on.
+     *
+     * @return bool
+     */
+    public function anyImageKeeps()
+    {
+        $st = self::$DB->link()->query(
+            'SELECT 1 FROM `images` WHERE `imageArchiveKeep` > 0 LIMIT 1'
+        );
+        return false !== $st && false !== $st->fetchColumn();
+    }
+    /**
      * Every node row whose ftppath is this one, enabled or not, on any
      * machine. The sweep keeps their archives: keeping too much only leaves
      * an orphan, but keeping too little deletes an archive.

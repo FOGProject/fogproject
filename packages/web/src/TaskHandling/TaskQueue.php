@@ -892,6 +892,16 @@ class TaskQueue extends TaskingElement
                 $archiveError = 'the FOG_UUID setting gives no archive folder name';
             } elseif ('' === $machineId) {
                 $archiveError = 'the storage node machine id could not be read';
+            } elseif (!\FOG\Util\ImageArchiveStore::remoteOwnerExists(
+                self::$FOGSSH,
+                (string)$this->StorageNode->get('ftppath'),
+                $serverDir
+            )) {
+                // #2857: only the node service writes the owner file. Without
+                // it nothing can ingest a pending folder (storage with no
+                // hard links never can), so the copy would pile up there.
+                // Fall back to the delete below and record PARTIAL instead.
+                $archiveError = 'the storage node has not claimed its archive folder yet';
             } elseif (null !== $claim) {
                 $archiveError = sprintf('archive folder claimed by another FOG server (%s)', $claim);
             } elseif (self::$FOGSSH->exists($pendingAbs)) {
