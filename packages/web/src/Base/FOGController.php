@@ -549,8 +549,9 @@ abstract class FOGController extends FOGBase
      * measured at -0.0058 ms/op against a 0.79 ms object load, which is to
      * say inside the noise. The alternative, re-reading the row before the
      * write, measured +17.6% per edited object and could not be made
-     * consistent anyway: there are no transactions anywhere in packages/web
-     * or packages/service, so the re-read is of a row that may already have
+     * consistent anyway: outside PDODB::transaction() (only the bulk join
+     * uses it) there are no transactions in packages/web or
+     * packages/service, so the re-read is of a row that may already have
      * moved. See ADR 0021's Measurements section.
      *
      * @var array

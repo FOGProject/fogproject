@@ -614,6 +614,14 @@ class PDODB extends DatabaseManager
     private static $_txDepth = 0;
 
     /**
+     * The throwOnQueryError value transaction() found when it opened the
+     * outermost transaction, so rollBackOpen() can put it back.
+     *
+     * @var bool
+     */
+    private static $_txPriorThrow = false;
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
@@ -647,6 +655,7 @@ class PDODB extends DatabaseManager
             }
             $this->query('START TRANSACTION');
             self::$_txDepth++;
+            self::$_txPriorThrow = $throwing;
             try {
                 $result = $work();
                 $this->query('COMMIT');
@@ -666,6 +675,32 @@ class PDODB extends DatabaseManager
         } finally {
             self::$throwOnQueryError = $throwing;
         }
+    }
+
+    /**
+     * Rolls back a transaction() that a request ended with exit.
+     *
+     * A refusal that calls setErrorMessage() ends the request inside the
+     * closure, so transaction()'s catch and finally never run. The caller
+     * that is about to write an audit row calls this first, so the row
+     * is written outside the open transaction and is not rolled back with it.
+     *
+     * @return bool whether a transaction was open and is now rolled back
+     */
+    public function rollBackOpen(): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        try {
+            $this->query('ROLLBACK');
+        } catch (\Throwable $ignored) {
+            // The server rolls back an uncommitted transaction when the
+            // connection closes.
+        }
+        self::$_txDepth = 0;
+        self::$throwOnQueryError = self::$_txPriorThrow;
+        return true;
     }
 
     /**

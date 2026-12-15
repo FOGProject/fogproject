@@ -5321,6 +5321,13 @@ class Route extends FOGBase
             // "something went wrong" with no way to find out what. A delete
             // of an id that is already gone and a delete that hit a
             // constraint are the same row without this.
+            // A refusal inside PDODB::transaction() ends the request with
+            // exit and leaves it open. Roll it back first, or the
+            // markOutcome() below is discarded with it and the row stays
+            // "allowed".
+            if (method_exists(self::$DB, 'rollBackOpen')) {
+                self::$DB->rollBackOpen();
+            }
             $why = 'HTTP ' . (int)$code;
             if (is_string($msg) && '' !== $msg) {
                 $why .= ': ' . $msg;
@@ -18426,16 +18433,8 @@ class Route extends FOGBase
         // are rows in the same database, so they roll back with it. A refusal
         // that ends the request with exit (_assertEditName() and the checks
         // in _applyEditFields() call setErrorMessage()) leaves the
-        // transaction open; the shutdown function rolls it back.
-        register_shutdown_function(
-            static function () {
-                try {
-                    self::$DB->link()->rollBack();
-                } catch (\Throwable $ignored) {
-                    // No open transaction to roll back.
-                }
-            }
-        );
+        // transaction open; sendResponse() rolls it back through
+        // PDODB::rollBackOpen() before it writes the audit row.
         $saveFailed = false;
         try {
             self::$DB->transaction(

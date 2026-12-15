@@ -122,6 +122,16 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label join: a moved user with no pass is refused with $refused", $refused === $r['status']);
     $t->check("$label join: the message is the edit page's", $message === ($out['error'] ?? null));
     $t->check("$label join: no node changed", $before === $dump());
+    // Node A keeps its address, node B moves, and both get a new maxClients.
+    // A is saved first; B's refusal ends the request inside the transaction,
+    // so A's change must roll back and the audit row must read `failed`.
+    $keep = $pdo->query('SELECT `ngmHostname` FROM `nfsGroupMembers` WHERE `ngmID` = ' . $ids[0])->fetchColumn();
+    $pdo->exec('DELETE FROM `auditLog`');
+    $r = $req('PUT', $prefix . '/storagenode/join', json_encode(['ids' => $ids, 'ip' => $keep, 'maxClients' => 9]));
+    $t->check("$label join: A keeps its ip, B moves, with no pass, is refused with $refused", $refused === $r['status']);
+    $t->check("$label join: A's maxClients is unchanged", $before === $dump());
+    $outcomes = $pdo->query("SELECT `alOutcome` FROM `auditLog` ORDER BY `alID`")->fetchAll(\PDO::FETCH_COLUMN);
+    $t->check("$label join: the audit row reads failed (" . implode(',', $outcomes) . ')', ['failed'] === $outcomes);
     $r = $req('PUT', $prefix . '/storagenode/join', json_encode(['ids' => $ids, 'maxClients' => 5]));
     $t->check("$label join control: a field that is not a target answers 202", 202 === $r['status']);
     $r = $req('PUT', $prefix . '/storagenode/join', json_encode(['ids' => $ids, 'user' => 'someoneelse', 'pass' => 'newpass']));

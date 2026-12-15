@@ -3388,6 +3388,7 @@ class OpenAPI extends FOGBase
                             ['ETag']
                         )
                         + self::_errorResponse('400', self::_editBadRequest($class))
+                        + self::_storageNodeMoveResponse($class)
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
@@ -3661,6 +3662,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_storageNodeMoveNote($class)
                     )
+                    + self::_storageNodeMoveResponse($class)
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
@@ -5102,6 +5104,28 @@ class OpenAPI extends FOGBase
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
             . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The 422 of an edit of a storage node on /api/v1 (scorecard row 63).
+     * The unversioned routes answer the same refusal 400, so the unversioned
+     * document gets none.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return array
+     */
+    private static function _storageNodeMoveResponse($class)
+    {
+        if ('storagenode' !== $class || !self::$_v1) {
+            return [];
+        }
+        return self::_errorResponse(
+            '422',
+            ltrim(self::_storageNodeMoveNote($class))
+            . ' ' . _('It answers `validation.invalid`, with `pass` in '
+                . '`errors`. Nothing is written.')
+        );
     }
 
     /**
