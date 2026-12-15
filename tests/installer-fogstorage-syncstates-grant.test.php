@@ -82,12 +82,30 @@ if (false === $grantRead || array_diff($nodeTables, $probed)) {
 //    the prompt.
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
-    . '(?:[^\n]*\n){1,8}?[^\n]*GRANT INSERT,UPDATE ON \$\{DB_name\}\.\$\{t\}'
-    . '[^\n]*\n\s*done\s*\n\s*return#',
+    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT INSERT,UPDATE ON \$\{DB_name\}\.\$\{t\}'
+    . '[^\n]*\n(?:[^\n]*\n){0,3}?\s*done\s*\n\s*return#',
     $block
 )) {
     $fails[] = 'a server missing only these grants, whose root probe fails,'
         . ' would reach the root password prompt';
+}
+
+// 4. A site node that sends multicast (#2892) deletes the task links of a
+//    finished or cancelled session, so fogstorage needs DELETE on
+//    multicastSessionsAssoc. An older install already holds INSERT,UPDATE on
+//    it, so the probe must look for DELETE, not only the table name.
+if (!preg_match(
+    '#GRANT INSERT,UPDATE,DELETE ON \$\{DB_name\}\.multicastSessionsAssoc TO \'fogstorage\'@\'%\' ;#',
+    $src
+)) {
+    $fails[] = 'the fogstorage grant list has no DELETE on multicastSessionsAssoc';
+}
+if (!preg_match('#multicastSessionsAssoc[^\n]*\|[^\n]*grep -qi "DELETE"#', $block)) {
+    $fails[] = 'the probe does not check for DELETE on multicastSessionsAssoc,'
+        . ' so an upgraded site node never gets it';
+}
+if (!preg_match('#GRANT INSERT,UPDATE,DELETE ON \$\{DB_name\}\.\$\{t\}#', $block)) {
+    $fails[] = 'the printed fallback GRANT for multicastSessionsAssoc lacks DELETE';
 }
 
 if (count($fails) > 0) {
