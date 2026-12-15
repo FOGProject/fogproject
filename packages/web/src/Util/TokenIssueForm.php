@@ -94,15 +94,269 @@ final class TokenIssueForm
     }
 
     /**
-     * The form rows: access mode, the Custom list, the expiry date.
+     * The permission grid of a Custom list: area rows by action columns, as
+     * in the role editor, with an All column first (the row's 'node.*').
      *
-     * The list row ships hidden (d-none) and the page's JS shows it only for
-     * Custom. Its select carries fog-select2, so the page's own init gives it
-     * a select2 anchored to the enclosing modal.
+     * Every cell is a checkbox whose value is the raw scope and whose name
+     * is $inputName, so the handlers read the same array as before. The page
+     * JS ($.syncScopeMatrix() in fog.common.js) ticks and disables a row's
+     * cells with its All box, and disables the grid under the '*' box.
+     * The columns are Area, All, View, Create, Edit, Delete, Task and Other.
+     * Other holds the rest of a row's actions as labeled checkboxes. The Task
+     * types row has the All cell and one Other box per task type.
+     * A cell not in $grantable is disabled and muted. That is display only;
+     * the server checks stay the authority.
+     *
+     * @param string $idPrefix  Id of the wrapper, and prefix of every box id.
+     * @param string $inputName The checkbox name, such as 'newtokenscopes[]'.
+     * @param array  $choices   The scopes the grid offers. A node has a row
+     *                          when its 'node.*' is offered. '*' adds the
+     *                          Administrator box above the grid.
+     * @param array  $grantable The scopes that may be ticked.
      *
      * @return string
      */
-    public static function fields()
+    public static function scopeMatrix(
+        $idPrefix,
+        $inputName,
+        array $choices,
+        array $grantable
+    ) {
+        $offered = array_flip($choices);
+        $can = array_flip($grantable);
+        $nodeLabels = Authorization::permNodeLabels();
+        $actionLabels = Authorization::permActionLabels();
+        $registry = Authorization::registry();
+        // The task type actions are ttIDs: they go in the Other cell of
+        // their own row, under the task type's name.
+        $typeIDs = array_map('strval', (array)($registry['tasktype'] ?? []));
+        $typeNames = Authorization::taskTypeNames();
+        unset($registry['tasktype']);
+        $columns = ['view', 'create', 'edit', 'delete', 'task'];
+        $rows = [];
+        foreach ($registry as $node => $nodeActions) {
+            if (isset($offered[$node . '.*'])) {
+                $rows[$node] = array_map('strval', (array)$nodeActions);
+            }
+        }
+        $box = static function ($scope, $id, $class) use ($can, $inputName) {
+            $locked = !isset($can[$scope]);
+            return '<input type="checkbox" class="form-check-input '
+                . $class . ($locked ? ' text-muted' : '') . '" name="'
+                . \Initiator::e($inputName) . '" id="' . \Initiator::e($id)
+                . '" value="' . \Initiator::e($scope) . '"'
+                . ($locked ? ' disabled data-locked="1"' : '') . '/>';
+        };
+        $html = '<div class="scope-matrix-wrap" id="'
+            . \Initiator::e($idPrefix) . '">';
+        if (isset($offered['*'])) {
+            $html .= '<div class="form-check mb-2">'
+                . $box('*', $idPrefix . '-admin', 'scope-admin')
+                . '<label class="form-check-label" for="'
+                . \Initiator::e($idPrefix . '-admin') . '">'
+                . \Initiator::e(_('Administrator (everything)'))
+                . '</label></div>';
+        }
+        // One labeled box for the Other cell.
+        $inline = static function ($scope, $id, $label) use ($box, $can) {
+            return '<div class="form-check form-check-inline">'
+                . $box($scope, $id, 'scope-box')
+                . '<label class="form-check-label'
+                . (isset($can[$scope]) ? '' : ' text-muted') . '" for="'
+                . \Initiator::e($id) . '">' . \Initiator::e($label)
+                . '</label></div>';
+        };
+        $html .= '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th style="min-width: 14rem">'
+            . \Initiator::e(_('Area')) . '</th>'
+            . '<th class="text-center">' . \Initiator::e(_('All')) . '</th>';
+        foreach ($columns as $action) {
+            $html .= '<th class="text-center">'
+                . \Initiator::e($actionLabels[$action] ?? ucfirst($action))
+                . '</th>';
+        }
+        $html .= '<th>' . \Initiator::e(_('Other')) . '</th>'
+            . '</tr></thead><tbody>';
+        foreach ($rows as $node => $nodeActions) {
+            $html .= '<tr><td>'
+                . \Initiator::e($nodeLabels[$node] ?? ucfirst($node))
+                . '</td><td class="text-center">'
+                . $box($node . '.*', $idPrefix . '-' . $node . '-all', 'scope-all scope-box')
+                . '</td>';
+            foreach ($columns as $action) {
+                $html .= '<td class="text-center">';
+                if (in_array($action, $nodeActions, true)
+                    && isset($offered[$node . '.' . $action])
+                ) {
+                    $html .= $box(
+                        $node . '.' . $action,
+                        $idPrefix . '-' . $node . '-' . $action,
+                        'scope-box'
+                    );
+                }
+                $html .= '</td>';
+            }
+            $html .= '<td>';
+            foreach ($nodeActions as $action) {
+                if (!in_array($action, $columns, true)
+                    && isset($offered[$node . '.' . $action])
+                ) {
+                    $html .= $inline(
+                        $node . '.' . $action,
+                        $idPrefix . '-' . $node . '-' . $action,
+                        $actionLabels[$action] ?? ucfirst($action)
+                    );
+                }
+            }
+            $html .= '</td></tr>';
+        }
+        if (isset($offered['tasktype.*'])) {
+            $html .= '<tr><td>' . \Initiator::e(_('Task types'))
+                . '</td><td class="text-center">'
+                . $box('tasktype.*', $idPrefix . '-tasktype-all', 'scope-all scope-box')
+                . '</td>'
+                . str_repeat('<td></td>', count($columns))
+                . '<td>';
+            foreach ($typeIDs as $id) {
+                if (isset($offered['tasktype.' . $id])) {
+                    $html .= $inline(
+                        'tasktype.' . $id,
+                        $idPrefix . '-tasktype-' . $id,
+                        $typeNames[(int)$id] ?? ('#' . $id)
+                    );
+                }
+            }
+            $html .= '</td></tr>';
+        }
+        return $html . '</tbody></table></div></div>';
+    }
+
+    /**
+     * The scope list of a new OAuth client for the posted access mode.
+     *
+     * 'full' is every permission the owner and the issuer both hold that a
+     * client may have. 'readonly' is the view permissions among them.
+     * 'custom' is the picked list, unchanged. An empty mode reads as custom,
+     * so a caller that posts only the list still works. The list then goes
+     * through OAuthClient::create(), which keeps every refusal (ADR 0054 D3).
+     *
+     * @param int      $ownerID  The client's bound user.
+     * @param string   $mode     full, readonly or custom.
+     * @param array    $picked   The Custom selection.
+     * @param int|null $issuerID Who creates the client.
+     *
+     * @return array ['scopes' => array] to go on, or ['error' => string]
+     *               for a 400.
+     */
+    public static function clientScopesFor($ownerID, $mode, array $picked, $issuerID = null)
+    {
+        if (self::MODE_FULL === $mode) {
+            $scopes = APIToken::clientFullScopes((int)$ownerID, $issuerID);
+            if (count($scopes) < 1) {
+                return [
+                    'error' => _('This user holds nothing that you also '
+                        . 'hold and that a client may have, so the client '
+                        . 'would grant nothing.')
+                ];
+            }
+            return ['scopes' => $scopes];
+        }
+        if (self::MODE_READONLY === $mode) {
+            $scopes = array_values(
+                array_filter(
+                    APIToken::readOnlyScopes((int)$ownerID, $issuerID),
+                    static function ($scope) {
+                        return !APIToken::isScopeExcluded($scope);
+                    }
+                )
+            );
+            if (count($scopes) < 1) {
+                return [
+                    'error' => _('This user cannot view anything that you '
+                        . 'can also view and that a client may have, so a '
+                        . 'read-only client would grant nothing.')
+                ];
+            }
+            return ['scopes' => $scopes];
+        }
+        if ('' !== $mode && self::MODE_CUSTOM !== $mode) {
+            return ['error' => _('Pick an access mode.')];
+        }
+        $scopes = self::_cleanScopes($picked);
+        if (count($scopes) < 1) {
+            return ['error' => _('Pick at least one permission.')];
+        }
+        return ['scopes' => $scopes];
+    }
+
+    /**
+     * The picked scopes, trimmed, without the empty ones.
+     *
+     * @param array $picked The Custom selection.
+     *
+     * @return array
+     */
+    private static function _cleanScopes(array $picked)
+    {
+        $scopes = [];
+        foreach ($picked as $scope) {
+            $scope = trim((string)$scope);
+            if ('' !== $scope) {
+                $scopes[] = $scope;
+            }
+        }
+        return $scopes;
+    }
+
+    /**
+     * The Access radio group of a token or client form.
+     *
+     * The first mode is checked. Ids are '<name>-<mode>'.
+     *
+     * @param string $name  The radio name, such as 'newtokenmode'.
+     * @param array  $modes Mode value => label, already translated.
+     *
+     * @return string
+     */
+    public static function accessRadios($name, array $modes)
+    {
+        $html = '';
+        $first = true;
+        foreach ($modes as $value => $label) {
+            $id = \Initiator::e($name . '-' . $value);
+            $html .= '<div class="form-check form-check-inline">'
+                . '<input class="form-check-input" type="radio" '
+                . 'name="' . \Initiator::e($name) . '" id="' . $id . '" '
+                . 'value="' . \Initiator::e($value) . '"'
+                . ($first ? ' checked' : '')
+                . '/>'
+                . '<label class="form-check-label" for="' . $id . '">'
+                . \Initiator::e($label) . '</label>'
+                . '</div>';
+            $first = false;
+        }
+        return $html;
+    }
+
+    /**
+     * The form rows: access mode, the Custom list, the expiry date.
+     *
+     * The list row ships hidden (d-none) and the page's JS shows it only for
+     * Custom. The list is a scopeMatrix().
+     *
+     * @param int|null $ownerID  The token's owner, when the page knows it.
+     *                           A cell the owner and the issuer do not both
+     *                           hold is drawn disabled. Null means the owner
+     *                           is picked after the form is drawn (the
+     *                           issue-for-user pane): the grid then disables
+     *                           what the issuer does not hold.
+     * @param int|null $issuerID Who issues it. See APIToken::heldScopes().
+     *                           With both null every cell is enabled.
+     *
+     * @return string
+     */
+    public static function fields($ownerID = null, $issuerID = null)
     {
         $html = '<div class="row mb-3">';
         $html .= FOGPage::makeLabel(
@@ -111,22 +365,14 @@ final class TokenIssueForm
             _('Access')
         );
         $html .= '<div class="col-sm-9">';
-        $modes = [
-            self::MODE_FULL => _('Full access'),
-            self::MODE_READONLY => _('Read-only'),
-            self::MODE_CUSTOM => _('Custom')
-        ];
-        foreach ($modes as $value => $label) {
-            $html .= '<div class="form-check form-check-inline">'
-                . '<input class="form-check-input" type="radio" '
-                . 'name="newtokenmode" id="newtokenmode-' . $value . '" '
-                . 'value="' . $value . '"'
-                . (self::MODE_FULL === $value ? ' checked' : '')
-                . '/>'
-                . '<label class="form-check-label" for="newtokenmode-'
-                . $value . '">' . \Initiator::e($label) . '</label>'
-                . '</div>';
-        }
+        $html .= self::accessRadios(
+            'newtokenmode',
+            [
+                self::MODE_FULL => _('Full access'),
+                self::MODE_READONLY => _('Read-only'),
+                self::MODE_CUSTOM => _('Custom')
+            ]
+        );
         $html .= '<small class="form-text text-muted d-block">'
             . _('Full access acts with all of the owner\'s permissions. '
                 . 'Read-only keeps only the view permissions the owner '
@@ -139,21 +385,21 @@ final class TokenIssueForm
         $html .= '</div>';
         $html .= '</div>';
 
+        // The grid is wide, so it takes a row of its own under the Access row.
+        $owner = null === $ownerID ? $issuerID : $ownerID;
         $html .= '<div class="row mb-3 d-none" id="newtokenscopes-row">';
-        $html .= FOGPage::makeLabel(
-            'col-sm-3 col-form-label',
-            'newtokenscopes',
-            _('Permissions')
-        );
-        $html .= '<div class="col-sm-9">'
-            . '<select multiple="multiple" class="form-control fog-select2" '
-            . 'name="newtokenscopes[]" id="newtokenscopes" '
-            . 'autocomplete="off">';
-        foreach (self::scopeChoices() as $choice) {
-            $html .= '<option value="' . \Initiator::e($choice) . '">'
-                . \Initiator::e($choice) . '</option>';
-        }
-        $html .= '</select></div>';
+        $html .= '<div class="col-12">'
+            . '<div class="form-label fw-bold">'
+            . \Initiator::e(_('Permissions')) . '</div>'
+            . self::scopeMatrix(
+                'newtokenscopes',
+                'newtokenscopes[]',
+                self::scopeChoices(),
+                null === $owner
+                    ? self::scopeChoices()
+                    : APIToken::heldScopes((int)$owner, $issuerID)
+            )
+            . '</div>';
         $html .= '</div>';
 
         $html .= '<div class="row mb-3">';
@@ -232,13 +478,7 @@ final class TokenIssueForm
                 ];
             }
         } elseif (self::MODE_CUSTOM === $mode) {
-            $scopes = [];
-            foreach ($picked as $scope) {
-                $scope = trim((string)$scope);
-                if ('' !== $scope) {
-                    $scopes[] = $scope;
-                }
-            }
+            $scopes = self::_cleanScopes($picked);
             if (count($scopes) < 1) {
                 return ['error' => _('Pick at least one permission.')];
             }

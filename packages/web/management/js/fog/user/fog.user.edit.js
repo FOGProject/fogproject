@@ -241,7 +241,7 @@
         e.preventDefault();
         $('#newtokenname').val('');
         $('#newtokenmode-full').prop('checked', true);
-        $('#newtokenscopes').val(null).trigger('change');
+        $.resetScopeMatrix($('#newtokenscopes'));
         $('#newtokenexpires').val('');
         syncScopeRow();
         issueModal.modal('show');
@@ -279,7 +279,7 @@
             {
                 newtokenname: name,
                 newtokenmode: $('input[name="newtokenmode"]:checked').val(),
-                newtokenscopes: $('#newtokenscopes').val() || [],
+                newtokenscopes: $.scopeMatrixValues($('#newtokenscopes')),
                 newtokenexpires: $('#newtokenexpires').val() || ''
             },
             function(err, data) {
@@ -434,10 +434,21 @@
         });
     });
 
+    // The Custom permission grid shows only for the Custom access mode.
+    function syncClientScopeRow() {
+        $('#newclientscopes-row').toggleClass(
+            'd-none',
+            $('input[name="newclientmode"]:checked').val() !== 'custom'
+        );
+    }
+    $('input[name="newclientmode"]').on('change', syncClientScopeRow);
+
     oauthCreateBtn.on('click', function(e) {
         e.preventDefault();
         $('#newclientname').val('');
-        $('#newclientscopes').val(null).trigger('change');
+        $('#newclientmode-full').prop('checked', true);
+        $.resetScopeMatrix($('#newclientscopes'));
+        syncClientScopeRow();
         oauthCreateModal.modal('show');
     });
 
@@ -461,7 +472,8 @@
             tokenBase + 'userOAuthClientCreate' + tokenId,
             {
                 newclientname: name,
-                newclientscopes: $('#newclientscopes').val() || []
+                newclientmode: $('input[name="newclientmode"]:checked').val(),
+                newclientscopes: $.scopeMatrixValues($('#newclientscopes'))
             },
             function(err, data) {
                 oauthConfirmCreate.prop('disabled', false);

@@ -31,6 +31,7 @@ use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Items\APIToken;
+use FOG\Util\TokenIssueForm;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -345,6 +346,108 @@ $t->check(
 $t->check(
     'readOnlyScopes issued by the owner is not trimmed',
     count(APIToken::readOnlyScopes(1, 1)) > 1
+);
+
+// clientFullScopes(): everything an OAuth client may hold (ADR 0054 D3).
+$reset();
+$PERMS = [1 => ['host.*', 'image.view']];
+$t->check(
+    'clientFullScopes: owner with host.* and image.view => [host.*, image.view]',
+    ['host.*', 'image.view'] === APIToken::clientFullScopes(1)
+);
+$PERMS = [1 => ['user.*']];
+$reset();
+$t->check(
+    'clientFullScopes: owner with only user.* gets nothing',
+    [] === APIToken::clientFullScopes(1)
+);
+$PERMS = [1 => ['host.*', 'image.*'], 2 => ['host.view', 'image.*']];
+$reset();
+$t->check(
+    'clientFullScopes: an issuer narrower than the owner trims to the intersection',
+    ['host.view', 'image.*'] === APIToken::clientFullScopes(1, 2)
+);
+$PERMS = [1 => ['*']];
+$reset();
+$all = APIToken::clientFullScopes(1);
+$wholes = [];
+foreach (array_keys(Authorization::registry()) as $node) {
+    if (!APIToken::isScopeExcluded($node . '.*')) {
+        $wholes[] = $node . '.*';
+    }
+}
+sort($wholes, SORT_STRING);
+$t->check(
+    "clientFullScopes: owner with * gets every non-excluded node.* and nothing else",
+    $wholes === $all && count($all) > 1
+);
+$t->check(
+    'clientFullScopes: no credential-management node, and no *',
+    [] === array_filter($all, function ($s) {
+        return '*' === $s
+            || 1 === preg_match('/^(user|usergroup|role|apitoken|oauthclient)\./', $s);
+    })
+);
+
+// heldScopes(): forClient true drops the excluded nodes and '*', false keeps them.
+$PERMS = [1 => ['*']];
+$reset();
+$heldClient = APIToken::heldScopes(1, null, true);
+$heldToken = APIToken::heldScopes(1, null, false);
+$t->check(
+    'heldScopes forClient: no *, no credential-management node, host.view kept',
+    !in_array('*', $heldClient, true)
+    && !in_array('user.*', $heldClient, true)
+    && !in_array('role.view', $heldClient, true)
+    && in_array('host.view', $heldClient, true)
+);
+$t->check(
+    'heldScopes not forClient: * and the credential-management nodes kept',
+    in_array('*', $heldToken, true)
+    && in_array('user.*', $heldToken, true)
+    && in_array('role.view', $heldToken, true)
+);
+$PERMS = [1 => ['host.view'], 2 => ['*']];
+$reset();
+$t->check(
+    'heldScopes: an owner holding host.view alone holds host.view, not host.*',
+    ['host.view'] === APIToken::heldScopes(1)
+);
+
+// TokenIssueForm::clientScopesFor(): the posted mode becomes the list.
+$PERMS = [1 => ['host.*', 'image.view', 'user.view']];
+$reset();
+$full = TokenIssueForm::clientScopesFor(1, 'full', []);
+$t->check(
+    'clientScopesFor full: the owner\'s non-excluded list',
+    ['scopes' => ['host.*', 'image.view']] === $full
+);
+$ro = TokenIssueForm::clientScopesFor(1, 'readonly', []);
+$t->check(
+    'clientScopesFor readonly: view permissions only, excluded nodes out',
+    ['scopes' => ['host.view', 'image.view']] === $ro
+);
+$PERMS = [1 => ['user.*']];
+$reset();
+$t->check(
+    'clientScopesFor full with nothing a client may hold => error',
+    isset(TokenIssueForm::clientScopesFor(1, 'full', [])['error'])
+);
+$t->check(
+    'clientScopesFor readonly with nothing a client may view => error',
+    isset(TokenIssueForm::clientScopesFor(1, 'readonly', [])['error'])
+);
+$t->check(
+    'clientScopesFor with an unknown mode => error',
+    isset(TokenIssueForm::clientScopesFor(1, 'bogus', ['host.view'])['error'])
+);
+$t->check(
+    'clientScopesFor with an empty mode is custom: the picked list, trimmed',
+    ['scopes' => ['host.view']] === TokenIssueForm::clientScopesFor(1, '', [' host.view ', ''])
+);
+$t->check(
+    'clientScopesFor custom with an empty list => error',
+    isset(TokenIssueForm::clientScopesFor(1, 'custom', ['', ' '])['error'])
 );
 
 // ---------------------------------------------------------------------------

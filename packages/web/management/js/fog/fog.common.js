@@ -1356,6 +1356,48 @@ $.hideModal = function(modal) {
   }
   $m.modal('hide');
 };
+// The permission grid of an API token or OAuth client form
+// (TokenIssueForm::scopeMatrix()). A row's All box ticks and disables the
+// row's other cells; the Administrator box disables the whole grid. A cell
+// the server drew disabled (data-locked) stays disabled.
+$.syncScopeMatrix = function(wrap) {
+  var $wrap = $(wrap),
+    admin = $wrap.find('.scope-admin').is(':checked');
+  $wrap.find('tbody tr').each(function() {
+    var $all = $(this).find('.scope-all'),
+      rowAll = $all.is(':checked');
+    $(this).find('.scope-box').each(function() {
+      var $box = $(this);
+      if ($box.data('locked')) {
+        return;
+      }
+      $box.prop('disabled', admin || ($box[0] !== $all[0] && rowAll));
+    });
+  });
+};
+// Every ticked, enabled cell: the scopes to post. A disabled cell under an
+// All box or the Administrator box is left out, since the box covers it.
+$.scopeMatrixValues = function(wrap) {
+  return $(wrap).find('input[type="checkbox"]:checked:not(:disabled)')
+    .map(function() { return this.value; }).get();
+};
+// Untick every cell and enable what an All box disabled.
+$.resetScopeMatrix = function(wrap) {
+  $(wrap).find('input[type="checkbox"]').prop('checked', false);
+  $.syncScopeMatrix(wrap);
+};
+$(document).off('change.scopeMatrix').on(
+  'change.scopeMatrix',
+  '.scope-matrix-wrap .scope-all, .scope-matrix-wrap .scope-admin',
+  function() {
+    var $wrap = $(this).closest('.scope-matrix-wrap');
+    if ($(this).hasClass('scope-all')) {
+      $(this).closest('tr').find('.scope-box').not(this)
+        .not('[data-locked]').prop('checked', this.checked);
+    }
+    $.syncScopeMatrix($wrap);
+  }
+);
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.

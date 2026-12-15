@@ -3993,7 +3993,10 @@ class FOGConfigurationPage extends FOGPage
                 . '</div>';
             $issueBody .= '</div>';
             // Access mode, the Custom permission list and the expiry date.
-            $issueBody .= TokenIssueForm::fields();
+            $issueBody .= TokenIssueForm::fields(
+                null,
+                (int)self::$FOGUser->get('id')
+            );
 
             $modals .= self::makeModal(
                 'issueTokenModal',
@@ -4011,7 +4014,8 @@ class FOGConfigurationPage extends FOGPage
                     'btn btn-primary float-end'
                 ),
                 '',
-                'primary'
+                'primary',
+                'modal-xl'
             );
 
             // The plaintext lands here and nowhere else. Its own modal

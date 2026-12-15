@@ -1429,6 +1429,9 @@ msgstr ""
 msgid "API Tokens"
 msgstr ""
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 msgid "API Tokens Revoked"
 msgstr ""
 
@@ -1795,6 +1798,9 @@ msgid "Administrative actions"
 msgstr ""
 
 msgid "Administrator"
+msgstr ""
+
+msgid "Administrator (everything)"
 msgstr ""
 
 msgid "Administrator (full access)"
@@ -2551,6 +2557,9 @@ msgstr ""
 msgid "Audit Log"
 msgstr ""
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 msgid "Audit Report"
 msgstr ""
 
@@ -2835,6 +2844,9 @@ msgid "Bundle updated!"
 msgstr ""
 
 msgid "Bundles"
+msgstr ""
+
+msgid "Bundles (named lists of software, snapins and printers)"
 msgstr ""
 
 msgid "Button Icon"
@@ -5011,6 +5023,9 @@ msgstr ""
 msgid "Engineer"
 msgstr ""
 
+msgid "Enroll"
+msgstr ""
+
 msgid "Enroll from the command line"
 msgstr ""
 
@@ -5164,6 +5179,12 @@ msgid "Every selected host already has a task."
 msgstr ""
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Example: 192.168.20.2/24"
@@ -5892,6 +5913,9 @@ msgstr ""
 msgid "Firmware"
 msgstr ""
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 msgid "Firmware Releases"
 msgstr ""
 
@@ -6187,6 +6211,9 @@ msgid "Global Module Settings"
 msgstr ""
 
 msgid "Global Options"
+msgstr ""
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
 msgstr ""
 
 msgid "Global Settings Update Fail"
@@ -7052,6 +7079,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr ""
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 msgid "Image Compression Rating"
 msgstr ""
 
@@ -7113,6 +7143,9 @@ msgid "Image Storage Group Associations"
 msgstr ""
 
 msgid "Image Task Completed"
+msgstr ""
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
 msgstr ""
 
 msgid "Image Type"
@@ -7296,6 +7329,9 @@ msgid "Impersonate user"
 msgstr ""
 
 msgid "Impersonating"
+msgstr ""
+
+msgid "Impersonation (act as another user)"
 msgstr ""
 
 msgid "Impersonation ended"
@@ -8673,6 +8709,9 @@ msgstr ""
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
 
+msgid "Manage"
+msgstr ""
+
 msgid "Manage iPXE menu entry"
 msgstr ""
 
@@ -9138,6 +9177,9 @@ msgid "Nested group search failed"
 msgstr ""
 
 msgid "Network"
+msgstr ""
+
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
 msgstr ""
 
 msgid "Network Discovery"
@@ -10596,6 +10638,9 @@ msgstr ""
 msgid "PIN"
 msgstr ""
 
+msgid "PKI"
+msgstr ""
+
 msgid "PLUGIN OPTIONS"
 msgstr ""
 
@@ -11068,6 +11113,9 @@ msgstr ""
 msgid "Plugins"
 msgstr ""
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 msgid "Plugins Forgotten"
 msgstr ""
 
@@ -11499,6 +11547,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 msgid "Quick tasks"
@@ -13754,6 +13805,9 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+msgid "Start"
+msgstr ""
+
 #. translators: %d is a number of sessions
 #, php-format
 msgid "Start %d multicast session?"
@@ -14200,6 +14254,9 @@ msgstr ""
 msgid "System"
 msgstr ""
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 msgid "System Log"
 msgstr ""
 
@@ -14466,6 +14523,9 @@ msgid "Task type is invalid"
 msgstr ""
 
 msgid "Task type update failed!"
+msgstr ""
+
+msgid "Task types"
 msgstr ""
 
 #. translators: %d is a number of hosts
@@ -15695,9 +15755,6 @@ msgid "The menu item to clone does not exist."
 msgstr ""
 
 msgid "The most VLANs are already defined."
-msgstr ""
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "The most scopes are already defined."
@@ -17325,7 +17382,13 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -18147,6 +18210,9 @@ msgid "User Password"
 msgstr ""
 
 msgid "User Sessions"
+msgstr ""
+
+msgid "User Tracking"
 msgstr ""
 
 msgid "User Update Fail"

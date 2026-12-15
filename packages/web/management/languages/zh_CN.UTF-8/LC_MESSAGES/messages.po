@@ -1525,6 +1525,9 @@ msgstr "FTP连接失败"
 msgid "API Tokens"
 msgstr "访问令牌"
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 #, fuzzy
 msgid "API Tokens Revoked"
 msgstr "FTP连接失败"
@@ -1964,6 +1967,10 @@ msgstr "修改组"
 
 #, fuzzy
 msgid "Administrator"
+msgstr "修改组"
+
+#, fuzzy
+msgid "Administrator (everything)"
 msgstr "修改组"
 
 #, fuzzy
@@ -2810,6 +2817,9 @@ msgstr "活性"
 msgid "Audit Log"
 msgstr ""
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 #, fuzzy
 msgid "Audit Report"
 msgstr "活动目录"
@@ -3148,6 +3158,10 @@ msgstr "打印机更新！"
 
 msgid "Bundles"
 msgstr ""
+
+#, fuzzy
+msgid "Bundles (named lists of software, snapins and printers)"
+msgstr "事件必须是字符串"
 
 msgid "Button Icon"
 msgstr ""
@@ -5676,6 +5690,9 @@ msgstr ""
 msgid "Engineer"
 msgstr "工程师"
 
+msgid "Enroll"
+msgstr ""
+
 msgid "Enroll from the command line"
 msgstr ""
 
@@ -5843,6 +5860,12 @@ msgid "Every selected host already has a task."
 msgstr "在任务主机"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Example: 192.168.20.2/24"
@@ -6695,6 +6718,9 @@ msgstr "任务开始"
 msgid "Firmware"
 msgstr ""
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 msgid "Firmware Releases"
 msgstr ""
 
@@ -7024,6 +7050,9 @@ msgstr "主机描述"
 #, fuzzy
 msgid "Global Options"
 msgstr "启动选项："
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
+msgstr ""
 
 #, fuzzy
 msgid "Global Settings Update Fail"
@@ -8031,6 +8060,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr "图像协会"
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 #, fuzzy
 msgid "Image Compression Rating"
 msgstr "图像协会"
@@ -8108,6 +8140,9 @@ msgstr "存储节点创建"
 #, fuzzy
 msgid "Image Task Completed"
 msgstr "任务完成后，"
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgstr ""
 
 msgid "Image Type"
 msgstr "图像类型"
@@ -8331,6 +8366,10 @@ msgstr "图像协会"
 #, fuzzy
 msgid "Impersonating"
 msgstr "图像协会"
+
+#, fuzzy
+msgid "Impersonation (act as another user)"
+msgstr "会话名称"
 
 #, fuzzy
 msgid "Impersonation ended"
@@ -9943,6 +9982,10 @@ msgid "Makes a new, disabled image named `<name> (generation N)` with the path `
 msgstr ""
 
 #, fuzzy
+msgid "Manage"
+msgstr "成像"
+
+#, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "iPXE新的菜单项"
 
@@ -10488,6 +10531,9 @@ msgstr "用户更新失败"
 #, fuzzy
 msgid "Network"
 msgstr "网络打印机"
+
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
+msgstr ""
 
 #, fuzzy
 msgid "Network Discovery"
@@ -12167,6 +12213,9 @@ msgstr ""
 msgid "PIN"
 msgstr ""
 
+msgid "PKI"
+msgstr ""
+
 msgid "PLUGIN OPTIONS"
 msgstr ""
 
@@ -12727,6 +12776,9 @@ msgstr ""
 msgid "Plugins"
 msgstr "插入"
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 #, fuzzy
 msgid "Plugins Forgotten"
 msgstr "插件名称"
@@ -13228,6 +13280,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 #, fuzzy
@@ -15865,6 +15920,10 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+#, fuzzy
+msgid "Start"
+msgstr "开始"
+
 #. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -16407,6 +16466,9 @@ msgstr ""
 msgid "System"
 msgstr "系统类型"
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 #, fuzzy
 msgid "System Log"
 msgstr "系统类型"
@@ -16725,6 +16787,10 @@ msgstr "任务类型无效"
 #, fuzzy
 msgid "Task type update failed!"
 msgstr "用户更新失败"
+
+#, fuzzy
+msgid "Task types"
+msgstr "任务类型"
 
 #. translators: %d is a number of hosts
 #, fuzzy, php-format
@@ -18093,9 +18159,6 @@ msgstr "方法不存在"
 #, fuzzy
 msgid "The most VLANs are already defined."
 msgstr "打印机已经存在"
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
-msgstr ""
 
 #, fuzzy
 msgid "The most scopes are already defined."
@@ -19884,7 +19947,13 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -20846,6 +20915,10 @@ msgstr "用户密码"
 #, fuzzy
 msgid "User Sessions"
 msgstr "图像协会"
+
+#, fuzzy
+msgid "User Tracking"
+msgstr "用户跟踪"
 
 #, fuzzy
 msgid "User Update Fail"
@@ -23170,10 +23243,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "添加管理单元失败！"
 
-#, fuzzy
-#~ msgid "Administrator Group"
-#~ msgstr "修改组"
-
 #~ msgid "Advanced"
 #~ msgstr "高级"
 
@@ -24102,9 +24171,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "服务更新！"
-
-#~ msgid "User Tracker"
-#~ msgstr "用户跟踪"
 
 #, fuzzy
 #~ msgid "You have version"
