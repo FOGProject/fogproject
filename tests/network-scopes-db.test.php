@@ -198,8 +198,10 @@ $t->check(
 $t->check('step 513: networkScopes has no nsStorageNodeID column', !isset($byName['nsStorageNodeID']));
 $jcols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
-    . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'networkScopeNodes'"
+    . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'networkScopeNodes' ORDER BY `ORDINAL_POSITION`"
 )->fetchAll();
+// The check compares the column order with the manifest. Without ORDER BY, MySQL 8.0.13 returns the
+// rows in no fixed order, and the check failed on about one run in three.
 $jby = array_column($jcols, null, 'COLUMN_NAME');
 $t->check(
     'step 513: networkScopeNodes.nsnScopeID is int(10) unsigned as nsID is, nsnNodeID int(11) signed as ngmID is, both NOT NULL',

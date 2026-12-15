@@ -294,114 +294,117 @@ are not in the document; that is the only real gap.
 The review changes details, not scope, so the work continues without a
 stop.
 
-## Addendum: 1.7.2 closure (2026-12-14)
+## Addendum: 1.7.2 closure, final (2026-12-15)
 
-This addendum records the state of the 56 numbered rows of
-`docs/reviews/api-scorecard-1.7.1.md` after the 1.7.2 program. Each status comes
-from the row's own text, a pull request body, or a merge commit on `dev-branch`.
-"Closed on v1" means the `/api/v1/` routes changed. The unversioned routes stay
-frozen (ADR 0050). A pull request number is `#n`. The sha is the merge commit.
+This addendum maps every numbered row of `docs/reviews/api-scorecard-1.7.1.md`
+to the pull request that closed it, or to the reason it stays open. It replaces
+the addendum of 2026-12-14, which covered rows 1-56 before the last fixes
+merged. Rows 57-75 were found during the 1.7.2 work.
 
-Totals: 19 Closed, 10 Closed on v1, 4 By design, 23 Open, 0 Unverified.
+Each status comes from the row's own text, a pull request body, or a merge
+commit on `dev-branch`. "Closed on v1" means the `/api/v1/` routes changed. The
+unversioned routes stay frozen (ADR 0050), except where Tom ordered a change on
+2026-12-14 (rows 19, 43, 63, 66). A pull request number is `#n`. The sha is
+the merge commit.
 
-| Row | Gap | Status | Evidence |
+Totals: 35 Closed, 13 Closed on v1, 4 By design, 1 By decision, 1 Moved, 21
+Open with a reason. Rows 25, 45 and 49 are closed with a named exception.
+
+| Row | Gap | Status | Evidence, or the reason it stays open |
 | --- | --- | --- | --- |
 | 1 | Token scopes and expiry | Closed | #2739, 0ae377b19b |
-| 2 | Timestamps without a zone | Closed on v1 | #2743, 4ae4ffcdb4. Unversioned values frozen; its document fixed by row 32 |
+| 2 | Timestamps without a zone | Closed on v1 | #2743, 4ae4ffcdb4. Unversioned values frozen; their document fixed by row 32 |
 | 3 | No push for task outcomes | Closed | #2747, 2b0e44e7bb. Webhooks for completed, failed, canceled |
-| 4 | No job handle for tasks | Closed on v1 | #2746, ecb560ed44. Unversioned body stays a placeholder |
+| 4 | No job handle for tasks | Closed on v1 | #2746, ecb560ed44. The unversioned body stays a placeholder |
 | 5 | Create answers 200 without `Location` | Closed on v1 | #2743, 4ae4ffcdb4 |
-| 6 | Mixed booleans and empty values | Closed on v1 | #2743, 4ae4ffcdb4. Rows 13 and 14 name the routes not shaped |
+| 6 | Mixed booleans and empty values | Closed on v1 | #2743, 4ae4ffcdb4; #2855, 537af62811 for names, ids, unisearch |
 | 7 | No `sort`, `fields`, filter operators | Closed | #2742, 5797895fce. Both prefixes; cursor paging added |
 | 8 | DataTables keys in the envelope | Closed on v1 | #2743, 4ae4ffcdb4 |
 | 9 | No PATCH | Closed | #2746, ecb560ed44 |
 | 10 | No OAuth2 client credentials | Closed | #2812, 2550df8f11. ADR 0054; `/api/v1/oauth/token` only |
-| 11 | OpenAPI 3.0.3 | Closed on v1 | #2816, 2f81620b58. See row 55 |
-| 12 | Token management over REST | Open | Decided UI-only on 2026-12-12; needs its own ADR. No issue |
-| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Closed on v1 | Typed on v1: names, ids, unisearch and `system/savedfilters`. `count` and the rest of `system/*` need no shaping. See scorecard row 13 |
-| 14 | `pluginItems` keep raw 1.x values on v1 | Open | Needs a plugin-side column type. No issue |
-| 15 | v1 412 names no fields | Open | `If-Match` is one ETag per object. No issue |
-| 16 | Edit inputs the ratchet cannot see | Open | The count is a lower bound. No issue |
-| 17 | Host level radios outside any form | Open | Needs a client rule for a radio set. No issue |
-| 18 | CI has no database for `*-db` tests | Open | Needs a CI database service in `fog-workflows`. No issue |
-| 19 | Update onto a taken unique value answers 500 | Open | #2766 changed creates only ("Updates keep their current path"). No issue |
-| 20 | Plugin creates that relied on the upsert | Open | The plugins repo is not audited. No issue |
-| 21 | Host create or edit moves a MAC another host owns | Closed | #2798, 3d22f3352a (fixes #2763). 409 `resource.duplicate` |
-| 22 | `createwithfile` replaces a same-name file before the 409 | Open | #2777 fixed snapin edit only, not this path. No issue |
-| 23 | 409 entry returns `params`, `args`, `runWithArgs`, `uri` text | Open | Not in the redaction pattern. No issue |
-| 24 | StorageNode edit page renders `pass` and `apikey` | Open | #2765 |
-| 25 | Secrets excluded from conflict detection | Open | Waits for #2765 |
+| 11 | OpenAPI 3.0.3 | Closed on v1 | #2816, 2f81620b58 |
+| 12 | Token management over REST | By decision | UI-only, decided 2026-12-12. A REST route would be a new credential path, so it needs its own ADR first |
+| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Closed on v1 | #2855, 537af62811. The unpaged server-built routes are rows 68-71 |
+| 14 | `pluginItems` keep raw 1.x values on v1 | Open | Needs a column type declared by each plugin, in the plugins repository |
+| 15 | v1 412 names no fields | Open | `If-Match` is one ETag per object. A per-field answer needs the client to send what it loaded: a design, not a fix |
+| 16 | Edit inputs the ratchet cannot see | Open | Web edit-conflict work (#2748), not the API |
+| 17 | Host level radios outside any form | Open | Web edit-conflict work (#2748). Needs a client rule for a radio set |
+| 18 | CI has no database for `*-db` tests | Closed | The `schema on mariadb:*` and `schema on mysql:8.0` jobs run every `*-db` test, 109 of them. #2863, 6707d363d7, made them pass on MySQL 8.0.13 and MariaDB 10.5 |
+| 19 | Update onto a taken unique value answers 500 | Closed | #2846, ca0e90a309. 409 `resource.duplicate` on both prefixes |
+| 20 | Plugin creates that relied on the upsert | Moved | The plugins live in their own repository; the audit belongs there |
+| 21 | Host create or edit moves a MAC another host owns | Closed | #2798, 3d22f3352a (fixes #2763) |
+| 22 | `createwithfile` replaces a same-name file before the 409 | Closed | #2834, d5c8562f4f |
+| 23 | 409 entry returns `params`, `args`, `runWithArgs`, `uri` text | Closed | #2823, fe38dfb4f8 |
+| 24 | StorageNode edit page renders `pass` and `apikey` | Closed | #2842, 9ab2baeb76 (fixes #2765) |
+| 25 | Secrets excluded from conflict detection | Closed | #2842, 9ab2baeb76. Exception: the Ipxe menu password is a hash in a separate store with no edit baseline |
 | 26 | Duplicate `operationId` `System_SearchAll` | Closed | #2778, 469d6db67f |
 | 27 | `POST /unisearch/{item}` not documented | Closed | #2778, 469d6db67f |
 | 28 | `HEAD /system/status` and `/system/info` undocumented | By design | HEAD is `GET` without a body. Allow-listed in the contract test |
-| 29 | `POST /hostdirectory` cannot succeed | Open | Documented only; router and model still conflict. No issue |
-| 30 | `POST /task` always answers `validation.required` | Open | Documented only; use `POST /{host,group}/{id}/task`. No issue |
-| 31 | v1 document listed five `/agent` routes it does not serve | Closed | #2778, 469d6db67f. Eight `/agent/v1/` operations stay listed and pinned |
+| 29 | `POST /hostdirectory` cannot succeed | Closed on v1 | #2852, fd754b3105. v1 answers 405; the unversioned route keeps its 400 |
+| 30 | `POST /task` always answers `validation.required` | Closed on v1 | #2846, ca0e90a309. v1 answers 405 and names the task routes |
+| 31 | v1 document listed five `/agent` routes it does not serve | Closed | #2778, 469d6db67f |
 | 32 | Unversioned timestamps declared `date-time` | Closed | #2778, 469d6db67f. Document fix; routes unchanged |
-| 33 | `multicastsession` and `userprefs` shapes undocumented | Closed | #2778, 469d6db67f. Document fix; routes unchanged |
+| 33 | `multicastsession` and `userprefs` shapes undocumented | Closed | #2778, 469d6db67f. Document fix |
 | 34 | v1 `userprefs` and `multicastsession` shapes | Closed | #2778, 469d6db67f |
 | 35 | Integer types vary by PHP version | Closed on v1 | #2778, 469d6db67f. Unversioned is documented as `oneOf` |
 | 36 | `POST /imagetype` overwrote a row | Closed | #2766, a2524c25b7 (fixes #2756) |
 | 37 | A duplicate create answered 500 on 20 classes | Closed | #2766, a2524c25b7 (fixes #2756) |
 | 38 | `GET /{class}/ids` item type | Closed | #2778, 469d6db67f. Document fix |
 | 39 | Settings cache flush and refresh bodies | Closed | #2778, 469d6db67f. Document fix |
-| 40 | `/{class}/names` logs a PHP warning | Open | #2773. Route frozen; pinned in the contract walk |
+| 40 | `/{class}/names` logs a PHP warning | Closed | #2834, d5c8562f4f (fixes #2773) |
 | 41 | `GET /logfiles/{id}` documented as an object | Closed | #2778, 469d6db67f. Document fix |
 | 42 | `?expand` counters not in the schema | Closed | #2778, 469d6db67f. Document fix |
-| 43 | `POST /group/join` with a non-array `hosts` | Open | Route frozen; not changed. No issue |
-| 44 | HTTPS not enforced | Closed in 1.7.2 (this PR) | v1 refuses a Bearer token and `oauth/token` over plain HTTP; unversioned sends `Deprecation`. Schema 568 |
-| 45 | Client protocol paths still move an owned extra MAC | Open | Out of scope of #2798. No issue |
-| 46 | The owned-MAC 409 is not site-scoped | By design | The scorecard row says "Open by design". The MAC index is global |
-| 47 | The owned-MAC check is check-then-write | Open | The unique index is the last guard. No issue |
-| 48 | `oauth/token` writes one audit row per bad request | Open | Recorded by ADR 0054 D7; audit retention bounds it. No issue |
-| 49 | A client token can mint enrollment tokens, PINs, webhook secrets | By design | Decided 2026-12-14; the scope is the control. #2812, 2550df8f11 |
+| 43 | `POST /group/join` with a non-array `hosts` | Closed | #2846, ca0e90a309. 400 (422 on v1) before any write |
+| 44 | HTTPS not enforced | Closed on v1 | #2862, 4d86b97a76. v1 refuses a Bearer token (403 `auth.tls_required`) and `oauth/token` (400) over plain HTTP. A session, Basic and `fog-api-token` on v1 are not covered. Unversioned sends `Deprecation`. Schema 568 |
+| 45 | Client protocol paths still move an owned extra MAC | Closed | #2856, 2020428894 for RegisterClient, boot registration and CSV import. Exception: `/agent/v1` enrollment, out of scope (C2) |
+| 46 | The owned-MAC 409 is not site-scoped | By design | The MAC index is global |
+| 47 | The owned-MAC check is check-then-write | Open | The fix belongs in `Host::addMAC`, which also serves `/agent/v1` (out of scope) and the frozen join. The unique index is the last guard |
+| 48 | `oauth/token` writes one audit row per bad request | Closed | #2833, 623cbb20db. One row per address, client, reason and minute |
+| 49 | A client token can mint enrollment tokens, PINs, webhook secrets | Closed | #2860, 4f5b829c9f for the agent actions: an explicit `agent.*` scope. Exception, by design: boot PINs and webhook secrets, where the scope is the control |
 | 50 | Problem logger printed argument values | Closed | #2812, 2550df8f11 |
-| 51 | Site catch-all outside conflict detection | Open | #2813 added gates and an audit row, not a baseline hash. No issue |
-| 52 | User edit page shows the legacy `uAPIToken` | Open | #2776 |
-| 53 | Restricted host import reads all rows into memory | Open | Not changed. No issue |
-| 54 | API Documentation page renders the 3.0.3 document | By design | 3.1 resolver took 1798 ms against 156 ms per expand. #2816, 2f81620b58 |
-| 55 | OpenAPI 3.1 on v1 | Closed on v1 | #2816, 2f81620b58. Unversioned stays 3.0.3 |
-| 56 | Fixed-route tags missing from `tags` | Closed on v1 | #2816, 2f81620b58. Unversioned is frozen and still lacks six tags |
-
-### Still open
-
-- Row 12: token management over REST needs its own ADR.
-- Row 13: names, ids, unisearch and `system/savedfilters` type their values on v1. `count` and the rest of `system/*` keep 1.x bodies.
-- Row 14: plugin objects keep raw 1.x values on v1.
-- Row 15: the v1 412 problem names no fields.
-- Row 16: the edit-field ratchet cannot see some inputs.
-- Row 17: the host level radios sit outside any form.
-- Row 18: CI has no database, so `*-db` tests skip.
-- Row 19: an update onto a taken unique value answers 500.
-- Row 20: plugin creates that relied on the upsert are not audited.
-- Row 22: `createwithfile` replaces a same-name file before it answers 409.
-- Row 23: four text fields appear in a 409 entry without redaction.
-- Row 24: the StorageNode page renders its secrets (#2765).
-- Row 25: secrets stay outside conflict detection until #2765 ships.
-- Row 29: `POST /hostdirectory` cannot succeed.
-- Row 30: `POST /task` always answers `validation.required`.
-- Row 40: `/{class}/names` logs a warning (#2773).
-- Row 43: `POST /group/join` throws on a non-array `hosts`.
-- Row 44: the API does not enforce HTTPS.
-- Row 45: client-protocol paths still move an owned extra MAC.
-- Row 47: the owned-MAC check is check-then-write.
-- Row 48: `oauth/token` writes one audit row per bad request.
-- Row 51: the Site catch-all is outside conflict detection.
-- Row 52: the User page shows the legacy API token (#2776).
-- Row 53: a restricted host import reads every row into memory.
-- Not a scorecard row: #2818. Two v1 webhook delivery times are raw database strings without `format: date-time`.
+| 51 | Site catch-all outside conflict detection | Open | Web edit-conflict work. Needs a baseline hash for the flag |
+| 52 | User edit page shows the legacy `uAPIToken` | Closed | #2842, 9ab2baeb76 (not rendered); #2853, fee05ea6ee (who may set it; fixes #2776) |
+| 53 | Restricted host import reads all rows into memory | Closed | #2834, d5c8562f4f. 500 rows at a time |
+| 54 | API Documentation page renders the 3.0.3 document | By design | The 3.1 resolver took 1798 ms against 156 ms per expand |
+| 55 | OpenAPI 3.1 on v1 | Closed on v1 | #2816, 2f81620b58 |
+| 56 | Fixed-route tags missing from `tags` | Closed on v1 | #2816, 2f81620b58. The unversioned document is frozen |
+| 57 | RegProfile next number saves apart from the form | Open | Web edit-conflict work (#2748) |
+| 58 | Group power and grant tabs write before `save()` | Open | Web edit-conflict work (#2748) |
+| 59 | Free-text columns that may hold a credential are not censused | Open | Needs a census of the text columns first |
+| 60 | Role and User Site tabs write before `save()`; a page view writes a token | Open | Web edit-conflict work (#2748) |
+| 61 | REST import has no size bound | Open | A bound is a new status on a frozen route: v1 only, or a decision |
+| 62 | `snapinfiles` overwrites another snapin's file | Open | A 409 is a new status on a frozen route |
+| 63 | Storage node REST edit keeps the password on a target change | Closed | #2861, 6c9e9f19ac. 400 (422 on v1), ordered 2026-12-14 |
+| 64 | `POST /group/join` does not validate `names` | Open | Found while fixing row 43; not in its scope |
+| 65 | The upsert arm of `save()` answers 500 on a clash | Open | Found while fixing row 19; not in its scope |
+| 66 | Bulk `PUT /{class}/join` is not atomic | Closed | #2861, 6c9e9f19ac. One transaction; a refusal is audited as failed |
+| 67 | `PUT /{class}/join` took `%` as every id | Closed | #2847, e630dfdc23 (fixes #2843) |
+| 68 | `availablekernels` rows untyped | Open | Typing them is a v1-only change; not done |
+| 69 | `availableinitrds` rows untyped | Open | As row 68 |
+| 70 | `bandwidth/{dev}` documented as `object` | Open | A schema is a v1-only change; not done |
+| 71 | `logfiles/{id}` is a `oneOf` | Open | A single type is a v1-only change; not done |
+| 72 | `status/newtoken.php` has no auth check | By design | It stores nothing and reads no account, so it discloses nothing |
+| 73 | A user page view writes a token | Open | Tied to row 60 |
+| 74 | Storage node CSV import writes the secret columns | Open | Needs a decision: may an import write a write-only column |
+| 75 | A scope miss has no `WWW-Authenticate: Bearer error="insufficient_scope"` | Open | Found reviewing row 49 |
 
 ### Downstream
 
-FogApi and fog-sdk follow-ups from the pull request bodies, not done here:
+FogApi and fog-sdk follow-ups from the pull request bodies. They are not done
+here: both repositories belong to others.
 
 - fog-sdk: regenerate from `/fog/api/v1/system/openapi` with a 3.1-capable generator (#2816).
-- fog-sdk: add `oauth2` scheme and `/oauth/token` (#2812), webhook routes, models and signature helper (#2747), `patch` and the v1 task create response (#2746), v1 clients from the v1 document (#2743).
+- fog-sdk: add the `oauth2` scheme and `/oauth/token` (#2812), webhook routes, models and signature helper (#2747), `patch` and the v1 task create response (#2746), v1 clients from the v1 document (#2743).
 - fog-sdk: add the query parameters, `nextCursor`, `validation.unknown_field` (#2742) and `auth.token_expired` (#2739).
-- fog-sdk: add the 409 `resource.duplicate` on creates, host create, PUT, PATCH and join, `/group/join` and `createwithfile` (#2766, #2798). Regenerate both prefixes (#2778).
-- fog-sdk: add `NamedIdList`, `UnisearchResult` and `NamedId` (`id` is an integer), and the nullable date-time `savedFilter.modified` (scorecard row 13).
-- FogApi: a v1 `names` or `unisearch` id is an integer, not text. Check code that compares an id as text (scorecard row 13).
-- FogApi: `Set-FogInventory` and the generated `New-Fog*` wrappers relied on the create overwrite and now get 409 (#2766).
+- fog-sdk: add the 409 `resource.duplicate` on creates, updates, host MACs, joins and `createwithfile` (#2766, #2798, #2846, #2834). Regenerate both prefixes (#2778).
+- fog-sdk: add the v1 405 on `POST /task` and `POST /hostdirectory` (#2846, #2852).
+- fog-sdk: add `NamedIdList`, `UnisearchResult` and `NamedId` (`id` is an integer), and the nullable date-time `savedFilter.modified` (#2855).
+- fog-sdk: add the 400 (422 on v1) on `PUT` and `PATCH /storagenode/{id}` and `PUT /storagenode/join` (#2861), and the 403 `auth.tls_required` on v1 operations (#2862).
+- fog-sdk: the agent credential routes need an `agent.enroll`, `agent.approve` or `agent.revoke` scope on a scoped token (#2860).
+- FogApi: a v1 `names` or `unisearch` id is an integer, not text. Check code that compares an id as text (#2855).
+- FogApi: `Set-FogInventory` and the generated `New-Fog*` wrappers relied on the create overwrite and now get 409 (#2766). `Set-FogObject` gets 409 on an update clash (#2846).
 - FogApi: `Set-FogHost` and `Add-FogHost` callers that relied on a MAC move now get 409 (#2798).
+- FogApi: `Set-FogObject -coreObject storagenode` with a changed address, user or port needs the password in the same call (#2861).
+- FogApi: a v1 Bearer call to an `http://` server gets 403 until the base URL moves to HTTPS, or the admin sets `FOG_API_ALLOW_HTTP` to 1 (#2862).
 - FogApi: check the timestamp and `pct` parsers, unisearch paths, v1 `prefs` and multicast `image` (#2778).
 - FogApi: optional additions are PATCH (#2746), sort, fields, cursor and operators (#2742), webhook routes (#2747) and a client-credentials helper (#2812).
