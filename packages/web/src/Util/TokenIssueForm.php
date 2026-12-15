@@ -13,7 +13,9 @@
 
 namespace FOG\Util;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
 use FOG\Items\APIToken;
@@ -305,11 +307,98 @@ final class TokenIssueForm
             return _('The token cannot carry a permission that its owner, '
                 . 'or you, do not hold.');
         }
+        if (APIToken::SUBSET_NOT_HELD === $token) {
+            return self::subsetMessage();
+        }
         if (APIToken::INVALID_EXPIRY === $token) {
             return _('The expiry date is not valid, or is later than '
                 . 'FOG_API_TOKEN_MAX_DAYS allows.');
         }
         return null;
+    }
+
+    /**
+     * The HTTP status for a refusal constant from APIToken::generate().
+     *
+     * @param mixed $token The return value of generate().
+     *
+     * @return int 403 for the subset backstop, else 400.
+     */
+    public static function refusalCode($token)
+    {
+        return APIToken::SUBSET_NOT_HELD === $token ? 403 : 400;
+    }
+
+    /**
+     * The 403 sentence for a target outside the caller's permissions or
+     * sites.
+     *
+     * @return string
+     */
+    public static function subsetMessage()
+    {
+        return _('You can only set a token for a user whose permissions and '
+            . 'sites are within your own.');
+    }
+
+    /**
+     * The 403 sentence for a caller without apitoken.create.
+     *
+     * @return string
+     */
+    public static function permissionMessage()
+    {
+        return _('You do not have permission to issue API tokens.');
+    }
+
+    /**
+     * Whether the target's permissions and sites are inside the caller's,
+     * and the one DENIED audit row when they are not.
+     *
+     * The one place the subset rule is asked for a credential handed to
+     * another user: the legacy token, Issue Token on the user page, the
+     * admin pane's issue-for-user and OAuth client create, rotate and
+     * enable. The caller is exempt for itself. The
+     * caller answers the 403 its own way with the returned sentence.
+     *
+     * @param int    $callerID The user handing over the credential.
+     * @param int    $targetID The user who would hold it.
+     * @param string $type     The audit type of the row.
+     * @param string $label    The target's name, for the row.
+     * @param string $perm     The permission the row names.
+     *
+     * @return string '' when allowed, else the 403 sentence.
+     */
+    public static function subsetDenial(
+        $callerID,
+        $targetID,
+        $type,
+        $label,
+        $perm = 'apitoken.create'
+    ) {
+        $callerID = (int)$callerID;
+        $targetID = (int)$targetID;
+        if ($callerID === $targetID) {
+            return '';
+        }
+        $why = Identity::subsetRefusal($callerID, $targetID);
+        if ('' === $why) {
+            return '';
+        }
+        Audit::record(
+            [
+                'type' => $type,
+                'subjectType' => 'user',
+                'subjectID' => $targetID,
+                'subjectLabel' => (string)$label,
+                'permission' => (string)$perm,
+                'outcome' => Audit::DENIED,
+                'renderable' => 1,
+                'text' => 'refused to hand over a token: ' . $why
+            ]
+        );
+
+        return self::subsetMessage();
     }
 
     /**

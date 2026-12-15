@@ -154,3 +154,23 @@ rejection stands.
 - Where the management UI lives: the per-user API tab, a central pane listing
   every token on the server, or both. This is a convenience question and not a
   security property; it does not block the rest.
+
+## Amendments
+
+### 2026-12-14: the legacy token is write-only (#2776)
+
+The maintainer directed this change on 2026-12-14.
+
+- The user's API tab no longer shows the legacy token.
+- The input is empty. Its placeholder says whether a token is set.
+- An empty post keeps the stored token.
+- The token is still stored in plaintext. It still works as before.
+- An administrator who needs a value uses Reset Token and saves.
+- A caller sets another user's legacy token only with `apitoken.create`.
+- The target's permissions and sites must be inside the caller's.
+- These are the two subset checks of the impersonation gate.
+- A user's own token needs neither check.
+- Issue Token on the user page and Issue Token for another user in the admin pane follow the same rule.
+- OAuth client create, rotate and enable for another user follow it too.
+- `APIToken::generate()` enforces the rule as a backstop.
+- The REST API needs no gate. `user.token` is server-owned, so a write that changes it is refused.

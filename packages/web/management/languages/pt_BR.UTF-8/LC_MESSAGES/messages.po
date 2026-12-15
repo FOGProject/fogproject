@@ -3462,6 +3462,10 @@ msgid "Change the network settings of this server."
 msgstr "Não há locais neste servidor."
 
 #, fuzzy
+msgid "Change the node key"
+msgstr "Removido"
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "chave privada não pode ser lido"
 
@@ -4070,6 +4074,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "tarefa iniciada"
+
+msgid "Copy the key now. It is shown once and never again."
+msgstr ""
 
 #, fuzzy
 msgid "Copy this secret now"
@@ -10492,6 +10499,10 @@ msgid "New key must be a string"
 msgstr "Evento deve ser uma string"
 
 #, fuzzy
+msgid "New node key"
+msgstr "Removido"
+
+#, fuzzy
 msgid "New script"
 msgstr "Descrição"
 
@@ -13349,6 +13360,14 @@ msgstr "Falha ao criar Snapin Job"
 msgid "Refused: tried to set the catch-all site"
 msgstr "Falha ao criar Snapin Job"
 
+#, fuzzy
+msgid "Regenerate node key"
+msgstr "Removido"
+
+#, fuzzy
+msgid "Regenerate the node key"
+msgstr "Removido"
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
 
@@ -13530,6 +13549,10 @@ msgstr "Removido"
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove the node key"
+msgstr "Removido"
 
 msgid "Removed"
 msgstr "Removido"
@@ -18042,6 +18065,9 @@ msgstr ""
 msgid "The node did not answer on the network"
 msgstr ""
 
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr ""
+
 msgid "The node refused the SSH login for"
 msgstr ""
 
@@ -19623,6 +19649,14 @@ msgid "This server is now serving that certificate, and the web server has been 
 msgstr ""
 
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
+msgstr ""
+
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes. Read the server-wide key on this server with %s."
 msgstr ""
 
 msgid "This server's hostname, as its certificate names it."
@@ -21273,6 +21307,9 @@ msgid "You can add only the objects you can see to a site"
 msgstr ""
 
 msgid "You can change only the sites you belong to"
+msgstr ""
+
+msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
