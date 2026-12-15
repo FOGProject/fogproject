@@ -2644,6 +2644,12 @@ msgstr ""
 msgid "Archive: {kept} kept, {size}; {pending} waiting"
 msgstr ""
 
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks"
+msgstr ""
+
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks, saving {pct}% against full copies"
+msgstr ""
+
 msgid "Archived"
 msgstr ""
 
@@ -9574,7 +9580,7 @@ msgstr ""
 msgid "Lists"
 msgstr "Linha"
 
-msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
@@ -11316,6 +11322,10 @@ msgstr "Não disponível"
 
 #, php-format
 msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
+msgstr ""
+
+#, php-format
+msgid "Not enough free space on the storage node: the restore needs %1$s, %2$s is free"
 msgstr ""
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
@@ -13795,6 +13805,12 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore generation {generation} as a new image?"
+msgstr ""
+
+msgid "Restore generation {generation} as a new image? It needs about {size} free on the storage node."
 msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
@@ -17465,6 +17481,10 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
+
+#, fuzzy
+msgid "The free space on the storage node could not be read"
+msgstr "Não foi possível ler arquivo temporário"
 
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
