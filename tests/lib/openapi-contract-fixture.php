@@ -502,6 +502,19 @@ function cfxOverrides($table)
                 return 'cfslug' . $k;
             },
         ],
+        // A rule's source and mode are fixed lists (HardwareModelRule), and a
+        // wildcard pattern needs four characters, so a filler value is refused.
+        'hardwareModelRules' => [
+            'hwrSource' => static function ($k) {
+                return ['sysproduct', 'sysversion', 'mbproductname'][$k % 3];
+            },
+            'hwrMode' => static function ($k) {
+                return ['exact', 'prefix', 'suffix', 'contains'][$k % 4];
+            },
+            'hwrPattern' => static function ($k) {
+                return 'CFPATTERN' . $k;
+            },
+        ],
         'fileDeleteQueue' => [
             'fdqPathType' => static function ($k) {
                 return 0 === $k % 2 ? 'Image' : 'Snapin';

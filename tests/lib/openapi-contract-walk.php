@@ -1020,7 +1020,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
             }
             foreach ((array)($r['json']->errors ?? []) as $e) {
                 $f = (string)($e->field ?? '');
-                if (isset($body[$f]) && is_string($body[$f]) && !isset($props[$f]['x-fog-references']) && 'id' !== strtolower(substr($f, -2)) && 1 !== preg_match('/^\d{4}-\d\d-\d\d/', $body[$f])) {
+                // A field with an enum keeps its value: a changed one is not
+                // in the list, so the retry would be refused for that instead
+                // (a hardware model rule's source and mode, #2651).
+                if (isset($body[$f]) && is_string($body[$f]) && !isset($props[$f]['x-fog-references']) && !isset($props[$f]['enum']) && 'id' !== strtolower(substr($f, -2)) && 1 !== preg_match('/^\d{4}-\d\d-\d\d/', $body[$f])) {
                     $body[$f] = 1 === preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i', $body[$f])
                         ? sprintf('aa:bb:cc:ee:ff:%02x', 16 + $try)
                         : substr($body[$f], 0, -1) . chr(97 + $try);

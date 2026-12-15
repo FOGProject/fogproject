@@ -173,6 +173,11 @@ const TABLE = [
     // FirmwareApproval, and it extends FOGBase only for the settings and the
     // database handle. Util, beside it.
     'FirmwareHold' => 'Util',
+    // Hardware models (#2651). The matcher is pure and extends nothing; the
+    // assignment is static and extends FOGBase only for the database handle.
+    // No RULES ancestry rule places either. Util: no entity, no page.
+    'HardwareModelMatcher' => 'Util',
+    'HardwareModelAssignment' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
