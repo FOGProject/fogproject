@@ -59,7 +59,7 @@ fi
 # ONE.
 #
 # fog-version.sh derives the version PREFIX and the channel from the branch
-# name -- `working-1.6` gives `1.6.0-beta.<count>` and Beta, `dev-*` gives
+# name -- `working-1.8` gives `1.8.0-beta.<count>` and Beta, `dev-*` gives
 # Patches, and so on. A name it does not recognize falls through its case with
 # no arm taken, and the committed value stands unchanged. That is right for
 # CI, which only ever runs against the long-lived branches, and wrong here: a
@@ -82,7 +82,15 @@ case "$branch" in
     *)
         nearest=""
         nearest_distance=""
-        for candidate in working-1.6 dev-branch stable; do
+        # Every working-* line is a candidate, not one named version: a
+        # hardcoded working-1.6 sent a branch cut from working-1.8 to
+        # dev-branch, so it reported Patches instead of 1.8.0-beta.
+        # dev-branch comes first because a tie keeps the earlier candidate,
+        # and a new working-* branch starts at the dev-branch tip.
+        working=$(git for-each-ref --format='%(refname:lstrip=2)' \
+            'refs/heads/working-*' 'refs/remotes/origin/working-*' 2>/dev/null |
+            sed 's#^origin/##' | sort -u)
+        for candidate in dev-branch stable $working; do
             for ref in "refs/heads/$candidate" "refs/remotes/origin/$candidate"; do
                 git rev-parse --verify --quiet "$ref" >/dev/null 2>&1 || continue
                 distance=$(git rev-list --count "$ref..HEAD" 2>/dev/null) || continue
