@@ -506,7 +506,6 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        $owner = $dir . '/' . self::OWNER;
         if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
             try {
                 $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
