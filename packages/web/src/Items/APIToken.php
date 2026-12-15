@@ -751,34 +751,124 @@ class APIToken extends FOGController
      */
     public static function readOnlyScopes($userID, $issuerID = null)
     {
-        $ownerPerms = Authorization::ownerPermissions((int)$userID);
-        $boundPerms = self::_boundPermissions();
-        $issuerPerms = (null !== $issuerID && (int)$issuerID !== (int)$userID)
-            ? Authorization::getPermissions((int)$issuerID)
-            : null;
+        $held = self::_heldFilter($userID, $issuerID);
         $out = [];
         foreach (Authorization::registry() as $node => $actions) {
             if (!in_array('view', array_map('strval', (array)$actions), true)) {
                 continue;
             }
             $perm = $node . '.view';
-            if (!Authorization::covers($ownerPerms, $perm)) {
+            if ($held($perm)) {
+                $out[] = $perm;
+            }
+        }
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * The scope list of an OAuth client that holds "everything it can"
+     * (ADR 0054 D3: a client always stores an explicit list).
+     *
+     * For each registry node whose 'node.*' a client may hold: 'node.*' when
+     * the owner, the bound token and the issuer all cover it, else each
+     * 'node.action' they all cover. The list is a snapshot: a permission
+     * added later, for example by a plugin, is not in it.
+     *
+     * @param int      $userID   The owner.
+     * @param int|null $issuerID Who issues it. See readOnlyScopes().
+     *
+     * @return array Sorted. Empty when nothing qualifies.
+     */
+    public static function clientFullScopes($userID, $issuerID = null)
+    {
+        $held = array_flip(self::heldScopes($userID, $issuerID, true));
+        $out = [];
+        foreach (Authorization::registry() as $node => $actions) {
+            if (isset($held[$node . '.*'])) {
+                $out[] = $node . '.*';
                 continue;
+            }
+            foreach ((array)$actions as $action) {
+                if (isset($held[$node . '.' . $action])) {
+                    $out[] = $node . '.' . $action;
+                }
+            }
+        }
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * Every scope string the owner, this request's token and the issuer all
+     * hold: what a picker may let somebody tick. Display only; generate()
+     * and OAuthClient::create() stay the authority.
+     *
+     * @param int      $userID    The owner.
+     * @param int|null $issuerID  Who issues it. See readOnlyScopes().
+     * @param bool     $forClient True to leave out what a client may never
+     *                            hold (isScopeExcluded()).
+     *
+     * @return array '*' when held, each 'node.*' held, and each
+     *               'node.action' held, sorted.
+     */
+    public static function heldScopes($userID, $issuerID = null, $forClient = false)
+    {
+        $held = self::_heldFilter($userID, $issuerID);
+        $out = [];
+        if (!$forClient && $held('*')) {
+            $out[] = '*';
+        }
+        foreach (Authorization::registry() as $node => $actions) {
+            $scopes = [$node . '.*'];
+            foreach ((array)$actions as $action) {
+                $scopes[] = $node . '.' . $action;
+            }
+            foreach ($scopes as $scope) {
+                if (!($forClient && self::isScopeExcluded($scope))
+                    && $held($scope)
+                ) {
+                    $out[] = $scope;
+                }
+            }
+        }
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * A test for "does the owner, this request's token and the issuer all
+     * hold this permission?" Shared by readOnlyScopes() and heldScopes(),
+     * which clientFullScopes() is built on.
+     *
+     * @param int      $userID   The owner.
+     * @param int|null $issuerID See readOnlyScopes().
+     *
+     * @return callable (string $perm): bool
+     */
+    private static function _heldFilter($userID, $issuerID)
+    {
+        $ownerPerms = Authorization::ownerPermissions((int)$userID);
+        $boundPerms = self::_boundPermissions();
+        $issuerPerms = (null !== $issuerID && (int)$issuerID !== (int)$userID)
+            ? Authorization::getPermissions((int)$issuerID)
+            : null;
+        return static function ($perm) use (
+            $ownerPerms,
+            $boundPerms,
+            $issuerPerms
+        ) {
+            if (!Authorization::covers($ownerPerms, $perm)) {
+                return false;
             }
             if (null !== $boundPerms
                 && !Authorization::covers($boundPerms, $perm)
             ) {
-                continue;
+                return false;
             }
-            if (null !== $issuerPerms
-                && !Authorization::covers($issuerPerms, $perm)
-            ) {
-                continue;
-            }
-            $out[] = $perm;
-        }
-        sort($out, SORT_STRING);
-        return $out;
+            return null === $issuerPerms
+                || Authorization::covers($issuerPerms, $perm);
+        };
     }
 
     /**

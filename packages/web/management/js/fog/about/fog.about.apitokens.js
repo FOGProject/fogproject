@@ -167,7 +167,7 @@
     e.preventDefault();
     $('#fresh-token-value').val('');
     $('#newtokenmode-full').prop('checked', true);
-    $('#newtokenscopes').val(null).trigger('change');
+    $.resetScopeMatrix($('#newtokenscopes'));
     $('#newtokenexpires').val('');
     syncScopeRow();
     issueModal.modal('show');
@@ -201,7 +201,7 @@
         issuefor: forUser,
         newtokenname: name,
         newtokenmode: $('input[name="newtokenmode"]:checked').val(),
-        newtokenscopes: $('#newtokenscopes').val() || [],
+        newtokenscopes: $.scopeMatrixValues($('#newtokenscopes')),
         newtokenexpires: $('#newtokenexpires').val() || ''
       },
       function(err, data) {

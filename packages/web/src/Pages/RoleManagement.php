@@ -60,65 +60,6 @@ class RoleManagement extends FOGPage
         ];
     }
     /**
-     * Display labels for the permission matrix rows.
-     *
-     * @return array registry node => label
-     */
-    private static function _permNodeLabels()
-    {
-        return [
-            'host' => _('Hosts'),
-            'group' => _('Groups'),
-            'image' => _('Images'),
-            'snapin' => _('Snapins'),
-            'printer' => _('Printers'),
-            'module' => _('Modules'),
-            'user' => _('Users'),
-            'role' => _('Roles'),
-            'storagenode' => _('Storage Nodes'),
-            'storagegroup' => _('Storage Groups'),
-            'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
-            'ipxe' => _('iPXE Menu'),
-            'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
-            'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
-            'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
-            'task' => _('Tasks'),
-            'service' => _('Client Settings'),
-            'settings' => _('FOG Settings'),
-            'report' => _('Reports'),
-            'plugin' => _('Plugins'),
-            'webhook' => _('Webhooks'),
-            'oauthclient' => _('OAuth Clients'),
-            'agent' => _('Agent Credentials (token scopes only; changes no session check)'),
-            // Adding system.export puts a new row and a new one-checkbox
-            // column in this matrix. Labeled so neither reads as the
-            // ucfirst() fallback -- `install` and `manage` already rely on
-            // it, but a grant this wide should not be introduced that way.
-            'system' => _('System')
-        ];
-    }
-    /**
-     * Display labels for the permission matrix columns.
-     *
-     * @return array action => label
-     */
-    private static function _permActionLabels()
-    {
-        return [
-            'view' => _('View'),
-            'create' => _('Create'),
-            'edit' => _('Edit'),
-            'delete' => _('Delete'),
-            'task' => _('Task'),
-            'export' => _('Export'),
-            // The network node's own actions; ucfirst() reads "Vlan",
-            // "Dns" and "Leaseimport" (forum 18347).
-            'vlan' => _('VLAN'),
-            'dns' => _('DNS'),
-            'leaseimport' => _('Lease import')
-        ];
-    }
-    /**
      * The Allowed Networks textarea and its help line.
      *
      * Shared by the create form and the edit tab so the two cannot drift.
@@ -412,8 +353,8 @@ class RoleManagement extends FOGPage
                 }
             }
         }
-        $nodeLabels = self::_permNodeLabels();
-        $actionLabels = self::_permActionLabels();
+        $nodeLabels = Authorization::permNodeLabels();
+        $actionLabels = Authorization::permActionLabels();
 
         echo self::makeFormTag(
             '',

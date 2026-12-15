@@ -224,13 +224,13 @@ foreach ([
     'name="newtokenmode" id="newtokenmode-full" value="full" checked',
     'name="newtokenmode" id="newtokenmode-readonly" value="readonly"',
     'name="newtokenmode" id="newtokenmode-custom" value="custom"',
-    'name="newtokenscopes[]" id="newtokenscopes"',
+    'class="scope-matrix-wrap" id="newtokenscopes"',
     'id="newtokenscopes-row"',
     'name="newtokenexpires"',
     'type="date"',
-    '<option value="*">*</option>',
-    '<option value="host.*">host.*</option>',
-    '<option value="host.view">host.view</option>'
+    'name="newtokenscopes[]" id="newtokenscopes-admin" value="*"',
+    'name="newtokenscopes[]" id="newtokenscopes-host-all" value="host.*"',
+    'name="newtokenscopes[]" id="newtokenscopes-host-view" value="host.view"'
 ] as $needle) {
     $t->check(
         "the fields carry: $needle",
@@ -238,8 +238,80 @@ foreach ([
     );
 }
 $t->check(
-    'the list is a select2 multi-select',
-    false !== strpos($fields, 'multiple="multiple" class="form-control fog-select2"')
+    'the list is a checkbox grid, not a select2 multi-select',
+    false === strpos($fields, '<select')
+);
+// scopeMatrix(): the client grid skips excluded nodes, host.* is the All
+// cell, a scope not grantable is disabled, every value is escaped.
+$clientChoices = TokenIssueForm::clientScopeChoices();
+$grid = TokenIssueForm::scopeMatrix(
+    'newclientscopes',
+    'newclientscopes[]',
+    $clientChoices,
+    ['host.*', 'host.view', 'host.edit']
+);
+$t->check(
+    'client grid: an excluded node has no row',
+    false === strpos($grid, 'value="user.')
+    && false === strpos($grid, 'value="role.')
+    && false === strpos($grid, 'value="apitoken.')
+    && false === strpos($grid, 'value="oauthclient.')
+    && false === strpos($grid, 'value="*"')
+);
+$t->check(
+    'client grid: host.* is the row\'s All cell',
+    false !== strpos(
+        $grid,
+        'id="newclientscopes-host-all" value="host.*"'
+    )
+    && 1 === preg_match('/scope-all scope-box[^>]*id="newclientscopes-host-all"/', $grid)
+);
+$t->check(
+    'client grid: a grantable cell is enabled',
+    1 === preg_match('/<input[^>]*value="host\.view"(?![^>]*disabled)[^>]*\/>/', $grid)
+);
+$t->check(
+    'client grid: a scope that is not grantable renders disabled and muted',
+    1 === preg_match('/<input[^>]*text-muted[^>]*value="host\.delete" disabled/', $grid)
+);
+$t->check(
+    'grid: the columns are Area, All, View..Task, Other, and Area has a min-width',
+    1 === preg_match(
+        '/<th style="min-width: 14rem">Area<\/th><th[^>]*>All<\/th>'
+        . '<th[^>]*>View<\/th><th[^>]*>Create<\/th><th[^>]*>Edit<\/th>'
+        . '<th[^>]*>Delete<\/th><th[^>]*>Task<\/th><th>Other<\/th>/',
+        $grid
+    )
+);
+$t->check(
+    'grid: an action outside the five columns is a labeled box in Other',
+    1 === preg_match(
+        '/<div class="form-check form-check-inline"><input[^>]*value="agent\.enroll"[^>]*\/>'
+        . '<label class="form-check-label[^"]*" for="newclientscopes-agent-enroll">Enroll<\/label>/',
+        $grid
+    )
+);
+$t->check(
+    'grid: the Task types row has its All cell',
+    false !== strpos($grid, 'id="newclientscopes-tasktype-all" value="tasktype.*"')
+);
+// The id prefix and the input name are caller input, so they are escaped.
+$hostile = TokenIssueForm::scopeMatrix('p"<i>', 'n"<i>[]', ['host.*', 'host.view'], ['host.*']);
+$t->check(
+    'grid: a prefix and a name with " and < are escaped',
+    false === strpos($hostile, '<i>')
+    && false !== strpos($hostile, 'p&quot;&lt;i&gt;')
+    && false !== strpos($hostile, 'name="n&quot;&lt;i&gt;[]"')
+);
+$tokenGrid = TokenIssueForm::scopeMatrix(
+    'newtokenscopes',
+    'newtokenscopes[]',
+    TokenIssueForm::scopeChoices(),
+    []
+);
+$t->check(
+    'token grid: * is a checkbox above the grid, disabled when not grantable',
+    1 === preg_match('/<input[^>]*scope-admin[^>]*value="\*" disabled/', $tokenGrid)
 );
 $choices = TokenIssueForm::scopeChoices();
 $sorted = $choices;
@@ -252,8 +324,8 @@ $t->check(
 );
 $t->check(
     'both pages draw the fields',
-    false !== strpos($usr, 'TokenIssueForm::fields()')
-    && false !== strpos($cfg, 'TokenIssueForm::fields()')
+    false !== strpos($usr, 'TokenIssueForm::fields(')
+    && false !== strpos($cfg, 'TokenIssueForm::fields(')
 );
 foreach ([
     'user grid' => [$usr, "'<th>' . _('Scope') . '</th>'"],

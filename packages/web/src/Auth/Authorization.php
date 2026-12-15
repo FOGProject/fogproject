@@ -902,6 +902,95 @@ class Authorization extends FOGBase
      */
     private static $_exemptNodes = null;
     /**
+     * Display labels for registry nodes: the role editor's matrix rows and
+     * the Custom grid of an API token or OAuth client.
+     *
+     * Every core node has one. A plugin node has none and reads as
+     * ucfirst() of its name. A node that grants something wide carries a
+     * short parenthetical saying what.
+     *
+     * @return array registry node => label
+     */
+    public static function permNodeLabels()
+    {
+        return [
+            'host' => _('Hosts'),
+            'group' => _('Groups'),
+            'image' => _('Images'),
+            'snapin' => _('Snapins'),
+            'software' => _('Software'),
+            'bundle' => _('Bundles (named lists of software, snapins and printers)'),
+            'regprofile' => _('Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)'),
+            'printer' => _('Printers'),
+            'module' => _('Modules'),
+            'user' => _('Users'),
+            'usergroup' => _('User Groups'),
+            'role' => _('Roles'),
+            'apitoken' => _('API Tokens (issue, disable and delete the API credentials of users)'),
+            'storagenode' => _('Storage Nodes'),
+            'storagegroup' => _('Storage Groups'),
+            'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
+            'ipxe' => _('iPXE Menu'),
+            'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
+            'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
+            'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
+            'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'firmware' => _('Firmware (one approval flashes the whole fleet)'),
+            'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
+            'task' => _('Tasks'),
+            'service' => _('Client Settings'),
+            'settings' => _('FOG Settings'),
+            'report' => _('Reports'),
+            'plugin' => _('Plugins (install uploads executable code to the server)'),
+            'webhook' => _('Webhooks'),
+            'oauthclient' => _('OAuth Clients'),
+            'savedfilter' => _('Global Saved Filters (appear in every user\'s filter picker)'),
+            'site' => _('Sites'),
+            'usertracking' => _('User Tracking'),
+            'activity' => _('Activity'),
+            'audit' => _('Audit Log (shows attempted usernames; Manage sets how long it is kept)'),
+            'agentactivity' => _('Agent Activity'),
+            'logviewer' => _('Log Viewer'),
+            'network' => _('Network (VLAN interfaces, DNS and lease import on this server)'),
+            'impersonate' => _('Impersonation (act as another user)'),
+            'agent' => _('Agent Credentials (token scopes only; changes no session check)'),
+            // system.export puts a new one-checkbox column in the role
+            // matrix. Labeled so it does not read as the ucfirst() fallback,
+            // and because the export is every secret on the server.
+            'system' => _('System (database export with every stored secret; trusted certificate authorities)')
+        ];
+    }
+    /**
+     * Display labels for registry actions: the matrix columns.
+     *
+     * @return array action => label
+     */
+    public static function permActionLabels()
+    {
+        return [
+            'view' => _('View'),
+            'create' => _('Create'),
+            'edit' => _('Edit'),
+            'delete' => _('Delete'),
+            'task' => _('Task'),
+            'export' => _('Export'),
+            // The network node's own actions; ucfirst() reads "Vlan",
+            // "Dns" and "Leaseimport" (forum 18347).
+            'vlan' => _('VLAN'),
+            'dns' => _('DNS'),
+            'leaseimport' => _('Lease import'),
+            'enroll' => _('Enroll'),
+            'approve' => _('Approve'),
+            'revoke' => _('Revoke'),
+            'reveal' => _('Reveal'),
+            'pull' => _('Pull'),
+            'manage' => _('Manage'),
+            'install' => _('Install'),
+            'pki' => _('PKI'),
+            'start' => _('Start')
+        ];
+    }
+    /**
      * The permission registry: registry node => list of valid actions.
      *
      * Plugins can add their own nodes/actions through the

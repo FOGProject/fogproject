@@ -1081,8 +1081,11 @@ class UserManagement extends FOGPage
                 )
                 . '</div>';
             $issueBody .= '</div>';
-            // Access mode, the Custom permission list and the expiry date.
-            $issueBody .= TokenIssueForm::fields();
+            // Access mode, the Custom permission grid and the expiry date.
+            $issueBody .= TokenIssueForm::fields(
+                (int)$this->obj->get('id'),
+                (int)self::$FOGUser->get('id')
+            );
             $issueBody .= '<p class="form-text mb-0">'
                 . _('Required, and unique for this account &mdash; it is the '
                     . 'only thing that tells one token from another when it '
@@ -1105,7 +1108,8 @@ class UserManagement extends FOGPage
                     'btn btn-primary float-end'
                 ),
                 '',
-                'primary'
+                'primary',
+                'modal-xl'
             );
 
             // The plaintext reaches the browser once, in the reply to the
@@ -1292,28 +1296,48 @@ class UserManagement extends FOGPage
             $createBody .= '<div class="row mb-3">';
             $createBody .= self::makeLabel(
                 'col-sm-3 col-form-label',
-                'newclientscopes',
-                _('Permissions')
+                'newclientmode-full',
+                _('Access')
             );
-            $createBody .= '<div class="col-sm-9">'
-                . '<select multiple="multiple" '
-                . 'class="form-control fog-select2" '
-                . 'name="newclientscopes[]" id="newclientscopes" '
-                . 'autocomplete="off">';
-            foreach (TokenIssueForm::clientScopeChoices() as $choice) {
-                $createBody .= '<option value="' . \Initiator::e($choice)
-                    . '">' . \Initiator::e($choice) . '</option>';
-            }
-            $createBody .= '</select>'
-                . '<small class="form-text text-muted d-block">'
-                . _('The most a token from this client can do, and never '
-                    . 'more than this user and you hold. Managing users, '
-                    . 'user groups, roles, API tokens and OAuth clients '
-                    . 'cannot be granted. The agent.* scopes are for '
+            $createBody .= '<div class="col-sm-9">';
+            $createBody .= TokenIssueForm::accessRadios(
+                'newclientmode',
+                [
+                    TokenIssueForm::MODE_FULL
+                        => _('Everything this client can hold'),
+                    TokenIssueForm::MODE_READONLY => _('Read-only'),
+                    TokenIssueForm::MODE_CUSTOM => _('Custom')
+                ]
+            );
+            $createBody .= '<small class="form-text text-muted d-block">'
+                . _('Everything this client can hold: every permission this '
+                    . 'user and you both hold, except managing users, user '
+                    . 'groups, roles, API tokens and OAuth clients. It is '
+                    . 'saved as a list, so a permission added later, for '
+                    . 'example by a plugin, is not included. Read-only keeps '
+                    . 'only the view permissions. Custom keeps the '
+                    . 'permissions you pick. The agent.* scopes are for '
                     . 'tokens only: a token needs one to mint an agent '
                     . 'enrollment token, decide an enrollment, or revoke '
                     . 'an agent credential. host.* does not include them.')
                 . '</small></div></div>';
+            $createBody .= '<div class="row mb-3 d-none" '
+                . 'id="newclientscopes-row">';
+            // The grid is wide, so it takes a row of its own.
+            $createBody .= '<div class="col-12">'
+                . '<div class="form-label fw-bold">'
+                . \Initiator::e(_('Permissions')) . '</div>'
+                . TokenIssueForm::scopeMatrix(
+                    'newclientscopes',
+                    'newclientscopes[]',
+                    TokenIssueForm::clientScopeChoices(),
+                    APIToken::heldScopes(
+                        (int)$this->obj->get('id'),
+                        (int)self::$FOGUser->get('id'),
+                        true
+                    )
+                )
+                . '</div></div>';
             $modals .= self::makeModal(
                 'userOAuthCreateModal',
                 _('Create an OAuth client'),
@@ -1330,7 +1354,8 @@ class UserManagement extends FOGPage
                     'btn btn-primary float-end'
                 ),
                 '',
-                'primary'
+                'primary',
+                'modal-xl'
             );
         }
         if ($mayCreate || $mayEdit) {
@@ -1513,28 +1538,11 @@ class UserManagement extends FOGPage
                 _('Give the client a name saying what it is for.')
             );
         }
-        $picked = filter_input(
-            INPUT_POST,
-            'newclientscopes',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $scopes = [];
-        foreach ((is_array($picked) ? $picked : []) as $scope) {
-            $scope = trim((string)$scope);
-            if ('' !== $scope) {
-                $scopes[] = $scope;
-            }
-        }
-        if (count($scopes) < 1) {
-            self::_oauthRefuse(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                _('Pick at least one permission.')
-            );
-        }
         // A client for ANOTHER user hands its secret holder that user's
         // reach, so their permissions and sites must be inside the actor's.
-        // Refused before any write; self and a '*' holder pass.
+        // Refused before any write, and before the scope list is computed
+        // from the target's permissions, so a caller outside the rule gets
+        // the 403 and the DENIED row, not a 400. Self and a '*' holder pass.
         $denial = TokenIssueForm::subsetDenial(
             (int)self::$FOGUser->get('id'),
             (int)$this->obj->get('id'),
@@ -1545,6 +1553,25 @@ class UserManagement extends FOGPage
         if ('' !== $denial) {
             self::_oauthRefuse(HTTPResponseCodes::HTTP_FORBIDDEN, $denial);
         }
+        $picked = filter_input(
+            INPUT_POST,
+            'newclientscopes',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        $resolved = TokenIssueForm::clientScopesFor(
+            (int)$this->obj->get('id'),
+            trim((string)filter_input(INPUT_POST, 'newclientmode')),
+            is_array($picked) ? $picked : [],
+            (int)self::$FOGUser->get('id')
+        );
+        if (isset($resolved['error'])) {
+            self::_oauthRefuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                $resolved['error']
+            );
+        }
+        $scopes = $resolved['scopes'];
         $made = OAuthClient::create(
             (int)$this->obj->get('id'),
             $name,
