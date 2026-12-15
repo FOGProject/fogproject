@@ -16,6 +16,7 @@ namespace FOG\Boot;
 use FOG\Base\FOGBase;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -170,6 +171,34 @@ abstract class BootMenuBase extends FOGBase
                         'TaskType' => &$TaskType
                     ]
                 );
+                // A multicast client in a network scope moves into a child of
+                // its session that a site node sends (#2892). A plugin's node
+                // from the first hook wins, so this runs only when that hook
+                // left none. On a hit the node, the group and the session are
+                // the child's, and the master pick below is skipped.
+                if ($TaskType->isMulticast()
+                    && (!$StorageNode || !$StorageNode->isValid())
+                ) {
+                    $childHit = self::multicastSiteChild(
+                        $Task,
+                        $TaskType,
+                        $Image,
+                        isset($MulticastSession) ? $MulticastSession : null,
+                        (string)self::$remoteaddr
+                    );
+                    if ($childHit) {
+                        list($StorageGroup, $StorageNode, $MulticastSession) = $childHit;
+                    } elseif (isset($MulticastSession)
+                        && $MulticastSession->siteNode()
+                    ) {
+                        // The task is already in a child (a host that boots
+                        // again): it keeps the site node and its group.
+                        $StorageNode = $MulticastSession->siteNode();
+                        $StorageGroup = new StorageGroup(
+                            $MulticastSession->get('storagegroupID')
+                        );
+                    }
+                }
                 if (!$StorageGroup || !$StorageGroup->isValid()) {
                     $StorageGroup = $Image->getStorageGroup();
                 }
@@ -354,15 +383,23 @@ abstract class BootMenuBase extends FOGBase
      * caller then boots with its group, so the task's storagegroupID matches
      * its node.
      *
-     * @param Image  $Image the image to deploy
-     * @param string $ip    the booting client's address
+     * @param Image         $Image  the image to deploy
+     * @param string        $ip     the booting client's address
+     * @param array         $prefer node ids that win over a lower load, when
+     *                              one of them is eligible (#2892)
+     * @param callable|null $accept fn(StorageGroup, StorageNode): bool, a
+     *                              candidate it refuses is dropped (#2892)
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
      *                    holds the address, its set is empty, or no group
      *                    of the image finds a set node eligible
      */
-    public static function scopeNode(Image $Image, string $ip): ?array
-    {
+    public static function scopeNode(
+        Image $Image,
+        string $ip,
+        array $prefer = [],
+        ?callable $accept = null
+    ): ?array {
         $siteNodeIDs = NetworkScopes::siteNodeIDsForAddress($ip);
         // No scope, or an empty set: no scope hit, and no verification query.
         if ([] === $siteNodeIDs) {
@@ -389,10 +426,15 @@ abstract class BootMenuBase extends FOGBase
         }
         $best = null;
         $bestLoad = 0.0;
+        $bestPreferred = null;
+        $bestPreferredLoad = 0.0;
         foreach ($groups as $group) {
             foreach ($siteNodeIDs as $nodeID) {
                 $node = $group->preferredNode($nodeID);
                 if (!$node) {
+                    continue;
+                }
+                if (null !== $accept && !$accept($group, $node)) {
                     continue;
                 }
                 $load = (float)$node->getClientLoad();
@@ -401,9 +443,113 @@ abstract class BootMenuBase extends FOGBase
                     $best = [$group, $node];
                     $bestLoad = $load;
                 }
+                if (in_array((int)$nodeID, $prefer, true)
+                    && (null === $bestPreferred || $load < $bestPreferredLoad)
+                ) {
+                    $bestPreferred = [$group, $node];
+                    $bestPreferredLoad = $load;
+                }
             }
         }
-        return $best;
+        return $bestPreferred ?? $best;
+    }
+
+    /**
+     * The site child a multicast client boots into, when it takes one (#2892).
+     *
+     * The deploy path's scope rule, for multicast: the client's network scope
+     * names site nodes, and a node that can send gets a child of the client's
+     * session, so the stream reaches the site over its own LAN and not over
+     * the WAN. A session with a name that people join (sessclients), a child
+     * itself, a session past its window, a node that is the master of the
+     * session's group, and a node with no address in the session's IP family
+     * all keep the client in the parent. A node that already holds a child of
+     * this session wins over a lighter one, so one site makes one child.
+     * The task moves to the child here: its association row, its lasting
+     * link, and nothing else. The caller saves the node and group on the task.
+     *
+     * @param object $Task             the host's task
+     * @param object $TaskType         the task's type
+     * @param Image  $Image            the session's image
+     * @param object|null $MulticastSession the session the task is in now
+     * @param string $ip               the booting client's address
+     *
+     * @return array|null [StorageGroup, StorageNode, child session]; null
+     *                    keeps the client in the session it is in
+     */
+    public static function multicastSiteChild(
+        $Task,
+        $TaskType,
+        Image $Image,
+        $MulticastSession,
+        string $ip
+    ): ?array {
+        if (!$TaskType->isMulticast()
+            || !$TaskType->isImagingTask()
+            || $Task->isCapture()
+            || $TaskType->isCapture()
+            || !$MulticastSession
+            || !$MulticastSession->isValid()
+            || (int)$MulticastSession->get('parentID') > 0
+            || (int)$MulticastSession->get('sessclients') > 0
+            || !$MulticastSession->windowIsOpen()
+        ) {
+            return null;
+        }
+        $parentID = (int)$MulticastSession->get('id');
+        $family = (int)$MulticastSession->get('family');
+        // The master of the session's group, asked for once and only when a
+        // scope has a node to test: a client in no scope never probes it.
+        $masterID = null;
+        $hit = self::scopeNode(
+            $Image,
+            $ip,
+            MulticastSession::childNodeIDs($parentID),
+            function ($group, $node) use (&$masterID, $family, $MulticastSession) {
+                if (null === $masterID) {
+                    try {
+                        $masterID = (int)(
+                            new StorageGroup($MulticastSession->get('storagegroupID'))
+                        )->getMasterStorageNode()->get('id');
+                    } catch (\Exception $e) {
+                        // No master answers: the usual path reports it.
+                        $masterID = 0;
+                    }
+                }
+                if (0 === $masterID || (int)$node->get('id') === $masterID) {
+                    return false;
+                }
+                // sessionNodeAddress() throws when the node has no address in
+                // the session's family.
+                try {
+                    self::sessionNodeAddress(
+                        $node->get('id'),
+                        trim($node->get('ip')),
+                        $family
+                    );
+                } catch (\Exception $e) {
+                    return false;
+                }
+                return true;
+            }
+        );
+        if (!$hit) {
+            return null;
+        }
+        list($group, $node) = $hit;
+        $Child = MulticastSession::childFor($MulticastSession, $node, $group);
+        if (!$Child) {
+            return null;
+        }
+        $taskID = (int)$Task->get('id');
+        if (!MulticastSession::moveTask($taskID, $parentID, (int)$Child->get('id'))) {
+            // A child made for this client alone and left empty is canceled.
+            if (!count($Child->getAssociatedTaskIDs())) {
+                $Child->cancel();
+            }
+            return null;
+        }
+        return [$group, $node, $Child];
     }
 
     /**
@@ -572,6 +718,15 @@ abstract class BootMenuBase extends FOGBase
                     );
                 $storageip = $ip;
                 $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
+                // A session a site node sends has no rendezvous: the address
+                // is the group master's, and its sender drops the option too
+                // (#2892).
+                if ($MulticastSession
+                    && $MulticastSession->isValid()
+                    && (int)$MulticastSession->get('nodeID') > 0
+                ) {
+                    $mcastrdv = '';
+                }
                 $img = escapeshellcmd(
                     $Image->get('path')
                 );

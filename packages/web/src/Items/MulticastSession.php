@@ -620,6 +620,419 @@ class MulticastSession extends FOGController
             && (int)$owner[0]['owner'] === $nodeID;
     }
     /**
+     * The moment this session's window closes, as a Unix time (#2892).
+     *
+     * The session's start plus its max wait. Past it, udp-sender no longer
+     * holds for stragglers, so PXE boot moves no more hosts into a site child
+     * of this session, and a child no longer waits for a host that has not
+     * booted. Both rules read this one value, so they cannot disagree. A
+     * session with no start time has no window: 0, which is already past.
+     *
+     * @return int
+     */
+    public function windowEnd(): int
+    {
+        $start = strtotime((string)$this->get('starttime'));
+        if (false === $start) {
+            return 0;
+        }
+        $seconds = (int)$this->get('maxwait');
+        if ($seconds < 1) {
+            $seconds = max(1, (int)self::getSetting('FOG_UDPCAST_MAXWAIT')) * 60;
+        }
+        return $start + $seconds;
+    }
+    /**
+     * Is this session's window still open (#2892)?
+     *
+     * @return bool
+     */
+    public function windowIsOpen(): bool
+    {
+        return self::niceDate()->getTimestamp() < $this->windowEnd();
+    }
+    /**
+     * The nodes that already hold an active child of a session (#2892).
+     *
+     * @param int $parentID The parent session.
+     *
+     * @return array The node ids.
+     */
+    public static function childNodeIDs(int $parentID): array
+    {
+        if ($parentID < 1) {
+            return [];
+        }
+        return array_map(
+            'intval',
+            (array)Route::getIds(
+                'multicastsession',
+                ['parentID' => $parentID, 'stateID' => self::activeStates()],
+                'nodeID'
+            )
+        );
+    }
+    /**
+     * The task ids of a parent session and of all its children (#2892).
+     *
+     * A child sends once for the whole family, so its sender is sized by this
+     * and not by the hosts that sit in the child itself.
+     *
+     * @param int $parentID The parent session.
+     *
+     * @return array
+     */
+    public static function familyTaskIDs(int $parentID): array
+    {
+        $ids = (array)Route::getIds(
+            'multicastsession',
+            ['parentID' => $parentID]
+        );
+        $ids[] = $parentID;
+        return array_values(
+            array_unique(
+                array_map(
+                    'intval',
+                    (array)Route::getIds(
+                        'multicastsessionassociation',
+                        ['msID' => array_map('intval', $ids)],
+                        'taskID'
+                    )
+                )
+            )
+        );
+    }
+    /**
+     * The tasks still in this session whose host has not booted (#2892).
+     *
+     * A host that PXE boot has not reached has no boot address on its task
+     * yet. A task that checked in has booted, whatever its address, and a
+     * hostless token task never boots through PXE, so neither counts.
+     *
+     * @return array The task ids.
+     */
+    public function unbootedTaskIDs(): array
+    {
+        $ids = $this->getAssociatedTaskIDs();
+        if (!count($ids)) {
+            return [];
+        }
+        $unbooted = [];
+        foreach ((array)Route::getIds(
+            'task',
+            ['id' => $ids],
+            ['id', 'bootIP', 'stateID', 'hostID']
+        ) as $row) {
+            if ((int)$row['stateID'] === (int)self::getQueuedState()
+                && '' === trim((string)($row['bootIP'] ?? ''))
+                && (int)($row['hostID'] ?? 0) > 0
+            ) {
+                $unbooted[] = (int)$row['id'];
+            }
+        }
+        return $unbooted;
+    }
+    /**
+     * May a child of this parent be told to start now (#2892)?
+     *
+     * A child's sender holds for the whole family, but it cannot see a host
+     * that has not booted: that host may still move into it. So the child
+     * waits until every task still on the parent has booted, or until the
+     * parent's window has closed (windowEnd(), the same value that stops PXE
+     * boot moving hosts). A parent that is gone or empty holds nobody back.
+     *
+     * @param int $parentID The parent session.
+     *
+     * @return bool
+     */
+    public static function parentLetsChildStart(int $parentID): bool
+    {
+        $Parent = new MulticastSession($parentID);
+        if (!$Parent->isValid() || !$Parent->windowIsOpen()) {
+            return true;
+        }
+        return [] === $Parent->unbootedTaskIDs();
+    }
+    /**
+     * Is a site child still waiting for a node to send it (#2892)?
+     *
+     * A child is sent by its site node's own FOGMulticastManager. When that
+     * daemon is down, or the node was deleted, nothing sends the session and
+     * nothing says so. A child is unclaimed when it is active, has a parent,
+     * has no recorded sender, and has waited more than two daemon cycles
+     * (MULTICASTSLEEPTIME) since it started: one cycle is the longest a
+     * running daemon takes to see it, and the second is the margin. Pure, so
+     * the daemon and the task list share the one rule.
+     *
+     * @param array $row       The session's stateID, parentID, sendernode and
+     *                         starttime, under those names.
+     * @param int   $now       The time now, as a Unix time.
+     * @param int   $sleepSecs MULTICASTSLEEPTIME, in seconds.
+     *
+     * @return bool
+     */
+    public static function isUnclaimed(array $row, int $now, int $sleepSecs): bool
+    {
+        if ((int)($row['parentID'] ?? 0) < 1
+            || (int)($row['sendernode'] ?? 0) > 0
+            || !in_array(
+                (int)($row['stateID'] ?? 0),
+                array_map('intval', self::activeStates()),
+                true
+            )
+        ) {
+            return false;
+        }
+        $start = strtotime((string)($row['starttime'] ?? ''));
+        return false !== $start && $now - $start > 2 * $sleepSecs;
+    }
+    /**
+     * The words that say why a child is not being sent (#2892).
+     *
+     * Plain text: the daemon logs it and the task list escapes it when it
+     * draws it.
+     *
+     * @param string $nodeName The site node's name, '' when its node is gone.
+     *
+     * @return string
+     */
+    public static function unclaimedNotice(string $nodeName): string
+    {
+        if ('' === $nodeName) {
+            return _('Its site node was deleted, so no node will send this session.');
+        }
+        return sprintf(
+            _('Site node %s has not started this session. Is FOGMulticastManager running on it?'),
+            $nodeName
+        );
+    }
+    /**
+     * The storage node that sends this session, when it is a site node's.
+     *
+     * @return StorageNode|null Null when the session is sent by its group's
+     *                          master, or when the node is gone or disabled.
+     */
+    public function siteNode(): ?StorageNode
+    {
+        $nodeID = (int)$this->get('nodeID');
+        if ($nodeID < 1) {
+            return null;
+        }
+        $Node = new StorageNode($nodeID);
+        return $Node->isValid() && 1 === (int)$Node->get('isEnabled')
+            ? $Node
+            : null;
+    }
+    /**
+     * The site child of a parent session for one site node (#2892).
+     *
+     * Returns the child the node already holds, or makes it: a copy of the
+     * parent that the site node sends. It runs under one GET_LOCK, so two
+     * clients of one site that boot together reach one child, and the unique
+     * key on (msParentID, msNodeID) is the second guard if a lock is lost.
+     * One lock only, because MySQL before 5.7.5 and MariaDB before 10.0.2
+     * release the first lock when a connection takes a second. The port
+     * allocation runs inside it, so two children never take one port.
+     *
+     * Null means the client stays in the parent: no lock in time, a refusal
+     * on capacity or ports, a child that is finished or already sending, or
+     * a save that failed. One line is logged for a refusal.
+     *
+     * @param MulticastSession $parent The parent session.
+     * @param StorageNode      $node   The site node.
+     * @param StorageGroup     $group  The group the node is reached through.
+     *
+     * @return MulticastSession|null
+     */
+    public static function childFor(
+        MulticastSession $parent,
+        StorageNode $node,
+        StorageGroup $group
+    ): ?MulticastSession {
+        $parentID = (int)$parent->get('id');
+        $nodeID = (int)$node->get('id');
+        // Past the parent's window no host moves: its sender goes without
+        // stragglers, and so would the child.
+        if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()) {
+            return null;
+        }
+        $lockName = 'fog_mc_port';
+        $link = self::$DB->link();
+        $got = null;
+        try {
+            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
+            $lock->execute([':name' => $lockName, ':wait' => 5]);
+            $got = $lock->fetchColumn();
+            $lock->closeCursor();
+        } catch (\Throwable $e) {
+            $got = null;
+        }
+        if ('1' !== (string)$got) {
+            self::info(
+                sprintf(
+                    _('Multicast session %d: the site child for node %d is busy; the host stays in the session'),
+                    $parentID,
+                    $nodeID
+                )
+            );
+            return null;
+        }
+        try {
+            return self::_childUnderLock($parent, $node, $group);
+        } finally {
+            try {
+                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free->execute([':name' => $lockName]);
+                $free->closeCursor();
+            } catch (\Throwable $e) {
+                // The lock goes with the connection.
+                unset($e);
+            }
+        }
+    }
+    /**
+     * The child of one (parent, node) pair, made if none exists.
+     *
+     * @param MulticastSession $parent The parent session.
+     * @param StorageNode      $node   The site node.
+     * @param StorageGroup     $group  The group of the node.
+     *
+     * @return MulticastSession|null
+     */
+    private static function _childUnderLock(
+        MulticastSession $parent,
+        StorageNode $node,
+        StorageGroup $group
+    ): ?MulticastSession {
+        $parentID = (int)$parent->get('id');
+        $nodeID = (int)$node->get('id');
+        $found = self::_childRow($parentID, $nodeID);
+        if ($found) {
+            return self::_childTakes($found) ? $found : null;
+        }
+        try {
+            self::assertCapacity();
+            $port = self::allocatePort();
+        } catch (\Exception $e) {
+            self::info(
+                sprintf(
+                    _('Multicast session %d: no site child for node %d (%s); the host stays in the session'),
+                    $parentID,
+                    $nodeID,
+                    $e->getMessage()
+                )
+            );
+            return null;
+        }
+        $Child = (new MulticastSession())
+            ->set('name', sprintf('%s - %s', $parent->get('name'), $node->get('name')))
+            ->set('port', (int)$port)
+            ->set('logpath', $parent->get('logpath'))
+            ->set('image', $parent->get('image'))
+            ->set('interface', $node->get('interface'))
+            ->set('stateID', self::getQueuedState())
+            ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
+            ->set('percent', 0)
+            ->set('isDD', $parent->get('isDD'))
+            ->set('maxwait', $parent->get('maxwait'))
+            ->set('storagegroupID', $group->get('id'))
+            ->set('shutdown', $parent->get('shutdown'))
+            ->set('family', $parent->get('family'))
+            ->set('predictedSecs', $parent->get('predictedSecs'))
+            ->set('nodeID', $nodeID)
+            ->set('parentID', $parentID);
+        if (!$Child->save()) {
+            // The unique key refused: another request made it first.
+            $found = self::_childRow($parentID, $nodeID);
+            return $found && self::_childTakes($found) ? $found : null;
+        }
+        return $Child;
+    }
+    /**
+     * Does a child still take hosts?
+     *
+     * Not isJoinable(): that treats a session with no sessclients as "may
+     * transmit at any moment", and a child is always in that case, yet its
+     * sender holds for the whole family (--min-receivers) until CMD_GO. A
+     * child takes hosts while it is active and has not begun to transmit.
+     *
+     * @param MulticastSession $Child The child.
+     *
+     * @return bool
+     */
+    private static function _childTakes(MulticastSession $Child): bool
+    {
+        return in_array(
+            (int)$Child->get('stateID'),
+            array_map('intval', self::activeStates()),
+            true
+        ) && !$Child->get('transferstart');
+    }
+    /**
+     * The child row of a (parent, node) pair, in any state, or null.
+     *
+     * @param int $parentID The parent session.
+     * @param int $nodeID   The site node.
+     *
+     * @return MulticastSession|null
+     */
+    private static function _childRow(int $parentID, int $nodeID): ?MulticastSession
+    {
+        $ids = (array)Route::getIds(
+            'multicastsession',
+            ['parentID' => $parentID, 'nodeID' => $nodeID]
+        );
+        $id = (int)reset($ids);
+        if ($id < 1) {
+            return null;
+        }
+        $Found = new MulticastSession($id);
+        return $Found->isValid() ? $Found : null;
+    }
+    /**
+     * Moves one task from a parent session into its child (#2892).
+     *
+     * The association row moves with one conditional UPDATE (it moves only
+     * while it is still in the parent, so a retried boot changes nothing),
+     * and the task's lasting link is written directly, because save() fills
+     * an empty link only. Returns true when the task is in the child now.
+     *
+     * @param int $taskID   The task.
+     * @param int $parentID The session the task is in now.
+     * @param int $childID  The child to move it to.
+     *
+     * @return bool
+     */
+    public static function moveTask(int $taskID, int $parentID, int $childID): bool
+    {
+        if ($taskID < 1 || $parentID < 1 || $childID < 1) {
+            return false;
+        }
+        self::$DB->query(
+            'UPDATE `multicastSessionsAssoc` SET `msID` = :child '
+            . 'WHERE `tID` = :task AND `msID` = :parent',
+            [],
+            [':child' => $childID, ':task' => $taskID, ':parent' => $parentID]
+        );
+        $now = self::$DB->query(
+            'SELECT `msID` FROM `multicastSessionsAssoc` WHERE `tID` = :task',
+            [],
+            [':task' => $taskID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($now) || 1 !== count($now)
+            || (int)$now[0]['msID'] !== $childID
+        ) {
+            return false;
+        }
+        self::$DB->query(
+            'UPDATE `tasks` SET `taskMulticastSessionID` = :child '
+            . 'WHERE `taskID` = :task',
+            [],
+            [':child' => $childID, ':task' => $taskID]
+        );
+        return true;
+    }
+    /**
      * Lowers the number of hosts this session waits for.
      *
      * Called when one host is canceled out of a session that keeps running.

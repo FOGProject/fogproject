@@ -597,6 +597,14 @@ class StorageGroup extends StubModel
      */
     public static $familyAddresses = [];
     /**
+     * The node's literal per family for one node (#2892): node id =>
+     * family => literal. A node with an entry here is answered from it
+     * and not from $familyAddresses.
+     *
+     * @var array
+     */
+    public static $nodeFamilyAddresses = [];
+    /**
      * The node to move an over-capacity deploy to.
      *
      * @param StorageNode $StorageNode the node the host would use
@@ -666,6 +674,64 @@ class VerifyDb extends \VerifiedSetDb
     }
 }
 /**
+ * What the site child stand-ins of MulticastSession record and answer (#2892).
+ *
+ * Separate from MulticastSession: other tests declare a stub of that name,
+ * and PHPStan reads tests/ as one program.
+ */
+class SiteChildLedger
+{
+    /**
+     * The nodes that hold a child of the parent, as a scenario sets them.
+     *
+     * @var array
+     */
+    public static $heldNodes = [];
+    /**
+     * The child childFor() returns, or null to refuse.
+     *
+     * @var array|null
+     */
+    public static $childFixture = null;
+    /**
+     * Every childFor() call: [parent id, node id, group id].
+     *
+     * @var array
+     */
+    public static $childCalls = [];
+    /**
+     * Every moveTask() call: [task id, parent id, child id], and each cancel.
+     *
+     * @var array
+     */
+    public static $moves = [];
+    /**
+     * Whether moveTask() reports a failure.
+     *
+     * @var bool
+     */
+    public static $moveFails = false;
+    /**
+     * The site node fields of a session, as a scenario's association row
+     * names them. A row that names none gives a plain session.
+     *
+     * @param array $row the association row
+     *
+     * @return array
+     */
+    public static function siteFields(array $row)
+    {
+        $out = [];
+        foreach (['parentID', 'nodeID', 'sessclients', 'storagegroupID', 'windowClosed'] as $key) {
+            if (isset($row[$key])) {
+                $out[$key] = $row[$key];
+            }
+        }
+        return $out;
+    }
+}
+
+/**
  * Multicast session stub.
  */
 class MulticastSession extends StubModel
@@ -689,7 +755,7 @@ class MulticastSession extends StubModel
                         'family' => $assoc->family ?? 0,
                         'name' => $assoc->name ?? '',
                         'imageRow' => (array)($assoc->imageRow ?? []),
-                    ];
+                    ] + SiteChildLedger::siteFields((array)$assoc);
                     break;
                 }
             }
@@ -704,6 +770,104 @@ class MulticastSession extends StubModel
     public function isJoinable()
     {
         return true;
+    }
+    /**
+     * The parent's window (#2892): open unless the scenario closes it.
+     *
+     * @return bool
+     */
+    public function windowIsOpen(): bool
+    {
+        return empty($this->data['windowClosed']);
+    }
+    /**
+     * The site node that sends the session (#2892), as the real model reads it.
+     *
+     * @return StorageNode|null
+     */
+    public function siteNode()
+    {
+        $id = (int)$this->get('nodeID');
+        $node = $id > 0 ? new StorageNode($id) : null;
+        return $node && $node->isValid() && 1 === (int)$node->get('isEnabled')
+            ? $node
+            : null;
+    }
+    /**
+     * The nodes that hold a child (#2892).
+     *
+     * @param int $parentID the parent
+     *
+     * @return array
+     */
+    public static function childNodeIDs(int $parentID): array
+    {
+        return SiteChildLedger::$heldNodes;
+    }
+    /**
+     * The child for a node: the scenario's, or null for a refusal.
+     *
+     * @param MulticastSession $parent the parent
+     * @param StorageNode      $node   the site node
+     * @param StorageGroup     $group  its group
+     *
+     * @return MulticastSession|null
+     */
+    public static function childFor($parent, $node, $group)
+    {
+        SiteChildLedger::$childCalls[] = [
+            (int)$parent->get('id'),
+            (int)$node->get('id'),
+            (int)$group->get('id'),
+        ];
+        if (null === SiteChildLedger::$childFixture) {
+            return null;
+        }
+        return new MulticastSession(
+            SiteChildLedger::$childFixture + [
+                'id' => 77,
+                'image' => $parent->get('image'),
+                'port' => 53100,
+                'maxwait' => $parent->get('maxwait'),
+                'family' => $parent->get('family'),
+                'parentID' => (int)$parent->get('id'),
+                'nodeID' => (int)$node->get('id'),
+                'storagegroupID' => (int)$group->get('id'),
+                'imageRow' => (array)($parent->get('imageRow') ?: []),
+            ]
+        );
+    }
+    /**
+     * Moves a task into the child (#2892), as a scenario allows.
+     *
+     * @param int $taskID   the task
+     * @param int $parentID the parent
+     * @param int $childID  the child
+     *
+     * @return bool
+     */
+    public static function moveTask(int $taskID, int $parentID, int $childID): bool
+    {
+        SiteChildLedger::$moves[] = [$taskID, $parentID, $childID];
+        return !SiteChildLedger::$moveFails;
+    }
+    /**
+     * The ids of the tasks in the session: none in the harness.
+     *
+     * @return array
+     */
+    public function getAssociatedTaskIDs()
+    {
+        return [];
+    }
+    /**
+     * Records a cancel (#2892).
+     *
+     * @return void
+     */
+    public function cancel()
+    {
+        SiteChildLedger::$moves[] = ['cancel', (int)$this->get('id')];
     }
     /**
      * The minutes FOS waits for a sender.
@@ -761,7 +925,8 @@ class MulticastSessionAssociation extends StubModel
                 'port' => $this->get('port'),
                 'maxwait' => $this->get('maxwait'),
                 'family' => $this->get('family') ?: 0,
-            ]
+                'imageRow' => (array)($this->get('imageRow') ?: []),
+            ] + SiteChildLedger::siteFields((array)$this->get())
         );
     }
 }
@@ -1377,7 +1542,13 @@ class FOGBase
         if (4 !== (int)$family && 6 !== (int)$family) {
             return (string)$primary;
         }
-        $address = (string)(StorageGroup::$familyAddresses[(int)$family] ?? '');
+        // A node with its own entry answers from it (#2892): node id =>
+        // family => literal. Any other node answers from the shared map.
+        $address = (string)(
+            StorageGroup::$nodeFamilyAddresses[(int)$nodeID][(int)$family]
+            ?? StorageGroup::$familyAddresses[(int)$family]
+            ?? ''
+        );
         if ('' === $address) {
             throw new \Exception(
                 sprintf(

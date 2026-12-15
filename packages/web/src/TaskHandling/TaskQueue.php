@@ -207,6 +207,16 @@ class TaskQueue extends TaskingElement
                 if (!$MulticastSession->isValid()) {
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
+                // A session a site node sends (#2892): that node serves the
+                // task, so it is the node the task records and the policy
+                // check below reads.
+                $siteNodeID = (int)$MulticastSession->get('nodeID');
+                if ($siteNodeID > 0) {
+                    $SiteNode = new StorageNode($siteNodeID);
+                    if ($SiteNode->isValid()) {
+                        $this->StorageNode = $SiteNode;
+                    }
+                }
                 // The hand-off (#2429): the session's master is the node the
                 // stream and the image files come from. Checked before
                 // taskCheckIn(), so a refused host keeps its state: the

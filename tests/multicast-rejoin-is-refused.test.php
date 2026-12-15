@@ -541,7 +541,19 @@ class RejoinNode
         $f = ['id' => $this->_id, 'name' => 'Node' . $this->_id];
         return $this->_id > 0 ? ($f[$key] ?? '') : '';
     }
+
+    /**
+     * Whether the node exists: checkIn() builds a session's site node with
+     * `new StorageNode($id)` (#2892), which resolves to this class.
+     *
+     * @return bool
+     */
+    public function isValid()
+    {
+        return $this->_id > 0;
+    }
 }
+class_alias('FOG\\RejoinNode', 'FOG\\Items\\StorageNode');
 
 /**
  * The host.
@@ -639,16 +651,19 @@ function check($label, $cond)
  *
  * @return array The echoed answer, and the session as checkIn() left it.
  */
-function checkInWith($priorState, $clients, $masterNode = 0)
+function checkInWith($priorState, $clients, $masterNode = 0, $siteNode = 0)
 {
     $GLOBALS['fogSessionRow'] = [
         'id' => 1,
         'clients' => $clients,
         'image' => 7,
-        'stateID' => 1
+        'stateID' => 1,
+        // The site node that sends the session, 0 for none (#2892).
+        'nodeID' => $siteNode
     ];
     $Task = new Task();
     $Task->set('id', 41)->set('stateID', $priorState);
+    $GLOBALS['fogTask'] = $Task;
     RejoinBase::$Host = new Host();
     $Probe = new CheckInProbe($Task, $masterNode);
     ob_start();
@@ -812,6 +827,37 @@ RejoinDb::$copies = verifiedCopies([5 => 3, 6 => 2]);
 RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'warn';
 list($answer) = checkInWith($QUEUED, 0, 6);
 check('warn: an unverified master is let in', '##@GO' === $answer);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+
+// --- a session a site node sends (#2892) ---------------------------------
+// The session names site node 9 (msNodeID); TaskingElement chose the group
+// master, node 6. The task records the site node, and under Require Verified
+// the policy asks about the site node, not the master.
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'a site session: the task records the site node, not the master',
+    '##@GO' === $answer && 9 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+);
+list($answer) = checkInWith($QUEUED, 0, 6, 0);
+check(
+    'a session with no site node: the task records the master, as before',
+    '##@GO' === $answer && 6 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+RejoinDb::$copies = verifiedCopies([9 => 3, 6 => 2]);
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'require: a site session asks about the site node, which is verified, and lets the host in',
+    '##@GO' === $answer && [[9]] === RejoinDb::seen()
+);
+RejoinDb::$copies = verifiedCopies([9 => 2, 6 => 3]);
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'require: an unverified site node is refused even when the master is verified',
+    false !== strpos($answer, 'Node9 is not verified') && [[9]] === RejoinDb::seen()
+);
 RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
 
 // --- report -------------------------------------------------------------
