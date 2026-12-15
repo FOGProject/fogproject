@@ -467,6 +467,33 @@ class DatabaseManager extends FOGCore
             ->get('total');
     }
     /**
+     * Whether a table has an index of a given name
+     *
+     * @param string $table_name the table to search
+     * @param string $index_name the index to search for
+     *
+     * @return bool
+     */
+    public static function hasIndex(
+        string $table_name,
+        string $index_name
+    ): bool {
+        $sql = sprintf(
+            "SELECT COUNT(*) AS `total`"
+            . " FROM `information_schema`.`STATISTICS`"
+            . " WHERE `TABLE_SCHEMA` = %s"
+            . " AND `TABLE_NAME` = %s"
+            . " AND `INDEX_NAME` = %s",
+            self::$DB->escape(self::$DB->dbName()),
+            self::$DB->escape($table_name),
+            self::$DB->escape($index_name)
+        );
+        return (int) self::$DB
+            ->query($sql)
+            ->fetch()
+            ->get('total') > 0;
+    }
+    /**
      * Converts myisam to innodb
      *
      * @return void

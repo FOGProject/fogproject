@@ -607,4 +607,17 @@ return [
     // there is nothing to sweep.
     ['child' => 'softwareCacheNodes', 'column' => 'scnSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
     ['child' => 'softwareCacheNodes', 'column' => 'scnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
+    // Hardware models (named step gh2651-hardware-models, #2651, ADR 0056). An alias or a rule means
+    // nothing once its manufacturer or its model is gone, so each goes with
+    // its parent (`satellite`, CASCADE). A rule also names a manufacturer
+    // (`config`, RESTRICT): a manufacturer a rule still names cannot be
+    // deleted, and Route::deletemass() answers 409 before the database does.
+    // The model of a host is `config`: a host has a life of its own and stays
+    // when its model is deleted, with no model (SET NULL, the call
+    // hosts.hostImage makes). The tables and the columns are new, so there is
+    // nothing to sweep.
+    ['child' => 'hardwareManufacturerAliases', 'column' => 'hwaManufacturerID', 'parent' => 'hardwareManufacturers', 'pcolumn' => 'hwfID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 23],
+    ['child' => 'hardwareModelRules', 'column' => 'hwrModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 23],
+    ['child' => 'hardwareModelRules', 'column' => 'hwrManufacturerID', 'parent' => 'hardwareManufacturers', 'pcolumn' => 'hwfID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 23],
+    ['child' => 'hosts', 'column' => 'hostHardwareModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 23],
 ];

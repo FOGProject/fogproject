@@ -21,6 +21,7 @@ use FOG\Items\Task;
 use FOG\Managers\HostManager;
 use FOG\Net\ReportToken;
 use FOG\Router\Route;
+use FOG\Util\HardwareModelAssignment;
 
 /**
  * Inventory, stores the host inventory.
@@ -282,6 +283,21 @@ try {
             _('Failed to create inventory for this host')
         );
     }
+    // The model of the host, from the strings now stored (#2651). Only here,
+    // after the save succeeded: a post the token gate refused threw above.
+    // The host is the one saved, which register mode may have retargeted.
+    // forHost() never throws and never changes a host whose model a person
+    // chose, so the post still answers Done.
+    HardwareModelAssignment::forHost(
+        (int)FOGCore::$Host->get('id'),
+        [
+            'sysman' => (string)$Inventory->get('sysman'),
+            'sysproduct' => (string)$Inventory->get('sysproduct'),
+            'sysversion' => (string)$Inventory->get('sysversion'),
+            'mbproductname' => (string)$Inventory->get('mbproductname'),
+        ],
+        Audit::SOURCE_ANONYMOUS
+    );
     echo _('Done');
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

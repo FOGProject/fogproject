@@ -420,6 +420,10 @@ $clearLogs();
 $overrides = [
     'BundleItem' => ['type' => 'snapin', 'state' => ''],
     'GroupSoftwareAssociation' => ['state' => 'present'],
+    // A model rule's source and mode are fixed values. The generated hardware
+    // model id of a host names no model, and Host::save() refuses that (400).
+    'HardwareModelRule' => ['source' => 'sysproduct', 'mode' => 'exact'],
+    'Host' => ['hardwareModelID' => ''],
     'SoftwareAssociation' => ['state' => 'present'],
     'RegProfile' => ['mask' => 'pc-*', 'imageID' => ''],
     'Role' => ['allowednetworks' => ''],
@@ -509,6 +513,14 @@ foreach (glob($fqcnDir . '/*.php') as $file) {
         if ('SyncPath' === $class) {
             $pdo->exec('DELETE FROM `images`');
             $pdo->exec('DELETE FROM `nfsGroupMembers`');
+        }
+        // An alias and a manufacturer name may not be the same text, so each
+        // class starts with the other's table empty.
+        if ('HardwareManufacturerAlias' === $class) {
+            $pdo->exec('DELETE FROM `hardwareManufacturers`');
+        }
+        if ('HardwareManufacturer' === $class) {
+            $pdo->exec('DELETE FROM `hardwareManufacturerAliases`');
         }
         $build = static function ($n) use ($modelOf, $class, $fields, $colInfo, $keyColumns, $valueFor, $overrides) {
             $obj = $modelOf($class);

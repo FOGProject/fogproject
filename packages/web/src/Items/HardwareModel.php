@@ -1,0 +1,184 @@
+<?php
+/**
+ * A hardware model (#2651).
+ *
+ * PHP version 7.4+
+ *
+ * @category HardwareModel
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Items;
+
+use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Util\HardwareModelMatcher;
+
+/**
+ * A hardware model (ADR 0056 D1): a name an administrator gives to a kind of
+ * machine. Rules say which SMBIOS strings belong to it. A host holds at most
+ * one model (hosts.hostHardwareModelID).
+ *
+ * @category HardwareModel
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class HardwareModel extends FOGController
+{
+    /**
+     * The models table.
+     *
+     * @var string
+     */
+    protected $databaseTable = 'hardwareModels';
+    /**
+     * The table fields and common names.
+     *
+     * @var array
+     */
+    protected $databaseFields = [
+        'id' => 'hwmID',
+        'name' => 'hwmName',
+        'description' => 'hwmDescription',
+        'createdTime' => 'hwmCreatedTime',
+        'createdBy' => 'hwmCreatedBy'
+    ];
+    /**
+     * The required fields.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequired = [
+        'name'
+    ];
+    /**
+     * Stores the model.
+     *
+     * The name is trimmed and must not be empty or longer than the column,
+     * so a REST call gets a 400 and not a database error.
+     *
+     * @throws \InvalidArgumentException with code 400
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $name = trim((string)$this->get('name'));
+        $refusal = HardwareModelMatcher::nameRefusal(
+            $name,
+            _('The name is empty.'),
+            _('The name is longer than 250 characters.')
+        );
+        if (null !== $refusal) {
+            throw new \InvalidArgumentException(
+                $refusal,
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ($name !== (string)$this->get('name')) {
+            $this->set('name', $name);
+        }
+        return parent::save();
+    }
+    /**
+     * Returns the ids of the hosts a person pinned to these models.
+     *
+     * Read before the delete, because the foreign key on
+     * hosts.hostHardwareModelID clears the id when the model goes, and the
+     * hosts can no longer be found by it.
+     *
+     * @param int[] $ids the models being deleted
+     *
+     * @return int[] the host ids
+     */
+    public static function pinnedHostIDs(array $ids): array
+    {
+        $ids = HardwareModelMatcher::positiveIDs($ids);
+        if (!count($ids)) {
+            return [];
+        }
+        $q = self::$DB->link()->prepare(
+            'SELECT `hostID` FROM `hosts` WHERE `hostHardwareModelManual` = 1 '
+            . 'AND `hostHardwareModelID` IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $q->execute($ids);
+        $hostIDs = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
+        $q->closeCursor();
+        return $hostIDs;
+    }
+    /**
+     * Returns hosts to automatic after their model was deleted.
+     *
+     * The Manual flag stays when the foreign key clears the model id, so a
+     * host a person pinned to the model would hold "no model, never
+     * automatic". A deleted model is not a choice of "none", so the flag is
+     * cleared. It runs after the delete, and only for the hosts that now hold
+     * no model: if the delete fails, no host changes. Route::deletemass() and
+     * destroy() both call this, so the REST delete and the model delete hold
+     * the same rule.
+     *
+     * @param int[] $hostIDs the hosts pinnedHostIDs() returned
+     *
+     * @return void
+     */
+    public static function releaseHosts(array $hostIDs)
+    {
+        $hostIDs = HardwareModelMatcher::positiveIDs($hostIDs);
+        if (!count($hostIDs)) {
+            return;
+        }
+        $q = self::$DB->link()->prepare(
+            'UPDATE `hosts` SET `hostHardwareModelManual` = 0 '
+            . 'WHERE `hostHardwareModelID` IS NULL AND `hostID` IN ('
+            . implode(',', array_fill(0, count($hostIDs), '?')) . ')'
+        );
+        $q->execute($hostIDs);
+        $q->closeCursor();
+    }
+    /**
+     * Removes the model. Its rules go with it, and the hosts that held it
+     * return to automatic once the delete has landed.
+     *
+     * @param string $key the key to match on
+     *
+     * @return object|bool
+     */
+    public function destroy($key = 'id')
+    {
+        $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
+        $result = parent::destroy($key);
+        // FOGController::destroy() answers false for a delete that failed.
+        if (false !== $result) {
+            self::releaseHosts($pinned);
+            self::dropOrphanRules();
+        }
+        return $result;
+    }
+    /**
+     * Removes the rules whose model is gone.
+     *
+     * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
+     * in the same statement as the model. The reconciler logs and goes on
+     * when it cannot add a key, so a server can lack it; there this sweep
+     * removes them once the model delete has landed. With the key it finds
+     * nothing.
+     *
+     * @return void
+     */
+    public static function dropOrphanRules()
+    {
+        self::$DB->link()->exec(
+            'DELETE `r` FROM `hardwareModelRules` `r` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
+            . 'WHERE `m`.`hwmID` IS NULL'
+        );
+    }
+}
