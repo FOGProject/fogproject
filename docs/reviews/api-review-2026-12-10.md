@@ -318,7 +318,7 @@ Totals: 19 Closed, 9 Closed on v1, 4 By design, 24 Open, 0 Unverified.
 | 10 | No OAuth2 client credentials | Closed | #2812, 2550df8f11. ADR 0054; `/api/v1/oauth/token` only |
 | 11 | OpenAPI 3.0.3 | Closed on v1 | #2816, 2f81620b58. See row 55 |
 | 12 | Token management over REST | Open | Decided UI-only on 2026-12-12; needs its own ADR. No issue |
-| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Open | No merged pull request changes it. No issue |
+| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Closed on v1 for names, ids, unisearch and `system/savedfilters` | `count` and the rest of `system/*` need no shaping. See scorecard row 13 |
 | 14 | `pluginItems` keep raw 1.x values on v1 | Open | Needs a plugin-side column type. No issue |
 | 15 | v1 412 names no fields | Open | `If-Match` is one ETag per object. No issue |
 | 16 | Edit inputs the ratchet cannot see | Open | The count is a lower bound. No issue |
@@ -366,7 +366,7 @@ Totals: 19 Closed, 9 Closed on v1, 4 By design, 24 Open, 0 Unverified.
 ### Still open
 
 - Row 12: token management over REST needs its own ADR.
-- Row 13: count, names, ids, unisearch and `system/*` keep 1.x bodies on v1.
+- Row 13: names, ids, unisearch and `system/savedfilters` type their values on v1. `count` and the rest of `system/*` keep 1.x bodies.
 - Row 14: plugin objects keep raw 1.x values on v1.
 - Row 15: the v1 412 problem names no fields.
 - Row 16: the edit-field ratchet cannot see some inputs.
@@ -399,6 +399,8 @@ FogApi and fog-sdk follow-ups from the pull request bodies, not done here:
 - fog-sdk: add `oauth2` scheme and `/oauth/token` (#2812), webhook routes, models and signature helper (#2747), `patch` and the v1 task create response (#2746), v1 clients from the v1 document (#2743).
 - fog-sdk: add the query parameters, `nextCursor`, `validation.unknown_field` (#2742) and `auth.token_expired` (#2739).
 - fog-sdk: add the 409 `resource.duplicate` on creates, host create, PUT, PATCH and join, `/group/join` and `createwithfile` (#2766, #2798). Regenerate both prefixes (#2778).
+- fog-sdk: add `NamedIdList`, `UnisearchResult` and `NamedId` (`id` is an integer), and the nullable date-time `savedFilter.modified` (scorecard row 13).
+- FogApi: a v1 `names` or `unisearch` id is an integer, not text. Check code that compares an id as text (scorecard row 13).
 - FogApi: `Set-FogInventory` and the generated `New-Fog*` wrappers relied on the create overwrite and now get 409 (#2766).
 - FogApi: `Set-FogHost` and `Add-FogHost` callers that relied on a MAC move now get 409 (#2798).
 - FogApi: check the timestamp and `pct` parsers, unisearch paths, v1 `prefs` and multicast `image` (#2778).
