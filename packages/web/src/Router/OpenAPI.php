@@ -3388,6 +3388,7 @@ class OpenAPI extends FOGBase
                             ['ETag']
                         )
                         + self::_errorResponse('400', self::_editBadRequest($class))
+                        + self::_storageNodeMoveResponse($class)
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
@@ -3659,7 +3660,9 @@ class OpenAPI extends FOGBase
                         self::_bodyNotObject() . ' ' . _('Or ids holds an id '
                             . 'that is not a whole number, such as "%". '
                             . 'Nothing is read or written.')
+                        . self::_storageNodeMoveNote($class)
                     )
+                    + self::_storageNodeMoveResponse($class)
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
@@ -5105,7 +5108,52 @@ class OpenAPI extends FOGBase
         return _('The request body is not a JSON object, it sets name to '
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . self::_passwordRuleNote($class)
+            . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The 422 of an edit of a storage node on /api/v1 (scorecard row 63).
+     * The unversioned routes answer the same refusal 400, so the unversioned
+     * document gets none.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return array
+     */
+    private static function _storageNodeMoveResponse($class)
+    {
+        if ('storagenode' !== $class || !self::$_v1) {
+            return [];
+        }
+        return self::_errorResponse(
+            '422',
+            ltrim(self::_storageNodeMoveNote($class))
+            . ' ' . _('It answers `validation.invalid`, with `pass` in '
+                . '`errors`. Nothing is written.')
+        );
+    }
+
+    /**
+     * The extra 400 cause of an edit of a storage node (scorecard row 63).
+     * It starts with a space, to follow the text before it.
+     *
+     * Route::_assertStorageNodePassword() refuses an edit that changes the
+     * address, user, SSH port or FTP port with no new non-empty password, as
+     * the edit page does. The bulk edit applies the same rule per node.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _storageNodeMoveNote($class)
+    {
+        if ('storagenode' !== $class) {
+            return '';
+        }
+        return ' ' . _('An edit that changes ip, user, sshport or ftpport '
+            . 'and carries no new non-empty pass is refused, as on the edit '
+            . 'page. The stored password never goes to a changed target.');
     }
 
     /**
@@ -5160,7 +5208,7 @@ class OpenAPI extends FOGBase
      * The sentence an update adds for a unique value another row holds. It
      * starts with a space, to follow the text before it.
      *
-     * @param bool $bulk True for PUT /{class}/join, which is not atomic.
+     * @param bool $bulk True for PUT /{class}/join, which is one transaction.
      *
      * @return string
      */
@@ -5172,8 +5220,8 @@ class OpenAPI extends FOGBase
             . '`resource.duplicate`, with each clashing field in `errors`. '
             . 'The body never holds the other row or the value.')
             . ' ' . ($bulk
-                ? _('Objects saved before the clash keep the change. '
-                    . 'The rest are not changed.')
+                ? _('The bulk update runs in one transaction. A clash rolls '
+                    . 'back every object, so nothing is changed.')
                 : _('Nothing is written.'));
     }
     /**

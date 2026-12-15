@@ -84,8 +84,8 @@ foreach ([false => 'unversioned', true => 'v1'] as $v1 => $label) {
     $t->check("$label: the join 409 opens with a complete sentence", 0 === strpos((string)($doc['paths']['/host/join']['put']['responses']['409']['description'] ?? ''), 'Only `macs` is checked'));
 
     // An update onto a taken unique value answers 409 resource.duplicate
-    // (scorecard gap 19). A single update writes nothing. The bulk update is
-    // not atomic, so it says what stays written and never says "nothing".
+    // (scorecard gap 19). A single update writes nothing. The bulk update runs
+    // in one transaction (gap 66): a clash rolls back every object.
     $single = (string)($doc['paths']['/imagetype/{id}']['put']['responses']['409']['description'] ?? '');
     $bulk = (string)($doc['paths']['/imagetype/join']['put']['responses']['409']['description'] ?? '');
     foreach (['put', 'patch'] as $verb) {
@@ -93,7 +93,7 @@ foreach ([false => 'unversioned', true => 'v1'] as $v1 => $label) {
         $t->check("$label: $verb /imagetype/{id} documents the update 409 and that nothing is written", false !== strpos($text, 'resource.duplicate') && false !== strpos($text, 'Nothing is written.'));
     }
     $t->check("$label: put /imagetype/join documents the update 409", false !== strpos($bulk, 'resource.duplicate'));
-    $t->check("$label: put /imagetype/join says earlier objects keep the change", false !== strpos($bulk, 'Objects saved before the clash keep the change. The rest are not changed.'));
+    $t->check("$label: put /imagetype/join says a clash rolls back every object", false !== strpos($bulk, 'The bulk update runs in one transaction. A clash rolls back every object, so nothing is changed.'));
     $t->check("$label: put /imagetype/join does not say nothing is written", false === strpos($bulk, 'Nothing is written'));
     $t->check("$label: the single update does not say earlier objects keep a change", false === strpos($single, 'keep the change'));
 }

@@ -151,9 +151,9 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label: the bulk body holds no value", false === strpos($r['body'], $secretA));
     $t->check("$label: the bulk refusal wrote nothing", $before === $dump('imageTypes'));
 
-    // The bulk update is not atomic (scorecard gap 66). Two ids take one new
-    // value: the first saves, the second clashes with it. The real outcome:
-    // 409, the first row keeps the change, the second is unchanged.
+    // The bulk update is one transaction (scorecard gap 66). Two ids take one
+    // new value: the first saves, the second clashes with it. 409, and the
+    // first row is rolled back to what it was.
     $pdo->exec('DELETE FROM `imageTypes`');
     $pdo->exec('DELETE FROM `history`');
     $bulkValue = 'Wq' . bin2hex(random_bytes(3));
@@ -165,8 +165,8 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label: a two-id bulk update that clashes on the second answers 409", 409 === $r['status']);
     $t->check("$label: the two-id code is resource.duplicate", 'resource.duplicate' === ($body['code'] ?? ''));
     $t->check(
-        "$label: the first object keeps the change",
-        $bulkValue === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $pair[0])->fetchColumn()
+        "$label: the first object is rolled back",
+        'bx1' === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $pair[0])->fetchColumn()
     );
     $t->check(
         "$label: the second object is unchanged",

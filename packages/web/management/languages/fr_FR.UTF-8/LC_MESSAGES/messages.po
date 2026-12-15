@@ -2133,6 +2133,9 @@ msgstr "Une image portant ce nom existe déjà !"
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -8162,6 +8165,9 @@ msgstr "URL de l'émetteur"
 msgid "It also depends on the Secure Boot and boot delay settings of this server."
 msgstr ""
 
+msgid "It answers `validation.invalid`, with `pass` in `errors`. Nothing is written."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "Il n'est plus possible d'y adhérer."
 
@@ -10757,9 +10763,6 @@ msgstr "OU"
 #, fuzzy
 msgid "Object"
 msgstr "objet"
-
-msgid "Objects saved before the clash keep the change. The rest are not changed."
-msgstr ""
 
 msgid "Observed OU"
 msgstr "OU observé"
@@ -15820,6 +15823,9 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
+
+msgid "The bulk update runs in one transaction. A clash rolls back every object, so nothing is changed."
+msgstr ""
 
 #, fuzzy
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."

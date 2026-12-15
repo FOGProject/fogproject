@@ -2267,6 +2267,9 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -8901,6 +8904,9 @@ msgstr "Server-Shell"
 msgid "It also depends on the Secure Boot and boot delay settings of this server."
 msgstr ""
 
+msgid "It answers `validation.invalid`, with `pass` in `errors`. Nothing is written."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr ""
 
@@ -11725,9 +11731,6 @@ msgstr ""
 #, fuzzy
 msgid "Object"
 msgstr "Objekt"
-
-msgid "Objects saved before the clash keep the change. The rest are not changed."
-msgstr ""
 
 msgid "Observed OU"
 msgstr ""
@@ -17246,6 +17249,9 @@ msgid "The boot file depends on the client architecture."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
+msgstr ""
+
+msgid "The bulk update runs in one transaction. A clash rolls back every object, so nothing is changed."
 msgstr ""
 
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."

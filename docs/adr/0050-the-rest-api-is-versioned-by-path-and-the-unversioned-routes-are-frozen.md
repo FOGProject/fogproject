@@ -14,7 +14,9 @@ saved filters (scorecard row 13). See the amendment below.
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in
-section 9 for a duplicate create. They are scorecard gaps 19 and 43.
+section 9 for a duplicate create. They are scorecard gaps 19 and 43. Tom
+also approved gaps 63 and 66 on 2026-12-14: a storage node edit that moves the
+node with no new password answers 400 (422 on v1), and the bulk join is atomic.
 
 An update onto a unique value that another row holds used to answer 500
 `server.internal`. `FOGController::save()` swallowed MySQL error 1062 on an
@@ -23,9 +25,9 @@ UPDATE and returned false. It now throws the same `DuplicateKey` as a create.
 `resource.duplicate` on both prefixes. A clash on the name keeps 409
 `request.conflict`. Another database error keeps 500. The update path also
 logged and recorded the value the caller sent, for example a token hash. It is
-now as quiet as the create path. Bulk `PUT /{class}/join` is not atomic: an
-object saved before the clash keeps its change (scorecard gap 66). The web edit
-pages answer 409 with the exception's sentence.
+now as quiet as the create path. Bulk `PUT /{class}/join` runs in one
+transaction: a clash or a refusal rolls back every object (scorecard gap 66).
+The web edit pages answer 409 with the exception's sentence.
 
 `POST /group/join` with a `hosts` that is not a list used to throw a
 `TypeError` after the first group was created, and answered 500. A list is
