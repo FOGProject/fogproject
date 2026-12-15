@@ -119,11 +119,14 @@ else
             working-*|dev-*|stable|feature-*) resolvable=yes ;;
         esac
         if [ "$resolvable" = "no" ]; then
-            for candidate in working-1.6 dev-branch stable; do
-                for ref in "refs/heads/$candidate" "refs/remotes/origin/$candidate"; do
-                    git -C "$repo" rev-parse --verify --quiet "$ref" >/dev/null 2>&1 &&
-                        resolvable=yes
-                done
+            # The same candidates the generator walks: dev-branch, stable and
+            # every working-* line.
+            for ref in refs/heads/dev-branch refs/remotes/origin/dev-branch \
+                refs/heads/stable refs/remotes/origin/stable \
+                $(git -C "$repo" for-each-ref --format='%(refname)' \
+                    'refs/heads/working-*' 'refs/remotes/origin/working-*' 2>/dev/null); do
+                git -C "$repo" rev-parse --verify --quiet "$ref" >/dev/null 2>&1 &&
+                    resolvable=yes
             done
         fi
         count=$(git -C "$repo" rev-list master..HEAD --count 2>/dev/null || true)
@@ -167,6 +170,34 @@ if [ -x "$writer" ]; then
         done
     else
         bad "could not build the scratch master clone for check B2."
+    fi
+    rm -rf "$scratch"
+fi
+
+# --- B3. a feature branch cut from a newer working-* line reports Beta ----
+# The generator resolves a feature branch to the nearest long-lived branch.
+# It once named only working-1.6, so a branch cut from working-1.8 resolved
+# to dev-branch and reported Patches. Built from existing history so no
+# commit is needed: master and dev-branch sit further back than working-1.8,
+# and the feature branch is one first-parent step past working-1.8.
+if [ -x "$writer" ] && [ "$shallow" = "no" ] &&
+    git -C "$repo" rev-parse --verify --quiet HEAD~3 >/dev/null 2>&1; then
+    scratch=$(mktemp -d)
+    # The remote is removed so its tracking refs (the real dev-branch and
+    # working-* tips) cannot stand in for the branches set up here.
+    if git clone -q --shared --no-checkout "$repo" "$scratch/r" 2>/dev/null &&
+        git -C "$scratch/r" remote remove origin 2>/dev/null &&
+        git -C "$scratch/r" branch -q -f master HEAD~3 2>/dev/null &&
+        git -C "$scratch/r" branch -q -f dev-branch HEAD~2 2>/dev/null &&
+        git -C "$scratch/r" branch -q -f working-1.8 HEAD~1 2>/dev/null &&
+        git -C "$scratch/r" checkout -q -B topic-off-working HEAD 2>/dev/null; then
+        (cd "$scratch/r" && sh "$writer" >/dev/null 2>&1)
+        got=$(awk -F\' "/define\('FOG_CHANNEL'[,]/{print \$4; exit}" \
+            "$scratch/r/packages/web/commons/version.php" 2>/dev/null)
+        [ "$got" = "Beta" ] ||
+            bad "a branch cut from working-1.8 generated FOG_CHANNEL '$got', not 'Beta'."
+    else
+        bad "could not build the scratch clone for check B3."
     fi
     rm -rf "$scratch"
 fi
