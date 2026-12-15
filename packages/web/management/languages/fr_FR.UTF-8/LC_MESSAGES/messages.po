@@ -5965,8 +5965,12 @@ msgstr "Impossible d'émettre le jeton !"
 msgid "Failed to move the existing snapin file aside"
 msgstr "Échec de la suppression du fichier snapin existant"
 
-#, fuzzy
-msgid "Failed to move the uploaded snapin file into place, it remains at"
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %1$s. The original file remains at: %2$s"
+msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %s"
 msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
 
 #, fuzzy, php-format
@@ -21104,9 +21108,6 @@ msgstr "Le formulaire de connexion local reste disponible à l'adresse %s"
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
-
-msgid "the original file remains at"
-msgstr ""
 
 #, fuzzy
 msgid "the query failed"

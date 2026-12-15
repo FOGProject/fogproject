@@ -5947,8 +5947,12 @@ msgstr "Nie udało się wydać tokenu rozruchu"
 msgid "Failed to move the existing snapin file aside"
 msgstr "Nie udało się usunąć istniejącego pliku pakietu"
 
-#, fuzzy
-msgid "Failed to move the uploaded snapin file into place, it remains at"
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %1$s. The original file remains at: %2$s"
+msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %s"
 msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
 
 #, fuzzy, php-format
@@ -20996,9 +21000,6 @@ msgstr "lokalny formularz logowania pozostaje dostępny pod %s"
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Usunięto %1$d sesji multicast bez grupy magazynu"
-
-msgid "the original file remains at"
-msgstr ""
 
 #, fuzzy
 msgid "the query failed"

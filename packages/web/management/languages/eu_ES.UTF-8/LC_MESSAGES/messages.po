@@ -6421,8 +6421,12 @@ msgstr "Tmp-Datei konnte nicht gelesen werden."
 msgid "Failed to move the existing snapin file aside"
 msgstr "Löschen der Imagedateien fehlgeschlagen"
 
-#, fuzzy
-msgid "Failed to move the uploaded snapin file into place, it remains at"
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %1$s. The original file remains at: %2$s"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %s"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
 #, fuzzy, php-format
@@ -22777,9 +22781,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "bildet ab zu einer Speichergruppe"
-
-msgid "the original file remains at"
-msgstr ""
 
 #, fuzzy
 msgid "the query failed"
