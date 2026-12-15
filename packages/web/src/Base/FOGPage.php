@@ -1008,7 +1008,7 @@ abstract class FOGPage extends FOGBase
             ['label' => '', 'nodes' => ['home']],
             [
                 'label' => _('Inventory'),
-                'nodes' => ['host', 'group', 'task', 'regprofile'],
+                'nodes' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
             ],
             [
                 'label' => _('Imaging'),
