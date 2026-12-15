@@ -1036,6 +1036,9 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5448,6 +5451,10 @@ msgstr ""
 
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr ""
+
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "Evento debe ser una cadena"
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr ""
@@ -12021,6 +12028,9 @@ msgstr ""
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr ""
 
@@ -18113,9 +18123,6 @@ msgstr ""
 msgid "The object."
 msgstr "Objeto"
 
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr ""
-
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
@@ -21111,6 +21118,9 @@ msgid "When the plugin is removed, the assigned key will remain"
 msgstr ""
 
 msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
 msgstr ""
 
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."

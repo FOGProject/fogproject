@@ -989,6 +989,9 @@ msgstr "アーカイブを展開できませんでした。"
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5025,6 +5028,10 @@ msgstr ""
 
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr "各クライアントでは、端末の前にいる担当者がこの証明書を一度登録する必要があります"
+
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "0～100 の整数で指定してください"
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "ここに表示されるものはすべて公開証明書です。ダウンロードして別の端末の信頼ストアに追加したり、監査担当者に証明書チェーンを提供したり、クライアントに実際に提示される証明書を確認したりできます。認証が失敗する原因を調べる際は、SHA-256 の値をクライアントの信頼ストアと照合してください。秘密鍵は意図的に含まれておらず、このページから読み取ったり取得したりすることはできません。"
@@ -10981,6 +10988,9 @@ msgstr "任意。種類を選択すると、下のコマンド欄に初期値が
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "または、すべてを含む PKCS#12 ファイル 1 つ（.p12/.pfx）"
 
@@ -16614,9 +16624,6 @@ msgstr ""
 msgid "The object."
 msgstr "オブジェクト。"
 
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
-
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
@@ -19494,6 +19501,9 @@ msgid "When the plugin is removed, the assigned key will remain"
 msgstr "プラグインを削除しても、割り当てられたキーは残ります"
 
 msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
 msgstr ""
 
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
@@ -23208,6 +23218,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
+
+#~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+#~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
 #~ msgid "The old client is what was distributed with"
 #~ msgstr "旧クライアントは次のバージョンまで配布されていました"

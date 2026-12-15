@@ -3447,7 +3447,12 @@ class OpenAPI extends FOGBase
                 sprintf(_('Ids for %s'), $class),
                 _('Unpaged and uncapped. Accepts an optional filter and an '
                     . 'optional trailing field name to return instead of the '
-                    . 'id.'),
+                    . 'id.')
+                . ('setting' === $class
+                    ? ' ' . _('When the value field is selected, rows whose '
+                        . 'setting holds a credential are left out of the '
+                        . 'answer. A value filter is refused.')
+                    : ''),
                 self::_rawArrayResponse(),
                 self::_filterParameters()
             )
@@ -3602,7 +3607,12 @@ class OpenAPI extends FOGBase
                         . 'no ids matches nothing and succeeds without '
                         . 'changing anything.'),
                     self::_acceptedResponse()
-                    + self::_errorResponse('400', self::_bodyNotObject())
+                    + self::_errorResponse(
+                        '400',
+                        self::_bodyNotObject() . ' ' . _('Or ids holds an id '
+                            . 'that is not a whole number, such as "%". '
+                            . 'Nothing is read or written.')
+                    )
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
@@ -4813,9 +4823,13 @@ class OpenAPI extends FOGBase
                 'ids' => [
                     'type' => 'array',
                     'items' => ['type' => 'integer'],
-                    'description' => _('The objects to apply these values '
-                        . 'to. An empty or absent list matches nothing and '
-                        . 'edits nothing.')
+                    'description' => _('A list of whole numbers: the objects '
+                        . 'to apply these values to. A string of digits, '
+                        . 'such as "7", and a whole float, such as 7.0, are '
+                        . 'also accepted, and so is a single whole id in '
+                        . 'place of the list. An empty or absent list '
+                        . 'matches nothing and edits nothing. An id that is '
+                        . 'not a whole number, such as "%", answers 400.')
                 ]
             ]
         ];

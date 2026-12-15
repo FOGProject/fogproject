@@ -10759,8 +10759,7 @@ class Route extends FOGBase
             // be checked as one id and stored as another. A caller with no
             // bound (scopedObjectIDs() null) keeps the old behavior, so an
             // admin or a site-less install sees no change.
-            if (!is_int($id)
-                && !(is_string($id) && ctype_digit($id))
+            if (!self::_isWholeId($id)
                 && null !== Authorization::scopedObjectIDs($node)
             ) {
                 throw new \Exception(
@@ -12245,10 +12244,7 @@ class Route extends FOGBase
                 continue;
             }
             $id = $vars->$field;
-            if (null === $id || '' === $id
-                || is_int($id)
-                || (is_string($id) && ctype_digit($id))
-            ) {
+            if (null === $id || '' === $id || self::_isWholeId($id)) {
                 continue;
             }
             throw new \Exception(
@@ -15133,10 +15129,21 @@ class Route extends FOGBase
         if (in_array($key, self::$sensitiveSettingsExempt, true)) {
             return false;
         }
-        if (in_array($key, self::$sensitiveSettings, true)) {
+        // Case-insensitive, like the pattern below.
+        if (in_array(
+            strtoupper($key),
+            array_map('strtoupper', self::$sensitiveSettings),
+            true
+        )) {
             return true;
         }
-        return 1 === preg_match(self::SENSITIVE_SETTING_PATTERN, $key);
+        if (1 === preg_match(self::SENSITIVE_SETTING_PATTERN, $key)) {
+            return true;
+        }
+        // The settings cache's own rule (pass, minus valid/min; privkey,
+        // private_key, apikey, etag_key). Union, fail closed: a key either
+        // rule calls a credential is one here.
+        return self::_isSensitiveSettingKey($key);
     }
     /**
      * Declarative per-class relation map driving ?expand. Each entry:
@@ -15399,6 +15406,12 @@ class Route extends FOGBase
 
             $whereItems = self::handleWhereItems($whereItems, $class);
             self::_refuseOperators($whereItems);
+            if ($fromRequest
+                && false !== $whereItems
+                && count($whereItems ?: []) < 1
+            ) {
+                $whereItems = self::getsearchbody($classname);
+            }
             // The value oracle again -- see names(). Refused here rather
             // than dropped per row, because this route projects $getField
             // and nothing else: on the default /setting/ids the setting NAME
@@ -15406,6 +15419,11 @@ class Route extends FOGBase
             // isSensitiveSetting() about. Refusing costs a caller nothing --
             // /setting?filter=value=<x> still answers, with the credential
             // rows removed.
+            //
+            // Run on the FINAL filter, after the body is merged: a body
+            // {"value":"a*","getField":"name"} is a LIKE prefix oracle that
+            // reads a credential one character at a time if it is only
+            // checked on the URL filter.
             //
             // SAPI-gated exactly like the sensitive-getField refusal below:
             // sendResponse() exits, and a daemon that exits is a restart
@@ -15433,12 +15451,6 @@ class Route extends FOGBase
                         ]
                     )
                 );
-            }
-            if ($fromRequest
-                && false !== $whereItems
-                && count($whereItems ?: []) < 1
-            ) {
-                $whereItems = self::getsearchbody($classname);
             }
             if (isset($vars->getField) && $vars->getField) {
                 $getField = $vars->getField;
@@ -15571,8 +15583,21 @@ class Route extends FOGBase
             foreach ($getFields as $field) {
                 $realFields[$field] = $classVars['databaseFields'][$field];
             }
+            // A setting secret is per ROW, not per column, so `value` cannot
+            // be refused above the way a host's sec_tok is. Select the
+            // setting NAME beside it, drop every row isSensitiveSetting()
+            // matches, then project only the fields the caller asked for.
+            // The output shape is unchanged and an ordinary value still
+            // answers. Off-request does the same: the row is dropped, and
+            // the drop is logged. No sendResponse(), so a daemon never exits.
+            $dropSensitive = 'setting' === $classname
+                && isset($realFields['value']);
+            $selectCols = array_values($realFields);
+            if ($dropSensitive) {
+                $selectCols[] = $classVars['databaseFields']['name'];
+            }
             $sql = 'SELECT `'
-                . implode('`,`', array_unique(array_values($realFields)))
+                . implode('`,`', array_unique($selectCols))
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -15616,7 +15641,17 @@ class Route extends FOGBase
             // during the schema step has no tables yet). `?: []` reads that
             // as an empty list; (array)false would be [false].
             $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+            $dropped = 0;
             foreach ($vals as &$val) {
+                if ($dropSensitive
+                    && self::isSensitiveSetting(
+                        (string)($val[$classVars['databaseFields']['name']] ?? '')
+                    )
+                ) {
+                    $dropped++;
+                    unset($val);
+                    continue;
+                }
                 if (is_array($getField)) {
                     $row = [];
                     foreach ($realFields as $field => $real) {
@@ -15627,6 +15662,14 @@ class Route extends FOGBase
                     $data[] = $val[$realFields[$getField]];
                 }
                 unset($val);
+            }
+            if ($dropped > 0 && 'cli' === PHP_SAPI) {
+                self::error(
+                    sprintf(
+                        'Route::ids: dropped %d sensitive setting value(s).',
+                        $dropped
+                    )
+                );
             }
             // Wrapped in `data`, like every list route already is. See
             // OpenAPI::_rawArrayResponse() for why a bare top-level array
@@ -17957,6 +18000,73 @@ class Route extends FOGBase
         }
     }
     /**
+     * Whether a request value is a whole number: an int, or a string of
+     * digits only (#2843).
+     *
+     * @param mixed $id The value from the request body.
+     *
+     * @return bool
+     */
+    private static function _isWholeId($id)
+    {
+        return is_int($id) || (is_string($id) && ctype_digit($id));
+    }
+    /**
+     * The ids a PUT join body names, as ints (#2843).
+     *
+     * _buildSql() compiles a '%' in a scalar filter value to LIKE, so an id
+     * of '%' would name every row of the class and the bulk edit would write
+     * them all. Every input that matched correctly before still does:
+     * - an absent ids, or a scalar '' or null, is an empty list: nothing
+     *   matches;
+     * - a bare whole id (int or digit string) is the list of that one id;
+     * - an element or scalar that is a float with no fraction (7.0) is that
+     *   int, because the equality filter matched it before;
+     * - an int of 0 or less is kept and matches nothing.
+     * Any other element or scalar (_isWholeId() and the float above are the
+     * whole numbers) answers 400, with nothing read or written. The
+     * exception reaches joining()'s _sendCaught(), as the other join
+     * refusals do.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws \Exception 400 when ids holds a value that is not a whole number.
+     *
+     * @return array The ids as ints.
+     */
+    private static function _joinIds($vars)
+    {
+        // `??` turns an absent or null ids into [] already.
+        $raw = $vars->ids ?? [];
+        if ('' === $raw) {
+            $raw = [];
+        } elseif (!is_array($raw)) {
+            $raw = [$raw];
+        }
+        $ids = [];
+        foreach ($raw as $id) {
+            if (is_float($id)
+                && is_finite($id)
+                && floor($id) === $id
+                && abs($id) < PHP_INT_MAX
+            ) {
+                $id = (int)$id;
+            }
+            if (!self::_isWholeId($id)) {
+                $ids = null;
+                break;
+            }
+            $ids[] = (int)$id;
+        }
+        if (null === $ids) {
+            throw new \Exception(
+                _('Each id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return $ids;
+    }
+    /**
      * Applies one PUT body to every item the join names.
      *
      * The bulk half of joining(): re-reads the named ids through listem()
@@ -17981,12 +18091,18 @@ class Route extends FOGBase
      */
     private static function _joiningUpdate($classname, $classVars, $vars)
     {
+        // Whole numbers only, before anything else reads the body:
+        // _buildSql() compiles a '%' in a scalar id to LIKE, so '%' named
+        // every row of the class (#2843). '*' and '+' are not rewritten on
+        // this path (expandSearchWildcards() runs only for URL and search
+        // input), so they would have matched nothing.
+        $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
         self::_assertGrantIdsWhole($classname, $vars);
         Route::listem(
             $classname,
-            ['id' => $vars->ids]
+            ['id' => $ids]
         );
         $classes = json_decode(
             Route::getData()
@@ -18005,8 +18121,8 @@ class Route extends FOGBase
         // manage is refused once, for every site the loop below will save,
         // before the first one is saved: Site::save() would refuse the second
         // site only after the first was renamed (#2748). It checks the ids
-        // listem() resolved, not the raw body ids, because a body id such as
-        // '%' resolves to many sites.
+        // listem() resolved, not the raw body ids. The body ids are whole
+        // numbers (_joinIds()), so they no longer resolve to many sites.
         if ('site' === $classname
             && (isset($vars->name) || isset($vars->description))
         ) {
@@ -18244,9 +18360,12 @@ class Route extends FOGBase
         $ids = [];
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
+            // A one-element list compiles to IN, an exact match. A scalar
+            // '%' in the name would compile to LIKE and match every group
+            // (#2843), where exists() above compares the name exactly.
             $id = Route::getIds(
                 $classname,
-                ['name' => $name]
+                ['name' => [$name]]
             );
             if ($exists) {
                 // An existing group is not net new: the hosts added below
