@@ -366,12 +366,15 @@ foreach ($pageCases as $c) {
 // ---------------------------------------------------------------------------
 // generate() is the backstop. Asked directly, with no page gate in front, it
 // refuses a target outside the issuer's permissions or sites, and exempts
-// self. (Before the backstop, #2737 capped only the permissions.)
+// self. (Before the backstop, #2737 capped only the permissions.) A wider
+// PERMISSION set is caught first by that #2737 scope cap, which runs before
+// the backstop and answers SCOPE_NOT_HELD; the backstop catches the SITE
+// cases the cap cannot see.
 // ---------------------------------------------------------------------------
 utgSeed($pdo);
 utgSignIn(2);
 $sub = \FOG\Items\APIToken::SUBSET_NOT_HELD;
-$t->check('backstop: a wider owner is refused', $sub === \FOG\Items\APIToken::generate(5, 'utg cap direct', null, null, 2));
+$t->check('backstop: a wider owner is refused (by the #2737 scope cap)', \FOG\Items\APIToken::SCOPE_NOT_HELD === \FOG\Items\APIToken::generate(5, 'utg cap direct', null, null, 2));
 $t->check('backstop: an owner that reaches another site is refused', $sub === \FOG\Items\APIToken::generate(7, 'utg cap site', null, null, 2));
 $t->check('backstop: an owner wholly outside the sites is refused', $sub === \FOG\Items\APIToken::generate(8, 'utg cap out', null, null, 2));
 $t->check('backstop: no row is made by those refusals', 0 === utgTokenRows($pdo));

@@ -240,17 +240,6 @@ class APIToken extends FOGController
         if ('' === $name) {
             return false;
         }
-        // A token for ANOTHER user is a credential for them, so their
-        // permissions and sites must be inside the issuer's. The callers
-        // check this first and write the audit row; this is the backstop for
-        // a caller that does not. The owner may always issue their own.
-        if (null !== $issuerID
-            && 0 !== (int)$issuerID
-            && (int)$issuerID !== $userID
-            && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
-        ) {
-            return self::SUBSET_NOT_HELD;
-        }
         // Unique per USER, not per server. Two people can each have a
         // token called "backup script" without ambiguity; one person with
         // two of them cannot tell which row to revoke, which is the whole
@@ -268,6 +257,19 @@ class APIToken extends FOGController
         $refusal = self::_checkScopes($userID, $scopes, $issuerID);
         if (null !== $refusal) {
             return $refusal;
+        }
+        // A token for ANOTHER user is a credential for them, so their
+        // permissions and sites must be inside the issuer's. The callers
+        // check this first and write the audit row; this is the backstop for
+        // a caller that does not. The owner may always issue their own. It
+        // runs after the scope check, so a scope the issuer lacks keeps its
+        // more specific SCOPE_NOT_HELD answer. Nothing is written before it.
+        if (null !== $issuerID
+            && 0 !== (int)$issuerID
+            && (int)$issuerID !== $userID
+            && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
+        ) {
+            return self::SUBSET_NOT_HELD;
         }
         $expires = self::_checkExpiry($expires);
         if (self::INVALID_EXPIRY === $expires) {
