@@ -611,6 +611,10 @@ msgstr "%s が %s にあなたのアカウントを閲覧しました。"
 msgid "%s will be kept."
 msgstr "%s を保持します。"
 
+#, php-format
+msgid "%s would trust every address."
+msgstr ""
+
 #. translators: %s is an imaging rate, such as
 #. "6.00 GB"
 #, php-format
@@ -765,6 +769,16 @@ msgstr ""
 
 msgid "A .tar.gz holding one directory named for the plugin, with config/plugin.config.php inside it."
 msgstr "プラグイン名と同じ名前のディレクトリが 1 つ含まれ、その中に config/plugin.config.php がある .tar.gz アーカイブ。"
+
+msgid "A Bearer token is accepted over HTTPS only."
+msgstr ""
+
+#, fuzzy
+msgid "A Bearer token needs HTTPS"
+msgstr "現在のユーザーが無効です。"
+
+msgid "A Bearer token sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
+msgstr ""
 
 msgid "A CA certificate is refused. Replacing FOG's own root is a migration rather than a setting -- see the Using your own PKI tab."
 msgstr "CA 証明書は受け付けられません。FOG 自身のルート証明書の置き換えは、単なる設定変更ではなく移行作業です。「独自 PKI の使用」タブを参照してください。"
@@ -2057,6 +2071,9 @@ msgstr ""
 msgid "An HTML anchor to the related object."
 msgstr "作成されたオブジェクト。"
 
+msgid "An IPv4-mapped address, such as ::ffff:10.0.0.5, does not match an IPv4 entry."
+msgstr ""
+
 msgid "An IPv6 scope is a /64 network. A direct IPv6 scope needs an interface that already has an IPv6 address in the network."
 msgstr ""
 
@@ -2087,7 +2104,7 @@ msgstr "OpenAPI ドキュメント。"
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
 msgstr ""
 
-msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, no lifetime left under the API token limit, or a request over plain HTTP), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 msgid "An SQL error occurred"
@@ -2247,6 +2264,9 @@ msgstr ""
 
 msgid "Any version"
 msgstr "すべてのバージョン"
+
+msgid "Anyone on the path can read it and use it until it expires or you revoke it."
+msgstr ""
 
 msgid "Anyone signing in through one of these directory groups is placed in this user group. Membership granted this way is recomputed on every sign in."
 msgstr "これらのディレクトリグループのいずれかに所属してログインしたユーザーは、このユーザーグループに追加されます。この方法による所属はログインのたびに再計算されます。"
@@ -6229,6 +6249,9 @@ msgstr "アクセスが拒否されました（許可されていない Referer�
 msgid "Forbidden (invalid CSRF token)"
 msgstr "アクセスが拒否されました（無効な CSRF トークン）"
 
+msgid "Forbidden."
+msgstr ""
+
 #, fuzzy
 msgid "Force Start"
 msgstr "サービス開始"
@@ -8792,6 +8815,9 @@ msgstr "クライアントシークレット"
 #, fuzzy
 msgid "List Remote FOG Servers"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+msgid "List each proxy address as the server sees it."
+msgstr ""
 
 msgid "List of MACs"
 msgstr "MAC アドレス一覧"
@@ -16935,6 +16961,9 @@ msgstr "プロバイダーが HTTPS の %s を公開していません"
 msgid "The provider returned a configuration for a different issuer"
 msgstr "プロバイダーから返された構成に別の発行者が指定されています"
 
+msgid "The proxy must overwrite X-Forwarded-Proto, not append to it."
+msgstr ""
+
 msgid "The public half of the keypair fog-client encrypts its check-in to."
 msgstr "fog-client がチェックイン情報を暗号化する際に使用する鍵ペアの公開鍵です。"
 
@@ -17480,6 +17509,13 @@ msgstr ""
 #, fuzzy
 msgid "The token could not be protected, so nothing was saved."
 msgstr "レコードを書き込めませんでした。"
+
+msgid "The token endpoint (oauth/token) refuses plain HTTP whatever this setting says."
+msgstr ""
+
+#, fuzzy
+msgid "The token endpoint accepts requests over HTTPS only."
+msgstr "このエンドポイントは POST のみ受け付けます。"
 
 #, fuzzy
 msgid "The token expired"
@@ -18559,6 +18595,9 @@ msgstr ""
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Let's Encrypt または購入した証明書を使用する場合は、この設定を有効にしてください。FOG によるリーフ証明書の再発行を停止し、更新処理で秘密鍵を書き込めなくならないよう、秘密鍵を root 専用に制限する処理も停止します。また、公開 CA は upstream の iPXE で既にクロス認証されているため、iPXE を再ビルドせずにネットワークブートを HTTPS に切り替えます。"
 
+msgid "Turning this on lets a Bearer token cross the network in clear text."
+msgstr ""
+
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
@@ -19117,6 +19156,9 @@ msgid "Use the server default (now: %s)"
 msgstr "サーバーの既定値（%s）"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
+msgstr ""
+
+msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
 msgstr ""
 
 msgid "Used"
