@@ -148,6 +148,55 @@ $t->check(
     false === $second
 );
 
+/*
+ * 2c. #2887: ?filter= is HTTP-decoded once, by PHP, and the string is parsed
+ *     as is. The trailing path segment arrives raw and is decoded once here.
+ *     A bad key throws instead of ending the request, so the helper runs the
+ *     way a getX() caller does (_rethrowDepth 1) and reports the exception.
+ */
+// $segment false reads ?filter=$filter; a string is the path segment.
+$parse = static function ($segment, $filter = null) {
+    if (null !== $filter) {
+        $_SERVER['QUERY_STRING'] = 'filter=' . rawurlencode($filter);
+        FOG\Router\Route::captureRequestFilter('list');
+    }
+    FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+    try {
+        return FOG\Router\Route::handleWhereItems($segment, 'host');
+    } catch (\Throwable $e) {
+        return 'threw: ' . $e->getMessage();
+    } finally {
+        FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
+        if (null !== $filter) {
+            unset($_SERVER['QUERY_STRING']);
+            FOG\Router\Route::takeRequestFilter();
+        }
+    }
+};
+$viaQuery = static function ($filter) use ($parse) {
+    return $parse(false, $filter);
+};
+$viaSegment = static function ($segment) use ($parse) {
+    return $parse($segment);
+};
+$name = static function ($r) {
+    return is_array($r) && isset($r['name']) ? $r['name'] : $r;
+};
+// Encoded once inside the string, so these fail when the string is decoded twice.
+$t->check('?filter= name=a%26b keeps the & in the value', 'a&b' === $name($viaQuery('name=a%26b')));
+$t->check('?filter= name=%2541 keeps a literal %41', '%41' === $name($viaQuery('name=%2541')));
+$t->check('?filter= name=a%2Bb reads + as a plus, then a wildcard', 'a%b' === $name($viaQuery('name=a%2Bb')));
+$t->check('?filter= name=x%3Dy%26z keeps = and & in the value', 'x=y&z' === $name($viaQuery('name=x%3Dy%26z')));
+$t->check('?filter= name=a%2526b is one decode, a%26b', 'a%26b' === $name($viaQuery('name=a%2526b')));
+// Guards: the same on the old and the new code.
+$t->check('?filter= name=a=b is one value', 'a=b' === $name($viaQuery('name=a=b')));
+$t->check('?filter= a space stays a space', 'a b' === $name($viaQuery('name=a b')));
+$t->check('?filter= name=probe', 'probe' === $name($viaQuery('name=probe')));
+$t->check('?filter= a comma list splits', ['a', 'b'] === $name($viaQuery('name=a,b')));
+// The path segment is unchanged: one decode in handleWhereItems().
+$t->check('segment: rawurlencode(name=probe) reads as probe', 'probe' === $name($viaSegment(rawurlencode('name=probe'))));
+$t->check('segment: name=a%2526b is decoded once more, a&b', 'a&b' === $name($viaSegment('name=a%2526b')));
+
 unset($_SERVER['QUERY_STRING']);
 FOG\Router\Route::captureRequestFilter('list');
 $none = FOG\Router\Route::handleWhereItems(false, 'host');

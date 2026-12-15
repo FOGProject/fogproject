@@ -3325,8 +3325,9 @@ class OpenAPI extends FOGBase
                 sprintf(_('List %s'), $class),
                 self::_expandNote($class)
                 . _('Also reachable as /list and /all. Filter with ?filter= or '
-                    . 'the equivalent trailing path segment; both take '
-                    . 'field=value pairs joined with &.'),
+                    . 'the trailing path segment; both take '
+                    . 'field=value pairs joined with &. See the filter '
+                    . 'parameter for the encoding.'),
                 self::_listResponse($ref)
                 + self::_errorResponse('400', self::_listBadRequest())
                 + self::_errorResponse('422', self::_listUnprocessable()),
@@ -8867,9 +8868,12 @@ class OpenAPI extends FOGBase
                     . 'ANDed together. A comma separated value matches any of '
                     . 'its parts. Only fields the class declares are accepted -- '
                     . 'anything else answers 400 and names the offending key -- '
-                    . 'and credential fields are refused outright. Also accepted '
-                    . 'as a trailing path segment (/{class}/list/field=value), '
-                    . 'which wins when both are sent. Operators: write '
+                    . 'and credential fields are refused outright. Encode a '
+                    . 'value that holds & = % or + (a&b is name=a%26b), then '
+                    . 'encode the whole string as the parameter value. Also '
+                    . 'accepted as a trailing path segment '
+                    . '(/{class}/list/field=value), which takes the same '
+                    . 'encoding and wins when both are sent. Operators: write '
                     . 'field[gt|gte|lt|lte|ne|like]=value. A date column '
                     . 'takes Y-m-d or Y-m-d H:i:s. On a class with a '
                     . 'createdTime field, such as host, a date window is '
