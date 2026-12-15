@@ -8113,6 +8113,9 @@ msgstr "URL wystawcy"
 msgid "It also depends on the Secure Boot and boot delay settings of this server."
 msgstr ""
 
+msgid "It answers `validation.invalid`, with `pass` in `errors`. Nothing is written."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "Nie można już dołączyć"
 

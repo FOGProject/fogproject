@@ -8132,6 +8132,9 @@ msgstr "発行者 URL"
 msgid "It also depends on the Secure Boot and boot delay settings of this server."
 msgstr ""
 
+msgid "It answers `validation.invalid`, with `pass` in `errors`. Nothing is written."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "これ以上参加できません"
 
