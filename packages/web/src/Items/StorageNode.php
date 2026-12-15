@@ -899,6 +899,25 @@ class StorageNode extends FOGController
         return count($verified) > 0;
     }
     /**
+     * Whether the stored node key moved since the edit page loaded.
+     *
+     * True only when the page sent a baseline for `key` and the stored key
+     * no longer matches it. With no baseline (an old page, an API client)
+     * there is nothing to compare, so it is false. Regenerate asks it: a
+     * new key written over another admin's key can never match what they
+     * set, so the save is refused, not offered as a resolvable conflict.
+     *
+     * @return bool
+     */
+    public function keyMovedSinceBaseline(): bool
+    {
+        return array_key_exists('key', $this->editBaseline)
+            && !self::editHashMatches(
+                $this->original['key'] ?? null,
+                $this->editBaseline['key']
+            );
+    }
+    /**
      * The master of a storage group: its enabled master record with the
      * lowest id. A group normally has one.
      *

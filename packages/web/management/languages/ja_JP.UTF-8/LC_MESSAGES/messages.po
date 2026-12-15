@@ -1844,6 +1844,9 @@ msgstr "エージェントのアクティビティ"
 msgid "Agent Approval Success"
 msgstr "エージェントを承認しました"
 
+msgid "Agent Credentials (token scopes only; changes no session check)"
+msgstr ""
+
 msgid "Agent Denial Success"
 msgstr "エージェントを拒否しました"
 
@@ -2404,6 +2407,18 @@ msgstr "ファイルを読み取れません"
 msgid "Archive file does not match the expected one"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "ファイルを読み取れません"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "インポートに失敗しました！"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "ファイルを読み取れません"
@@ -2411,6 +2426,10 @@ msgstr "ファイルを読み取れません"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "ファイルを読み取れません"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2453,10 +2472,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "インポートに失敗しました！"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -2485,6 +2511,12 @@ msgid "Archive sweep started for %s"
 msgstr ""
 
 msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks"
+msgstr ""
+
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks, saving {pct}% against full copies"
 msgstr ""
 
 #, fuzzy
@@ -3211,6 +3243,10 @@ msgid "Change the network settings of this server."
 msgstr "このサーバーにはロケーションがありません"
 
 #, fuzzy
+msgid "Change the node key"
+msgstr "削除 "
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "呼び出し元から参照可能なフィルター。"
 
@@ -3796,6 +3832,10 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "開始しました"
+
+#, fuzzy
+msgid "Copy the key now. It is shown once and never again."
+msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
 
 #, fuzzy
 msgid "Copy this secret now"
@@ -6286,7 +6326,7 @@ msgstr "全履歴"
 msgid "Full access"
 msgstr "アクセス"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -8789,7 +8829,7 @@ msgstr ""
 msgid "Lists"
 msgstr "一覧"
 
-msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
@@ -9589,6 +9629,10 @@ msgstr "イメージ"
 
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
+
+#, fuzzy
+msgid "New node key"
+msgstr "削除 "
 
 #, fuzzy
 msgid "New script"
@@ -10395,6 +10439,10 @@ msgstr "未記録"
 
 #, php-format
 msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
+msgstr ""
+
+#, php-format
+msgid "Not enough free space on the storage node: the restore needs %1$s, %2$s is free"
 msgstr ""
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
@@ -12249,6 +12297,14 @@ msgstr "キャッチオールサイトを作成できませんでした"
 msgid "Refused: tried to set the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
+#, fuzzy
+msgid "Regenerate node key"
+msgstr "削除 "
+
+#, fuzzy
+msgid "Regenerate the node key"
+msgstr "削除 "
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
 
@@ -12420,6 +12476,10 @@ msgstr "削除に失敗しました"
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove the node key"
+msgstr "削除 "
 
 msgid "Removed"
 msgstr "削除済み"
@@ -12703,6 +12763,13 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy
+msgid "Restore generation {generation} as a new image?"
+msgstr "ノードがイメージの配布元になります"
+
+msgid "Restore generation {generation} as a new image? It needs about {size} free on the storage node."
 msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
@@ -16084,6 +16151,10 @@ msgstr "ファイルを読み取れません"
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
+#, fuzzy
+msgid "The free space on the storage node could not be read"
+msgstr "ID プロバイダーに接続できませんでした"
+
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
 msgstr ""
@@ -16520,7 +16591,7 @@ msgstr "ファイルまたはパスが存在しません"
 msgid "The most VLANs are already defined."
 msgstr "このタスクは既に終了しています。"
 
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 #, fuzzy
@@ -16620,6 +16691,9 @@ msgstr ""
 
 msgid "The node did not answer on the network"
 msgstr "ノードからネットワーク経由の応答がありませんでした"
+
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr ""
 
 msgid "The node refused the SSH login for"
 msgstr "ノードが次のアカウントによる SSH ログインを拒否しました"
@@ -18194,6 +18268,14 @@ msgstr "このサーバーは現在その証明書を配信しており、Web �
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
 msgstr "このサーバーでは、誰がどの端末にいつサインインしたかを記録していますが、保持期間は設定されていません。次をクリックしてください"
 
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes. Read the server-wide key on this server with %s."
+msgstr ""
+
 msgid "This server's hostname, as its certificate names it."
 msgstr "このサーバーの証明書に記載されているホスト名です。"
 
@@ -19722,6 +19804,9 @@ msgstr ""
 msgid "You can change only the sites you belong to"
 msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
+msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
 
@@ -20022,6 +20107,10 @@ msgstr "approve は CSR に署名し、証明書をホストに紐付けて保�
 
 msgid "architecture not recorded"
 msgstr "アーキテクチャが記録されていません"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "アーカイブに %s が含まれていません。"
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"

@@ -416,4 +416,28 @@ $t->check(
 $MAXDAYS = '0';
 $forgetSettings();
 
+// ---------------------------------------------------------------------------
+// 9. The agent node (ADR 0052 D10): a token may carry its scopes.
+// ---------------------------------------------------------------------------
+$reset();
+$PERMS = [1 => ['*']];
+foreach (['agent.enroll', 'agent.approve', 'agent.revoke', 'agent.*'] as $agentScope) {
+    $res = $gen([$agentScope]);
+    $t->check(
+        "generate() accepts '$agentScope' for an owner with '*'",
+        APIToken::INVALID_SCOPE !== $res && APIToken::SCOPE_NOT_HELD !== $res
+        && null === $check->invoke(null, 1, [$agentScope], null)
+    );
+}
+$t->check(
+    "'agent.fly' => INVALID_SCOPE",
+    APIToken::INVALID_SCOPE === $gen(['agent.fly'])
+);
+$PERMS = [2 => ['host.create']];
+$reset();
+$t->check(
+    "an owner without agent.enroll asking 'agent.enroll' => SCOPE_NOT_HELD",
+    APIToken::SCOPE_NOT_HELD === $gen(['agent.enroll'], null, 2)
+);
+
 $t->finish();

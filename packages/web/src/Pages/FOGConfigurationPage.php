@@ -4366,6 +4366,28 @@ class FOGConfigurationPage extends FOGPage
             );
         }
 
+        // A token for ANOTHER user is a credential for them, so their
+        // permissions and sites must be inside the issuer's: the two subset
+        // checks of the impersonation gate (TokenIssueForm::subsetDenial()).
+        // #2737 caps the token's permissions in generate(), but nothing caps
+        // the target's site scope, and this refuses before a row is made.
+        // generate() checks it too, as the backstop.
+        $denial = TokenIssueForm::subsetDenial(
+            (int)self::$FOGUser->get('id'),
+            $forUserID,
+            Audit::TOKEN_ISSUED,
+            (string)$user->get('name')
+        );
+        if ('' !== $denial) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => $denial,
+                    'title' => _('API Token Failed')
+                ]
+            );
+        }
+
         // Access mode, permission list and expiry. A refusal here is the
         // administrator's input, so it is a 400 and not a server fault.
         $access = TokenIssueForm::fromPost(
@@ -4393,8 +4415,9 @@ class FOGConfigurationPage extends FOGPage
         );
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
+            // The backstop of generate() is a 403, the other refusals a 400.
             $this->_jsonExit(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                TokenIssueForm::refusalCode($token),
                 [
                     'error' => $refusal,
                     'title' => _('API Token Failed')

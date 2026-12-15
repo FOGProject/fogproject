@@ -16150,3 +16150,43 @@ if (!count($columniaLabel ?: [])) {
         . "ADD COLUMN `iaLabel` varchar(255) NOT NULL DEFAULT ''";
 }
 $this->schema[] = $step565;
+// 566
+$this->schema[] = [
+    // The archive tier, store statistics (#2331, S6). One row per storage
+    // node: what the archive store on the node's ftppath costs, from the
+    // stats.json the last whole sweep wrote. Node rows of one machine that
+    // share an ftppath share one store, so each gets the same numbers.
+    // iasChunks is the chunk files, iasBytes their bytes on disk, iasLogical
+    // the rebuilt size of every kept generation, and iasAt the unix time of
+    // the sweep, stored as the file gives it. The foreign key is declared in
+    // commons/schema-constraints.php (group 21); the primary key is its
+    // index.
+    "CREATE TABLE IF NOT EXISTS `imageArchiveStats` ( "
+    . "`iasNodeID` int(11) NOT NULL, "
+    . "`iasChunks` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iasBytes` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iasLogical` bigint(20) NOT NULL DEFAULT 0, "
+    . "`iasAt` bigint(20) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`iasNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 567
+$this->schema[] = [
+    // Agent credential scopes (ADR 0052 D10). A scoped or client token now
+    // needs an explicit agent.enroll, agent.approve or agent.revoke scope to
+    // mint an enrollment token, decide an enrollment or revoke a credential.
+    // A token scope has to be held by its owner, so every role that could do
+    // the action through its host permission gets the matching agent
+    // permission, and an owner can keep minting such tokens. It changes no
+    // session check. '*' needs nothing: it grants every action already.
+    // Insert-only, and it runs on a fresh install too.
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.enroll' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.create','host.*')",
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.approve' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.edit','host.*')",
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.revoke' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.delete','host.edit','host.*')",
+];

@@ -6447,6 +6447,9 @@ abstract class FOGPage extends FOGBase
                     }
                     if ($isHost) {
                         $Item->addPriMAC($primac);
+                        // An extra MAC another host owns fails the row, as an
+                        // owned primary does; addMAC() would move it.
+                        $Item->assertMacsFree((array)$macs, 'macs');
                     }
                     if ($Item->save()) {
                         $Item->load();

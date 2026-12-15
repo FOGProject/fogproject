@@ -2311,7 +2311,7 @@ $.registerListPage = function(opts) {
 // opts.onRenameSuccess  - function(newName, oldName) called after a successful
 //                         save, before originalName advances, for page-specific
 //                         follow-up (user display name, printer #printercopy).
-// opts.onSuccess        - function() called after every successful save, for
+// opts.onSuccess        - function(data) called after every successful save, for
 //                         page state the save changed (snapin file selector).
 $.registerGeneralTab = function(opts) {
   opts = opts || {};
@@ -2345,7 +2345,7 @@ $.registerGeneralTab = function(opts) {
   sendBtn.on('click', function() {
     sendBtn.prop('disabled', true);
     deleteBtn.prop('disabled', true);
-    form.processForm(function(err) {
+    form.processForm(function(err, data) {
       sendBtn.prop('disabled', false);
       deleteBtn.prop('disabled', false);
       if (err) {
@@ -2360,7 +2360,7 @@ $.registerGeneralTab = function(opts) {
         originalName = newName;
       }
       if (typeof opts.onSuccess === 'function') {
-        opts.onSuccess();
+        opts.onSuccess(data);
       }
     }, opts.processTarget);
   });

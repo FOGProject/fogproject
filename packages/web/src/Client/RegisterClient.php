@@ -105,6 +105,14 @@ class RegisterClient extends FOGClient
                 // all while a single-NIC one worked. The primary is
                 // unaffected -- addPriMAC() stages it and save() writes it
                 // once the id exists.
+                // A MAC another host owns is dropped: addMAC() would move it.
+                $owned = self::$Host->macsOwnedElsewhere($MACs ?: []);
+                $MACs = array_filter(
+                    (array)$MACs,
+                    function ($mac) use ($owned) {
+                        return !in_array(Host::macToLower($mac), $owned, true);
+                    }
+                );
                 if (count($MACs ?: [])) {
                     self::$Host->addMAC($MACs);
                 }
@@ -130,6 +138,10 @@ class RegisterClient extends FOGClient
             $lowerAndTrim,
             $MACs
         );
+        // Before the pending limit: a MAC another host owns is not ours to
+        // count or to move. addPendMAC() would take it from its owner.
+        $owned = self::$Host->macsOwnedElsewhere($MACs);
+        $MACs = array_diff($MACs, $owned);
         if (count($MACs ?: [])) {
             // Checked against the batch, not just what is already stored:
             // the old `$pendingMACcount > $maxPending` let a host at the

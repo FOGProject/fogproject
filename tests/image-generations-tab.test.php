@@ -74,10 +74,12 @@ $pdo = new \PDO(
 );
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchive']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchiveStats']['create']));
 
 // Node 5 holds two archived generations (1 KiB and 2 KiB), one pending, one
 // broken and one deleting; only the archived bytes count. Node 6 has only a
-// pending row: kept 0, not null. Node 7 has no row at all.
+// pending row: kept 0, not null. Node 7 has no row at all. Node 8 has one
+// archived row and no store statistics (S6).
 $row = $pdo->prepare(
     'INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaBytes`) '
     . 'VALUES (?, ?, ?, ?, ?)'
@@ -89,10 +91,21 @@ foreach (
         [1, 3, 5, 'pending', 999999],
         [2, 1, 5, 'broken', 777777],
         [2, 2, 5, 'deleting', 555555],
-        [3, 1, 6, 'pending', 0]
+        [3, 1, 6, 'pending', 0],
+        [4, 1, 8, 'archived', 512]
     ] as $r
 ) {
     $row->execute($r);
+}
+// The store statistics (S6). Node 5: 1 KiB on disk for 4 KiB of full
+// copies, a 75% saving. Node 6: more on disk than the full copies, so no
+// saving is shown. Node 7: a row, but no archive row, so still no line.
+$stat = $pdo->prepare(
+    'INSERT INTO `imageArchiveStats` (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`) '
+    . 'VALUES (?, ?, ?, ?, 1700000000)'
+);
+foreach ([[5, 4, 1024, 4096], [6, 3, 2048, 1024], [7, 1, 10, 100]] as $r) {
+    $stat->execute($r);
 }
 
 // Every statement on imageArchive runs for real; the rest answer like the
@@ -236,6 +249,12 @@ $t->check(
     'the button labels',
     'Restore' === ($i18n['restore'] ?? null) && 'Delete' === ($i18n['delete'] ?? null)
 );
+$t->check(
+    'the restore confirm texts: with the size, and the first sentence only (S6)',
+    'Restore generation {generation} as a new image? It needs about {size} free on the storage node.'
+        === ($i18n['confirmRestore'] ?? null)
+        && 'Restore generation {generation} as a new image?' === ($i18n['confirmRestoreNoSize'] ?? null)
+);
 
 // A viewer: no button flag. History off: the flag is 1, for "0" and for a
 // missing value alike.
@@ -321,9 +340,29 @@ $t->check(
 );
 $t->check(
     'restore and delete post their subs through $.apiCall with the generation',
-    false !== strpos($js, "generationAction('restoregeneration', \$(this))")
+    false !== strpos($js, "generationAction('restoregeneration', btn)")
         && false !== strpos($js, "generationAction('deletegeneration', \$(this))")
         && false !== strpos($js, '{imageid: Common.id, generation: gen}')
+);
+// S6: Restore asks first. The size rides on the button, escaped, and the
+// confirm names it only when there is one; a cancel posts nothing.
+$restoreHandler = '';
+if (preg_match("/genTable\\.on\\('click', '\\.image-generation-restore', function\\(e\\) \\{(.*?)\\n        \\}\\);/s", $js, $m)) {
+    $restoreHandler = $m[1];
+}
+$t->check(
+    'the Restore button carries the escaped restoreSize, and its click confirms before it posts',
+    false !== strpos($js, "'data-restore-size=\"' + \$.escapeHtml(r.restoreSize || '') + '\">'")
+        && 1 === preg_match(
+            "/size === ''\\s*\\?\\s*String\\(genI18n\\.confirmRestoreNoSize \\|\\| ''\\)\\s*"
+            . ":\\s*String\\(genI18n\\.confirmRestore \\|\\| ''\\)\\.replace\\('\\{size\\}', size\\)/",
+            $restoreHandler
+        )
+        && 1 === preg_match(
+            "/if \\(!window\\.confirm\\(text\\.replace\\('\\{generation\\}', gen\\)\\)\\) \\{\\s*return;\\s*\\}\\s*"
+            . "generationAction\\('restoregeneration', btn\\);/",
+            $restoreHandler
+        )
 );
 $t->check(
     'Delete asks first; no timer reschedules the load',
@@ -350,32 +389,64 @@ $t->check(
 // 3. The archive key of the group overview.
 $nodes = StorageGroupManagement::overviewNodeIntegrity(
     1,
-    [['id' => 5], ['id' => 6], ['id' => 7]]
+    [['id' => 5], ['id' => 6], ['id' => 7], ['id' => 8]]
 );
 $t->check(
-    'node 5: two kept, 3 KiB, one waiting; broken and deleting are not counted',
-    ['kept' => 2, 'size' => '3.00 KiB', 'pending' => 1] === ($nodes[0]['archive'] ?? false)
+    'node 5: two kept, 3 KiB, one waiting; broken and deleting are not counted; the store with a 75% saving (got ' . json_encode($nodes[0]['archive'] ?? false) . ')',
+    [
+        'kept' => 2,
+        'size' => '3.00 KiB',
+        'pending' => 1,
+        'store' => ['bytes' => '1.00 KiB', 'chunks' => 4, 'saving' => 75],
+        'text' => 'Archive: 2 kept, 3.00 KiB; 1 waiting; store 1.00 KiB on disk, 4 chunks, saving 75% against full copies'
+    ] === ($nodes[0]['archive'] ?? false)
 );
 $t->check(
-    'node 6: only a pending row is kept 0, not null',
-    ['kept' => 0, 'size' => '0.00 iB', 'pending' => 1] === ($nodes[1]['archive'] ?? false)
+    'node 6: only a pending row is kept 0, not null; more on disk than the full copies shows no saving (got ' . json_encode($nodes[1]['archive'] ?? false) . ')',
+    [
+        'kept' => 0,
+        'size' => '0.00 iB',
+        'pending' => 1,
+        'store' => ['bytes' => '2.00 KiB', 'chunks' => 3, 'saving' => null],
+        'text' => 'Archive: 0 kept, 0.00 iB; 1 waiting; store 2.00 KiB on disk, 3 chunks'
+    ] === ($nodes[1]['archive'] ?? false)
 );
 $t->check(
-    'node 7: no row is null',
+    'node 7: no archive row is null, even with a statistics row',
     array_key_exists('archive', $nodes[2]) && null === $nodes[2]['archive']
+);
+$t->check(
+    'node 8: no statistics row: the S4 line alone (got ' . json_encode($nodes[3]['archive'] ?? false) . ')',
+    [
+        'kept' => 1,
+        'size' => '512.00 iB',
+        'pending' => 0,
+        'store' => null,
+        'text' => 'Archive: 1 kept, 512.00 iB; 0 waiting'
+    ] === ($nodes[3]['archive'] ?? false)
 );
 $t->check(
     'one archive statement for every node of the group',
     1 === count($archiveSql)
 );
-$sgSrc = (string)file_get_contents($root . '/src/Pages/StorageGroupManagement.php');
+// Node 9: a store with no full size (nothing kept): no saving either, and
+// no division by zero.
+$row->execute([5, 1, 9, 'pending', 0]);
+$stat->execute([9, 0, 0, 0]);
+$zero = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([9]);
+$t->check(
+    'a store with no full size ends at the chunk count (got ' . json_encode($zero) . ')',
+    isset($zero[9]) && null === $zero[9]['store']['saving']
+        && 'Archive: 0 kept, 0.00 iB; 1 waiting; store 0.00 iB on disk, 0 chunks'
+            === \FOG\Managers\ImageArchiveManager::summaryText($zero[9])
+);
 $sgJs = (string)file_get_contents(
     $root . '/management/js/fog/storagegroup/fog.storagegroup.overview.js'
 );
 $t->check(
-    'the group overview passes the archive text and the script draws it',
-    false !== strpos($sgSrc, "'archive' => _('Archive: {kept} kept, {size}; {pending} waiting')")
-        && false !== strpos($sgJs, 'archiveSummary(n.archive, i18n)')
+    'the group overview script draws the server\'s text, escaped',
+    false !== strpos($sgJs, "\$.escapeHtml(String(a.text || ''))")
+        && false !== strpos($sgJs, 'archiveSummary(n.archive)')
 );
 
 // 4. The node overview pane prints the line only for a node with rows.
@@ -427,12 +498,20 @@ function drawNodePane($nodeID)
 }
 $pane5 = drawNodePane(5);
 $t->check(
-    'a node with rows shows the archive line in the images card header',
+    'a node with rows shows the archive line, with its store statistics, in the images card header',
     1 === preg_match(
         '#<h4 class="card-title">Images in the Storage Group</h4>'
         . '<span[^>]*id="storagenode-overview-archive">'
-        . 'Archive: 2 kept, 3\.00 KiB; 1 waiting</span></div>#',
+        . 'Archive: 2 kept, 3\.00 KiB; 1 waiting; store 1\.00 KiB on disk, 4 chunks, '
+        . 'saving 75% against full copies</span></div>#',
         $pane5
+    )
+);
+$t->check(
+    'a node with rows and no statistics row shows the S4 line alone',
+    1 === preg_match(
+        '#<span[^>]*id="storagenode-overview-archive">Archive: 1 kept, 512\.00 iB; 0 waiting</span>#',
+        drawNodePane(8)
     )
 );
 $t->check(

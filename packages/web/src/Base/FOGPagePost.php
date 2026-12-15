@@ -97,6 +97,29 @@ trait FOGPagePost
     }
 
     /**
+     * A one-time value an edit handler hands to the page with its success
+     * (a regenerated node key). Merged into the response body after the
+     * result hook has run, so no hook listener ever sees it, and never put
+     * in `$msg`. Empty means none.
+     *
+     * @var array
+     */
+    protected $editPostReveal = [];
+
+    /**
+     * Reads and clears the one-time values a handleEditPost() builder set.
+     *
+     * @return array
+     */
+    private function _takeEditPostReveal()
+    {
+        $reveal = (array)$this->editPostReveal;
+        $this->editPostReveal = [];
+
+        return $reveal;
+    }
+
+    /**
      * Loads the baseline an edit POST carried into the page's object (#2693).
      *
      * The edit page sends back, as `fog_base`, what it showed: a keyed hash
@@ -739,16 +762,30 @@ trait FOGPagePost
             // send an empty 409, so it is replaced, not refused.
             $msg = json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE);
         }
-        $this->jsonHookResponse(
-            [
-                $entityKey => &$this->obj,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
-        );
+        // Taken (and so cleared) on every path, so a failed save never
+        // leaves a value for a later response.
+        $reveal = $this->_takeEditPostReveal();
+        $args = [
+            $entityKey => &$this->obj,
+            'hook' => &$hook,
+            'code' => &$code,
+            'msg' => &$msg,
+            'serverFault' => &$serverFault
+        ];
+        self::$HookManager->processEvent($hook, $args);
+        // After the hook: a listener sees the body without the one-time
+        // values. Only a success carries them.
+        $decoded = json_decode((string)$msg, true);
+        if (count($reveal)
+            && HTTPResponseCodes::HTTP_ACCEPTED === $code
+            && is_array($decoded)
+        ) {
+            $msg = json_encode(
+                $decoded + $reveal,
+                JSON_INVALID_UTF8_SUBSTITUTE
+            );
+        }
+        $this->jsonSend($code, $msg);
     }
 
     /**

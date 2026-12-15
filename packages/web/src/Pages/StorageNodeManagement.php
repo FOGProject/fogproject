@@ -13,8 +13,10 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\EditConflict;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -43,6 +45,19 @@ class StorageNodeManagement extends FOGPage
      * @var string
      */
     public $node = 'storagenode';
+    /**
+     * What the General post did to the node key: set, cleared, regenerated,
+     * or '' for nothing.
+     *
+     * @var string
+     */
+    private $keyAuditAction = '';
+    /**
+     * The key Regenerate made in this post, until it is revealed.
+     *
+     * @var string
+     */
+    private $regeneratedKey = '';
     /**
      * Initializes the storage node class.
      *
@@ -1472,7 +1487,16 @@ class StorageNodeManagement extends FOGPage
                 . ' data-placeholder="'
                 . \Initiator::e($keyEmptyText) . '"'
             )
+            // Regenerate posts regeneratekey with the normal edit post
+            // (fog.storagenode.edit.js), after the confirm modal below.
+            . self::makeButton(
+                'regenerate-node-key',
+                _('Regenerate node key'),
+                'btn btn-sm btn-outline-warning',
+                'type="button"'
+            )
             . '</div>'
+            . $this->_nodeKeyModals()
             . '<div class="form-text">'
             . _(
                 'Only for a peer running its own FOG database. On that '
@@ -1684,11 +1708,38 @@ class StorageNodeManagement extends FOGPage
         // Write-only like pass: an empty field keeps the stored node key.
         // Remove node key posts clearapikey, which wins over a typed key
         // (as Ipxe's clearpassword does) and empties it on purpose.
+        // Regenerate node key posts regeneratekey, which wins over both: the
+        // server makes the key, so a typed one is ignored. The new key is
+        // kept in $this->regeneratedKey for editPost() to reveal after the
+        // save. It goes through no message and no hook.
         $apikey = trim((string)filter_input(INPUT_POST, 'apikey'));
-        if (null !== filter_input(INPUT_POST, 'clearapikey')) {
+        $this->keyAuditAction = '';
+        $this->regeneratedKey = '';
+        if (null !== filter_input(INPUT_POST, 'regeneratekey')) {
+            // A new key over a key another admin changed since this page
+            // loaded can never match what they set, so Take theirs would
+            // loop. A plain 409, with no per-field entry. With no baseline
+            // posted (an API client or an old page) there is nothing to
+            // compare, so the regenerate goes through by design.
+            if ($this->obj->keyMovedSinceBaseline()) {
+                throw new EditConflict(
+                    _(
+                        'The node key changed since this page loaded. '
+                        . 'Reload the page, then regenerate again if you '
+                        . 'still need to.'
+                    )
+                );
+            }
+            $apikey = bin2hex(random_bytes(32));
+            $this->regeneratedKey = $apikey;
+            $this->keyAuditAction = 'regenerated';
+        } elseif (null !== filter_input(INPUT_POST, 'clearapikey')) {
             $apikey = '';
+            $this->keyAuditAction = 'cleared';
         } elseif ('' === $apikey) {
             $apikey = (string)$this->obj->get('key');
+        } else {
+            $this->keyAuditAction = 'set';
         }
         if (!$storagenode) {
             throw new \Exception(_('Storage Node Name is required'));
@@ -2089,6 +2140,12 @@ class StorageNodeManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Storage Node Update Failed'));
                 }
+                // Right after the save and before anything that can still
+                // fail, so a later failure still leaves the audit row. A
+                // non-202 answer never carries the staged key.
+                if ('storagenode-general' === $tab) {
+                    $this->_recordNodeKeyChange();
+                }
                 // After the save, so a refused or failed save leaves the
                 // group's master alone (the GH-1830 pattern).
                 if ('storagenode-general' === $tab
@@ -2099,6 +2156,146 @@ class StorageNodeManagement extends FOGPage
             },
             _('Storage Node Update Warning')
         );
+    }
+
+    /**
+     * The two modals of the node key controls: one confirm, with a title,
+     * a body and a button for each action (regenerate, remove, set), and
+     * the one that shows a regenerated key once. The JS shows the parts
+     * that carry the action's data-action. Built like the delete confirm
+     * (danger type, Cancel on the left).
+     *
+     * @return string
+     */
+    private function _nodeKeyModals()
+    {
+        // The command goes in <code> outside the msgids.
+        $cmd = '<code>php bin/fog-node-key.php --set</code>';
+        $newKeyBody = sprintf(
+            \Initiator::e(
+                _(
+                    'This server signs requests to this node with the new '
+                    . 'key, and stops accepting the old one, at once. A node '
+                    . 'that shares this server\'s database follows on its '
+                    . 'own. A standalone FOG server stops working with this '
+                    . 'server in both directions until you run %s on it with '
+                    . 'the new key; its services pick the change up within '
+                    . '5 minutes.'
+                )
+            ),
+            $cmd
+        );
+        $removeBody = sprintf(
+            \Initiator::e(
+                _(
+                    'This server then signs requests to this node with the '
+                    . 'server-wide key, at once. A node that shares this '
+                    . 'server\'s database follows on its own. A standalone '
+                    . 'FOG server stops working with this server in both '
+                    . 'directions until you set its key to the server-wide '
+                    . 'key with %s; its services pick the change up within '
+                    . '5 minutes. Read the server-wide key on this server '
+                    . 'with %s.'
+                )
+            ),
+            $cmd,
+            '<code>php bin/fog-node-key.php --show</code>'
+        );
+        $actions = [
+            'regenerate' => [_('Regenerate the node key'), $newKeyBody],
+            'remove' => [_('Remove the node key'), $removeBody],
+            'set' => [_('Change the node key'), $newKeyBody]
+        ];
+        $header = '';
+        $body = '';
+        $confirms = '';
+        foreach ($actions as $action => $parts) {
+            $header .= '<h5 class="modal-title d-none" data-action="'
+                . $action . '">' . $parts[0] . '</h5>';
+            $body .= '<p class="d-none" data-action="' . $action . '">'
+                . $parts[1] . '</p>';
+            $confirms .= self::makeButton(
+                'node-key-confirm-' . $action,
+                $parts[0],
+                'btn btn-outline-secondary float-end d-none',
+                'type="button" data-action="' . $action . '"'
+            );
+        }
+
+        return self::makeModal(
+            'node-key-confirm-modal',
+            $header,
+            $body,
+            self::makeButton(
+                'node-key-confirm-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            ) . $confirms,
+            '',
+            'danger'
+        ) . self::makeModal(
+            'node-key-reveal-modal',
+            '<h5 class="modal-title">' . _('New node key') . '</h5>',
+            '<p>'
+            . _('Copy the key now. It is shown once and never again.')
+            . '</p><code class="d-block user-select-all text-break" '
+            . 'id="node-key-reveal"></code>'
+            . self::makeButton(
+                'node-key-copy',
+                _('Copy'),
+                'btn btn-outline-secondary mt-2',
+                'type="button"'
+            ),
+            self::makeButton(
+                'node-key-reveal-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            ),
+            '',
+            'default'
+        );
+    }
+
+    /**
+     * After a successful save: one audit header when the node key was
+     * written, and the regenerated key to the response's private slot.
+     *
+     * The header names the action and never the value. The redacted change
+     * row comes from save(). The key goes to $editPostReveal, which is
+     * merged into the body after the result hook, so a hook listener and
+     * the message never hold it.
+     *
+     * @return void
+     */
+    private function _recordNodeKeyChange()
+    {
+        $action = $this->keyAuditAction;
+        $key = $this->regeneratedKey;
+        $this->keyAuditAction = '';
+        $this->regeneratedKey = '';
+        if ('' === $action
+            || !isset($this->obj->editBaselineWritten()['fields']['key'])
+        ) {
+            return;
+        }
+        // Aside: this header is not the request's gate header, so the
+        // change rows of later saves in the request stay with their own.
+        Audit::recordAside(
+            [
+                'type' => 'storagenode.key',
+                'subjectType' => 'storagenode',
+                'subjectID' => (int)$this->obj->get('id'),
+                'subjectLabel' => (string)$this->obj->get('name'),
+                'permission' => 'storagenode.edit',
+                'renderable' => 1,
+                'text' => 'node key ' . $action
+            ]
+        );
+        if ('regenerated' === $action && '' !== $key) {
+            $this->editPostReveal = ['nodekey' => $key];
+        }
     }
 
     /**
@@ -2262,22 +2459,14 @@ class StorageNodeManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Images in the Storage Group')
             . '</h4>';
         // The archived generations this node keeps (#2331, S4), the same
-        // numbers as the Storage Group Overview. A node with no archive row
-        // shows no line.
+        // line as the Storage Group Overview, with the store statistics
+        // when the node has them (S6). A node with no archive row shows no
+        // line.
         $archive = (new ImageArchiveManager())->nodeSummaries([$nodeID]);
         if (isset($archive[$nodeID])) {
             echo '<span class="float-end text-muted small" '
                 . 'id="storagenode-overview-archive">'
-                . \Initiator::e(
-                    strtr(
-                        _('Archive: {kept} kept, {size}; {pending} waiting'),
-                        [
-                            '{kept}' => (string)$archive[$nodeID]['kept'],
-                            '{size}' => $archive[$nodeID]['size'],
-                            '{pending}' => (string)$archive[$nodeID]['pending']
-                        ]
-                    )
-                )
+                . \Initiator::e(ImageArchiveManager::summaryText($archive[$nodeID]))
                 . '</span>';
         }
         echo '</div>';

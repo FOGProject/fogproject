@@ -595,4 +595,9 @@ return [
     // nothing to sweep.
     ['child' => 'imageRestore', 'column' => 'irSourceImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
     ['child' => 'imageRestore', 'column' => 'irNewImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 17],
+    // The store statistics of the archive tier (schema 566, #2331, S6).
+    // `satellite` and CASCADE, as syncStates.ssNodeID is: a row describes the
+    // store of one node and means nothing once the node is gone. The table
+    // is new, so there is nothing to sweep.
+    ['child' => 'imageArchiveStats', 'column' => 'iasNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 21],
 ];

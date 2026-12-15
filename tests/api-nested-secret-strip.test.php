@@ -278,6 +278,52 @@ check(
 );
 
 // ---------------------------------------------------------------------------
+// 3b. The write-only fields of the edit pages (#2765, #2776): the user's
+//     legacy token and password hash, and the storage node's FTP password and
+//     node key, are absent from a single read and from a list row. The same
+//     emitter serves /fog/<class> and /fog/api/v1/<class>; the real router,
+//     on both prefixes, is driven by tests/api-user-secret-fields-db.test.php.
+// ---------------------------------------------------------------------------
+$userOne = emit(
+    ['user' => []],
+    'user',
+    ['id' => 5, '_lang' => 'user', 'name' => 'victim', 'password' => 'HASH', 'token' => 'LEGACYTOKEN']
+);
+check('GET /user/{id} never returns password', !array_key_exists('password', $userOne));
+check('GET /user/{id} never returns token', !array_key_exists('token', $userOne));
+check('GET /user/{id} still returns the name', 'victim' === ($userOne['name'] ?? null));
+$userList = emit(
+    ['user' => []],
+    'user',
+    [
+        '_lang' => 'user',
+        'data' => [['id' => 5, 'name' => 'victim', 'password' => 'HASH', 'token' => 'LEGACYTOKEN']],
+    ]
+);
+check(
+    'GET /user list rows never return password or token',
+    !array_key_exists('password', $userList['data'][0]) && !array_key_exists('token', $userList['data'][0])
+);
+$nodeOne = emit(
+    ['storagenode' => []],
+    'storagenode',
+    ['id' => 1, '_lang' => 'storagenode', 'name' => 'n', 'pass' => 'NODEFTPPW', 'key' => 'NODEHMACKEY']
+);
+check(
+    'GET /storagenode/{id} never returns pass or key',
+    !array_key_exists('pass', $nodeOne) && !array_key_exists('key', $nodeOne) && 'n' === ($nodeOne['name'] ?? null)
+);
+$nodeList = emit(
+    ['storagenode' => []],
+    'storagenode',
+    ['_lang' => 'storagenode', 'data' => [['id' => 1, 'name' => 'n', 'pass' => 'NODEFTPPW', 'key' => 'NODEHMACKEY']]]
+);
+check(
+    'GET /storagenode list rows never return pass or key',
+    !array_key_exists('pass', $nodeList['data'][0]) && !array_key_exists('key', $nodeList['data'][0])
+);
+
+// ---------------------------------------------------------------------------
 // 4. A to-many expanded relation is a LIST of entities under one key. The
 //    single-object shape and the list shape are different code paths and
 //    only one of them was ever exercised by hand.
@@ -485,5 +531,5 @@ if ($failures) {
     exit(1);
 }
 
-echo "PASS: api nested secret strip (27 checks)\n";
+echo "PASS: api nested secret strip (33 checks)\n";
 exit(0);

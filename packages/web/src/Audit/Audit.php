@@ -101,6 +101,11 @@ class Audit extends FOGBase
     const TOKEN_ENABLED = 'apitoken.enabled';
     const TOKEN_DISABLED = 'apitoken.disabled';
     const TOKEN_DELETED = 'apitoken.deleted';
+    /**
+     * A refused attempt to set another user's legacy token
+     * (UserManagement::userAPIPost()).
+     */
+    const USER_TOKEN = 'user.token';
     /*
      * OAuth client lifecycle and token requests (ADR 0054). The secret and
      * its hash are never recorded, only the client id. OAUTH_TOKEN_ISSUED and

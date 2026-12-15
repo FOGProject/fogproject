@@ -94,6 +94,11 @@ if ($sqlite) {
         . " `irState` varchar(16) NOT NULL DEFAULT 'queued', `irChecked` varchar(16) NOT NULL DEFAULT '',"
         . " `irMessage` varchar(255) NOT NULL DEFAULT '', `irCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     );
+    $pdo->exec(
+        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL PRIMARY KEY,'
+        . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
+        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -114,9 +119,9 @@ if ($sqlite) {
         $pass,
         [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
     );
-    // The two tables as the installer makes them: steps 558 and 519.
+    // The tables as the installer makes them: steps 558, 519, 564 and 566.
     $schema = (string)file_get_contents($repo . '/packages/web/commons/schema.php');
-    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore'] as $step => $table) {
+    foreach (['558' => 'imageArchive', '519' => 'imageManifestFiles', '564' => 'imageRestore', '566' => 'imageArchiveStats'] as $step => $table) {
         if (!preg_match('/\n\/\/ ' . $step . '\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
             fwrite(STDERR, "FAIL: step $step not found in schema.php\n");
             exit(1);
@@ -149,6 +154,19 @@ $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
 );
+
+// The image rows, as far as anyImageKeeps() reads them (#2857): the id and
+// the image's own keep number. On MySQL it is the real table from the
+// manifest, which the keep-number checks below fill too.
+if ($sqlite) {
+    $pdo->exec(
+        'CREATE TABLE `images` (`imageID` int NOT NULL, `imageName` varchar(40) NOT NULL DEFAULT \'\','
+        . ' `imagePath` varchar(40) NOT NULL DEFAULT \'\', `imageTypeID` int NOT NULL DEFAULT 1,'
+        . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, PRIMARY KEY (`imageID`))'
+    );
+} else {
+    $pdo->exec(portableCreate($pdo, (require $repo . '/packages/web/commons/schema-expected.php')['tables']['images']['create']));
+}
 
 FogTestHarness::boot('image-archive-ingest');
 
@@ -204,6 +222,8 @@ eval(
     . "    public \$archiveFailed = [];\n"
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
+    . "    public \$archiveClaimFailed = [];\n"
+    . "    public \$archiveMntLogged = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -242,8 +262,10 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFail') . "\n"
@@ -460,6 +482,43 @@ function chunkShas(string $data): array
 }
 
 /**
+ * The distinct chunks of some generations, counted from the chunker and
+ * not from the store: [how many, their bytes].
+ */
+function uniqueChunks(array $generations): array
+{
+    $unique = [];
+    foreach ($generations as $files) {
+        foreach ($files as $data) {
+            $file = (string)tempnam(sys_get_temp_dir(), 'aiv-chunks-');
+            file_put_contents($file, $data);
+            foreach ((new ImageChunker(dirname($file)))->chunks($file) as $chunk) {
+                $unique[$chunk[2]] = $chunk[1];
+            }
+            unlink($file);
+        }
+    }
+    return [count($unique), (int)array_sum($unique)];
+}
+
+/**
+ * The imageArchiveStats rows: nodeID => [chunks, bytes, logical, at].
+ */
+function statsRows(\PDO $pdo): array
+{
+    $rows = [];
+    foreach ($pdo->query('SELECT * FROM `imageArchiveStats` ORDER BY `iasNodeID`') as $row) {
+        $rows[(int)$row['iasNodeID']] = [
+            (int)$row['iasChunks'],
+            (int)$row['iasBytes'],
+            (int)$row['iasLogical'],
+            (int)$row['iasAt']
+        ];
+    }
+    return $rows;
+}
+
+/**
  * True when every file of a generation rebuilds from its recipe and the
  * store alone, and the rebuilt sha256 equals the recipe header, the .done
  * and the original.
@@ -582,11 +641,146 @@ if ('' === \FOGTestArchive\Svc::$machineId) {
 $bare = $work . '/bare';
 mkdir($bare);
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 9, 'ftppath' => $bare, 'name' => 'n9']];
+// #2857: with the archive on but no .mntcheck (the installer's mount marker),
+// the storage may be an empty mountpoint, so the pass starts no claim child
+// and makes no folder.
+\FOGTestArchive\Svc::$log = [];
 $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
-    'no imageArchive rows and no .chunks/fog-aivA/archive, store or pending folder: no folder is created and no child starts',
+    'the archive on and no .mntcheck in the ftppath: no claim child starts and no folder is created',
     null === $svc->chunkIndexProc && [] === array_diff((array)scandir($bare), ['.', '..'])
+);
+$mntLines = function () {
+    return count(preg_grep('/Archive step skipped on .*no \.mntcheck file \(is the storage mounted\?\)/', \FOGTestArchive\Svc::$log));
+};
+$t->check('the missing .mntcheck is logged once on that pass', 1 === $mntLines());
+$svc->pass();
+$t->check('the missing .mntcheck is not logged again on the next pass', 1 === $mntLines());
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY + 60;
+$svc->pass();
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check('the missing .mntcheck is logged again an hour later', 2 === $mntLines());
+// The marker is there from here on.
+touch($bare . '/.mntcheck');
+// The archive is off here (#2857): with it on, the pass claims the folder.
+aivGlobalKeep(0);
+$svc = new \FOGTestArchive\Svc();
+$svc->pass();
+$t->check(
+    'the archive off (global 0, no image keep), no imageArchive rows and no .chunks/fog-aivA folder: no folder is created and no child starts, no claim included',
+    null === $svc->chunkIndexProc && ['.mntcheck'] === array_values(array_diff((array)scandir($bare), ['.', '..']))
+);
+// A database error reading the image keep numbers (the column is missing
+// before schema step 565) counts as archive off: the pass goes on, and logs
+// one line with the error text.
+$pdo->exec('ALTER TABLE `images` DROP COLUMN `imageArchiveKeep`');
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$threw = false;
+try {
+    $svc->pass();
+} catch (\Throwable $e) {
+    $threw = true;
+}
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageArchiveKeep` int DEFAULT NULL');
+$t->check(
+    'the image keep numbers cannot be read: the pass does not abort, starts no child, and logs one line with the error text',
+    !$threw && null === $svc->chunkIndexProc
+        && 1 === count(preg_grep('/image keep numbers cannot be read.*imageArchiveKeep/', \FOGTestArchive\Svc::$log))
+);
+// An image with its own keep number turns the archive on for the pass.
+$pdo->exec(
+    'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageArchiveKeep`)'
+    . " VALUES (990, 'img990', 'p990', 1, 1, 0)"
+);
+$svc = new \FOGTestArchive\Svc();
+$svc->pass();
+$t->check(
+    'the archive off, an image keep of 0: still no child and no folder',
+    null === $svc->chunkIndexProc && ['.mntcheck'] === array_values(array_diff((array)scandir($bare), ['.', '..']))
+);
+$pdo->exec('UPDATE `images` SET `imageArchiveKeep` = 1 WHERE `imageID` = 990');
+$svc = new \FOGTestArchive\Svc();
+$svc->pass();
+$job = null === $svc->chunkIndexProc ? null : $svc->chunkIndexProc['job'];
+aivReap($svc);
+$t->check(
+    'global 0 and one image with its own keep above 0: the archive is on, so the pass starts archive-claim, which writes the owner file',
+    ['kind' => 'claim', 'ftppath' => $bare] === $job && is_file($bare . '/.chunks/fog-aivA/owner')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 990');
+// The claimed folder is removed again: the later checks start from a bare node.
+aivRmTree($bare . '/.chunks');
+aivGlobalKeep(2);
+
+// A claim that fails (#2857): the per-server folder cannot be written, as on
+// storage that refuses the owner file. The child exits non-zero and writes
+// no owner file; the pass logs one line and starts the claim again no sooner
+// than an hour later.
+$noclaim = $work . '/noclaim';
+mkdir($noclaim . '/.chunks/fog-aivA', 0755, true);
+touch($noclaim . '/.mntcheck');
+chmod($noclaim . '/.chunks/fog-aivA', 0555);
+list($rc, $err) = aivRun($script, [$classFile, $noclaim, 'archive-claim', 'fog-aivA', 'aivA']);
+$t->check(
+    'archive-claim on a folder that cannot take the owner file exits non-zero, names the file, and writes no owner file',
+    0 !== $rc && false !== strpos($err, 'Archive cannot write the file')
+        && [] === array_diff((array)scandir($noclaim . '/.chunks/fog-aivA'), ['.', '..'])
+);
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 8, 'ftppath' => $noclaim, 'name' => 'n8']];
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$t->check(
+    'a failed claim child: the pass started archive-claim, the failure is logged once and the ftppath is remembered',
+    ['kind' => 'claim', 'ftppath' => $noclaim] === $job
+        && 1 === count(preg_grep('/Archive folder cannot be claimed on .*the archive stays off there/', \FOGTestArchive\Svc::$log))
+        && isset($svc->archiveClaimFailed[$noclaim])
+);
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle($svc);
+$t->check(
+    'a failed claim is not started again on the next pass: no child, no log line',
+    null === $job && null === $svc->chunkIndexProc && [] === preg_grep('/claim/i', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY - 60;
+$job = aivCycle($svc);
+$t->check(
+    'a failed claim is still not started again just under an hour later',
+    null === $job
+);
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY + 60;
+$job = aivCycle($svc);
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check(
+    'a failed claim is started again an hour later',
+    ['kind' => 'claim', 'ftppath' => $noclaim] === $job
+);
+chmod($noclaim . '/.chunks/fog-aivA', 0755);
+
+// A claim that cannot start at all (here: no setpriv, so startChunkIndex()
+// returns false before any child) also waits the hour, and logs no hard-link
+// line, as no child ran.
+$nostart = $work . '/nostart';
+mkdir($nostart);
+touch($nostart . '/.mntcheck');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 8, 'ftppath' => $nostart, 'name' => 'n8']];
+$savedSetpriv = \FOGTestArchive\Svc::$setpriv;
+\FOGTestArchive\Svc::$setpriv = null;
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$t->check(
+    'a claim that cannot start: no child, the ftppath is remembered, and no hard-link line is logged',
+    null === $job && null === $svc->chunkIndexProc && isset($svc->archiveClaimFailed[$nostart])
+        && [] === preg_grep('/hard links/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$setpriv = $savedSetpriv;
+$job = aivCycle($svc);
+$t->check(
+    'a claim that could not start is not retried on the next pass, even though it could start now',
+    null === $job && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($nostart), ['.', '..', '.mntcheck'])
 );
 
 // Storage not mounted: the ftppath is there, .chunks/fog-aivA/pending is not. A
@@ -599,6 +793,17 @@ $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
     'with no .chunks/fog-aivA/pending at all (not mounted), a pending row stays pending, and no folder or child is made',
+    ['pending', '.chunks/fog-aivA/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
+        && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($unmounted), ['.', '..'])
+);
+// The same fixture with the archive off: the pass settles the row, and the
+// settle's own not-mounted rule keeps it pending (#2857 did not touch it).
+aivGlobalKeep(0);
+$svc = new \FOGTestArchive\Svc();
+$svc->pass();
+aivGlobalKeep(2);
+$t->check(
+    'the archive off and the same not-mounted storage: the pending row stays pending, no folder or child is made',
     ['pending', '.chunks/fog-aivA/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
         && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($unmounted), ['.', '..'])
 );
@@ -729,10 +934,65 @@ $t->check(
     $storeB === storeMap($root) && everyListedChunkStored($root)
         && is_dir($root . '/.chunks/fog-aivA/archive/7/2') && is_dir($root . '/.chunks/fog-aivA/archive/7/3')
 );
+// S6: the sweep writes stats.json. Generations 2 and 3 share most chunks:
+// bytes is the distinct chunk bytes, logical is both generations whole.
+$stats = ImageArchiveStore::readStats($root, 'fog-aivA');
+list($uniqueCount, $uniqueBytes) = uniqueChunks([$gen2, $gen3]);
+$logical = array_sum(array_map('strlen', $gen2)) + array_sum(array_map('strlen', $gen3));
+$t->check(
+    'the sweep writes stats.json: chunks and bytes are the distinct chunks of generations 2 and 3, logical is both sizes (got ' . json_encode($stats) . ')',
+    null !== $stats && $uniqueCount === $stats['chunks'] && $uniqueBytes === $stats['bytes']
+        && $logical === $stats['logical'] && $stats['bytes'] < $logical
+        && $stats['at'] > 0 && $stats['at'] <= \time()
+);
 $t->check(
     'a sweep with the same inputs is not run again on the next pass',
     null === aivCycle($svc)
 );
+// The pass copies the file into one row for each of this machine's node rows
+// on the ftppath (3 and 4), and none for node 5, which shares the ftppath
+// but is not this machine's.
+$want = [$stats['chunks'], $stats['bytes'], $stats['logical'], $stats['at']];
+$t->check(
+    'the pass writes the statistics row of nodes 3 and 4, and none for node 5 (got ' . json_encode(statsRows($pdo)) . ')',
+    [3 => $want, 4 => $want] === statsRows($pdo)
+);
+// A row whose iasAt equals the file's `at` is not written again.
+$pdo->exec('UPDATE `imageArchiveStats` SET `iasChunks` = 999 WHERE `iasNodeID` = 3');
+aivCycle($svc);
+$t->check(
+    'with the file\'s `at` unchanged, the pass writes no row',
+    999 === (statsRows($pdo)[3][0] ?? null)
+);
+// A new `at` (the next sweep) writes both rows again.
+$statsFile = $root . '/.chunks/fog-aivA/stats.json';
+$newer = ['chunks' => 5, 'bytes' => 50, 'logical' => 500, 'at' => $stats['at'] + 60];
+file_put_contents($statsFile, json_encode($newer));
+aivCycle($svc);
+$t->check(
+    'a new `at` in stats.json writes the row of both nodes again',
+    [3 => [5, 50, 500, $stats['at'] + 60], 4 => [5, 50, 500, $stats['at'] + 60]] === statsRows($pdo)
+);
+// The reader takes only ints of 0 or more, from a regular file of at most
+// 1 MiB, never through a link.
+$bad = [
+    'a negative value' => json_encode(['chunks' => -1] + $newer),
+    'a string value' => json_encode(['bytes' => '50'] + $newer),
+    'a float value' => json_encode(['logical' => 1.5] + $newer),
+    'a missing key' => json_encode(['chunks' => 5, 'bytes' => 50, 'logical' => 500]),
+    'not JSON' => 'nope',
+    'over 1 MiB' => json_encode($newer + ['pad' => str_repeat('x', 1048576)])
+];
+foreach ($bad as $label => $text) {
+    file_put_contents($statsFile, $text);
+    $t->check("readStats() refuses stats.json with $label", null === ImageArchiveStore::readStats($root, 'fog-aivA'));
+}
+unlink($statsFile);
+file_put_contents($work . '/stats-target.json', json_encode($newer));
+symlink($work . '/stats-target.json', $statsFile);
+$t->check('readStats() refuses a stats.json that is a link', null === ImageArchiveStore::readStats($root, 'fog-aivA'));
+unlink($statsFile);
+file_put_contents($statsFile, json_encode($newer));
 // The recipes depend on the store alone.
 aivRmTree($root . '/img7');
 $t->check(
@@ -1067,6 +1327,7 @@ $t->check(
 // ---------------------------------------------------------------------------
 $shared = $work . '/shared';
 mkdir($shared);
+touch($shared . '/.mntcheck');
 $sharedData = ['d1p1.img' => aivSeeded('fog-archive-shared-', 70000)];
 putFiles($shared . '/.chunks/fog-aivA/pending/imgA.gen1', $sharedData);
 putFiles($shared . '/.chunks/fog-aivB/pending/imgB.gen1', $sharedData);
@@ -1084,6 +1345,14 @@ $tree = function (string $sd) use ($shared) {
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 50, 'ftppath' => $shared, 'name' => 'n50']];
 $beforeB = $tree('fog-aivB');
 $svcA = new \FOGTestArchive\Svc();
+// #2857: no owner file yet, so the first pass claims the folder and starts
+// no ingest; the next pass ingests.
+$job = aivCycle($svcA);
+$t->check(
+    'the archive on and no owner file: the pass starts archive-claim for the ftppath, not the ingest, and the owner file is written',
+    ['kind' => 'claim', 'ftppath' => $shared] === $job && is_file($shared . '/.chunks/fog-aivA/owner')
+        && !is_file($shared . '/.chunks/fog-aivA/archive/31/1/.done')
+);
 $job = aivCycle($svcA);
 $t->check(
     'server A ingests its pending generation into .chunks/fog-aivA: one recipe, one .done, an owner file',
@@ -1101,6 +1370,7 @@ $t->check('server A\'s ingest changed nothing in server B\'s folder', $beforeB =
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 51, 'ftppath' => $shared, 'name' => 'n51']];
 $afterA = $tree('fog-aivA');
 $svcB = new \FOGTestArchive\Svc();
+aivCycle($svcB);
 $job = aivCycle($svcB);
 $t->check(
     'server B ingests its pending generation into .chunks/fog-aivB, rebuilt whole from its own recipe and store',
@@ -1290,8 +1560,6 @@ $t->check(
 // races. MySQL only: the integration part needs the real images table.
 // ---------------------------------------------------------------------------
 if (!$sqlite) {
-    $manifest = require $repo . '/packages/web/commons/schema-expected.php';
-    $pdo->exec(portableCreate($pdo, $manifest['tables']['images']['create']));
     // The Image model answers from this table, through the fake's responder.
     $fakeDb->responder = function ($sql, $binds) use ($pdo) {
         // The model's load joins four more tables; the keep number is a

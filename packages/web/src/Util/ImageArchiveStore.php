@@ -36,6 +36,8 @@ namespace FOG\Util;
  *   "files": {"<file>": "<sha256>"}}. A generation with .done is never
  *   ingested again.
  * A recipe depends on the store alone, never on the live image files.
+ * <server>/stats.json holds what the store costs (S6), written by each
+ * sweep with no error and read by readStats().
  * sweep() deletes the recipe folders and the pending folders it is not told
  * to keep, then every store file no remaining recipe lists.
  *
@@ -148,6 +150,13 @@ class ImageArchiveStore
      */
     const OWNER = 'owner';
     /**
+     * How many seconds the node service waits after a failed claim of a
+     * folder before it starts the claim again (#2857).
+     *
+     * @var int
+     */
+    const CLAIM_RETRY = 3600;
+    /**
      * The folder of the restores in progress, below the per-server folder
      * (#2331, S3): restore/<irID>/ and restore/<irID>.result.json.
      *
@@ -191,6 +200,42 @@ class ImageArchiveStore
      * @var int
      */
     const PLACE_TRIES = 3;
+    /**
+     * The store statistics file in the per-server folder (S6): the chunk
+     * count, their bytes on disk, the rebuilt size of every kept generation,
+     * and the time of the sweep that wrote it.
+     *
+     * @var string
+     */
+    const STATS = 'stats.json';
+    /**
+     * The most bytes of stats.json a reader takes.
+     *
+     * @var int
+     */
+    const STATS_MAX = 1048576;
+    /**
+     * The least free space a restore keeps above its rebuilt size: 1 GiB,
+     * or 5% of the rebuilt size when that is more (withMargin()).
+     *
+     * @var int
+     */
+    const MARGIN_MIN = 1073741824;
+    /**
+     * The largest rebuilt size counted: a sum past it stays at it, so the
+     * size plus its margin is still an int (no disk is that big, so the
+     * restore is refused for room, not for an overflow).
+     *
+     * @var int
+     */
+    const NEED_MAX = 8784163844623596000; // intdiv(PHP_INT_MAX, 21) * 20
+    /**
+     * Reads the free bytes of a folder: disk_free_space(), or a test double.
+     * It answers a number, or false when it cannot read them.
+     *
+     * @var callable
+     */
+    protected static $freeSpace = 'disk_free_space';
     /**
      * The id of the parent process the child started under; 0 when this
      * object does not stop with its parent (see stopWithParent()).
@@ -376,8 +421,8 @@ class ImageArchiveStore
         if (!is_string($dir)) {
             return null;
         }
-        clearstatcache();
-        if (!is_link($dir . '/' . self::OWNER) && !file_exists($dir . '/' . self::OWNER)) {
+        // ownerExists() is the one test for the owner file's presence.
+        if (!self::ownerExists($root, $serverDir)) {
             return null;
         }
         $fh = self::_openRegular($dir . '/' . self::OWNER);
@@ -407,6 +452,42 @@ class ImageArchiveStore
         return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
     }
     /**
+     * Whether the owner file of a per-server folder is there, checked safely
+     * on this machine (#2857): no part of the path a link, each a real
+     * folder, the same path rules as claimedBy(). A link in the owner place
+     * counts as there, as it does in claim().
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function ownerExists(string $root, string $serverDir): bool
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return false;
+        }
+        clearstatcache();
+        return is_link($dir . '/' . self::OWNER) || file_exists($dir . '/' . self::OWNER);
+    }
+    /**
+     * Whether the owner file of a per-server folder is there on a node, over
+     * the capture hand-off's SFTP session (#2857). The same path as
+     * remoteClaimedBy().
+     *
+     * @param object $ssh       An object with exists($path).
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function remoteOwnerExists($ssh, string $root, string $serverDir): bool
+    {
+        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
+        return (bool)$ssh->exists($owner);
+    }
+    /**
      * Makes the per-server folder and its owner file when the owner file is
      * not there yet. Only the node service calls this, before the first
      * ingest on a folder.
@@ -425,9 +506,7 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        $owner = $dir . '/' . self::OWNER;
-        clearstatcache();
-        if (!is_link($owner) && !file_exists($owner)) {
+        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
             try {
                 $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
             } catch (\RuntimeException $e) {
@@ -482,8 +561,7 @@ class ImageArchiveStore
             self::_close($out, $tmp);
             $out = null;
             $linked = @link($tmp, $owner);
-            clearstatcache();
-            if (!$linked && !is_link($owner) && !file_exists($owner)) {
+            if (!$linked && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
                 throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
             }
         } finally {
@@ -796,7 +874,9 @@ class ImageArchiveStore
      * Deletes what the archive no longer needs, in this order: each recipe
      * folder not in $keep, each pending folder in $deletePending, then each
      * store file no remaining recipe lists. When any remaining recipe cannot
-     * be read, no store file is deleted. Logs the bytes freed.
+     * be read, no store file is deleted. A sweep with no error then writes
+     * stats.json (S6): the chunk files left, their bytes, and the rebuilt
+     * size of the kept generations. Logs the bytes freed.
      *
      * @param string[] $keep          "<imageID>/<generation>" of each recipe
      *                                folder to keep.
@@ -874,11 +954,16 @@ class ImageArchiveStore
             );
             ksort($recipes, SORT_STRING);
             // Every recipe is read whole before any store file is deleted.
+            // The same read sums the rebuilt size of the kept generations
+            // (S6): only kept recipes are left after _dropRecipes().
             $lines = 0;
+            $logical = 0;
             foreach ($recipes as $idx) {
                 $this->_checkParent();
                 foreach (self::recipeChunks($idx) as $chunk) {
                     $lines++;
+                    // Saturated, never a float, so _writeStats() gets an int.
+                    $logical = $chunk[1] > PHP_INT_MAX - $logical ? PHP_INT_MAX : $logical + $chunk[1];
                 }
             }
             $parts = 1;
@@ -886,6 +971,8 @@ class ImageArchiveStore
                 $parts *= 2;
             }
             $freed = 0;
+            // The chunk files the sweep keeps, and their bytes (S6).
+            $kept = ['chunks' => 0, 'bytes' => 0];
             for ($part = 0; null !== $store && $part < $parts; $part++) {
                 $needed = [];
                 foreach ($recipes as $idx) {
@@ -896,7 +983,12 @@ class ImageArchiveStore
                         }
                     }
                 }
-                $freed += $this->_dropChunks($store, $needed, $parts, $part);
+                $freed += $this->_dropChunks($store, $needed, $parts, $part, $kept);
+            }
+            // Only a whole sweep writes the statistics, so they never
+            // describe half a walk.
+            if (0 === $this->_errors) {
+                $this->_writeStats($kept['chunks'], $kept['bytes'], $logical);
             }
         } catch (\RuntimeException $e) {
             $this->_errors++;
@@ -995,6 +1087,42 @@ class ImageArchiveStore
         ];
     }
     /**
+     * The store statistics the last whole sweep wrote (S6), read safely: a
+     * regular file of at most STATS_MAX bytes, never through a link.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return array|null ['chunks', 'bytes', 'logical', 'at'], each an int of
+     *                    0 or more; null when there is none, or it cannot be
+     *                    read, or a value is not such an int
+     */
+    public static function readStats(string $root, string $serverDir): ?array
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return null;
+        }
+        $fh = self::_openRegular($dir . '/' . self::STATS);
+        if (null === $fh) {
+            return null;
+        }
+        $text = fread($fh, self::STATS_MAX + 1);
+        fclose($fh);
+        $stats = is_string($text) && strlen($text) <= self::STATS_MAX ? json_decode($text, true) : null;
+        if (!is_array($stats)) {
+            return null;
+        }
+        $out = [];
+        foreach (['chunks', 'bytes', 'logical', 'at'] as $key) {
+            if (!is_int($stats[$key] ?? null) || $stats[$key] < 0) {
+                return null;
+            }
+            $out[$key] = $stats[$key];
+        }
+        return $out;
+    }
+    /**
      * The ids of the restores that have a folder or a result file.
      *
      * @param string $root      The node's ftppath.
@@ -1056,8 +1184,11 @@ class ImageArchiveStore
      * Every chunk is checked against its sha256 and its length, then every
      * file against the expected list. The rebuilt set must equal the expected
      * set exactly: a recipe with no expected entry, or an expected entry with
-     * no recipe, fails. On a failure the folder is deleted here and the
-     * result says why. It never touches the place of the new image.
+     * no recipe, fails. Before any file is written, the rebuilt size the
+     * recipes give, plus the margin of withMargin(), must fit in the free
+     * space of the restore folder (S6); else it fails with the cause
+     * `other`. On a failure the folder is deleted here and the result says
+     * why. It never touches the place of the new image.
      *
      * @param int   $imageID    The source image.
      * @param int   $generation The generation.
@@ -1160,6 +1291,26 @@ class ImageArchiveStore
             );
         }
         ksort($recipes, SORT_STRING);
+        // S6: room for the rebuilt files, before any byte is written. The
+        // size comes from the recipes, so a generation with no expected
+        // sizes (ingest only) is checked too.
+        $need = 0;
+        foreach ($recipes as $idx) {
+            try {
+                foreach (self::recipeChunks($idx) as $chunk) {
+                    $this->_checkParent();
+                    // Saturated, never a float: see NEED_MAX.
+                    $need = $chunk[1] > self::NEED_MAX - $need ? self::NEED_MAX : $need + $chunk[1];
+                }
+            } catch (\RuntimeException $e) {
+                if (self::CAUSE_ABORT === $e->getCode()) {
+                    throw $e;
+                }
+                // The same cause as an unreadable recipe in the write pass.
+                throw new \RuntimeException($e->getMessage(), self::CAUSE_FILE);
+            }
+        }
+        $this->_checkRoom($need);
         $touched = [];
         foreach ($recipes as $rel => $idx) {
             $rel = (string)$rel;
@@ -1217,6 +1368,73 @@ class ImageArchiveStore
         foreach (array_keys($touched + $this->_madeIn) as $dir) {
             self::_syncDir((string)$dir);
         }
+    }
+    /**
+     * A rebuilt size with the margin a restore keeps free (S6): 1 GiB, or 5%
+     * of the size (rounded up) when that is more. The Generations tab shows
+     * the same number, so the two cannot disagree.
+     *
+     * @param int $need The rebuilt size, in bytes.
+     *
+     * @return int
+     */
+    public static function withMargin(int $need): int
+    {
+        $need = min(max(0, $need), self::NEED_MAX);
+        $five = intdiv($need, 20) + (0 === $need % 20 ? 0 : 1);
+        return $need + max(self::MARGIN_MIN, $five);
+    }
+    /**
+     * Refuses a restore that the free space of the restore folder cannot
+     * hold, margin included (S6). The check is one moment in time: another
+     * writer can use the space later, and a full disk then fails the write
+     * as before.
+     *
+     * @param int $need The rebuilt size, in bytes.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException with the cause "other"
+     */
+    private function _checkRoom(int $need): void
+    {
+        $free = @call_user_func(self::$freeSpace, $this->_path([self::RESTORE_DIR]));
+        if (!is_int($free) && !is_float($free)) {
+            throw new \RuntimeException(
+                _('The free space on the storage node could not be read'),
+                self::CAUSE_OTHER
+            );
+        }
+        $want = self::withMargin($need);
+        if ($free < $want) {
+            throw new \RuntimeException(
+                sprintf(
+                    _('Not enough free space on the storage node: the restore needs %1$s, %2$s is free'),
+                    self::_formatBytes((float)$want),
+                    self::_formatBytes((float)$free)
+                ),
+                self::CAUSE_OTHER
+            );
+        }
+    }
+    /**
+     * A byte count for a message, in binary units: "1.50 GiB". This class
+     * boots no FOG, so it cannot use FOGBase::formatByteSize().
+     *
+     * @param float $bytes The bytes.
+     *
+     * @return string
+     */
+    private static function _formatBytes(float $bytes): string
+    {
+        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+        $unit = 0;
+        $bytes = max(0.0, $bytes);
+        while ($bytes >= 1024 && $unit < count($units) - 1) {
+            $bytes /= 1024;
+            $unit++;
+        }
+        return sprintf('%.2f %s', $bytes, $units[$unit]);
     }
     /**
      * One chunk of the store, checked: there, a regular file of the recipe's
@@ -1751,6 +1969,35 @@ class ImageArchiveStore
         }
     }
     /**
+     * Writes stats.json in the per-server folder (S6), atomically. A folder
+     * that is not there has no store to describe: nothing is written.
+     *
+     * @param int $chunks  The chunk files the sweep kept.
+     * @param int $bytes   Their bytes on disk.
+     * @param int $logical The rebuilt size of every kept generation.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when the folder is refused or the file
+     *                           cannot be written
+     */
+    private function _writeStats(int $chunks, int $bytes, int $logical): void
+    {
+        $dir = $this->_dir([], false);
+        if (null === $dir) {
+            return;
+        }
+        if (!is_string($dir)) {
+            throw new \RuntimeException(_('Archive path refused') . ': ' . $this->_path([]));
+        }
+        $this->_writeFile(
+            $dir . '/' . self::STATS,
+            (string)json_encode(
+                ['chunks' => $chunks, 'bytes' => $bytes, 'logical' => $logical, 'at' => time()]
+            )
+        );
+    }
+    /**
      * Writes all of a string.
      *
      * @param resource $fh   The stream.
@@ -1868,10 +2115,12 @@ class ImageArchiveStore
      *                       that a recipe lists.
      * @param int    $parts  How many parts the store is split into.
      * @param int    $part   This part.
+     * @param array  $kept   ['chunks' => int, 'bytes' => int]: each chunk
+     *                       file kept is added (S6).
      *
      * @return int The bytes freed
      */
-    private function _dropChunks(string $store, array $needed, int $parts, int $part): int
+    private function _dropChunks(string $store, array $needed, int $parts, int $part, array &$kept): int
     {
         $freed = 0;
         foreach (self::_names($store) ?? [] as $a) {
@@ -1906,6 +2155,9 @@ class ImageArchiveStore
                         } else {
                             $this->_fail(_('Archive cannot delete the file'), $file);
                         }
+                    } elseif ($chunk) {
+                        $kept['chunks']++;
+                        $kept['bytes'] += (int)@filesize($file);
                     }
                 }
                 @rmdir($dirB);

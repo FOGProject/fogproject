@@ -1873,6 +1873,9 @@ msgstr "Aktywność agenta"
 msgid "Agent Approval Success"
 msgstr "Zatwierdzono agenta"
 
+msgid "Agent Credentials (token scopes only; changes no session check)"
+msgstr ""
+
 msgid "Agent Denial Success"
 msgstr "Odrzucono agenta"
 
@@ -2422,6 +2425,18 @@ msgstr "nie można odczytać pliku"
 msgid "Archive file does not match the expected one"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "nie można odczytać pliku"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "Import nie powiódł się!"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "nie można odczytać pliku"
@@ -2429,6 +2444,10 @@ msgstr "nie można odczytać pliku"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "nie można odczytać pliku"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2472,10 +2491,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "Import nie powiódł się!"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -2504,6 +2530,12 @@ msgid "Archive sweep started for %s"
 msgstr ""
 
 msgid "Archive: {kept} kept, {size}; {pending} waiting"
+msgstr ""
+
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks"
+msgstr ""
+
+msgid "Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks, saving {pct}% against full copies"
 msgstr ""
 
 #, fuzzy
@@ -3219,6 +3251,10 @@ msgid "Change the network settings of this server."
 msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
 
 #, fuzzy
+msgid "Change the node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Filtry widoczne dla wywołującego."
 
@@ -3799,6 +3835,10 @@ msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponowni
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "zostało uruchomione"
+
+#, fuzzy
+msgid "Copy the key now. It is shown once and never again."
+msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponownie wyświetlana."
 
 #, fuzzy
 msgid "Copy this secret now"
@@ -6275,7 +6315,7 @@ msgstr "Pełna historia"
 msgid "Full access"
 msgstr "dostęp"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -8762,7 +8802,7 @@ msgstr ""
 msgid "Lists"
 msgstr "Listy"
 
-msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
 #, fuzzy
@@ -9559,6 +9599,10 @@ msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
 
 #, fuzzy
+msgid "New node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
 msgid "New script"
 msgstr "Opis"
 
@@ -10346,6 +10390,10 @@ msgstr "Nie zapisano"
 
 #, php-format
 msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
+msgstr ""
+
+#, php-format
+msgid "Not enough free space on the storage node: the restore needs %1$s, %2$s is free"
 msgstr ""
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
@@ -12186,6 +12234,14 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 msgid "Refused: tried to set the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
+#, fuzzy
+msgid "Regenerate node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
+msgid "Regenerate the node key"
+msgstr "Usuń powiązanie"
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr "Rejestruj — egzekwuj zgodność tożsamości; maszyna używająca adresu MAC innego komputera zostanie zarejestrowana jako nowa"
 
@@ -12345,6 +12401,10 @@ msgstr "Usuń oprogramowanie"
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
 msgstr "Usunąć instancję agenta dla %s? Agent przestanie się uwierzytelniać przy następnym połączeniu. Wróci na listę „Oczekujący agenci” i tylko administrator może go ponownie zatwierdzić."
+
+#, fuzzy
+msgid "Remove the node key"
+msgstr "Usuń powiązanie"
 
 msgid "Removed"
 msgstr "Usunięto"
@@ -12626,6 +12686,13 @@ msgstr ""
 
 #, php-format
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+#, fuzzy
+msgid "Restore generation {generation} as a new image?"
+msgstr "węzeł rozsyła obrazy"
+
+msgid "Restore generation {generation} as a new image? It needs about {size} free on the storage node."
 msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
@@ -15985,6 +16052,10 @@ msgstr "nie można odczytać pliku"
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
+#, fuzzy
+msgid "The free space on the storage node could not be read"
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 #, php-format
 msgid "The full path %1$s is %2$s, or a folder above or below it."
 msgstr ""
@@ -16418,7 +16489,7 @@ msgstr "Jedna z pozycji menu na liście nie istnieje."
 msgid "The most VLANs are already defined."
 msgstr "Ta sesja została już uruchomiona"
 
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 #, fuzzy
@@ -16516,6 +16587,10 @@ msgstr "Węzeł zaakceptował hasło, ale nie zaakceptował klucza SSH FOG"
 
 msgid "The node did not answer on the network"
 msgstr "Węzeł nie odpowiadał przez sieć"
+
+#, fuzzy
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr "Klucz klienta FOG zmienił się od załadowania strony. Odśwież ją i sprawdź ponownie."
 
 msgid "The node refused the SSH login for"
 msgstr "Węzeł odmówił logowania SSH dla"
@@ -18090,6 +18165,14 @@ msgstr "Serwer udostępnia już ten certyfikat, a serwer WWW został przeładowa
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
 msgstr "Serwer zapisuje, kto logował się na jaki komputer i kiedy; nie ustawiono okresu przechowywania. Kliknij"
 
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes. Read the server-wide key on this server with %s."
+msgstr ""
+
 msgid "This server's hostname, as its certificate names it."
 msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
 
@@ -19608,6 +19691,9 @@ msgstr ""
 msgid "You can change only the sites you belong to"
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
+msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
 
@@ -19899,6 +19985,10 @@ msgstr "Zatwierdzenie (approve) podpisuje CSR, wiąże certyfikat z komputerem i
 
 msgid "architecture not recorded"
 msgstr "nie zapisano architektury"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "Archiwum nie zawiera %s."
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"
