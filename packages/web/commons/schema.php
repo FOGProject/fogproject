@@ -16240,3 +16240,19 @@ $this->schema[] = [
     . "from this server and from the Microsoft CDN. (Default off)',"
     . "'0','FOG Client')",
 ];
+// 570
+$this->schema[] = [
+    // The firmware CAB source on storage nodes (#2874, slice 5c). A 1/0
+    // flag, off by default: a host takes firmware CAB files from a site
+    // storage node only when an administrator turns it on. INSERT IGNORE
+    // keeps an administrator's value if the step runs again. The
+    // description holds no apostrophe: the value is a single-quoted SQL
+    // literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_FIRMWARECACHE_NODES','When 1, a host on a site network takes "
+    . "firmware CAB files from a site storage node with Serve images over "
+    . "HTTPS, and falls back to the FOG server. The node downloads them from "
+    . "the LVFS. (Default 0)','0','Firmware')",
+];

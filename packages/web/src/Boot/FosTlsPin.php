@@ -151,11 +151,13 @@ class FosTlsPin
 
     /**
      * The shape of a pin: the base64 of a SHA-256, as curl --pinnedpubkey
-     * takes it.
+     * takes it. D makes $ end the string: without it a trailing newline
+     * matches here, and FOS, whose regex has no such allowance, refuses
+     * the pin.
      *
      * @var string
      */
-    const PIN_PATTERN = '#^[A-Za-z0-9+/]{43}=$#';
+    const PIN_PATTERN = '#^[A-Za-z0-9+/]{43}=$#D';
 
     /**
      * Whether a value has the shape of a pin.

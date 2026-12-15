@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Util\FirmwareApproval;
@@ -120,6 +121,30 @@ final class FirmwareCache
      * @var int
      */
     const MAX_BYTES = 536870912;
+    /**
+     * The setting that lets a host take firmware CABs from a site storage
+     * node. 1 is on; a missing row or any other value is off.
+     *
+     * @var string
+     */
+    const NODE_SETTING = 'FOG_FIRMWARECACHE_NODES';
+    /**
+     * The two hostinfo variables of the node offer.
+     *
+     * @var array
+     */
+    const FIELDS = ['fwcacheurl', 'fwcachepin'];
+    /**
+     * The URL shape FOS accepts for fwcacheurl. The same pattern is in the
+     * FOS repository: Buildroot/board/FOG/FOS/rootfs_overlay/usr/share/fog/
+     * lib/fwupd-funcs.sh, fwLoadCacheNode. FOS also refuses a `/./` or a
+     * `/../` in the URL; hostinfoFields() checks both too. Keep the two
+     * patterns equal: a URL that FOS refuses turns the node off with no
+     * error.
+     *
+     * @var string
+     */
+    const NODE_URL = '#^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/service/firmware-cache\.php$#D';
     /**
      * The cache directory, without a trailing separator.
      *
@@ -313,14 +338,116 @@ final class FirmwareCache
         }
         return $Task
             && $Task->isValid()
-            && in_array(
-                $type,
-                [TaskType::FIRMWARE_UPDATE, TaskType::DBX_UPDATE],
-                true
-            )
+            && self::isCacheTask($Task)
             && TaskState::getProgressState() == $Task->get('stateID')
             ? $type
             : 0;
+    }
+
+    /**
+     * Whether a task may fetch files through the firmware cache: a Firmware
+     * Update task, a deploy with the firmware first flag, or a Secure Boot
+     * dbx Update task. resolve() and hostinfoFields() share this one rule.
+     *
+     * @param object|null $Task the host's task
+     *
+     * @return bool
+     */
+    public static function isCacheTask($Task): bool
+    {
+        return $Task
+            && (FirmwareApproval::isFirmwareTask($Task)
+            || TaskType::DBX_UPDATE === (int)$Task->get('typeID'));
+    }
+
+    /**
+     * The storage node FOS may fetch firmware CABs from (#2874, slice 5c).
+     *
+     * Both fields are always in the answer, and both are empty unless every
+     * condition holds: the task is one isCacheTask() accepts, the setting
+     * FOG_FIRMWARECACHE_NODES is '1', the address is not empty, and a site
+     * node of the address is enabled, is not this machine, serves HTTPS and
+     * has a valid TLS pin. The eligible node with the lowest id is the one.
+     * FOS takes only CABs from it and checks each against the SHA-256 in the
+     * signed metadata it reads from this server, so the node adds
+     * availability and no trust. The metadata never comes from a node.
+     *
+     * Seams, each with a default: `switch` fn(): string, `nodes`
+     * fn(string $ip): array of id => StorageNode, `url` fn(string $ip,
+     * string $webroot): string, `isLocal` fn(string $host): bool.
+     *
+     * @param object|null $Task the host's task
+     * @param string      $ip   the address FOS asked from
+     * @param array       $io   seams that replace the defaults
+     *
+     * @return array fwcacheurl and fwcachepin
+     */
+    public static function hostinfoFields($Task, string $ip, array $io = []): array
+    {
+        $none = array_fill_keys(self::FIELDS, '');
+        try {
+            $io += [
+                'switch' => function (): string {
+                    return (string)FOGBase::getSetting(self::NODE_SETTING);
+                },
+                'nodes' => function (string $ip): array {
+                    return NetworkScopes::siteNodesFor($ip);
+                },
+                'url' => function (string $ip, string $webroot): string {
+                    return ContentToken::serviceUrl(
+                        'https',
+                        $ip,
+                        $webroot,
+                        'service/firmware-cache.php'
+                    );
+                },
+                'isLocal' => function (string $host): bool {
+                    return FosTlsPin::isLocalHost($host);
+                },
+            ];
+            if (!self::isCacheTask($Task)
+                || '1' !== trim((string)$io['switch']())
+                || '' === $ip
+            ) {
+                return $none;
+            }
+            $nodes = (array)$io['nodes']($ip);
+            ksort($nodes);
+            foreach ($nodes as $Node) {
+                $host = (string)$Node->get('ip');
+                $pin = (string)$Node->get('tlsPin');
+                if (1 !== (int)$Node->get('isEnabled')
+                    || '' === $host
+                    || 1 !== (int)$Node->get('serveHttps')
+                    || !FosTlsPin::isPin($pin)
+                    || $io['isLocal']($host)
+                ) {
+                    continue;
+                }
+                $url = (string)$io['url'](
+                    $host,
+                    (string)$Node->get('webroot')
+                );
+                // FOS drops a URL it does not accept and then uses the FOG
+                // server. Skip such a node here, so a node that FOS would
+                // accept (a higher id) is offered instead of nothing.
+                if (1 !== preg_match(self::NODE_URL, $url)
+                    || false !== strpos($url, '/./')
+                    || false !== strpos($url, '/../')
+                ) {
+                    continue;
+                }
+                return [
+                    'fwcacheurl' => $url,
+                    'fwcachepin' => $pin,
+                ];
+            }
+        } catch (\Throwable $e) {
+            // An answer that cannot be built sends no node: FOS then uses
+            // this server, as it always did.
+            return $none;
+        }
+        return $none;
     }
 
     /**
