@@ -2178,7 +2178,7 @@ class StorageNodeManagement extends FOGPage
         try {
             $pin = $this->_livePin();
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pin Read Fail'));
+            self::sendFail($e, _('Pin Read Fail'));
         }
         static::jsonSend(
             HTTPResponseCodes::HTTP_ACCEPTED,
@@ -2234,7 +2234,7 @@ class StorageNodeManagement extends FOGPage
             );
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pin Confirm Fail'));
+            self::sendFail($e, _('Pin Confirm Fail'));
         }
         static::jsonSend(
             HTTPResponseCodes::HTTP_ACCEPTED,
@@ -2310,27 +2310,6 @@ class StorageNodeManagement extends FOGPage
             );
         }
         return $pin;
-    }
-
-    /**
-     * Sends the answer of a refused or failed pin action.
-     *
-     * @param \Exception $e     the exception
-     * @param string     $title the title
-     *
-     * @return never
-     */
-    private static function _sendFail(\Exception $e, $title)
-    {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        Audit::markOutcome(Audit::FAILED, $e->getMessage());
-        static::jsonSend(
-            $code,
-            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
-        );
     }
 
     /**

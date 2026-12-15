@@ -301,7 +301,7 @@ class FosSecretManagement extends FOGPage
             );
             self::_sendDone(_('Secret deleted!'), _('Secret Delete Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Secret Delete Fail'));
+            self::sendFail($e, _('Secret Delete Fail'));
         }
     }
     /**
@@ -608,7 +608,7 @@ class FosSecretManagement extends FOGPage
                 $create ? _('Secret Create Success') : _('Secret Update Success')
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, $title);
+            self::sendFail($e, $title);
         }
     }
     /**
@@ -624,26 +624,6 @@ class FosSecretManagement extends FOGPage
         self::jsonSend(
             HTTPResponseCodes::HTTP_ACCEPTED,
             (string)json_encode(['msg' => $msg, 'title' => $title])
-        );
-    }
-    /**
-     * Sends the answer of a refused or failed write.
-     *
-     * @param \Exception $e     the exception
-     * @param string     $title the title
-     *
-     * @return void
-     */
-    private static function _sendFail(\Exception $e, $title)
-    {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        Audit::markOutcome(Audit::FAILED, $e->getMessage());
-        self::jsonSend(
-            $code,
-            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
         );
     }
 }

@@ -605,17 +605,13 @@ class PostDownloadManagement extends FOGPage
     private static function _sendFail(\Exception $e, $title)
     {
         $code = self::_failCode($e);
-        Audit::markOutcome(
+        self::sendFail(
+            $e,
+            $title,
+            $code,
             HTTPResponseCodes::HTTP_FORBIDDEN === $code
                 ? Audit::DENIED
-                : Audit::FAILED,
-            $e->getMessage()
-        );
-        self::jsonSend(
-            $code,
-            (string)json_encode(
-                ['error' => $e->getMessage(), 'title' => $title]
-            )
+                : Audit::FAILED
         );
     }
     /**

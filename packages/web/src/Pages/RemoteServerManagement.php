@@ -404,7 +404,7 @@ class RemoteServerManagement extends FOGPage
                 (string)json_encode(['data' => $data])
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Source Images Fail'));
+            self::sendFail($e, _('Source Images Fail'));
         }
     }
     /**
@@ -450,7 +450,7 @@ class RemoteServerManagement extends FOGPage
                 ['id' => (int)$Server->get('id'), 'pin' => $pin]
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Server Add Fail'));
+            self::sendFail($e, _('Server Add Fail'));
         }
     }
     /**
@@ -500,7 +500,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
             self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pin Confirm Fail'));
+            self::sendFail($e, _('Pin Confirm Fail'));
         }
     }
     /**
@@ -570,7 +570,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'saved a token');
             self::_sendDone(_('The source accepted the token. It is saved.'), _('Token Save Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Token Save Fail'));
+            self::sendFail($e, _('Token Save Fail'));
         }
     }
     /**
@@ -645,7 +645,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'edited the server');
             self::_sendDone(_('Server updated!'), _('Server Update Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Server Update Fail'));
+            self::sendFail($e, _('Server Update Fail'));
         }
     }
     /**
@@ -683,7 +683,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'asked for a pull of ' . $link['riRemoteName']);
             self::_sendDone(_('The pull starts at the next pass.'), _('Pull Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pull Fail'));
+            self::sendFail($e, _('Pull Fail'));
         }
     }
     /**
@@ -712,7 +712,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'set auto to ' . $auto);
             self::_sendDone(_('Saved.'), _('Auto Update Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Auto Update Fail'));
+            self::sendFail($e, _('Auto Update Fail'));
         }
     }
     /**
@@ -773,7 +773,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'accepted the source copy of ' . $link['riRemoteName']);
             self::_sendDone(_('The next pass replaces the local copy.'), _('Accept Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Accept Fail'));
+            self::sendFail($e, _('Accept Fail'));
         }
     }
     /**
@@ -809,7 +809,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'unlinked ' . $link['riRemoteName']);
             self::_sendDone(_('Image unlinked.'), _('Unlink Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Unlink Fail'));
+            self::sendFail($e, _('Unlink Fail'));
         }
     }
     /**
@@ -865,7 +865,7 @@ class RemoteServerManagement extends FOGPage
             Audit::markOutcome(Audit::ALLOWED, 'deleted ' . $row['rsName']);
             self::_sendDone(_('Server deleted!'), _('Server Delete Success'));
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Server Delete Fail'));
+            self::sendFail($e, _('Server Delete Fail'));
         }
     }
     /**
@@ -1012,7 +1012,7 @@ class RemoteServerManagement extends FOGPage
                 ['imageid' => $created]
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pull Pick Fail'));
+            self::sendFail($e, _('Pull Pick Fail'));
         }
     }
     /**
@@ -1044,7 +1044,7 @@ class RemoteServerManagement extends FOGPage
                 )
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Source Groups Fail'));
+            self::sendFail($e, _('Source Groups Fail'));
         }
     }
     /**
@@ -1207,7 +1207,7 @@ class RemoteServerManagement extends FOGPage
                 (string)json_encode(['data' => $checks])
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Server Test Fail'));
+            self::sendFail($e, _('Server Test Fail'));
         }
     }
     /**
@@ -1364,7 +1364,7 @@ class RemoteServerManagement extends FOGPage
                 )
             );
         } catch (\Exception $e) {
-            self::_sendFail($e, _('Pull Group Fail'));
+            self::sendFail($e, _('Pull Group Fail'));
         }
     }
     /**
@@ -2097,26 +2097,6 @@ class RemoteServerManagement extends FOGPage
         static::jsonSend(
             HTTPResponseCodes::HTTP_ACCEPTED,
             (string)json_encode(['msg' => $msg, 'title' => $title] + $extra)
-        );
-    }
-    /**
-     * Sends the answer of a refused or failed write.
-     *
-     * @param \Exception $e     the exception
-     * @param string     $title the title
-     *
-     * @return void
-     */
-    private static function _sendFail(\Exception $e, $title)
-    {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        Audit::markOutcome(Audit::FAILED, $e->getMessage());
-        static::jsonSend(
-            $code,
-            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
         );
     }
 }
