@@ -442,6 +442,39 @@ trait FOGPagePost
     }
 
     /**
+     * Sends the answer of a refused or failed write, as JSON, and exits.
+     *
+     * The body is {error: <message>, title: <title>}. With no $code the
+     * status is the exception's own code when it is 400-599, else 500, and
+     * the audit outcome is FAILED. A page that maps its own exceptions
+     * passes the status and the outcome it wants.
+     *
+     * @param \Exception $e       The exception.
+     * @param string     $title   The title the page shows.
+     * @param int|null   $code    The HTTP status, or null to derive it.
+     * @param string     $outcome The Audit outcome constant to record.
+     *
+     * @return never
+     */
+    protected static function sendFail(
+        \Exception $e,
+        $title,
+        $code = null,
+        $outcome = Audit::FAILED
+    ) {
+        if (null === $code) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            }
+        }
+        Audit::markOutcome($outcome, $e->getMessage());
+        static::jsonSend(
+            $code,
+            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
+        );
+    }
+    /**
      * Answers a GET that reached a POST-only endpoint.
      *
      * WHY THIS EXISTS, and it is a dispatcher constraint rather than a
