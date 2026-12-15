@@ -23,7 +23,6 @@ use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
-use FOG\Net\FOGSSH;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
@@ -576,6 +575,66 @@ class StorageNodeManagement extends FOGPage
         return $budget;
     }
     /**
+     * Check the endpoint, then verify the password and optionally the FOG key.
+     *
+     * @param string $ip      Node address.
+     * @param string $user    Node account.
+     * @param string $pass    Password to check.
+     * @param int    $sshPort Node SSH port, or zero for the configured default.
+     *
+     * @return string A translated warning or an empty string on success.
+     */
+    private static function _connectionWarning($ip, $user, $pass, $sshPort)
+    {
+        $available = self::$FOGURLRequests->isAvailable($ip, 30, $sshPort);
+        if (!array_shift($available)) {
+            return sprintf('%s: %s', _('The node did not answer on the network'), $ip);
+        }
+
+        // The global client may already have a session and other credentials.
+        $ssh = clone self::$FOGSSH;
+        $ssh->host = $ip;
+        $ssh->username = $user;
+        $ssh->password = $pass;
+        try {
+            // A successful key login does not verify the password used by FTP.
+            $ssh->usekey = false;
+            if (!$ssh->connect('', $sshPort)) {
+                if ($ssh->lastFailure() === 'login') {
+                    return sprintf('%s: %s@%s', _('The node refused the SSH login for'), $user, $ip);
+                }
+                return sprintf(
+                    '%s: %s. %s',
+                    _('Could not open an SSH connection to'),
+                    $ip,
+                    _(
+                        'This is a transport failure -- no credentials '
+                        . 'were sent -- so check sshd on the node.'
+                    )
+                );
+            }
+            if ($ssh::hasKey()) {
+                $ssh->disconnect();
+                $ssh->usekey = true;
+                // FOG falls back to the verified password when the key is refused.
+                if ($ssh->connect('', $sshPort) && $ssh->authMethod() !== 'key') {
+                    return sprintf(
+                        '%s: %s. %s',
+                        _('The node accepted the password but not the FOG SSH key'),
+                        $ip,
+                        _(
+                            'Re-run the installer on that node to install the '
+                            . 'key. After that, you can disable password logins.'
+                        )
+                    );
+                }
+            }
+        } finally {
+            $ssh->disconnect();
+        }
+        return '';
+    }
+    /**
      * Actually save the new node.
      *
      * @return void
@@ -649,15 +708,7 @@ class StorageNodeManagement extends FOGPage
             $sshPort = self::_postPort('sshport', _('SSH Port'));
             $ftpPort = self::_postPort('ftpport', _('FTP Port'));
             $imagingBudget = self::_postImagingBudget();
-            // The posted ssh port (0 = global setting) for both checks.
-            $testavail = self::$FOGURLRequests->isAvailable($ip, 30, $sshPort);
-            $warning = !array_shift($testavail);
-            if (!$warning) {
-                self::$FOGSSH->username = $user;
-                self::$FOGSSH->password = $pass;
-                self::$FOGSSH->host = $ip;
-                $warning = !self::$FOGSSH->connect('', $sshPort);
-            }
+            $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
             $exists = (new StorageNodeManager())
                 ->exists($storagenode);
             if ($exists) {
@@ -732,9 +783,7 @@ class StorageNodeManagement extends FOGPage
                 ]
             );
             if ($warning) {
-                $warn = _(
-                    'Unable to connect using ip, user, and/or password provided!'
-                );
+                $warn = $warning;
                 $warn .= '<br/><br/>';
                 $warn .= _('Storage Node created successfully');
                 $title = _('Storage Node Create Warning');
@@ -744,8 +793,6 @@ class StorageNodeManagement extends FOGPage
                         'title' => $title
                     ]
                 );
-            } else {
-                self::$FOGSSH->disconnect();
             }
         } catch (\Exception $e) {
             $code = (
@@ -1583,86 +1630,7 @@ class StorageNodeManagement extends FOGPage
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
-        // Three unrelated things can fail here -- the node can be off the
-        // network, its SSH service can refuse the handshake, or the account
-        // can be rejected -- and this used to report all three as
-        // "Unable to connect using ip, user, and/or password provided!".
-        // That names the password for a failure the password was never
-        // involved in: a handshake that never completed presented no
-        // credentials at all. Reported by Tom after an ssh2_connect -43
-        // ("failed getting banner") on a node whose password was correct
-        // and merely contained a '>', which made it look like an escaping
-        // bug. Say which stage actually failed instead.
-        $warning = '';
-        $testavail = self::$FOGURLRequests->isAvailable($ip, 30, $sshPort);
-        if (!array_shift($testavail)) {
-            $warning = sprintf(
-                '%s: %s',
-                _('The node did not answer on the network'),
-                $ip
-            );
-        } else {
-            self::$FOGSSH->username = $user;
-            self::$FOGSSH->password = $pass;
-            self::$FOGSSH->host = $ip;
-            // Two checks, because one login cannot prove both credentials.
-            // FOG offers its key first, and once the key is accepted the
-            // password is never sent, so a mistyped password would pass
-            // silently here and break FTP replication later (FOGService uses
-            // the same user and password for FTP). So the password is checked
-            // on its own with the key off, then the key is checked on its own.
-            // FOGSSH is a shared global, so the key is switched back on in
-            // the finally block whatever happens.
-            try {
-                self::$FOGSSH->usekey = false;
-                if (!self::$FOGSSH->connect('', $sshPort)) {
-                    if (self::$FOGSSH->lastFailure() === 'login') {
-                        $warning = sprintf(
-                            '%s: %s@%s',
-                            _('The node refused the SSH login for'),
-                            $user,
-                            $ip
-                        );
-                    } else {
-                        $warning = sprintf(
-                            '%s: %s. %s',
-                            _('Could not open an SSH connection to'),
-                            $ip,
-                            _(
-                                'This is a transport failure -- no credentials '
-                                . 'were sent -- so check sshd on the node.'
-                            )
-                        );
-                    }
-                } else {
-                    self::$FOGSSH->disconnect();
-                    // The password works. Now check the key on its own: FOG
-                    // offers it first (GH-2058), so a node that rejects it
-                    // still logs in by password. Say so now: the admin cannot
-                    // turn password logins off on the node until it has the
-                    // key.
-                    if (FOGSSH::hasKey()) {
-                        self::$FOGSSH->usekey = true;
-                        if (self::$FOGSSH->connect('', $sshPort)) {
-                            if (self::$FOGSSH->authMethod() !== 'key') {
-                                $warning = sprintf(
-                                    '%s: %s. %s',
-                                    _('The node accepted the password but not the FOG SSH key'),
-                                    $ip,
-                                    _(
-                                        'Re-run the installer on that node to install the '
-                                        . 'key. After that, you can disable password logins.'
-                                    )
-                                );
-                            }
-                            self::$FOGSSH->disconnect();
-                        }
-                    }
-                }
-            } finally {
-                self::$FOGSSH->usekey = true;
-            }
-        }
+        $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
         $bandwidth = trim(
             (string)filter_input(INPUT_POST, 'bandwidth')
         );
