@@ -173,11 +173,12 @@ $rows = [
     // Empty label, id of an ordinary setting: left alone.
     14 => [23, 'setting', 6, '', 'value', 'o1', 'o2', 0, false],
     // Labels are tested as stored, byte for byte. A lowercase variant of a
-    // pattern key is a secret (the pattern ignores case); a lowercase variant
-    // of a list-only key is not on the list; a leading space must not stop
-    // the UPDATE from reaching a row the predicate called secret.
+    // pattern key is a secret (the pattern ignores case), and so is a
+    // lowercase variant of a list key: the key column ignores case, so both
+    // spellings name one setting (1.7.2). A leading space must not stop the
+    // UPDATE from reaching a row the predicate called secret.
     15 => [24, 'setting', 0, 'fog_some_password', 'value', 'c1', 'c2', 0, true],
-    16 => [25, 'setting', 0, 'fog_node_api_key', 'value', 'l1', 'l2', 0, false],
+    16 => [25, 'setting', 0, 'fog_node_api_key', 'value', 'l1', 'l2', 0, true],
     17 => [26, 'setting', 0, ' FOG_X_PASSWORD', 'value', 's1', 's2', 0, true],
 ];
 $ins = $pdo->prepare(

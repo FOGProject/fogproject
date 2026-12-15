@@ -3986,11 +3986,14 @@ abstract class FOGBase
      * but not "valid"/"min"), plus tokens, secrets and private keys so that
      * plugin-provided credentials are covered too.
      *
+     * Public: Route::isSensitiveSetting() ORs this rule with its own, so the
+     * cache and the REST API share one definition of a credential key.
+     *
      * @param string $key The setting key.
      *
      * @return bool
      */
-    private static function _isSensitiveSettingKey($key)
+    public static function _isSensitiveSettingKey($key)
     {
         if (preg_match('#pass#i', $key) && !preg_match('#(valid|min)#i', $key)) {
             return true;
