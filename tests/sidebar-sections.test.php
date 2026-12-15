@@ -1,0 +1,205 @@
+<?php
+/**
+ * The sidebar is laid out in sections under plain headings.
+ *
+ * It used to be one flat list with two collapsible groups. The things that go
+ * wrong with sections are all silent:
+ *
+ *   - a node that no section names drops out of the menu, or lands in the
+ *     wrong place. A plugin's node is the case that matters: the core cannot
+ *     name it, so it has to land under Plugins, at the end;
+ *   - a heading whose nodes were all filtered out by permission renders over
+ *     an empty gap, which reads as a rendering fault and not as a permission;
+ *   - the sections come out in another order than the one agreed.
+ *
+ * FOGPage::sectionMenu() holds the layout and runs here with plain values.
+ * buildMainMenuItems() runs here too, so the permission filter and the real
+ * renderer are in the path.
+ *
+ * Usage: php tests/sidebar-sections.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+use FOG\Base\FOGPage;
+use FOG\Items\User;
+
+FogTestHarness::boot('sidebar-sections');
+FogTestHarness::fakeDb();
+
+// A signed-in user, so the sidebar builds at all.
+$user = (new User())->set('id', 3)->set('name', 'menu');
+foreach (['FOGBase', 'Authorization'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $user);
+}
+
+$t = new FogChecks();
+$GLOBALS['node'] = 'home';
+
+$nodeOrder = [
+    'home',
+    'host', 'group', 'task', 'regprofile',
+    'image', 'postdownload', 'fossecret', 'ipxe',
+    'storagegroup', 'storagenode', 'syncpath', 'remoteserver', 'network',
+    'service', 'module', 'bundle', 'software', 'snapin', 'printer', 'client',
+    'report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity',
+    'about', 'user', 'usergroup', 'role', 'site', 'apidocs', 'plugin',
+];
+$headings = [
+    'Inventory', 'Imaging', 'Infrastructure', 'Agent', 'Reports',
+    'Administration', 'Plugins',
+];
+
+/*
+ * 1. The layout, driven with plain values.
+ */
+$menu = [];
+// Reverse order on purpose: the layout, not the menu array, decides.
+foreach (array_reverse($nodeOrder) as $n) {
+    $menu[$n] = [$n, 'fas fa-x'];
+}
+$menu = ['zz-plugin-node' => ['Zed', 'fas fa-x']] + $menu;
+$layout = FOGPage::sectionMenu($menu);
+$t->check(
+    'the sections come out in the agreed order, Dashboard first and unlabeled',
+    array_merge([''], $headings) === array_column($layout, 'label')
+);
+$flat = [];
+foreach ($layout as $section) {
+    $flat = array_merge($flat, array_keys($section['nodes']));
+}
+$t->check(
+    'the nodes come out in the agreed order, the unknown one last',
+    array_merge($nodeOrder, ['zz-plugin-node']) === $flat
+);
+$last = end($layout);
+$t->check(
+    'an unknown plugin node lands under Plugins',
+    'Plugins' === $last['label']
+    && ['zz-plugin-node'] === array_values(
+        array_diff(array_keys($last['nodes']), ['plugin'])
+    )
+);
+$t->check(
+    'a menu with no plugin node still shows the Plugins management entry '
+    . 'under Administration, not under Plugins',
+    ['about', 'user', 'usergroup', 'role', 'site', 'apidocs', 'plugin']
+    === array_keys(
+        FOGPage::sectionMenu(array_diff_key($menu, ['zz-plugin-node' => 1]))[6]['nodes']
+    )
+);
+$t->check(
+    'a section with every node filtered out is not in the layout',
+    ['', 'Inventory'] === array_column(
+        FOGPage::sectionMenu(
+            ['home' => ['Dashboard', 'x'], 'host' => ['Hosts', 'x']]
+        ),
+        'label'
+    )
+);
+
+/*
+ * 2. The real path: permission filter, hooks, renderer.
+ */
+/**
+ * Builds the sidebar for a user holding these permissions.
+ *
+ * @param array $perms the permission names
+ *
+ * @return string
+ */
+function sectionedSidebarFor(array $perms)
+{
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $main = [];
+    $hook = [];
+    return (string)FOGPage::buildMainMenuItems($main, $hook);
+}
+/**
+ * The section headings, in order: the nav-header items that sit at the top
+ * level of the list. The Reports pages carry nav-headers of their own inside
+ * their submenu, so a nav-header found inside a <ul> does not count.
+ *
+ * @param string $html the sidebar markup
+ *
+ * @return array
+ */
+function headingsOf($html)
+{
+    preg_match_all(
+        '#<ul\b|</ul>|<li class="nav-header">(.*?)</li>#',
+        $html,
+        $m,
+        PREG_SET_ORDER
+    );
+    $depth = 0;
+    $found = [];
+    foreach ($m as $tok) {
+        if ('<ul' === substr($tok[0], 0, 3)) {
+            $depth++;
+        } elseif ('</ul>' === $tok[0]) {
+            $depth--;
+        } elseif (0 === $depth) {
+            $found[] = $tok[1];
+        }
+    }
+    return $found;
+}
+
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'MAIN_MENU_DATA',
+    function ($args) {
+        $args['main']['zz-plugin-node'] = ['Zed', 'fas fa-x'];
+    }
+);
+$all = sectionedSidebarFor(['*']);
+$t->check(
+    'a full-access sidebar carries every heading, in order, ending at Plugins',
+    $headings === headingsOf($all)
+);
+$t->check(
+    'the plugin node added through MAIN_MENU_DATA renders under Plugins',
+    false !== strpos($all, 'node=zz-plugin-node')
+    && strpos($all, 'node=zz-plugin-node') > strpos($all, '>Plugins</li>')
+);
+$t->check(
+    'the Logging group is still one collapsible entry, inside Reports',
+    strpos($all, '>Reports</li>') < strpos($all, 'Logging')
+    && strpos($all, 'Logging') < strpos($all, '>Administration</li>')
+);
+$t->check(
+    'the User Administration group is gone',
+    false === strpos($all, 'User Administration')
+);
+$t->check(
+    'Users, User Groups and Roles are plain entries under Administration',
+    strpos($all, '>Administration</li>') < strpos($all, 'node=user')
+    && strpos($all, 'node=role') < strpos($all, '>Plugins</li>')
+);
+$hostOnly = sectionedSidebarFor(['host.view']);
+$shown = headingsOf($hostOnly);
+$t->check(
+    'a heading whose nodes were all filtered out is not rendered',
+    in_array('Inventory', $shown, true)
+    && [] === array_intersect(
+        $shown,
+        ['Imaging', 'Infrastructure', 'Administration', 'Plugins']
+    )
+);
+$empty = false;
+foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly), 1) as $chunk) {
+    $empty = $empty || false === strpos($chunk, 'node=');
+}
+$t->check('every heading that is rendered has an entry under it', !$empty);
+
+$t->finish();

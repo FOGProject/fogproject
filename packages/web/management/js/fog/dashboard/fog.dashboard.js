@@ -7,6 +7,7 @@
  *   - Storage Node Disk Usage  doughnut, polled every 5 min
  *   - Imaging history          stacked bar/time by job kind + total line, polled every 5 min
  *   - Bandwidth                line/time, live (polled every 2.5 s)
+ *   - Active tasks             table, live (polled every 5 s)
  *
  * Server JSON contracts are unchanged from the Flot version; only the client
  * rendering differs. moment + chartjs-adapter-moment provide the time axis.
@@ -371,6 +372,92 @@
       e.preventDefault();
     });
     poll();
+  }
+
+  // --- Active tasks (table) --------------------------------------------
+  // Reads the Tasks page's own list, ?node=task&sub=getActiveTasks, for the
+  // first rows only. The card exists only for a user who may read that list.
+  function setupActiveTasks() {
+    var SEL = '#dashboard-active-tasks';
+    var ROWS = 10;
+    var busy = false;
+    var timer;
+    if (!alive(SEL)) {
+      return;
+    }
+    var cfg = $(SEL).data();
+
+    function row(r) {
+      var host = (!r.hostid && r.hostLabel)
+        ? $.escapeHtml(r.hostLabel)
+        : '<a href="../management/index.php?node=host&sub=edit&id='
+          + parseInt(r.hostid, 10) + '">' + $.escapeHtml(r.hostname) + '</a>';
+      var pct = Math.max(0, Math.min(100, parseInt(r.pct, 10) || 0));
+      var progress = r.dataTotal
+        ? '<div class="progress"><div class="progress-bar" style="width:'
+          + pct + '%">' + pct + '%</div></div>'
+        : '';
+      return '<tr><td>' + host + '</td><td>'
+        + $.escapeHtml(r.tasktypename || '') + '</td><td>'
+        + $.escapeHtml(r.taskstatename || '') + '</td><td>'
+        + progress + '</td></tr>';
+    }
+
+    function draw(res) {
+      var rows = (res && res.data) || [];
+      var total = parseInt(res && res.recordsFiltered, 10) || rows.length;
+      if (!rows.length) {
+        // The link stays: scheduled tasks and history live on that page.
+        $(SEL).html('<p class="mb-0">' + $.escapeHtml(cfg.empty) + ' '
+          + '<a href="../management/index.php?node=task&sub=active">'
+          + $.escapeHtml(cfg.all) + '</a></p>');
+        return;
+      }
+      var html = '<table class="table table-sm mb-2"><thead><tr><th>'
+        + $.escapeHtml(cfg.host) + '</th><th>'
+        + $.escapeHtml(cfg.type) + '</th><th>'
+        + $.escapeHtml(cfg.state) + '</th><th>'
+        + $.escapeHtml(cfg.progress) + '</th></tr></thead><tbody>'
+        + $.map(rows.slice(0, ROWS), row).join('') + '</tbody></table>'
+        // A plain link, not .ajax-page-link: the AJAX loader marks the
+        // clicked link active and clears the sidebar, so Tasks would open
+        // with no menu entry highlighted. A full load highlights it.
+        + '<a href="../management/index.php?node=task&sub=active">'
+        + $.escapeHtml(cfg.all) + '</a>';
+      if (total > ROWS) {
+        html += ' <span class="text-muted">(' + (total - ROWS) + ' '
+          + $.escapeHtml(cfg.more) + ')</span>';
+      }
+      $(SEL).html(html);
+    }
+
+    function poll() {
+      // setInterval is torn down by doPageLoad(); this also ends it if the
+      // card is gone for any other reason (ADR 0012).
+      if (!alive(SEL)) {
+        clearInterval(timer);
+        return;
+      }
+      if (busy) {
+        return;
+      }
+      busy = true;
+      Pace.ignore(function () {
+        $.ajax({
+          url: '../management/index.php?node=task&sub=getActiveTasks',
+          type: 'post',
+          data: { draw: 1, start: 0, length: ROWS },
+          dataType: 'json',
+          success: draw,
+          complete: function () { busy = false; }
+        });
+      });
+    }
+
+    poll();
+    // The Tasks page's own refresh rate. Each poll is three queries, so the
+    // bandwidth chart's 2.5s would double the load for no visible gain.
+    timer = setInterval(poll, 5000);
   }
 
   // --- Storage Node Disk Usage (doughnut) ------------------------------
@@ -844,6 +931,7 @@
   // --- boot ------------------------------------------------------------
 
   $(function () {
+    setupActiveTasks();
     setupActivity();
     setupDiskUsage();
     setupImagingHistory();
