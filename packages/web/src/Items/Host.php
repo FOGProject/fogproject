@@ -2313,10 +2313,27 @@ class Host extends FOGController
      */
     public function assertMacsFree(array $macs, $field)
     {
+        if (count($this->macsOwnedElsewhere($macs)) > 0) {
+            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+        }
+    }
+    /**
+     * Returns the MACs among $macs that another host owns.
+     *
+     * One query on hostMAC. A new host has id 0, so any owned MAC counts.
+     * A MAC this host already owns is not returned. The MACs come back
+     * lower-cased, as parseMacList() normalizes them.
+     *
+     * @param array $macs the MACs to check
+     *
+     * @return array
+     */
+    public function macsOwnedElsewhere(array $macs)
+    {
         $macs = array_map([self::class, 'macToLower'], $macs);
         $macs = self::parseMacList($macs);
         if (count($macs) < 1) {
-            return;
+            return [];
         }
         $params = [':id' => (int)$this->get('id')];
         $marks = [];
@@ -2324,19 +2341,23 @@ class Host extends FOGController
             $marks[] = ':m' . $i;
             $params[':m' . $i] = (string)$mac;
         }
-        $row = self::$DB
+        $rows = self::$DB
             ->query(
-                'SELECT COUNT(*) AS `cnt` FROM `hostMAC`'
+                'SELECT `hmMAC` FROM `hostMAC`'
                 . ' WHERE `hmMAC` IN (' . implode(',', $marks) . ')'
                 . ' AND `hmHostID` <> :id',
                 [],
                 $params
             )
-            ->fetch()
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
-        if (is_array($row) && (int)($row['cnt'] ?? 0) > 0) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+        $owned = [];
+        foreach ((array)$rows as $row) {
+            if (is_array($row) && isset($row['hmMAC'])) {
+                $owned[] = strtolower((string)$row['hmMAC']);
+            }
         }
+        return array_values(array_unique($owned));
     }
     /**
      * Removes additional macs
