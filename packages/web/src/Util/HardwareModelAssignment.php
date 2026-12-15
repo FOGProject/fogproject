@@ -95,6 +95,15 @@ final class HardwareModelAssignment extends FOGBase
         foreach ($rows as $row) {
             $catalog['models'][(int)$row['hwmID']] = (string)$row['hwmName'];
         }
+        // A rule whose model is gone never matches. The foreign key removes
+        // it with the model, but a server where the reconciler could not add
+        // that key keeps it, and a match would write a dead model id.
+        $catalog['rules'] = array_values(array_filter(
+            $catalog['rules'],
+            static function (array $rule) use ($catalog) {
+                return isset($catalog['models'][$rule['model']]);
+            }
+        ));
         return $catalog;
     }
 

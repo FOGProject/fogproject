@@ -158,7 +158,27 @@ class HardwareModel extends FOGController
         // FOGController::destroy() answers false for a delete that failed.
         if (false !== $result) {
             self::releaseHosts($pinned);
+            self::dropOrphanRules();
         }
         return $result;
+    }
+    /**
+     * Removes the rules whose model is gone.
+     *
+     * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
+     * in the same statement as the model. The reconciler logs and goes on
+     * when it cannot add a key, so a server can lack it; there this sweep
+     * removes them once the model delete has landed. With the key it finds
+     * nothing.
+     *
+     * @return void
+     */
+    public static function dropOrphanRules()
+    {
+        self::$DB->link()->exec(
+            'DELETE `r` FROM `hardwareModelRules` `r` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
+            . 'WHERE `m`.`hwmID` IS NULL'
+        );
     }
 }

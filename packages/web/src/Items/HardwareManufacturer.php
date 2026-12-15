@@ -182,6 +182,29 @@ class HardwareManufacturer extends FOGController
     public function destroy($key = 'id')
     {
         self::assertNoRulesLeft([(int)$this->get('id')]);
-        return parent::destroy($key);
+        $result = parent::destroy($key);
+        // FOGController::destroy() answers false for a delete that failed.
+        if (false !== $result) {
+            self::dropOrphanAliases();
+        }
+        return $result;
+    }
+    /**
+     * Removes the aliases whose manufacturer is gone.
+     *
+     * The hwaManufacturerID foreign key (ON DELETE CASCADE) removes them in
+     * the same statement as the manufacturer. A server where the reconciler
+     * could not add that key keeps them; this sweep removes them once the
+     * delete has landed. With the key it finds nothing.
+     *
+     * @return void
+     */
+    public static function dropOrphanAliases()
+    {
+        self::$DB->link()->exec(
+            'DELETE `a` FROM `hardwareManufacturerAliases` `a` '
+            . 'LEFT JOIN `hardwareManufacturers` `f` ON `f`.`hwfID` = `a`.`hwaManufacturerID` '
+            . 'WHERE `f`.`hwfID` IS NULL'
+        );
     }
 }

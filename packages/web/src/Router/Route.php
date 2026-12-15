@@ -17124,17 +17124,13 @@ class Route extends FOGBase
                     'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SOFTWARE]
                 ];
                 break;
-                // hardwaremodel (#2651) has no case here: its rules go with it
-                // through the hwrModelID foreign key (ON DELETE CASCADE), in the
-                // same statement as the model row. A separate delete first would
-                // leave the rules gone when the model delete then fails.
-            case 'hardwaremanufacturer':
-                // Its aliases go with it. A manufacturer a rule names is
-                // refused before this point.
-                $removeItems = [
-                    'hardwaremanufactureralias' => ['manufacturerID' => $itemIDs]
-                ];
-                break;
+                // hardwaremodel and hardwaremanufacturer (#2651) have no case
+                // here. Their rules and aliases go with them through the
+                // foreign keys (ON DELETE CASCADE), in the same statement as
+                // the parent row; deletemass() sweeps any left over after the
+                // delete lands, for a server without those keys. A separate
+                // delete first would leave them gone when the parent delete
+                // then fails.
             case 'bundle':
                 // A bundle's items and every grant of it (#2707).
                 $findWhere = ['bundleID' => $itemIDs];
@@ -17757,6 +17753,13 @@ class Route extends FOGBase
             // The pinned hosts return to automatic for the same reason.
             if (count($pinnedHosts)) {
                 HardwareModel::releaseHosts($pinnedHosts);
+            }
+            // The rules and aliases left behind on a server without the
+            // cascade keys (#2651); with the keys there is nothing to sweep.
+            if ('hardwaremodel' === $classname) {
+                HardwareModel::dropOrphanRules();
+            } elseif ('hardwaremanufacturer' === $classname) {
+                HardwareManufacturer::dropOrphanAliases();
             }
             RecycleBin::recordDeleted($binned);
             if (null !== $catchAllDeleted) {

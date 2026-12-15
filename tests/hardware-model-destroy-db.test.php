@@ -109,4 +109,25 @@ $t->check('the refused manufacturer is still there', 1 === $count('SELECT COUNT(
 (new \FOG\Items\HardwareManufacturer(2))->destroy();
 $t->check('a manufacturer no rule names is deleted', 0 === $count('SELECT COUNT(*) FROM `hardwareManufacturers` WHERE `hwfID` = 2'));
 
+// --- a server without the cascade keys: nothing is left behind ----------------
+// This database carries only the hosts key, like a server where the reconciler
+// could not add the hwrModelID and hwaManufacturerID keys.
+$t->check('the deleted manufacturer left no alias', 0 === $count('SELECT COUNT(*) FROM `hardwareManufacturerAliases` WHERE `hwaManufacturerID` = 2'));
+(new \FOG\Items\HardwareModel(3))->destroy();
+$t->check('the deleted model left no rule', 0 === $count('SELECT COUNT(*) FROM `hardwareModelRules` WHERE `hwrModelID` = 3'));
+// An orphan rule, written straight to the table, never matches.
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (99, 1, 'sysversion', 'exact', 'ORPHAN')"
+);
+$t->check(
+    'the catalog leaves out a rule whose model is gone',
+    [] === array_values(array_filter(
+        \FOG\Util\HardwareModelAssignment::catalog()['rules'],
+        static function ($r) {
+            return 99 === $r['model'];
+        }
+    ))
+);
+
 $t->finish();
