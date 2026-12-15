@@ -225,6 +225,9 @@ const TABLE = [
     // places. Router, beside the response helpers they answer through.
     'ETag' => 'Router',
     'Idempotency' => 'Router',
+    // Row 44: the pure HTTPS test of the request (RFC 6749 section 3.2) that
+    // Route::__construct() runs before it reads a credential. Router.
+    'HttpsOnly' => 'Router',
     'RateLimit' => 'Router',
     'Authorization' => 'Auth',
     'CSRF' => 'Auth',

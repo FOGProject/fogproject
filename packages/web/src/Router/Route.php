@@ -185,6 +185,15 @@ class Route extends FOGBase
      */
     const COLUMN_KEYS_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning#column-names';
     /**
+     * The unversioned routes over plain HTTP are deprecated from this Unix
+     * time (2026-12-14T00:00:00Z), sent as the RFC 9745 Deprecation date.
+     */
+    const PLAIN_HTTP_DEPRECATED_SINCE = 1797206400;
+    /**
+     * The page that says why and how to move to HTTPS.
+     */
+    const PLAIN_HTTP_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#https';
+    /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
      * is not versioned. Computed once in the constructor. Every auth test
@@ -1569,12 +1578,16 @@ class Route extends FOGBase
         list(
             self::$_enabled,
             self::$_token,
-            $webrootsetting
+            $webrootsetting,
+            $allowHttp,
+            $trustedProxies
         ) = self::getSetting(
             [
                 'FOG_API_ENABLED',
                 'FOG_API_TOKEN',
-                'FOG_WEB_ROOT'
+                'FOG_WEB_ROOT',
+                'FOG_API_ALLOW_HTTP',
+                'FOG_API_TRUSTED_PROXIES'
             ]
         );
         /**
@@ -1671,6 +1684,69 @@ class Route extends FOGBase
                 308
             );
             exit;
+        }
+        /**
+         * RFC 6749 section 3.2: a token and its secret must not cross the
+         * network in clear text. The test reads the connection only, never a
+         * credential, and runs before _presentedIdentities(), RateLimit and
+         * every credential test below, so a refusal here looks up no token,
+         * writes no audit row and counts no failed sign-in. Not the agent
+         * routes (their own certificate channel).
+         *
+         * - v1 oauth/token over plain HTTP: always refused, whatever
+         *   FOG_API_ALLOW_HTTP says. The setting is for a Bearer token, not
+         *   for the client secret exchange.
+         * - any other v1 route over plain HTTP that carries an
+         *   Authorization: Bearer header: 403 auth.tls_required, unless
+         *   FOG_API_ALLOW_HTTP is exactly '1'. A session, Basic or a
+         *   fog-api-token header on v1 is unchanged.
+         * - an unversioned route over plain HTTP: the same answer as
+         *   before, with a Deprecation header and a Link to the docs, sent
+         *   here so it is on every response including an error.
+         */
+        if (!$isAgentRoute
+            && !HttpsOnly::requestIsHttps($_SERVER, (string)$trustedProxies)
+        ) {
+            if ($apiVersion) {
+                if (self::$_oauthTokenPath) {
+                    OAuthToken::refuseInsecure();
+                }
+                if (null !== self::bearerCredential()
+                    && '1' !== (string)$allowHttp
+                ) {
+                    self::sendResponse(
+                        HTTPResponseCodes::HTTP_FORBIDDEN,
+                        json_encode(
+                            [
+                                'error' => _('A Bearer token is accepted over HTTPS only.'),
+                                'code' => 'auth.tls_required'
+                            ]
+                        )
+                    );
+                }
+            } elseif (!headers_sent()) {
+                // Keep a Deprecation header another layer already set: two
+                // would be ambiguous. The Link below is still appended.
+                $hasDeprecation = false;
+                foreach (headers_list() as $line) {
+                    if (0 === stripos($line, 'Deprecation:')) {
+                        $hasDeprecation = true;
+                        break;
+                    }
+                }
+                if (!$hasDeprecation) {
+                    header(
+                        'Deprecation: @' . self::PLAIN_HTTP_DEPRECATED_SINCE
+                    );
+                }
+                header(
+                    sprintf(
+                        'Link: <%s>; rel="deprecation"; type="text/html"',
+                        self::PLAIN_HTTP_DOCS
+                    ),
+                    false
+                );
+            }
         }
         /**
          * Routes reachable without API auth. The wildcard routes below

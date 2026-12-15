@@ -639,6 +639,10 @@ msgstr ""
 msgid "%s will be kept."
 msgstr ""
 
+#, php-format
+msgid "%s would trust every address."
+msgstr ""
+
 #. translators: %s is an imaging rate, such as
 #. "6.00 GB"
 #, php-format
@@ -798,6 +802,16 @@ msgid "?expand accepts: %1$s, or all. Each to-many token (%2$s) also adds <token
 msgstr ""
 
 msgid "A .tar.gz holding one directory named for the plugin, with config/plugin.config.php inside it."
+msgstr ""
+
+msgid "A Bearer token is accepted over HTTPS only."
+msgstr ""
+
+#, fuzzy
+msgid "A Bearer token needs HTTPS"
+msgstr "任务类型无效"
+
+msgid "A Bearer token sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
 msgstr ""
 
 msgid "A CA certificate is refused. Replacing FOG's own root is a migration rather than a setting -- see the Using your own PKI tab."
@@ -2210,6 +2224,9 @@ msgstr ""
 msgid "An HTML anchor to the related object."
 msgstr ""
 
+msgid "An IPv4-mapped address, such as ::ffff:10.0.0.5, does not match an IPv4 entry."
+msgstr ""
+
 msgid "An IPv6 scope is a /64 network. A direct IPv6 scope needs an interface that already has an IPv6 address in the network."
 msgstr ""
 
@@ -2242,7 +2259,7 @@ msgstr ""
 msgid "An RFC 3339 instant in UTC, written with a Z. A request value must carry a zone. A value with no zone answers 422."
 msgstr ""
 
-msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, or no lifetime left under the API token limit), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
+msgid "An RFC 6749 error: invalid_request (a malformed request, a credential in the query string, a duplicated parameter, no lifetime left under the API token limit, or a request over plain HTTP), invalid_client (the client did not authenticate and did not use an Authorization header), unsupported_grant_type or invalid_scope."
 msgstr ""
 
 #, fuzzy
@@ -2408,6 +2425,9 @@ msgstr ""
 #, fuzzy
 msgid "Any version"
 msgstr "版"
+
+msgid "Anyone on the path can read it and use it until it expires or you revoke it."
+msgstr ""
 
 msgid "Anyone signing in through one of these directory groups is placed in this user group. Membership granted this way is recomputed on every sign in."
 msgstr ""
@@ -6729,6 +6749,9 @@ msgstr ""
 msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
+msgid "Forbidden."
+msgstr ""
+
 #, fuzzy
 msgid "Force Start"
 msgstr "服务状态"
@@ -9595,6 +9618,9 @@ msgstr "设置"
 #, fuzzy
 msgid "List Remote FOG Servers"
 msgstr "有此服务器上没有snapins。"
+
+msgid "List each proxy address as the server sees it."
+msgstr ""
 
 #, fuzzy
 msgid "List of MACs"
@@ -18338,6 +18364,9 @@ msgstr ""
 msgid "The provider returned a configuration for a different issuer"
 msgstr ""
 
+msgid "The proxy must overwrite X-Forwarded-Proto, not append to it."
+msgstr ""
+
 msgid "The public half of the keypair fog-client encrypts its check-in to."
 msgstr ""
 
@@ -18892,6 +18921,12 @@ msgstr ""
 #, fuzzy
 msgid "The token could not be protected, so nothing was saved."
 msgstr "无法读取临时文件"
+
+msgid "The token endpoint (oauth/token) refuses plain HTTP whatever this setting says."
+msgstr ""
+
+msgid "The token endpoint accepts requests over HTTPS only."
+msgstr ""
 
 #, fuzzy
 msgid "The token expired"
@@ -19987,6 +20022,9 @@ msgstr ""
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr ""
 
+msgid "Turning this on lets a Bearer token cross the network in clear text."
+msgstr ""
+
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
@@ -20596,6 +20634,9 @@ msgid "Use the server default (now: %s)"
 msgstr "一般信息"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
+msgstr ""
+
+msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
 msgstr ""
 
 msgid "Used"

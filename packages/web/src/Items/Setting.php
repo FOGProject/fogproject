@@ -108,6 +108,34 @@ class Setting extends FOGController
                 }
             }
         }
+        // The trusted proxy list (schema 568): FOG Settings checks it, and so
+        // does this, so the API cannot store a bad entry or a /0 range that
+        // would make every client a trusted proxy.
+        if ('FOG_API_TRUSTED_PROXIES' === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if (null === $stored || $value !== (string)$stored->get('value')) {
+                try {
+                    $value = Role::normalizeNetworks($value);
+                } catch (\InvalidArgumentException $e) {
+                    throw new \InvalidArgumentException(
+                        'FOG_API_TRUSTED_PROXIES ' . $e->getMessage(),
+                        400
+                    );
+                }
+                foreach (Role::splitNetworks($value) as $entry) {
+                    $prefix = explode('/', $entry, 2)[1] ?? null;
+                    if (null !== $prefix && 0 === (int)$prefix) {
+                        throw new \InvalidArgumentException(
+                            'FOG_API_TRUSTED_PROXIES ' . sprintf(
+                                _('%s would trust every address.'),
+                                $entry
+                            ),
+                            400
+                        );
+                    }
+                }
+            }
+        }
         // The new name is trimmed because parent::save() trims every string
         // before it writes: " FOG_DEBUG_SSH_KEYS" is stored as the key name.
         // A stored name was trimmed by that same writer, so it compares as is.

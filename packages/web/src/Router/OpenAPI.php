@@ -1418,6 +1418,13 @@ class OpenAPI extends FOGBase
                 '`fog-user-token` header or HTTP basic auth. Basic auth does',
                 'not replace the `fog-api-token` header.',
                 '',
+                'HTTPS: send credentials over HTTPS. The unversioned routes',
+                'still answer over plain HTTP, and every such response',
+                'carries a `Deprecation` header (RFC 9745) and a `Link` to',
+                'the migration page. `<base>/api/v1` refuses a Bearer token',
+                'over plain HTTP with 403 `auth.tls_required`, and its',
+                'token endpoint refuses plain HTTP outright.',
+                '',
                 'Field names: the REST API reads and writes property names',
                 'only. A request body key spelled as a database column name',
                 'is ignored, and the response carries a `Deprecation` header',
@@ -2155,6 +2162,24 @@ class OpenAPI extends FOGBase
                         'description' => _('An internal error. The body '
                             . 'carries a request id, not the cause.')
                     ];
+                }
+                // v1 only (the unversioned responses are frozen): a Bearer
+                // token over plain HTTP is refused with 403
+                // `auth.tls_required` unless FOG_API_ALLOW_HTTP is on. The
+                // token endpoint answers its own 400 for plain HTTP.
+                if (self::$_v1 && '/oauth/token' !== $path) {
+                    $tls = _('A Bearer token sent over plain HTTP is refused '
+                        . '(`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on.');
+                    if (isset($responses['403'])) {
+                        $responses['403']['description'] = rtrim(
+                            (string)($responses['403']['description'] ?? ''),
+                            ' '
+                        ) . ' ' . $tls;
+                    } else {
+                        $responses['403'] = [
+                            'description' => _('Forbidden.') . ' ' . $tls
+                        ];
+                    }
                 }
                 // Every REST operation can be refused by a rate limit
                 // (RateLimit): 429 `rate_limit.exceeded`, or
@@ -7143,8 +7168,9 @@ class OpenAPI extends FOGBase
                         ],
                         '400' => [
                             'description' => _('An RFC 6749 error: invalid_request (a malformed request, a '
-                                . 'credential in the query string, a duplicated parameter, or no '
-                                . 'lifetime left under the API token limit), invalid_client (the '
+                                . 'credential in the query string, a duplicated parameter, no '
+                                . 'lifetime left under the API token limit, or a request over plain '
+                                . 'HTTP), invalid_client (the '
                                 . 'client did not authenticate and did not use an Authorization '
                                 . 'header), unsupported_grant_type or invalid_scope.'),
                             'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/OAuthError']]]

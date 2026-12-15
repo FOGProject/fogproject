@@ -504,6 +504,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\Deprecation' => __DIR__ . '/../..' . '/src/Router/Deprecation.php',
         'FOG\\Router\\ETag' => __DIR__ . '/../..' . '/src/Router/ETag.php',
         'FOG\\Router\\HTTPResponseCodes' => __DIR__ . '/../..' . '/src/Router/HTTPResponseCodes.php',
+        'FOG\\Router\\HttpsOnly' => __DIR__ . '/../..' . '/src/Router/HttpsOnly.php',
         'FOG\\Router\\Idempotency' => __DIR__ . '/../..' . '/src/Router/Idempotency.php',
         'FOG\\Router\\LongestFirstRouteParser' => __DIR__ . '/../..' . '/src/Router/LongestFirstRouteParser.php',
         'FOG\\Router\\OAuthToken' => __DIR__ . '/../..' . '/src/Router/OAuthToken.php',

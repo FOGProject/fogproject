@@ -45,6 +45,9 @@ class Bridge(http.server.BaseHTTPRequestHandler):
             "QUERY_STRING": query,
             "SERVER_PROTOCOL": "HTTP/1.1",
             "REMOTE_ADDR": "192.0.2.10",
+            # Row 44: the token endpoint and a Bearer token are refused over
+            # plain HTTP. The bridge stands in for a TLS-terminating server.
+            "HTTPS": "on",
             "CONTENT_LENGTH": str(len(body)),
         }
         for key in ("FOG_TEST_DSN", "FOG_TEST_USER", "FOG_TEST_PASS"):

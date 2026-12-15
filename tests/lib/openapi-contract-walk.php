@@ -630,6 +630,9 @@ $request = static function ($method, $path, $body = null, array $more = []) use 
             'FOG_TEST_DSN' => $iso['dsn'],
             'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
             'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
+            // v1 refuses a Bearer token and oauth/token over plain HTTP
+            // (row 44); the walk is TLS unless a caller set HTTPS itself.
+            'HTTPS' => 'on',
         ]),
     ];
 };

@@ -263,6 +263,15 @@ function apiRouteRun($script, $method, $uri, $body = '', $authed = false, array 
         $env['HTTP_FOG_API_TOKEN'] = base64_encode('servertoken');
         $env['HTTP_FOG_USER_TOKEN'] = base64_encode('usertoken');
     }
+    // Row 44: a Bearer token and the token endpoint are refused over plain
+    // HTTP. The tests that send either are about something else, so their
+    // request arrives as TLS. A test that wants plain HTTP passes HTTPS ''.
+    if (!isset($env['HTTPS'])
+        && (0 === stripos((string)($env['HTTP_AUTHORIZATION'] ?? ''), 'bearer')
+            || false !== strpos((string)strtok($uri, '?'), '/oauth/token'))
+    ) {
+        $env['HTTPS'] = 'on';
+    }
     $r = problemCgi($script, 'route', $env, $body);
 
     return [
