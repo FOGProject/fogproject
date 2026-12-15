@@ -3205,6 +3205,10 @@ msgid "Change the network settings of this server."
 msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
 
 #, fuzzy
+msgid "Change the node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Filtry widoczne dla wywołującego."
 
@@ -3785,6 +3789,10 @@ msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponowni
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "zostało uruchomione"
+
+#, fuzzy
+msgid "Copy the key now. It is shown once and never again."
+msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponownie wyświetlana."
 
 #, fuzzy
 msgid "Copy this secret now"
@@ -9539,6 +9547,10 @@ msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
 
 #, fuzzy
+msgid "New node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
 msgid "New script"
 msgstr "Opis"
 
@@ -12163,6 +12175,14 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 msgid "Refused: tried to set the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
+#, fuzzy
+msgid "Regenerate node key"
+msgstr "Usuń powiązanie"
+
+#, fuzzy
+msgid "Regenerate the node key"
+msgstr "Usuń powiązanie"
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr "Rejestruj — egzekwuj zgodność tożsamości; maszyna używająca adresu MAC innego komputera zostanie zarejestrowana jako nowa"
 
@@ -12322,6 +12342,10 @@ msgstr "Usuń oprogramowanie"
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
 msgstr "Usunąć instancję agenta dla %s? Agent przestanie się uwierzytelniać przy następnym połączeniu. Wróci na listę „Oczekujący agenci” i tylko administrator może go ponownie zatwierdzić."
+
+#, fuzzy
+msgid "Remove the node key"
+msgstr "Usuń powiązanie"
 
 msgid "Removed"
 msgstr "Usunięto"
@@ -16494,6 +16518,10 @@ msgstr "Węzeł zaakceptował hasło, ale nie zaakceptował klucza SSH FOG"
 msgid "The node did not answer on the network"
 msgstr "Węzeł nie odpowiadał przez sieć"
 
+#, fuzzy
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr "Klucz klienta FOG zmienił się od załadowania strony. Odśwież ją i sprawdź ponownie."
+
 msgid "The node refused the SSH login for"
 msgstr "Węzeł odmówił logowania SSH dla"
 
@@ -18067,6 +18095,14 @@ msgstr "Serwer udostępnia już ten certyfikat, a serwer WWW został przeładowa
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
 msgstr "Serwer zapisuje, kto logował się na jaki komputer i kiedy; nie ustawiono okresu przechowywania. Kliknij"
 
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes."
+msgstr ""
+
 msgid "This server's hostname, as its certificate names it."
 msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
 
@@ -19581,6 +19617,9 @@ msgstr ""
 #, fuzzy
 msgid "You can change only the sites you belong to"
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
+
+msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
