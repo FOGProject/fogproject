@@ -321,6 +321,8 @@ $expected = [
     'fileDeleteQueue.fdqStorageGroupID',
     'multicastSessions.msNFSGroupID',
     'multicastSessions.msSenderNode',
+    'multicastSessions.msNodeID',
+    'multicastSessions.msParentID',
     'nfsGroupMembers.ngmGroupID',
     // Group 6
     'tasks.taskHostID',

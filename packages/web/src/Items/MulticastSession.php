@@ -64,6 +64,10 @@ class MulticastSession extends FOGController
         'maxwait' => 'msMaxwait',
         'senderpid' => 'msSenderPID',
         'sendernode' => 'msSenderNode',
+        // The site node that sends the session, and the session it was split
+        // from. NULL for an ordinary session (#2892).
+        'nodeID' => 'msNodeID',
+        'parentID' => 'msParentID',
         'senderstart' => 'msSenderStart',
         'anon5' => 'msAnon5',
         'transferstart' => 'msTransferStart',
