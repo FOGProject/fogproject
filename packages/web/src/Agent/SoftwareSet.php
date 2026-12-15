@@ -216,14 +216,18 @@ class SoftwareSet extends FOGBase
      * Entries for a backend the agent cannot honor are left out too (see
      * sendable()).
      *
-     * @param Host $Host        the principal
-     * @param bool $allBackends whether the agent declared the feature
+     * @param Host   $Host        the principal
+     * @param bool   $allBackends whether the agent declared the feature
+     * @param string $ip          the agent's address, for the storage nodes
+     *                            that may serve a cached installer
      *
      * @return array
      */
-    public static function desired(Host $Host, $allBackends = false)
+    public static function desired(Host $Host, $allBackends = false, string $ip = '')
     {
         $entries = [];
+        // Read once per call, and only when an entry asks for a cache.
+        $candidates = null;
         list($loaded, $byID, $gets, $retained) = self::_resolvedSet(
             $Host,
             $allBackends
@@ -253,7 +257,14 @@ class SoftwareSet extends FOGBase
             ];
             // A WinGet entry that asks the server to cache its installer
             // carries the rewritten manifest, or why it is not ready.
-            $cache = SoftwareCache::entryCache($entry, $Software->get('cache'));
+            if (null === $candidates && $Software->get('cache')) {
+                $candidates = SoftwareCache::nodeCandidates($ip);
+            }
+            $cache = SoftwareCache::entryCache(
+                $entry,
+                $Software->get('cache'),
+                (array)$candidates
+            );
             if (null !== $cache) {
                 $entry['cache'] = $cache;
             }

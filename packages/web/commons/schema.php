@@ -16209,3 +16209,34 @@ $this->schema[] = [
     . "proxies whose X-Forwarded-Proto header is believed. Use the address "
     . "the server sees. Empty trusts none.','','API System')",
 ];
+// 569
+$this->schema[] = [
+    // The WinGet installer cache on storage nodes (#2874, slice 5b). One
+    // row per software entry and node record: which manifest (its SHA-256)
+    // the node holds every installer of, and whether its own web server
+    // served one back. The node writes it as the storage node database
+    // user, which the installer grants INSERT and UPDATE on this table. The
+    // main server offers a node to a host only for a row that is 'held',
+    // carries the current manifest hash and is fresh. Both foreign keys are
+    // declared in commons/schema-constraints.php (group 22).
+    "CREATE TABLE IF NOT EXISTS `softwareCacheNodes` ( "
+    . "`scnID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`scnSoftwareID` int(11) NOT NULL, "
+    . "`scnNodeID` int(11) NOT NULL, "
+    . "`scnManifestSHA256` char(64) NOT NULL DEFAULT '', "
+    . "`scnState` varchar(16) NOT NULL DEFAULT '', "
+    . "`scnMessage` varchar(255) NOT NULL DEFAULT '', "
+    . "`scnCheckedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`scnID`), "
+    . "UNIQUE KEY `scnSoftwareNode` (`scnSoftwareID`,`scnNodeID`), "
+    . "KEY `scnNodeID` (`scnNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // Off by default. INSERT IGNORE keeps an administrator's value if the
+    // step runs again. The description holds no apostrophe.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) VALUES "
+    . "('FOG_SOFTWARECACHE_NODES','Let storage nodes serve the cached WinGet "
+    . "installers to hosts in their network scope. Each node downloads them "
+    . "from this server and from the Microsoft CDN. (Default off)',"
+    . "'0','FOG Client')",
+];

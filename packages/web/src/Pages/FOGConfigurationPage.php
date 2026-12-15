@@ -6147,6 +6147,9 @@ class FOGConfigurationPage extends FOGPage
             'IMAGEVERIFYREPAIR' => true,
             // The chunk index (schema 532): a 1/0 flag, so a checkbox.
             'IMAGECHUNKINDEX' => true,
+            // Storage nodes serve the cached WinGet installers (schema 569,
+            // #2874): a 1/0 flag, so a checkbox.
+            'FOG_SOFTWARECACHE_NODES' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             // The sync replicator's kind switches (schema 511, 512 and 515).
             'SYNCREPLICATORSYNCPATHSENABLED' => true,

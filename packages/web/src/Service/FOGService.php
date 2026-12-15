@@ -66,6 +66,14 @@ abstract class FOGService extends FOGBase
     const START_FAILED_LAUNCH = 'launch';
     const START_FAILED_STDIN = 'stdin';
     /**
+     * The database user a storage-node install connects as: the schema
+     * default of FOG_STORAGENODE_MYSQLUSER, which the installer also writes
+     * for a node (lib/common/input.sh).
+     *
+     * @var string
+     */
+    const STORAGE_NODE_DB_USER = 'fogstorage';
+    /**
      * The path for the log
      *
      * @var string
@@ -216,6 +224,24 @@ abstract class FOGService extends FOGBase
                 'ip'
             )
         );
+    }
+    /**
+     * Is this a storage-node install: one that connects to the database as
+     * the storage node user? The setting FOG_STORAGENODE_MYSQLUSER, or its
+     * default, names that user. An install with no database user defined is
+     * not one.
+     *
+     * @return bool
+     */
+    protected static function isStorageNodeInstall()
+    {
+        $nodeUser = trim((string)self::getSetting('FOG_STORAGENODE_MYSQLUSER'));
+        return defined('DATABASE_USERNAME')
+            && in_array(
+                (string)DATABASE_USERNAME,
+                [$nodeUser, self::STORAGE_NODE_DB_USER],
+                true
+            );
     }
     /**
      * Checks if the node runnning this is indeed the master

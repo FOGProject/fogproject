@@ -472,6 +472,10 @@ $expected = [
     // The store statistics of the archive tier (schema 566, #2331, S6).
     // satellite, CASCADE: a row describes the store of one node.
     'imageArchiveStats.iasNodeID',
+    // Which node holds which cached WinGet manifest (schema 569, #2874).
+    // satellite, CASCADE: a row describes one entry on one node.
+    'softwareCacheNodes.scnSoftwareID',
+    'softwareCacheNodes.scnNodeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

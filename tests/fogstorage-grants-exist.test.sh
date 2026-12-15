@@ -87,6 +87,11 @@ printf '%s\n' "$dropped" | grep -qxF imagingLog \
     && ok "...and the schema does still drop it, so this test is testing something" \
     || bad "schema.php no longer drops imagingLog -- re-check this test's premise"
 
+# The software cache table (schema 569, #2874) is written by a storage node.
+printf '%s\n' "$granted" | grep -qxF softwareCacheNodes \
+    && ok "softwareCacheNodes is granted to fogstorage" \
+    || bad "softwareCacheNodes is not granted to fogstorage"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0

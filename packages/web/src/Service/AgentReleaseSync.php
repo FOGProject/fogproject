@@ -36,6 +36,8 @@ use FOG\Agent\SoftwareCache;
  *
  * Only the master node syncs. Agents poll the web tier, which reads the
  * master's directory, and a storage node's copy would be one nobody reads.
+ * A storage-node install runs one pass of its own instead: it pulls the
+ * WinGet installers the main server cached (SoftwareCache::mirror()).
  *
  * @category AgentReleaseSync
  * @package  FOGProject
@@ -52,6 +54,13 @@ class AgentReleaseSync extends FOGService
      */
     const IDLE_REPEAT = 900;
     /**
+     * The sync interval in seconds when the globalSetting is unset. The
+     * main server reads it to decide how old a node's row may be.
+     *
+     * @var int
+     */
+    const SLEEP_DEFAULT = 3600;
+    /**
      * Where to get the service's sleeptime.
      *
      * @var string
@@ -62,7 +71,7 @@ class AgentReleaseSync extends FOGService
      *
      * @var int
      */
-    public static $sleepdefault = 3600;
+    public static $sleepdefault = self::SLEEP_DEFAULT;
     /**
      * The last idle reason logged, and when.
      *
@@ -168,6 +177,12 @@ class AgentReleaseSync extends FOGService
             if ((int)self::getSetting('AGENTRELEASESYNCGLOBALENABLED') < 1) {
                 throw new \Exception(_('Agent release sync is globally disabled'));
             }
+            // A storage-node install does not run the main server's passes:
+            // it pulls the installers the main server cached (#2874).
+            if (self::isStorageNodeInstall()) {
+                $this->_nodeCachePass();
+                return;
+            }
             $this->checkIfNodeMaster();
         } catch (\Exception $e) {
             $this->_logIdle($e->getMessage());
@@ -175,6 +190,46 @@ class AgentReleaseSync extends FOGService
         }
         $this->_releasePass();
         $this->_cachePass();
+    }
+    /**
+     * The storage-node pass: pull the installers the main server cached and
+     * record that this node holds them (SoftwareCache::mirror()). Idle while
+     * FOG_SOFTWARECACHE_NODES is off or no node record is on this machine.
+     *
+     * @return void
+     */
+    private function _nodeCachePass()
+    {
+        try {
+            $counts = SoftwareCache::mirror(
+                function ($line) {
+                    self::outall(' * ' . $line);
+                }
+            );
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(' * %s: %s', _('Software cache pull failed'), $e->getMessage())
+            );
+            return;
+        }
+        if ('' !== $counts['idle']) {
+            $this->_logIdle($counts['idle']);
+            return;
+        }
+        if ($counts['downloaded'] + $counts['failed'] + $counts['pruned'] > 0) {
+            self::outall(
+                sprintf(
+                    ' * %s: %d %s, %d %s, %d %s',
+                    _('Software cache on this node'),
+                    $counts['downloaded'],
+                    _('downloaded'),
+                    $counts['failed'],
+                    _('failed'),
+                    $counts['pruned'],
+                    _('removed')
+                )
+            );
+        }
     }
     /**
      * The WinGet installer cache pass (FOGProject/fogproject#2236). It runs

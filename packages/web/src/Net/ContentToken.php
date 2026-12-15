@@ -274,6 +274,27 @@ class ContentToken extends FOGBase
      */
     public static function urlFor(string $ip, string $webroot): string
     {
+        return self::serviceUrl('https', $ip, $webroot, 'service/content.php');
+    }
+    /**
+     * The URL of a path under a node's web root.
+     *
+     * An IPv6 address is in brackets. An empty web root takes the
+     * FOG_WEB_ROOT setting, then 'fog', as FOGPage::webrootPath() does.
+     *
+     * @param string $scheme  http or https
+     * @param string $ip      the node address or name
+     * @param string $webroot the node's web root
+     * @param string $path    the path under the web root, no leading slash
+     *
+     * @return string
+     */
+    public static function serviceUrl(
+        string $scheme,
+        string $ip,
+        string $webroot,
+        string $path
+    ): string {
         $webroot = trim($webroot, '/');
         if ('' === $webroot) {
             $webroot = trim((string)FOGBase::getSetting('FOG_WEB_ROOT'), '/');
@@ -282,9 +303,11 @@ class ContentToken extends FOGBase
             $webroot = 'fog';
         }
         return sprintf(
-            'https://%s/%s/service/content.php',
+            '%s://%s/%s/%s',
+            $scheme,
             FOGBase::urlHost($ip),
-            $webroot
+            $webroot,
+            $path
         );
     }
     /**

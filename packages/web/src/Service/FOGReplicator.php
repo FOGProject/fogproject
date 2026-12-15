@@ -51,14 +51,6 @@ use FOG\Router\Route;
 abstract class FOGReplicator extends FOGService
 {
     /**
-     * The database user a storage-node install connects as: the schema
-     * default of FOG_STORAGENODE_MYSQLUSER, which the installer also writes
-     * for a node (lib/common/input.sh).
-     *
-     * @var string
-     */
-    const STORAGE_NODE_DB_USER = 'fogstorage';
-    /**
      * Is the service globally enabled.
      *
      * @var int
@@ -301,15 +293,9 @@ abstract class FOGReplicator extends FOGService
      */
     private function _purgeExpiredTransfers()
     {
-        // The setting, or its default, marks a storage-node install.
-        $nodeUser = trim((string)self::getSetting('FOG_STORAGENODE_MYSQLUSER'));
-        if (!defined('DATABASE_USERNAME')
-            || in_array(
-                (string)DATABASE_USERNAME,
-                [$nodeUser, self::STORAGE_NODE_DB_USER],
-                true
-            )
-        ) {
+        // The setting, or its default, marks a storage-node install. An
+        // install with no database user defined runs nothing either.
+        if (!defined('DATABASE_USERNAME') || self::isStorageNodeInstall()) {
             return;
         }
         try {

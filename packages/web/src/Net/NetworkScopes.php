@@ -13,6 +13,8 @@
 
 namespace FOG\Net;
 
+use FOG\Boot\FosTlsPin;
+use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 
 /**
@@ -1273,6 +1275,50 @@ class NetworkScopes
             );
         }
         return self::siteNodeIDs($scope, $addresses);
+    }
+    /**
+     * The site nodes of the network scope that holds an address, each one a
+     * node that can serve content from its own address: a valid record,
+     * enabled, with an address, and not this machine (a node on the main
+     * server gains nothing over the main server itself).
+     *
+     * @param string $ip the client's address
+     * @param array  $io seams: siteNodeIDs (default
+     *                   siteNodeIDsForAddress), node (an id to a StorageNode
+     *                   or null), isLocal (an address to a bool, default
+     *                   FosTlsPin::isLocalHost)
+     *
+     * @return StorageNode[] nodes by id, ascending
+     */
+    public static function siteNodesFor(string $ip, array $io = []): array
+    {
+        $io += [
+            'siteNodeIDs' => [self::class, 'siteNodeIDsForAddress'],
+            'node' => function (int $id) {
+                $node = new StorageNode($id);
+                return $node->isValid() ? $node : null;
+            },
+            'isLocal' => function (string $host): bool {
+                return FosTlsPin::isLocalHost($host);
+            },
+        ];
+        $nodes = [];
+        foreach (array_map('intval', $io['siteNodeIDs']($ip)) as $id) {
+            $node = $io['node']($id);
+            if (null === $node) {
+                continue;
+            }
+            $nodeIP = trim((string)$node->get('ip'));
+            if (1 !== (int)$node->get('isEnabled')
+                || '' === $nodeIP
+                || $io['isLocal']($nodeIP)
+            ) {
+                continue;
+            }
+            $nodes[$id] = $node;
+        }
+        ksort($nodes);
+        return $nodes;
     }
     /**
      * Whether a site storage node of a scope can serve a storage group.
