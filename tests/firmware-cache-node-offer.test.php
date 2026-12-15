@@ -400,5 +400,10 @@ $t->check(
     'an IPv6 node address is in brackets and passes the FOS rule',
     FWN_URL6 === $got && 1 === preg_match(FirmwareCache::NODE_URL, $got)
 );
+$got = $realUrl(['ip' => ' fd00::5 '], 'imaging');
+$t->check(
+    'a padded node address is trimmed (FOGBase::urlHost), not refused',
+    FWN_URL6 === $got
+);
 
 $t->finish();

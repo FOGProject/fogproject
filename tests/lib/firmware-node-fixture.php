@@ -30,11 +30,19 @@ function fwNodeStub(array $fields = [])
     ]) {
         private $_f;
 
+        /**
+         * @param array $f the node fields
+         */
         public function __construct(array $f)
         {
             $this->_f = $f;
         }
 
+        /**
+         * @param string $key the field name
+         *
+         * @return mixed the field value, or '' when it is not set
+         */
         public function get($key = '')
         {
             return $this->_f[$key] ?? '';
@@ -45,8 +53,7 @@ function fwNodeStub(array $fields = [])
 /**
  * The firmware cache URL of a node. An IPv6 address is in brackets, as
  * FOGBase::urlHost does it; an empty web root is fog. Nothing else is
- * cleaned, so a test can feed a
- * bad web root and see the offer refuse it.
+ * cleaned, so a test can feed a bad web root and see the offer refuse it.
  *
  * @param string $ip      the node address
  * @param string $webroot the node web root
@@ -56,6 +63,7 @@ function fwNodeStub(array $fields = [])
 function fwNodeUrl(string $ip, string $webroot)
 {
     $webroot = trim($webroot, '/');
+    $ip = trim($ip);
     $host = false !== filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)
         ? "[$ip]" : $ip;
     return "https://$host/" . ('' === $webroot ? 'fog' : $webroot)
