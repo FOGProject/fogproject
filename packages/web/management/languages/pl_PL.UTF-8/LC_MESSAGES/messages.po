@@ -910,6 +910,14 @@ msgstr ""
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
+#, fuzzy
+msgid "A database read failed"
+msgstr "Ładowanie bazy danych nie powiodło się"
+
+#, fuzzy
+msgid "A database write failed"
+msgstr "Zapis bazy danych nie powiódł się"
+
 msgid "A date and time as YYYY-MM-DD HH:MM:SS, in the server time zone, with no zone suffix. It is not RFC 3339. A NULL column answers null or an empty string."
 msgstr ""
 
@@ -2198,6 +2206,9 @@ msgstr "Obraz o tej nazwie już istnieje!"
 msgid "An independent FOG server that holds an image transfer token can pull this image."
 msgstr ""
 
+msgid "An installer name is not a SHA-256 name"
+msgstr ""
+
 #, fuzzy
 msgid "An integer, a string or an object."
 msgstr "Nasłuch musi być tablicą lub obiektem"
@@ -3145,6 +3156,10 @@ msgstr "Nie można odczytać katalogu"
 #, php-format
 msgid "Cannot read the folder %s, so it is not listed."
 msgstr ""
+
+#, fuzzy
+msgid "Cannot record the software cache state"
+msgstr "Nie udało się zapisać przyznanych zasobów docelowych"
 
 #, php-format
 msgid "Cannot select %s field(s): %s"
@@ -9788,6 +9803,10 @@ msgid "No disk health has been reported for this host."
 msgstr "ale ostatnio wystąpił błąd na tym komputerze"
 
 #, fuzzy
+msgid "No enabled storage node record is on this machine"
+msgstr "Do tego obrazu nie przypisano grup magazynów"
+
+#, fuzzy
 msgid "No error report was recorded for this task."
 msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
@@ -13746,6 +13765,9 @@ msgstr "Węzeł jest niedostępny"
 msgid "Services"
 msgstr "Usługa"
 
+msgid "Serving the software cache from storage nodes is off (FOG_SOFTWARECACHE_NODES)"
+msgstr ""
+
 #, fuzzy
 msgid "Session"
 msgstr "ID sesji"
@@ -14394,6 +14416,14 @@ msgstr "Dodano: oprogramowanie!"
 
 msgid "Software cache"
 msgstr ""
+
+#, fuzzy
+msgid "Software cache on this node"
+msgstr "przede mną na tym węźle"
+
+#, fuzzy
+msgid "Software cache pull failed"
+msgstr "Aktualizacja oprogramowania nie powiodła się!"
 
 msgid "Software cache sync failed"
 msgstr ""
@@ -15489,6 +15519,9 @@ msgstr "Przed aktualizacją tej wtyczki trzeba zaktualizować schemat FOG: nie i
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+msgid "The FOG server recorded no manifest hash"
+msgstr ""
+
 msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
 msgstr ""
 
@@ -16491,6 +16524,10 @@ msgstr "nie można odczytać pliku"
 msgid "The manifest does not match the grant"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 
+#, fuzzy
+msgid "The manifest does not match the hash the FOG server recorded"
+msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
+
 msgid "The manifest does not match the versionData hash"
 msgstr ""
 
@@ -16502,6 +16539,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The manifest names a path that is not safe"
+msgstr "Obraz nie jest włączony."
+
+#, fuzzy
+msgid "The manifest path is not a safe CDN path"
 msgstr "Obraz nie jest włączony."
 
 #, fuzzy, php-format
@@ -16633,6 +16674,10 @@ msgstr "Węzeł zaakceptował hasło, ale nie zaakceptował klucza SSH FOG"
 
 msgid "The node did not answer on the network"
 msgstr "Węzeł nie odpowiadał przez sieć"
+
+#, fuzzy
+msgid "The node does not serve"
+msgstr "Obraz nie istnieje."
 
 #, fuzzy
 msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
@@ -17267,6 +17312,10 @@ msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
+
+#, fuzzy
+msgid "The software cache pass could not read its entries"
+msgstr "Nie udało się rozpakować archiwum."
 
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""

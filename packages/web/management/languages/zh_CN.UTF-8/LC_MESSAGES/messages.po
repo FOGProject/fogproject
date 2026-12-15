@@ -908,6 +908,14 @@ msgstr ""
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
+#, fuzzy
+msgid "A database read failed"
+msgstr "数据库更新失败"
+
+#, fuzzy
+msgid "A database write failed"
+msgstr "数据库更新失败"
+
 msgid "A date and time as YYYY-MM-DD HH:MM:SS, in the server time zone, with no zone suffix. It is not RFC 3339. A NULL column answers null or an empty string."
 msgstr ""
 
@@ -2335,6 +2343,9 @@ msgstr "使用此名称的主机名已经存在。"
 msgid "An independent FOG server that holds an image transfer token can pull this image."
 msgstr ""
 
+msgid "An installer name is not a SHA-256 name"
+msgstr ""
+
 msgid "An integer, a string or an object."
 msgstr ""
 
@@ -3353,6 +3364,10 @@ msgstr "无法创建管理单元工作"
 #, php-format
 msgid "Cannot read the folder %s, so it is not listed."
 msgstr ""
+
+#, fuzzy
+msgid "Cannot record the software cache state"
+msgstr "无法读取tmp文件。"
 
 #, php-format
 msgid "Cannot select %s field(s): %s"
@@ -10726,6 +10741,10 @@ msgid "No disk health has been reported for this host."
 msgstr "是开放的，但最近没有这个主机"
 
 #, fuzzy
+msgid "No enabled storage node record is on this machine"
+msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
 msgid "No error report was recorded for this task."
 msgstr "没有与此主机关联snapins"
 
@@ -14998,6 +15017,9 @@ msgstr "没有可用的散列"
 msgid "Services"
 msgstr "服务"
 
+msgid "Serving the software cache from storage nodes is off (FOG_SOFTWARECACHE_NODES)"
+msgstr ""
+
 #, fuzzy
 msgid "Session"
 msgstr "会话名称"
@@ -15749,6 +15771,14 @@ msgstr "打印机名称"
 #, fuzzy
 msgid "Software cache"
 msgstr "打印机名称"
+
+#, fuzzy
+msgid "Software cache on this node"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Software cache pull failed"
+msgstr "打印机更新失败！"
 
 #, fuzzy
 msgid "Software cache sync failed"
@@ -16977,6 +17007,9 @@ msgstr ""
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+msgid "The FOG server recorded no manifest hash"
+msgstr ""
+
 msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
 msgstr ""
 
@@ -17991,6 +18024,10 @@ msgid "The manifest does not match the grant"
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The manifest does not match the hash the FOG server recorded"
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "The manifest does not match the versionData hash"
 msgstr "方法不存在"
 
@@ -18003,6 +18040,10 @@ msgstr "私钥不可读"
 
 #, fuzzy
 msgid "The manifest names a path that is not safe"
+msgstr "方法不存在"
+
+#, fuzzy
+msgid "The manifest path is not a safe CDN path"
 msgstr "方法不存在"
 
 #, fuzzy, php-format
@@ -18135,6 +18176,10 @@ msgstr ""
 
 msgid "The node did not answer on the network"
 msgstr ""
+
+#, fuzzy
+msgid "The node does not serve"
+msgstr "方法不存在"
 
 msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
 msgstr ""
@@ -18774,6 +18819,10 @@ msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
+
+#, fuzzy
+msgid "The software cache pass could not read its entries"
+msgstr "无法读取临时文件"
 
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
