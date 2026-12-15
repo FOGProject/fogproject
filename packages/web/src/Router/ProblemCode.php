@@ -100,6 +100,7 @@ class ProblemCode extends FOGBase
                 'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],
                 'auth.out_of_scope' => [403, _('The object is outside your scope')],
                 'auth.network_denied' => [403, _('Access from this network is denied')],
+                'auth.tls_required' => [403, _('A Bearer token needs HTTPS')],
                 'validation.required' => [400, _('A required field is empty')],
                 'validation.invalid' => [400, _('A field value is not valid')],
                 'validation.unknown_field' => [400, _('Unknown field')],

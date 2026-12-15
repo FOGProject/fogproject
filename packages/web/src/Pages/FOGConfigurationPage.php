@@ -29,6 +29,7 @@ use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\OAuthClient;
 use FOG\Items\RecycleBin;
+use FOG\Items\Role;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\User;
@@ -6157,6 +6158,9 @@ class FOGConfigurationPage extends FOGPage
             'FOG_TASKING_ADV_WOL_ENABLED' => true,
             'FOG_TASKING_ADV_DEBUG_ENABLED' => true,
             'FOG_API_ENABLED' => true,
+            // Accept a Bearer token on /api/v1 over plain HTTP (schema 568):
+            // a 1/0 flag, so a checkbox.
+            'FOG_API_ALLOW_HTTP' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,
@@ -6998,8 +7002,39 @@ class FOGConfigurationPage extends FOGPage
                     $row['settingValue']
                 );
         }
-        return $input;
-        return $input;
+        return $input . self::_apiHttpNote($row['settingKey']);
+    }
+    /**
+     * The warning under the plain-HTTP API settings (schema 568).
+     *
+     * Names the risk before an administrator turns the setting on. Each
+     * sentence is its own msgid.
+     *
+     * @param string $key The setting key.
+     *
+     * @return string The HTML, or '' for any other setting.
+     */
+    private static function _apiHttpNote($key)
+    {
+        if ('FOG_API_ALLOW_HTTP' === $key) {
+            $lines = [
+                _('Turning this on lets a Bearer token cross the network in clear text.'),
+                _('Anyone on the path can read it and use it until it expires or you revoke it.'),
+                _('The token endpoint (oauth/token) refuses plain HTTP whatever this setting says.'),
+            ];
+        } elseif ('FOG_API_TRUSTED_PROXIES' === $key) {
+            $lines = [
+                _('Use this when a TLS proxy sits in front of FOG and forwards plain HTTP.'),
+                _('List each proxy address as the server sees it.'),
+                _('An IPv4-mapped address, such as ::ffff:10.0.0.5, does not match an IPv4 entry.'),
+                _('The proxy must overwrite X-Forwarded-Proto, not append to it.'),
+            ];
+        } else {
+            return '';
+        }
+        return '<div class="form-text text-muted">'
+            . implode(' ', array_map(['Initiator', 'e'], $lines))
+            . '</div>';
     }
     /**
      * Resolves a posted settings key to a globalSettings row id.
@@ -7137,6 +7172,30 @@ class FOGConfigurationPage extends FOGPage
                         break;
                     case 'FOG_API_TOKEN':
                         $set = base64_decode($set);
+                        break;
+                    case 'FOG_API_TRUSTED_PROXIES':
+                        // The proxies whose X-Forwarded-Proto is believed
+                        // (schema 568). Refused rather than stored when an
+                        // entry is bad, and a /0 entry would trust every
+                        // address, so it is refused too.
+                        try {
+                            $set = Role::normalizeNetworks($set ?? '');
+                        } catch (\InvalidArgumentException $e) {
+                            throw new \Exception(
+                                $name . ' ' . $e->getMessage()
+                            );
+                        }
+                        foreach (Role::splitNetworks($set) as $entry) {
+                            $prefix = explode('/', $entry, 2)[1] ?? null;
+                            if (null !== $prefix && 0 === (int)$prefix) {
+                                throw new \Exception(
+                                    $name . ' ' . sprintf(
+                                        _('%s would trust every address.'),
+                                        $entry
+                                    )
+                                );
+                            }
+                        }
                         break;
                     case DebugSshKeys::SETTING:
                         // Root SSH on every debug task (#2193): only public

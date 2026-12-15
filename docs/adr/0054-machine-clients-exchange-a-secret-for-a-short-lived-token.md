@@ -218,7 +218,7 @@ These are named per the maintainer's rule:
 - **Minted tokens stay.** An admin can still mint a long-lived token for the same API-only user. This ADR adds short-lived tokens, and it does not take the long-lived ones away. Accepted as today's behavior.
 - **A scope removed from the client** takes effect at the next issue. An issued token keeps its scopes until it expires, one hour at most. A permission removed from the user takes effect on the next request (`TokenScope`). A disable, delete or rotate is immediate (D6).
 - **Powerful scopes outside the exclusions can be granted**, for example `postdownload.edit`, `bootpin.reveal`, `fossecret.*`, `storagenode.*` and `webhook.*`, as a Phase 1 token can carry them today. The list is a denylist on purpose, because the approval says "reuse Phase 1 scopes". Decision for the maintainer: keep the denylist now; an allowlist would be a later change.
-- **HTTPS is not enforced** for this endpoint, the same as for Bearer today. A scorecard row records the gap.
+- **HTTPS is enforced for this endpoint** (scorecard row 44, RFC 6749 section 3.2). `/api/v1/oauth/token` over plain HTTP answers 400 `invalid_request` before any credential is read, and `FOG_API_ALLOW_HTTP` does not lift it. The same setting governs a Bearer token on the other `/api/v1` routes: over plain HTTP it answers 403 `auth.tls_required` unless an administrator sets `FOG_API_ALLOW_HTTP` to 1. A request is HTTPS when the server sets `HTTPS`, or when `REMOTE_ADDR` is in `FOG_API_TRUSTED_PROXIES` and every `X-Forwarded-Proto` value is `https`. The unversioned routes still accept plain HTTP and send a `Deprecation` header.
 
 ## Verification
 

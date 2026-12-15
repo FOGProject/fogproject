@@ -559,6 +559,35 @@ class OAuthToken extends FOGBase
     }
 
     /**
+     * Refuses a token request that did not arrive over HTTPS (RFC 6749
+     * section 3.2). RFC 6749 section 5.2: 400 invalid_request.
+     *
+     * Route calls it before it reads any credential, and FOG_API_ALLOW_HTTP
+     * does not lift it: the setting governs a Bearer token on the other
+     * routes, never the secret exchange. No audit row is written: no client
+     * was identified and nothing was presented for judgment. It is not
+     * _fail(), which audits.
+     *
+     * @return void
+     */
+    public static function refuseInsecure()
+    {
+        header('Cache-Control: no-store');
+        header('Pragma: no-cache');
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            json_encode(
+                [
+                    'error' => 'invalid_request',
+                    'error_description' => _('The token endpoint accepts requests over HTTPS only.')
+                ],
+                JSON_UNESCAPED_SLASHES
+            ),
+            'application/json'
+        );
+    }
+
+    /**
      * Checks the live-token cap and stores one token, under a lock on the
      * client row.
      *

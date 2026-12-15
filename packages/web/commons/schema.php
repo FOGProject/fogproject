@@ -16190,3 +16190,22 @@ $this->schema[] = [
     . "SELECT DISTINCT `rpRoleID`, 'agent.revoke' FROM `rolePermissions` "
     . "WHERE `rpName` IN ('host.delete','host.edit','host.*')",
 ];
+// 568
+$this->schema[] = [
+    // A Bearer token over plain HTTP (scorecard row 44, RFC 6749 section
+    // 3.2). FOG_API_ALLOW_HTTP is a 1/0 flag, off by default: /api/v1
+    // refuses a Bearer token over plain HTTP with 403 auth.tls_required
+    // until an administrator turns it on. FOG_API_TRUSTED_PROXIES lists the
+    // reverse proxies whose X-Forwarded-Proto is believed; empty trusts
+    // none. INSERT IGNORE keeps an administrator's value if the step runs
+    // again. The descriptions hold no apostrophe: each value is a
+    // single-quoted SQL literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_API_ALLOW_HTTP','Accept a Bearer token on /api/v1 over plain "
+    . "HTTP. Off refuses it with 403. (Default off)','0','API System'),"
+    . "('FOG_API_TRUSTED_PROXIES','Addresses or CIDR ranges of the reverse "
+    . "proxies whose X-Forwarded-Proto header is believed. Use the address "
+    . "the server sees. Empty trusts none.','','API System')",
+];

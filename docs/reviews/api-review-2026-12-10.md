@@ -349,7 +349,7 @@ Totals: 19 Closed, 10 Closed on v1, 4 By design, 23 Open, 0 Unverified.
 | 41 | `GET /logfiles/{id}` documented as an object | Closed | #2778, 469d6db67f. Document fix |
 | 42 | `?expand` counters not in the schema | Closed | #2778, 469d6db67f. Document fix |
 | 43 | `POST /group/join` with a non-array `hosts` | Open | Route frozen; not changed. No issue |
-| 44 | HTTPS not enforced | Open | Recorded by ADR 0054; same as Bearer. No issue |
+| 44 | HTTPS not enforced | Closed in 1.7.2 (this PR) | v1 refuses a Bearer token and `oauth/token` over plain HTTP; unversioned sends `Deprecation`. Schema 568 |
 | 45 | Client protocol paths still move an owned extra MAC | Open | Out of scope of #2798. No issue |
 | 46 | The owned-MAC 409 is not site-scoped | By design | The scorecard row says "Open by design". The MAC index is global |
 | 47 | The owned-MAC check is check-then-write | Open | The unique index is the last guard. No issue |

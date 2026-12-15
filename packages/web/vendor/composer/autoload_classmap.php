@@ -467,6 +467,7 @@ return array(
     'FOG\\Router\\Deprecation' => $baseDir . '/src/Router/Deprecation.php',
     'FOG\\Router\\ETag' => $baseDir . '/src/Router/ETag.php',
     'FOG\\Router\\HTTPResponseCodes' => $baseDir . '/src/Router/HTTPResponseCodes.php',
+    'FOG\\Router\\HttpsOnly' => $baseDir . '/src/Router/HttpsOnly.php',
     'FOG\\Router\\Idempotency' => $baseDir . '/src/Router/Idempotency.php',
     'FOG\\Router\\LongestFirstRouteParser' => $baseDir . '/src/Router/LongestFirstRouteParser.php',
     'FOG\\Router\\OAuthToken' => $baseDir . '/src/Router/OAuthToken.php',
