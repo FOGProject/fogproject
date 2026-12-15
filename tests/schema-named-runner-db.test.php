@@ -191,6 +191,27 @@ $t->check('_runStatement: the error text has the step ID and the statement', fal
 $sink->reset();
 $t->check('_runStatement: a callable string result fails', false === $exec(function () { return 'nope'; }, 5, []) && 1 === $sink->count());
 
+// A guard reads the columns an earlier step added in the same run. The first
+// step reads the column list (so it is kept) and then adds a column; the
+// second step's guard must see that column. With the list kept from before,
+// the second step skips its INSERT.
+$pdo->exec('CREATE TABLE `t_memo` (`a` int)');
+$files[] = namedFixture(
+    "[['id' => 'gh12-add', 'run' => function (): array {"
+    . " \\FOG\\Db\\DatabaseManager::tableColumns('t_memo');"
+    . " return ['ALTER TABLE `t_memo` ADD `b` int']; }],"
+    . " ['id' => 'gh13-use', 'run' => function (): array {"
+    . " return in_array('b', \\FOG\\Db\\DatabaseManager::tableColumns('t_memo'), true)"
+    . " ? ['INSERT INTO `t_memo` (`a`, `b`) VALUES (1, 2)'] : []; }]]"
+);
+$sink->reset();
+$out = Schema::runNamedSteps($exec);
+$t->check(
+    'a guard sees the column an earlier step added in the same run',
+    ['gh12-add', 'gh13-use'] === $out['ran']
+    && 1 === (int)$pdo->query('SELECT COUNT(*) FROM `t_memo` WHERE `b` = 2')->fetchColumn()
+);
+
 foreach ($files as $f) {
     unlink($f);
 }

@@ -1766,6 +1766,9 @@ class Schema extends FOGController
             }
         }
         foreach ($status['pending'] as $id) {
+            // An earlier step, positional or named, may have changed the
+            // columns. The step's guard must not read a list kept from before.
+            \FOG\Db\DatabaseManager::forgetTableColumns();
             try {
                 $statements = $byId[$id]['run']();
             } catch (\Throwable $e) {
