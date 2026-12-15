@@ -871,7 +871,16 @@ class TaskQueue extends TaskingElement
             // stays safe: the other server falls back to the delete below.
             $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
             $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
-            $claim = '' === $machineId ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
+            // #2857: the owner file's existence is read FIRST, and its text
+            // only when it exists. Read the other way round, an owner that
+            // another machine published between the two reads would look
+            // like a free folder and be taken as ours.
+            $owned = '' !== $machineId && \FOG\Util\ImageArchiveStore::remoteOwnerExists(
+                self::$FOGSSH,
+                (string)$this->StorageNode->get('ftppath'),
+                $serverDir
+            );
+            $claim = !$owned ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
                 self::$FOGSSH,
                 (string)$this->StorageNode->get('ftppath'),
                 $serverDir,
@@ -892,11 +901,7 @@ class TaskQueue extends TaskingElement
                 $archiveError = 'the FOG_UUID setting gives no archive folder name';
             } elseif ('' === $machineId) {
                 $archiveError = 'the storage node machine id could not be read';
-            } elseif (!\FOG\Util\ImageArchiveStore::remoteOwnerExists(
-                self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
-                $serverDir
-            )) {
+            } elseif (!$owned) {
                 // #2857: only the node service writes the owner file. Without
                 // it nothing can ingest a pending folder (storage with no
                 // hard links never can), so the copy would pile up there.

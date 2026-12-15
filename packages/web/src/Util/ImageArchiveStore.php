@@ -421,8 +421,8 @@ class ImageArchiveStore
         if (!is_string($dir)) {
             return null;
         }
-        clearstatcache();
-        if (!is_link($dir . '/' . self::OWNER) && !file_exists($dir . '/' . self::OWNER)) {
+        // ownerExists() is the one test for the owner file's presence.
+        if (!self::ownerExists($root, $serverDir)) {
             return null;
         }
         $fh = self::_openRegular($dir . '/' . self::OWNER);
@@ -507,8 +507,7 @@ class ImageArchiveStore
             return false;
         }
         $owner = $dir . '/' . self::OWNER;
-        clearstatcache();
-        if (!is_link($owner) && !file_exists($owner)) {
+        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
             try {
                 $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
             } catch (\RuntimeException $e) {
@@ -563,8 +562,7 @@ class ImageArchiveStore
             self::_close($out, $tmp);
             $out = null;
             $linked = @link($tmp, $owner);
-            clearstatcache();
-            if (!$linked && !is_link($owner) && !file_exists($owner)) {
+            if (!$linked && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
                 throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
             }
         } finally {

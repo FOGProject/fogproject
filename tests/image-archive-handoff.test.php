@@ -108,7 +108,13 @@ eval(
     . '  public static $failMkdir = false; public static $failDelete = false;'
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
-    . '  public function exists($p) { return isset(self::$paths[$p]) || isset(self::$files[$p]); }'
+    // $flip: a path that does not exist on its first look and does after, as
+    // an owner file another machine publishes between two reads (#2857).
+    . '  public static $flip = ""; public static $flipSeen = false;'
+    . '  public function exists($p) {'
+    . '    if ("" !== self::$flip && $p === self::$flip && !self::$flipSeen) { self::$flipSeen = true; return false; }'
+    . '    return isset(self::$paths[$p]) || isset(self::$files[$p]);'
+    . '  }'
     . '  public function delete($p) {'
     . '    self::$log[] = "delete $p";'
     . '    if (self::$failDelete && isset(self::$paths[$p])) { return false; }'
@@ -412,6 +418,25 @@ $t->check(
 $t->check(
     'setting 2, no owner file: ONE PARTIAL, naming that the storage node has not claimed its archive folder yet',
     onePartial(['not archived', 'is deleted', 'the storage node has not claimed its archive folder yet'])
+);
+// An owner file another machine publishes between the two reads (#2857): the
+// existence check is first, so the folder is not taken as ours.
+\FOGTest\Ssh::$flip = $owner;
+\FOGTest\Ssh::$flipSeen = false;
+$error = runArchive(
+    2,
+    [],
+    [],
+    ['/etc/machine-id' => "node-machine-1\n", $owner => "test-uuid other-machine other-host\n"]
+);
+\FOGTest\Ssh::$flip = '';
+$t->check(
+    'setting 2, an owner of another machine appears between the two reads: the copy is deleted, no row, no rename into pending',
+    '' === $error
+        && [] === \FOGTest\ImageArchive::$rows
+        && !isset(\FOGTest\Ssh::$paths[$pending])
+        && [] === preg_grep('/-> ' . preg_quote($pending, '/') . '$/', \FOGTest\Ssh::$log)
+        && onePartial(['not archived', 'is deleted'])
 );
 // The machine id comes from the first file that gives one.
 $error = runArchive(2, [], [], ['/etc/machine-id' => "\n", '/var/lib/dbus/machine-id' => "dbus-id\n", $owner => "test-uuid dbus-id h\n"]);

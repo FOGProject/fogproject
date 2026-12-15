@@ -223,6 +223,7 @@ eval(
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
+    . "    public \$archiveMntLogged = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -643,12 +644,23 @@ mkdir($bare);
 // #2857: with the archive on but no .mntcheck (the installer's mount marker),
 // the storage may be an empty mountpoint, so the pass starts no claim child
 // and makes no folder.
+\FOGTestArchive\Svc::$log = [];
 $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
     'the archive on and no .mntcheck in the ftppath: no claim child starts and no folder is created',
     null === $svc->chunkIndexProc && [] === array_diff((array)scandir($bare), ['.', '..'])
 );
+$mntLines = function () {
+    return count(preg_grep('/Archive step skipped on .*no \.mntcheck file \(is the storage mounted\?\)/', \FOGTestArchive\Svc::$log));
+};
+$t->check('the missing .mntcheck is logged once on that pass', 1 === $mntLines());
+$svc->pass();
+$t->check('the missing .mntcheck is not logged again on the next pass', 1 === $mntLines());
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY + 60;
+$svc->pass();
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check('the missing .mntcheck is logged again an hour later', 2 === $mntLines());
 // The marker is there from here on.
 touch($bare . '/.mntcheck');
 // The archive is off here (#2857): with it on, the pass claims the folder.
@@ -747,6 +759,30 @@ $t->check(
 );
 chmod($noclaim . '/.chunks/fog-aivA', 0755);
 
+// A claim that cannot start at all (here: no setpriv, so startChunkIndex()
+// returns false before any child) also waits the hour, and logs no hard-link
+// line, as no child ran.
+$nostart = $work . '/nostart';
+mkdir($nostart);
+touch($nostart . '/.mntcheck');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 8, 'ftppath' => $nostart, 'name' => 'n8']];
+$savedSetpriv = \FOGTestArchive\Svc::$setpriv;
+\FOGTestArchive\Svc::$setpriv = null;
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$t->check(
+    'a claim that cannot start: no child, the ftppath is remembered, and no hard-link line is logged',
+    null === $job && null === $svc->chunkIndexProc && isset($svc->archiveClaimFailed[$nostart])
+        && [] === preg_grep('/hard links/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$setpriv = $savedSetpriv;
+$job = aivCycle($svc);
+$t->check(
+    'a claim that could not start is not retried on the next pass, even though it could start now',
+    null === $job && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($nostart), ['.', '..', '.mntcheck'])
+);
+
 // Storage not mounted: the ftppath is there, .chunks/fog-aivA/pending is not. A
 // pending row is not marked broken for it; it waits.
 $unmounted = $work . '/unmounted';
@@ -757,6 +793,17 @@ $svc = new \FOGTestArchive\Svc();
 $svc->pass();
 $t->check(
     'with no .chunks/fog-aivA/pending at all (not mounted), a pending row stays pending, and no folder or child is made',
+    ['pending', '.chunks/fog-aivA/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
+        && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($unmounted), ['.', '..'])
+);
+// The same fixture with the archive off: the pass settles the row, and the
+// settle's own not-mounted rule keeps it pending (#2857 did not touch it).
+aivGlobalKeep(0);
+$svc = new \FOGTestArchive\Svc();
+$svc->pass();
+aivGlobalKeep(2);
+$t->check(
+    'the archive off and the same not-mounted storage: the pending row stays pending, no folder or child is made',
     ['pending', '.chunks/fog-aivA/pending/img17.gen1', 0] === rowOf($pdo, $rowU)
         && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($unmounted), ['.', '..'])
 );

@@ -130,10 +130,16 @@ class ImageVerify extends FOGService
      * ['proc' => the proc_open() handle, 'stderr' => its stderr pipe (not
      * blocking), 'log' => its log lines (see _chunkIndexLog()), 'node' and
      * 'image' => the ids (image 0 for a sweep), 'buffer' => the start of a
-     * stderr line not ended yet, 'job' => the archive job it runs (#2331):
-     * ['kind' => 'ingest', 'id' => the imageArchive row, 'imageID' and
-     * 'generation' => int, 'ftppath' => string] or ['kind' => 'sweep',
-     * 'ftppath' => string], or null for the chunk index].
+     * stderr line not ended yet, 'job' => the archive job it runs (#2331),
+     * or null for the chunk index. The job kinds and what each carries:
+     * - 'ingest': 'id' => the imageArchive row, 'imageID' and 'generation'
+     *   => int, 'ftppath' and 'serverDir' => string;
+     * - 'sweep': 'ftppath' => string;
+     * - 'claim' (#2857): 'ftppath' => string;
+     * - 'place': 'id' => the imageRestore row, 'ftppath' and 'serverDir'
+     *   => string;
+     * - 'restore': 'id' => the imageRestore row, 'ftppath' and 'serverDir'
+     *   => string].
      *
      * The archive jobs and the chunk index share this one place: at most
      * one child runs on the machine.
@@ -183,6 +189,14 @@ class ImageVerify extends FOGService
      * @var int[]
      */
     protected $archiveClaimFailed = [];
+    /**
+     * When the pass last logged the missing .mntcheck of each ftppath
+     * (#2857): ftppath => unix time. The line is logged once per
+     * ImageArchiveStore::CLAIM_RETRY, not once per pass. In memory only.
+     *
+     * @var int[]
+     */
+    protected $archiveMntLogged = [];
     /**
      * The inputs of the last archive sweep started per ftppath: ftppath =>
      * [hash of its keep list, hash of its pending folders to delete]. A
@@ -1313,8 +1327,20 @@ class ImageVerify extends FOGService
                     // installer's mount marker (.mntcheck, which FOS also
                     // needs) must be there, or the claim would make the
                     // folder on the disk under an empty mountpoint. Nothing
-                    // starts and nothing is logged for it.
+                    // starts; one line per ftppath per hour says why.
                     if (!is_file(rtrim($ftppath, '/') . '/.mntcheck')) {
+                        if (time() - ($this->archiveMntLogged[$ftppath] ?? 0) >= ImageArchiveStore::CLAIM_RETRY) {
+                            $this->archiveMntLogged[$ftppath] = time();
+                            self::outall(
+                                sprintf(
+                                    ' * %s',
+                                    sprintf(
+                                        _('Archive step skipped on %s: no .mntcheck file (is the storage mounted?)'),
+                                        addcslashes($ftppath, "\0..\37\177")
+                                    )
+                                )
+                            );
+                        }
                         continue;
                     }
                     if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
@@ -1371,14 +1397,18 @@ class ImageVerify extends FOGService
         }
         // A path can hold a control character, which would forge a log line.
         $path = addcslashes((string)$ftppath, "\0..\37\177");
-        return $this->startChunkIndex(
+        $started = $this->startChunkIndex(
             $ftppath,
             ['archive-claim', $serverDir, $uuid],
             [
                 'subject' => sprintf(_('archive claim of %s'), $path),
                 'started' => sprintf(_('Archive folder claim started for %s'), $path),
                 'done' => sprintf(_('Archive folder claimed on %s'), $path),
-                'failed' => sprintf(
+                // 'failed' is the line of a start that did not happen (the
+                // early returns of startChunkIndex()); 'exited' is the line
+                // of a child that ran and exited non-zero.
+                'failed' => sprintf(_('Archive folder claim could not start for %s'), $path),
+                'exited' => sprintf(
                     _('Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)'),
                     $path
                 )
@@ -1387,6 +1417,12 @@ class ImageVerify extends FOGService
             0,
             ['kind' => 'claim', 'ftppath' => $ftppath]
         );
+        // The child is not busy here (checked above), so a false return is a
+        // start failure: it waits the hour too, like a failed child.
+        if (!$started) {
+            $this->archiveClaimFailed[$ftppath] = time();
+        }
+        return $started;
     }
     /**
      * Copies the store statistics of one ftppath into imageArchiveStats
@@ -2444,7 +2480,7 @@ class ImageVerify extends FOGService
             self::outall(
                 sprintf(
                     ' * %s (%d)',
-                    $child['log']['failed'],
+                    $child['log']['exited'] ?? $child['log']['failed'],
                     (int)$status['exitcode']
                 )
             );

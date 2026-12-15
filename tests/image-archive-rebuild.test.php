@@ -126,6 +126,7 @@ eval(
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
+    . "    public \$archiveMntLogged = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
