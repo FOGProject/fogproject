@@ -165,15 +165,19 @@ return [
             // first, so a second run changes nothing.
             'id' => 'gh2892-multicast-site-node',
             'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
                 // True when the information_schema query finds a row.
-                $exists = static function (string $sql): bool {
-                    $res = self::$DB->query($sql);
+                $exists = static function (string $sql) use ($db): bool {
+                    $res = $db->query($sql);
                     return 0 < (int)$res->fetch()->get('c');
                 };
                 // Run one ALTER and return true, or the error text.
-                $alter = static function (string $sql) {
-                    $res = self::$DB->query($sql);
-                    return false === $res->error ? true : (string)self::$DB->error;
+                $alter = static function (string $sql) use ($db) {
+                    $res = $db->query($sql);
+                    return false === $res->error ? true : (string)$db->error;
                 };
                 $addColumn = static function (string $column) use ($exists, $alter) {
                     return static function () use ($column, $exists, $alter) {

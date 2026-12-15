@@ -38,7 +38,7 @@ class MulticastTask extends FOGService
      *
      * @param string $root            root to look for items
      * @param int    $myStorageNodeID this services storage id
-     * @param string $queuedStates    The queued states.
+     * @param string|array $queuedStates The queued states.
      *
      * @return array
      */
@@ -490,7 +490,7 @@ class MulticastTask extends FOGService
     /**
      * The multicast session class
      *
-     * @var object
+     * @var MulticastSession|null
      */
     private $_MultiSess;
     /**
