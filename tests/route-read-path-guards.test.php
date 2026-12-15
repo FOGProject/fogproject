@@ -338,6 +338,14 @@ function child($case, $body)
 FogTestHarness::boot('read-path');
 $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
+$groupFixtureWarnings = 0;
+set_error_handler(static function ($level, $message) use (&$groupFixtureWarnings) {
+    if (preg_match('/^Undefined array key "(?:gmHostID|gmGroupID|groupID|groupName)"$/', $message)) {
+        $groupFixtureWarnings++;
+    }
+    // Report warnings normally, including the ones this check counts.
+    return false;
+}, E_WARNING);
 
 /**
  * A hook standing in for a plugin that declares its own secrets.
@@ -946,6 +954,15 @@ function siteScenario($db, array $tables, array $perms)
             }
             return $out;
         }
+        // Host-group priming uses the raw-query fixture, and its group query
+        // can contain a site membership subquery. Match the outer SELECT
+        // before the generic membership response below.
+        if (0 === strpos($sql, 'SELECT `gmHostID`,`gmGroupID` FROM `groupMembers`')) {
+            return $tables['groupMembers'] ?? [];
+        }
+        if (0 === strpos($sql, 'SELECT `groupID`,`groupName` FROM `groups`')) {
+            return $tables['groups'] ?? [];
+        }
         if (isset($tables['members']) && false !== stripos($sql, 'Members')) {
             $out = [];
             foreach ((array)$tables['members'] as $oid) {
@@ -1507,7 +1524,15 @@ $t->check(
 $savedQs = isset($_SERVER['QUERY_STRING']) ? $_SERVER['QUERY_STRING'] : null;
 $_SERVER['QUERY_STRING'] = 'expand=all';
 Route::parseExpand();
-siteScenario($db, ['siteCount' => 0], [7 => ['*']]);
+siteScenario(
+    $db,
+    [
+        'siteCount' => 0,
+        'groupMembers' => [['gmHostID' => 1, 'gmGroupID' => 10]],
+        'groups' => [['groupID' => 10, 'groupName' => 'fixture-group']],
+    ],
+    [7 => ['*']]
+);
 
 /**
  * Statements issued listing $rows rows with every relation expanded.
@@ -1555,6 +1580,10 @@ $t->check(
     sprintf('?expand does not cost a query per row (%.1f statements/row)', $perRow),
     $perRow < 10
 );
+$t->check(
+    'the expansion cost case also resolves a group membership',
+    count(preg_grep('/^SELECT `groupID`,`groupName` FROM `groups` WHERE `groupID` IN \(10\)/', $largeSql)) === 1
+);
 
 $db->pdo->rowCount = 4;
 $db->pdo->countValue = 4;
@@ -1565,4 +1594,6 @@ if (null === $savedQs) {
 }
 Route::parseExpand();
 
+restore_error_handler();
+$t->check('host-group queries receive rows with the selected columns', 0 === $groupFixtureWarnings);
 $t->finish();
