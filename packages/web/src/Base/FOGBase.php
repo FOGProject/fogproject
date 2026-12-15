@@ -18,12 +18,14 @@ namespace FOG\Base;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
 use FOG\Items\NodeAddress;
 use FOG\Items\Plugin;
+use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\TaskState;
 use FOG\Items\User;
@@ -453,6 +455,19 @@ abstract class FOGBase
      * @var int
      */
     public static $mySchema = 0;
+    /**
+     * Memoized result of schemaIsCurrent(). Null until first computed.
+     *
+     * @var bool|null
+     */
+    private static $_schemaCurrent = null;
+    /**
+     * True while schemaIsCurrent() reads the ledger, so a log line the read
+     * itself writes cannot start a second read.
+     *
+     * @var bool
+     */
+    private static $_schemaCurrentBusy = false;
     /**
      * Schema step that backfilled roles onto every pre-RBAC local account.
      *
@@ -1313,7 +1328,7 @@ abstract class FOGBase
         // served, and these lines can carry bound values. The directory is
         // the installer's, so a missing or unwritable one skips the file
         // rather than creating one here.
-        if (self::$mySchema >= FOG_SCHEMA
+        if (self::schemaIsCurrent()
             && self::getSetting($setting) > 0
             && '' !== ($log_dir = self::webLogDir())
         ) {
@@ -5739,7 +5754,63 @@ abstract class FOGBase
      */
     public static function schemaNeedsDeploy()
     {
-        return self::$mySchema < FOG_SCHEMA;
+        return !self::schemaIsCurrent();
+    }
+    /**
+     * Has this database run every schema step this code holds?
+     *
+     * Two things must hold. The positional steps are done: vValue is at or
+     * above FOG_SCHEMA, the frozen cutoff. And every named step in
+     * commons/schema-named.php is in the schemaNamedSteps ledger. A ledger
+     * read that fails reads as "not current", the same direction a database
+     * that cannot be read already fails in. An ID the ledger holds and this
+     * code does not know does not make the database not current: it ran
+     * newer code, and an older node must keep working against it.
+     *
+     * A steps file that cannot be loaded reads as "not current". With no
+     * named step in the code the ledger is not read here. Only a real
+     * database is asked: any other handle reads as "not current".
+     *
+     * The answer is kept for the request. A caller that has just run the
+     * updater passes $refresh.
+     *
+     * @param bool $refresh Compute the answer again.
+     *
+     * @return bool
+     */
+    public static function schemaIsCurrent(bool $refresh = false): bool
+    {
+        if (self::$mySchema < FOG_SCHEMA) {
+            return false;
+        }
+        if ($refresh) {
+            self::$_schemaCurrent = null;
+        }
+        if (null !== self::$_schemaCurrent) {
+            return self::$_schemaCurrent;
+        }
+        if (self::$_schemaCurrentBusy) {
+            return false;
+        }
+        self::$_schemaCurrentBusy = true;
+        try {
+            if (null !== Schema::namedLoadError()) {
+                // A steps file that cannot be loaded hides every pending
+                // step. Fail closed, before the empty-list shortcut.
+                self::$_schemaCurrent = false;
+            } elseif (!Schema::namedIds()) {
+                self::$_schemaCurrent = true;
+            } elseif (!self::$DB instanceof PDODB) {
+                self::$_schemaCurrent = false;
+            } else {
+                $status = Schema::namedStatus();
+                self::$_schemaCurrent = [] === $status['pending']
+                    && null === $status['error'];
+            }
+        } finally {
+            self::$_schemaCurrentBusy = false;
+        }
+        return self::$_schemaCurrent;
     }
     /**
      * Does the caller hold a credential that permits a session-less schema

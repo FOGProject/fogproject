@@ -103,6 +103,13 @@ function connect($root)
 function declaredTables($root)
 {
     $src = file_get_contents($root . '/commons/schema.php');
+    // The named steps (#2894): schema-named.php holds the steps, and the
+    // ledger table's CREATE sits in Schema::NAMED_LEDGER_DDL.
+    foreach (['/commons/schema-named.php', '/src/Items/Schema.php'] as $rel) {
+        if (is_readable($root . $rel)) {
+            $src .= "\n" . file_get_contents($root . $rel);
+        }
+    }
     // Join the PHP string concatenation the schema file is written in, so
     // a CREATE TABLE split across source lines still matches.
     $src = preg_replace('/"\s*\.\s*"/', '', $src);

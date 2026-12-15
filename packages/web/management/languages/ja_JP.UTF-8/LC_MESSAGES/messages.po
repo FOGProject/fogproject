@@ -633,6 +633,10 @@ msgstr ""
 msgid "%s: a deploy is running; replication waits"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s: run did not return a list"
+msgstr "検索 DN から結果が返されませんでした"
+
 #, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
 msgstr ""
@@ -2253,6 +2257,9 @@ msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "別のレコードがこのレコードを参照しているため、データベースが削除を拒否しました。メッセージに参照元が示されています。参照先を変更するか参照元を削除してから、再試行してください。"
+
+msgid "Another schema update is running on this database. Wait for it to finish."
+msgstr ""
 
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
@@ -9588,6 +9595,10 @@ msgid "Name. Must be unique."
 msgstr "名前。他と重複しない値を指定してください。"
 
 #, fuzzy
+msgid "Named schema step"
+msgstr "スキーマの検査と整理"
+
+#, fuzzy
 msgid "Names Added Here"
 msgstr "日別のイメージ追加数"
 
@@ -16819,6 +16830,10 @@ msgstr "有効な %s 名を入力してください"
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The named schema steps file cannot be used: %s"
+msgstr "ファイルまたはパスにアクセスできません"
+
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
@@ -17976,6 +17991,10 @@ msgid "This client already has a reservation."
 msgstr "この名前のストレージノードは既に存在します！"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
+
+#, php-format
+msgid "This database ran schema steps this version does not know: %s. Update FOG on this server."
 msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
@@ -20406,6 +20425,10 @@ msgstr "ただし、このホストでは最近失敗しています"
 msgid "but there are"
 msgstr "ただし、次があります"
 
+#, fuzzy, php-format
+msgid "cannot read %s"
+msgstr "ルートを再定義できません"
+
 #, fuzzy
 msgid "capture manifest"
 msgstr "キャプチャが完了しました"
@@ -20846,6 +20869,10 @@ msgstr "ログアウト"
 
 msgid "macOS"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "malformed step ID: %s"
+msgstr "「%s」のアップロード形式が不正です"
 
 msgid "min"
 msgid_plural "mins"
@@ -22733,10 +22760,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Make Snapin Changes"
 #~ msgstr "スナップインの変更を適用"
-
-#, php-format
-#~ msgid "Malformed upload for \"%s\""
-#~ msgstr "「%s」のアップロード形式が不正です"
 
 #~ msgid "Management Password"
 #~ msgstr "管理パスワード"

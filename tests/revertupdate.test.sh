@@ -74,6 +74,7 @@ cat > "$STUB/mysql" <<'EOF'
 echo "mysql $*" >> "$STUBLOG"
 case "$*" in
     *"SELECT vValue"*) echo "$FAKE_LIVE_SCHEMA" ;;
+    *"SELECT snsID"*)  [[ -n $FAKE_LIVE_IDS ]] && printf '%s\n' "$FAKE_LIVE_IDS" ;;
     *"SHOW TABLES"*)   printf 'hosts\nimages\n' ;;
 esac
 exit 0
@@ -144,6 +145,7 @@ run() {
         PATH="${GITSTUB:+$GITSTUB:}$STUB:$PATH" \
         STUBLOG="$LOG" \
         FAKE_LIVE_SCHEMA="${LIVE:-415}" \
+        FAKE_LIVE_IDS="${LIVEIDS:-}" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
         fogprogramdir="${PROGDIR:-$PROG}" \
         systemctl=yes \
@@ -288,6 +290,87 @@ has "$out" "is not a 1.6 commit" "says it is not a 1.6 commit"
 has "$out" "revertfog.sh" "and names revertfog.sh"
 hasnt "$out" "git could not read" "and does not call it unreadable"
 check "$(git -C "$WORK/checkout-j" rev-parse HEAD)" "$OLD" "HEAD did not move"
+
+echo "== K: a named step is part of the signature (#2894) =="
+# A named step never moves FOG_SCHEMA, so a dump and a commit that both say 415
+# can still differ by a step. The signature is the number, then the sorted IDs:
+# "415+gh1-a,gh2-b". Two commits at 415: the first carries gh1-a, the second
+# carries gh1-a and gh2-b. Three dumps: both IDs (a row on each line, as
+# mysqldump writes a long INSERT), one ID, and the ledger table with no rows.
+cp -a "$GITREPO" "$WORK/checkout-k"
+git -C "$WORK/checkout-k" checkout -q working-1.6
+mkdir -p "$WORK/checkout-k/packages/web/commons"
+cat > "$WORK/checkout-k/packages/web/commons/schema-named.php" <<'EOF'
+<?php
+/*
+ * A comment line is not a step:
+ *       'id' => 'gh9-comment',
+ */
+return [
+    'steps' => [
+        [
+            'id' => 'gh1-a',
+            'run' => function (): array { return []; },
+        ],
+    ],
+];
+EOF
+git -C "$WORK/checkout-k" add -A && git -C "$WORK/checkout-k" commit -q -m "k1"
+K1=$(git -C "$WORK/checkout-k" rev-parse HEAD)
+cat > "$WORK/checkout-k/packages/web/commons/schema-named.php" <<'EOF'
+<?php
+return [
+    'steps' => [
+        [
+            'id' => 'gh1-a',
+            'run' => function (): array { return []; },
+        ],
+        [
+            'id' => 'gh2-b',
+            'requires' => ['gh1-a'],
+            'run' => function (): array { return []; },
+        ],
+        [
+            'id' => 'Bad_ID',
+            'run' => function (): array { return []; },
+        ],
+    ],
+];
+EOF
+git -C "$WORK/checkout-k" commit -q -am "k2"
+K2=$(git -C "$WORK/checkout-k" rev-parse HEAD)
+mkdump2() { # <file> <insert lines...>
+    local f="$1"; shift
+    { printf -- '-- mysqldump shaped\nCREATE TABLE `schemaVersion` (`vID` int(11), `vValue` varchar(255));\n'
+      printf "INSERT INTO \`schemaVersion\` VALUES (1,'415');\n"
+      printf 'CREATE TABLE `schemaNamedSteps` (`snsID` varchar(64));\n'
+      printf '%s\n' "$@"; } > "$f"
+}
+sleep 1
+mkdump2 "$DUMPS/fog_sql_4701_20260903_120000.sql" \
+    "INSERT INTO \`schemaNamedSteps\` VALUES ('gh2-b','1.7.3','2026-12-15 10:00:01')," \
+    "('gh1-a','1.7.3','2026-12-15 10:00:00');"
+mkdump2 "$DUMPS/fog_sql_4702_20260903_120001.sql" \
+    "INSERT INTO \`schemaNamedSteps\` VALUES ('gh1-a','1.7.3','2026-12-15 10:00:00');"
+mkdump2 "$DUMPS/fog_sql_4703_20260903_120002.sql"
+mkprog "$WORK/fog-k" "$WORK/checkout-k" "$K1"
+LIVEIDS=$'gh2-b\ngh1-a' PROGDIR="$WORK/fog-k" run
+check "$rc" "0" "exits 0"
+has "$out" "now at:                ${K2:0:12}  (code expects schema 415+gh1-a,gh2-b)" \
+    "the checkout's signature lists its IDs, sorted, and skips a malformed ID and a comment"
+has "$out" "last completed install: ${K1:0:12}  (code expects schema 415+gh1-a)" \
+    "the recorded commit's signature lists its own"
+has "$out" "fog_sql_4701_20260903_120000.sql  schema 415+gh1-a,gh2-b  (matches the checked-out code -- restorable now)" \
+    "a dump with both IDs fits the checked-out code, though its rows span two lines"
+has "$out" "fog_sql_4702_20260903_120001.sql  schema 415+gh1-a  (matches the last completed install -- restorable after --checkout)" \
+    "a dump with one ID fits the recorded commit"
+has "$out" "fog_sql_4703_20260903_120002.sql  schema 415  (matches neither)" \
+    "a dump with the number alone fits neither, though the number matches"
+has "$out" "|   schema 415+gh1-a,gh2-b" "the live database reports the same signature"
+LIVEIDS=$'gh1-a' PROGDIR="$WORK/fog-k" run --restore-db "$DUMPS/fog_sql_4702_20260903_120001.sql" --yes
+check "$rc" "1" "--restore-db of a dump that lacks a step the code carries is refused"
+has "$out" "REFUSED" "says so"
+hasnt "$calls" "DROP TABLE" "and drops nothing"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

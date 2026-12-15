@@ -167,7 +167,7 @@ $t->check(
 $t->check(
     'the 204 "Update not required" reply is guarded by an empty warning list',
     (bool)preg_match(
-        '/!\$hasIndexed\s*&&\s*\$seeded\s*<\s*1\s*&&\s*empty\(\$warnings\)/',
+        '/!\$hasWork\s*&&\s*\$seeded\s*<\s*1\s*&&\s*empty\(\$warnings\)/',
         $post
     )
 );

@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
@@ -33,7 +34,8 @@ $link = DatabaseManager::getLink();
 $redirect = false;
 if ($link) {
     $redirect = (new Schema(1))
-        ->get('version') == FOG_SCHEMA;
+        ->get('version') == FOG_SCHEMA
+        && FOGBase::schemaIsCurrent();
 }
 $ret = [
     'running' => (bool)$link,
