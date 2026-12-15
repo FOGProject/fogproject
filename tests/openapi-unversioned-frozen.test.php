@@ -120,11 +120,23 @@ function frozenMisses($was, $now, string $path, array &$misses, string $parent =
             }
             frozenMisses($item, $index[$id($item)], "$path/" . $id($item), $misses);
         }
+        // Two items with one id would hide one of them from the walk.
+        if (count($index) !== count($now) || count($known) !== count($was)) {
+            $misses[] = "$path: two items share one id";
+        }
         foreach ($now as $item) {
-            if (!isset($known[$id($item)]) && 'parameters' === $parent
-                && (!$item instanceof \stdClass || true === ($item->required ?? false) || isset($item->{'$ref'}))
-            ) {
-                $misses[] = "$path: new parameter " . $id($item) . ' is required or not inline';
+            if (isset($known[$id($item)]) || 'parameters' !== $parent) {
+                continue;
+            }
+            // A new parameter may be a component: read the one it names.
+            $target = $item;
+            $ref = $item instanceof \stdClass ? ($item->{'$ref'} ?? null) : null;
+            if (is_string($ref) && 0 === strpos($ref, '#/components/parameters/')) {
+                $name = substr($ref, strlen('#/components/parameters/'));
+                $target = $GLOBALS['frozenNowRoot']->components->parameters->{$name} ?? null;
+            }
+            if (!$target instanceof \stdClass || isset($target->{'$ref'}) || true === ($target->required ?? false)) {
+                $misses[] = "$path: new parameter " . $id($item) . ' is required or does not resolve';
             }
         }
         return;
@@ -150,7 +162,8 @@ $was = false === $raw ? null : json_decode($raw);
 $t->check('the captured document exists', $was instanceof \stdClass);
 
 $misses = [];
-frozenMisses($was, json_decode($json), '', $misses);
+$frozenNowRoot = json_decode($json);
+frozenMisses($was, $frozenNowRoot, '', $misses);
 $t->check(
     "the unversioned document keeps everything it had:\n    " . implode("\n    ", $misses),
     [] === $misses
@@ -159,7 +172,8 @@ $t->check(
 // The rule must still catch a change. These prove the walker, not the tree.
 $probe = static function (string $was, string $now): bool {
     $misses = [];
-    frozenMisses(json_decode($was), json_decode($now), '', $misses);
+    $GLOBALS['frozenNowRoot'] = json_decode($now);
+    frozenMisses(json_decode($was), $GLOBALS['frozenNowRoot'], '', $misses);
 
     return [] === $misses;
 };
@@ -183,6 +197,21 @@ $t->check(
     'a changed parameter fails',
     !$probe('{"parameters":[{"name":"a","in":"query","schema":{"type":"string"}}]}', '{"parameters":[{"name":"a","in":"query","schema":{"type":"integer"}}]}')
 );
+$p = '"components":{"parameters":{"a":{"name":"a","in":"query","required":false},'
+    . '"b":{"name":"b","in":"header","required":true}}}';
+$t->check(
+    'a new optional $ref parameter passes',
+    $probe("{\"parameters\":[],$p}", "{\"parameters\":[{\"\$ref\":\"#/components/parameters/a\"}],$p}")
+);
+$t->check(
+    'a new required $ref parameter fails',
+    !$probe("{\"parameters\":[],$p}", "{\"parameters\":[{\"\$ref\":\"#/components/parameters/b\"}],$p}")
+);
+$t->check(
+    'a new $ref parameter that does not resolve fails',
+    !$probe("{\"parameters\":[],$p}", "{\"parameters\":[{\"\$ref\":\"#/components/parameters/zz\"}],$p}")
+);
+$t->check('a duplicated tag fails', !$probe('{"tags":[{"name":"a"}]}', '{"tags":[{"name":"a"},{"name":"a"}]}'));
 $t->check('reworded prose passes', $probe('{"description":"x"}', '{"description":"y"}'));
 $t->check('a property named description still compares', !$probe('{"properties":{"description":{"type":"string"}}}', '{"properties":{"description":{"type":"integer"}}}'));
 $t->finish();
