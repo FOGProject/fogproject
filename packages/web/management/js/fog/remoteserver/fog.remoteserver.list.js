@@ -292,7 +292,18 @@
       if (err) {
         return;
       }
-      html = '<table class="table table-bordered"><thead><tr><th>' + e(t('col-group'))
+      // #2867: the destination site, offered only while the install has
+      // real sites. Blank keeps the source's site names.
+      if ((res.sites || []).length) {
+        html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
+          + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
+          + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
+        $.each(res.sites, function(i, s) {
+          html += '<option value="' + e(s.id) + '">' + e(s.name) + '</option>';
+        });
+        html += '</select></div>';
+      }
+      html += '<table class="table table-bordered"><thead><tr><th>' + e(t('col-group'))
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
@@ -309,7 +320,11 @@
       return;
     }
     btn.prop('disabled', true);
-    post('pullgroup', {id: card.data('id'), group: btn.closest('tr').attr('data-group')}, function() {
+    post('pullgroup', {
+      id: card.data('id'),
+      group: btn.closest('tr').attr('data-group'),
+      site: card.find('.remoteserver-pull-site').val() || ''
+    }, function() {
       btn.prop('disabled', false);
     });
   });

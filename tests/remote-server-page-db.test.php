@@ -843,6 +843,67 @@ $pdo->exec('DELETE FROM `hosts`');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'nosuch']);
 $t->check('a group the source does not have imports nothing', 404 === $status && 0 === $count('hosts'));
+
+// #2867: a site-limited user with two sites. The source names no site, so
+// without a destination the import cannot choose one and refuses. With one
+// of the user's sites chosen, the group and every host land in it, and the
+// hosts join the group. A site that is not the user's is refused.
+$pdo->exec(
+    "INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`, `siteCatchAll`) VALUES "
+    . "(5, 'rsone', '', NULL), (6, 'rstwo', '', NULL), (7, 'rsother', '', NULL)"
+);
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (5, 2), (6, 2)');
+\FOG\Auth\SiteScope::forgetCaches();
+$world->exports = $exported;
+list($status, $body) = $call('getRemoteGroups', [], ['id' => 9]);
+$t->check(
+    'groups: the list offers the user\'s own sites as the destination: ' . json_encode($body['sites'] ?? null),
+    200 === $status && [['id' => 5, 'name' => 'rsone'], ['id' => 6, 'name' => 'rstwo']] === ($body['sites'] ?? null)
+);
+$siteOf = function (string $table, string $siteCol, string $idCol, array $ids) use ($pdo): array {
+    $st = $pdo->query(
+        "SELECT DISTINCT `$siteCol` FROM `$table` WHERE `$idCol` IN (" . implode(',', array_map('intval', $ids)) . ')'
+    );
+    return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+};
+$hostIDs = function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT hostID FROM hosts')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$groupID = function () use ($pdo): int {
+    return (int)$pdo->query("SELECT groupID FROM `groups` WHERE groupName = 'lab'")->fetchColumn();
+};
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group by a user with two sites and no destination is refused and imports nothing',
+    403 === $status && 0 === $count('hosts') && 0 === $labGroups()
+);
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 7]);
+$t->check(
+    'pull group into a site that is not the user\'s is refused and imports nothing',
+    403 === $status && 0 === $count('hosts') && 0 === $labGroups()
+);
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 999]);
+$t->check(
+    'pull group into a site id that does not exist answers the same 403 and imports nothing',
+    403 === $status && 0 === $count('hosts') && 0 === $labGroups()
+);
+list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 6]);
+$t->check(
+    'pull group into a chosen site: the hosts join the group: ' . json_encode([$status, $body]),
+    202 === $status && ['pc1', 'pc2'] === $inGroup('lab')
+);
+$t->check(
+    'pull group into a chosen site: the group and every host are in that site',
+    [6] === $siteOf('siteGroupMembers', 'sgmSiteID', 'sgmGroupID', [$groupID()])
+    && [6] === $siteOf('siteHostMembers', 'shmSiteID', 'shmHostID', $hostIDs())
+    && 2 === count($hostIDs())
+);
+foreach (['siteHostMembers', 'siteGroupMembers', 'siteUserMembers', 'groupMembers', 'hostMAC', 'hosts'] as $table) {
+    $pdo->exec("DELETE FROM `$table`");
+}
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
+$pdo->exec('DELETE FROM `sites` WHERE `siteID` IN (5, 6, 7)');
+\FOG\Auth\SiteScope::forgetCaches();
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 
 // Test: each check is a line with a level. A view holder may run it: it

@@ -712,6 +712,48 @@ class Site extends FOGController
         );
     }
     /**
+     * The sites the caller may choose as the destination of an import, for
+     * the Pull group site list (#2867).
+     *
+     * The same answer assertCanManage() gives: every site for an
+     * unrestricted caller; for anyone else, their own sites without the
+     * catch-all. Empty while the install has no real site, and when the
+     * caller's sites cannot be read.
+     *
+     * @return array [['id' => int, 'name' => string], ...]
+     */
+    public static function importDestinationSites()
+    {
+        if (!SiteScope::sitesInUse()) {
+            return [];
+        }
+        $unrestricted = Authorization::isUnrestricted();
+        $userID = self::_callerID();
+        if (!$unrestricted && $userID < 1) {
+            return [];
+        }
+        $own = $unrestricted ? [] : SiteScope::userSiteIDs($userID);
+        // userSiteIDs() sets the flag this reads.
+        if (!$unrestricted && SiteScope::sitesUnreadable($userID)) {
+            return [];
+        }
+        $catchAll = SiteScope::catchAllID();
+        $sites = [];
+        foreach ((array)Route::getList('site') as $site) {
+            $id = (int)($site->id ?? 0);
+            if ($id < 1) {
+                continue;
+            }
+            // assertCanManage() refuses the catch-all, and any site that is
+            // not the caller's own, to everyone but an unrestricted caller.
+            if (!$unrestricted && ($id === $catchAll || !in_array($id, $own, true))) {
+                continue;
+            }
+            $sites[] = ['id' => $id, 'name' => (string)($site->name ?? '')];
+        }
+        return $sites;
+    }
+    /**
      * The site an imported host or group goes to when its row names none
      * this server has (#2867).
      *
