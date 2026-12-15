@@ -16170,3 +16170,23 @@ $this->schema[] = [
     . "PRIMARY KEY (`iasNodeID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 567
+$this->schema[] = [
+    // Agent credential scopes (ADR 0052 D10). A scoped or client token now
+    // needs an explicit agent.enroll, agent.approve or agent.revoke scope to
+    // mint an enrollment token, decide an enrollment or revoke a credential.
+    // A token scope has to be held by its owner, so every role that could do
+    // the action through its host permission gets the matching agent
+    // permission, and an owner can keep minting such tokens. It changes no
+    // session check. '*' needs nothing: it grants every action already.
+    // Insert-only, and it runs on a fresh install too.
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.enroll' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.create','host.*')",
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.approve' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.edit','host.*')",
+    "INSERT IGNORE INTO `rolePermissions` (`rpRoleID`,`rpName`) "
+    . "SELECT DISTINCT `rpRoleID`, 'agent.revoke' FROM `rolePermissions` "
+    . "WHERE `rpName` IN ('host.delete','host.edit','host.*')",
+];
