@@ -5306,6 +5306,14 @@ class Route extends FOGBase
         // overwrite the row that says somebody was turned away with one that
         // says something went wrong. markOutcome() refuses that anyway; this
         // is the same rule stated where a reader will look for it.
+        //
+        // A refusal inside PDODB::transaction() ends the request with exit
+        // and leaves it open. Roll it back for every error, 401 and 403
+        // included, or a write after this point (the audit outcome, the
+        // idempotency record) is discarded with it.
+        if ((int)$code >= 400 && method_exists(self::$DB, 'rollBackOpen')) {
+            self::$DB->rollBackOpen();
+        }
         if ((int)$code >= 400
             && !in_array(
                 (int)$code,
@@ -5321,13 +5329,6 @@ class Route extends FOGBase
             // "something went wrong" with no way to find out what. A delete
             // of an id that is already gone and a delete that hit a
             // constraint are the same row without this.
-            // A refusal inside PDODB::transaction() ends the request with
-            // exit and leaves it open. Roll it back first, or the
-            // markOutcome() below is discarded with it and the row stays
-            // "allowed".
-            if (method_exists(self::$DB, 'rollBackOpen')) {
-                self::$DB->rollBackOpen();
-            }
             $why = 'HTTP ' . (int)$code;
             if (is_string($msg) && '' !== $msg) {
                 $why .= ': ' . $msg;
