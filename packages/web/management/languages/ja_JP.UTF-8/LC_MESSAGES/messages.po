@@ -1844,6 +1844,9 @@ msgstr "エージェントのアクティビティ"
 msgid "Agent Approval Success"
 msgstr "エージェントを承認しました"
 
+msgid "Agent Credentials (token scopes only; changes no session check)"
+msgstr ""
+
 msgid "Agent Denial Success"
 msgstr "エージェントを拒否しました"
 
@@ -2407,6 +2410,18 @@ msgstr "ファイルを読み取れません"
 msgid "Archive file does not match the expected one"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "ファイルを読み取れません"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "インポートに失敗しました！"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "ファイルを読み取れません"
@@ -2414,6 +2429,10 @@ msgstr "ファイルを読み取れません"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "ファイルを読み取れません"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2456,10 +2475,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "インポートに失敗しました！"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -6303,7 +6329,7 @@ msgstr "全履歴"
 msgid "Full access"
 msgstr "アクセス"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -16571,7 +16597,7 @@ msgstr "ファイルまたはパスが存在しません"
 msgid "The most VLANs are already defined."
 msgstr "このタスクは既に終了しています。"
 
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 #, fuzzy
@@ -20087,6 +20113,10 @@ msgstr "approve は CSR に署名し、証明書をホストに紐付けて保�
 
 msgid "architecture not recorded"
 msgstr "アーキテクチャが記録されていません"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "アーカイブに %s が含まれていません。"
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"

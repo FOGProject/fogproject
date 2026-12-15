@@ -273,6 +273,45 @@ stay full. An attacker who steals the owner's basic-auth password ignores every
 scope. The control helps when the leaked secret is a Bearer token, which is the
 case that shows up in a CI log or a pasted config.
 
+### D10. Agent credential routes need an explicit `agent.*` scope on a scoped token (amended 2026-12-14, 1.x-additive)
+
+A scoped or client token can mint an agent enrollment token, decide an
+enrollment, or revoke an agent credential only when its scope list names the
+action. The scopes are `agent.enroll`, `agent.approve` and `agent.revoke`, and
+`agent.*` covers all three. A scope of `*` or `host.*` does not satisfy this
+rule, and `host.*` no longer implies it.
+
+| Route | Route name | Permission, unchanged | Also needs on a scoped token |
+|---|---|---|---|
+| `POST /agent/token` | `agenttokenmint` | `host.create` | `agent.enroll` |
+| `POST /agent/enrollment/{id}/approve` and `deny` | `agentenrollmentdecide` | `host.edit` | `agent.approve` |
+| `DELETE /agent/token/{id}` | `agenttokenrevoke` | `host.delete` | `agent.revoke` |
+| `POST /host/{id}/seat/remove` | `agentseatremove` | `host.edit` | `agent.revoke` |
+
+- The route permission check is unchanged. A session, basic auth, the
+  `fog-api-token` and `fog-user-token` headers, and a Bearer token with no
+  scope list behave as before.
+- The second test runs after the first passes, and only for a bound token with
+  a scope list. The owner must hold the scope too (`Authorization::covers()` of
+  the narrowed owner permissions), so a token never exceeds its owner.
+- A miss answers 403 `auth.forbidden` and writes a denied audit row that names
+  the missing scope.
+- `agent` is a registry node, so a role can hold `agent.*`. In a role it only
+  allows putting the scope on a token. It changes no session check.
+- A client token always has a scope list: `OAuthClient::create` refuses an
+  empty one. So a client token never takes the no-scope-list pass.
+- Schema step 567 seeds only the roles that exist at upgrade. A role created
+  later needs `agent.*` ticked before its users can put those scopes on a token.
+- Schema step 567 gives `agent.enroll` to each role that holds `host.create` or
+  `host.*`, `agent.approve` to each that holds `host.edit` or `host.*`, and
+  `agent.revoke` to each that holds `host.delete`, `host.edit` or `host.*`. A role
+  with `*` needs nothing.
+- The OpenAPI operations carry `x-fog-token-scope`.
+- Token scopes and OAuth clients are unreleased (1.7.2), so no released
+  install loses access.
+- Out of scope: the read routes (`host.view`), the boot PIN routes, the webhook
+  routes and the `/agent/v1` device routes.
+
 ### Trust-check hunks this design adds
 
 These hunks are inside functions that return a trust or permission decision.
@@ -286,6 +325,11 @@ Each one narrows access. None grants new access.
 - `APIToken::resolve()`: refuses an expired token. Before, no token expired.
 - The token create path: refuses a scope the owner or the calling token does
   not hold.
+- `Authorization::requireApiPermission()` (D10, amended 2026-12-14): on the four
+  agent credential routes, a bound scoped token must also name `agent.enroll`,
+  `agent.approve` or `agent.revoke` (or `agent.*`) and its owner must hold it.
+  Before, `host.create`, `host.edit` or `host.delete` was enough. It narrows
+  access only.
 
 ## Consequences
 
@@ -336,6 +380,7 @@ parameter it may want. List this in the PR body.
 | D7 site boundary | 1.x-additive (no per-token site); 2.0 (per-token site subset) | none in 1.x |
 | D8 OpenAPI visibility | 1.x, shipped 2026-12-11: login required, no setting | none |
 | D9 legacy credentials | 1.x documents; 2.0 retires | none |
+| D10 agent credential scopes | 1.x, amended 2026-12-14: explicit `agent.*` scope on a scoped token | Schema step 567 seeds roles |
 
 ## Alternatives rejected
 

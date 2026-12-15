@@ -3935,6 +3935,12 @@ class OpenAPI extends FOGBase
         if (null !== $permission) {
             $op['x-fog-permission'] = $permission;
         }
+        // The explicit agent.* scope a scoped or client token also needs
+        // (ADR 0052 D10). Additive: sessions and unscoped tokens ignore it.
+        $tokenScope = Authorization::tokenScopeFor($routeName);
+        if (null !== $tokenScope) {
+            $op['x-fog-token-scope'] = $tokenScope;
+        }
         return $op;
     }
 

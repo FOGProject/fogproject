@@ -125,6 +125,8 @@ eval(
     . "    public \$archiveFailed = [];\n"
     . "    public \$archiveDeletePending = [];\n"
     . "    public \$archiveSwept = [];\n"
+    . "    public \$archiveClaimFailed = [];\n"
+    . "    public \$archiveMntLogged = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
@@ -158,6 +160,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
@@ -403,6 +406,8 @@ function arbExpectedJson(array $files): string
 // ---------------------------------------------------------------------------
 $root = $work . '/images';
 mkdir($root);
+// The installer's mount marker: the pass claims a folder only on storage that has it (#2857).
+touch($root . '/.mntcheck');
 $serverDir = 'fog-arbA';
 
 $pdo->exec("INSERT INTO `os` (`osID`, `osName`, `osDescription`) VALUES (1, 'os', 'd')");

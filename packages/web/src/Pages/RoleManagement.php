@@ -89,6 +89,7 @@ class RoleManagement extends FOGPage
             'plugin' => _('Plugins'),
             'webhook' => _('Webhooks'),
             'oauthclient' => _('OAuth Clients'),
+            'agent' => _('Agent Credentials (token scopes only; changes no session check)'),
             // Adding system.export puts a new row and a new one-checkbox
             // column in this matrix. Labeled so neither reads as the
             // ucfirst() fallback -- `install` and `manage` already rely on

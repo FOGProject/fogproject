@@ -131,7 +131,10 @@ final class TokenIssueForm
             . _('Full access acts with all of the owner\'s permissions. '
                 . 'Read-only keeps only the view permissions the owner '
                 . 'holds. Custom keeps the permissions you pick, and never '
-                . 'more than the owner holds.')
+                . 'more than the owner holds. The agent.* scopes are for '
+                . 'tokens only: a Custom token needs one to mint an agent '
+                . 'enrollment token, decide an enrollment, or revoke an '
+                . 'agent credential. host.* does not include them.')
             . '</small>';
         $html .= '</div>';
         $html .= '</div>';
