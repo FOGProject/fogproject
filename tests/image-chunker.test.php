@@ -1351,7 +1351,9 @@ $t->check(
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 7 === substr_count($iv, '->startChunkIndex(')
+        && 8 === substr_count($iv, '->startChunkIndex(')
+        // The claim ahead of the capture hand-off (#2857), called by _archivePass().
+        && 1 === substr_count($body('_archiveClaim'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexSweep'), '->startChunkIndex(')
         && 2 === substr_count($body('_archiveStart'), '->startChunkIndex(')

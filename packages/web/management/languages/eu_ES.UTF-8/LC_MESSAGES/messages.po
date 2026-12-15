@@ -2571,6 +2571,18 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 msgid "Archive file does not match the expected one"
 msgstr "Diese Methode ist nicht vorhanden"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "Image aktualisiert"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr " | Datei oder Pfad ist nicht erreichbar"
@@ -2578,6 +2590,10 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2619,10 +2635,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "Image aktualisiert"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -21644,6 +21667,10 @@ msgstr ""
 #, fuzzy
 msgid "architecture not recorded"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "Es gibt"
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"

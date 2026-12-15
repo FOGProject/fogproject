@@ -2572,6 +2572,18 @@ msgstr "|文件或无法达成通道"
 msgid "Archive file does not match the expected one"
 msgstr "方法不存在"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "|文件或无法达成通道"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "图片更新"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "|文件或无法达成通道"
@@ -2579,6 +2591,10 @@ msgstr "|文件或无法达成通道"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "|文件或无法达成通道"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2620,10 +2636,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "图片更新"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -21623,6 +21646,10 @@ msgstr ""
 #, fuzzy
 msgid "architecture not recorded"
 msgstr "无法读取临时文件"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "有"
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"

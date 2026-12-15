@@ -11,6 +11,7 @@
  *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]
  *   php chunk-index.php <class file> <ftppath> archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>   (expected list as JSON on stdin)
  *   php chunk-index.php <class file> <ftppath> archive-place <server dir> <FOG_UUID> <restore id> <new path>
+ *   php chunk-index.php <class file> <ftppath> archive-claim <server dir> <FOG_UUID>
  *
  * The archive modes are the archive tier (#2331, S2, S3): see ImageArchiveStore.
  * <server dir> is the per-server folder below .chunks ("fog-<ID>"); the
@@ -185,6 +186,16 @@ if ('sweep' === $command && 4 === count($args)) {
     if ($archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
         $archive->place((int)$args[6], (string)$args[7]);
     }
+} elseif (null !== $archive
+    && 'archive-claim' === $command
+    && 6 === count($args)
+) {
+    // #2857: the node service claims the folder ahead of any capture. Only
+    // a claim that wrote the owner file (or found this machine's) is an
+    // exit 0; claim() logged the reason when it did not.
+    if (!$archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())) {
+        exit(1);
+    }
 } else {
     fwrite(
         STDERR,
@@ -193,7 +204,8 @@ if ('sweep' === $command && 4 === count($args)) {
         . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
         . ' | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]'
         . ' | archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>'
-        . " | archive-place <server dir> <FOG_UUID> <restore id> <new path>\n"
+        . ' | archive-place <server dir> <FOG_UUID> <restore id> <new path>'
+        . " | archive-claim <server dir> <FOG_UUID>\n"
     );
     exit(2);
 }
