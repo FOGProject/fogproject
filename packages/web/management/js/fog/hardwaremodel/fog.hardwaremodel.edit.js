@@ -1,0 +1,134 @@
+/**
+ * The Hardware Model edit page (#2651): General, Rules and Hosts tabs.
+ *
+ * The rules and the hosts are client-side grids over one JSON list each. A
+ * rule is added and removed through its own sub: the server refuses a short
+ * wildcard pattern, an unknown source and a rule that exists, and the
+ * refusal shows as the toast message. Every value from the server is
+ * escaped before it goes into markup.
+ */
+$(function() {
+  var base = '../management/index.php?node=' + Common.node + '&sub=',
+    rulesRoot = $('#hardwaremodel-rules'),
+    hostsRoot = $('#hardwaremodel-hosts');
+
+  // ---------------------------------------------------------------
+  // GENERAL TAB
+  $.registerGeneralTab({
+    nameInputSel: '#hardwaremodel',
+    formSel: '#hardwaremodel-general-form'
+  });
+
+  function e(value) {
+    return $.escapeHtml(value === null || value === undefined ? '' : String(value));
+  }
+
+  function text(root, key) {
+    return root.attr('data-' + key) || '';
+  }
+
+  // ---------------------------------------------------------------
+  // RULES TAB
+  if (rulesRoot.length) {
+    var modelID = rulesRoot.attr('data-model'),
+      addBtn = $('#hardwaremodel-rule-add'),
+      rulesTable = $('#hardwaremodel-rules-table').DataTable({
+        columns: [
+          {data: 'manufacturer', render: function(d) { return e(d); }},
+          {
+            data: 'source',
+            render: function(d) { return e(text(rulesRoot, 'source-' + d) || d); }
+          },
+          {
+            data: 'mode',
+            render: function(d) { return e(text(rulesRoot, 'mode-' + d) || d); }
+          },
+          {data: 'pattern', render: function(d) { return e(d); }},
+          {
+            data: 'id',
+            orderable: false,
+            render: function(d) {
+              return '<button type="button" class="btn btn-sm btn-danger '
+                + 'hardwaremodel-rule-remove" data-id="' + (parseInt(d, 10) || 0)
+                + '">' + e(text(rulesRoot, 'remove')) + '</button>';
+            }
+          }
+        ],
+        order: [[0, 'asc']],
+        processing: true,
+        serverSide: false,
+        ajax: {
+          url: base + 'getRuleList&id=' + encodeURIComponent(modelID),
+          type: 'get'
+        }
+      });
+
+    addBtn.on('click', function(ev) {
+      ev.preventDefault();
+      addBtn.prop('disabled', true);
+      $.apiCall('post', base + 'addrule', {
+        modelID: modelID,
+        manufacturerID: $('#hwm-rule-manufacturer').val(),
+        source: $('#hwm-rule-source').val(),
+        mode: $('#hwm-rule-mode').val(),
+        pattern: $('#hwm-rule-pattern').val()
+      }, function(err) {
+        addBtn.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        $('#hwm-rule-pattern').val('');
+        rulesTable.ajax.reload(null, false);
+      });
+    });
+
+    $('#hardwaremodel-rules-table').on('click', '.hardwaremodel-rule-remove', function() {
+      var btn = $(this),
+        ruleID = btn.attr('data-id');
+      bootbox.confirm(text(rulesRoot, 'confirm-remove-rule'), function(ok) {
+        if (!ok) {
+          return;
+        }
+        btn.prop('disabled', true);
+        $.apiCall('post', base + 'deleterule', {ruleID: ruleID}, function(err) {
+          if (err) {
+            btn.prop('disabled', false);
+            return;
+          }
+          rulesTable.ajax.reload(null, false);
+        });
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // HOSTS TAB
+  if (hostsRoot.length) {
+    $('#hardwaremodel-hosts-table').DataTable({
+      columns: [
+        {
+          data: 'name',
+          render: function(d, type, row) {
+            return type === 'display'
+              ? '<a href="?node=host&sub=edit&id=' + (parseInt(row.id, 10) || 0)
+                + '">' + e(d) + '</a>'
+              : d;
+          }
+        },
+        {
+          data: 'manual',
+          render: function(d) {
+            return e(text(hostsRoot, parseInt(d, 10) === 1 ? 'by-person' : 'by-rule'));
+          }
+        }
+      ],
+      order: [[0, 'asc']],
+      processing: true,
+      serverSide: false,
+      ajax: {
+        url: base + 'getModelHosts&id=' + encodeURIComponent(hostsRoot.attr('data-model')),
+        type: 'get'
+      }
+    });
+  }
+});

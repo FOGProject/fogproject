@@ -269,6 +269,40 @@ class Authorization extends FOGBase
             'pick' => 'remoteserver.edit',
             'deleteserver' => 'remoteserver.delete'
         ],
+        // The Hardware Models page (#2651, ADR 0056 D9). Every sub the page
+        // adds is listed, so the sub map decides. The subs it inherits from
+        // FOGPage (export, import, deletemulti, ...) resolve by the naming
+        // convention. A write to a
+        // rule, a manufacturer or an alias takes the verb the REST class of
+        // the same row takes (resolveApiPermission), so the page is never
+        // looser than the API: a rule is created and deleted, never edited
+        // in place. Apply rules now writes the model of hosts, so the
+        // handler also needs host.edit (HardwareModelManagement::canApply()).
+        'hardwaremodel' => [
+            '' => 'hardwaremodel.view',
+            'list' => 'hardwaremodel.view',
+            'getmodellist' => 'hardwaremodel.view',
+            'getrulelist' => 'hardwaremodel.view',
+            'getmodelhosts' => 'hardwaremodel.view',
+            'manufacturers' => 'hardwaremodel.view',
+            'getmanufacturerlist' => 'hardwaremodel.view',
+            'unassigned' => 'hardwaremodel.view',
+            'getunassignedlist' => 'hardwaremodel.view',
+            'add' => 'hardwaremodel.create',
+            'addrule' => 'hardwaremodel.create',
+            'addmanufacturer' => 'hardwaremodel.create',
+            'addalias' => 'hardwaremodel.create',
+            'edit' => [
+                'GET' => 'hardwaremodel.view',
+                'POST' => 'hardwaremodel.edit'
+            ],
+            'editmanufacturer' => 'hardwaremodel.edit',
+            'applyrules' => 'hardwaremodel.edit',
+            'delete' => 'hardwaremodel.delete',
+            'deleterule' => 'hardwaremodel.delete',
+            'deletemanufacturer' => 'hardwaremodel.delete',
+            'deletealias' => 'hardwaremodel.delete'
+        ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
             // group.create: adding existing hosts to existing groups is an

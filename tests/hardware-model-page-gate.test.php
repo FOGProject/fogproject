@@ -1,0 +1,350 @@
+<?php
+/**
+ * Who may use the Hardware Models page, and who may run Apply rules now
+ * (#2651, ADR 0056 D9).
+ *
+ * THE RISK. The page edits the catalog that gives every host its model. Each
+ * of its subs must take the permission of the same action on the REST class,
+ * and a sub missing from Authorization::SUB_OVERRIDES would fall to the
+ * naming convention and could land on a verb a role holds by accident. Apply
+ * rules now writes the model of hosts, so it needs hardwaremodel.edit at the
+ * gate and host.edit in the handler: a user with one of the two must not run
+ * it.
+ *
+ * WHAT THIS DRIVES. The real FOGPageManager::render() and the real permission
+ * and CSRF gates, in a php-cgi child per case, as a POST with a valid CSRF
+ * token (a GET for the read subs). The fake database logs every statement.
+ *
+ *  - with no hardwaremodel permission, and with host.edit alone, every sub is
+ *    refused with 403 and writes nothing;
+ *  - with hardwaremodel.view alone, the read subs answer and every write sub
+ *    is refused with 403;
+ *  - Apply rules now: hardwaremodel.edit alone is refused by the handler
+ *    (403, no write), host.edit alone by the gate, and both together run;
+ *  - the sub map names every public sub the page adds.
+ *
+ * DB-free. Needs php-cgi.
+ *
+ * Usage: php tests/hardware-model-page-gate.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+const HMG_NONE = 31;
+const HMG_HOSTEDIT = 32;
+const HMG_VIEW = 33;
+const HMG_MODELEDIT = 34;
+const HMG_BOTH = 35;
+const HMG_VIEWHOST = 36;
+
+/**
+ * Child: one case, `<sub>:<user>:<method>`.
+ *
+ * @param string $case the case
+ *
+ * @return void
+ */
+function hmgChild($case)
+{
+    list($sub, $userID, $method) = explode(':', $case);
+    $isPost = 'POST' === $method;
+    FogTestHarness::boot('hardware-model-page-gate-child');
+    $db = FogTestHarness::fakeDb();
+    FogTestHarness::setStatic('FOGBase', 'reqmethod', $method);
+    FogTestHarness::setStatic('FOGBase', 'post', $isPost);
+    FogTestHarness::setStatic('FOGBase', 'ajax', true);
+    $user = (new \FOG\Items\User())->set('id', (int)$userID)->set('name', 'probe');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $user);
+    }
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [
+        HMG_NONE => [],
+        HMG_HOSTEDIT => ['host.edit', 'host.view'],
+        HMG_VIEW => ['hardwaremodel.view'],
+        HMG_MODELEDIT => ['hardwaremodel.view', 'hardwaremodel.edit'],
+        HMG_BOTH => ['hardwaremodel.view', 'hardwaremodel.edit', 'host.edit', 'host.view'],
+        HMG_VIEWHOST => ['hardwaremodel.view', 'host.view'],
+    ]);
+    // The page constructor loads the addressed object and answers 404 for a
+    // row that does not exist, before the permission gate.
+    $db->responder = function ($sql) {
+        if (false !== strpos($sql, 'FROM `hardwareModels`')) {
+            return ['hwmID' => 7, 'hwmName' => 'probe-model', 'hwmDescription' => ''];
+        }
+        return null;
+    };
+    // The page's own reads go through prepare(); no row answers them.
+    $db->pdo->rowCount = 0;
+    $db->pdo->countValue = 0;
+    $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'hmg-token';
+    $GLOBALS['node'] = 'hardwaremodel';
+    $GLOBALS['sub'] = $sub;
+    $GLOBALS['id'] = 7;
+    unset($GLOBALS['groupid']);
+    ob_start();
+    register_shutdown_function(function () use ($db) {
+        $out = (string)ob_get_clean();
+        $writes = [];
+        foreach (array_merge($db->log, $db->pdo->log) as $sql) {
+            // The catalog and the hosts. The audit and hook-event rows every
+            // request writes are not what a refusal must keep out.
+            if (preg_match(
+                '/^\s*(INSERT INTO|UPDATE|DELETE(?: \w+)? FROM|DELETE|REPLACE INTO)\s+`(hosts|hardware\w*)`/i',
+                $sql
+            )) {
+                $writes[] = preg_replace('/\s+/', ' ', substr($sql, 0, 100));
+            }
+        }
+        echo 'MARKER ' . json_encode([
+            'code' => http_response_code(),
+            'body' => substr($out, 0, 300),
+            // The edit page draws the Hosts tab only with host.view.
+            'hosttab' => false !== strpos($out, 'hardwaremodel-hosts-tab'),
+            'writes' => $writes,
+        ]) . "\n";
+    });
+    $manager = new \FOG\Base\FOGPageManager();
+    $manager->render();
+}
+
+if (isset($_GET['case'])) {
+    hmgChild((string)$_GET['case']);
+    exit(0);
+}
+
+/**
+ * Runs one case under php-cgi.
+ *
+ * @param string $sub    the sub
+ * @param int    $user   the user id
+ * @param string $method GET or POST
+ *
+ * @return array code, body, writes
+ */
+function hmgRun($sub, $user, $method = 'POST')
+{
+    $case = "$sub:$user:$method";
+    $get = 'GET' === $method;
+    $raw = $get ? '' : '_csrf=hmg-token';
+    $env = [
+        'REDIRECT_STATUS' => '200',
+        'SCRIPT_FILENAME' => __FILE__,
+        'REQUEST_METHOD' => $method,
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        'CONTENT_LENGTH' => (string)strlen($raw),
+        'QUERY_STRING' => 'case=' . rawurlencode($case),
+        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+    ];
+    $pipes = [];
+    $errFile = tempnam(sys_get_temp_dir(), 'hmg-err-');
+    $proc = proc_open(
+        ['php-cgi', '-q', '-d', 'display_errors=0', '-d', 'log_errors=0'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    if (!is_resource($proc)) {
+        @unlink($errFile);
+        return ['body' => 'SPAWN FAILED', 'code' => 0, 'writes' => null];
+    }
+    fwrite($pipes[0], $raw);
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    @unlink($errFile);
+    foreach (preg_split('/\r?\n/', $out) as $line) {
+        if (0 === strpos(trim($line), 'MARKER ')) {
+            return (array)json_decode(substr(trim($line), 7), true);
+        }
+    }
+    return [
+        'body' => 'NO MARKER: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err)),
+        'code' => 0, 'writes' => null,
+    ];
+}
+
+$t = new FogChecks();
+FogTestHarness::boot('hardware-model-page-gate');
+FogTestHarness::fakeDb();
+
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the hardware model page gate cases did not run');
+    echo "SKIP: no php-cgi binary; the hardware model page gate cases cannot be driven\n";
+    $t->finish();
+    exit(0);
+}
+
+// The read subs (GET) and the write subs (POST) of the page, by the sub the
+// browser names. The sub map must carry each one.
+$reads = [
+    '', 'list', 'getModelList', 'getRuleList', 'getModelHosts', 'edit', 'add',
+    'manufacturers', 'getManufacturerList', 'unassigned', 'getUnassignedList',
+];
+$writes = [
+    'addrule', 'deleterule', 'addmanufacturer', 'editmanufacturer',
+    'deletemanufacturer', 'addalias', 'deletealias', 'applyrules', 'edit',
+    'add', 'delete',
+];
+
+// The map names every public sub the page itself adds (not the ones FOGPage
+// gives every page). Read from the source, so a new sub with no map entry
+// fails here.
+$source = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Pages/HardwareModelManagement.php'
+);
+preg_match_all('/^    public function ([a-zA-Z]+)\(/m', $source, $m);
+$named = [];
+foreach ($m[1] as $method) {
+    $base = preg_replace('/(Post|Ajax)$/', '', $method);
+    if (!in_array($base, ['__construct', 'canApply', 'canSeeHosts', 'reasonLabel'], true)) {
+        $named[strtolower($base)] = true;
+    }
+}
+$map = (new \ReflectionClassConstant(\FOG\Auth\Authorization::class, 'SUB_OVERRIDES'))->getValue();
+$missing = [];
+foreach (array_keys($named) as $sub) {
+    // The page-section methods (hardwaremodelGeneral and its tabs) are not
+    // subs a request names: the dispatcher reaches them only through edit().
+    if (0 === strpos($sub, 'hardwaremodel') || 'index' === $sub) {
+        continue;
+    }
+    if (!isset($map['hardwaremodel'][$sub])) {
+        $missing[] = $sub;
+    }
+}
+$t->check(
+    'SUB_OVERRIDES names every sub the page adds, missing: ' . implode(', ', $missing),
+    [] === $missing
+);
+
+// Refused: no hardwaremodel permission, and host.edit alone.
+foreach ([HMG_NONE => 'no permission', HMG_HOSTEDIT => 'host.edit alone'] as $user => $who) {
+    foreach ($reads as $sub) {
+        $r = hmgRun($sub, $user, 'GET');
+        $t->check(
+            "$who: GET '$sub' is 403 (" . json_encode($r) . ')',
+            403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+        );
+    }
+    foreach ($writes as $sub) {
+        $r = hmgRun($sub, $user, 'POST');
+        $t->check(
+            "$who: POST '$sub' is 403 and writes nothing (" . json_encode($r) . ')',
+            403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+        );
+    }
+}
+
+// hardwaremodel.view alone: the reads answer, the writes are refused.
+foreach ($reads as $sub) {
+    if ('add' === $sub) {
+        // The create form needs hardwaremodel.create.
+        $r = hmgRun($sub, HMG_VIEW, 'GET');
+        $t->check("view alone: GET 'add' is 403 (" . json_encode($r) . ')', 403 === ($r['code'] ?? 0));
+        continue;
+    }
+    $r = hmgRun($sub, HMG_VIEW, 'GET');
+    if (in_array($sub, ['getModelHosts', 'unassigned', 'getUnassignedList'], true)) {
+        // These list hosts, so they also need host.view.
+        $t->check(
+            "view alone: GET '$sub' is 403, it lists hosts (" . json_encode($r) . ')',
+            403 === ($r['code'] ?? 0)
+        );
+        $r = hmgRun($sub, HMG_VIEWHOST, 'GET');
+        $t->check(
+            "view and host.view: GET '$sub' is not 403 (" . json_encode($r) . ')',
+            403 !== ($r['code'] ?? 0) && 0 !== strpos((string)($r['body'] ?? ''), 'NO MARKER')
+        );
+        continue;
+    }
+    $t->check(
+        "view alone: GET '$sub' is not 403 (" . json_encode($r) . ')',
+        403 !== ($r['code'] ?? 0) && 0 !== strpos((string)($r['body'] ?? ''), 'NO MARKER')
+    );
+    if ('edit' === $sub) {
+        // The page answers, but without host.view it has no Hosts tab.
+        $t->check('view alone: the edit page has no Hosts tab', false === ($r['hosttab'] ?? null));
+        $r = hmgRun($sub, HMG_VIEWHOST, 'GET');
+        $t->check('view and host.view: the edit page has the Hosts tab', true === ($r['hosttab'] ?? null));
+    }
+}
+foreach ($writes as $sub) {
+    $r = hmgRun($sub, HMG_VIEW, 'POST');
+    $t->check(
+        "view alone: POST '$sub' is 403 and writes nothing (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
+
+// Apply rules now.
+$r = hmgRun('applyrules', HMG_MODELEDIT, 'POST');
+$t->check(
+    'hardwaremodel.edit alone: Apply is refused by the handler, 403, no write ('
+        . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+        && false !== strpos((string)($r['body'] ?? ''), 'permission to edit hosts')
+);
+$r = hmgRun('applyrules', HMG_HOSTEDIT, 'POST');
+$t->check(
+    'host.edit alone: Apply is refused by the gate, 403, no write (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+$r = hmgRun('applyrules', HMG_BOTH, 'POST');
+$t->check(
+    'both permissions: Apply runs and answers its counts (' . json_encode($r) . ')',
+    200 === ($r['code'] ?? 0) && false !== strpos((string)($r['body'] ?? ''), '"counts"')
+);
+// A GET never runs it, even with both.
+$r = hmgRun('applyrules', HMG_BOTH, 'GET');
+$t->check(
+    'both permissions: GET Apply is 405 and writes nothing (' . json_encode($r) . ')',
+    405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+// The button is drawn only for both permissions.
+$user =(new \FOG\Items\User())->set('id', HMG_MODELEDIT)->set('name', 'probe');
+foreach (['FOGBase', 'Authorization'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+foreach ([
+    [HMG_MODELEDIT, ['hardwaremodel.edit'], false, 'hardwaremodel.edit alone'],
+    [HMG_HOSTEDIT, ['host.edit'], false, 'host.edit alone'],
+    [HMG_BOTH, ['hardwaremodel.edit', 'host.edit'], true, 'both'],
+] as list($id, $perms, $expect, $label)) {
+    $user->set('id', $id);
+    FogTestHarness::setStatic('Authorization', '_permCache', [$id => $perms]);
+    $t->check(
+        "canApply() is " . ($expect ? 'true' : 'false') . " for $label",
+        $expect === \FOG\Pages\HardwareModelManagement::canApply()
+    );
+}
+
+// The Hosts tab and the unassigned view need host.view as well.
+foreach ([
+    [HMG_VIEW, ['hardwaremodel.view'], false, 'hardwaremodel.view alone'],
+    [HMG_VIEWHOST, ['hardwaremodel.view', 'host.view'], true, 'view and host.view'],
+] as list($id, $perms, $expect, $label)) {
+    $user->set('id', $id);
+    FogTestHarness::setStatic('Authorization', '_permCache', [$id => $perms]);
+    $t->check(
+        'canSeeHosts() is ' . ($expect ? 'true' : 'false') . " for $label",
+        $expect === \FOG\Pages\HardwareModelManagement::canSeeHosts()
+    );
+    // The sub-menu drops "Hosts With No Model" without host.view.
+    $subMenu = new \ReflectionMethod('FOG\\Base\\FOGPage', '_buildSubMenuItems');
+    $subMenu->setAccessible(true);
+    $keys = array_keys((array)$subMenu->invoke(null, 'hardwaremodel'));
+    $t->check(
+        'the sub-menu ' . ($expect ? 'has' : 'has no') . " 'unassigned' for $label ("
+        . implode(',', $keys) . ')',
+        $expect === in_array('unassigned', $keys, true)
+    );
+}
+
+$t->finish();

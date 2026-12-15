@@ -54,6 +54,8 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
+use FOG\Util\HardwareModelAssignment;
+use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
 use FOG\Util\SharedHostValues;
 
@@ -5844,6 +5846,17 @@ class HostManagement extends FOGPage
                 _('Update'),
                 'btn btn-primary float-end'
             );
+            // The hardware model of the host (#2651, ADR 0056). Saved
+            // through the host edit post, so host.edit and no other
+            // permission. Drawn only for a holder of host.edit: the model
+            // names are listed for the people who may set one.
+            if (Authorization::can('host.edit')) {
+                $fields[self::makeLabel(
+                    $labelClass,
+                    'hardwaremodel',
+                    _('Hardware model')
+                )] = $this->_hardwareModelSelect();
+            }
         } else {
             $fields = [
                 self::makeLabel(
@@ -6401,6 +6414,109 @@ class HostManagement extends FOGPage
         }
     }
     /**
+     * The Hardware model select of the Inventory tab (#2651).
+     *
+     * The first option is Automatic and names what the rules give the host
+     * now, with the reason when they give none. The second is None, which
+     * pins the host to no model. Then each model. The value is auto, none or
+     * a model id (hostInventoryPost() reads it).
+     *
+     * @return string
+     */
+    private function _hardwareModelSelect()
+    {
+        $Inv = $this->obj->get('inventory');
+        $catalog = HardwareModelAssignment::catalog();
+        $found = HardwareModelMatcher::match(
+            (string)$Inv->get('sysman'),
+            [
+                'sysproduct' => (string)$Inv->get('sysproduct'),
+                'sysversion' => (string)$Inv->get('sysversion'),
+                'mbproductname' => (string)$Inv->get('mbproductname')
+            ],
+            $catalog
+        );
+        if (null !== $found['modelID']
+            && isset($catalog['models'][$found['modelID']])
+        ) {
+            $auto = sprintf(
+                _('Automatic (now: %s)'),
+                $catalog['models'][$found['modelID']]
+            );
+        } else {
+            $auto = sprintf(
+                _('Automatic (now: none, %s)'),
+                HardwareModelManagement::reasonLabel($found['reason'])
+            );
+        }
+        $options = ['auto' => $auto, 'none' => _('None')];
+        $names = (array)$catalog['models'];
+        asort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        foreach ($names as $id => $name) {
+            $options[(string)$id] = $name;
+        }
+        $modelID = (int)$this->obj->get('hardwareModelID');
+        if (!(int)$this->obj->get('hardwareModelManual')) {
+            $selected = 'auto';
+        } elseif ($modelID > 0) {
+            $selected = (string)$modelID;
+        } else {
+            $selected = 'none';
+        }
+        // A value the page sends back is auto, none or a model id, and the
+        // model is the choice of the person, so this is not one column. The
+        // post writes the id and the Manual flag together.
+        $html = '<select class="form-control" id="hardwaremodel" '
+            . 'name="hardwaremodel"' . self::fogNoField() . '>';
+        foreach ($options as $value => $label) {
+            $html .= '<option value="' . \Initiator::e((string)$value) . '"'
+                . ((string)$value === $selected ? ' selected' : '')
+                . '>' . \Initiator::e($label) . '</option>';
+        }
+        return $html . '</select>';
+    }
+    /**
+     * Sets the hardware model of the host from the Inventory tab select.
+     *
+     * Automatic clears the model and the Manual flag, so inventory and Apply
+     * rules now may set it. None clears the model and sets the flag, so the
+     * host stays without one. A model id sets both. Host::save() refuses an id
+     * that names no model with a 400.
+     *
+     * @param string $choice auto, none or a model id
+     *
+     * @return void
+     */
+    private function _setHardwareModel($choice)
+    {
+        if ('auto' === $choice) {
+            $this->obj
+                ->set('hardwareModelID', '')
+                ->set('hardwareModelManual', 0);
+            return;
+        }
+        if ('none' === $choice) {
+            $this->obj
+                ->set('hardwareModelID', '')
+                ->set('hardwareModelManual', 1);
+            return;
+        }
+        $id = filter_var(
+            $choice,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if (false === $id) {
+            throw new \InvalidArgumentException(
+                _('The hardware model does not exist.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->obj
+            ->set('hardwareModelID', $id)
+            ->set('hardwareModelManual', 1);
+    }
+    /**
      * Actually submit inventory data.
      *
      * @return void
@@ -6419,6 +6535,12 @@ class HostManagement extends FOGPage
                 ->set('other2', $other2)
                 ->set('hostID', $this->obj->get('id'))
                 ->save();
+            // An older form sends no choice, and then the model is left as
+            // it is. The host is saved by editPost() after this returns.
+            $choice = filter_input(INPUT_POST, 'hardwaremodel');
+            if (is_string($choice)) {
+                $this->_setHardwareModel($choice);
+            }
         }
     }
     /**

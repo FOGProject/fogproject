@@ -1751,6 +1751,11 @@
                 other1: $('#other1').val(),
                 other2: $('#other2').val()
             };
+        // Drawn only for a user who may edit the host (#2651). Absent, the
+        // post carries no choice and the model stays as it is.
+        if ($('#hardwaremodel').length) {
+            opts.hardwaremodel = $('#hardwaremodel').val();
+        }
         $.apiCall(method,action,opts,function(err) {
             hostInventoryUpdateBtn.prop('disabled', false);
             if (err) {
