@@ -162,7 +162,7 @@ class ContentEndpoint extends FOGBase
      *
      * The token is Snapins::contentToken(): an HMAC of the snapin task, its
      * host and its snapin. It is valid while that task is queued or in
-     * progress, so cancelling or finishing the task revokes it. The order of
+     * progress, so canceling or finishing the task revokes it. The order of
      * the answers, first match wins:
      *
      *  - 401 a token of the wrong shape, a task id of the wrong shape, no such

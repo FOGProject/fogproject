@@ -44,7 +44,7 @@ decides:
 
 - **The token is deterministic.** It is an HMAC-SHA256 of the snapin task, the
   host and the snapin, keyed with the `FOG_AGENT_CONTENT_SECRET` setting. The
-  node accepts it while that snapin task is queued or in progress. Cancelling
+  node accepts it while that snapin task is queued or in progress. Canceling
   or finishing the task revokes it. The node never makes the secret.
 - **A node has no per-node snapin verification.** The sha512 in the desired
   state is the check. A node copy that does not match costs one LAN download.
