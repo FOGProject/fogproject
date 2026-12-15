@@ -4972,6 +4972,20 @@ abstract class FOGPage extends FOGBase
                         'apply' => 'addHost',
                     ],
                 ];
+                // A group's site, as a host's (#2867). Without it an imported
+                // group was in no site, so a site-scoped importer could not
+                // see it. Printers have no site.
+                if ('Group' === $childClass) {
+                    $config['site'] = [
+                        'class' => 'Site',
+                        'namefield' => 'name',
+                        'get' => [Site::class, 'groupSiteNames'],
+                        'apply' => [Site::class, 'applyGroupSite'],
+                        'bulkclass' => 'SiteGroupMember',
+                        'parentkey' => 'groupID',
+                        'childkey' => 'siteID',
+                    ];
+                }
                 break;
             case 'Image':
             case 'Snapin':
@@ -6170,7 +6184,18 @@ abstract class FOGPage extends FOGBase
             // is checked before any row is applied, so a refusal (403)
             // writes nothing: the lenient row loop below would otherwise turn
             // a refused add into a warning and report the import as done.
-            if ($isHost
+            //
+            // The same holds for a group (#2867). A row that names no site
+            // this server has, for a site-scoped importer, goes to the
+            // importer's only site: a host or group in no site is hidden
+            // from the user who imported it. An importer with several
+            // sites must name one, so the import is refused before any row
+            // is written.
+            $isGroup = $Item instanceof Group;
+            $importDefaultSite = 0;
+            $importDefaultSiteName = '';
+            $sitePermission = $isHost ? 'host.create' : 'group.create';
+            if (($isHost || $isGroup)
                 && isset($assocConfig['site'])
                 && !Authorization::isUnrestricted()
             ) {
@@ -6179,23 +6204,31 @@ abstract class FOGPage extends FOGBase
                         $headerMap['associations'] :
                         null) :
                     $assocIndex;
+                $siteless = false;
                 // Scorecard row 53: the rows are checked $importCheckChunkRows
                 // at a time, not all held in memory. A chunk that fails the
                 // check throws at once, before any row is applied, so the
                 // import fails closed. Then the reader goes back to where it
                 // was and the loop below reads the same rows again.
                 $resumeAt = $isJson ? $jsonNext : ftell($fh);
-                $checkChunk = function (array $checkRows) use ($assocCol, $assocConfig) {
+                $checkChunk = function (array $checkRows) use ($assocCol, $assocConfig, $sitePermission, &$siteless) {
                     $wantedSites = [];
                     foreach ($checkRows as $checkRow) {
-                        if (null === $assocCol
-                            || !is_array($checkRow)
-                            || !isset($checkRow[$assocCol])
+                        // A blank line is no row, so it needs no site.
+                        if (!is_array($checkRow)
+                            || [] === array_filter($checkRow, function ($v) {
+                                return '' !== trim((string)$v);
+                            })
                         ) {
+                            continue;
+                        }
+                        if (null === $assocCol || !isset($checkRow[$assocCol])) {
+                            $siteless = true;
                             continue;
                         }
                         $parsed = self::parseAssociationCell($checkRow[$assocCol]);
                         if (!isset($parsed['site'])) {
+                            $siteless = true;
                             continue;
                         }
                         $unresolvedSites = [];
@@ -6205,12 +6238,16 @@ abstract class FOGPage extends FOGBase
                             $parsed['site'],
                             $unresolvedSites
                         );
-                        // applyHostSite() uses only the first id of a row.
+                        // applyHostSite() and applyGroupSite() use only the
+                        // first id of a row. A site this server does not
+                        // have leaves the row with no site.
                         if (count($siteIds) > 0) {
                             $wantedSites[] = $siteIds[0];
+                        } else {
+                            $siteless = true;
                         }
                     }
-                    Site::assertCanManage($wantedSites, 'host.create');
+                    Site::assertCanManage($wantedSites, $sitePermission);
                 };
                 $chunk = [];
                 if (!$headerMode && !$isJson && false !== $firstRow) {
@@ -6225,6 +6262,10 @@ abstract class FOGPage extends FOGBase
                 }
                 if (count($chunk) > 0) {
                     $checkChunk($chunk);
+                }
+                if ($siteless) {
+                    $importDefaultSite = Site::importDefaultSite($sitePermission);
+                    $importDefaultSiteName = (string)(new Site($importDefaultSite))->get('name');
                 }
                 if ($isJson) {
                     $jsonNext = $resumeAt;
@@ -6488,6 +6529,24 @@ abstract class FOGPage extends FOGBase
                                     $assocWarning
                                 );
                                 unset($assocWarning);
+                            }
+                        }
+                        // #2867: a row that left the object in no site goes
+                        // to the importer's only site, picked before the loop.
+                        if ($importDefaultSite > 0) {
+                            $currentSiteIDs = $isHost ?
+                                Site::hostSiteIDs($Item->get('id')) :
+                                Site::groupSiteIDs($Item->get('id'));
+                            if (count($currentSiteIDs) < 1) {
+                                if ($isHost) {
+                                    Site::applyHostSite($Item, [$importDefaultSite]);
+                                } else {
+                                    Site::applyGroupSite($Item, [$importDefaultSite]);
+                                }
+                                $rowWarnings[] = sprintf(
+                                    _('This row has no site that exists here; assigned %s'),
+                                    $importDefaultSiteName
+                                );
                             }
                         }
                         $defaultGroup = self::importDefaultStorageGroup($Item);

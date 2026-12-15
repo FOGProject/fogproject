@@ -10399,6 +10399,9 @@ msgstr ""
 msgid "Name"
 msgstr "Name"
 
+msgid "Name a site in each row, as site:<name> in the associations column. The import can choose a site only for a user with exactly one site."
+msgstr ""
+
 msgid "Name for the new initrd"
 msgstr ""
 
@@ -13395,6 +13398,9 @@ msgid "Refreshes every 10 seconds."
 msgstr ""
 
 msgid "Refused"
+msgstr ""
+
+msgid "Refused: an imported row names no site, and the caller has no single site"
 msgstr ""
 
 #, fuzzy
@@ -19657,6 +19663,10 @@ msgid "This route needs a Bearer API token."
 msgstr "Access Token"
 
 msgid "This route needs a Bearer API token. A session, basic auth or the legacy token pair answers `auth.bearer_required` with a `WWW-Authenticate: Bearer` header."
+msgstr ""
+
+#, php-format
+msgid "This row has no site that exists here; assigned %s"
 msgstr ""
 
 #, php-format

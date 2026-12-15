@@ -835,6 +835,101 @@ $t->check('host import (an existing foreign host by name): it stays in site 3 on
 }, $siteRows));
 
 // ---------------------------------------------------------------------------
+// #2867. A site-scoped importer (not in the catch-all) whose row names no
+// site this server has: the object goes to the importer's only site. Before,
+// a host or group in no site was hidden from the user who imported it, so a
+// Pull group's host import could not join the group it had just created.
+// ---------------------------------------------------------------------------
+/**
+ * One group import (JSON, the form Pull group sends).
+ *
+ * @param array $rows the group rows
+ *
+ * @return array [status, body]
+ */
+function smgGroupImport(array $rows)
+{
+    efdRequest('group', '', []);
+    $GLOBALS['sub'] = 'import';
+    unset($GLOBALS['id']);
+    return (new SmgGroup())->importText(json_encode($rows), true);
+}
+$smgReset = static function (\PDO $pdo, $ownOnly = true) {
+    smgSeed($pdo, $ownOnly);
+    foreach (['hosts', 'hostMAC', 'groups', 'groupMembers'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    FogTestHarness::setStatic('FOGPage', 'associationMaps', []);
+    smgAs(SMG_RESTRICTED);
+};
+$groupSites = static function (\PDO $pdo) {
+    return array_map(static function ($r) {
+        return array_map('intval', $r);
+    }, $pdo->query(
+        'SELECT `sgmSiteID`, `sgmGroupID` FROM `siteGroupMembers` ORDER BY 1, 2'
+    )->fetchAll(\PDO::FETCH_NUM));
+};
+foreach (['no site' => '', 'a site this server does not have' => 'site:efnowhere'] as $what => $assoc) {
+    $smgReset($pdo);
+    list($status, $body) = smgImport($csvHead . "efh1,aa:bb:cc:00:00:01,$assoc\n");
+    $efh1 = (int)$pdo->query("SELECT `hostID` FROM `hosts` WHERE `hostName` = 'efh1'")->fetchColumn();
+    list(, $siteRows) = smgHosts($pdo);
+    $t->check("#2867 host import ($what): answers 202 [$status " . json_encode($body) . ']', 202 === $status);
+    $t->check("#2867 host import ($what): the host is in the importer's site [" . json_encode($siteRows) . ']', $efh1 > 0 && [[2, $efh1]] === array_map(function ($r) {
+        return array_map('intval', $r);
+    }, $siteRows));
+    $t->check("#2867 host import ($what): the answer names the site it chose", false !== strpos((string)($body['warning'] ?? ''), 'assigned efown'));
+
+    $smgReset($pdo);
+    $row = ['name' => 'efg1'] + ('' === $assoc ? [] : ['associations' => $assoc]);
+    list($status, $body) = smgGroupImport([$row]);
+    $efg1 = (int)$pdo->query("SELECT `groupID` FROM `groups` WHERE `groupName` = 'efg1'")->fetchColumn();
+    $t->check("#2867 group import ($what): answers 202 [$status " . json_encode($body) . ']', 202 === $status);
+    $t->check("#2867 group import ($what): the group is in the importer's site [" . json_encode($groupSites($pdo)) . ']', $efg1 > 0 && [[2, $efg1]] === $groupSites($pdo));
+}
+// A group row that names the importer's own site lands there; a stranger's
+// site is refused before any row is written, as for a host.
+$smgReset($pdo);
+list($status) = smgGroupImport([['name' => 'efg1', 'associations' => 'site:efown']]);
+$efg1 = (int)$pdo->query("SELECT `groupID` FROM `groups` WHERE `groupName` = 'efg1'")->fetchColumn();
+$t->check("#2867 group import (own site): answers 202 [$status]", 202 === $status);
+$t->check('#2867 group import (own site): the group is in site 2 [' . json_encode($groupSites($pdo)) . ']', $efg1 > 0 && [[2, $efg1]] === $groupSites($pdo));
+$smgReset($pdo);
+list($status) = smgGroupImport([['name' => 'efg1', 'associations' => 'site:efown'], ['name' => 'efg2', 'associations' => 'site:efother']]);
+$t->check("#2867 group import (a stranger's site in the second row): answers 403 [$status]", 403 === $status);
+$t->check('#2867 group import (a stranger\'s site): nothing written', 0 === (int)$pdo->query('SELECT COUNT(*) FROM `groups`')->fetchColumn());
+
+// The reporter's path: Pull group runs a group import, then a host import
+// whose row joins that group, in one request. The host must join the group.
+$smgReset($pdo);
+list($gStatus) = smgGroupImport([['name' => 'efpulled']]);
+FogTestHarness::setStatic('FOGPage', 'associationMaps', []);
+list($hStatus, $hBody) = smgImport(json_encode([['name' => 'efh1', 'primac' => 'aa:bb:cc:00:00:01', 'associations' => 'groups:efpulled']]), true);
+$member = (int)$pdo->query(
+    "SELECT COUNT(*) FROM `groupMembers` `gm` JOIN `groups` `g` ON `g`.`groupID` = `gm`.`gmGroupID`"
+    . " JOIN `hosts` `h` ON `h`.`hostID` = `gm`.`gmHostID` WHERE `g`.`groupName` = 'efpulled' AND `h`.`hostName` = 'efh1'"
+)->fetchColumn();
+$t->check("#2867 pull group shape: both imports answer 202 [$gStatus $hStatus]", 202 === $gStatus && 202 === $hStatus);
+$t->check('#2867 pull group shape: the host joined the group it created [' . json_encode($hBody) . ']', 1 === $member);
+
+// An importer in two real sites (no catch-all) must name one: a row with no
+// site is refused before any row is written, with one DENIED row.
+$smgReset($pdo);
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (3, 1)');
+\FOG\Auth\SiteScope::forgetCaches();
+list($status, $body) = smgGroupImport([['name' => 'efg1', 'associations' => 'site:efown'], ['name' => 'efg2']]);
+$t->check("#2867 group import (two sites, a row with no site): answers 403 [$status " . json_encode($body) . ']', 403 === $status);
+$t->check('#2867 group import (two sites): nothing written', 0 === (int)$pdo->query('SELECT COUNT(*) FROM `groups`')->fetchColumn());
+$t->check('#2867 group import (two sites): one denied row [' . json_encode(smgDenied($pdo)) . ']', [['site.manage', 'denied', 0]] === smgDenied($pdo));
+
+// An importer in the catch-all sees an object in no site, so nothing is
+// chosen for them: the row stays in no site, as before.
+$smgReset($pdo, false);
+list($status) = smgGroupImport([['name' => 'efg1']]);
+$t->check("#2867 group import (in the catch-all, no site): answers 202 [$status]", 202 === $status);
+$t->check('#2867 group import (in the catch-all, no site): the group is in no site', [] === $groupSites($pdo));
+
+// ---------------------------------------------------------------------------
 // Create (build D). A create form that posts a site is held to the same rule
 // as the edit tab, before the insert: a restricted user creating a user, a
 // group or a user group in a stranger's site or in the catch-all (while sites

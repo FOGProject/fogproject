@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Managers\SiteGroupMemberManager;
 use FOG\Managers\SiteHostMemberManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -634,6 +635,131 @@ class Site extends FOGController
         (new SiteHostMemberManager())->insertBatch(
             ['hostID', 'siteID'],
             [[$hostID, $wanted]]
+        );
+    }
+    /**
+     * The site ids a group belongs to.
+     *
+     * @param int $groupID the group id
+     *
+     * @return array int site ids
+     */
+    public static function groupSiteIDs($groupID)
+    {
+        $groupID = (int)$groupID;
+        if ($groupID < 1) {
+            return [];
+        }
+        return array_map(
+            'intval',
+            (array)Route::getIds('sitegroupmember', ['groupID' => $groupID], 'siteID')
+        );
+    }
+    /**
+     * The names of the sites a group belongs to, for export.
+     *
+     * @param object $group the group being exported
+     *
+     * @return array the site names
+     */
+    public static function groupSiteNames($group)
+    {
+        $names = [];
+        foreach (self::groupSiteIDs($group->get('id')) as $siteID) {
+            $site = new Site($siteID);
+            if ($site->isValid()) {
+                $names[] = $site->get('name');
+            }
+        }
+        return $names;
+    }
+    /**
+     * Puts a group the import just created in one site (#2867).
+     *
+     * Before this, a group import carried no site, so the group belonged to
+     * no site. Site scope hides such a group from a site-scoped user, who
+     * then could not see the group they had imported, and a host import in
+     * the same Pull group could not join it.
+     *
+     * Mirrors applyHostSite(): the first resolved id only, as the group
+     * create form offers one site. A new group is in no site yet, so its row
+     * is written directly, as the create form does. The site itself is
+     * gated: importText() runs assertCanManage() on every row's site before
+     * any row is written. A group already in a site is left alone: the
+     * import never changes a group it did not create.
+     *
+     * @param object $group the group being imported
+     * @param array  $ids   the resolved site ids
+     *
+     * @return void
+     */
+    public static function applyGroupSite($group, $ids)
+    {
+        $groupID = (int)$group->get('id');
+        $ids = array_values(array_filter(array_map('intval', (array)$ids)));
+        if ($groupID < 1 || count($ids) < 1) {
+            return;
+        }
+        if (count(self::groupSiteIDs($groupID)) > 0) {
+            return;
+        }
+        if (!(new Site($ids[0]))->isValid()) {
+            return;
+        }
+        (new SiteGroupMemberManager())->insertBatch(
+            ['groupID', 'siteID'],
+            [[$groupID, $ids[0]]]
+        );
+    }
+    /**
+     * The site an imported host or group goes to when its row names none
+     * this server has (#2867).
+     *
+     * Site scope hides an object in no site from a site-scoped user, so such
+     * a user who imports one could not see it afterward. The caller's only
+     * site is the answer. A caller with several sites, or none, gets a 403
+     * before the import writes a row: which site is theirs to say.
+     *
+     * Answers 0, meaning "leave the object in no site", where site scope
+     * would not hide it: an unrestricted caller, an install with no real
+     * site, and a caller in the catch-all site. It fails closed when the
+     * caller's sites cannot be read.
+     *
+     * @param string $permission the permission the import needs, for the
+     *                           audit row of a refusal
+     *
+     * @throws \Exception code 403 when the caller has no single site
+     *
+     * @return int the site id, or 0
+     */
+    public static function importDefaultSite($permission)
+    {
+        if (Authorization::isUnrestricted() || !SiteScope::sitesInUse()) {
+            return 0;
+        }
+        $userID = self::_callerID();
+        if ($userID > 0 && SiteScope::isUnscoped($userID)) {
+            return 0;
+        }
+        $own = $userID > 0 ? SiteScope::userSiteIDs($userID) : [];
+        if (1 === count($own) && !SiteScope::sitesUnreadable($userID)) {
+            return (int)$own[0];
+        }
+        self::auditSiteGate(
+            0,
+            '',
+            $permission,
+            Audit::DENIED,
+            _('Refused: an imported row names no site, and the caller has no single site'),
+            'site.manage'
+        );
+        throw new \Exception(
+            _(
+                'Name a site in each row, as site:<name> in the associations '
+                . 'column. The import can choose a site only for a user with '
+                . 'exactly one site.'
+            ),
+            HTTPResponseCodes::HTTP_FORBIDDEN
         );
     }
     /**
