@@ -265,7 +265,7 @@ $t->check('a session that starts forgets its waiting note', false !== strpos($br
 $t->check('the budget is the node model\'s, for the sender\'s interface', 1 === preg_match('/\(new StorageNode\(\$nodeID\)\)\s*->imagingBudgetMbps\(\s*\(string\)\$curTask->getInterface\(\)\s*\)/', $branch));
 $t->check('the loop walks self::admissionOrder($allTasks)', false !== strpos($loop, 'foreach (self::admissionOrder($allTasks) as $curTask) {'));
 $resetAt = strpos($loop, '$heldNodes = [];');
-$nodesAt = strpos($loop, 'foreach ($this->checkIfNodeMaster() as $StorageNode)');
+$nodesAt = strpos($loop, 'foreach ($this->_senderNodes() as $StorageNode)');
 $t->check('$heldNodes is reset on each pass, before the node loop', false !== $resetAt && false !== $nodesAt && $resetAt < $nodesAt && $resetAt > strpos($loop, 'while (true) {'));
 
 // No per-session cap: the --max-bitrate count is the base's (1 in

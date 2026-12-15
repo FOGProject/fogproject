@@ -574,6 +574,52 @@ class MulticastSession extends FOGController
         return max(1, (int)self::getSetting('FOG_UDPCAST_MAXWAIT'));
     }
     /**
+     * Claims a session for one node to send, once (#2892).
+     *
+     * One conditional UPDATE: the claim lands only while no other node holds
+     * the session (msSenderNode is NULL, 0 or this node) and the session is
+     * not pinned to another site node (msNodeID is NULL or this node). Two
+     * nodes in the same tick cannot both win, because the database settles
+     * the UPDATE. The answer is read back, not taken from the affected-row
+     * count: MariaDB reports 0 rows when the value did not change, which is
+     * the case of a node that already holds the claim.
+     *
+     * @param int $sessionID The session.
+     * @param int $nodeID    The node that asks to send it.
+     *
+     * @return bool True when the node holds the claim now.
+     */
+    public static function claimSender(int $sessionID, int $nodeID): bool
+    {
+        if ($sessionID < 1 || $nodeID < 1) {
+            return false;
+        }
+        self::$DB->query(
+            'UPDATE `multicastSessions` SET `msSenderNode` = :node '
+            . 'WHERE `msID` = :id '
+            . 'AND (`msSenderNode` IS NULL OR `msSenderNode` = 0 '
+            . 'OR `msSenderNode` = :held) '
+            . 'AND (`msNodeID` IS NULL OR `msNodeID` = :pinned)',
+            [],
+            [
+                ':node' => $nodeID,
+                ':id' => $sessionID,
+                ':held' => $nodeID,
+                ':pinned' => $nodeID
+            ]
+        );
+        $owner = self::$DB->query(
+            'SELECT `msSenderNode` AS `owner` FROM `multicastSessions` '
+            . 'WHERE `msID` = :id',
+            [],
+            [':id' => $sessionID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+
+        return is_array($owner)
+            && isset($owner[0]['owner'])
+            && (int)$owner[0]['owner'] === $nodeID;
+    }
+    /**
      * Lowers the number of hosts this session waits for.
      *
      * Called when one host is canceled out of a session that keeps running.

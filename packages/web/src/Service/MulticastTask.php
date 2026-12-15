@@ -17,6 +17,7 @@ use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Router\Route;
@@ -64,7 +65,25 @@ class MulticastTask extends FOGService
                 'FOGServiceClass' => self::shortName(__CLASS__)
             ]
         );
-        if (!$StorageNode->isMaster) {
+        $isMaster = (bool)$StorageNode->isMaster;
+        // Which sessions this node lists (#2892). A session pinned to this
+        // node (nodeID), in any group, is this node's to send, master or
+        // not: it is a site node's. The group's sessions with no node and no
+        // parent are the master's, as they always were. A split child whose
+        // node was deleted (nodeID NULL, parentID set) belongs to neither.
+        // isMaster is read after the CHECK_NODE_MASTER hook, so a node that
+        // Location promoted lists the group's sessions as a master does.
+        $siteSessions = [];
+        if (1 === (int)($StorageNode->isEnabled ?? 0)) {
+            $siteSessions = Route::getList(
+                'multicastsession',
+                [
+                    'stateID' => $queuedStates,
+                    'nodeID' => (int)$myStorageNodeID
+                ]
+            );
+        }
+        if (!$isMaster && !$siteSessions) {
             return;
         }
         // The interface udp-sender binds. Two sources can answer this and
@@ -133,13 +152,26 @@ class MulticastTask extends FOGService
         // master evaluated every session and the only thing standing between
         // two groups and two udp-senders on one session was whether both
         // happened to hold the image file -- which replication makes likely.
-        $Tasks = Route::getList(
-            'multicastsession',
-            [
-                'stateID' => $queuedStates,
-                'storagegroupID' => $myStorageGroupID
-            ]
-        );
+        $Tasks = [];
+        if ($isMaster) {
+            foreach (Route::getList(
+                'multicastsession',
+                [
+                    'stateID' => $queuedStates,
+                    'storagegroupID' => $myStorageGroupID
+                ]
+            ) as $Session) {
+                // A session pinned to a site node, or split from a parent,
+                // is not the master's to send (#2892).
+                if (!empty($Session->nodeID) || !empty($Session->parentID)) {
+                    continue;
+                }
+                $Tasks[$Session->id] = $Session;
+            }
+        }
+        foreach ($siteSessions as $Session) {
+            $Tasks[$Session->id] = $Session;
+        }
         $NewTasks = [];
         foreach ($Tasks as $Task) {
             $find = ['msID' => $Task->id];
@@ -699,10 +731,20 @@ class MulticastTask extends FOGService
      * ones that apply. A session saved with no valid group falls back to the
      * image's group, which is where every session used to be made.
      *
+     * A session pinned to a site node (nodeID, #2892) is sent by that node,
+     * so its bitrate and hello interval are the ones that apply.
+     *
      * @return object
      */
     private function _senderMaster()
     {
+        $siteNodeID = (int)$this->_MultiSess->get('nodeID');
+        if ($siteNodeID > 0) {
+            $SiteNode = new StorageNode($siteNodeID);
+            if ($SiteNode->isValid()) {
+                return $SiteNode;
+            }
+        }
         $StorageGroup = new StorageGroup(
             $this->_MultiSess->get('storagegroupID')
         );
@@ -947,6 +989,11 @@ class MulticastTask extends FOGService
         $sessionIsV6 = self::isIPv6($this->getInterface());
         $address = self::_dropOtherFamily($address, $sessionIsV6);
         $multicastrdv = self::_dropOtherFamily($multicastrdv, $sessionIsV6);
+        // A session pinned to a site node sends on that node's network: the
+        // rendezvous address belongs to the group master's (#2892).
+        if ($this->_MultiSess && (int)$this->_MultiSess->get('nodeID') > 0) {
+            $multicastrdv = '';
+        }
         if ($address) {
             // Each concurrent session needs its own data address. With a
             // port pool configured the port's position in that pool gives
@@ -1511,7 +1558,16 @@ class MulticastTask extends FOGService
         $this->_MultiSess
             ->set('stateID', self::getQueuedState())
             ->set('senderpid', $running ? (int)$this->getPID($this->procRef) : 0)
-            ->set('sendernode', $running ? $this->_intNodeID : 0)
+            // A failed spawn releases the claim to NULL, a reference's
+            // "none" (never 0, which the foreign key refuses). A session
+            // pinned to a site node keeps its claim: no other node may
+            // send it (#2892).
+            ->set(
+                'sendernode',
+                ($running || (int)$this->_MultiSess->get('nodeID') > 0)
+                    ? $this->_intNodeID
+                    : null
+            )
             ->set('transferstart', null);
         if ($running) {
             $this->_MultiSess->set(
