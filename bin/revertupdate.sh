@@ -167,24 +167,48 @@ headReadStatus=$?
 # Returns 2 when git cannot read the commit at all (GH-2563), so a refused
 # read -- ownership, or runuser refusing a locked or expired owner account --
 # is not reported as "not a 1.6 commit".
+#
+# The signature is FOG_SCHEMA, then "+" and the sorted named step IDs of that
+# commit's commons/schema-named.php when it has any (#2894): "570" or
+# "570+gh1-a,gh2-b". A named step never moves the schema number, so the number
+# alone cannot tell a database that ran it from one that did not.
 schemaOfCommit() {
     repoGit "$gitpath" cat-file -e "$1^{commit}" 2>/dev/null || return 2
-    repoGit "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
-        | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}'
+    local schema ids
+    schema=$(repoGit "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
+        | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}')
+    [[ -z $schema ]] && return 0
+    ids=$(repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null \
+        | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
+    echo "${schema}${ids:+"+$ids"}"
 }
 # The schemaVersion row a dump would put back. mysqldump-php wrote it as
 # INSERT INTO `schemaVersion` VALUES (1,'N'). GH-2529: the installer's own
 # pre-upgrade dump is now mysqldump's, which writes the number unquoted and,
 # in MariaDB 11, puts the row on the line after VALUES. All three are read.
+#
+# Same signature as schemaOfCommit(): the number, then the sorted IDs of the
+# `schemaNamedSteps` rows the dump holds (#2894). A dump with no such table, or
+# with no rows, has the number alone.
 schemaOfDump() {
-    awk '
+    local schema ids
+    schema=$(awk '
         /^INSERT INTO `schemaVersion` VALUES/ { rest = $0; sub(/^INSERT INTO `schemaVersion` VALUES/, "", rest); want = 1 }
         want && rest == "" { getline rest }
         want && match(rest, /\(1,\047?[0-9]+\047?\)/) {
             row = substr(rest, RSTART, RLENGTH); gsub(/[^0-9,]/, "", row); split(row, a, ","); print a[2]; exit
         }
         want { exit }
-    ' "$1" 2>/dev/null
+    ' "$1" 2>/dev/null)
+    [[ -z $schema ]] && return 0
+    # Each row starts ('id',; a statement may span lines and ends with ";".
+    ids=$(awk '
+        /^INSERT INTO `schemaNamedSteps` VALUES/ { want = 1 }
+        want { print }
+        want && /;[[:space:]]*$/ { want = 0 }
+    ' "$1" 2>/dev/null | grep -o "('[a-z][a-z0-9-]*'" | tr -d "('" \
+        | schemaNamedIdFilter | LC_ALL=C sort | paste -sd, -)
+    echo "${schema}${ids:+"+$ids"}"
 }
 short() { echo "${1:0:12}"; }
 # Why a commit's schema could not be read, for the refusals below.
@@ -209,6 +233,12 @@ sqloptionsuser="${host} -s --user=${DB_user}"
 liveSchema=""
 if [[ ${DB_external} != yes ]]; then
     liveSchema=$(schemaVersionInDB 2>/dev/null)
+    # The same signature the commit and the dump carry: the number, then the
+    # recorded named step IDs (#2894). A ledger that cannot be read adds none.
+    if [[ -n $liveSchema ]]; then
+        liveIds=$(schemaNamedAppliedInDB 2>/dev/null | LC_ALL=C sort | paste -sd, -)
+        liveSchema="${liveSchema}${liveIds:+"+$liveIds"}"
+    fi
 fi
 
 dumpdir="${DB_backup_path%/}/fogDBbackups"

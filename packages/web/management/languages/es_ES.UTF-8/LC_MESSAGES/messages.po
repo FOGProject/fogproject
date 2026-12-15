@@ -660,6 +660,10 @@ msgid "%s: a deploy is running; replication waits"
 msgstr ""
 
 #, php-format
+msgid "%s: run did not return a list"
+msgstr ""
+
+#, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
 msgstr ""
 
@@ -2416,6 +2420,9 @@ msgid "Another object already has this name. Classes whose names need not be uni
 msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
+msgstr ""
+
+msgid "Another schema update is running on this database. Wait for it to finish."
 msgstr ""
 
 #, fuzzy
@@ -10541,6 +10548,10 @@ msgid "Name. Must be unique."
 msgstr "Evento debe ser una cadena"
 
 #, fuzzy
+msgid "Named schema step"
+msgstr "Acción"
+
+#, fuzzy
 msgid "Names Added Here"
 msgstr "Nombre de la imagen"
 
@@ -18310,6 +18321,10 @@ msgstr "Por favor introduce un nombre de sesión"
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The named schema steps file cannot be used: %s"
+msgstr "está protegido, no se permite la eliminación"
+
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
@@ -19483,6 +19498,10 @@ msgid "This client already has a reservation."
 msgstr "Una imagen ya existe con este nombre!"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
+
+#, php-format
+msgid "This database ran schema steps this version does not know: %s. Update FOG on this server."
 msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
@@ -22041,6 +22060,10 @@ msgstr "No se ha definido de este alojamiento imagen"
 msgid "but there are"
 msgstr "Existen"
 
+#, fuzzy, php-format
+msgid "cannot read %s"
+msgstr "No disponible"
+
 #, fuzzy
 msgid "capture manifest"
 msgstr "impresora iPrint"
@@ -22539,6 +22562,10 @@ msgid "logout"
 msgstr ""
 
 msgid "macOS"
+msgstr ""
+
+#, php-format
+msgid "malformed step ID: %s"
 msgstr ""
 
 #, fuzzy

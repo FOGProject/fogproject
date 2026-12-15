@@ -221,7 +221,7 @@ if (null === $guard) {
  * 2. The schema page answers a token-holding caller instead of bouncing it.
  */
 $schema = strippedSource($schemaFile);
-$done = guardParts($schemaFile, ">=FOG_SCHEMA");
+$done = guardParts($schemaFile, 'self::schemaIsCurrent()');
 if (null === $done) {
     $fails[] = $schemaFile . ' no longer has an "already current" guard;'
         . ' if that check moved, this whole test is looking at the wrong'

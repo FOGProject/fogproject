@@ -100,7 +100,7 @@ class DatabaseManager extends FOGCore
          * If the installed schema is greater than or equal to the
          * installed version, return immediately.
          */
-        if (self::$mySchema >= FOG_SCHEMA) {
+        if (self::schemaIsCurrent()) {
             return new self;
         }
         /**
@@ -394,6 +394,8 @@ class DatabaseManager extends FOGCore
      */
     public static function tableColumns(string $table_name): array
     {
+        // The answer is kept for the request. A schema update changes the
+        // columns mid-request, so it calls forgetTableColumns() between steps.
         $key = strtolower($table_name);
         if (array_key_exists($key, self::$_tableColumns)) {
             return self::$_tableColumns[$key];
@@ -423,6 +425,19 @@ class DatabaseManager extends FOGCore
         }
         self::$_tableColumns[$key] = $cols;
         return $cols;
+    }
+
+    /**
+     * Drops the column lists tableColumns() kept for this request.
+     *
+     * A schema step can add a table or a column. A later step's guard that
+     * asks tableColumns() must see that change, not the list read before it.
+     *
+     * @return void
+     */
+    public static function forgetTableColumns(): void
+    {
+        self::$_tableColumns = [];
     }
     /**
      * Get columns from table testing for a specific column name

@@ -27,6 +27,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 awk '/^schemaOfDump\(\) \{/ { i = 1 } i { print } i && /^}/ { exit }' "$SRC" > "$tmp/fn.sh"
 [[ -s $tmp/fn.sh ]] || { echo "schemaOfDump() is not in $SRC"; exit 1; }
+# schemaOfDump() filters named step IDs through these two installer helpers.
+awk '/^(isSchemaNamedId|schemaNamedIdFilter)\(\) \{/ { i = 1 } i { print } i && /^}/ { i = 0 }' \
+    lib/common/functions.sh >> "$tmp/fn.sh"
+grep -q '^schemaNamedIdFilter() {' "$tmp/fn.sh" || { echo "schemaNamedIdFilter() is not in lib/common/functions.sh"; exit 1; }
 
 # bin/revertfog.sh reads the same row for its informational count.
 awk '/^_dumpSchemaCount\(\) \{/ { i = 1 } i { print } i && /^}/ { exit }' bin/revertfog.sh > "$tmp/count.sh"
