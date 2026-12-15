@@ -3708,6 +3708,9 @@ msgstr "コモンネーム（CN）"
 msgid "Common name (CN)"
 msgstr "コモンネーム（CN）"
 
+msgid "Compare the pin with the node, then confirm it."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -10426,7 +10429,7 @@ msgstr "追加するホストが選択されていません"
 msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
 
-msgid "None yet. The node gets one when it requests its web certificate."
+msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
 msgid "Normal Snapin"
@@ -11447,6 +11450,14 @@ msgid "Pin Confirm Success"
 msgstr "プリンターを作成しました"
 
 #, fuzzy
+msgid "Pin Read Fail"
+msgstr "プラグインのアップロードに失敗しました"
+
+#, fuzzy
+msgid "Pin Read Success"
+msgstr "プラグインをアップロードしました"
+
+#, fuzzy
 msgid "Pin confirmed."
 msgstr "確認"
 
@@ -12192,6 +12203,10 @@ msgstr "個人設定を 1 件取得"
 
 msgid "Read one saved filter"
 msgstr "保存済みフィルターを 1 件取得"
+
+#, fuzzy
+msgid "Read the current pin"
+msgstr "現在の値を維持する場合は空欄にしてください"
 
 #, fuzzy
 msgid "Read-only"
@@ -15717,6 +15732,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
+msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
+msgstr ""
+
 msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
 msgstr ""
 
@@ -16946,6 +16964,10 @@ msgstr "要求されたパスは既に別のイメージで使用されていま
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
+
+#, fuzzy
+msgid "The pin does not match the key the node presents. Nothing was saved."
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
 #, fuzzy
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
@@ -18236,6 +18258,9 @@ msgstr "このノードが見つかりませんでした"
 
 msgid "This node does not appear to be online"
 msgstr "このノードはオンラインではないようです"
+
+msgid "This node is this server. The server does not pin itself this way."
+msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""

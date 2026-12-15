@@ -3715,6 +3715,9 @@ msgstr "Nazwa pospolita (CN)"
 msgid "Common name (CN)"
 msgstr "Nazwa pospolita (CN)"
 
+msgid "Compare the pin with the node, then confirm it."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -10377,7 +10380,7 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr ""
 
-msgid "None yet. The node gets one when it requests its web certificate."
+msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
 msgid "Normal Snapin"
@@ -11389,6 +11392,14 @@ msgid "Pin Confirm Success"
 msgstr "Pomyślnie utworzono: drukarka"
 
 #, fuzzy
+msgid "Pin Read Fail"
+msgstr "Przesyłanie wtyczki nie powiodło się"
+
+#, fuzzy
+msgid "Pin Read Success"
+msgstr "Przesłano wtyczkę"
+
+#, fuzzy
 msgid "Pin confirmed."
 msgstr "Potwierdź"
 
@@ -12129,6 +12140,10 @@ msgstr "Odczytaj jedną ze swoich preferencji"
 
 msgid "Read one saved filter"
 msgstr "Odczytaj jeden zapisany filtr"
+
+#, fuzzy
+msgid "Read the current pin"
+msgstr "pozostaw puste, aby zachować bieżący"
 
 #, fuzzy
 msgid "Read-only"
@@ -15622,6 +15637,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
 
+msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
+msgstr ""
+
 msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
 msgstr ""
 
@@ -16843,6 +16861,10 @@ msgstr "Żądana ścieżka jest już używana przez inny obraz!"
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
+
+#, fuzzy
+msgid "The pin does not match the key the node presents. Nothing was saved."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
 msgstr ""
@@ -18133,6 +18155,9 @@ msgstr "Nie znaleziono tego węzła"
 
 msgid "This node does not appear to be online"
 msgstr "Węzeł wygląda na niedostępny w sieci"
+
+msgid "This node is this server. The server does not pin itself this way."
+msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""

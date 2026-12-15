@@ -3726,6 +3726,9 @@ msgstr "Nom commun (CN)"
 msgid "Common name (CN)"
 msgstr "Nom commun (CN)"
 
+msgid "Compare the pin with the node, then confirm it."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -10424,7 +10427,7 @@ msgstr "Hôtes sur Task"
 msgid "None of the selected hosts can be retried."
 msgstr "Hôtes sur Task"
 
-msgid "None yet. The node gets one when it requests its web certificate."
+msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
 msgid "Normal Snapin"
@@ -11442,6 +11445,14 @@ msgid "Pin Confirm Success"
 msgstr "Création de l'imprimante réussie"
 
 #, fuzzy
+msgid "Pin Read Fail"
+msgstr "Échec du téléversement du plugin"
+
+#, fuzzy
+msgid "Pin Read Success"
+msgstr "Plugin téléversé avec succès"
+
+#, fuzzy
 msgid "Pin confirmed."
 msgstr "Confirmer"
 
@@ -12185,6 +12196,10 @@ msgstr "Consulter l’une de vos préférences"
 
 msgid "Read one saved filter"
 msgstr "Lire un filtre enregistré"
+
+#, fuzzy
+msgid "Read the current pin"
+msgstr "laisser en place celui-ci"
 
 #, fuzzy
 msgid "Read-only"
@@ -15702,6 +15717,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
 
+msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
+msgstr ""
+
 msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
 msgstr ""
 
@@ -16934,6 +16952,10 @@ msgstr "Le chemin demandé est déjà utilisé par une autre image !"
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
+
+#, fuzzy
+msgid "The pin does not match the key the node presents. Nothing was saved."
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 #, fuzzy
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
@@ -18222,6 +18244,9 @@ msgstr "Ce nœud est introuvable."
 
 msgid "This node does not appear to be online"
 msgstr "Ce nœud ne semble pas être en ligne."
+
+msgid "This node is this server. The server does not pin itself this way."
+msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
