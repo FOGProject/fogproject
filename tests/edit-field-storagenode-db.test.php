@@ -830,7 +830,10 @@ foreach (['regenerate' => 'Regenerate the node key', 'remove' => 'Remove the nod
         && false !== strpos($btnClass, 'btn-outline-secondary')
         && false !== strpos($btnClass, 'float-end')
     );
-    $t->check("confirm $action: the body names the command in <code>", 1 === $p->length && 1 === $xp->query('.//code', $p->item(0))->length);
+    // Remove names two commands (--set and --show); the others name --set only.
+    $codes = 1 === $p->length ? $xp->query('.//code', $p->item(0)) : null;
+    $want = 'remove' === $action ? 2 : 1;
+    $t->check("confirm $action: the body names $want command(s) in <code>", null !== $codes && $want === $codes->length);
 }
 $removeBody = $xp->query('.//p[@data-action="remove"]', $confirm)->item(0)->textContent;
 $setBody = $xp->query('.//p[@data-action="set"]', $confirm)->item(0)->textContent;
