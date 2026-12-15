@@ -2131,6 +2131,9 @@ msgstr "Obraz o tej nazwie już istnieje!"
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
+msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
 msgid "An empty list is every event."
 msgstr ""
 
@@ -10684,9 +10687,6 @@ msgstr "Jednostki OU"
 msgid "Object"
 msgstr "obiekt"
 
-msgid "Objects saved before the clash keep the change. The rest are not changed."
-msgstr ""
-
 msgid "Observed OU"
 msgstr "Zaobserwowana jednostka OU"
 
@@ -15713,6 +15713,9 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Zestawienia obejmują wszystkie zinwentaryzowane komputery. Przedział wybiera inwentaryzacje zapisane w jego granicach."
+
+msgid "The bulk update runs in one transaction. A clash rolls back every object, so nothing is changed."
+msgstr ""
 
 #, fuzzy
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
