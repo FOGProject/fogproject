@@ -287,6 +287,60 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
+     * The sweep time of the store statistics row of some nodes (S6).
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @return array nodeID => iasAt; a node with no row is left out
+     */
+    public function statsAt(array $nodeIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        if (count($nodeIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasNodeID` IN ('
+            . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+        );
+        $st->execute($nodeIDs);
+        $at = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $at[(int)$row['iasNodeID']] = (int)$row['iasAt'];
+        }
+        return $at;
+    }
+    /**
+     * Writes the store statistics row of each node, whole (S6). The nodes
+     * share one ftppath, so they share one store and get the same numbers.
+     * REPLACE works on MySQL, MariaDB and SQLite alike.
+     *
+     * @param int[] $nodeIDs The nodes.
+     * @param array $stats   ['chunks', 'bytes', 'logical', 'at'], ints, from
+     *                       ImageArchiveStore::readStats().
+     *
+     * @return void
+     */
+    public function writeStats(array $nodeIDs, array $stats)
+    {
+        $st = self::$DB->link()->prepare(
+            'REPLACE INTO `imageArchiveStats`'
+            . ' (`iasNodeID`, `iasChunks`, `iasBytes`, `iasLogical`, `iasAt`)'
+            . ' VALUES (?, ?, ?, ?, ?)'
+        );
+        foreach (array_unique(array_map('intval', $nodeIDs)) as $nodeID) {
+            $st->execute(
+                [
+                    $nodeID,
+                    (int)$stats['chunks'],
+                    (int)$stats['bytes'],
+                    (int)$stats['logical'],
+                    (int)$stats['at']
+                ]
+            );
+        }
+    }
+    /**
      * The archive status of some nodes, for the storage overviews (S4).
      *
      * One row per node that holds any imageArchive row, in any state. A node
@@ -295,8 +349,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[] $nodeIDs The nodes.
      *
+     * Each node also gets `store` (S6): what the chunk store on its ftppath
+     * costs, from its imageArchiveStats row, or null when it has none.
+     *
      * @return array nodeID => ['kept' => archived rows, 'size' => their
-     *               iaBytes summed and formatted, 'pending' => pending rows]
+     *               iaBytes summed and formatted, 'pending' => pending rows,
+     *               'store' => null or ['bytes' => formatted size on disk,
+     *               'chunks' => int, 'saving' => int percent or null]]
      */
     public function nodeSummaries(array $nodeIDs)
     {
@@ -305,25 +364,75 @@ class ImageArchiveManager extends FOGManagerController
             return [];
         }
         // The ids are cast to int above, so they are safe to write inline.
+        // One statement: the archive counts per node, with the node's store
+        // statistics joined on.
         $rows = self::$DB->query(
-            'SELECT `iaNodeID` AS `node`, '
+            'SELECT `a`.*, `s`.`iasChunks` AS `chunks`, `s`.`iasBytes` AS `storeBytes`, '
+            . '`s`.`iasLogical` AS `logical` FROM (SELECT `iaNodeID` AS `node`, '
             . "SUM(`iaState` = 'archived') AS `kept`, "
             . "SUM(CASE WHEN `iaState` = 'archived' THEN `iaBytes` ELSE 0 END) AS `bytes`, "
             . "SUM(`iaState` = 'pending') AS `pending` "
             . 'FROM `imageArchive` WHERE `iaNodeID` IN ('
-            . implode(',', $nodeIDs) . ') GROUP BY `iaNodeID`'
+            . implode(',', $nodeIDs) . ') GROUP BY `iaNodeID`) AS `a` '
+            . 'LEFT JOIN `imageArchiveStats` AS `s` ON `s`.`iasNodeID` = `a`.`node`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
         $rows = is_array($rows) ? $rows : [];
         $out = [];
         foreach ($rows as $row) {
+            $store = null;
+            if (null !== $row['chunks']) {
+                $bytes = (int)$row['storeBytes'];
+                $logical = (int)$row['logical'];
+                // A saving only means something against a known, larger
+                // full size; otherwise the line ends at the chunk count.
+                $store = [
+                    'bytes' => self::formatByteSize($bytes),
+                    'chunks' => (int)$row['chunks'],
+                    'saving' => $logical > 0 && $bytes <= $logical
+                        ? 100 - (int)round(100 * $bytes / $logical)
+                        : null
+                ];
+            }
             $out[(int)$row['node']] = [
                 'kept' => (int)$row['kept'],
                 'size' => self::formatByteSize((int)$row['bytes']),
-                'pending' => (int)$row['pending']
+                'pending' => (int)$row['pending'],
+                'store' => $store
             ];
         }
         return $out;
+    }
+    /**
+     * The archive line of one node's summary, translated whole (S6): the
+     * line of S4, then the store size and chunk count when the node has
+     * store statistics, then the saving when there is one.
+     *
+     * @param array $summary One value of nodeSummaries().
+     *
+     * @return string
+     */
+    public static function summaryText(array $summary)
+    {
+        $store = $summary['store'] ?? null;
+        if (!is_array($store)) {
+            $text = _('Archive: {kept} kept, {size}; {pending} waiting');
+        } elseif (null === $store['saving']) {
+            $text = _('Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks');
+        } else {
+            $text = _('Archive: {kept} kept, {size}; {pending} waiting; store {bytes} on disk, {chunks} chunks, saving {pct}% against full copies');
+        }
+        return strtr(
+            $text,
+            [
+                '{kept}' => (string)$summary['kept'],
+                '{size}' => (string)$summary['size'],
+                '{pending}' => (string)$summary['pending'],
+                '{bytes}' => (string)($store['bytes'] ?? ''),
+                '{chunks}' => (string)($store['chunks'] ?? ''),
+                '{pct}' => (string)($store['saving'] ?? '')
+            ]
+        );
     }
     /**
      * Marks one generation `deleting`, so S2 removes it (S3).

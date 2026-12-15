@@ -235,7 +235,9 @@ foreach (
 }
 $pdo->exec(
     "INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`) "
-    . "VALUES (1, 1, 'd1.img', 5, '" . str_repeat('a', 64) . "', '2026-12-14 08:00:00')"
+    . "VALUES (1, 1, 'd1.img', 5, '" . str_repeat('a', 64) . "', '2026-12-14 08:00:00'), "
+    // A 40 GiB file, so restoreSize takes the 5% margin, not the 1 GiB one (S6).
+    . "(1, 1, 'd2.img', 42949672960, '" . str_repeat('b', 64) . "', '2026-12-14 08:00:00')"
 );
 // A restore of generation 5 is queued, of 11 running, of 12 failed.
 $restore = $pdo->prepare(
@@ -367,6 +369,13 @@ $t->check(
 $t->check(
     'list: checked is manifest with manifest rows, ingest without',
     'manifest' === ($byGen[1]['checked'] ?? '') && 'ingest' === ($byGen[4]['checked'] ?? '')
+);
+// S6: the manifest's 40 GiB + 5 bytes, plus 5% (2 GiB + 1), formatted; ''
+// with no manifest. A 1 GiB margin would read 41.00 GiB.
+$t->check(
+    'list: restoreSize is the manifest size plus the margin, and empty with no manifest, got '
+        . json_encode([$byGen[1]['restoreSize'] ?? null, $byGen[4]['restoreSize'] ?? null]),
+    '42.00 GiB' === ($byGen[1]['restoreSize'] ?? null) && '' === ($byGen[4]['restoreSize'] ?? null)
 );
 $t->check(
     'list: the generations of this image only, oldest first',

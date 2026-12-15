@@ -2262,22 +2262,14 @@ class StorageNodeManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Images in the Storage Group')
             . '</h4>';
         // The archived generations this node keeps (#2331, S4), the same
-        // numbers as the Storage Group Overview. A node with no archive row
-        // shows no line.
+        // line as the Storage Group Overview, with the store statistics
+        // when the node has them (S6). A node with no archive row shows no
+        // line.
         $archive = (new ImageArchiveManager())->nodeSummaries([$nodeID]);
         if (isset($archive[$nodeID])) {
             echo '<span class="float-end text-muted small" '
                 . 'id="storagenode-overview-archive">'
-                . \Initiator::e(
-                    strtr(
-                        _('Archive: {kept} kept, {size}; {pending} waiting'),
-                        [
-                            '{kept}' => (string)$archive[$nodeID]['kept'],
-                            '{size}' => $archive[$nodeID]['size'],
-                            '{pending}' => (string)$archive[$nodeID]['pending']
-                        ]
-                    )
-                )
+                . \Initiator::e(ImageArchiveManager::summaryText($archive[$nodeID]))
                 . '</span>';
         }
         echo '</div>';

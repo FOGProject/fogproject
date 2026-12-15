@@ -1202,7 +1202,8 @@ class ImageVerify extends FOGService
      * node row: two node rows of one machine can share one ftppath, and the
      * store and the recipes belong to the ftppath. For each, the database
      * is first brought in line with the files (_archiveSettle()), then one
-     * archive child may start (_archiveStart()). The child shares the one
+     * archive child may start (_archiveStart()), then the store statistics
+     * of the last sweep are copied (_archiveStats()). The child shares the one
      * place of the chunk index ($chunkIndexProc), so at most one child runs
      * on the machine, and at most one archive job starts per pass. The
      * ftppaths take turns. Only reads and the database here: every file is
@@ -1284,6 +1285,8 @@ class ImageVerify extends FOGService
                 ) {
                     $this->_archiveLast = $ftppath;
                 }
+                // Last, so a statistics error never holds up the archive.
+                $this->_archiveStats($archives, $ftppath, $serverDir, $paths[$ftppath]);
             } catch (\Throwable $e) {
                 self::outall(
                     sprintf(
@@ -1295,6 +1298,35 @@ class ImageVerify extends FOGService
                         addcslashes($e->getMessage(), "\0..\37\177")
                     )
                 );
+            }
+        }
+    }
+    /**
+     * Copies the store statistics of one ftppath into imageArchiveStats
+     * (S6). The sweep child writes stats.json; the reap reads no database,
+     * so the copy happens here. Each of this machine's node rows on the
+     * ftppath gets one row, since they share the one store; node rows of
+     * other machines are not this machine's to write. Nothing is written
+     * while every row already has the file's `at`.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
+     *
+     * @return void
+     */
+    private function _archiveStats($archives, $ftppath, $serverDir, array $nodeIDs)
+    {
+        $stats = ImageArchiveStore::readStats($ftppath, $serverDir);
+        if (null === $stats) {
+            return;
+        }
+        $at = $archives->statsAt($nodeIDs);
+        foreach ($nodeIDs as $nodeID) {
+            if (($at[(int)$nodeID] ?? null) !== $stats['at']) {
+                $archives->writeStats($nodeIDs, $stats);
+                return;
             }
         }
     }
