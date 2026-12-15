@@ -151,6 +151,9 @@ function apiRouteChild()
         // LoadGlobals builds this on a live server; a host create reaches
         // code that logs through it.
         FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+        // LoadGlobals builds this too; a storage node read asks it whether
+        // the node answers (StorageNode::loadOnline()).
+        FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     }
     $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {

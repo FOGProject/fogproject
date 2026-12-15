@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
 use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
@@ -912,11 +913,12 @@ class UserManagement extends FOGPage
                 true,
                 false
             )
-            . self::makeButton(
+            // Hidden from a caller the save would refuse (userAPIPost()).
+            . ($this->_mayHandToken() ? self::makeButton(
                 'resettoken',
                 _('Reset Token'),
                 'btn btn-warning resettoken'
-            )
+            ) : '')
             . '</div>'
         ];
 
@@ -2041,12 +2043,88 @@ class UserManagement extends FOGPage
                 (string)filter_input(INPUT_POST, 'apitoken')
             )
         );
+        // The gate runs only on a real change of another user's token. An
+        // empty post, or the stored value posted back by an old cached page,
+        // changes nothing, so a toggle of apienabled alone is never refused.
+        // Every check is before any set(), so a refusal changes nothing.
+        $callerID = (int)self::$FOGUser->get('id');
+        $targetID = (int)$this->obj->get('id');
+        if ('' !== $apitoken
+            && $apitoken !== (string)$this->obj->get('token')
+            && $callerID !== $targetID
+        ) {
+            $this->_assertMayHandToken($callerID, $targetID);
+        }
         $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
         // spaces only, keeps the stored token.
         if ('' !== $apitoken) {
             $this->obj->set('token', $apitoken);
         }
+    }
+    /**
+     * Refuses (403) unless the caller may set another user's legacy token.
+     *
+     * A legacy token is a working credential for that user. So the caller
+     * needs apitoken.create, and the target's permissions and sites must be
+     * inside the caller's (Identity::subsetRefusal(), the two subset checks
+     * of the impersonation gate). Authorization::refuses() writes its own
+     * DENIED row; the subset refusal writes one here, with the reason.
+     *
+     * @param int $callerID the acting user
+     * @param int $targetID the user whose token would change
+     *
+     * @throws \Exception 403 on a refusal.
+     *
+     * @return void
+     */
+    private function _assertMayHandToken($callerID, $targetID)
+    {
+        $message = _(
+            'You can only set a token for a user whose permissions and '
+            . 'sites are within your own.'
+        );
+        if (Authorization::refuses('apitoken.create')) {
+            throw new \Exception(
+                $message,
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+        $why = Identity::subsetRefusal($callerID, $targetID);
+        if ('' === $why) {
+            return;
+        }
+        Audit::record(
+            [
+                'type' => 'user.token',
+                'subjectType' => 'user',
+                'subjectID' => $targetID,
+                'subjectLabel' => (string)$this->obj->get('name'),
+                'permission' => 'apitoken.create',
+                'outcome' => Audit::DENIED,
+                'renderable' => 1,
+                'text' => 'refused to set the legacy token: ' . $why
+            ]
+        );
+        throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
+    }
+    /**
+     * Whether Reset Token is offered for this user: the caller is the
+     * user, or the same checks as _assertMayHandToken() would pass. Writes
+     * no audit row.
+     *
+     * @return bool
+     */
+    private function _mayHandToken()
+    {
+        $callerID = (int)self::$FOGUser->get('id');
+        $targetID = (int)$this->obj->get('id');
+        if ($callerID === $targetID) {
+            return true;
+        }
+
+        return Authorization::can('apitoken.create')
+            && '' === Identity::subsetRefusal($callerID, $targetID);
     }
     /**
      * Issues one API token and returns its plaintext, once.

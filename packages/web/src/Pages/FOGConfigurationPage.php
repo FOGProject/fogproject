@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Audit\Retention;
 use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
@@ -4364,6 +4365,39 @@ class FOGConfigurationPage extends FOGPage
                     'title' => _('API Token Failed')
                 ]
             );
+        }
+
+        // A token for ANOTHER user is a credential for them, so their
+        // permissions and sites must be inside the issuer's: the two subset
+        // checks of the impersonation gate (Identity::subsetRefusal()).
+        // #2737 caps the token's permissions in generate(), but nothing caps
+        // the target's site scope, and this refuses before a row is made.
+        $issuerID = (int)self::$FOGUser->get('id');
+        if ($forUserID !== $issuerID) {
+            $why = Identity::subsetRefusal($issuerID, $forUserID);
+            if ('' !== $why) {
+                Audit::record(
+                    [
+                        'type' => Audit::TOKEN_ISSUED,
+                        'subjectType' => 'user',
+                        'subjectID' => $forUserID,
+                        'subjectLabel' => (string)$user->get('name'),
+                        'permission' => 'apitoken.create',
+                        'outcome' => Audit::DENIED,
+                        'renderable' => 1,
+                        'text' => 'refused to issue a token: ' . $why
+                    ]
+                );
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_FORBIDDEN,
+                    [
+                        'error' => _('You can only set a token for a user '
+                            . 'whose permissions and sites are within your '
+                            . 'own.'),
+                        'title' => _('API Token Failed')
+                    ]
+                );
+            }
         }
 
         // Access mode, permission list and expiry. A refusal here is the

@@ -122,6 +122,19 @@ re-read, and it forces the migration choice described above. It also conflates
 "make the API transport modern" with "make token storage safe" — two changes
 with different risk profiles.
 
+*Amended 2026-12-14:* the legacy token is no longer re-displayed. The user's
+API tab renders the field empty, with a placeholder that says whether a token
+is set, and an empty post keeps the stored token (#2776). The token is still
+stored in plaintext and still works as before; only the page stopped showing
+it. An administrator who needs a value regenerates it (Reset Token) and saves.
+Setting ANOTHER user's legacy token now needs `apitoken.create`, and that
+user's permissions and sites must be inside the caller's, the same two subset
+checks the impersonation gate makes (`Identity::subsetRefusal()`); a user's
+own token needs neither. The admin pane's issue-token-for-another-user action
+holds the same subset rule. Maintainer's direction of 2026-12-14. The REST API
+needs no gate: `user.token` is server-owned, so a write that changes it is
+refused.
+
 **Keep Bearer accepting `uAPIToken` as well.** Rejected. As long as a plaintext,
 UI-visible, DB-readable value is a complete standalone credential, the exposure
 that motivated this ADR is still present; the fix would only be defending it
