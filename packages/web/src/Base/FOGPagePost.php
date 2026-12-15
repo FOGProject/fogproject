@@ -775,11 +775,15 @@ trait FOGPagePost
         self::$HookManager->processEvent($hook, $args);
         // After the hook: a listener sees the body without the one-time
         // values. Only a success carries them.
+        $decoded = json_decode((string)$msg, true);
         if (count($reveal)
             && HTTPResponseCodes::HTTP_ACCEPTED === $code
-            && is_array($decoded = json_decode((string)$msg, true))
+            && is_array($decoded)
         ) {
-            $msg = json_encode($decoded + $reveal);
+            $msg = json_encode(
+                $decoded + $reveal,
+                JSON_INVALID_UTF8_SUBSTITUTE
+            );
         }
         $this->jsonSend($code, $msg);
     }

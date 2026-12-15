@@ -2067,9 +2067,9 @@ class UserManagement extends FOGPage
      *
      * A legacy token is a working credential for that user. So the caller
      * needs apitoken.create, and the target's permissions and sites must be
-     * inside the caller's (Identity::subsetRefusal(), the two subset checks
-     * of the impersonation gate). Authorization::refuses() writes its own
-     * DENIED row; the subset refusal writes one here, with the reason.
+     * inside the caller's (TokenIssueForm::subsetDenial(), the two subset
+     * checks of the impersonation gate). Authorization::refuses() writes its
+     * own DENIED row; the subset refusal writes one, with the reason.
      *
      * @param int $callerID the acting user
      * @param int $targetID the user whose token would change
@@ -2080,33 +2080,21 @@ class UserManagement extends FOGPage
      */
     private function _assertMayHandToken($callerID, $targetID)
     {
-        $message = _(
-            'You can only set a token for a user whose permissions and '
-            . 'sites are within your own.'
-        );
         if (Authorization::refuses('apitoken.create')) {
             throw new \Exception(
-                $message,
+                TokenIssueForm::permissionMessage(),
                 HTTPResponseCodes::HTTP_FORBIDDEN
             );
         }
-        $why = Identity::subsetRefusal($callerID, $targetID);
-        if ('' === $why) {
-            return;
-        }
-        Audit::record(
-            [
-                'type' => 'user.token',
-                'subjectType' => 'user',
-                'subjectID' => $targetID,
-                'subjectLabel' => (string)$this->obj->get('name'),
-                'permission' => 'apitoken.create',
-                'outcome' => Audit::DENIED,
-                'renderable' => 1,
-                'text' => 'refused to set the legacy token: ' . $why
-            ]
+        $message = TokenIssueForm::subsetDenial(
+            $callerID,
+            $targetID,
+            Audit::USER_TOKEN,
+            (string)$this->obj->get('name')
         );
-        throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
+        if ('' !== $message) {
+            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
+        }
     }
     /**
      * Whether Reset Token is offered for this user: the caller is the
@@ -2186,6 +2174,25 @@ class UserManagement extends FOGPage
             );
         }
 
+        // A token for ANOTHER user is a credential for them: their
+        // permissions and sites must be inside the issuer's. generate()
+        // checks it too, as the backstop.
+        $denial = TokenIssueForm::subsetDenial(
+            (int)self::$FOGUser->get('id'),
+            $uid,
+            Audit::TOKEN_ISSUED,
+            (string)$this->obj->get('name')
+        );
+        if ('' !== $denial) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => $denial,
+                    'title' => _('API Token Failed')
+                ]
+            );
+        }
+
         // Access mode, permission list and expiry. A refusal here is the
         // administrator's input, so it is a 400 and not a server fault.
         $access = TokenIssueForm::fromPost(
@@ -2217,8 +2224,11 @@ class UserManagement extends FOGPage
             : false;
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
+            // The backstop of generate() is a 403, the other refusals a 400.
             self::jsonSend(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                APIToken::SUBSET_NOT_HELD === $token
+                    ? HTTPResponseCodes::HTTP_FORBIDDEN
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(
                     [
                         'error' => $refusal,

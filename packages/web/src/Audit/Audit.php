@@ -98,6 +98,8 @@ class Audit extends FOGBase
      * never ambiguous after the fact.
      */
     const TOKEN_ISSUED = 'apitoken.issued';
+    // A refused attempt to set another user's legacy token (userAPIPost()).
+    const USER_TOKEN = 'user.token';
     const TOKEN_ENABLED = 'apitoken.enabled';
     const TOKEN_DISABLED = 'apitoken.disabled';
     const TOKEN_DELETED = 'apitoken.deleted';

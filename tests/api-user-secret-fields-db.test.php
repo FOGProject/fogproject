@@ -143,7 +143,7 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     // A GET-then-PUT round trip: GET never returns token, so the PUT carries none.
     $got = json_decode($req('GET', "$prefix/user/5")['body'], true);
     $r = $req('PUT', "$prefix/user/5", json_encode($got));
-    $t->check("$label GET-then-PUT round trip passes [{$r['status']}]", $r['status'] >= 200 && $r['status'] < 300);
+    $t->check("$label GET-then-PUT round trip answers 200 [{$r['status']}]", 200 === $r['status']);
     $t->check(
         "$label round trip: the stored token is unchanged",
         $before === $pdo->query('SELECT `uAPIToken` FROM `users` WHERE `uId` = 5')->fetchColumn()

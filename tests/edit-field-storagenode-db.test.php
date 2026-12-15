@@ -715,8 +715,10 @@ fclose($listener);
 
 // (i) Regenerate node key and the key audit header. regeneratekey rides the
 // normal edit post. The server makes the key; the body carries it once as
-// nodekey; the success hook never sees it; the audit header names the action
-// and no value; and save() writes a redacted change row.
+// nodekey; the success hook's $msg never holds it (the hook is in-process
+// server code and can still read the key from the StorageNode it is handed,
+// as it can read a typed key); the audit header names the action and no
+// value; and save() writes a redacted change row.
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     'STORAGENODE_EDIT_SUCCESS',
     function ($arguments) {
@@ -806,5 +808,48 @@ $t->check('regenerate: the confirm modal names the standalone step and the 5 min
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'fog-node-key.php --set')
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'within 5 minutes'));
 $t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->textContent));
+
+// One confirm, a title, a body and a button for each action. Remove says the
+// server-wide key, not "the new key".
+$xp = new \DOMXPath($doc);
+$confirm = $doc->getElementById('node-key-confirm-modal');
+$t->check(
+    'confirm: a danger-type modal, built by makeModal',
+    null !== $confirm && false !== strpos($confirm->getAttribute('class'), 'modal-danger')
+);
+foreach (['regenerate' => 'Regenerate the node key', 'remove' => 'Remove the node key', 'set' => 'Change the node key'] as $action => $title) {
+    $h = $xp->query('.//h5[@data-action="' . $action . '"]', $confirm);
+    $b = $xp->query('.//button[@data-action="' . $action . '"]', $confirm);
+    $p = $xp->query('.//p[@data-action="' . $action . '"]', $confirm);
+    $t->check("confirm $action: the title is '$title'", 1 === $h->length && $title === trim($h->item(0)->textContent));
+    $btnNode = $b->item(0);
+    $btnClass = $btnNode instanceof \DOMElement ? $btnNode->getAttribute('class') : '';
+    $t->check(
+        "confirm $action: the button reads '$title' and is btn-outline-secondary float-end",
+        1 === $b->length && $title === trim((string)$btnNode->textContent)
+        && false !== strpos($btnClass, 'btn-outline-secondary')
+        && false !== strpos($btnClass, 'float-end')
+    );
+    $t->check("confirm $action: the body names the command in <code>", 1 === $p->length && 1 === $xp->query('.//code', $p->item(0))->length);
+}
+$removeBody = $xp->query('.//p[@data-action="remove"]', $confirm)->item(0)->textContent;
+$setBody = $xp->query('.//p[@data-action="set"]', $confirm)->item(0)->textContent;
+$t->check('confirm remove: the body names the server-wide key', false !== strpos($removeBody, 'server-wide key') && false === strpos($removeBody, 'new key'));
+$t->check('confirm set: the body names the new key', false !== strpos($setBody, 'the new key'));
+$cancel = $doc->getElementById('node-key-confirm-cancel');
+$t->check('confirm: Cancel is btn-outline-secondary float-start', null !== $cancel && false !== strpos($cancel->getAttribute('class'), 'btn-outline-secondary') && false !== strpos($cancel->getAttribute('class'), 'float-start'));
+$reveal = $doc->getElementById('node-key-reveal-modal');
+$close = $doc->getElementById('node-key-reveal-close');
+$t->check('reveal: built by makeModal (modal-default), Close is btn-outline-secondary float-start', null !== $reveal && false !== strpos($reveal->getAttribute('class'), 'modal-default')
+    && null !== $close && false !== strpos($close->getAttribute('class'), 'btn-outline-secondary') && false !== strpos($close->getAttribute('class'), 'float-start'));
+
+// (m) No baseline posted (an API client, an old page): a regenerate goes
+// through by design, because there is nothing to compare.
+efnSeed($pdo, false, $seedPort);
+efnEnsureClosed($seedPort, $otherPort);
+$post = ['regeneratekey' => '1'] + efdDefaults(efdElements(efnForms()['storagenode-general']));
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($post));
+$stored = (string)efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmKey'];
+$t->check("regenerate: with no baseline posted it succeeds by design [$status $error]", 202 === $status && 1 === preg_match('/^[0-9a-f]{64}$/', $stored));
 
 $t->finish();

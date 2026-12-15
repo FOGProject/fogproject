@@ -30,15 +30,19 @@
             return;
         }
         e.stopImmediatePropagation();
-        askKeyConfirm(function() {
+        askKeyConfirm('set', function() {
             $('#general-send').trigger('click');
         });
     });
 
-    // Shows the confirm modal; onYes runs once on confirm, with
-    // keyConfirmed set for the click it sends.
-    function askKeyConfirm(onYes) {
-        $('#node-key-confirm').off('click').on('click', function() {
+    // Shows the confirm modal for one action ('set', 'remove' or
+    // 'regenerate'): only the title, body and button of that action are
+    // shown. onYes runs once on confirm, with keyConfirmed set for the
+    // click it sends.
+    function askKeyConfirm(action, onYes) {
+        confirmModal.find('[data-action]').addClass('d-none')
+            .filter('[data-action="' + action + '"]').removeClass('d-none');
+        $('#node-key-confirm-' + action).off('click').on('click', function() {
             confirmModal.modal('hide');
             keyConfirmed = true;
             onYes();
@@ -107,7 +111,7 @@
     // a command, not a column of the node, so it opts out of the edit
     // conflict declaration (#2748). Mirrors fog.ipxe.edit.js.
     removeKeyBtn.on('click', function() {
-        askKeyConfirm(function() {
+        askKeyConfirm('remove', function() {
             var flag = $('<input type="hidden" name="clearapikey" value="1" data-fog-no-field=""/>');
             clearingKey = true;
             generalForm.append(flag);
@@ -120,7 +124,7 @@
     // makes the key and answers with it once. The flag is a command like
     // clearapikey, so it opts out of the edit conflict declaration.
     regenKeyBtn.on('click', function() {
-        askKeyConfirm(function() {
+        askKeyConfirm('regenerate', function() {
             var flag = $('<input type="hidden" name="regeneratekey" value="1" data-fog-no-field=""/>');
             generalForm.append(flag);
             $('#general-send').trigger('click');

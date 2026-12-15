@@ -36,6 +36,16 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/edit-field-db.php';
 $pdo = efdBoot('usertoken');
 $t = new FogChecks();
+// A page answer that bypasses the stub (self::jsonSend() prints and exits)
+// would end the process with status 0 and no failure line. This makes any
+// early end a failure.
+$GLOBALS['utg_done'] = false;
+register_shutdown_function(function () {
+    if (!$GLOBALS['utg_done']) {
+        fwrite(STDERR, "FAIL: user token gate: the test ended before finish()\n");
+        exit(1);
+    }
+});
 
 class UtgUserPage extends \FOG\Pages\UserManagement
 {
@@ -165,6 +175,7 @@ function utgDenied(\PDO $pdo, $type = '')
 }
 
 const UTG_REFUSAL = 'You can only set a token for a user whose permissions and sites are within your own.';
+const UTG_NO_PERM = 'You do not have permission to issue API tokens.';
 
 // ---------------------------------------------------------------------------
 // The legacy token, userAPIPost().
@@ -192,7 +203,12 @@ foreach ($cases as $c) {
         $written ? 'utgtoken-new-value' === $stored : "utgtoken-original-$target" === $stored
     );
     if (403 === $want) {
-        $t->check("legacy token: $label: the message is the subset message", UTG_REFUSAL === $error);
+        // A missing apitoken.create has its own sentence; the subset one is
+        // only for a subset refusal.
+        $t->check(
+            "legacy token: $label: the message",
+            (6 === $caller ? UTG_NO_PERM : UTG_REFUSAL) === $error
+        );
         $denied = utgDenied($pdo);
         $t->check('legacy token: ' . $label . ': a DENIED row exists [' . json_encode($denied) . ']', count($denied) >= 1);
     } else {
@@ -294,16 +310,83 @@ foreach ($issueCases as $c) {
 }
 
 // ---------------------------------------------------------------------------
-// What the #2737 cap already does in generate() (recorded for the report): a
-// FULL token for a wider owner is refused by the cap alone, so the permission
-// half of the new check is the page's own refusal ahead of it. Asked of
-// generate() directly, with no gate in front.
+// The user page's Issue Token (UserManagement::issueAPIToken()): the same rule.
+// ---------------------------------------------------------------------------
+/**
+ * Post the user page's Issue Token for a target, as the signed-in caller.
+ *
+ * @param int $target the user whose page it is
+ *
+ * @return array [status, body]
+ */
+function utgIssueOnUserPage($target)
+{
+    $post = [
+        'newtokenname' => 'utg page token ' . $target,
+        'newtokenmode' => 'full',
+        'newtokenscopes' => [],
+        'newtokenexpires' => ''
+    ];
+    efdRequest('user', '', $post);
+    $GLOBALS['id'] = $target;
+    $page = new UtgUserPage();
+    try {
+        $page->issueAPIToken();
+    } catch (EfdSent $sent) {
+        return [$sent->status, $sent->body];
+    }
+    return [0, []];
+}
+$pageCases = [
+    ['wider target', 2, 5, 403],
+    ['equal target', 2, 4, 201],
+    ['narrower target', 2, 3, 201],
+    ['target that reaches a site the caller does not', 2, 7, 403],
+    ['target wholly outside the caller\'s sites', 2, 8, 403],
+    ['self, with apitoken.create', 2, 2, 201],
+];
+foreach ($pageCases as $c) {
+    list($label, $caller, $target, $want) = $c;
+    utgSeed($pdo);
+    utgSignIn($caller);
+    if (201 === $want) {
+        // The success arm answers through self::jsonSend(), which the page
+        // stub cannot capture (it would print and exit). The allowed
+        // decision is asked of the helper the page calls, and the token
+        // itself is covered by the generate() cases below.
+        $t->check(
+            "user page Issue Token: $label: the helper allows it, with no DENIED row",
+            '' === \FOG\Util\TokenIssueForm::subsetDenial($caller, $target, 'apitoken.issued', 'x') && [] === utgDenied($pdo)
+        );
+        continue;
+    }
+    list($status, $body) = utgIssueOnUserPage($target);
+    $shown = $status . ' ' . ($body['error'] ?? '');
+    $t->check("user page Issue Token: $label: $want [$shown]", $want === $status);
+    $t->check("user page Issue Token: $label: no token row", 0 === utgTokenRows($pdo));
+    $t->check("user page Issue Token: $label: the subset message", UTG_REFUSAL === ($body['error'] ?? ''));
+    $t->check("user page Issue Token: $label: one apitoken.issued DENIED row", 1 === count(utgDenied($pdo, 'apitoken.issued')));
+    $t->check("user page Issue Token: $label: no token in the body", !isset($body['token']));
+}
+
+// ---------------------------------------------------------------------------
+// generate() is the backstop. Asked directly, with no page gate in front, it
+// refuses a target outside the issuer's permissions or sites, and exempts
+// self. (Before the backstop, #2737 capped only the permissions.)
 // ---------------------------------------------------------------------------
 utgSeed($pdo);
 utgSignIn(2);
-$direct = \FOG\Items\APIToken::generate(5, 'utg cap direct', null, null, 2);
-$t->check('#2737 cap: generate() alone refuses a full token for a wider owner', \FOG\Items\APIToken::SCOPE_NOT_HELD === $direct);
-$direct = \FOG\Items\APIToken::generate(7, 'utg cap site', null, null, 2);
-$t->check('#2737 cap: generate() alone does NOT cap the target\'s site scope (a token is made)', is_string($direct) && 0 === strpos($direct, \FOG\Items\APIToken::PREFIX));
+$sub = \FOG\Items\APIToken::SUBSET_NOT_HELD;
+$t->check('backstop: a wider owner is refused', $sub === \FOG\Items\APIToken::generate(5, 'utg cap direct', null, null, 2));
+$t->check('backstop: an owner that reaches another site is refused', $sub === \FOG\Items\APIToken::generate(7, 'utg cap site', null, null, 2));
+$t->check('backstop: an owner wholly outside the sites is refused', $sub === \FOG\Items\APIToken::generate(8, 'utg cap out', null, null, 2));
+$t->check('backstop: no row is made by those refusals', 0 === utgTokenRows($pdo));
+$ok = \FOG\Items\APIToken::generate(3, 'utg cap narrower', null, null, 2);
+$t->check('backstop: a narrower owner is allowed', is_string($ok) && 0 === strpos($ok, \FOG\Items\APIToken::PREFIX));
+$own = \FOG\Items\APIToken::generate(2, 'utg cap self', null, null, 2);
+$t->check('backstop: the issuer is exempt for self', is_string($own) && 0 === strpos($own, \FOG\Items\APIToken::PREFIX));
+$sys = \FOG\Items\APIToken::generate(5, 'utg cap no issuer', null, null, null);
+$t->check('backstop: no issuer id means no subset rule (a system path)', is_string($sys) && 0 === strpos($sys, \FOG\Items\APIToken::PREFIX));
 
+$GLOBALS['utg_done'] = true;
 $t->finish();

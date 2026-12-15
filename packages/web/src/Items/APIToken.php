@@ -103,6 +103,16 @@ class APIToken extends FOGController
     const SCOPE_NOT_HELD = 'scope-not-held';
 
     /**
+     * generate()'s answer when the issuer is not the owner and the owner's
+     * permissions or sites are not inside the issuer's. The callers refuse
+     * this first (TokenIssueForm::subsetRefusal()); this is the backstop.
+     * The callers answer it with a 403.
+     *
+     * @var string
+     */
+    const SUBSET_NOT_HELD = 'subset-not-held';
+
+    /**
      * generate()'s answer when the expiry is not a future storage-zone
      * datetime, or is later than FOG_API_TOKEN_MAX_DAYS allows.
      *
@@ -213,7 +223,7 @@ class APIToken extends FOGController
      * @return string|false The plaintext token, false if it did not store,
      *                      or self::DUPLICATE_NAME if the owner already has
      *                      one by that name, or INVALID_SCOPE,
-     *                      SCOPE_NOT_HELD or INVALID_EXPIRY.
+     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD or INVALID_EXPIRY.
      */
     public static function generate(
         $userID,
@@ -229,6 +239,17 @@ class APIToken extends FOGController
         $name = trim((string)$name);
         if ('' === $name) {
             return false;
+        }
+        // A token for ANOTHER user is a credential for them, so their
+        // permissions and sites must be inside the issuer's. The callers
+        // check this first and write the audit row; this is the backstop for
+        // a caller that does not. The owner may always issue their own.
+        if (null !== $issuerID
+            && 0 !== (int)$issuerID
+            && (int)$issuerID !== $userID
+            && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
+        ) {
+            return self::SUBSET_NOT_HELD;
         }
         // Unique per USER, not per server. Two people can each have a
         // token called "backup script" without ambiguity; one person with
