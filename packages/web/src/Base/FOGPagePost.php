@@ -26,6 +26,7 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
 use FOG\Items\Site;
@@ -57,6 +58,12 @@ trait FOGPagePost
         bool $withConflict = false
     ): int {
         if ($withConflict && $e instanceof EditConflict) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        // A taken unique value on an edit save is a 409, as on the API.
+        // Only the edit path passes $withConflict, so create, delete and
+        // import keep their status.
+        if ($withConflict && $e instanceof DuplicateKey) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
@@ -733,8 +740,12 @@ trait FOGPagePost
             // 403 and not a 400 or a 500.
             $code = self::failureCode($e, $serverFault, true);
             $hook = $hookBase . '_FAIL';
+            // #2756: a duplicate unique key names the field, never the value
+            // or the schema (the exception's own sentence).
             $body = [
-                'error' => $e->getMessage(),
+                'error' => $e instanceof DuplicateKey
+                    ? $e->sentence()
+                    : $e->getMessage(),
                 'title' => $failTitle
             ];
             // `error` and `title` stay for an old cached script, which shows

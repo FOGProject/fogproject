@@ -587,6 +587,26 @@ foreach ([false, true] as $v1) {
                 . $row['alts'][0][0];
         }
     }
+    // Batch C1: on v1 the generic create of a task answers 405 (it could never
+    // succeed), so the v1 document has no POST /task. The route stays
+    // registered, and every spelling of it (/task, /task/create, /task/new)
+    // is the refusal. A signed exception for the one class, v1 only.
+    if ($v1) {
+        $taskCreate = array_values(array_filter(
+            $undocByKey['POST create'] ?? [],
+            static function ($u) {
+                return 0 === strpos($u, '[task] ');
+            }
+        ));
+        $t->check(
+            'v1: the registered POST create of task is the 405 refusal, so the v1 document does not list it',
+            count($taskCreate) > 0
+        );
+        $undocByKey['POST create'] = array_values(array_diff($undocByKey['POST create'] ?? [], $taskCreate));
+        if ([] === $undocByKey['POST create']) {
+            unset($undocByKey['POST create']);
+        }
+    }
     foreach (array_unique(array_merge(array_keys($undocByKey), array_keys($docByKey))) as $key) {
         $undocumented = $undocByKey[$key] ?? [];
         if (isset(CONTRACT_ALLOWED[$key])) {

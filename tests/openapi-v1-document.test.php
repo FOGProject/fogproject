@@ -273,10 +273,19 @@ $t->check('only the unversioned document lists the agent management paths', !arr
 // note is its own sentence after it). Never on the other status.
 foreach (['hostdirectory' => 'always refused', 'task' => 'POST /host/{id}/task'] as $refusedClass => $noteText) {
     $oldPost = $old['paths']['/' . $refusedClass]['post'];
-    $v1Post = $v1['paths']['/' . $refusedClass]['post'];
     $t->check("unversioned POST /$refusedClass: the refused note is on the 400", false !== strpos($oldPost['responses']['400']['description'], $noteText));
     $t->check("unversioned POST /$refusedClass: the 422 (Idempotency-Key reuse) has no refused note", false === strpos($oldPost['responses']['422']['description'], $noteText));
     $t->check("unversioned POST /$refusedClass: the operation text has no refused note", false === strpos($oldPost['description'], $noteText));
+    if ('task' === $refusedClass) {
+        // Batch C1: v1 answers 405 for the generic create of a task, so the
+        // document has no POST there. The 405 is said on the collection GET.
+        $t->check('v1 /task has no POST (the generic create answers 405)', !isset($v1['paths']['/task']['post']));
+        $t->check('v1 /task keeps GET', isset($v1['paths']['/task']['get']));
+        $t->check('v1 /task GET says the create answers 405 and names the host and group routes', false !== strpos($v1['paths']['/task']['get']['description'], '405') && false !== strpos($v1['paths']['/task']['get']['description'], 'POST /api/v1/host/{id}/task'));
+        $t->check('v1 /task/{id} keeps PUT and PATCH', isset($v1['paths']['/task/{id}']['put'], $v1['paths']['/task/{id}']['patch']));
+        continue;
+    }
+    $v1Post = $v1['paths']['/' . $refusedClass]['post'];
     $reuse = 'was already used by this user';
     $at = strpos($v1Post['responses']['422']['description'], $reuse);
     $note = strpos($v1Post['responses']['422']['description'], $noteText);

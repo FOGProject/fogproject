@@ -1612,14 +1612,18 @@ abstract class FOGController extends FOGBase
             );
             self::info($msg);
 
-            $quiet = $plainInsert;
+            // An UPDATE onto a unique value another row holds is refused the
+            // same way a plain INSERT is (#2756 for create): nothing is
+            // logged and no server text is recorded, because both hold the
+            // value the caller sent. The upsert arm keeps its old handling.
+            $quiet = $plainInsert || $isExisting;
             $wasQuiet = PDODB::$quietDuplicateKey;
             PDODB::$quietDuplicateKey = $quiet;
             try {
                 self::$DB->query($query, [], $queryArray);
             } catch (\PDOException $pe) {
                 // Inside PDODB::transaction() the query throws instead of
-                // returning. A duplicate on a plain INSERT must still become
+                // returning. A duplicate on a plain INSERT or an UPDATE must still become
                 // DuplicateKey below, not reach the generic catch, which
                 // writes the object's name (the duplicate value) to history
                 // and answers 500. Anything else propagates as before.
@@ -1636,10 +1640,11 @@ abstract class FOGController extends FOGBase
                 : null;
             // Read the failure before anything else runs a query on the
             // shared handle and replaces it (manifest() asks the server for
-            // its version). Only for a plain INSERT: every other save reads
-            // nothing new from the handle.
+            // its version). Only for a plain INSERT or an UPDATE of an
+            // existing row: every other save reads nothing new from the
+            // handle. The server text is read only for a duplicate.
             $failCode = $quiet ? (int)self::$DB->errorCode : 0;
-            $failInfo = $quiet ? (array)self::$DB->lastErrorInfo : [];
+            $failInfo = 1062 === $failCode ? (array)self::$DB->lastErrorInfo : [];
             if ($quiet && self::$DB->error && 1062 === $failCode) {
                 // The key name is parsed here, in a call that has returned
                 // before the exception exists. Passing the server message

@@ -345,7 +345,9 @@ class Authorization extends FOGBase
             // restoring makes a new image; deleting removes history.
             'generations' => 'image.view',
             'restoregeneration' => 'image.create',
-            'deletegeneration' => 'image.delete'
+            'deletegeneration' => 'image.delete',
+            // Protect or label a generation (S5): editing the image's history.
+            'updategeneration' => 'image.edit'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
@@ -612,6 +614,8 @@ class Authorization extends FOGBase
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
         'imagegenerationdelete' => 'image.delete',
+        // Protect or label a generation (S5).
+        'imagegenerationupdate' => 'image.edit',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.

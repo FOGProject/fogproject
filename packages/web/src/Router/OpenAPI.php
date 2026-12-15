@@ -3261,7 +3261,13 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        if ($createEdit) {
+        // v1: the generic create of a task answers 405 (it could never
+        // succeed), so the document offers no `post` there. The note says why.
+        $createRefused = self::$_v1 && 'task' === $class;
+        if ($createRefused) {
+            $paths['/' . $class]['get']['description'] .= self::_createRefusedNote($class);
+        }
+        if ($createEdit && !$createRefused) {
             $paths['/' . $class]['post'] = self::_op(
                 $class,
                 'create',
@@ -3342,6 +3348,7 @@ class OpenAPI extends FOGBase
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
+                            . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
                         [['$ref' => '#/components/parameters/IfMatch']],
@@ -3596,12 +3603,11 @@ class OpenAPI extends FOGBase
                         . 'changing anything.'),
                     self::_acceptedResponse()
                     + self::_errorResponse('400', self::_bodyNotObject())
-                    + ('host' === $class
-                        ? self::_errorResponse(
-                            '409',
-                            self::_macOwnedJoin()
-                        )
-                        : []),
+                    + self::_errorResponse(
+                        '409',
+                        ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
+                        . ltrim(self::_duplicateUpdate(true))
+                    ),
                     [],
                     self::_bulkEditBody($ref)
                 )
@@ -3624,6 +3630,10 @@ class OpenAPI extends FOGBase
                         . 'are made. Group only; every other class answers '
                         . '400.'),
                     self::_idsResponse()
+                    + self::_errorResponse(
+                        self::$_v1 ? '422' : '400',
+                        self::_joinHostsInvalid()
+                    )
                     + self::_errorResponse(
                         '409',
                         ltrim(self::_duplicateResource())
@@ -3950,6 +3960,7 @@ class OpenAPI extends FOGBase
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
+            'imagegenerationupdate' => 'UpdateGeneration',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -4019,6 +4030,7 @@ class OpenAPI extends FOGBase
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
+            'imagegenerationupdate' => 'Image',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -5078,6 +5090,38 @@ class OpenAPI extends FOGBase
             . 'existing object with PUT or PATCH.');
     }
     /**
+     * The sentence an update adds for a unique value another row holds. It
+     * starts with a space, to follow the text before it.
+     *
+     * @param bool $bulk True for PUT /{class}/join, which is not atomic.
+     *
+     * @return string
+     */
+    private static function _duplicateUpdate($bulk = false)
+    {
+        return ' ' . _('A name that another object has answers '
+            . '`request.conflict`. Any other value that another row holds '
+            . 'under a unique key, or a race for the same value, answers '
+            . '`resource.duplicate`, with each clashing field in `errors`. '
+            . 'The body never holds the other row or the value.')
+            . ' ' . ($bulk
+                ? _('Objects saved before the clash keep the change. '
+                    . 'The rest are not changed.')
+                : _('Nothing is written.'));
+    }
+    /**
+     * The 400 (422 on v1) of POST /group/join for a bad `hosts`.
+     *
+     * @return string
+     */
+    private static function _joinHostsInvalid()
+    {
+        return _('`hosts` is sent and is not a list: a string, a number, '
+            . 'true or an object answers `validation.invalid`, with `hosts` '
+            . 'in `errors`. Nothing is written, and no group is created. '
+            . '`null`, `false`, `""`, `0`, `"0"` and `[]` are a no-op.');
+    }
+    /**
      * The sentence a host write adds for a MAC another host owns (#2763).
      * It starts with a space, to follow the text before it, and is empty for
      * every other class.
@@ -5163,6 +5207,12 @@ class OpenAPI extends FOGBase
                 $code,
                 $code
             );
+        }
+        if ('task' === $class && self::$_v1) {
+            return ' ' . _('POST on this collection answers 405 '
+                . '`request.method_not_allowed` with `Allow: GET, HEAD`. '
+                . 'Create a task through POST /api/v1/host/{id}/task or '
+                . 'POST /api/v1/group/{id}/task.');
         }
         if ('task' === $class) {
             return ' ' . sprintf(
@@ -6558,6 +6608,8 @@ class OpenAPI extends FOGBase
                                                 'bytes' => ['type' => 'integer'],
                                                 'size' => ['type' => 'string'],
                                                 'created' => ['type' => 'string'],
+                                                'protected' => ['type' => 'boolean'],
+                                                'label' => ['type' => 'string'],
                                                 'checked' => [
                                                     'type' => 'string',
                                                     'enum' => ['manifest', 'ingest']
@@ -6639,8 +6691,9 @@ class OpenAPI extends FOGBase
                     _('Delete an archived generation'),
                     _('Marks the generation `deleting`. The service removes '
                         . 'it on its next pass. A request for a generation '
-                        . 'that is already `deleting` answers 202 again. '
-                        . 'Needs image.delete.'),
+                        . 'that is already `deleting` answers 202 again. A '
+                        . 'protected generation answers 409: remove the '
+                        . 'protection first. Needs image.delete.'),
                     [
                         '202' => [
                             'description' => _('Requested.'),
@@ -6656,10 +6709,64 @@ class OpenAPI extends FOGBase
                             'description' => _('No such image or generation.')
                         ]
                     ] + self::_conflictResponse(
-                        _('The generation is pending, or a restore of it is '
-                            . 'queued, running or placing.')
+                        _('The generation is pending, it is protected, or a '
+                            . 'restore of it is queued, running or placing.')
                     ),
                     [self::_idParameter(), self::_generationParameter()]
+                ),
+                'patch' => self::_op(
+                    '',
+                    'imagegenerationupdate',
+                    _('Protect or label an archived generation'),
+                    _('Sets `protected` and the `label` of a generation. A '
+                        . 'protected generation is never removed by the trim '
+                        . 'that keeps the newest generations, does not count '
+                        . 'toward the keep number, and cannot be deleted '
+                        . 'until the protection is removed. Give at least '
+                        . 'one key. The label is trimmed, has no control '
+                        . 'character and is at most 255 characters. The '
+                        . 'change applies only to an `archived` or `broken` '
+                        . 'generation. Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The updated generation.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'generation' => ['type' => 'integer'],
+                                    'nodeID' => ['type' => 'integer'],
+                                    'state' => ['type' => 'string'],
+                                    'bytes' => ['type' => 'integer'],
+                                    'created' => ['type' => 'string'],
+                                    'protected' => ['type' => 'boolean'],
+                                    'label' => ['type' => 'string']
+                                ]
+                            ]]]
+                        ],
+                        '400' => [
+                            'description' => _('The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid.')
+                        ],
+                        '404' => [
+                            'description' => _('No such image or generation.')
+                        ]
+                    ] + self::_conflictResponse(
+                        _('The generation is pending or deleting.')
+                    ),
+                    [self::_idParameter(), self::_generationParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'protected' => ['type' => 'boolean'],
+                                'label' => [
+                                    'type' => 'string',
+                                    'maxLength' => 255
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/network/leases/import' => [

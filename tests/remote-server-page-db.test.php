@@ -935,4 +935,27 @@ $t->check(
 );
 $t->check('the index page carries no token or pin', false === strpos($html, RPF_API_TOKEN) && false === strpos($html, RSP_PIN_A));
 
+// An update onto a taken unique name (a race) answers the sentence with a 409,
+// never "Duplicate key on table ..." (scorecard gap 19).
+$pdo->exec("INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`) VALUES (21, 'dupsrvA', 'https://a.example.test/fog'), (22, 'dupsrvB', 'https://b.example.test/fog')");
+$saveRef = new \ReflectionMethod(RemoteServerManagement::class, '_save');
+$saveRef->setAccessible(true);
+$dupCode = 0;
+$dupText = '';
+try {
+    $saveRef->invoke(null, (new \FOG\Items\RemoteServer(22))->set('name', 'dupsrvA'));
+} catch (\Exception $e) {
+    $dupCode = (int)$e->getCode();
+    $dupText = $e->getMessage();
+}
+$t->check('a remote server renamed onto a taken name throws a 409', 409 === $dupCode);
+$t->check(
+    'its text is the sentence, with no table, key or value',
+    false !== strpos($dupText, 'already in use') && !preg_match('/Duplicate key|remoteServers|rsName|dupsrvA/', $dupText)
+);
+$t->check(
+    'the refused rename changed nothing',
+    'dupsrvB' === $pdo->query('SELECT `rsName` FROM `remoteServers` WHERE `rsID` = 22')->fetchColumn()
+);
+
 $t->finish();

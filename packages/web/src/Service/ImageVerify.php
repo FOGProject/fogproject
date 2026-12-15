@@ -21,6 +21,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
@@ -1332,8 +1333,6 @@ class ImageVerify extends FOGService
     private function _archiveSettle($archives, $ftppath, $serverDir, array $nodeIDs)
     {
         $label = addcslashes($ftppath, "\0..\37\177");
-        // No settings row until S3: absent reads as 0.
-        $generations = (int)self::getSetting('IMAGEARCHIVEGENERATIONS');
         foreach ($archives->rowsInState($nodeIDs, 'pending') as $row) {
             $done = ImageArchiveStore::readDone(
                 $ftppath,
@@ -1350,7 +1349,11 @@ class ImageVerify extends FOGService
                 if (ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])) {
                     $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 }
-                $archives->trim($row['imageID'], $generations);
+                // The image's own number, else the global setting (S5).
+                $archives->trim(
+                    $row['imageID'],
+                    ImageGenerations::keepFor((int)$row['imageID'])
+                );
                 self::outall(
                     sprintf(
                         ' * %s',

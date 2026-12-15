@@ -579,17 +579,19 @@ if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
 }
 
 /*
- * 9. The archive tier requests (#2331, S3).
+ * 9. The archive tier requests (#2331, S3 and S5).
  *
- * A restore request and a delete request each write one row at the web page
+ * A restore, delete or update request each writes one row at the web page
  * and at the API route, as the real user, with the permission the route
  * required. Listing writes none.
  */
 foreach ([
     ['packages/web/src/Pages/ImageManagement.php', 'public function restoregenerationPost(', 'restoreAuditRow('],
     ['packages/web/src/Pages/ImageManagement.php', 'public function deletegenerationPost(', 'deleteAuditRow('],
-    // The two routes share _generationRequest(), which holds the
+    ['packages/web/src/Pages/ImageManagement.php', 'public function updategenerationPost(', 'updateAuditRow('],
+    // The three routes share _generationRequest(), which holds the
     // Audit::record() call; each names its own row builder to it.
+    ['packages/web/src/Router/Route.php', 'public static function imageGenerationUpdate(', 'updateAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageRestore(', 'restoreAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationDelete(', 'deleteAuditRow', '_generationRequest('],
 ] as $entry) {
@@ -612,8 +614,8 @@ foreach ([
         || false === strpos($body, $row)
     ) {
         $failures[] = "$path $sig does not record its request: it must call "
-            . $recorder . ' with ImageGenerations::' . $row . '. A restore '
-            . 'or delete an administrator asked for would leave no row.';
+            . $recorder . ' with ImageGenerations::' . $row . '. A restore, '
+            . 'delete or update an administrator asked for would leave no row.';
     }
 }
 $helper = (string) methodBody(
@@ -626,7 +628,7 @@ $checks++;
 if ('' === $helper || false === strpos($helper, 'Audit::record($audit(')) {
     $failures[] = 'packages/web/src/Router/Route.php _generationRequest() '
         . 'does not record the request with Audit::record($audit(...)). The '
-        . 'restore and delete routes would leave no row.';
+        . 'restore, delete and update routes would leave no row.';
 }
 $generations = (string) @file_get_contents(
     $root . '/packages/web/src/Util/ImageGenerations.php'
@@ -634,6 +636,7 @@ $generations = (string) @file_get_contents(
 foreach ([
     'restoreAuditRow' => ['IMAGE_GENERATION_RESTORE_REQUESTED', 'image.create'],
     'deleteAuditRow' => ['IMAGE_GENERATION_DELETE_REQUESTED', 'image.delete'],
+    'updateAuditRow' => ['IMAGE_GENERATION_UPDATE_REQUESTED', 'image.edit'],
 ] as $fn => list($const, $perm)) {
     $body = (string) methodBody($generations, 'public static function ' . $fn . '(');
     $end = strpos($body, "\n    }\n");
