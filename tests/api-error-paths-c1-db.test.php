@@ -19,6 +19,9 @@
  * (Task requires `id`). On v1 it now answers 405 with `Allow: GET, HEAD`. The
  * unversioned route is frozen and keeps its answer.
  *
+ * Row 29, POST /api/v1/hostdirectory. The same: hostID is server-owned and
+ * required, so a create never succeeded. v1 answers 405, unversioned 400.
+ *
  * Every case goes through the real router (a php-cgi child) against a real
  * scratch database (tests/lib/api-write-safety-db.php).
  *
@@ -331,5 +334,35 @@ $t->check('no task row was written', $tasks === $count('tasks'));
 // The class keeps its read, update and delete operations on v1.
 $r = $req('GET', '/fog/api/v1/task', '');
 $t->check('v1 GET /task still answers 200', 200 === $r['status']);
+
+// ---------------------------------------------------------------- row 29
+// POST /hostdirectory never succeeded (hostID is server-owned and required).
+// v1 answers 405 like POST /task. The unversioned route keeps its 400.
+$dirs = $count('hostDirectory');
+$idem = $count('apiIdempotencyKeys');
+foreach (['/hostdirectory', '/hostdirectory/create', '/hostdirectory/new'] as $path) {
+    $r = $req('POST', '/fog/api/v1' . $path, '{}');
+    $body = json_decode($r['body'], true);
+    $t->check("v1 POST $path answers 405", 405 === $r['status']);
+    $t->check("v1 POST $path: Allow lists GET, HEAD", 'GET, HEAD' === ($r['headers']['allow'] ?? ''));
+    $t->check("v1 POST $path: the code is request.method_not_allowed", 'request.method_not_allowed' === ($body['code'] ?? ''));
+    $t->check("v1 POST $path: the detail names the FOG Client", false !== strpos((string)($body['detail'] ?? ''), 'FOG Client'));
+    $r = $req('POST', '/fog/api/v1' . $path, '{"hostID":1}', ['HTTP_IDEMPOTENCY_KEY' => 'c1-hostdir-key']);
+    $t->check("v1 POST $path with hostID and a key answers 405", 405 === $r['status']);
+    $r = $req('POST', '/fog/api/v1' . $path, '{}', [], false);
+    $t->check("v1 POST $path: an unauthenticated caller gets 401, not 405", 401 === $r['status']);
+    $r = $asViewer('POST', '/fog/api/v1' . $path, '{}');
+    $t->check("v1 POST $path: a caller without host.create gets 403, not 405", 403 === $r['status']);
+    // The unversioned route is frozen: still 400, no Allow header.
+    $r = $req('POST', '/fog' . $path, '{}');
+    $body = json_decode($r['body'], true);
+    $t->check("unversioned POST $path still answers 400", 400 === $r['status']);
+    $t->check("unversioned POST $path: no Allow header", !isset($r['headers']['allow']));
+    $t->check("unversioned POST $path: the code is not the 405 code", 'request.method_not_allowed' !== ($body['code'] ?? ''));
+}
+$t->check('no hostDirectory row was written', $dirs === $count('hostDirectory'));
+$t->check('no idempotency record was written', $idem === $count('apiIdempotencyKeys'));
+$r = $req('GET', '/fog/api/v1/hostdirectory', '');
+$t->check('v1 GET /hostdirectory still answers 200', 200 === $r['status']);
 
 $t->finish();
