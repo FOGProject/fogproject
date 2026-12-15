@@ -272,26 +272,28 @@ $t->check('only the unversioned document lists the agent management paths', !arr
 // unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the
 // note is its own sentence after it). Never on the other status.
 foreach (['hostdirectory' => 'always refused', 'task' => 'POST /host/{id}/task'] as $refusedClass => $noteText) {
+    // Row 29: v1 answers 405 for the generic create of a host directory row,
+    // so the document has no POST there either. The GET says the 405 and who
+    // reports the rows.
+    if ('hostdirectory' === $refusedClass) {
+        $t->check("unversioned POST /$refusedClass: the refused note is on the 400", false !== strpos($old['paths']['/hostdirectory']['post']['responses']['400']['description'], $noteText));
+        $t->check("unversioned POST /$refusedClass: the 422 (Idempotency-Key reuse) has no refused note", false === strpos($old['paths']['/hostdirectory']['post']['responses']['422']['description'], $noteText));
+        $t->check("unversioned POST /$refusedClass: the operation text has no refused note", false === strpos($old['paths']['/hostdirectory']['post']['description'], $noteText));
+        $t->check('v1 /hostdirectory has no POST (the generic create answers 405)', !isset($v1['paths']['/hostdirectory']['post']));
+        $t->check('v1 /hostdirectory keeps GET', isset($v1['paths']['/hostdirectory']['get']));
+        $t->check('v1 /hostdirectory GET says the create answers 405 and names the FOG Client', false !== strpos($v1['paths']['/hostdirectory']['get']['description'], '405') && false !== strpos($v1['paths']['/hostdirectory']['get']['description'], 'FOG Client'));
+        continue;
+    }
     $oldPost = $old['paths']['/' . $refusedClass]['post'];
     $t->check("unversioned POST /$refusedClass: the refused note is on the 400", false !== strpos($oldPost['responses']['400']['description'], $noteText));
     $t->check("unversioned POST /$refusedClass: the 422 (Idempotency-Key reuse) has no refused note", false === strpos($oldPost['responses']['422']['description'], $noteText));
     $t->check("unversioned POST /$refusedClass: the operation text has no refused note", false === strpos($oldPost['description'], $noteText));
-    if ('task' === $refusedClass) {
-        // Batch C1: v1 answers 405 for the generic create of a task, so the
-        // document has no POST there. The 405 is said on the collection GET.
-        $t->check('v1 /task has no POST (the generic create answers 405)', !isset($v1['paths']['/task']['post']));
-        $t->check('v1 /task keeps GET', isset($v1['paths']['/task']['get']));
-        $t->check('v1 /task GET says the create answers 405 and names the host and group routes', false !== strpos($v1['paths']['/task']['get']['description'], '405') && false !== strpos($v1['paths']['/task']['get']['description'], 'POST /api/v1/host/{id}/task'));
-        $t->check('v1 /task/{id} keeps PUT and PATCH', isset($v1['paths']['/task/{id}']['put'], $v1['paths']['/task/{id}']['patch']));
-        continue;
-    }
-    $v1Post = $v1['paths']['/' . $refusedClass]['post'];
-    $reuse = 'was already used by this user';
-    $at = strpos($v1Post['responses']['422']['description'], $reuse);
-    $note = strpos($v1Post['responses']['422']['description'], $noteText);
-    $t->check("v1 POST /$refusedClass: the 422 says the reuse first and the refused note after it, as a separate sentence", false !== $at && false !== $note && $note > $at && 1 === preg_match('/\.\s+\S/', substr($v1Post['responses']['422']['description'], $at, $note - $at)));
-    $t->check("v1 POST /$refusedClass: the 400 has no refused note", false === strpos($v1Post['responses']['400']['description'], $noteText));
-    $t->check("v1 POST /$refusedClass: the operation text has no refused note", false === strpos($v1Post['description'], $noteText));
+    // Batch C1: v1 answers 405 for the generic create of a task, so the
+    // document has no POST there. The 405 is said on the collection GET.
+    $t->check('v1 /task has no POST (the generic create answers 405)', !isset($v1['paths']['/task']['post']));
+    $t->check('v1 /task keeps GET', isset($v1['paths']['/task']['get']));
+    $t->check('v1 /task GET says the create answers 405 and names the host and group routes', false !== strpos($v1['paths']['/task']['get']['description'], '405') && false !== strpos($v1['paths']['/task']['get']['description'], 'POST /api/v1/host/{id}/task'));
+    $t->check('v1 /task/{id} keeps PUT and PATCH', isset($v1['paths']['/task/{id}']['put'], $v1['paths']['/task/{id}']['patch']));
 }
 $t->check('the unversioned document equals document() with no request',$old === \FOG\Router\OpenAPI::document());
 $t->check('the unversioned document is still OAS 3.0.3 and v1 is OAS 3.1.0', '3.0.3' === $old['openapi'] && '3.1.0' === $v1['openapi']);

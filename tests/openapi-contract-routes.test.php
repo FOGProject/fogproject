@@ -587,22 +587,27 @@ foreach ([false, true] as $v1) {
                 . $row['alts'][0][0];
         }
     }
-    // Batch C1: on v1 the generic create of a task answers 405 (it could never
-    // succeed), so the v1 document has no POST /task. The route stays
-    // registered, and every spelling of it (/task, /task/create, /task/new)
-    // is the refusal. A signed exception for the one class, v1 only.
+    // Batch C1 and row 29: on v1 the generic create of a task or a host
+    // directory row answers 405 (it could never succeed), so the v1 document
+    // has no POST there. The route stays registered, and every spelling of it
+    // (/task, /task/create, /task/new) is the refusal. A signed exception for
+    // those two classes, v1 only, and each must still be registered.
     if ($v1) {
-        $taskCreate = array_values(array_filter(
-            $undocByKey['POST create'] ?? [],
-            static function ($u) {
-                return 0 === strpos($u, '[task] ');
-            }
-        ));
-        $t->check(
-            'v1: the registered POST create of task is the 405 refusal, so the v1 document does not list it',
-            count($taskCreate) > 0
-        );
-        $undocByKey['POST create'] = array_values(array_diff($undocByKey['POST create'] ?? [], $taskCreate));
+        $refusedCreate = [];
+        foreach (['task', 'hostdirectory'] as $refusedClass) {
+            $rows = array_values(array_filter(
+                $undocByKey['POST create'] ?? [],
+                static function ($u) use ($refusedClass) {
+                    return 0 === strpos($u, '[' . $refusedClass . '] ');
+                }
+            ));
+            $t->check(
+                "v1: the registered POST create of $refusedClass is the 405 refusal, so the v1 document does not list it",
+                count($rows) > 0
+            );
+            $refusedCreate = array_merge($refusedCreate, $rows);
+        }
+        $undocByKey['POST create'] = array_values(array_diff($undocByKey['POST create'] ?? [], $refusedCreate));
         if ([] === $undocByKey['POST create']) {
             unset($undocByKey['POST create']);
         }
