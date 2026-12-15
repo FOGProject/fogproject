@@ -353,6 +353,9 @@ class DashboardPage extends FOGPage
             $SystemUptime,
             $tftp
         );
+        // Running and queued tasks, above the imaging history. Absent, not
+        // empty, for a user who may not read the task list.
+        echo self::activeTasksCard();
         // 30 day row.
         $onemonth = 30;
         $twomonth = 60;
@@ -534,6 +537,47 @@ class DashboardPage extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The "Active tasks" card markup, or '' for a user who may not list
+     * tasks.
+     *
+     * The rows come from the Tasks page's own active list
+     * (?node=task&sub=getActiveTasks), so the permission is the one that
+     * route resolves to, not a second opinion about it. The browser draws
+     * the rows (fog.dashboard.js, setupActiveTasks); this only carries the
+     * translated text it needs.
+     *
+     * @return string
+     */
+    public static function activeTasksCard()
+    {
+        $perm = Authorization::resolvePagePermission(
+            'task',
+            'getActiveTasks',
+            true
+        );
+        if (!Authorization::can($perm)) {
+            return '';
+        }
+        return '<div class="col-12">'
+            . '<div class="card card-primary card-outline" '
+            . 'id="dashboard-active-tasks-card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . \Initiator::e(_('Active tasks')) . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . '<div id="dashboard-active-tasks" '
+            . 'data-empty="' . \Initiator::e(_('No active tasks')) . '" '
+            . 'data-host="' . \Initiator::e(_('Host')) . '" '
+            . 'data-type="' . \Initiator::e(_('Task Type')) . '" '
+            . 'data-state="' . \Initiator::e(_('Status')) . '" '
+            . 'data-progress="' . \Initiator::e(_('Progress')) . '" '
+            . 'data-all="' . \Initiator::e(_('View all tasks')) . '" '
+            . 'data-more="' . \Initiator::e(_('more not shown')) . '"></div>'
+            . '</div>'
+            . '</div>'
+            . '</div>';
     }
     /**
      * Gets the client count active/used/queued

@@ -726,10 +726,8 @@ abstract class FOGPage extends FOGBase
             // See docs/adr/0023.
             //
             // Nested under the `logging` grouping label in _menuGroups(),
-            // which renders at this position. The order HERE is still what
-            // decides the order in the sidebar: a group draws at its first
-            // present child and lists its children in the order that array
-            // gives, so keep the two adjacent.
+            // which renders at its first present child. The order in the
+            // sidebar comes from _menuSections(), not from this array.
             'activity' => [
                 _('Activity'),
                 'fas fa-clock-rotate-left'
@@ -886,17 +884,20 @@ abstract class FOGPage extends FOGBase
          */
 
         $main = self::_buildMenuStructure($menu);
-        $hookMain = self::_buildMenuStructure($hookMenu);
+        // hook_main keeps its own PLUGIN OPTIONS container (the plugin list
+        // page swaps it over AJAX), so it gets no section headings.
+        $hookMain = self::_buildMenuStructure($hookMenu, false);
         return $main;
     }
     /**
      * Builds the menu structure.
      *
-     * @param array $menu The links to build upon.
+     * @param array $menu     The links to build upon.
+     * @param bool  $sections Lay the links out under section headings.
      *
      * @return string
      */
-    private static function _buildMenuStructure($menu)
+    private static function _buildMenuStructure($menu, $sections = true)
     {
         if (count($menu ?: []) < 1) {
             return '';
@@ -918,26 +919,132 @@ abstract class FOGPage extends FOGBase
                 }
             }
         }
+        $layout = $sections
+            ? self::sectionMenu($menu)
+            : [['label' => '', 'nodes' => $menu]];
         $renderedGroups = [];
         ob_start();
-        foreach ($menu as $link => $title) {
-            if (!$node && 'home' == $link) {
-                $node = $link;
+        foreach ($layout as $section) {
+            // A section only exists here when a node survived filtering, so
+            // a heading never sits over an empty gap.
+            if ('' !== $section['label']) {
+                echo '<li class="nav-header">' . $section['label'] . '</li>';
             }
-            // A grouped child renders the whole group at the position of its
-            // first present member, then subsequent members are skipped.
-            if (isset($childGroup[$link])) {
-                $gkey = $childGroup[$link];
-                if (isset($renderedGroups[$gkey])) {
+            foreach ($section['nodes'] as $link => $title) {
+                if (!$node && 'home' == $link) {
+                    $node = $link;
+                }
+                // A grouped child renders the whole group at the position of
+                // its first present member, then the rest are skipped.
+                if (isset($childGroup[$link])) {
+                    $gkey = $childGroup[$link];
+                    if (isset($renderedGroups[$gkey])) {
+                        continue;
+                    }
+                    $renderedGroups[$gkey] = true;
+                    self::_renderMenuGroup($groups[$gkey], $menu);
                     continue;
                 }
-                $renderedGroups[$gkey] = true;
-                self::_renderMenuGroup($groups[$gkey], $menu);
-                continue;
+                self::_renderMenuNode($link, $title);
             }
-            self::_renderMenuNode($link, $title);
         }
         return ob_get_clean();
+    }
+    /**
+     * Splits an already permission-filtered menu into its sections.
+     *
+     * Public so a test can drive it with a node the core does not know.
+     *
+     * @param array $menu node => [title, icon], already filtered.
+     *
+     * @return array List of ['label' => string, 'nodes' => array], in
+     *               sidebar order; a section with no node left is omitted.
+     */
+    public static function sectionMenu(array $menu)
+    {
+        $layout = [];
+        $placed = [];
+        $remainder = null;
+        foreach (self::_menuSections() as $section) {
+            if (null === $section['nodes']) {
+                $remainder = count($layout);
+                $layout[] = ['label' => $section['label'], 'nodes' => []];
+                continue;
+            }
+            $nodes = [];
+            foreach ($section['nodes'] as $link) {
+                $placed[$link] = true;
+                if (array_key_exists($link, $menu)) {
+                    $nodes[$link] = $menu[$link];
+                }
+            }
+            $layout[] = ['label' => $section['label'], 'nodes' => $nodes];
+        }
+        // Whatever no section names (plugin nodes) keeps its menu order.
+        foreach ($menu as $link => $title) {
+            if (!isset($placed[$link]) && null !== $remainder) {
+                $layout[$remainder]['nodes'][$link] = $title;
+            }
+        }
+        return array_values(
+            array_filter(
+                $layout,
+                function ($section) {
+                    return count($section['nodes']) > 0;
+                }
+            )
+        );
+    }
+    /**
+     * The sidebar sections, in display order. This is the only place that
+     * says which section a node sits in. A null node list is the catch-all
+     * for every node no other section names (plugin nodes).
+     *
+     * @return array List of ['label' => string, 'nodes' => array|null].
+     */
+    private static function _menuSections()
+    {
+        return [
+            ['label' => '', 'nodes' => ['home']],
+            [
+                'label' => _('Inventory'),
+                'nodes' => ['host', 'group', 'task', 'regprofile'],
+            ],
+            [
+                'label' => _('Imaging'),
+                'nodes' => ['image', 'postdownload', 'fossecret', 'ipxe'],
+            ],
+            [
+                'label' => _('Infrastructure'),
+                'nodes' => [
+                    'storagegroup', 'storagenode', 'syncpath',
+                    'remoteserver', 'network',
+                ],
+            ],
+            [
+                'label' => _('Agent'),
+                'nodes' => [
+                    'service', 'module', 'bundle', 'software', 'snapin',
+                    'printer', 'client',
+                ],
+            ],
+            // The Logging group renders at its first present child.
+            [
+                'label' => _('Reports'),
+                'nodes' => [
+                    'report', 'firmware', 'activity', 'audit', 'logviewer',
+                    'agentactivity',
+                ],
+            ],
+            [
+                'label' => _('Administration'),
+                'nodes' => [
+                    'about', 'user', 'usergroup', 'role', 'site', 'apidocs',
+                    'plugin',
+                ],
+            ],
+            ['label' => _('Plugins'), 'nodes' => null],
+        ];
     }
     /**
      * Presentational menu groupings: a grouping-label parent that nests a set
@@ -949,11 +1056,6 @@ abstract class FOGPage extends FOGBase
     private static function _menuGroups()
     {
         return [
-            'useradmin' => [
-                'title'    => _('User Administration'),
-                'icon'     => 'fas fa-shield',
-                'children' => ['user', 'usergroup', 'role'],
-            ],
             // "Where do I go to see what happened" is one question, and it
             // had two answers sitting next to each other with nothing saying
             // they were related. Both are read-only views of the event logs

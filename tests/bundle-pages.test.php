@@ -430,17 +430,18 @@ $withBundle = sidebarFor(['host.view', 'software.view', 'bundle.view']);
 $without = sidebarFor(['host.view', 'software.view']);
 $t->check('the sidebar lists Bundles with bundle.view', false !== strpos($withBundle, 'node=bundle'));
 $t->check('the sidebar hides Bundles without bundle.view', false === strpos($without, 'node=bundle'));
-// Software has sub-links of its own, so its LAST node= is where its entry
-// ends; the next node= after it must be Bundles.
-$swAt = strrpos(substr($withBundle, 0, (int)strpos($withBundle, 'node=bundle')), 'node=software');
+// The sidebar is laid out in sections (FOGPage::_menuSections()): in the
+// Agent section Bundles comes right BEFORE Software, not after it as it did in
+// the old flat list. Nothing else may sit between the two entries.
 $bAt = strpos($withBundle, 'node=bundle');
-$nextAt = strpos($withBundle, 'node=', (int)$swAt + 1);
-while (false !== $nextAt && 0 === strpos(substr($withBundle, $nextAt), 'node=software')) {
-    $nextAt = strpos($withBundle, 'node=', $nextAt + 1);
-}
+$swAt = strpos($withBundle, 'node=software');
 $t->check(
-    'Bundles sits right after Software',
-    false !== $swAt && false !== $bAt && $nextAt === $bAt
+    'Bundles sits right before Software',
+    false !== $bAt && false !== $swAt && $bAt < $swAt
+    && false === strpos(
+        substr($withBundle, $bAt + 5, $swAt - $bAt - 5),
+        'node='
+    )
 );
 
 // The bundle order writes go through setBundleOrder() (via assocPost), as the
