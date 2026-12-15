@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
+use FOG\Util\HardwareModelAssignment;
 
 /**
  * Writes a reported hardware block into FOG's existing `inventory` row
@@ -103,7 +104,22 @@ class InventoryFacts extends FOGBase
         if (empty($changed)) {
             return;
         }
-        $Inventory->save();
+        $saved = $Inventory->save();
+        // The model of the host, from the strings now stored (#2651). Only
+        // after a save that worked. forHost() never throws and never changes
+        // a host whose model a person chose.
+        if ($saved) {
+            HardwareModelAssignment::forHost(
+                $hostID,
+                [
+                    'sysman' => (string)$Inventory->get('sysman'),
+                    'sysproduct' => (string)$Inventory->get('sysproduct'),
+                    'sysversion' => (string)$Inventory->get('sysversion'),
+                    'mbproductname' => (string)$Inventory->get('mbproductname'),
+                ],
+                Principal::AUTH_SOURCE
+            );
+        }
         // One renderable line on the host, so a disk swap or a BIOS update
         // shows up where an admin already looks for what changed. The
         // field names, not the values: an inventory row is a page of

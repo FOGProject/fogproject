@@ -12,6 +12,10 @@ group	sitegroupmember	groupID
 groupassociation	(nothing)	
 groupbundleassociation	(nothing)	
 groupsoftwareassociation	(nothing)	
+hardwaremanufacturer	hardwaremanufactureralias	manufacturerID
+hardwaremanufactureralias	(nothing)	
+hardwaremodel	(nothing)	
+hardwaremodelrule	(nothing)	
 history	(nothing)	
 hookevent	(nothing)	
 host	bundleassociation	hostID

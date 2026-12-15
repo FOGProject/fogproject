@@ -184,7 +184,13 @@ class Host extends FOGController
         // Per host, never a group grant. Last, because the CSV import reads
         // this map positionally: a file exported before it existed must
         // still line up.
-        'softwareLevel' => 'hostSoftwareLevel'
+        'softwareLevel' => 'hostSoftwareLevel',
+        // The hardware model of the host (schema 571, #2651, ADR 0056). NULL
+        // is no model. Inventory sets it for a host whose Manual flag is 0.
+        // save() sets the flag when a caller changes the model without
+        // setting the flag. Appended last for the CSV reason above.
+        'hardwareModelID' => 'hostHardwareModelID',
+        'hardwareModelManual' => 'hostHardwareModelManual'
     ];
     /**
      * The required fields
@@ -394,6 +400,62 @@ class Host extends FOGController
         return parent::destroy($key);
     }
     /**
+     * Checks the hardware model of this save, and pins a changed one.
+     *
+     * Here and not only on the page, because the REST API sets fields
+     * directly. A blank id means no model. Any other value must name a model
+     * that exists: the caller gets a 400, not a foreign key error. A model
+     * that changes in this save, with no Manual flag set in the same save, is
+     * a person's choice, so the flag is set and inventory leaves the host
+     * alone from then on (ADR 0056 D6). A caller that sends the flag with the
+     * model, such as {"hardwareModelID": null, "hardwareModelManual": 0},
+     * decides the flag itself.
+     *
+     * @throws \InvalidArgumentException with code 400 for a model that does
+     *                                   not exist
+     *
+     * @return void
+     */
+    private function _prepareHardwareModel()
+    {
+        if (!$this->isDirty('hardwareModelID')) {
+            return;
+        }
+        $value = $this->data['hardwareModelID'] ?? null;
+        if ('' === $value || '0' === $value || 0 === $value) {
+            $this->set('hardwareModelID', null);
+            $value = null;
+        }
+        if (null !== $value) {
+            $id = filter_var(
+                $value,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $found = 0;
+            if (false !== $id) {
+                $q = self::$DB->link()->prepare(
+                    'SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?'
+                );
+                $q->execute([$id]);
+                $found = (int)$q->fetchColumn();
+                $q->closeCursor();
+            }
+            if (!$found) {
+                throw new \InvalidArgumentException(
+                    _('The hardware model does not exist.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+        $old = $this->original['hardwareModelID'] ?? null;
+        if ((string)$old !== (string)$value
+            && !$this->isDirty('hardwareModelManual')
+        ) {
+            $this->set('hardwareModelManual', 1);
+        }
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
@@ -406,6 +468,7 @@ class Host extends FOGController
                 . 'a-z 0-9 ! @ # $ % ^ ( ) - \' { } . ~ _'
             );
         }
+        $this->_prepareHardwareModel();
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

@@ -5031,6 +5031,11 @@ abstract class FOGPage extends FOGBase
             case 'Host':
                 return [
                     'imageID' => ['class' => 'Image', 'namefield' => 'name'],
+                    // By name, because model ids differ between servers.
+                    'hardwareModelID' => [
+                        'class' => 'HardwareModel',
+                        'namefield' => 'name',
+                    ],
                 ];
             case 'Image':
                 return [
@@ -6375,6 +6380,9 @@ abstract class FOGPage extends FOGBase
                         );
                     }
                     $rowWarnings = [];
+                    // Set when a host row names a hardware model this server
+                    // does not have (#2651). See after the loop.
+                    $modelUnresolved = false;
                     foreach ((array)$dbkeys as &$field) {
                         $lc = strtolower($field);
                         if (!array_key_exists($lc, $rowVals)) {
@@ -6414,6 +6422,9 @@ abstract class FOGPage extends FOGBase
                                 if (count($fkIds) > 0) {
                                     $Item->set($field, $fkIds[0]);
                                 } else {
+                                    if ('hardwareModelID' === $field) {
+                                        $modelUnresolved = true;
+                                    }
                                     $rowWarnings[] = sprintf(
                                         _('%s value "%s" did not match any %s '
                                         . 'by id or name; left unset'),
@@ -6459,6 +6470,14 @@ abstract class FOGPage extends FOGBase
                             $Item->set($field, $rowVals[$lc]);
                         }
                         unset($field);
+                    }
+                    // A model name this server does not have leaves the host
+                    // with no model. Without this, a Manual flag of 1 from
+                    // the file would pin the host to "no model" for good, and
+                    // inventory would never assign one. The host stays
+                    // automatic.
+                    if ($modelUnresolved) {
+                        $Item->set('hardwareModelManual', 0);
                     }
                     /*
                      * A user row with no password (GH-1987).

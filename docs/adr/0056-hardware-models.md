@@ -1,0 +1,102 @@
+# A host gets a hardware model from rules over its inventory strings
+
+## Status
+
+accepted, 2026-12-15, on the maintainer's approval of 2026-12-15 of the trust
+changes below: inventory writes the model of a host from strings the machine
+reports, `host.edit` sets the model of a host, and the new permission node
+`hardwaremodel`.
+
+This is unit 1 of #2651. Unit 2 (a firmware policy per model) is not decided
+here.
+
+## Context
+
+An administrator wants to say "these 40 machines are a T580" and act on the
+group, such as a firmware approval or a report. FOG has the SMBIOS strings
+of a host in the `inventory` row (`iSysman`, `iSysproduct`, `iSysversion`,
+`iMbproductname`). It has no name for a kind of machine. The strings are free
+text. A vendor spells its own name in several ways, and a product string can
+hold a model code, a marketing name, or a family.
+
+## Decisions
+
+- **D1. Four tables.** `hardwareModels` (the name), `hardwareManufacturers`
+  (the vendor name), `hardwareManufacturerAliases` (other spellings of a
+  vendor name) and `hardwareModelRules` (one literal pattern that names one
+  model). Schema step 571.
+- **D2. The host holds one model.** `hosts.hostHardwareModelID` is NULL for no
+  model. `hosts.hostHardwareModelManual` is 1 when a person chose the model,
+  or chose none. Inventory never writes a host with the flag at 1. A host
+  with the flag at 1 and no model means "no model, never automatic". The
+  existing Tags and Groups are not changed.
+- **D3. A rule names a manufacturer.** The matcher resolves the normalized
+  sysman string to a manufacturer by its name or an alias, and only the rules
+  of that manufacturer apply. The same product string from two vendors is two
+  different machines.
+- **D4. Literal matching.** A rule names a source (`sysproduct`, `sysversion`
+  or `mbproductname`), a mode (`exact`, `prefix`, `suffix` or `contains`) and
+  a pattern. The pattern is a bare literal. There is no `LIKE`, no regular
+  expression, and no wildcard character: a `%`, an `_` or a `*` is an ordinary
+  character. The pattern, the alias and the compared value are normalized the
+  same way: HTML entities decoded (the inventory endpoint HTML-escapes what it
+  stores), trimmed, each run of white space made one space, ASCII letters in
+  upper case. A wildcard mode needs at least 4 characters. The columns for
+  source and mode are `varchar`, not `enum`, because an `ALTER` can invert an
+  enum index.
+- **D5. Exact beats wildcard.** If an exact rule matches, only the exact
+  matches count. Otherwise the wildcard matches count. In the winning tier,
+  one distinct model is a match, and two or more models are ambiguous. Two
+  rules for the same model are not ambiguous. An ambiguous machine gets no
+  model. This keeps the answer independent of the order of the rows.
+- **D6. One guarded write.** Inventory runs
+  `UPDATE hosts SET hostHardwareModelID = ? WHERE hostID = ? AND
+  hostHardwareModelManual = 0 AND NOT (hostHardwareModelID <=> ?)`. A choice a
+  person makes between the read and the write wins. `Host::save()` sets the
+  flag to 1 when a save changes the model and the same save does not set the
+  flag. So the host page and `PUT /host/{id}` with `{"hardwareModelID": 5}`
+  pin the host. `{"hardwareModelID": "", "hardwareModelManual": 0}` returns
+  the host to automatic. An empty string, not JSON null: the generic PUT skips
+  every field whose value is null. A model id that names no model gets a 400.
+- **D7. When inventory assigns.** After a successful inventory save in
+  `service/inventory.php` (the FOS post) and in `InventoryFacts::report()`
+  (the agent). The FOS post assigns to the host it saved, which register mode
+  may have retargeted. A post that the report token gate refused never
+  reaches it. Four blank strings, or a catalog with no rule, change nothing.
+  A failure in the matcher is logged and never fails the post. One audit row,
+  `host.hardwaremodel`, is written when the model changes. Editing a rule does
+  not reassign hosts. A later "Apply rules now" action does (unit 1, PR B).
+- **D8. The catalog is global configuration.** It has no site scope. A list
+  of hosts, a count of hosts, and "Apply rules now" use the host scope of the
+  caller.
+- **D9. A new permission node.** `hardwaremodel` has `view`, `create`, `edit`
+  and `delete`, and no role holds it after an upgrade: only a holder of `*`
+  has it until an administrator grants it. Setting the model of one host
+  stays on `host.edit`.
+- **D10. Four generic REST classes.** `hardwaremodel`, `hardwaremodelrule`,
+  `hardwaremanufacturer` and `hardwaremanufactureralias`. Deleting a model
+  deletes its rules and returns its hosts to automatic. Deleting a
+  manufacturer that a rule names is refused with 409 and the count of rules.
+  Its aliases go with it.
+
+## Consequences
+
+- **Trust.** A machine reports its own SMBIOS strings, so a machine chooses
+  its own automatic model. FOS posts with a valid report token, and the agent
+  posts over mTLS. Neither can choose a model for another host. A person
+  with `host.edit` can pin any model to a host in their scope.
+- **Unit 2 must close one gap.** A per-model firmware policy must never be
+  looser than the policy a host has with no model, or must apply only to a
+  host with `hostHardwareModelManual = 1`. Otherwise a machine that reports
+  the strings of a permissive model gives itself the permissive policy. Unit 2
+  decides which.
+- **The feature stays off with no setting.** An empty catalog assigns
+  nothing. A default install has no rule, so no host gets a model until an
+  administrator adds a manufacturer, a model and a rule. Inventory runs only
+  when FOS runs inventory (registration, an inventory task, a deploy) or the
+  agent reports. With `FOG_HOST_IDENTIFY_SMBIOS` at `register`, the post may
+  be retargeted to another host, and the assignment follows it.
+- **A rule edit changes no host.** Hosts get the new rule at their next
+  inventory, or at "Apply rules now".
+- **Downstream.** FogApi keeps its own copy of the route class list. It gains
+  four classes.

@@ -39,6 +39,8 @@ use FOG\Items\BootPin;
 use FOG\Items\Bundle;
 use FOG\Items\BundleItem;
 use FOG\Items\Group;
+use FOG\Items\HardwareManufacturer;
+use FOG\Items\HardwareModel;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -1092,6 +1094,10 @@ class Route extends FOGBase
         'filedeletequeue',
         'group',
         'groupassociation',
+        'hardwaremanufacturer',
+        'hardwaremanufactureralias',
+        'hardwaremodel',
+        'hardwaremodelrule',
         'history',
         'hookevent',
         'host',
@@ -17118,6 +17124,17 @@ class Route extends FOGBase
                     'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SOFTWARE]
                 ];
                 break;
+                // hardwaremodel (#2651) has no case here: its rules go with it
+                // through the hwrModelID foreign key (ON DELETE CASCADE), in the
+                // same statement as the model row. A separate delete first would
+                // leave the rules gone when the model delete then fails.
+            case 'hardwaremanufacturer':
+                // Its aliases go with it. A manufacturer a rule names is
+                // refused before this point.
+                $removeItems = [
+                    'hardwaremanufactureralias' => ['manufacturerID' => $itemIDs]
+                ];
+                break;
             case 'bundle':
                 // A bundle's items and every grant of it (#2707).
                 $findWhere = ['bundleID' => $itemIDs];
@@ -17643,6 +17660,13 @@ class Route extends FOGBase
                         )
                     );
                 }
+                if ('hardwaremanufacturer' === $classname) {
+                    // A rule that still names the manufacturer refuses the
+                    // delete with a 409 that counts them (#2651). The
+                    // foreign key is RESTRICT, so it would refuse too, with
+                    // no count.
+                    HardwareManufacturer::assertNoRulesLeft((array)$itemIDs);
+                }
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);
@@ -17685,6 +17709,13 @@ class Route extends FOGBase
                 ? Setting::storedDebugSshKeys((array)$itemIDs)
                 : null;
 
+            // The hosts a person pinned to a model about to go (#2651), read
+            // while the id is still on the host. Here and not only in
+            // HardwareModel::destroy(), which is the UI path: the REST
+            // delete funnels to deletemass() without building the object.
+            $pinnedHosts = 'hardwaremodel' === $classname
+                ? HardwareModel::pinnedHostIDs((array)$itemIDs)
+                : [];
             self::_fireDestroyEvents($classname, $itemIDs);
             $removeItems = self::_removeItemsFor($classname, $itemIDs);
 
@@ -17723,6 +17754,10 @@ class Route extends FOGBase
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
             // $binned is empty below depth 0, so a cascade writes none.
+            // The pinned hosts return to automatic for the same reason.
+            if (count($pinnedHosts)) {
+                HardwareModel::releaseHosts($pinnedHosts);
+            }
             RecycleBin::recordDeleted($binned);
             if (null !== $catchAllDeleted) {
                 Site::auditCatchAllDeleted($catchAllDeleted);

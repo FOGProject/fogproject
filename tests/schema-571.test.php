@@ -1,0 +1,161 @@
+<?php
+/**
+ * Schema step 571 creates the four hardware model tables and adds two columns
+ * to hosts (hardware models, #2651, ADR 0056).
+ *
+ * THE RISK. The model of a host decides which rules apply to it. Five things
+ * go wrong without a sound sign:
+ *  - a table that differs from the manifest is re-made by the reconciler;
+ *  - a unique key that is not the one the matcher and the save checks rely on
+ *    lets two rules, two aliases or two names exist for one thing, and the
+ *    matcher then resolves a machine by the order of the rows;
+ *  - an enum for the source or the mode stores an index, which an ALTER can
+ *    invert, and the rules then name the wrong source;
+ *  - a foreign key that is missing, or has the wrong action, leaves rows for
+ *    a deleted model, or lets a manufacturer vanish under its rules;
+ *  - a column on hosts that is not NULL by default, or a Manual flag that
+ *    defaults on, gives every host a model no one chose, or keeps inventory
+ *    from setting any.
+ *
+ * WHAT THIS PINS, by reading packages/web/commons/schema.php,
+ * schema-constraints.php, schema-expected.php and System.php as text. No
+ * database, never skipped (the SQL runs in the hardware-model-*-db tests):
+ *  - the step exists, creates the four tables, and each statement equals the
+ *    manifest's `create`, character for character;
+ *  - the unique keys, and that source and mode are varchar;
+ *  - the two hosts columns are guarded, nullable and 0 by default, and equal
+ *    the manifest's columns;
+ *  - the four foreign keys are declared with the class and the action the ADR
+ *    names, in group 23;
+ *  - FOG_SCHEMA is at least 571.
+ *
+ * Usage: php tests/schema-571.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/schema-step-text.php';
+
+FogTestHarness::boot('schema-571');
+$t = new FogChecks();
+$web = dirname(__DIR__) . '/packages/web';
+
+$schema = (string)file_get_contents($web . '/commons/schema.php');
+$step = fogSchemaStepText($schema, 571);
+$t->check('schema.php carries a step 571', '' !== $step);
+
+$manifest = require $web . '/commons/schema-expected.php';
+$flat = trim((string)preg_replace('/\s+/', ' ', str_replace('"', '', $step)));
+foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModels', 'hardwareModelRules'] as $name) {
+    $create = preg_match(
+        '/CREATE TABLE IF NOT EXISTS `' . $name . '`.*?ROW_FORMAT=DYNAMIC/s',
+        $flat,
+        $m
+    ) ? $m[0] : '';
+    $table = $manifest['tables'][$name] ?? null;
+    $t->check("the step creates $name", '' !== $create);
+    $t->check("the manifest lists $name", null !== $table);
+    $t->check(
+        "the $name statement is the manifest create, character for character",
+        null !== $table && $create === $table['create']
+    );
+}
+
+$rules = $manifest['tables']['hardwareModelRules'] ?? ['create' => '', 'columns' => []];
+$t->check(
+    'a rule is unique on manufacturer, source, mode and pattern',
+    false !== strpos($rules['create'], 'UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`)')
+);
+$t->check(
+    'the rule source and mode are varchar, not enum (an enum stores an index, and an ALTER can invert it)',
+    0 === strpos((string)($rules['columns']['hwrSource'] ?? ''), 'varchar(20)')
+        && 0 === strpos((string)($rules['columns']['hwrMode'] ?? ''), 'varchar(10)')
+        && false === stripos($rules['create'], 'enum(')
+);
+$t->check(
+    'the rule model has its own key, so its foreign key adds no index the manifest does not list',
+    false !== strpos($rules['create'], 'KEY `hwrModelID` (`hwrModelID`)')
+);
+$t->check(
+    'an alias is unique, and its manufacturer has a key',
+    false !== strpos($manifest['tables']['hardwareManufacturerAliases']['create'], 'UNIQUE KEY `hwaAlias` (`hwaAlias`)')
+        && false !== strpos($manifest['tables']['hardwareManufacturerAliases']['create'], 'KEY `hwaManufacturerID` (`hwaManufacturerID`)')
+);
+$t->check(
+    'a manufacturer name and a model name are unique',
+    false !== strpos($manifest['tables']['hardwareManufacturers']['create'], 'UNIQUE KEY `hwfName` (`hwfName`)')
+        && false !== strpos($manifest['tables']['hardwareModels']['create'], 'UNIQUE KEY `hwmName` (`hwmName`)')
+);
+$t->check(
+    'the ids match, as a foreign key needs (int(11) NOT NULL)',
+    'int(11) NOT NULL' === $manifest['tables']['hardwareModels']['columns']['hwmID']
+        && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturers']['columns']['hwfID']
+        && 'int(11) NOT NULL' === $rules['columns']['hwrModelID']
+        && 'int(11) NOT NULL' === $rules['columns']['hwrManufacturerID']
+        && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturerAliases']['columns']['hwaManufacturerID']
+);
+
+// --- hosts ---------------------------------------------------------------------
+$hosts = $manifest['tables']['hosts'] ?? ['create' => '', 'columns' => []];
+$t->check(
+    'hosts.hostHardwareModelID is a nullable int(11) that defaults to NULL',
+    'int(11) DEFAULT NULL' === ($hosts['columns']['hostHardwareModelID'] ?? '')
+);
+$t->check(
+    'hosts.hostHardwareModelManual is a tinyint(1) NOT NULL that defaults to 0',
+    'tinyint(1) NOT NULL DEFAULT 0' === ($hosts['columns']['hostHardwareModelManual'] ?? '')
+);
+$t->check(
+    'the manifest create of hosts carries both columns and the key of the first',
+    false !== strpos($hosts['create'], '`hostHardwareModelID` int(11) DEFAULT NULL')
+        && false !== strpos($hosts['create'], '`hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0')
+        && false !== strpos($hosts['create'], 'KEY `hostHardwareModelID` (`hostHardwareModelID`)')
+);
+$t->check(
+    'each hosts column is added only when it is missing',
+    false !== strpos($step, "DatabaseManager::getColumns('hosts', 'hostHardwareModelID')")
+        && false !== strpos($step, 'ADD COLUMN `hostHardwareModelID` int(11) NULL DEFAULT NULL')
+        && false !== strpos($step, "DatabaseManager::getColumns('hosts', 'hostHardwareModelManual')")
+        && false !== strpos($step, 'ADD COLUMN `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0')
+);
+
+// --- the foreign keys ------------------------------------------------------------
+$map = require $web . '/commons/schema-constraints.php';
+$byColumn = [];
+foreach ($map as $rel) {
+    $byColumn[$rel['child'] . '.' . $rel['column']] = $rel;
+}
+foreach ([
+    'hardwareManufacturerAliases.hwaManufacturerID' => ['hardwareManufacturers', 'hwfID', 'satellite', 'CASCADE'],
+    'hardwareModelRules.hwrModelID' => ['hardwareModels', 'hwmID', 'satellite', 'CASCADE'],
+    'hardwareModelRules.hwrManufacturerID' => ['hardwareManufacturers', 'hwfID', 'config', 'RESTRICT'],
+    'hosts.hostHardwareModelID' => ['hardwareModels', 'hwmID', 'config', 'SET NULL'],
+] as $key => $want) {
+    $rel = $byColumn[$key] ?? [];
+    $t->check(
+        "$key is a declared $want[2] $want[3] key to $want[0].$want[1], in group 23",
+        $want[0] === ($rel['parent'] ?? '')
+            && $want[1] === ($rel['pcolumn'] ?? '')
+            && $want[2] === ($rel['class'] ?? '')
+            && $want[3] === ($rel['action'] ?? '')
+            && true === ($rel['enabled'] ?? false)
+            && 23 === ($rel['group'] ?? 0)
+    );
+}
+
+$system = (string)file_get_contents($web . '/src/Base/System.php');
+$t->check(
+    'FOG_SCHEMA is at least 571',
+    1 === preg_match("/define\('FOG_SCHEMA',\s*(\d+)\)/", $system, $m)
+        && (int)$m[1] >= 571
+);
+
+$t->finish();

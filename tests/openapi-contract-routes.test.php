@@ -73,7 +73,7 @@ const CONTRACT_ALLOWED = [
     // EXACT number of classes the document describes, per prefix. A class
     // that drops out of the document, or joins it, changes the count and
     // fails here, so the change is a reviewed edit of this number.
-    'GET search' => [true, 39,
+    'GET search' => [true, 41,
         'GET /{class}/search/{item}: documented for searchable classes only.'],
     'GET classexport' => [true, 11,
         'GET /{class}/export: documented for the classes the Export page covers.'],

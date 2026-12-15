@@ -72,3 +72,4 @@ Status is summarized here and stated in full in each file.
 | 0053 | [FOG reports on its own job and does not manage other systems](0053-fog-reports-on-its-own-job-and-does-not-manage-other-systems.md) | accepted |
 | 0054 | [Machine clients exchange a secret for a short-lived token](0054-machine-clients-exchange-a-secret-for-a-short-lived-token.md) | accepted |
 | 0055 | [An independent FOG server pulls images with a scoped token](0055-an-independent-server-pulls-images-with-a-scoped-token.md) | accepted |
+| 0056 | [A host gets a hardware model from rules over its inventory strings](0056-hardware-models.md) | accepted |

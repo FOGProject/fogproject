@@ -476,6 +476,13 @@ $expected = [
     // satellite, CASCADE: a row describes one entry on one node.
     'softwareCacheNodes.scnSoftwareID',
     'softwareCacheNodes.scnNodeID',
+    // Hardware models (schema 571, #2651). Aliases and rules are satellites
+    // (CASCADE), a rule's manufacturer is `config` RESTRICT, and a host's
+    // model is `config` SET NULL.
+    'hardwareManufacturerAliases.hwaManufacturerID',
+    'hardwareModelRules.hwrModelID',
+    'hardwareModelRules.hwrManufacturerID',
+    'hosts.hostHardwareModelID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

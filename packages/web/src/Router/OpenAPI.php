@@ -3007,6 +3007,58 @@ class OpenAPI extends FOGBase
                         . 'stricter than the column: at most 15 characters, and only '
                         . 'letters, digits, underscore and ! @ # $ % ^ ( ) - \' { } . ~ '
                         . 'A name that fails this is refused by Host::save() with a 406.'
+                ],
+                // Hardware models (#2651, ADR 0056).
+                'hardwaremodelid' => [
+                    'description' => 'The id of the hardware model of the '
+                        . 'host, or null. Inventory sets it for a host '
+                        . 'whose hardwareModelManual is 0. A value that '
+                        . 'names no model is refused with a 400. Changing '
+                        . 'it without sending hardwareModelManual in the '
+                        . 'same request sets hardwareModelManual to 1.'
+                ],
+                'hardwaremodelmanual' => [
+                    'description' => 'Whether a person chose the model of '
+                        . 'the host (1) or inventory chooses it (0). A host '
+                        . 'with 1 keeps its model, or no model, whatever '
+                        . 'inventory reports. Send hardwareModelID as an '
+                        . 'empty string and hardwareModelManual 0 to return '
+                        . 'a host to automatic. A JSON null is ignored, as '
+                        . 'it is for every field of a PUT.'
+                ]
+            ],
+            // Hardware models (#2651, ADR 0056). source and mode are plain
+            // strings in the column, so the enum is the only place the
+            // document can name the values the model accepts.
+            'hardwaremodelrule' => [
+                'source' => [
+                    'enum' => ['sysproduct', 'sysversion', 'mbproductname'],
+                    'description' => 'The inventory string the pattern is '
+                        . 'compared with.'
+                ],
+                'mode' => [
+                    'enum' => ['exact', 'prefix', 'suffix', 'contains'],
+                    'description' => 'How the pattern is compared. The '
+                        . 'comparison is literal: a %, an _ or a * in the '
+                        . 'pattern is an ordinary character. An exact match '
+                        . 'beats every prefix, suffix or contains match.'
+                ],
+                'pattern' => [
+                    'description' => 'The pattern. The server stores it '
+                        . 'trimmed, with each run of white space as one '
+                        . 'space and the ASCII letters in upper case. The '
+                        . 'comparison ignores case. A prefix, suffix or '
+                        . 'contains pattern needs at least 4 characters '
+                        . 'after that, and a shorter one is refused with a '
+                        . '400.'
+                ]
+            ],
+            'hardwaremanufactureralias' => [
+                'alias' => [
+                    'description' => 'Another spelling of the manufacturer '
+                        . 'name. The server stores it trimmed, with each run '
+                        . 'of white space as one space and the ASCII letters '
+                        . 'in upper case.'
                 ]
             ],
             // Not readOnly: the schema is shared by create and update, and the

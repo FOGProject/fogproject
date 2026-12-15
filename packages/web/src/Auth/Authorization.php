@@ -745,6 +745,14 @@ class Authorization extends FOGBase
         'filedeletequeue' => 'task',
         'group' => 'group',
         'groupassociation' => 'group',
+        // Hardware models (#2651, ADR 0056). All four classes share the one
+        // `hardwaremodel` node, as the software classes share `software`.
+        // The registry declares it with no default grant, so only a holder of
+        // '*' has hardwaremodel.* until an administrator grants it.
+        'hardwaremanufacturer' => 'hardwaremodel',
+        'hardwaremanufactureralias' => 'hardwaremodel',
+        'hardwaremodel' => 'hardwaremodel',
+        'hardwaremodelrule' => 'hardwaremodel',
         'history' => 'report',
         'hookevent' => 'settings',
         'host' => 'host',
@@ -921,6 +929,7 @@ class Authorization extends FOGBase
             'software' => _('Software'),
             'bundle' => _('Bundles (named lists of software, snapins and printers)'),
             'regprofile' => _('Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)'),
+            'hardwaremodel' => _('Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)'),
             'printer' => _('Printers'),
             'module' => _('Modules'),
             'user' => _('Users'),
@@ -1079,6 +1088,12 @@ class Authorization extends FOGBase
             // and grouped. No schema step seeds it, as for `software`: only a
             // holder of '*' has it until an administrator grants it.
             'regprofile' => ['view', 'create', 'edit', 'delete'],
+            // Hardware models (#2651, ADR 0056). The catalog decides which
+            // model inventory gives a host, and a later release lets a model
+            // carry policy. No schema step seeds it, as for `software`: only
+            // a holder of '*' has it until an administrator grants it. Setting
+            // the model of one host needs host.edit, not this node.
+            'hardwaremodel' => ['view', 'create', 'edit', 'delete'],
             'printer' => ['view', 'create', 'edit', 'delete'],
             'module' => ['view', 'create', 'edit', 'delete'],
             // `export` is the password-hash column of the user export

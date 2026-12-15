@@ -570,6 +570,44 @@ return [
                 'gswaState' => 'varchar(8) DEFAULT NULL',
             ],
         ],
+        'hardwareManufacturerAliases' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareManufacturerAliases` ( `hwaID` int(11) NOT NULL AUTO_INCREMENT, `hwaManufacturerID` int(11) NOT NULL, `hwaAlias` varchar(250) NOT NULL, PRIMARY KEY (`hwaID`), UNIQUE KEY `hwaAlias` (`hwaAlias`), KEY `hwaManufacturerID` (`hwaManufacturerID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hwaID' => 'int(11) NOT NULL',
+                'hwaManufacturerID' => 'int(11) NOT NULL',
+                'hwaAlias' => 'varchar(250) NOT NULL',
+            ],
+        ],
+        'hardwareManufacturers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareManufacturers` ( `hwfID` int(11) NOT NULL AUTO_INCREMENT, `hwfName` varchar(250) NOT NULL, `hwfCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwfCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`hwfID`), UNIQUE KEY `hwfName` (`hwfName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hwfID' => 'int(11) NOT NULL',
+                'hwfName' => 'varchar(250) NOT NULL',
+                'hwfCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+                'hwfCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'hardwareModelRules' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hwrID' => 'int(11) NOT NULL',
+                'hwrModelID' => 'int(11) NOT NULL',
+                'hwrManufacturerID' => 'int(11) NOT NULL',
+                'hwrSource' => 'varchar(20) NOT NULL',
+                'hwrMode' => 'varchar(10) NOT NULL',
+                'hwrPattern' => 'varchar(250) NOT NULL',
+            ],
+        ],
+        'hardwareModels' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hwmID' => 'int(11) NOT NULL',
+                'hwmName' => 'varchar(250) NOT NULL',
+                'hwmDescription' => 'longtext NOT NULL DEFAULT \'\'',
+                'hwmCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+                'hwmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+            ],
+        ],
         'history' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `history` ( `hID` int(11) NOT NULL AUTO_INCREMENT, `hText` text NOT NULL, `hUser` varchar(200) NOT NULL DEFAULT \'\', `hTime` timestamp NOT NULL DEFAULT current_timestamp(), `hIP` varchar(50) NOT NULL DEFAULT \'\', `hType` varchar(16) NOT NULL DEFAULT \'\', `hSubjectType` varchar(64) NOT NULL DEFAULT \'\', `hSubjectID` int(11) DEFAULT NULL, `hSubjectLabel` varchar(200) NOT NULL DEFAULT \'\', PRIMARY KEY (`hID`), KEY `hTime` (`hTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -798,7 +836,7 @@ return [
             ],
         ],
         'hosts' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` varchar(250) NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` varchar(250) NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', `hostHardwareModelID` int(11) DEFAULT NULL, `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`), KEY `hostHardwareModelID` (`hostHardwareModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hostID' => 'int(11) NOT NULL',
                 'hostName' => 'varchar(16) NOT NULL',
@@ -855,6 +893,8 @@ return [
                 'hostAuthFailCode' => 'varchar(8) NOT NULL DEFAULT \'\'',
                 'hostAuthFailCount' => 'int(10) unsigned NOT NULL DEFAULT 0',
                 'hostAuthFailIP' => 'varchar(45) NOT NULL DEFAULT \'\'',
+                'hostHardwareModelID' => 'int(11) DEFAULT NULL',
+                'hostHardwareModelManual' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'hostSoftware' => [
