@@ -218,6 +218,15 @@ if ($masterTask && $childTask) {
         'a child sends at the site node\'s bitrate (rate7), and hello interval',
         'rate7' === (string)$childTask->getBitrate() && 107 === (int)$childTask->getHelloInterval()
     );
+    // S3: a child's sender is launched for the family, the parent's hosts and
+    // every child's (tasks 110, 111 and 112 here), not for its own one host.
+    $t->check(
+        'a child\'s --min-receivers is the family\'s three hosts, the master\'s is its own one: '
+        . $childTask->getClientCount() . '/' . $masterTask->getClientCount(),
+        3 === (int)$childTask->getClientCount()
+        && 1 === (int)$masterTask->getClientCount()
+        && false !== strpos($childCmd, '--min-receivers 3')
+    );
 }
 
 // ---- a moved task is dropped from the parent --------------------------------

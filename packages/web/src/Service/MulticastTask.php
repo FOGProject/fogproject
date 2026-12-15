@@ -207,6 +207,17 @@ class MulticastTask extends FOGService
                 );
                 continue;
             }
+            // A site child (#2892) sends once for the whole family: its
+            // sender waits for the live hosts of the parent and of every
+            // child, because the hosts that have not booted yet may still
+            // move into it. A child with no host of its own was canceled
+            // above, so this never keeps an empty one.
+            if ((int)$Task->parentID > 0) {
+                $count = max(
+                    $count,
+                    count(MulticastSession::familyTaskIDs((int)$Task->parentID))
+                );
+            }
             // This guard stays, and it is narrower than it was. getItem()
             // below ends the half of #907 that killed the daemon: a deleted
             // image now answers null instead of reaching indiv()'s
@@ -1767,6 +1778,12 @@ class MulticastTask extends FOGService
      * the current sender has not started and reports at least that many
      * connections.
      *
+     * A site child (parentID set, #2892) is the other case. Its sender was
+     * launched for the whole family, so "fewer expected than launched" is
+     * always true and tells nothing. The child sends when each of its own
+     * live hosts has arrived and connected, and every task still on the
+     * parent has booted or the parent's window has closed.
+     *
      * @param int    $expected Hosts the session still waits for.
      * @param array  $liveIDs  Task ids still in the session.
      * @param string $senderIP Address udp-sender listens on.
@@ -1776,7 +1793,20 @@ class MulticastTask extends FOGService
     public function startIfAllConnected($expected, $liveIDs, $senderIP)
     {
         $expected = (int)$expected;
-        if ($expected < 1
+        $parentID = (int)$this->getSess()->get('parentID');
+        if ($parentID > 0) {
+            // A site child (#2892): its sender was launched for the whole
+            // family and can never see that many, so it is told to go when
+            // its own live hosts have all connected and no host still on the
+            // parent can move in. The family count passed in is not used.
+            $expected = count($liveIDs);
+            if ($expected < 1
+                || !$senderIP
+                || !MulticastSession::parentLetsChildStart($parentID)
+            ) {
+                return false;
+            }
+        } elseif ($expected < 1
             || $expected >= (int)$this->getClientCount()
             || count($liveIDs) < $expected
             || !$senderIP
