@@ -3080,6 +3080,9 @@ msgstr ""
 msgid "Change the network settings of this server."
 msgstr ""
 
+msgid "Change the node key"
+msgstr ""
+
 msgid "Change these with the installer."
 msgstr ""
 
@@ -3614,6 +3617,9 @@ msgstr ""
 
 #, php-format
 msgid "Copy started %s"
+msgstr ""
+
+msgid "Copy the key now. It is shown once and never again."
 msgstr ""
 
 msgid "Copy this secret now"
@@ -9105,6 +9111,9 @@ msgstr ""
 msgid "New key must be a string"
 msgstr ""
 
+msgid "New node key"
+msgstr ""
+
 msgid "New script"
 msgstr ""
 
@@ -11569,6 +11578,12 @@ msgstr ""
 msgid "Refused: tried to set the catch-all site"
 msgstr ""
 
+msgid "Regenerate node key"
+msgstr ""
+
+msgid "Regenerate the node key"
+msgstr ""
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
 
@@ -11718,6 +11733,9 @@ msgstr ""
 
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
+msgstr ""
+
+msgid "Remove the node key"
 msgstr ""
 
 msgid "Removed"
@@ -15610,6 +15628,9 @@ msgstr ""
 msgid "The node did not answer on the network"
 msgstr ""
 
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr ""
+
 msgid "The node refused the SSH login for"
 msgstr ""
 
@@ -17052,6 +17073,14 @@ msgstr ""
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
 msgstr ""
 
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes."
+msgstr ""
+
 msgid "This server's hostname, as its certificate names it."
 msgstr ""
 
@@ -18489,6 +18518,9 @@ msgid "You can add only the objects you can see to a site"
 msgstr ""
 
 msgid "You can change only the sites you belong to"
+msgstr ""
+
+msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

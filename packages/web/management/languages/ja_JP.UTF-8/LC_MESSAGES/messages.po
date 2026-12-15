@@ -3197,6 +3197,10 @@ msgid "Change the network settings of this server."
 msgstr "このサーバーにはロケーションがありません"
 
 #, fuzzy
+msgid "Change the node key"
+msgstr "削除 "
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "呼び出し元から参照可能なフィルター。"
 
@@ -3782,6 +3786,10 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 #, fuzzy, php-format
 msgid "Copy started %s"
 msgstr "開始しました"
+
+#, fuzzy
+msgid "Copy the key now. It is shown once and never again."
+msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
 
 #, fuzzy
 msgid "Copy this secret now"
@@ -9571,6 +9579,10 @@ msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
 
 #, fuzzy
+msgid "New node key"
+msgstr "削除 "
+
+#, fuzzy
 msgid "New script"
 msgstr "説明"
 
@@ -12226,6 +12238,14 @@ msgstr "キャッチオールサイトを作成できませんでした"
 msgid "Refused: tried to set the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
+#, fuzzy
+msgid "Regenerate node key"
+msgstr "削除 "
+
+#, fuzzy
+msgid "Regenerate the node key"
+msgstr "削除 "
+
 msgid "Register - enforce, and a machine on another host's MAC registers as new"
 msgstr ""
 
@@ -12397,6 +12417,10 @@ msgstr "削除に失敗しました"
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove the node key"
+msgstr "削除 "
 
 msgid "Removed"
 msgstr "削除済み"
@@ -16598,6 +16622,9 @@ msgstr ""
 msgid "The node did not answer on the network"
 msgstr "ノードからネットワーク経由の応答がありませんでした"
 
+msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
+msgstr ""
+
 msgid "The node refused the SSH login for"
 msgstr "ノードが次のアカウントによる SSH ログインを拒否しました"
 
@@ -18171,6 +18198,14 @@ msgstr "このサーバーは現在その証明書を配信しており、Web �
 msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
 msgstr "このサーバーでは、誰がどの端末にいつサインインしたかを記録していますが、保持期間は設定されていません。次をクリックしてください"
 
+#, php-format
+msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+#, php-format
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes."
+msgstr ""
+
 msgid "This server's hostname, as its certificate names it."
 msgstr "このサーバーの証明書に記載されているホスト名です。"
 
@@ -19695,6 +19730,9 @@ msgstr ""
 #, fuzzy
 msgid "You can change only the sites you belong to"
 msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
+msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
