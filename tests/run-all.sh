@@ -17,7 +17,7 @@
 # A test may skip: exit 0 having printed a line containing "SKIP".
 # secureboot-authvars.test.sh does this when efitools is absent.
 #
-# PARALLEL, ONE CHAIN AT A TIME FOR THE DATABASE TESTS
+# PARALLEL, WITH A SERIAL CHAIN FOR THE TESTS THAT MUST NOT OVERLAP
 #
 # Each test is its own php or bash process, and most of a short test's time is
 # that process starting up. Run one at a time, 822 of them took 584 s on a
@@ -25,11 +25,18 @@
 # the merge queue. Run $(nproc) at a time they finish in about a third of that
 # (measured locally: 374 s serial, 136 s four-way, the same pass/fail set).
 #
-# The tests that name FOG_TEST_DSN or REHEARSAL_CI_DB can touch a real
-# database server. Each names its database per run (#2532), but they still
-# share that one server, and a test that breaks the naming rule would collide.
-# So those run one after another in a single chain, alongside the pool, never
-# two at once.
+# A test that names FOG_TEST_DSN runs in the pool like any other. Since #2532
+# each one creates its own database (or table), named per run with getmypid(),
+# so two of them never share one. tests/db-tests-use-a-per-run-database.test.php
+# enforces that rule.
+#
+# Two kinds of test run one after another in a single chain instead, alongside
+# the pool and never two at once:
+#   - a test that contains FOG_TEST_SERIAL. It forces a race between
+#     connections or holds a server-wide lock, and CPU load from tests
+#     running beside it makes the timing flaky.
+#   - a test that names REHEARSAL_CI_DB. The rehearsals share one reh_ci
+#     database.
 #
 # Results print as each test finishes, so their order varies from run to run.
 # The failure output and the totals come at the end, in file order.
@@ -37,7 +44,10 @@
 # FOG_TEST_JOBS=1 runs everything serially, for when a failure looks like two
 # tests interfering with each other.
 #
-# Usage: sh tests/run-all.sh
+# Usage: sh tests/run-all.sh [test ...]
+# With no argument it runs every test in this directory. With arguments it runs
+# exactly those paths, in the order given. A relative path is relative to the
+# current directory.
 # Exit status 0 = every test passed or skipped, 1 = at least one failed.
 
 # Internal: one test, run by a worker. Writes the test's output and exit status
@@ -102,15 +112,19 @@ IFS='
 '
 
 # Every test, in file order -- the PHP tests, then the shell tests, as the
-# serial runner always ran them -- split into the database chain and the pool.
-# With no database tests, `grep -vxF ""` matches only empty lines, so the pool
-# keeps every test.
-all=$(ls "$testdir"/*.test.php 2>/dev/null; ls "$testdir"/*.test.sh 2>/dev/null)
+# serial runner always ran them -- split into the serial chain and the pool.
+# With no serial tests, `grep -vxF ""` matches only empty lines, so the pool
+# keeps every test. Arguments replace the list, in the order given.
+if [ $# -gt 0 ]; then
+    all=$(printf '%s\n' "$@")
+else
+    all=$(ls "$testdir"/*.test.php 2>/dev/null; ls "$testdir"/*.test.sh 2>/dev/null)
+fi
 # The paths are expanded unquoted from here on, so no glob may re-expand them:
 # a checkout under a directory named like x[ab] would match a sibling.
 set -f
 # </dev/null: with no tests at all, grep would otherwise read the terminal.
-db=$(grep -lE 'FOG_TEST_DSN|REHEARSAL_CI_DB' $all </dev/null 2>/dev/null)
+db=$(grep -lE 'FOG_TEST_SERIAL|REHEARSAL_CI_DB' $all </dev/null 2>/dev/null)
 pool=$(printf '%s\n' "$all" | grep -vxF "$db")
 
 # Serial is the pool at one job, with no separate chain.

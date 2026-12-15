@@ -8,6 +8,8 @@
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
+ * FOG_TEST_SERIAL: forces a lock race between two connections; CPU load from tests running beside it makes the timing flaky.
+ *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/agent-directory-deadlock-db.test.php
  */
 if (!getenv('FOG_TEST_DSN')) {

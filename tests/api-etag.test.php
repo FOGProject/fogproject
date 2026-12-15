@@ -19,6 +19,8 @@
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
+ * FOG_TEST_SERIAL: holds the server-wide GET_LOCK('fog_etag_os_1') and asserts a wall-clock wait window; CPU load from tests running beside it pushes the wait past the window.
+ *
  * Usage: FOG_TEST_DSN=... php tests/api-etag.test.php
  * Exit status 0 = pass, 1 = fail.
  */
