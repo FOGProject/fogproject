@@ -79,7 +79,7 @@ $st = Schema::namedStatus();
 $t->check('no ledger table: both are pending, no error', ['gh1-a', 'gh2-b'] === $st['pending'] && null === $st['error']);
 
 // The ledger exists and holds one of the two.
-$pdo->exec(Schema::namedLedgerDdl());
+$pdo->exec(Schema::NAMED_LEDGER_DDL);
 $pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh1-a')");
 $t->check('one of two recorded: not current', false === $current());
 $t->check('one of two recorded: the other is pending', ['gh2-b'] === Schema::namedStatus()['pending']);
@@ -119,12 +119,50 @@ $t->check('an unreadable ledger: the error is set', null !== $st['error'] && [] 
 $pdo->exec('DROP TABLE `schemaNamedSteps`');
 
 // A handle that is not a PDODB, with a named step.
-$pdo->exec(Schema::namedLedgerDdl());
+$pdo->exec(Schema::NAMED_LEDGER_DDL);
 $pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh1-a'), ('gh2-b')");
 $t->check('a real handle reads current again', true === $current());
 FogTestHarness::setStatic('FOGBase', 'DB', new stdClass());
 $t->check('a handle that is not a PDODB: not current', false === $current());
 FogTestHarness::setStatic('FOGBase', 'DB', $pdodb);
+
+// A database that ran newer steps, read by code with an empty steps list: the
+// ledger is still read, so the unknown ID is reported. The database stays
+// current, and no database is asked by schemaIsCurrent() itself.
+$pdo->exec('DELETE FROM `schemaNamedSteps`');
+$pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh9-newer')");
+$files[] = namedFixture('[]');
+$t->check('an empty list over a newer ledger: unknown is reported', ['gh9-newer'] === Schema::namedStatus()['unknown']);
+$t->check(
+    'an empty list over a newer ledger: the installer line names it',
+    'FOG_SCHEMA_NAMED pending= unknown=gh9-newer' === Schema::namedCheckLine(Schema::namedStatus())
+);
+$t->check('an empty list over a newer ledger: still current', true === $current());
+$pdo->exec('DROP TABLE `schemaNamedSteps`');
+$t->check(
+    'an empty list and no ledger table: no unknown, no error',
+    ['pending' => [], 'unknown' => [], 'error' => null] === Schema::namedStatus()
+);
+
+// A file the code cannot load fails closed: not current, and the status
+// carries the error, so the updater reports it and runs nothing.
+$bad = tempnam(sys_get_temp_dir(), 'named');
+file_put_contents($bad, "<?php\nreturn 'not an array';\n");
+$files[] = $bad;
+$cases = [
+    'a file that does not exist' => $bad . '.missing',
+    'a file that returns a string' => $bad,
+];
+foreach ($cases as $label => $path) {
+    Schema::$namedFile = $path;
+    $t->check("$label: not current (fails closed)", false === $current());
+    $st = Schema::namedStatus();
+    $t->check("$label: the status carries the error", is_string($st['error']) && '' !== $st['error']);
+}
+file_put_contents($bad, "<?php\nreturn ['steps' => [['id' => 'Bad ID', 'run' => function (): array { return []; }]]];\n");
+Schema::$namedFile = $bad;
+$t->check('a malformed step ID: not current (fails closed)', false === $current());
+$t->check('a malformed step ID: the status carries the error', null !== Schema::namedStatus()['error']);
 
 foreach ($files as $f) {
     unlink($f);

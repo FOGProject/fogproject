@@ -155,7 +155,24 @@ $t->check('the unknown IDs are named', ['gh2-zeta', 'gh1-alpha'] === $out['unkno
 $t->check('no step ran against it', !in_array('t_after_bad', $tables(), true) && !in_array('t_later', $tables(), true));
 $pdo->exec("DELETE FROM `schemaNamedSteps` WHERE `snsID` IN ('gh2-zeta', 'gh1-alpha')");
 
+// Code with an empty steps list, over a ledger that holds a newer ID: the run
+// still reads the ledger, refuses, and runs nothing.
+$files[] = namedFixture('[]');
+$pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh9-newer')");
+$out = Schema::runNamedSteps($exec);
+$t->check('an empty list over a newer ledger: nothing ran', [] === $out['ran'] && null === $out['failed']);
+$t->check('an empty list over a newer ledger: the ID is named', ['gh9-newer'] === $out['unknown']);
+$t->check('an empty list over a newer ledger: namedStatus names it', ['gh9-newer'] === Schema::namedStatus()['unknown']);
+$pdo->exec("DELETE FROM `schemaNamedSteps` WHERE `snsID` = 'gh9-newer'");
+
+// A steps file the code cannot load: the run reports it and runs nothing.
+$failFile = $files[count($files) - 2];
+Schema::$namedFile = sys_get_temp_dir() . '/named-does-not-exist-' . getmypid() . '.php';
+$out = Schema::runNamedSteps($exec);
+$t->check('an unloadable file: the error is reported, nothing ran', is_string($out['error']) && [] === $out['ran'] && null === $out['failed']);
+
 // The same file with the unknown IDs gone: a tolerated 1050 is success.
+Schema::$namedFile = $failFile;
 $out = Schema::runNamedSteps($exec);
 $t->check('a tolerated code (1050) is success, both steps ran', ['gh3-bad', 'gh4-later'] === $out['ran']);
 $t->check('and both are recorded', in_array('gh3-bad', $ledger(), true) && in_array('gh4-later', $ledger(), true));

@@ -5767,8 +5767,9 @@ abstract class FOGBase
      * code does not know does not make the database not current: it ran
      * newer code, and an older node must keep working against it.
      *
-     * With no named step in the code nothing is read. Only a real database
-     * is asked: any other handle reads as "not current".
+     * A steps file that cannot be loaded reads as "not current". With no
+     * named step in the code the ledger is not read here. Only a real
+     * database is asked: any other handle reads as "not current".
      *
      * The answer is kept for the request. A caller that has just run the
      * updater passes $refresh.
@@ -5793,7 +5794,11 @@ abstract class FOGBase
         }
         self::$_schemaCurrentBusy = true;
         try {
-            if (!Schema::namedIds()) {
+            if (null !== Schema::namedLoadError()) {
+                // A steps file that cannot be loaded hides every pending
+                // step. Fail closed, before the empty-list shortcut.
+                self::$_schemaCurrent = false;
+            } elseif (!Schema::namedIds()) {
                 self::$_schemaCurrent = true;
             } elseif (!self::$DB instanceof PDODB) {
                 self::$_schemaCurrent = false;

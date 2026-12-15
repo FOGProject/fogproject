@@ -1448,7 +1448,7 @@ class Schema extends FOGController
     {
         $file = self::namedFilePath();
         if (!is_readable($file)) {
-            return ['data' => null, 'error' => 'cannot read ' . $file];
+            return ['data' => null, 'error' => sprintf(_('cannot read %s'), $file)];
         }
         try {
             $data = (static function ($file) {
@@ -1580,13 +1580,25 @@ class Schema extends FOGController
         return $problems;
     }
     /**
-     * The statement that creates the ledger table.
+     * Why the named steps file cannot be trusted, or null when it can.
      *
-     * @return string
+     * A file that is missing, unreadable, returns no steps list, or fails
+     * the shape check is a defect. The caller fails closed: a database is
+     * not current and nothing runs, because an empty list read from a broken
+     * file would hide every pending step.
+     *
+     * @return string|null A message for the admin, or null.
      */
-    public static function namedLedgerDdl(): string
+    public static function namedLoadError(): ?string
     {
-        return self::NAMED_LEDGER_DDL;
+        $problems = self::namedFileProblems();
+        if (!$problems) {
+            return null;
+        }
+        return sprintf(
+            _('The named schema steps file cannot be used: %s'),
+            implode('; ', $problems)
+        );
     }
     /**
      * The IDs this database has recorded.
@@ -1620,19 +1632,22 @@ class Schema extends FOGController
      * Which named steps this database still needs, and which IDs it holds
      * that this code does not know.
      *
-     * A code with no named steps reads nothing. An unknown ID is a database
-     * that ran newer code: it is reported, and it never makes the database
-     * not current, so an older node keeps working against a newer one.
+     * The ledger is read even when this code has no named steps, so a
+     * database that ran newer steps is reported. An unknown ID never makes
+     * the database not current, so an older node keeps working against a
+     * newer one. A steps file that cannot be loaded is an error and reads
+     * nothing.
      *
      * @return array ['pending' => IDs in run order, 'unknown' => IDs,
      *               'error' => string|null]
      */
     public static function namedStatus(): array
     {
-        $known = self::namedIds();
-        if (!$known) {
-            return ['pending' => [], 'unknown' => [], 'error' => null];
+        $loadError = self::namedLoadError();
+        if (null !== $loadError) {
+            return ['pending' => [], 'unknown' => [], 'error' => $loadError];
         }
+        $known = self::namedIds();
         $applied = self::namedApplied();
         if (null !== $applied['error']) {
             return ['pending' => [], 'unknown' => [], 'error' => $applied['error']];
@@ -1694,7 +1709,7 @@ class Schema extends FOGController
     public static function recordNamed(string $id): ?string
     {
         if (!self::isValidNamedId($id)) {
-            return sprintf('malformed step ID: %s', $id);
+            return sprintf(_('malformed step ID: %s'), $id);
         }
         $res = self::$DB->query(
             sprintf(
@@ -1760,7 +1775,7 @@ class Schema extends FOGController
             }
             if (!is_array($statements)) {
                 $out['failed'] = $id;
-                $out['error'] = sprintf('%s: run did not return a list', $id);
+                $out['error'] = sprintf(_('%s: run did not return a list'), $id);
                 return $out;
             }
             foreach ($statements as $statement) {
