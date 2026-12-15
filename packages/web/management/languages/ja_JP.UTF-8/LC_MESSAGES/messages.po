@@ -2060,7 +2060,8 @@ msgstr "/create および /new からもアクセスできます。"
 msgid "Also reachable as /delete and /remove. A success answers 200 with no object or message; the body is a placeholder to ignore."
 msgstr ""
 
-msgid "Also reachable as /list and /all. Filter with ?filter= or the equivalent trailing path segment; both take field=value pairs joined with &."
+#, fuzzy
+msgid "Also reachable as /list and /all. Filter with ?filter= or the trailing path segment; both take field=value pairs joined with &. See the filter parameter for the encoding."
 msgstr "/list および /all からもアクセスできます。?filter= または同等の末尾のパス要素で絞り込めます。どちらも field=value の組を & で連結して指定します。"
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
@@ -13836,7 +13837,7 @@ msgid "Server version and paging bounds"
 msgstr "サーバーバージョンとページング上限"
 
 #, fuzzy
-msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Also accepted as a trailing path segment (/{class}/list/field=value), which wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. On a class with a createdTime field, such as host, a date window is createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
+msgid "Server-side column filter, written as a URL encoded query string: field=value, joined with & for more than one, ANDed together. A comma separated value matches any of its parts. Only fields the class declares are accepted -- anything else answers 400 and names the offending key -- and credential fields are refused outright. Encode a value that holds & = % or + (a&b is name=a%26b), then encode the whole string as the parameter value. Also accepted as a trailing path segment (/{class}/list/field=value), which takes the same encoding and wins when both are sent. Operators: write field[gt|gte|lt|lte|ne|like]=value. A date column takes Y-m-d or Y-m-d H:i:s. On a class with a createdTime field, such as host, a date window is createdTime[gte]=2026-01-01&createdTime[lt]=2026-02-01. ne leaves out rows where the field is NULL. like turns each * into %. Two operators on one key are ANDed together. The names and ids routes refuse operators. A bad operator or date answers 400 `validation.invalid` (422 on /api/v1)."
 msgstr "サーバー側の列フィルターです。URL エンコードされたクエリ文字列として field=value 形式で指定し、複数の条件は & で結合して AND 条件として扱います。値をカンマで区切った場合は、そのいずれかに一致すれば対象になります。指定できるのはクラスで宣言されたフィールドだけです。それ以外は不正なキー名を示す 400 エラーを返し、認証情報のフィールドは無条件に拒否されます。末尾のパス部分（/{class}/list/field=value）としても指定でき、両方が指定された場合はパス形式が優先されます。"
 
 msgid "Service"
