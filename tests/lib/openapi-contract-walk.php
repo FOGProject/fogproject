@@ -191,14 +191,15 @@ const CFW_PARTLY_WALKED = [
  * The document says so on each create (OpenAPI::_createRefusedNote()).
  */
 const CFW_NO_2XX = [
-    'POST /hostdirectory' => 'Route::$serverOwnedFields lists hostID for hostdirectory, so a create that sends it is refused, and a create that omits it is refused too (HostDirectory::$databaseFieldsRequired): 400 unversioned, 422 on v1. The document marks hostID readOnly, which matches the router. Reported, not changed.',
-    'DELETE /hostdirectory/{id}' => 'Follows from POST /hostdirectory: the only rows are the fixture\'s, and the host has a directory operation (409).',
+    'DELETE /hostdirectory/{id}' => 'No REST create seeds a row: the only rows are the fixture\'s, and the host has a directory operation (409).',
 ];
 /**
  * CFW_NO_2XX for operations only the unversioned document lists. The v1
- * document has no POST /task since 1.7.2: it answers 405 there.
+ * document has no POST /task and no POST /hostdirectory since 1.7.2: both
+ * answer 405 there.
  */
 const CFW_NO_2XX_UNVERSIONED = [
+    'POST /hostdirectory' => 'Route::$serverOwnedFields lists hostID for hostdirectory, so a create that sends it is refused, and a create that omits it is refused too (HostDirectory::$databaseFieldsRequired): 400. The document marks hostID readOnly, which matches the router. Reported, not changed.',
     'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
 /**
@@ -949,7 +950,9 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     }
     // hostID is server-owned on hostdirectory, so a create that sends it is
     // refused. The document says so on POST /hostdirectory; this pins it.
-    if ('hostdirectory' === $class) {
+    // The v1 document has no such POST (405 there), so only the unversioned
+    // walk sends it.
+    if ('hostdirectory' === $class && $canCreate) {
         $r = yield from $walk('POST', $tpl, $tpl, ['hostID' => $ids[0]]);
         $probes['hostdirectory create with hostID'] = $r['status'];
     }
@@ -1484,15 +1487,16 @@ $t->check(
 );
 // The v1 document has no POST /task (405 there, pinned in
 // api-error-paths-c1-db), so the walk never sends it on v1.
+// The same holds for POST /hostdirectory.
 $taskCreate = $cfg['versioned'] ? [] : [$refused];
 $t->check(
-    'POST /hostdirectory answers only ' . $refused . ', and POST /task answers ' . json_encode($taskCreate) . ' (saw '
+    'POST /hostdirectory and POST /task answer ' . json_encode($taskCreate) . ' (saw '
     . json_encode(array_keys($seen['POST /hostdirectory'] ?? [])) . ' and ' . json_encode(array_keys($seen['POST /task'] ?? [])) . ')',
-    array_keys($seen['POST /hostdirectory'] ?? []) === [$refused] && array_keys($seen['POST /task'] ?? []) === $taskCreate
+    array_keys($seen['POST /hostdirectory'] ?? []) === $taskCreate && array_keys($seen['POST /task'] ?? []) === $taskCreate
 );
 $t->check(
-    'a hostdirectory create that sends hostID answers ' . $refused . ' (got ' . json_encode($probes['hostdirectory create with hostID'] ?? null) . ')',
-    ($probes['hostdirectory create with hostID'] ?? null) === $refused
+    'a hostdirectory create that sends hostID answers ' . ($cfg['versioned'] ? 'nothing on v1' : $refused) . ' (got ' . json_encode($probes['hostdirectory create with hostID'] ?? null) . ')',
+    ($probes['hostdirectory create with hostID'] ?? null) === ($cfg['versioned'] ? null : $refused)
 );
 
 // ---- Tom's rule: every v1 date-time field is declared nullable (the

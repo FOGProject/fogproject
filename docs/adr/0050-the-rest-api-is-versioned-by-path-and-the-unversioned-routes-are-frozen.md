@@ -34,6 +34,9 @@ every `validation.*` code does. `PUT /group/join` is unchanged.
 task could never succeed. This is a v1 change and needs no exception. The
 unversioned route keeps its answer.
 
+`POST /api/v1/hostdirectory` joins task: it answers 405 with `Allow: GET, HEAD`
+for the same reason, and the unversioned route stays at 400 (scorecard gap 29).
+
 ## Context
 
 The REST API has no version (`docs/reviews/api-review-2026-12-10.md`,

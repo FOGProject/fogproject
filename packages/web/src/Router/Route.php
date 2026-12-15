@@ -13214,17 +13214,25 @@ class Route extends FOGBase
      */
     public static function create($class)
     {
-        // v1: a Task cannot be made by the generic create. The model
-        // requires an `id` that only the insert assigns, so every request
-        // answered validation.required. A task starts from a host or a
-        // group. Before the idempotency record, the body and any save. The
-        // route's permission has run already (401 and 403 come first). The
-        // unversioned route keeps its frozen answer.
-        if (Problem::$strict && 'task' === strtolower((string)$class)) {
+        // v1: a Task and a HostDirectory row cannot be made by the generic
+        // create. Task requires an `id` that only the insert assigns. The
+        // router refuses hostID on a HostDirectory as server-owned, and the
+        // model requires it. Every request answered a validation.* code. A
+        // task starts from a host or a group. The FOG Client reports a
+        // directory row (DirectoryFacts::report()). Before the idempotency
+        // record, the body and any save. The route's permission has run
+        // already (401 and 403 come first). The unversioned route keeps its
+        // frozen answer.
+        $refusedCreates = [
+            'task' => _('A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task.'),
+            'hostdirectory' => _('A host directory row is not created here. The FOG Client reports a host\'s directories.'),
+        ];
+        $refusedKey = strtolower((string)$class);
+        if (Problem::$strict && isset($refusedCreates[$refusedKey])) {
             if (!headers_sent()) {
                 header('Allow: GET, HEAD');
             }
-            $message = _('A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task.');
+            $message = $refusedCreates[$refusedKey];
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,

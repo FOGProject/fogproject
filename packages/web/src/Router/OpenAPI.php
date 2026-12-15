@@ -3261,9 +3261,10 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        // v1: the generic create of a task answers 405 (it could never
-        // succeed), so the document offers no `post` there. The note says why.
-        $createRefused = self::$_v1 && 'task' === $class;
+        // v1: the generic create of a task or a host directory row answers
+        // 405 (it could never succeed), so the document offers no `post`
+        // there. The note says why.
+        $createRefused = self::$_v1 && in_array($class, ['task', 'hostdirectory'], true);
         if ($createRefused) {
             $paths['/' . $class]['get']['description'] .= self::_createRefusedNote($class);
         }
@@ -5196,6 +5197,12 @@ class OpenAPI extends FOGBase
     private static function _createRefusedNote($class)
     {
         $code = self::$_v1 ? '422' : '400';
+        if ('hostdirectory' === $class && self::$_v1) {
+            return ' ' . _('POST on this collection answers 405 '
+                . '`request.method_not_allowed` with `Allow: GET, HEAD`. '
+                . 'The FOG Client reports a host\'s directories. '
+                . 'The server creates these rows.');
+        }
         if ('hostdirectory' === $class) {
             return ' ' . sprintf(
                 _('The server creates these rows, so a create over REST is '
