@@ -91,7 +91,7 @@ if (!preg_match(
 }
 
 // 4. A site node that sends multicast (#2892) deletes the task links of a
-//    finished or cancelled session, so fogstorage needs DELETE on
+//    finished or canceled session, so fogstorage needs DELETE on
 //    multicastSessionsAssoc. An older install already holds INSERT,UPDATE on
 //    it, so the probe must look for DELETE, not only the table name.
 if (!preg_match(

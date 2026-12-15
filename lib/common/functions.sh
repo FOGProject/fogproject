@@ -2735,7 +2735,7 @@ updateDB() {
             grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
         done
         # A site node that sends multicast (#2892) deletes the task links of
-        # the session it finished or cancelled. Older installs granted only
+        # the session it finished or canceled. Older installs granted only
         # INSERT,UPDATE on that table, so the table name alone is not enough.
         grep -i "\.\`multicastSessionsAssoc\`" <<<"$nodeGrants" | grep -qi "DELETE" || missingTables="${missingTables} multicastSessionsAssoc"
         if [[ -z $missingTables ]]; then
