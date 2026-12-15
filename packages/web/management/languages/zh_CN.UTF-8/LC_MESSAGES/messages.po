@@ -13157,6 +13157,9 @@ msgstr "客户管理"
 msgid "Pushbullet Token"
 msgstr "Pushbullet账户"
 
+msgid "Put the group and its hosts in site"
+msgstr ""
+
 #, fuzzy
 msgid "Queue Deletion Cancel Fail"
 msgstr "用户创建"
@@ -18705,6 +18708,10 @@ msgstr ""
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "有此服务器上没有组。"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""

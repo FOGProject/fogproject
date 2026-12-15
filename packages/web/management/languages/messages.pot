@@ -11438,6 +11438,9 @@ msgstr ""
 msgid "Pushbullet Token"
 msgstr ""
 
+msgid "Put the group and its hosts in site"
+msgstr ""
+
 msgid "Queue Deletion Cancel Fail"
 msgstr ""
 
@@ -16254,6 +16257,9 @@ msgid "The signing key file of this server is missing or bad, so no secret can b
 msgstr ""
 
 msgid "The signing request could not be generated"
+msgstr ""
+
+msgid "The site of the same name as on the source"
 msgstr ""
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."

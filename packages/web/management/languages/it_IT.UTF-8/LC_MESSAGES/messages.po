@@ -12970,6 +12970,9 @@ msgstr "client Management"
 msgid "Pushbullet Token"
 msgstr "Pushbullet Conti"
 
+msgid "Put the group and its hosts in site"
+msgstr ""
+
 #, fuzzy
 msgid "Queue Deletion Cancel Fail"
 msgstr "Aggiunta tipo attività fallita"
@@ -18451,6 +18454,10 @@ msgstr ""
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "Non ci sono gruppi su questo server"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""

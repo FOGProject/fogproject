@@ -12020,6 +12020,10 @@ msgstr "Zarządzanie Pushbullet"
 msgid "Pushbullet Token"
 msgstr "Token Pushbullet"
 
+#, fuzzy
+msgid "Put the group and its hosts in site"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "Queue Deletion Cancel Fail"
 msgstr "Nie udało się anulować usuwania z kolejki"
 
@@ -17197,6 +17201,10 @@ msgstr ""
 
 msgid "The signing request could not be generated"
 msgstr "Nie udało się wygenerować żądania podpisania"
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "Stan „present” oznacza, że pakiet zostanie uruchomiony przed oprogramowaniem przypisanym komputerowi."
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
