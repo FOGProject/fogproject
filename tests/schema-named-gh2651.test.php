@@ -170,11 +170,6 @@ foreach ([
     );
 }
 
-$system = (string)file_get_contents($web . '/src/Base/System.php');
-$t->check(
-    'FOG_SCHEMA is 570: nothing positional is added after the cutoff',
-    1 === preg_match("/define\('FOG_SCHEMA',\s*(\d+)\)/", $system, $m)
-        && 570 === (int)$m[1]
-);
+// FOG_SCHEMA itself is pinned by tests/schema-positional-frozen.test.php.
 
 $t->finish();
