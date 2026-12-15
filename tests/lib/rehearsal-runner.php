@@ -130,8 +130,58 @@ class RehearsalRunner extends \FOG\Base\FOGBase
             $schema = new \FOG\Items\Schema(1);
             $schema->set('version', $landed)->save();
         }
+        // The named steps (#2894), as SchemaUpdaterPage::indexPost() runs
+        // them: only for a full run, and only when no positional step failed
+        // and the positional steps reached the cutoff. A named step records
+        // its ID in the ledger. A statement that fails stops the run, with
+        // the same tolerated codes as above.
+        $named = ['ran' => [], 'pending' => []];
+        if (null === $to && !$errors && $landed >= FOG_SCHEMA) {
+            $namedRun = \FOG\Items\Schema::runNamedSteps(
+                static function ($update, $id) use (&$errors, $skiperrs) {
+                    if (!$update) {
+                        return true;
+                    }
+                    if (is_callable($update)) {
+                        $result = $update();
+                        if (is_string($result)) {
+                            $errors[] = sprintf('named step %s: %s', $id, $result);
+                            return false;
+                        }
+                        return true;
+                    }
+                    if (false !== self::$DB->query($update)->error
+                        && !in_array(self::$DB->errorCode, $skiperrs)
+                    ) {
+                        $errors[] = sprintf(
+                            'named step %s: %s',
+                            $id,
+                            trim(strtok((string)self::$DB->error, "\n"))
+                        );
+                        return false;
+                    }
+                    return true;
+                }
+            );
+            $named['ran'] = $namedRun['ran'];
+            if (null !== $namedRun['error']) {
+                $errors[] = 'named steps: ' . $namedRun['error'];
+            }
+            if ($namedRun['unknown']) {
+                $errors[] = 'named steps: the database holds IDs this code '
+                    . 'does not know: ' . implode(', ', $namedRun['unknown']);
+            }
+        }
+        if (null === $to) {
+            $named['pending'] = \FOG\Items\Schema::namedStatus()['pending'];
+        }
 
-        return ['ran' => $ran, 'landed' => $landed, 'errors' => $errors];
+        return [
+            'ran' => $ran,
+            'landed' => $landed,
+            'errors' => $errors,
+            'named' => $named,
+        ];
     }
 
     /**

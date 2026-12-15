@@ -419,6 +419,28 @@ if [[ -n $gaps ]]; then
     fail "$(grep -c . <<<"$gaps") seeded row(s) or index(es) above differ from a fresh install"
 fi
 echo "  ok    every seeded row and every index a fresh install has"
+
+# --- 7. every named schema step, in the ledger (#2894) ------------------------
+# A named step never moves schemaVersion, so the version check in section 3
+# cannot see one that did not run. The ledger is the record: both the upgraded
+# database and the fresh one must hold the ledger table, and an ID for every
+# step this tree carries. The IDs are read as text, as the installer reads
+# them (schemaNamedIdsFromText in lib/common/functions.sh): a step is an
+# `'id' => '...'` line of its own.
+named=$(sed -n "s/^[[:space:]]*'id' => '\([a-z][a-z0-9-]*\)',\{0,1\}[[:space:]]*\$/\1/p" \
+    "$REPO/packages/web/commons/schema-named.php" | grep -E '^[a-z][a-z0-9]*(-[a-z0-9]+)*$')
+for side in "$DB" "$FRESH"; do
+    have=$(sql "SHOW TABLES FROM \`$side\` LIKE 'schemaNamedSteps'") \
+        || fail "could not look for the named step ledger in $side"
+    [[ -n $have ]] || fail "$side has no schemaNamedSteps table: the updater did not reach the named steps"
+    recorded=$(sql "SELECT snsID FROM \`$side\`.schemaNamedSteps") \
+        || fail "could not read the named step ledger in $side"
+    for id in $named; do
+        grep -qxF -- "$id" <<<"$recorded" \
+            || fail "named step $id is not recorded in $side"
+    done
+done
+echo "  ok    the named step ledger exists, and holds every named step ($(grep -c . <<<"$named") known)"
 sql "DROP DATABASE IF EXISTS \`$FRESH\`" >/dev/null 2>&1 || true
 echo
 echo "  upgrade from $FROM_REF: pass"

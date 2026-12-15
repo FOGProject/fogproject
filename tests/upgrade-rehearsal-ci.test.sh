@@ -82,7 +82,7 @@ esac
 WORK="$(mktemp -d)"
 # Drop the database too: a per-run name would otherwise leave one per run (#2532).
 drop_db() {
-    REH_HOST="$HOST" REH_USER="$USER_" REH_PASS="$PASS" REH_DB="$DB" php -r '
+    REH_HOST="$HOST" REH_USER="$USER_" REH_PASS="$PASS" REH_DB="${1:-$DB}" php -r '
         $pdo = new PDO("mysql:host=" . getenv("REH_HOST"), getenv("REH_USER"), getenv("REH_PASS"));
         $pdo->exec("DROP DATABASE IF EXISTS `" . getenv("REH_DB") . "`");
     ' >/dev/null 2>&1 || true
@@ -129,16 +129,60 @@ R upgrade --db="$DB" >/dev/null
 # fixture exists for: which constraints landed, which did not, and what
 # survived that no constraint can express.
 got="$(R report --db="$DB" | grep -v '^report ')"
-if diff -u "$BASELINE" <(echo "$got") > "$WORK/diff.txt"; then
-    echo "  ok    the report matches tests/fixtures/upgrade-rehearsal-baseline.txt"
+if ! diff -u "$BASELINE" <(echo "$got") > "$WORK/diff.txt"; then
+    echo "  FAIL  the report differs from the baseline."
+    echo "        If this change legitimately moves the numbers, update"
+    echo "        tests/fixtures/upgrade-rehearsal-baseline.txt in the SAME commit."
     echo
-    echo "  1 starting point, 0 differences from the baseline"
-    exit 0
+    sed 's/^/        /' "$WORK/diff.txt"
+    exit 1
 fi
+echo "  ok    the report matches tests/fixtures/upgrade-rehearsal-baseline.txt"
 
-echo "  FAIL  the report differs from the baseline."
-echo "        If this change legitimately moves the numbers, update"
-echo "        tests/fixtures/upgrade-rehearsal-baseline.txt in the SAME commit."
+# The named steps (#2894). The shipped tree carries none, so the leg above
+# never runs the named half of the rehearsal. Put one in the copy
+# (tests/lib/rehearsal-named-probe.php), rehearse a second database, and check:
+#   - the boot got past schemaIsCurrent() with the step pending (the boot
+#     parks each missing ID for the boot only; without that the boot is a
+#     silent redirect and the run prints nothing);
+#   - the run executed the step and recorded its ID;
+#   - the boot took its parked row out, and a second run runs nothing.
+NAMED_DB="${DB}_named"
+trap 'rm -rf "$WORK"; drop_db; drop_db "$NAMED_DB"' EXIT
+cp "$HERE/lib/rehearsal-named-probe.php" "$WORK/web/commons/schema-named.php" \
+    || { echo "  FAIL  could not install the named step probe"; exit 1; }
+if ! R build --db="$NAMED_DB" --to=278 | grep -q 'landed on schema 278'; then
+    echo "  FAIL  the named leg: build did not land on schema 278"; exit 1
+fi
+namedout="$(R upgrade --db="$NAMED_DB")"
+if ! grep -q 'named steps ran: gh0-rehearsal-probe' <<<"$namedout"; then
+    echo "  FAIL  the named leg: the upgrade did not run the named step:"
+    sed 's/^/        /' <<<"$namedout" | cut -c1-200 | tail -12
+    exit 1
+fi
+if grep -q 'PARTIAL' <<<"$namedout"; then
+    echo "  FAIL  the named leg: the upgrade reports PARTIAL:"
+    sed 's/^/        /' <<<"$namedout" | cut -c1-200 | tail -12
+    exit 1
+fi
+ledger="$(NAMED_DB="$NAMED_DB" REH_HOST="$HOST" REH_USER="$USER_" REH_PASS="$PASS" php -r '
+    $pdo = new PDO("mysql:host=" . getenv("REH_HOST") . ";dbname=" . getenv("NAMED_DB"), getenv("REH_USER"), getenv("REH_PASS"));
+    echo implode(",", $pdo->query("SELECT snsID FROM schemaNamedSteps ORDER BY snsID")->fetchAll(PDO::FETCH_COLUMN)), "|";
+    echo $pdo->query("SELECT COUNT(*) FROM rehearsalNamedProbe")->fetchColumn();
+')"
+if [[ $ledger != "gh0-rehearsal-probe|1" ]]; then
+    echo "  FAIL  the named leg: the ledger and the probe table read '$ledger', not 'gh0-rehearsal-probe|1'"
+    exit 1
+fi
+echo "  ok    the named step ran once and its ID is in the ledger"
+namedout="$(R upgrade --db="$NAMED_DB")"
+if grep -q 'named steps ran' <<<"$namedout" || grep -q 'PARTIAL' <<<"$namedout"; then
+    echo "  FAIL  the named leg: a second upgrade ran a named step again, or reports PARTIAL:"
+    sed 's/^/        /' <<<"$namedout" | cut -c1-200 | tail -12
+    exit 1
+fi
+echo "  ok    a second upgrade runs no named step"
+
 echo
-sed 's/^/        /' "$WORK/diff.txt"
-exit 1
+echo "  1 starting point, 0 differences from the baseline, named steps run and recorded"
+exit 0
