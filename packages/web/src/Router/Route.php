@@ -3667,45 +3667,45 @@ class Route extends FOGBase
     private static function _v1ValuesOnly(array $arm, array $data, array $ctx)
     {
         switch ($arm['kind']) {
-        case 'names':
-            foreach ((array)($data['data'] ?? []) as $i => $row) {
-                $data['data'][$i] = self::_v1NamedRow($arm['class'], $row, $ctx);
-            }
-            break;
-        case 'ids':
-            $definitionOf = self::_v1DefinitionOf($arm['table']);
-            $column = (string)($arm['columns']['value'] ?? '');
-            foreach ((array)($data['data'] ?? []) as $i => $value) {
-                $data['data'][$i] = V1Shape::value(
-                    $value,
-                    (string)call_user_func($definitionOf, $column),
-                    $ctx
-                );
-            }
-            break;
-        case 'unisearch':
-            foreach ($arm['columns'] as $bucket => $class) {
-                if (!isset($data[$bucket]) || !is_array($data[$bucket])) {
-                    continue;
+            case 'names':
+                foreach ((array)($data['data'] ?? []) as $i => $row) {
+                    $data['data'][$i] = self::_v1NamedRow($arm['class'], $row, $ctx);
                 }
-                foreach ($data[$bucket] as $i => $row) {
-                    $data[$bucket][$i] = self::_v1NamedRow($class, $row, $ctx);
-                }
-            }
-            break;
-        case 'savedfilters':
-            $definitionOf = self::_v1DefinitionOf($arm['table']);
-            foreach ((array)($data['filters'] ?? []) as $i => $row) {
-                if (is_array($row)) {
-                    $data['filters'][$i] = V1Shape::entity(
-                        $row,
-                        $arm['columns'],
-                        $definitionOf,
+                break;
+            case 'ids':
+                $definitionOf = self::_v1DefinitionOf($arm['table']);
+                $column = (string)($arm['columns']['value'] ?? '');
+                foreach ((array)($data['data'] ?? []) as $i => $value) {
+                    $data['data'][$i] = V1Shape::value(
+                        $value,
+                        (string)call_user_func($definitionOf, $column),
                         $ctx
                     );
                 }
-            }
-            break;
+                break;
+            case 'unisearch':
+                foreach ($arm['columns'] as $bucket => $class) {
+                    if (!isset($data[$bucket]) || !is_array($data[$bucket])) {
+                        continue;
+                    }
+                    foreach ($data[$bucket] as $i => $row) {
+                        $data[$bucket][$i] = self::_v1NamedRow($class, $row, $ctx);
+                    }
+                }
+                break;
+            case 'savedfilters':
+                $definitionOf = self::_v1DefinitionOf($arm['table']);
+                foreach ((array)($data['filters'] ?? []) as $i => $row) {
+                    if (is_array($row)) {
+                        $data['filters'][$i] = V1Shape::entity(
+                            $row,
+                            $arm['columns'],
+                            $definitionOf,
+                            $ctx
+                        );
+                    }
+                }
+                break;
         }
         return $data;
     }
