@@ -53,7 +53,9 @@ function deprecationLinkLines($r)
 }
 
 foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $base => $label) {
-    $env = ['SNAP_OS_ROW' => '1'];
+    // Over HTTPS: plain HTTP adds the unversioned transport deprecation
+    // (tests/api-tls-required.test.php), which is not what this file tests.
+    $env = ['SNAP_OS_ROW' => '1', 'HTTPS' => 'on'];
     $r = apiRouteRun(__FILE__, 'PUT', $base . '/os/1', '{"osName":"changed"}', true, $env);
     $t->check("$label update with a column key: Deprecation header", '@1796860800' === ($r['headers']['deprecation'] ?? null));
     $t->check("$label update with a column key: no Sunset", !isset($r['headers']['sunset']));
@@ -77,10 +79,10 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $base => $label) {
     $t->check("$label update with a property key: no Link", [] === deprecationLinkLines($clean));
     $t->check("$label update with a property key: no log line", false === strpos($clean['log'], 'FOG API deprecated'));
 
-    $c = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n","osName":"c"}', true);
+    $c = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n","osName":"c"}', true, ['HTTPS' => 'on']);
     $t->check("$label create with a column key: Deprecation header", '@1796860800' === ($c['headers']['deprecation'] ?? null));
     $t->check("$label create with a column key: one log line", 1 === preg_match_all('/FOG API deprecated .* POST /', $c['log']));
-    $cc = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n"}', true);
+    $cc = apiRouteRun(__FILE__, 'POST', $base . '/os', '{"name":"n"}', true, ['HTTPS' => 'on']);
     $t->check("$label create with a property key: no Deprecation header", !isset($cc['headers']['deprecation']));
 }
 
