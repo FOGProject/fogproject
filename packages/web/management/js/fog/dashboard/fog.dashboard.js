@@ -450,7 +450,9 @@
     }
 
     poll();
-    timer = setInterval(poll, POLL_BW);
+    // The Tasks page's own refresh rate. Each poll is three queries, so the
+    // bandwidth chart's 2.5s would double the load for no visible gain.
+    timer = setInterval(poll, 5000);
   }
 
   // --- Storage Node Disk Usage (doughnut) ------------------------------
