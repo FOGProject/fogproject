@@ -9,12 +9,16 @@
  *
  * The rule, applied from the root down:
  * - an object may gain keys; every captured key must still be there;
- * - a list keeps its length, and each item follows the same rule;
+ * - a `responses` map gains no key: the status codes are frozen;
+ * - the root `tags` list and each `parameters` list match items by name
+ *   (and `in`); they may gain a tag or an optional inline parameter;
+ * - any other list keeps its length, and each item follows the same rule;
  * - a scalar keeps its exact value and type, except the prose of a
  *   `description` or `summary` string, which may be reworded.
  *
- * So a new property, path or schema passes. A removed or renamed key, a
- * changed type, a new `required` entry, a new parameter or enum value fails.
+ * So a new property, path, schema, class or optional parameter passes. A
+ * removed or renamed key, a changed type, a new status code, a new
+ * `required` entry, a new required parameter or a new enum value fails.
  * A v1-only edit that leaks into the unversioned document also fails,
  * unless it is purely a new key.
  *
@@ -60,10 +64,11 @@ if ('--capture' === ($argv[1] ?? '')) {
  * @param mixed  $now    The current value.
  * @param string $path   The JSON pointer of this value.
  * @param array  $misses The places found so far.
+ * @param string $parent The key that holds this value.
  *
  * @return void
  */
-function frozenMisses($was, $now, string $path, array &$misses): void
+function frozenMisses($was, $now, string $path, array &$misses, string $parent = ''): void
 {
     if (count($misses) >= 20) {
         return;
@@ -83,7 +88,44 @@ function frozenMisses($was, $now, string $path, array &$misses): void
             if (in_array($key, ['description', 'summary'], true) && is_string($value) && is_string($now->{$key})) {
                 continue;
             }
-            frozenMisses($value, $now->{$key}, $child, $misses);
+            frozenMisses($value, $now->{$key}, $child, $misses, (string)$key);
+        }
+        // The status codes are frozen (ADR 0050 section 2): a responses map
+        // gains no key.
+        if ('responses' === $parent) {
+            foreach (array_diff(array_keys(get_object_vars($now)), array_keys(get_object_vars($was))) as $key) {
+                $misses[] = "$path/$key: new status code";
+            }
+        }
+        return;
+    }
+    // The root tag list and a parameter list are matched by identity, so a
+    // new class (a new tag) or a new optional parameter is additive.
+    if (is_array($was) && is_array($now) && ('/tags' === $path || 'parameters' === $parent)) {
+        $id = static function ($item) {
+            return $item instanceof \stdClass
+                ? ($item->{'$ref'} ?? (($item->name ?? '') . ' in ' . ($item->in ?? '')))
+                : json_encode($item);
+        };
+        $index = [];
+        foreach ($now as $item) {
+            $index[$id($item)] = $item;
+        }
+        $known = [];
+        foreach ($was as $item) {
+            $known[$id($item)] = true;
+            if (!array_key_exists($id($item), $index)) {
+                $misses[] = "$path: " . $id($item) . ' removed';
+                continue;
+            }
+            frozenMisses($item, $index[$id($item)], "$path/" . $id($item), $misses);
+        }
+        foreach ($now as $item) {
+            if (!isset($known[$id($item)]) && 'parameters' === $parent
+                && (!$item instanceof \stdClass || true === ($item->required ?? false) || isset($item->{'$ref'}))
+            ) {
+                $misses[] = "$path: new parameter " . $id($item) . ' is required or not inline';
+            }
         }
         return;
     }
@@ -126,6 +168,21 @@ $t->check('a removed key fails', !$probe('{"a":{"b":1}}', '{"a":{}}'));
 $t->check('a changed type fails', !$probe('{"a":"1"}', '{"a":1}'));
 $t->check('a new list item fails', !$probe('{"required":["a"]}', '{"required":["a","b"]}'));
 $t->check('an object that became a list fails', !$probe('{"a":{}}', '{"a":[]}'));
+$t->check('a new tag passes', $probe('{"tags":[{"name":"a"}]}', '{"tags":[{"name":"b"},{"name":"a"}]}'));
+$t->check('a removed tag fails', !$probe('{"tags":[{"name":"a"}]}', '{"tags":[{"name":"b"}]}'));
+$t->check('a new status code fails', !$probe('{"responses":{"200":{}}}', '{"responses":{"200":{},"422":{}}}'));
+$t->check(
+    'a new optional parameter passes',
+    $probe('{"parameters":[{"name":"a","in":"query"}]}', '{"parameters":[{"name":"b","in":"query"},{"name":"a","in":"query"}]}')
+);
+$t->check(
+    'a new required parameter fails',
+    !$probe('{"parameters":[{"name":"a","in":"query"}]}', '{"parameters":[{"name":"a","in":"query"},{"name":"b","in":"query","required":true}]}')
+);
+$t->check(
+    'a changed parameter fails',
+    !$probe('{"parameters":[{"name":"a","in":"query","schema":{"type":"string"}}]}', '{"parameters":[{"name":"a","in":"query","schema":{"type":"integer"}}]}')
+);
 $t->check('reworded prose passes', $probe('{"description":"x"}', '{"description":"y"}'));
 $t->check('a property named description still compares', !$probe('{"properties":{"description":{"type":"string"}}}', '{"properties":{"description":{"type":"integer"}}}'));
 $t->finish();
