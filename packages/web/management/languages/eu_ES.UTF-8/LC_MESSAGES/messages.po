@@ -3966,6 +3966,9 @@ msgstr "Domänen-Benutzername"
 msgid "Common name (CN)"
 msgstr ""
 
+msgid "Compare the pin with the node, then confirm it."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -11370,7 +11373,7 @@ msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 msgid "None of the selected hosts can be retried."
 msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 
-msgid "None yet. The node gets one when it requests its web certificate."
+msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
 #, fuzzy
@@ -12448,6 +12451,14 @@ msgid "Pin Confirm Success"
 msgstr "Drucker hinzufügen erfolgreich."
 
 #, fuzzy
+msgid "Pin Read Fail"
+msgstr "Drucker-Update fehlgeschlagen!"
+
+#, fuzzy
+msgid "Pin Read Success"
+msgstr "Drucker aktualisiert!"
+
+#, fuzzy
 msgid "Pin confirmed."
 msgstr "Bestätige Task"
 
@@ -13287,6 +13298,9 @@ msgstr ""
 #, fuzzy
 msgid "Read one saved filter"
 msgstr "Ausgewählte löschen"
+
+msgid "Read the current pin"
+msgstr ""
 
 #, fuzzy
 msgid "Read-only"
@@ -17129,6 +17143,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
 
+msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
+msgstr ""
+
 msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
 msgstr ""
 
@@ -18359,6 +18376,10 @@ msgstr ""
 
 msgid "The payload bytes."
 msgstr ""
+
+#, fuzzy
+msgid "The pin does not match the key the node presents. Nothing was saved."
+msgstr "Diese Methode ist nicht vorhanden"
 
 #, fuzzy
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
@@ -19661,6 +19682,9 @@ msgid "This node could not be found"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "This node does not appear to be online"
+msgstr ""
+
+msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."

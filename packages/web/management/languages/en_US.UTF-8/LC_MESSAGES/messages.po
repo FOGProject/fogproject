@@ -3964,6 +3964,9 @@ msgstr "Domain Username"
 msgid "Common name (CN)"
 msgstr ""
 
+msgid "Compare the pin with the node, then confirm it."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -11372,7 +11375,7 @@ msgstr "Hosts in Task"
 msgid "None of the selected hosts can be retried."
 msgstr "Hosts in Task"
 
-msgid "None yet. The node gets one when it requests its web certificate."
+msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
 #, fuzzy
@@ -12447,6 +12450,14 @@ msgid "Pin Confirm Success"
 msgstr "Printer already exists"
 
 #, fuzzy
+msgid "Pin Read Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Pin Read Success"
+msgstr "Printer updated!"
+
+#, fuzzy
 msgid "Pin confirmed."
 msgstr "Invalid task"
 
@@ -13285,6 +13296,9 @@ msgstr ""
 #, fuzzy
 msgid "Read one saved filter"
 msgstr "Delete Selected"
+
+msgid "Read the current pin"
+msgstr ""
 
 msgid "Read-only"
 msgstr ""
@@ -17122,6 +17136,9 @@ msgstr ""
 msgid "The Storage Sync item of these scripts does not exist."
 msgstr "Method does not exist"
 
+msgid "The TLS key of the node could not be read. Check the address and that the node answers on HTTPS."
+msgstr ""
+
 msgid "The TLS key of the source server could not be read. Check the address and that the server answers on HTTPS."
 msgstr ""
 
@@ -18352,6 +18369,10 @@ msgstr ""
 
 msgid "The payload bytes."
 msgstr ""
+
+#, fuzzy
+msgid "The pin does not match the key the node presents. Nothing was saved."
+msgstr "Method does not exist"
 
 #, fuzzy
 msgid "The pin does not match the key the source presented. Nothing was confirmed."
@@ -19654,6 +19675,9 @@ msgid "This node could not be found"
 msgstr "Could not read temp file"
 
 msgid "This node does not appear to be online"
+msgstr ""
+
+msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."

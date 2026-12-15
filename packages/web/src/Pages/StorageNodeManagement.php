@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Boot\FosTlsPin;
 use FOG\Exception\EditConflict;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -25,6 +26,7 @@ use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -1203,8 +1205,9 @@ class StorageNodeManagement extends FOGPage
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
-            // service/nodecert.php writes the pin. It opts out (#2748): the
-            // edit post writes no column from it.
+            // service/nodecert.php and the two pin buttons below write the
+            // pin (#2880). It opts out (#2748): the edit post writes no
+            // column from it.
             self::makeLabel(
                 $labelClass,
                 'tlsPin',
@@ -1214,7 +1217,7 @@ class StorageNodeManagement extends FOGPage
                 'tlsPin',
                 // makeInput() does not escape the placeholder, and a
                 // translation may hold a quote.
-                \Initiator::e(_('None yet. The node gets one when it requests its web certificate.')),
+                \Initiator::e(_('None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin.')),
                 'text',
                 'tlsPin',
                 (string)$this->obj->get('tlsPin'),
@@ -1225,7 +1228,26 @@ class StorageNodeManagement extends FOGPage
                 self::fogNoField(),
                 false,
                 true
-            ),
+            )
+            // Read shows the pin the node serves now and saves nothing.
+            // Confirm saves it, and only when it is still the live key
+            // (fog.storagenode.edit.js). Both are type="button" and post to
+            // their own subs, not the edit form.
+            . '<div class="d-flex align-items-center gap-2 mt-1">'
+            . self::makeButton(
+                'read-node-pin',
+                _('Read the current pin'),
+                'btn btn-secondary',
+                'type="button"'
+            )
+            . '<code class="text-break d-none" id="read-node-pin-value"></code>'
+            . self::makeButton(
+                'confirm-node-pin',
+                _('Confirm pin'),
+                'btn btn-primary d-none',
+                'type="button"'
+            )
+            . '</div>',
             self::makeLabel(
                 $labelClass,
                 'graphcolor',
@@ -2126,6 +2148,188 @@ class StorageNodeManagement extends FOGPage
                 }
             },
             _('Storage Node Update Warning')
+        );
+    }
+
+    /**
+     * Dispatch anchor for sub=readpin. A GET never does the work.
+     *
+     * @return void
+     */
+    public function readpin()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Reads the key the node serves now and answers with its pin.
+     *
+     * Saves nothing. The admin sees the pin, then confirms it with
+     * confirmpinPost(), as Remote FOG Servers does (#2880).
+     *
+     * @return void
+     */
+    public function readpinPost()
+    {
+        // The dispatcher runs a named sub on a GET too, with no CSRF check.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $pin = $this->_livePin();
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Pin Read Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('Compare the pin with the node, then confirm it.'),
+                    'title' => _('Pin Read Success'),
+                    'pin' => $pin
+                ]
+            )
+        );
+    }
+
+    /**
+     * Dispatch anchor for sub=confirmpin. A GET never does the work.
+     *
+     * @return void
+     */
+    public function confirmpin()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Saves the node's pin, only when the posted pin is the key it serves now.
+     *
+     * The key is read again here. A value from the browser is never saved
+     * unless it equals that live key. A pin that is not a pin, or that
+     * differs by a character (a trailing newline too), saves nothing.
+     *
+     * @return void
+     */
+    public function confirmpinPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $live = $this->_livePin();
+            $posted = (string)self::rawRequestParam('pin', '');
+            if (!FosTlsPin::isPin($posted) || !hash_equals($live, $posted)) {
+                throw new \Exception(
+                    _('The pin does not match the key the node presents. Nothing was saved.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            $this->obj->set('tlsPin', $live)->save();
+            Audit::identify(
+                'storagenode',
+                (int)$this->obj->get('id'),
+                (string)$this->obj->get('name')
+            );
+            Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Pin Confirm Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('Pin confirmed.'),
+                    'title' => _('Pin Confirm Success'),
+                    'pin' => $live
+                ]
+            )
+        );
+    }
+
+    /**
+     * The pin of the key a node serves now, read from the address
+     * RemotePull::urlAllowed() resolved. A test replaces it.
+     *
+     * @param array $checked urlAllowed()'s answer: ip, port and host
+     *
+     * @return string the pin, or ''
+     */
+    protected static function currentPin(array $checked): string
+    {
+        return FosTlsPin::pinAt($checked);
+    }
+
+    /**
+     * Whether a node address belongs to this server. A test replaces it.
+     *
+     * @param string $host The node address.
+     *
+     * @return bool
+     */
+    protected static function isThisServer(string $host): bool
+    {
+        return FosTlsPin::isLocalHost($host);
+    }
+
+    /**
+     * The pin of the key this node serves now, which must be a pin.
+     *
+     * @throws \Exception 400 for this server, 502 when the key cannot be read.
+     *
+     * @return string the pin
+     */
+    private function _livePin(): string
+    {
+        $host = trim((string)$this->obj->get('ip'));
+        if ('' === $host) {
+            throw new \Exception(
+                _('The TLS key of the node could not be read. Check the address and that the node answers on HTTPS.'),
+                HTTPResponseCodes::HTTP_BAD_GATEWAY
+            );
+        }
+        $url = 'https://' . self::urlHost($host) . '/';
+        // The name, and the address the read connects to (it may be IPv6,
+        // which the name check does not see).
+        $checked = RemotePull::urlAllowed($url);
+        if (static::isThisServer($host)
+            || (null !== $checked && static::isThisServer((string)$checked['ip']))
+        ) {
+            throw new \Exception(
+                _('This node is this server. The server does not pin itself this way.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        // One name lookup: the read connects to the address checked above.
+        $pin = null === $checked ? '' : static::currentPin($checked);
+        if (!FosTlsPin::isPin($pin)) {
+            throw new \Exception(
+                _('The TLS key of the node could not be read. Check the address and that the node answers on HTTPS.'),
+                HTTPResponseCodes::HTTP_BAD_GATEWAY
+            );
+        }
+        return $pin;
+    }
+
+    /**
+     * Sends the answer of a refused or failed pin action.
+     *
+     * @param \Exception $e     the exception
+     * @param string     $title the title
+     *
+     * @return never
+     */
+    private static function _sendFail(\Exception $e, $title)
+    {
+        $code = (int)$e->getCode();
+        if ($code < 400 || $code > 599) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        Audit::markOutcome(Audit::FAILED, $e->getMessage());
+        static::jsonSend(
+            $code,
+            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
         );
     }
 

@@ -120,6 +120,22 @@ class FosTlsPin
         if (null === $checked) {
             return '';
         }
+        return self::pinAt($checked, $timeout);
+    }
+
+    /**
+     * The bare pin of the key served at an address RemotePull::urlAllowed()
+     * already resolved, or ''. A caller that checks the resolved address
+     * itself (the storage node page refuses this server) reads the key from
+     * that same address, so a second name lookup cannot move the read.
+     *
+     * @param array $checked urlAllowed()'s answer: ip, port and host
+     * @param int   $timeout connect timeout in seconds
+     *
+     * @return string the base64 SHA-256, or ''
+     */
+    public static function pinAt(array $checked, int $timeout = 10): string
+    {
         return self::_servedKeyPin(
             $checked['ip'],
             $checked['port'],
