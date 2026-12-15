@@ -115,12 +115,32 @@ $guardSnapshot = static function (string $db) use ($pdo): array {
  * @return string|null The first error, or null.
  */
 $guardRun = static function (array $steps) use ($exec, $sink): ?string {
+    // The codes _runStatement() tolerates. A step that guards itself never
+    // reaches one: the real runner hides the failure, so a guard that did not
+    // hold would pass here too. The code is reset before each statement, so
+    // the one read afterwards is this statement's own (PDODB sets errorCode on
+    // a failed query and never clears it). A callable's inner queries count.
+    $skip = [1050, 1054, 1060, 1061, 1062, 1091];
+    $db = FogTestHarness::getStatic('FOGBase', 'DB');
+    // Read through a function: the query inside the statement sets it.
+    $codeOf = static function ($handle): int {
+        return (int)$handle->errorCode;
+    };
     foreach ($steps as $step) {
         $statements = $step['run']();
         foreach ($statements as $statement) {
             $sink->reset();
+            $db->errorCode = false;
             if (!$exec($statement, $step['id'], $statements)) {
                 return $sink->first();
+            }
+            $code = $codeOf($db);
+            if (in_array($code, $skip, true)) {
+                return sprintf(
+                    'step %s hit %d on a statement: its guard did not hold',
+                    $step['id'],
+                    $code
+                );
             }
         }
     }
@@ -166,7 +186,7 @@ $guardProblems = static function (string $base, array $steps) use ($pdo, $guardC
     foreach ($steps as $i => $step) {
         $db = $base . '_g' . $i;
         $guardClone($base, $db);
-        $pdo->exec("USE `$db`");
+        namedUseDatabase($pdo, $db);
         $err = $guardRun($guardClosure($steps, $i));
         $pdo->exec("DROP DATABASE `$db`");
         if (null !== $err) {
@@ -180,7 +200,7 @@ $guardProblems = static function (string $base, array $steps) use ($pdo, $guardC
     // 2. All steps in file order, then each one a second time.
     $db = $base . '_gall';
     $guardClone($base, $db);
-    $pdo->exec("USE `$db`");
+    namedUseDatabase($pdo, $db);
     $err = $guardRun($steps);
     if (null !== $err) {
         $problems[] = 'the steps do not run together in file order: ' . $err;
@@ -217,7 +237,7 @@ $guardProblems = static function (string $base, array $steps) use ($pdo, $guardC
 $fixtureDb = $guardDbs[0];
 $pdo->exec("DROP DATABASE IF EXISTS `$fixtureDb`");
 $pdo->exec("CREATE DATABASE `$fixtureDb`");
-$pdo->exec("USE `$fixtureDb`");
+namedUseDatabase($pdo, $fixtureDb);
 $pdo->exec('CREATE TABLE `globalSettings` (`settingKey` varchar(64) NOT NULL, `settingValue` int NOT NULL, PRIMARY KEY (`settingKey`))');
 $pdo->exec('CREATE TABLE `seeds` (`k` varchar(10) NOT NULL, `v` int NOT NULL, PRIMARY KEY (`k`))');
 $pdo->exec("INSERT INTO `globalSettings` VALUES ('k', 1)");
@@ -264,7 +284,10 @@ $derived = static function (array $requires): array {
         [
             'id' => 'gh1-seed',
             'run' => function (): array {
-                return ["INSERT IGNORE INTO `seeds` VALUES ('a', 5)"];
+                return [
+                    'CREATE TABLE IF NOT EXISTS `seedsB` (`k` int NOT NULL, PRIMARY KEY (`k`))',
+                    'INSERT IGNORE INTO `seedsB` VALUES (1)',
+                ];
             },
         ],
         array_merge(
@@ -273,8 +296,8 @@ $derived = static function (array $requires): array {
             [
                 'run' => function (): array {
                     return [
-                        "INSERT INTO `globalSettings` (`settingKey`, `settingValue`)"
-                        . " VALUES ('derived', (SELECT `v` FROM `seeds` WHERE `k` = 'a'))",
+                        "INSERT IGNORE INTO `globalSettings` (`settingKey`, `settingValue`)"
+                        . " SELECT 'derived', COUNT(*) FROM `seedsB`",
                     ];
                 },
             ]
@@ -298,7 +321,7 @@ $got = $guardProblems($fixtureDb, [[
     },
 ]]);
 $t->check('fixture: a statement that is not SQL fails the step', count($got) >= 1 && false !== strpos($got[0], 'gh5-broken'));
-$pdo->exec("USE `$fixtureDb`");
+namedUseDatabase($pdo, $fixtureDb);
 
 // The shipped steps, on the real cutoff. FOG_SELF_GUARD_NAMED_FILE points the
 // read at another steps file, to try this path with a step that is not shipped.
@@ -319,13 +342,11 @@ if (!$shipped) {
 }
 
 // schema.php names constants the installer defines (TFTP_HOST, STORAGE_* ...).
-// The collector holds the one list of them. Its own autoloader, which stubs
-// every unknown class, is taken off again: it would hide a real load failure.
-$loaders = spl_autoload_functions();
-require_once __DIR__ . '/lib/fog-schema-collector.php';
-foreach (array_slice(spl_autoload_functions(), count($loaders)) as $loader) {
-    spl_autoload_unregister($loader);
-}
+// schema-placeholders.php holds the one copy of that discovery. The collector
+// is NOT loaded: its stub classes (a global Schema among them) stay declared,
+// and a bare `Schema::x()` in a step would reach a stub here and fatal only in
+// production.
+require_once __DIR__ . '/lib/schema-placeholders.php';
 fogDefineSchemaPlaceholders(dirname(__DIR__) . '/packages/web/commons/schema.php');
 
 // The cutoff is built with sql_mode cleared: a strict session refuses old
@@ -335,10 +356,16 @@ fogDefineSchemaPlaceholders(dirname(__DIR__) . '/packages/web/commons/schema.php
 // that only works without strict mode fails here and not on a user's server.
 $serverMode = (string)$pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
 $pdo->exec("SET SESSION sql_mode=''");
+// A non-strict server would let a step that needs no strict mode pass here, so
+// the test refuses to stand in for the server's own mode when it is lax.
+$t->check(
+    "the server sql_mode is strict (found: '$serverMode')",
+    1 === preg_match('/STRICT_(TRANS|ALL)_TABLES/', $serverMode)
+);
 
 require_once __DIR__ . '/lib/rehearsal-runner.php';
 $base = 'fog_named_' . getmypid();
-$pdo->exec("USE `$base`");
+namedUseDatabase($pdo, $base);
 $built = (new RehearsalRunner())->run(0, FOG_SCHEMA);
 $t->check(
     'the positional steps build the cutoff: ' . implode('; ', $built['errors']),

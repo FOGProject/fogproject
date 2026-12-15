@@ -61,6 +61,33 @@ function namedDbOpen(): \PDO
 }
 
 /**
+ * Switch the connection to another database, and tell the application.
+ *
+ * A bare `USE` leaves PDODB::$_dbName at its first value, so anything that
+ * filters information_schema on dbName() (DatabaseManager::getColumns(),
+ * tableColumns()) reads the wrong schema and finds nothing. This sets both,
+ * and empties DatabaseManager's per-table column memo, which is keyed by
+ * table name only and so is stale in another database.
+ *
+ * @param \PDO   $pdo The connection the PDODB uses.
+ * @param string $db  The database name.
+ *
+ * @return void
+ */
+function namedUseDatabase(\PDO $pdo, string $db): void
+{
+    $pdo->exec("USE `$db`");
+    $name = new \ReflectionProperty(FOG\Db\PDODB::class, '_dbName');
+    $memo = new \ReflectionProperty(FOG\Db\DatabaseManager::class, '_tableColumns');
+    if (PHP_VERSION_ID < 80100) {
+        $name->setAccessible(true);
+        $memo->setAccessible(true);
+    }
+    $name->setValue(null, $db);
+    $memo->setValue(null, []);
+}
+
+/**
  * Holds the error text SchemaUpdaterPage::_runStatement() writes.
  */
 class NamedErrorSink
