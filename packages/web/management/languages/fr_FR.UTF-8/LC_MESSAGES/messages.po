@@ -2133,6 +2133,9 @@ msgstr ""
 msgid "An empty list is every event."
 msgstr ""
 
+msgid "An empty string, never null, when there is no name."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "Un jeton d'inscription, si l'installateur en a reçu un."
 
@@ -2144,6 +2147,10 @@ msgstr "Une date d'expiration est requise. Le jeton autorise les inscriptions ju
 
 msgid "An http or https URL. It must pass the URL guard."
 msgstr ""
+
+#, fuzzy
+msgid "An id and a name."
+msgstr "Un filtre doit comporter un nom."
 
 msgid "An id that matches no object is skipped: nothing is written for it and the answer is still 202."
 msgstr ""
@@ -2185,6 +2192,10 @@ msgstr "Une dernière colonne facultative peut lister les associations à créer
 
 msgid "An ou already exists with this name!"
 msgstr "Une OU porte déjà ce nom !"
+
+#, fuzzy
+msgid "An unpaged list of ids and names."
+msgstr "Liste de valeurs non paginée."
 
 msgid "An unpaged list of values."
 msgstr "Liste de valeurs non paginée."
@@ -5069,6 +5080,9 @@ msgstr "Chaque agent sélectionné reçoit un certificat qu'il récupère lors d
 #, fuzzy
 msgid "Each storage node compares the files it holds with that record."
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+msgid "Each value is typed by its column, as on a list."
+msgstr ""
 
 msgid "Edit"
 msgstr "Modifier"
@@ -9103,6 +9117,9 @@ msgstr "Nœud maître"
 #, fuzzy
 msgid "Master node"
 msgstr "Nœud maître"
+
+msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
+msgstr ""
 
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr "Compare le terme au champ de nom de classe. Renvoie le même résultat sous forme de liste. Aucun filtre n'est requis : la correspondance correspond à la requête complète."
@@ -19500,6 +19517,9 @@ msgid "When a host has software assigned, this snapin runs before the software i
 msgstr ""
 
 msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
+msgstr ""
+
+msgid "When the filter was last modified, or null."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."

@@ -118,6 +118,11 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     // An id projection is untouched.
     $ids = json_decode((string)$get('/setting/ids/name=FOG_STORAGENODE_MYSQLPASS'), true);
     $t->check("$prefix the id of a credential setting is still listed (got " . json_encode($ids) . ')', 1 === count((array)($ids['data'] ?? [])));
+    // A sensitive host column is refused before the SELECT, and v1 typing
+    // (scorecard row 13) is armed only after that refusal.
+    $tok = wsafeRequest(__FILE__, $db, 'GET', $prefix . '/host/ids/id=1/sec_tok');
+    $t->check("$prefix host ids sec_tok: answers 400 (got " . $tok['status'] . ')', 400 === (int)$tok['status']);
+    $t->check("$prefix host ids sec_tok: no data key", !array_key_exists('data', (array)json_decode((string)$tok['body'], true)));
 }
 
 $t->finish();

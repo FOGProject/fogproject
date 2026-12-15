@@ -390,6 +390,34 @@ $broken = $v1;
 $broken['security'] = array_reverse($broken['security']);
 $t->check('the Bearer check refuses a reordered security list', !$checkTagsAndBearer($broken)['bearerFirst']);
 
+// Scorecard row 13: names, unisearch and saved filters are typed on v1 only.
+$schemaRef = function ($doc, $path, $method, $code = '200') {
+    return $doc['paths'][$path][$method]['responses'][$code]['content']['application/json']['schema']['$ref'] ?? '';
+};
+$t->check('v1: names answers NamedIdList', '#/components/schemas/NamedIdList' === $schemaRef($v1, '/host/names', 'get'));
+$t->check('unversioned: names answers ValueList', '#/components/schemas/ValueList' === $schemaRef($old, '/host/names', 'get'));
+$t->check('v1: ids still answers ValueList', '#/components/schemas/ValueList' === $schemaRef($v1, '/host/ids', 'get'));
+$t->check('v1: NamedId.id is an integer', 'integer' === ($v1['components']['schemas']['NamedId']['properties']['id']['type'] ?? ''));
+$t->check('v1: NamedId.name may be null', $isNullable($v1['components']['schemas']['NamedId']['properties']['name'] ?? []));
+$t->check('v1: NamedIdList holds NamedId rows', '#/components/schemas/NamedId' === ($v1['components']['schemas']['NamedIdList']['properties']['data']['items']['$ref'] ?? ''));
+$t->check('unversioned: no NamedId, NamedIdList or UnisearchResult', [] === array_intersect(['NamedId', 'NamedIdList', 'UnisearchResult'], array_keys($old['components']['schemas'])));
+foreach (['/unisearch' => ['get', 'post'], '/unisearch/{item}' => ['get', 'post']] as $path => $methods) {
+    foreach ($methods as $m) {
+        $t->check("v1: $m $path answers UnisearchResult", '#/components/schemas/UnisearchResult' === $schemaRef($v1, $path, $m));
+        $t->check("unversioned: $m $path answers a bare object", ['type' => 'object'] === ($old['paths'][$path][$m]['responses']['200']['content']['application/json']['schema'] ?? null));
+    }
+}
+$uni = $v1['components']['schemas']['UnisearchResult'];
+$t->check('v1: UnisearchResult buckets are arrays of NamedId', '#/components/schemas/NamedId' === ($uni['additionalProperties']['items']['$ref'] ?? ''));
+$t->check('v1: UnisearchResult says a hook key is not described', false !== strpos((string)$uni['description'], 'API_UNISEARCH_RESULTS'));
+$modOld = $old['paths']['/system/savedfilters']['get']['responses']['200']['content']['application/json']['schema']['properties']['filters']['items']['properties']['modified'] ?? [];
+$modV1 = $v1['paths']['/system/savedfilters']['get']['responses']['200']['content']['application/json']['schema']['properties']['filters']['items']['properties']['modified'] ?? [];
+$t->check('v1: savedFilter.modified is a nullable date-time', 'string' === $typeOf($modV1) && 'date-time' === ($modV1['format'] ?? '') && $isNullable($modV1));
+$t->check('unversioned: savedFilter.modified is a plain string', ['type' => 'string'] === $modOld);
+$infoV1 = (string)$v1['info']['description'];
+$t->check('v1: the info note no longer says names, ids and unisearch keep the unversioned bodies', false === strpos(str_replace("\n", ' ', $infoV1), 'Count, names, ids, unisearch and system routes keep'));
+$t->check('v1: the info note names count, status and the rest of system as unchanged', false !== strpos(str_replace("\n", ' ', $infoV1), 'Count, status and the other system routes keep the unversioned bodies'));
+
 // The request decides.
 \FOG\Router\Problem::setStrict(true);
 $byRequest = \FOG\Router\OpenAPI::document();

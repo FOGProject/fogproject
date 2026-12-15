@@ -2267,6 +2267,9 @@ msgstr ""
 msgid "An empty list is every event."
 msgstr ""
 
+msgid "An empty string, never null, when there is no name."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
@@ -2279,6 +2282,10 @@ msgstr ""
 
 msgid "An http or https URL. It must pass the URL guard."
 msgstr ""
+
+#, fuzzy
+msgid "An id and a name."
+msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 
 msgid "An id that matches no object is skipped: nothing is written for it and the answer is still 202."
 msgstr ""
@@ -2323,6 +2330,9 @@ msgstr ""
 #, fuzzy
 msgid "An ou already exists with this name!"
 msgstr "Eine Gruppe mit diesem Namen ist bereits vorhanden!"
+
+msgid "An unpaged list of ids and names."
+msgstr ""
 
 msgid "An unpaged list of values."
 msgstr ""
@@ -5462,6 +5472,9 @@ msgstr ""
 #, fuzzy
 msgid "Each storage node compares the files it holds with that record."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+msgid "Each value is typed by its column, as on a list."
+msgstr ""
 
 msgid "Edit"
 msgstr "Bearbeiten"
@@ -9953,6 +9966,9 @@ msgstr "Master-Knoten"
 #, fuzzy
 msgid "Master node"
 msgstr "Master-Knoten"
+
+msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
+msgstr ""
 
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr ""
@@ -21059,6 +21075,9 @@ msgid "When a host has software assigned, this snapin runs before the software i
 msgstr ""
 
 msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
+msgstr ""
+
+msgid "When the filter was last modified, or null."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
