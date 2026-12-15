@@ -19632,7 +19632,7 @@ msgid "This server signs requests to this node with the new key, and stops accep
 msgstr ""
 
 #, php-format
-msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes."
+msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes. Read the server-wide key on this server with %s."
 msgstr ""
 
 msgid "This server's hostname, as its certificate names it."
