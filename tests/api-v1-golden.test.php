@@ -371,7 +371,8 @@ $dates = (array)($idsDate['v1']['json']['data'] ?? []);
 $t->check('ids createdTime: v1 has rows', count($dates) > 0);
 $t->check('ids createdTime: every value is RFC 3339 with Z', [] === array_filter($dates, function ($v) use ($isDate) { return !$isDate($v); }));
 $t->check('ids createdTime: the unversioned values stay the stored text', '2026-12-12 14:03:00' === ($idsDate['plain']['json']['data'][0] ?? null));
-// An error status is never shaped.
+// A refused ids request answers a problem, not data. The refusal exits
+// before the arm, so this does not pin the >= 400 guard in _v1Shape().
 $bad = $dual('GET', 'host/ids/id=1/nosuchfield');
 $t->check('ids, unknown field: v1 answers 400 and no data key', 400 === $bad['v1']['status'] && !array_key_exists('data', (array)$bad['v1']['json']));
 

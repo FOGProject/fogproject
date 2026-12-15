@@ -58,8 +58,8 @@ bodies. `count` already answers an integer. The rest hold no stored values.
 - `savedfilters`: `modified` is an RFC 3339 instant in UTC, or null.
   `sharedBy` stays an empty string.
 
-The arms are at `Route.php` lines 18155 (`names`), 15824 (`ids`), 10274
-(`unisearch`), and 5582 and 5620 (`savedfilters`, GET and POST).
+The arms are the `_armV1()` calls in `Route::names()`, `Route::ids()`,
+`Route::unisearch()` and `Route::savedfilters()` (GET and POST).
 
 `getIds()` and `getNames()` run inside other reads. They never arm, so the arm
 of the outer read survives. `Route::_v1Shape()` hands these four kinds to

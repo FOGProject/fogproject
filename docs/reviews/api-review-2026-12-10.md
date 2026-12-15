@@ -302,7 +302,7 @@ from the row's own text, a pull request body, or a merge commit on `dev-branch`.
 "Closed on v1" means the `/api/v1/` routes changed. The unversioned routes stay
 frozen (ADR 0050). A pull request number is `#n`. The sha is the merge commit.
 
-Totals: 19 Closed, 9 Closed on v1, 4 By design, 24 Open, 0 Unverified.
+Totals: 19 Closed, 10 Closed on v1, 4 By design, 23 Open, 0 Unverified.
 
 | Row | Gap | Status | Evidence |
 | --- | --- | --- | --- |
@@ -318,7 +318,7 @@ Totals: 19 Closed, 9 Closed on v1, 4 By design, 24 Open, 0 Unverified.
 | 10 | No OAuth2 client credentials | Closed | #2812, 2550df8f11. ADR 0054; `/api/v1/oauth/token` only |
 | 11 | OpenAPI 3.0.3 | Closed on v1 | #2816, 2f81620b58. See row 55 |
 | 12 | Token management over REST | Open | Decided UI-only on 2026-12-12; needs its own ADR. No issue |
-| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Closed on v1 for names, ids, unisearch and `system/savedfilters` | `count` and the rest of `system/*` need no shaping. See scorecard row 13 |
+| 13 | v1 shaping skips count, names, ids, unisearch, `system/*` | Closed on v1 | Typed on v1: names, ids, unisearch and `system/savedfilters`. `count` and the rest of `system/*` need no shaping. See scorecard row 13 |
 | 14 | `pluginItems` keep raw 1.x values on v1 | Open | Needs a plugin-side column type. No issue |
 | 15 | v1 412 names no fields | Open | `If-Match` is one ETag per object. No issue |
 | 16 | Edit inputs the ratchet cannot see | Open | The count is a lower bound. No issue |
