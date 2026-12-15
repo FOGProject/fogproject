@@ -1155,8 +1155,7 @@ class StorageGroupManagement extends FOGPage
             'yes' => _('Yes'),
             'no' => _('No'),
             'diskFree' => _('%s free of %s'),
-            'diskUnavailable' => _('Unavailable'),
-            'archive' => _('Archive: {kept} kept, {size}; {pending} waiting')
+            'diskUnavailable' => _('Unavailable')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=storagegroup&sub=edit&id=' . $groupID . '">'
@@ -1388,15 +1387,18 @@ class StorageGroupManagement extends FOGPage
      *
      * Each node also gets its archive status (#2331, S4): the archived
      * generations it keeps, their size, and the generations still waiting at
-     * full size. A node with no imageArchive row gets null, and the script
-     * draws nothing.
+     * full size, then the store statistics when the node has them (S6).
+     * `text` is the whole line, translated here, so the script and the node
+     * overview cannot word it differently. A node with no imageArchive row
+     * gets null, and the script draws nothing.
      *
      * @param int   $groupID The storage group.
      * @param array $nodes   The list overviewGroupNodes() returns.
      *
      * @return array The same list, each node with 'integrity' =>
      *               [[state, label, color, count], ...] in STATES order, and
-     *               'archive' => ['kept', 'size', 'pending'] or null.
+     *               'archive' => ['kept', 'size', 'pending', 'store',
+     *               'text'] or null.
      */
     public static function overviewNodeIntegrity($groupID, array $nodes)
     {
@@ -1423,6 +1425,9 @@ class StorageGroupManagement extends FOGPage
         );
         foreach ($nodes as &$node) {
             $node['archive'] = $archive[$node['id']] ?? null;
+            if (null !== $node['archive']) {
+                $node['archive']['text'] = ImageArchiveManager::summaryText($node['archive']);
+            }
             $summary = [];
             // STATES order keeps the summary the same on every redraw.
             foreach (array_keys(ImageIntegrity::STATES) as $state) {

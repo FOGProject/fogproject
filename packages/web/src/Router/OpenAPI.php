@@ -6590,8 +6590,12 @@ class OpenAPI extends FOGBase
                         . 'deleting or broken. `checked` is `manifest` when '
                         . 'the generation has a capture manifest, else '
                         . '`ingest` (the checksums recorded when it was '
-                        . 'archived). A restore `state` is queued, running, '
-                        . 'placing, done or failed. Needs image.view.'),
+                        . 'archived). `restoreSize` is the free space a '
+                        . 'restore needs on the storage node: the manifest '
+                        . 'sizes plus a margin of 1 GiB or 5%, whichever is '
+                        . 'more; empty with no capture manifest. A restore '
+                        . '`state` is queued, running, placing, done or '
+                        . 'failed. Needs image.view.'),
                     [
                         '200' => [
                             'description' => _('The generations and the restore requests.'),
@@ -6613,7 +6617,8 @@ class OpenAPI extends FOGBase
                                                 'checked' => [
                                                     'type' => 'string',
                                                     'enum' => ['manifest', 'ingest']
-                                                ]
+                                                ],
+                                                'restoreSize' => ['type' => 'string']
                                             ]
                                         ]
                                     ],

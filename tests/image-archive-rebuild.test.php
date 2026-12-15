@@ -160,6 +160,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
@@ -631,6 +632,131 @@ list($rc, $err) = arbRun($script, $a, '[]');
 $t->check('archive-restore with an empty list exits non-zero and writes no result', 0 !== $rc && null === ImageArchiveStore::readRestoreResult($root, $serverDir, 9001));
 list($rc, $err) = arbRun($script, $a, 'not json');
 $t->check('archive-restore with a list that is not JSON exits non-zero', 0 !== $rc);
+
+// ---------------------------------------------------------------------------
+// 3b. The free-space check (S6): the rebuild refuses to start without room
+// for the rebuilt size plus the margin, before any file is written.
+// ---------------------------------------------------------------------------
+// The margin: 1 GiB, or 5% of the size (rounded up) when that is more.
+$gib = 1073741824;
+$t->check(
+    'withMargin(): 1 GiB up to 20 GiB, 5% rounded up above it',
+    $gib === ImageArchiveStore::withMargin(0)
+        && 21 + $gib === ImageArchiveStore::withMargin(21)
+        && 21 * $gib === ImageArchiveStore::withMargin(20 * $gib)
+        && 42 * $gib === ImageArchiveStore::withMargin(40 * $gib)
+        && 40 * $gib + 21 + 2 * $gib + 2 === ImageArchiveStore::withMargin(40 * $gib + 21)
+);
+
+// A size past what an int holds stays an int (no TypeError).
+$t->check(
+    'withMargin() of the largest int is still an int, at most PHP_INT_MAX',
+    is_int(ImageArchiveStore::withMargin(PHP_INT_MAX)) && ImageArchiveStore::withMargin(PHP_INT_MAX) <= PHP_INT_MAX
+);
+
+// End to end, on the real disk: two recipes of 2^62 bytes each (together
+// past PHP_INT_MAX) fail the restore with the message, not an overflow; the
+// image stays disabled, and nothing is written under restore/<id>/. The
+// free-space pass reads only the recipes, so no chunk of that size has to
+// exist.
+$g[60] = $mk('g60');
+$archiveGen(60, $g[60], true);
+foreach (['d1.mbr', 'd1p1.img'] as $name) {
+    $idx = $root . '/.chunks/fog-arbA/archive/7/60/' . $name . '.idx';
+    $header = json_decode((string)strtok((string)file_get_contents($idx), "\n"), true);
+    $header['size'] = 1 << 62;
+    file_put_contents($idx, json_encode($header) . "\n" . '0 ' . (1 << 62) . ' ' . str_repeat('ab', 32) . "\n");
+}
+$r60 = $request(60);
+if (null === $r60) {
+    $t->check('free space: the request was made', false);
+} else {
+    $kinds = $drive($r60['restoreID']);
+    $row = arbRestoreRow($pdo, $r60['restoreID']);
+    $t->check(
+        'free space: a restore bigger than the free space fails with the message, got ' . json_encode($row),
+        null !== $row && 'failed' === $row[0]
+            && 0 === strpos($row[2], 'Not enough free space on the storage node: the restore needs ')
+            && false !== strpos($row[2], ' is free')
+    );
+    $t->check(
+        'free space: the restore child ran and no place followed, got ' . json_encode($kinds),
+        'restore' === ($kinds[0] ?? null) && !in_array('place', $kinds, true)
+    );
+    $t->check('free space: the new image is still disabled', 0 === arbImageEnabled($pdo, $r60['imageID']));
+    $t->check('free space: nothing is under restore/<id>/', !file_exists($restoreDir . '/' . $r60['restoreID']));
+    $t->check('free space: nothing is at the new path', !file_exists($root . '/img7_gen60'));
+    $t->check('free space: the source generation is still archived', 'archived' === arbGenState($pdo, 7, 60));
+}
+$sweepUp();
+// The sweep keeps those recipes: its logical sum stays an int too, and it
+// still writes stats.json.
+$stats = ImageArchiveStore::readStats($root, $serverDir);
+$t->check(
+    'stats: a logical size past PHP_INT_MAX is written as PHP_INT_MAX, got ' . json_encode($stats),
+    null !== $stats && PHP_INT_MAX === $stats['logical']
+);
+
+// In process, with the reader replaced: the threshold, false, and the
+// unreadable recipe of the first pass.
+$setFree = static function ($fn) {
+    FogTestHarness::setStatic(ImageArchiveStore::class, 'freeSpace', $fn);
+};
+$g[61] = $mk('g61');
+$archiveGen(61, $g[61], false);
+$expected61 = [];
+foreach ($g[61] as $rel => $data) {
+    $expected61[$rel] = ['size' => strlen($data), 'sha256' => hash('sha256', $data)];
+}
+$want61 = ImageArchiveStore::withMargin((int)array_sum(array_map('strlen', $g[61])));
+$asked = [];
+$tryRoom = function (int $irID, $free) use ($setFree, $root, $serverDir, $expected61, &$asked) {
+    $asked = [];
+    $setFree(static function ($dir) use ($free, &$asked) {
+        $asked[] = $dir;
+        return $free;
+    });
+    $ok = (new ImageArchiveStore($root, $serverDir))->restore(7, 61, $irID, $expected61);
+    $setFree('disk_free_space');
+    clearstatcache();
+    return [$ok, ImageArchiveStore::readRestoreResult($root, $serverDir, $irID)];
+};
+list($ok, $res) = $tryRoom(9201, $want61 - 1);
+$t->check(
+    'free space: one byte short of size + margin refuses with cause other and the formatted need and free, got ' . json_encode($res),
+    false === $ok && null !== $res && false === $res['ok'] && 'other' === $res['cause']
+        && 'Not enough free space on the storage node: the restore needs 1.00 GiB, 1.00 GiB is free' === $res['message']
+        && !file_exists($restoreDir . '/9201')
+);
+$t->check('free space: the reader is asked about the restore folder', [(string)realpath($restoreDir)] === $asked);
+list($ok, $res) = $tryRoom(9202, $want61);
+$t->check(
+    'free space: exactly size + margin is enough: the rebuild completes, got ' . json_encode($res),
+    true === $ok && null !== $res && true === $res['ok'] && $g[61] === arbReadTree($restoreDir . '/9202')
+);
+list($ok, $res) = $tryRoom(9203, false);
+$t->check(
+    'free space: a free space that cannot be read refuses the restore, got ' . json_encode($res),
+    false === $ok && null !== $res && false === $res['ok'] && 'other' === $res['cause']
+        && 'The free space on the storage node could not be read' === $res['message']
+        && !file_exists($restoreDir . '/9203')
+);
+// A recipe the first pass cannot read fails with cause file, before the
+// free space is read and before any file is written.
+$idx = $root . '/.chunks/fog-arbA/archive/7/61/sub/d1p2.img.idx';
+$saved = (string)file_get_contents($idx);
+file_put_contents($idx, $saved . "garbage\n");
+list($ok, $res) = $tryRoom(9204, PHP_INT_MAX);
+$t->check(
+    'free space: an unreadable recipe in the first pass fails with cause file, before the free space is read, got ' . json_encode($res),
+    false === $ok && null !== $res && 'file' === $res['cause'] && [] === $asked
+        && !file_exists($restoreDir . '/9204')
+);
+file_put_contents($idx, $saved);
+foreach ([9201, 9202, 9203, 9204] as $id) {
+    arbRmTree($restoreDir . '/' . $id);
+    @unlink($restoreDir . '/' . $id . '.result.json');
+}
 
 // ---------------------------------------------------------------------------
 // 4. The restart rules.

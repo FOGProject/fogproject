@@ -164,7 +164,10 @@ class ImageGenerations extends FOGBase
      * The generations and the restore requests of one image.
      *
      * `checked` on a generation is `manifest` when it has imageManifestFiles
-     * rows, else `ingest` (a database read only).
+     * rows, else `ingest` (a database read only). `restoreSize` is the free
+     * space a restore needs on the storage node (S6): the manifest's sizes
+     * plus the margin the rebuild checks (ImageArchiveStore::withMargin()),
+     * formatted; '' when there is no manifest, so no size is known here.
      *
      * @param int $imageID The image.
      *
@@ -175,6 +178,7 @@ class ImageGenerations extends FOGBase
         $manifests = new ImageManifestFileManager();
         $generations = [];
         foreach ((new ImageArchiveManager())->forImage((int)$imageID) as $row) {
+            $size = $manifests->generationSize((int)$imageID, $row['generation']);
             $generations[] = [
                 'generation' => $row['generation'],
                 'state' => $row['state'],
@@ -183,10 +187,10 @@ class ImageGenerations extends FOGBase
                 'created' => $row['created'],
                 'protected' => $row['protected'],
                 'label' => $row['label'],
-                'checked' => $manifests->hasGeneration(
-                    (int)$imageID,
-                    $row['generation']
-                ) ? 'manifest' : 'ingest'
+                'checked' => null === $size ? 'ingest' : 'manifest',
+                'restoreSize' => null === $size
+                    ? ''
+                    : self::formatByteSize(ImageArchiveStore::withMargin($size))
             ];
         }
         return [
