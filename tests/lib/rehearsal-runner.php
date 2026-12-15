@@ -198,9 +198,10 @@ class RehearsalRunner extends \FOG\Base\FOGBase
      *
      * FOGBase::$DB is protected, so global-scope code cannot touch it. A
      * subclass can, and everything below runs against the same connection the
-     * schema steps do -- which matters: PDODB issues `SET SESSION sql_mode=''`
-     * on connect, and a second connection with the server's own sql_mode
-     * would reject seed rows the application itself accepts.
+     * schema steps do -- which matters: a session setting the rehearsal makes
+     * on that connection, such as its sql_mode, applies to the steps too, and
+     * a second connection would not carry it. (PDODB no longer clears
+     * sql_mode on connect, GH-1245.)
      *
      * @return object
      */

@@ -328,10 +328,12 @@ foreach (array_slice(spl_autoload_functions(), count($loaders)) as $loader) {
 }
 fogDefineSchemaPlaceholders(dirname(__DIR__) . '/packages/web/commons/schema.php');
 
-// The session the cutoff and the steps run in has no sql_mode, as the
-// rehearsal's own comment says the application's connection has. A strict
-// session refuses positional steps (1292 at step 320) that the application
-// accepts, and the test is about the named steps, not those.
+// The cutoff is built with sql_mode cleared: a strict session refuses old
+// positional steps (1292 at step 320), and this test is not about those.
+// The named steps then run in the server's own mode, which is the mode the
+// real updater runs them in (PDODB no longer clears it, GH-1245), so a step
+// that only works without strict mode fails here and not on a user's server.
+$serverMode = (string)$pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
 $pdo->exec("SET SESSION sql_mode=''");
 
 require_once __DIR__ . '/lib/rehearsal-runner.php';
@@ -342,6 +344,7 @@ $t->check(
     'the positional steps build the cutoff: ' . implode('; ', $built['errors']),
     [] === $built['errors'] && FOG_SCHEMA === $built['landed']
 );
+$pdo->exec('SET SESSION sql_mode=' . $pdo->quote($serverMode));
 $problems = $guardProblems($base, $shipped);
 $t->check(
     "$source guards itself" . ($problems ? ': ' . implode('; ', $problems) : ''),
