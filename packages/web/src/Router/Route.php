@@ -15133,10 +15133,21 @@ class Route extends FOGBase
         if (in_array($key, self::$sensitiveSettingsExempt, true)) {
             return false;
         }
-        if (in_array($key, self::$sensitiveSettings, true)) {
+        // Case-insensitive, like the pattern below.
+        if (in_array(
+            strtoupper($key),
+            array_map('strtoupper', self::$sensitiveSettings),
+            true
+        )) {
             return true;
         }
-        return 1 === preg_match(self::SENSITIVE_SETTING_PATTERN, $key);
+        if (1 === preg_match(self::SENSITIVE_SETTING_PATTERN, $key)) {
+            return true;
+        }
+        // The settings cache's own rule (pass, minus valid/min; privkey,
+        // private_key, apikey, etag_key). Union, fail closed: a key either
+        // rule calls a credential is one here.
+        return self::_isSensitiveSettingKey($key);
     }
     /**
      * Declarative per-class relation map driving ?expand. Each entry:
@@ -15399,6 +15410,12 @@ class Route extends FOGBase
 
             $whereItems = self::handleWhereItems($whereItems, $class);
             self::_refuseOperators($whereItems);
+            if ($fromRequest
+                && false !== $whereItems
+                && count($whereItems ?: []) < 1
+            ) {
+                $whereItems = self::getsearchbody($classname);
+            }
             // The value oracle again -- see names(). Refused here rather
             // than dropped per row, because this route projects $getField
             // and nothing else: on the default /setting/ids the setting NAME
@@ -15406,6 +15423,11 @@ class Route extends FOGBase
             // isSensitiveSetting() about. Refusing costs a caller nothing --
             // /setting?filter=value=<x> still answers, with the credential
             // rows removed.
+            //
+            // Run on the FINAL filter, after the body is merged: a body
+            // {"value":"a*","getField":"name"} is a LIKE prefix oracle that
+            // reads a credential one character at a time if it is only
+            // checked on the URL filter.
             //
             // SAPI-gated exactly like the sensitive-getField refusal below:
             // sendResponse() exits, and a daemon that exits is a restart
@@ -15433,12 +15455,6 @@ class Route extends FOGBase
                         ]
                     )
                 );
-            }
-            if ($fromRequest
-                && false !== $whereItems
-                && count($whereItems ?: []) < 1
-            ) {
-                $whereItems = self::getsearchbody($classname);
             }
             if (isset($vars->getField) && $vars->getField) {
                 $getField = $vars->getField;
@@ -15571,8 +15587,21 @@ class Route extends FOGBase
             foreach ($getFields as $field) {
                 $realFields[$field] = $classVars['databaseFields'][$field];
             }
+            // A setting secret is per ROW, not per column, so `value` cannot
+            // be refused above the way a host's sec_tok is. Select the
+            // setting NAME beside it, drop every row isSensitiveSetting()
+            // matches, then project only the fields the caller asked for.
+            // The output shape is unchanged and an ordinary value still
+            // answers. Off-request does the same: the row is dropped, and
+            // the drop is logged. No sendResponse(), so a daemon never exits.
+            $dropSensitive = 'setting' === $classname
+                && isset($realFields['value']);
+            $selectCols = array_values($realFields);
+            if ($dropSensitive) {
+                $selectCols[] = $classVars['databaseFields']['name'];
+            }
             $sql = 'SELECT `'
-                . implode('`,`', array_unique(array_values($realFields)))
+                . implode('`,`', array_unique($selectCols))
                 . '` FROM `'
                 . $classVars['databaseTable']
                 . '`';
@@ -15616,7 +15645,17 @@ class Route extends FOGBase
             // during the schema step has no tables yet). `?: []` reads that
             // as an empty list; (array)false would be [false].
             $vals = self::$DB->query($sqlResult['sql'], [], $sqlResult['params'])->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+            $dropped = 0;
             foreach ($vals as &$val) {
+                if ($dropSensitive
+                    && self::isSensitiveSetting(
+                        (string)($val[$classVars['databaseFields']['name']] ?? '')
+                    )
+                ) {
+                    $dropped++;
+                    unset($val);
+                    continue;
+                }
                 if (is_array($getField)) {
                     $row = [];
                     foreach ($realFields as $field => $real) {
@@ -15627,6 +15666,14 @@ class Route extends FOGBase
                     $data[] = $val[$realFields[$getField]];
                 }
                 unset($val);
+            }
+            if ($dropped > 0 && 'cli' === PHP_SAPI) {
+                self::error(
+                    sprintf(
+                        'Route::ids: dropped %d sensitive setting value(s).',
+                        $dropped
+                    )
+                );
             }
             // Wrapped in `data`, like every list route already is. See
             // OpenAPI::_rawArrayResponse() for why a bare top-level array

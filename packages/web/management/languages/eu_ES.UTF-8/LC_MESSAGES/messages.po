@@ -21037,6 +21037,9 @@ msgstr "Wenn das Plugin entfernt wird, verbleibt der zugewiesene"
 msgid "When the transfer token expires, RFC 3339 in UTC."
 msgstr ""
 
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
+msgstr ""
+
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr ""
 

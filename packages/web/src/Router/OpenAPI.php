@@ -3447,7 +3447,12 @@ class OpenAPI extends FOGBase
                 sprintf(_('Ids for %s'), $class),
                 _('Unpaged and uncapped. Accepts an optional filter and an '
                     . 'optional trailing field name to return instead of the '
-                    . 'id.'),
+                    . 'id.')
+                . ('setting' === $class
+                    ? ' ' . _('When the value field is selected, rows whose '
+                        . 'setting holds a credential are left out of the '
+                        . 'answer. A value filter is refused.')
+                    : ''),
                 self::_rawArrayResponse(),
                 self::_filterParameters()
             )
