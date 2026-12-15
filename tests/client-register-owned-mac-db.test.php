@@ -109,7 +109,10 @@ namespace {
         $s = $pdo->prepare('SELECT `hmMAC`, `hmPending` FROM `hostMAC` WHERE `hmHostID` = ? ORDER BY `hmMAC`');
         $s->execute([$id]);
 
-        return json_encode($s->fetchAll(\PDO::FETCH_ASSOC));
+        // PHP 7.4 returns integer columns as text; cast so both versions agree.
+        return json_encode(array_map(static function ($r) {
+            return ['hmMAC' => (string)$r['hmMAC'], 'hmPending' => (int)$r['hmPending']];
+        }, $s->fetchAll(\PDO::FETCH_ASSOC)));
     };
     $setLimit = static function ($max) use ($pdo) {
         $pdo->exec('DELETE FROM `globalSettings` WHERE `settingKey` IN (\'FOG_QUICKREG_MAX_PENDING_MACS\',\'FOG_ENFORCE_HOST_CHANGES\')');
