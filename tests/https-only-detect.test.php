@@ -98,4 +98,17 @@ $t->check(
     )
 );
 
+// A bad entry must never widen trust: ipInCidr() casts the prefix with (int),
+// so these used to become /0 and trust every client.
+foreach (['10.0.0.0/abc', '10.0.0.0/', '0.0.0.0/0', '::/0', '10.0.0.0/33', '10.0.0.0/-1', '::/129'] as $bad) {
+    $t->check(
+        "list '$bad' trusts no client",
+        false === HttpsOnly::requestIsHttps($via('https', '203.0.113.9'), $bad)
+    );
+}
+$t->check(
+    'a bad entry does not hide a good one',
+    true === HttpsOnly::requestIsHttps($via('https', '10.0.0.5'), '10.0.0.0/abc 10.0.0.5')
+);
+
 $t->finish();

@@ -1724,9 +1724,20 @@ class Route extends FOGBase
                     );
                 }
             } elseif (!headers_sent()) {
-                header(
-                    'Deprecation: @' . self::PLAIN_HTTP_DEPRECATED_SINCE
-                );
+                // Keep a Deprecation header another layer already set: two
+                // would be ambiguous. The Link below is still appended.
+                $hasDeprecation = false;
+                foreach (headers_list() as $line) {
+                    if (0 === stripos($line, 'Deprecation:')) {
+                        $hasDeprecation = true;
+                        break;
+                    }
+                }
+                if (!$hasDeprecation) {
+                    header(
+                        'Deprecation: @' . self::PLAIN_HTTP_DEPRECATED_SINCE
+                    );
+                }
                 header(
                     sprintf(
                         'Link: <%s>; rel="deprecation"; type="text/html"',

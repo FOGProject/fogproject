@@ -36,6 +36,34 @@ use FOG\Items\Role;
 class HttpsOnly
 {
     /**
+     * Whether a trusted proxy entry may be matched.
+     *
+     * FOGBase::ipInCidr() casts the prefix with (int), so "10.0.0.0/abc" and
+     * "10.0.0.0/" would become /0 and trust every client. An entry is usable
+     * only when it is a bare address (an exact host), or an address with a
+     * numeric prefix from 1 to the family maximum. A /0 is never usable.
+     *
+     * @param string $entry One entry from the trusted list.
+     *
+     * @return bool
+     */
+    public static function entryIsUsable($entry)
+    {
+        $parts = explode('/', (string)$entry, 2);
+        $bin = @inet_pton($parts[0]);
+        if (false === $bin) {
+            return false;
+        }
+        if (!isset($parts[1])) {
+            return true;
+        }
+        if (1 !== preg_match('/^\d{1,3}$/', $parts[1])) {
+            return false;
+        }
+        $bits = (int)$parts[1];
+        return $bits >= 1 && $bits <= strlen($bin) * 8;
+    }
+    /**
      * Whether the request came in over HTTPS.
      *
      * The HTTPS variable counts when it is not empty and not "off", the same
@@ -60,7 +88,10 @@ class HttpsOnly
         if ('' === trim($proto)) {
             return false;
         }
-        $entries = Role::splitNetworks($trustedList);
+        $entries = array_filter(
+            Role::splitNetworks($trustedList),
+            [self::class, 'entryIsUsable']
+        );
         $addr = trim((string)($server['REMOTE_ADDR'] ?? ''));
         if ('' === $addr || !Role::networkListAllows($addr, $entries)) {
             return false;
