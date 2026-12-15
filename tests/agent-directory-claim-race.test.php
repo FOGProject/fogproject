@@ -9,6 +9,8 @@
  * check (the accepted race); the account-name uniqueness of the directory
  * and the GUID/SID checks at report time send the loser to failed or unknown.
  *
+ * FOG_TEST_SERIAL: forces a lock race between two connections; CPU load from tests running beside it makes the timing flaky.
+ *
  * Usage: FOG_TEST_DSN=... php tests/agent-directory-claim-race.test.php
  */
 

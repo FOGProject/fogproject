@@ -4,6 +4,8 @@
  * tests/lib/directory-db.php builds the scratch schema. Skips without
  * FOG_TEST_DSN.
  *
+ * FOG_TEST_SERIAL: forks a claim race between processes; CPU load from tests running beside it makes the timing flaky.
+ *
  * Usage: FOG_TEST_DSN=... php tests/agent-directory-operation-db.test.php
  */
 
