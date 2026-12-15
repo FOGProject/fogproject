@@ -69,8 +69,28 @@ function v1GoldenCases()
     $cases['pendingmacs'] = ['macaddressassociation', 'pendingmacs', ''];
     $cases['list-image-paged'] = ['image', 'image', 'length=1'];
     $cases['list-image-fields'] = ['image', 'image', 'fields=name,createdTime,isEnabled'];
+    // Scorecard row 13: the routes that are not lists. The rig answers an
+    // integer column as text on these (SNAP_V1_TEXTIDS), as PHP 7.4 does.
+    $cases['names-host'] = ['host', 'host/names', ''];
+    $cases['ids-host'] = ['host', 'host/ids', ''];
+    $cases['ids-host-createdTime'] = ['host', 'host/ids/id=1/createdTime', ''];
+    $cases['count-host'] = ['host', 'host/count', ''];
+    $cases['unisearch'] = ['host', 'unisearch', 'q=a'];
+    $cases['savedfilters'] = ['host', 'system/savedfilters', 'table=host'];
+    $cases['unisearch-path'] = ['host', 'unisearch/a/1', ''];
+    $cases['names-noname'] = ['groupassociation', 'groupassociation/names', ''];
 
     return $cases;
+}
+
+/**
+ * The cases of scorecard row 13: not lists, not singles.
+ *
+ * @return array case names
+ */
+function v1GoldenValueCases()
+{
+    return ['names-host', 'ids-host', 'ids-host-createdTime', 'count-host', 'unisearch', 'savedfilters', 'unisearch-path', 'names-noname'];
 }
 
 /**
@@ -89,6 +109,10 @@ function v1GoldenRun($name, $prefix, array $env = [])
     $env['SNAP_V1_SQL'] = (string)getenv('SNAP_V1_SQL');
     if (false !== strpos($name, '-paged')) {
         $env['SNAP_V1_ROWS'] = '1';
+    }
+    if (in_array($name, v1GoldenValueCases(), true)) {
+        $env['SNAP_V1_TEXTIDS'] = '1';
+        $env['SNAP_V1_SAVEDFILTERS'] = '1';
     }
     $r = apiRouteRun(
         __FILE__,
@@ -157,6 +181,10 @@ foreach (v1GoldenCases() as $name => $case) {
     $plain = v1GoldenRun($name, '');
     $same = ['status' => $plain['status'], 'type' => $plain['type'], 'body' => $plain['body']] === $golden;
     $t->check("$name: the unversioned answer is byte-identical to its golden", $same);
+    if (in_array($name, v1GoldenValueCases(), true)) {
+        // The v1 side of these cases is checked in its own block below.
+        continue;
+    }
 
     $v1 = v1GoldenRun($name, 'api/v1/');
     $t->check("$name: v1 answers 200 (got {$v1['status']} {$v1['log']})", 200 === $v1['status']);
