@@ -656,6 +656,10 @@ msgstr ""
 msgid "%s: a deploy is running; replication waits"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s: run did not return a list"
+msgstr "Suche DN hat keine Ergebnisse zurückgegeben"
+
 #, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
 msgstr ""
@@ -2407,6 +2411,9 @@ msgid "Another object already has this name. Classes whose names need not be uni
 msgstr ""
 
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
+msgstr ""
+
+msgid "Another schema update is running on this database. Wait for it to finish."
 msgstr ""
 
 #, fuzzy
@@ -10478,6 +10485,10 @@ msgid "Name. Must be unique."
 msgstr "Diff Parameter muss numerisch sein"
 
 #, fuzzy
+msgid "Named schema step"
+msgstr "Standorte"
+
+#, fuzzy
 msgid "Names Added Here"
 msgstr "Image hinzugefügt"
 
@@ -18231,6 +18242,10 @@ msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The named schema steps file cannot be used: %s"
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
@@ -19403,6 +19418,10 @@ msgid "This client already has a reservation."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
+
+#, php-format
+msgid "This database ran schema steps this version does not know: %s. Update FOG on this server."
 msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
@@ -21968,6 +21987,10 @@ msgstr "ist offen, aber ist vor kurzem für diesen Host fehlgeschlagen"
 msgid "but there are"
 msgstr "Es gibt"
 
+#, fuzzy, php-format
+msgid "cannot read %s"
+msgstr "Route kann nicht nochmal neu definiert werden"
+
 #, fuzzy
 msgid "capture manifest"
 msgstr "Export vollständig"
@@ -22469,6 +22492,10 @@ msgid "logout"
 msgstr "Logout"
 
 msgid "macOS"
+msgstr ""
+
+#, php-format
+msgid "malformed step ID: %s"
 msgstr ""
 
 #, fuzzy
