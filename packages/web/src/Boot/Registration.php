@@ -336,12 +336,13 @@ class Registration extends FOGBase
                 'subjectID' => $smbiosID,
                 'subjectLabel' => (string)$SmbiosHost->get('name'),
                 'renderable' => 1,
-                'text' => sprintf(
-                    'firmware identity: attached %s',
-                    implode(',', $macs)
-                )
+                'text' => $macs
+                    ? sprintf('firmware identity: attached %s', implode(',', $macs))
+                    : 'firmware identity: attached none (every MAC is owned by another host)'
             ]);
-            $SmbiosHost->addMAC($macs);
+            if ($macs) {
+                $SmbiosHost->addMAC($macs);
+            }
             self::$Host = $SmbiosHost;
         }
         return $action;
