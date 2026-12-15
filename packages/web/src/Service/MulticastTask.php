@@ -247,7 +247,14 @@ class MulticastTask extends FOGService
             );
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             if (!file_exists($fullPath)) {
-                self::outall(_(' | Unable to find image path'));
+                self::outall(
+                    sprintf(
+                        ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),
+                        (int)$Task->id,
+                        $Task->name,
+                        $fullPath
+                    )
+                );
                 continue;
             }
             // Decoded once: it picks the interface and goes to the sender.

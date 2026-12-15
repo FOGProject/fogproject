@@ -170,6 +170,24 @@ $t->check(
 );
 $GLOBALS['disabledNodes'] = [];
 
+// A session whose image directory is missing on the node is skipped, and the
+// log names the session, its id and the path that was checked (#2892 C1).
+$sessionsBefore = $GLOBALS['mcSessions'];
+$GLOBALS['mcSessions'][] = siteSession(14, ['msLogPath' => 'nosuchdir']);
+file_put_contents(MulticastTask::$log, '');
+$skipped = listed(6);
+$logText = (string)file_get_contents(MulticastTask::$log);
+$t->check(
+    'a session with no image path is not listed: ' . json_encode($skipped),
+    !in_array(14, $skipped, true)
+);
+$t->check(
+    'and its log line names the session id, its name and the path checked',
+    false !== strpos($logText, 'Session 14 (s14)')
+    && false !== strpos($logText, $root . '/nosuchdir')
+);
+$GLOBALS['mcSessions'] = $sessionsBefore;
+
 // ---- the command line of a child -------------------------------------------
 $setSettings = function (array $values) {
     $cache = [];

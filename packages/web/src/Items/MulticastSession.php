@@ -803,7 +803,7 @@ class MulticastSession extends FOGController
             return _('Its site node was deleted, so no node will send this session.');
         }
         return sprintf(
-            _('Site node %s has not started this session. Is FOGMulticastManager running on it?'),
+            _('Site node %s has not started this session. Either FOGMulticastManager is not running on it, or the image is missing on it. Check its log.'),
             $nodeName
         );
     }

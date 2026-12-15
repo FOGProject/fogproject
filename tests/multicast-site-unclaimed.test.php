@@ -85,6 +85,12 @@ $t->check(
     && false !== strpos(MulticastSession::unclaimedNotice('Site7'), 'Site7')
     && false !== strpos(MulticastSession::unclaimedNotice('Site7'), 'FOGMulticastManager')
 );
+$notice = MulticastSession::unclaimedNotice('Site7');
+$t->check(
+    'the notice names both causes: the daemon is not running, or the image is missing',
+    false !== strpos($notice, 'FOGMulticastManager is not running')
+    && false !== strpos($notice, 'image is missing')
+);
 
 // --- the daemon logs one line ---------------------------------------------
 $logFile = tempnam(sys_get_temp_dir(), 'mcunc');
