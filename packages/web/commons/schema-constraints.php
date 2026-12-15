@@ -607,7 +607,7 @@ return [
     // there is nothing to sweep.
     ['child' => 'softwareCacheNodes', 'column' => 'scnSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
     ['child' => 'softwareCacheNodes', 'column' => 'scnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
-    // Hardware models (schema 571, #2651, ADR 0056). An alias or a rule means
+    // Hardware models (named step gh2651-hardware-models, #2651, ADR 0056). An alias or a rule means
     // nothing once its manufacturer or its model is gone, so each goes with
     // its parent (`satellite`, CASCADE). A rule also names a manufacturer
     // (`config`, RESTRICT): a manufacturer a rule still names cannot be

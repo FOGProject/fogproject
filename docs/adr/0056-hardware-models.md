@@ -24,7 +24,7 @@ hold a model code, a marketing name, or a family.
 - **D1. Four tables.** `hardwareModels` (the name), `hardwareManufacturers`
   (the vendor name), `hardwareManufacturerAliases` (other spellings of a
   vendor name) and `hardwareModelRules` (one literal pattern that names one
-  model). Schema step 571.
+  model). Named schema step `gh2651-hardware-models`.
 - **D2. The host holds one model.** `hosts.hostHardwareModelID` is NULL for no
   model. `hosts.hostHardwareModelManual` is 1 when a person chose the model,
   or chose none. Inventory never writes a host with the flag at 1. A host

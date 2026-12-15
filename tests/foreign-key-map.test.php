@@ -476,7 +476,7 @@ $expected = [
     // satellite, CASCADE: a row describes one entry on one node.
     'softwareCacheNodes.scnSoftwareID',
     'softwareCacheNodes.scnNodeID',
-    // Hardware models (schema 571, #2651). Aliases and rules are satellites
+    // Hardware models (named step gh2651-hardware-models, #2651). Aliases and rules are satellites
     // (CASCADE), a rule's manufacturer is `config` RESTRICT, and a host's
     // model is `config` SET NULL.
     'hardwareManufacturerAliases.hwaManufacturerID',

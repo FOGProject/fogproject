@@ -1,6 +1,6 @@
 <?php
 /**
- * Schema step 571 creates the four hardware model tables and adds two columns
+ * The named schema step gh2651-hardware-models creates the four hardware model tables and adds two columns
  * to hosts (hardware models, #2651, ADR 0056).
  *
  * THE RISK. The model of a host decides which rules apply to it. Five things
@@ -17,19 +17,21 @@
  *    defaults on, gives every host a model no one chose, or keeps inventory
  *    from setting any.
  *
- * WHAT THIS PINS, by reading packages/web/commons/schema.php,
- * schema-constraints.php, schema-expected.php and System.php as text. No
+ * WHAT THIS PINS, by reading packages/web/commons/schema-named.php,
+ * schema.php, schema-constraints.php, schema-expected.php and System.php as text. No
  * database, never skipped (the SQL runs in the hardware-model-*-db tests):
- *  - the step exists, creates the four tables, and each statement equals the
+ *  - the step exists with its ID on a line of its own (the installer reads
+ *    ids as text), is not in schema.php, creates the four tables, and each statement equals the
  *    manifest's `create`, character for character;
  *  - the unique keys, and that source and mode are varchar;
- *  - the two hosts columns are guarded, nullable and 0 by default, and equal
+ *  - the two hosts columns and the key are each guarded in the closure,
+ *    the columns are nullable and 0 by default, and equal
  *    the manifest's columns;
  *  - the four foreign keys are declared with the class and the action the ADR
  *    names, in group 23;
- *  - FOG_SCHEMA is at least 571.
+ *  - FOG_SCHEMA stays 570: no step 571 in schema.php.
  *
- * Usage: php tests/schema-571.test.php
+ * Usage: php tests/schema-named-gh2651.test.php
  * Exit status 0 = pass, 1 = fail.
  *
  * PHP version 7.4+
@@ -42,15 +44,29 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
-require_once __DIR__ . '/lib/schema-step-text.php';
 
-FogTestHarness::boot('schema-571');
+FogTestHarness::boot('schema-named-gh2651');
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 
-$schema = (string)file_get_contents($web . '/commons/schema.php');
-$step = fogSchemaStepText($schema, 571);
-$t->check('schema.php carries a step 571', '' !== $step);
+$named = (string)file_get_contents($web . '/commons/schema-named.php');
+$start = strpos($named, "'id' => 'gh2651-hardware-models',");
+$step = false === $start
+    ? ''
+    : (string)preg_replace('/"\s*\.\s*"/', '', substr($named, $start));
+$t->check('schema-named.php carries the step gh2651-hardware-models', '' !== $step);
+$t->check(
+    'the ID is on a line of its own, as the installer reads it',
+    1 === preg_match("/^\s*'id' => 'gh2651-hardware-models',\s*$/m", $named)
+);
+$t->check(
+    'the step has no requires',
+    false === strpos($step, "'requires'")
+);
+$t->check(
+    'schema.php no longer carries the step',
+    false === strpos((string)file_get_contents($web . '/commons/schema.php'), 'hardwareModelRules')
+);
 
 $manifest = require $web . '/commons/schema-expected.php';
 $flat = trim((string)preg_replace('/\s+/', ' ', str_replace('"', '', $step)));
@@ -120,10 +136,13 @@ $t->check(
         && false !== strpos($hosts['create'], 'KEY `hostHardwareModelID` (`hostHardwareModelID`)')
 );
 $t->check(
-    'each hosts column is added only when it is missing',
-    false !== strpos($step, "DatabaseManager::getColumns('hosts', 'hostHardwareModelID')")
+    'each hosts column and the key are added only when missing, read in the closure',
+    false !== strpos($step, "\$hasColumn('hostHardwareModelID')")
         && false !== strpos($step, 'ADD COLUMN `hostHardwareModelID` int(11) NULL DEFAULT NULL')
-        && false !== strpos($step, "DatabaseManager::getColumns('hosts', 'hostHardwareModelManual')")
+        && false !== strpos($step, "\$hasColumn('hostHardwareModelManual')")
+        && false !== strpos($step, "DatabaseManager::hasIndex('hosts', 'hostHardwareModelID')")
+        && false !== strpos($step, "DatabaseManager::getColumns('hosts', \$column)")
+        && false !== strpos($step, 'ADD KEY `hostHardwareModelID` (`hostHardwareModelID`)')
         && false !== strpos($step, 'ADD COLUMN `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0')
 );
 
@@ -153,9 +172,9 @@ foreach ([
 
 $system = (string)file_get_contents($web . '/src/Base/System.php');
 $t->check(
-    'FOG_SCHEMA is at least 571',
+    'FOG_SCHEMA is 570: nothing positional is added after the cutoff',
     1 === preg_match("/define\('FOG_SCHEMA',\s*(\d+)\)/", $system, $m)
-        && (int)$m[1] >= 571
+        && 570 === (int)$m[1]
 );
 
 $t->finish();

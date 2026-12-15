@@ -11,6 +11,8 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Db\DatabaseManager;
+
 /*
  * Every schema step after the positional cutoff (FOG_SCHEMA, 570) lives here.
  * Nothing is added to commons/schema.php after step 570, on any branch.
@@ -55,5 +57,98 @@
  */
 return [
     'steps' => [
+        [
+            // Hardware models (#2651, ADR 0056). The hosts columns and the
+            // hosts key are each guarded on their own, as steps 312, 314,
+            // 360, 555 and 565 are: an install that crossed between branches
+            // may already carry them. The guards read information_schema in
+            // the closure, so they see the database at step time.
+            'id' => 'gh2651-hardware-models',
+            'run' => function (): array {
+                $hasColumn = static function (string $column): bool {
+                    return (bool)DatabaseManager::getColumns('hosts', $column);
+                };
+                $step = [
+                    // A manufacturer, by the name its SMBIOS sysman string
+                    // reports. The name is unique. Every rule names one
+                    // manufacturer (ADR 0056 D3). The key on the name is the
+                    // unique key. The foreign keys that name this table are
+                    // declared in commons/schema-constraints.php (group 23).
+                    "CREATE TABLE IF NOT EXISTS `hardwareManufacturers` ( "
+                    . "`hwfID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hwfName` varchar(250) NOT NULL, "
+                    . "`hwfCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+                    . "`hwfCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+                    . "PRIMARY KEY (`hwfID`), "
+                    . "UNIQUE KEY `hwfName` (`hwfName`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    // Another spelling of a manufacturer name. hwaAlias is
+                    // stored in the normalized form
+                    // (HardwareModelMatcher::normalize()), so the unique key
+                    // refuses two spellings that match the same sysman
+                    // string.
+                    "CREATE TABLE IF NOT EXISTS `hardwareManufacturerAliases` ( "
+                    . "`hwaID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hwaManufacturerID` int(11) NOT NULL, "
+                    . "`hwaAlias` varchar(250) NOT NULL, "
+                    . "PRIMARY KEY (`hwaID`), "
+                    . "UNIQUE KEY `hwaAlias` (`hwaAlias`), "
+                    . "KEY `hwaManufacturerID` (`hwaManufacturerID`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    // A hardware model: a name an administrator gives to a
+                    // kind of machine.
+                    "CREATE TABLE IF NOT EXISTS `hardwareModels` ( "
+                    . "`hwmID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hwmName` varchar(250) NOT NULL, "
+                    . "`hwmDescription` longtext NOT NULL DEFAULT '', "
+                    . "`hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+                    . "`hwmCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+                    . "PRIMARY KEY (`hwmID`), "
+                    . "UNIQUE KEY `hwmName` (`hwmName`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    // A rule: one literal pattern on one SMBIOS source of one
+                    // manufacturer names one model. hwrSource and hwrMode are
+                    // varchar, not enum: an enum stores an index, and an
+                    // ALTER can invert it. The values are fixed in
+                    // HardwareModelRule. hwrPattern is stored in the
+                    // normalized form, a bare literal with no wildcard
+                    // character. The unique key keeps one rule for one
+                    // pattern.
+                    "CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( "
+                    . "`hwrID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hwrModelID` int(11) NOT NULL, "
+                    . "`hwrManufacturerID` int(11) NOT NULL, "
+                    . "`hwrSource` varchar(20) NOT NULL, "
+                    . "`hwrMode` varchar(10) NOT NULL, "
+                    . "`hwrPattern` varchar(250) NOT NULL, "
+                    . "PRIMARY KEY (`hwrID`), "
+                    . "UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), "
+                    . "KEY `hwrModelID` (`hwrModelID`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                ];
+                // The model of a host. NULL is no model. The explicit DEFAULT
+                // NULL keeps a later ALTER from re-deriving a default for it.
+                // The key is for the foreign key on this column (group 23).
+                if (!$hasColumn('hostHardwareModelID')) {
+                    $step[] = "ALTER TABLE `hosts` "
+                        . "ADD COLUMN `hostHardwareModelID` int(11) NULL DEFAULT NULL";
+                }
+                // The key on its own, as step 455 does for step 416's key. On
+                // a 1.5 upgrade the reconcile at step 290 adds the column from
+                // the manifest first, with no key, so a combined ALTER is
+                // skipped and the key is lost. The key is added only when it
+                // is missing.
+                if (!DatabaseManager::hasIndex('hosts', 'hostHardwareModelID')) {
+                    $step[] = "ALTER TABLE `hosts` ADD KEY `hostHardwareModelID` (`hostHardwareModelID`)";
+                }
+                // The flag is set when a person chose the model (or chose
+                // none). Inventory never changes the model of such a host.
+                if (!$hasColumn('hostHardwareModelManual')) {
+                    $step[] = "ALTER TABLE `hosts` "
+                        . "ADD COLUMN `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0";
+                }
+                return $step;
+            },
+        ],
     ],
 ];
