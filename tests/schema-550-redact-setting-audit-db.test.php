@@ -129,8 +129,8 @@ try {
     $failures[] = 'no table: the step threw: ' . $e->getMessage();
 }
 
-$pdo->exec((string)$manifest['tables']['auditChange']['create']);
-$pdo->exec((string)$manifest['tables']['globalSettings']['create']);
+$pdo->exec(portableCreate($pdo, (string)$manifest['tables']['auditChange']['create']));
+$pdo->exec(portableCreate($pdo, (string)$manifest['tables']['globalSettings']['create']));
 
 // An empty table: nothing to do, no error.
 try {

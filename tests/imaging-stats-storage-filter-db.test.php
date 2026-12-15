@@ -53,7 +53,7 @@ $pdo->exec("CREATE DATABASE `$db`");
 $pdo->exec("USE `$db`");
 $pdo->exec("SET time_zone = '+00:00'");
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['taskLog']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['taskLog']['create']));
 
 // The statements for taskLog run on the real connection; everything else the
 // page layer asks (settings, hooks) is answered by the fake.

@@ -123,6 +123,7 @@ if (!is_readable($init)) {
 }
 require_once $init;
 new Initiator();
+require_once __DIR__ . '/lib/portable-create.php';
 
 $checks = 0;
 $failures = [];
@@ -259,7 +260,7 @@ foreach ($need as $table) {
         );
         exit(1);
     }
-    $pdo->exec($expected[$table]['create']);
+    $pdo->exec(portableCreate($pdo, $expected[$table]['create']));
 }
 
 $dbProp = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB');

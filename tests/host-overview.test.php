@@ -17,7 +17,7 @@
  *   - The agent census counts enrolled hosts only.
  *
  * The scope checks run on a recording DB stub. The counts run on MariaDB
- * when FOG_TEST_DSN is set (TEMPORARY tables from the manifest), else SKIP.
+ * when FOG_TEST_DSN is set (tables from the manifest, in a scratch database), else SKIP.
  *
  * Usage: php tests/host-overview.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -151,17 +151,24 @@ $pdo = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 $pdo->exec("SET SESSION sql_mode = ''");
+// A scratch database per run, not TEMPORARY tables: MySQL cannot reference one
+// TEMPORARY table twice in a query (error 1137), and HostDiskHealthManager does.
+// The name carries the pid (#2532) and the tables never touch the DSN's own
+// database.
+$scratchDb = 'fog_host_overview_' . getmypid();
+$pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+$pdo->exec("CREATE DATABASE `$scratchDb`");
+register_shutdown_function(static function () use ($pdo, $scratchDb) {
+    $pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+});
+$pdo->exec("USE `$scratchDb`");
 foreach (['hosts', 'tasks', 'hostDiskHealth'] as $table) {
-    $create = preg_replace(
-        '/^CREATE TABLE IF NOT EXISTS /i',
-        'CREATE TEMPORARY TABLE ',
-        (string)($manifest['tables'][$table]['create'] ?? '')
-    );
-    if (0 !== stripos($create, 'CREATE TEMPORARY TABLE')) {
-        fwrite(STDERR, "FAIL: refusing a non-TEMPORARY CREATE for $table.\n");
+    $create = (string)($manifest['tables'][$table]['create'] ?? '');
+    if (0 !== stripos($create, 'CREATE TABLE')) {
+        fwrite(STDERR, "FAIL: no CREATE TABLE for $table in the manifest.\n");
         exit(1);
     }
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
 }
 $db->pdo = $pdo;
 

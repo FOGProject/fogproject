@@ -112,7 +112,7 @@ $reader = new \PDO(
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 $pdo->exec("SET SESSION sql_mode=''");
 directoryTestBindPdodb($pdo);

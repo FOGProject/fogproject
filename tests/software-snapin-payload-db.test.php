@@ -56,6 +56,13 @@ $fks = $pdo->query(
     . " WHERE rc.CONSTRAINT_SCHEMA = " . $pdo->quote($db) . " AND rc.TABLE_NAME = 'software'"
     . ' ORDER BY kcu.COLUMN_NAME'
 )->fetchAll(\PDO::FETCH_ASSOC);
+// MySQL 8.0.13 reports REFERENCED_COLUMN_NAME lower-cased ('sid'); compare it
+// case-insensitively. The column is still named, and the rule still pinned.
+foreach ($fks as &$fk) {
+    $fk['REFERENCED_COLUMN_NAME'] = 'sid' === strtolower($fk['REFERENCED_COLUMN_NAME'])
+        ? 'sID' : $fk['REFERENCED_COLUMN_NAME'];
+}
+unset($fk);
 $t->check(
     'schema: both snapin columns reference snapins.sID with ON DELETE SET NULL',
     [
@@ -110,7 +117,7 @@ $pdo->exec(
     'INSERT INTO softwareAssoc (swaHostID, swaSoftwareID, swaSequence) VALUES '
     . '(1, 1, 1), (1, 2, 2), (1, 3, 3), (1, 4, 4), (2, 5, 1)'
 );
-$pdo->exec("INSERT INTO groups (groupID, groupName) VALUES (1, 'lab')");
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'lab')");
 $pdo->exec('INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (3, 1)');
 $pdo->exec('INSERT INTO groupSoftwareAssoc (gswaGroupID, gswaSoftwareID, gswaSequence) VALUES (1, 6, 1)');
 

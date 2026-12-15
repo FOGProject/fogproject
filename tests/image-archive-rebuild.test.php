@@ -89,7 +89,7 @@ $pdo = new \PDO(
 );
 $manifest = require $repo . '/packages/web/commons/schema-expected.php';
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 
 FogTestHarness::boot('image-archive-rebuild');

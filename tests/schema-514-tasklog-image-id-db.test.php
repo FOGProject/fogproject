@@ -71,11 +71,11 @@ $failures = [];
 if ($oldTaskLog === $manifest['tables']['taskLog']['create']) {
     $failures[] = 'the manifest taskLog create has no logImageID to remove';
 }
-$pdo->exec($oldTaskLog);
+$pdo->exec(portableCreate($pdo, $oldTaskLog));
 foreach (
     ['tasks', 'images', 'multicastSessions', 'multicastSessionsAssoc'] as $table
 ) {
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 
 // Required AFTER boot, as the step 450 test does.
@@ -257,7 +257,7 @@ foreach ([1, 2] as $run) {
         . "AND COLUMN_NAME = 'logImageID'"
     )->fetch(\PDO::FETCH_ASSOC);
     if (($col['COLUMN_TYPE'] ?? '') !== 'int(11)' || ($col['IS_NULLABLE'] ?? '') !== 'YES'
-        || !in_array($col['COLUMN_DEFAULT'] ?? 'x', [null, 'NULL'], true)
+        || !in_array($col['COLUMN_DEFAULT'] ?? null, [null, 'NULL'], true) // MySQL reports NULL, MariaDB 'NULL'
     ) {
         $failures[] = "run $run: column is " . var_export($col, true);
     }

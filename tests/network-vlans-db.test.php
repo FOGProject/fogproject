@@ -148,7 +148,8 @@ $t->check(
     })
     && 'smallint(5) unsigned' === $byName['nvVID']['COLUMN_TYPE']
     && 'YES' === $byName['nvDeadline']['IS_NULLABLE'] && 'YES' === $byName['nvCreatedBy']['IS_NULLABLE']
-    && "'pending'" === $byName['nvState']['COLUMN_DEFAULT'] && "'add'" === $byName['nvAction']['COLUMN_DEFAULT']
+    // MariaDB reports a string default quoted ('pending'); MySQL reports it bare (pending).
+    && 'pending' === trim($byName['nvState']['COLUMN_DEFAULT'], "'") && 'add' === trim($byName['nvAction']['COLUMN_DEFAULT'], "'")
 );
 $keys = $pdo->query(
     'SELECT `INDEX_NAME`,`NON_UNIQUE`,GROUP_CONCAT(`COLUMN_NAME` ORDER BY `SEQ_IN_INDEX`) AS `c`'

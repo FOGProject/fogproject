@@ -100,7 +100,7 @@ $body = [
     'target_guid' => $target['guid']
 ];
 $pdo->exec('DROP TABLE IF EXISTS tasks');
-$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
 $write = $pdo->prepare('UPDATE hostDirectory SET hdRejoinConfig=?,hdRejoinState=? WHERE hdHostID=7');
 $write->execute([json_encode($config), json_encode($state)]);
 $read = FOG\Agent\DirectoryRejoin::settings($host);
@@ -465,7 +465,7 @@ $write->execute([json_encode($config), json_encode($stored)]);
 // Exercise DirectoryOperation::deploy against the actual tasks schema.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 $pdo->exec('DROP TABLE IF EXISTS tasks');
-$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
 $storageTZ = FOG\Base\FOGBase::storageTimeZone();
 $taskEnd = (new \DateTimeImmutable('now', $storageTZ))->sub(new \DateInterval('PT2H'));
 $bootStarted = $taskEnd->add(new \DateInterval('PT30M'));

@@ -19,7 +19,6 @@
  */
 
 require_once __DIR__ . '/api-route-cgi.php';
-
 /** The Bearer token the seed issues. */
 const WSAFE_BEARER = 'fog_write_safety_test_token';
 
@@ -51,7 +50,7 @@ function wsafeSetup()
     $pdo = wsafePdo($name);
     $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
     foreach ($manifest['tables'] as $table) {
-        $pdo->exec($table['create']);
+        $pdo->exec(portableCreate($pdo, $table['create']));
     }
     wsafeSeed($pdo);
 

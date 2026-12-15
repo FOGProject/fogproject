@@ -28,7 +28,7 @@ directoryTestBindPdodb($pdo);
 // EXISTS, so the tables directory-db.php built stay.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($GLOBALS['manifest']['tables'] as $spec) {
-    $pdo->exec($spec['create']);
+    $pdo->exec(portableCreate($pdo, $spec['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 require __DIR__ . '/lib/directory-intent-fixture.php';

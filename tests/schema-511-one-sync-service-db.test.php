@@ -58,7 +58,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
 
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 foreach (['globalSettings', 'snapins', 'syncPaths'] as $table) {
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 
 // Required AFTER boot, as the step 509 test does.

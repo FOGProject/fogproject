@@ -165,7 +165,7 @@ if ($sqlite) {
         . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, PRIMARY KEY (`imageID`))'
     );
 } else {
-    $pdo->exec((require $repo . '/packages/web/commons/schema-expected.php')['tables']['images']['create']);
+    $pdo->exec(portableCreate($pdo, (require $repo . '/packages/web/commons/schema-expected.php')['tables']['images']['create']));
 }
 
 FogTestHarness::boot('image-archive-ingest');

@@ -23,7 +23,6 @@
 
 require_once __DIR__ . '/directory-db-connect.php';
 require_once __DIR__ . '/fog-schema-collector.php';
-
 FogTestHarness::boot(isset($directoryDbName) ? $directoryDbName : 'directory-db');
 $fake = FogTestHarness::fakeDb();
 
@@ -69,7 +68,7 @@ foreach (['hostDirectory', 'hosts', 'hostAgents', 'multicastSessions', 'tasks', 
 }
 // globalSettings: the application's own PDODB reads it on every model load.
 foreach (['hosts', 'hostAgents', 'multicastSessions', 'tasks', 'agentEnrollment', 'globalSettings'] as $table) {
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 if (!function_exists('directorySeat')) {
     /**
@@ -97,10 +96,13 @@ if (!function_exists('directorySeat')) {
 }
 // hostDirectory as schema 446 left it, then the real schema 447 statements.
 $pdo->exec(
-    preg_replace(
-        '/`hdRejoin(?:Config|State)`\s+text\s+(?:DEFAULT NULL|NULL DEFAULT NULL),\s*/i',
-        '',
-        $manifest['tables']['hostDirectory']['create']
+    portableCreate(
+        $pdo,
+        preg_replace(
+            '/`hdRejoin(?:Config|State)`\s+text\s+(?:DEFAULT NULL|NULL DEFAULT NULL),\s*/i',
+            '',
+            $manifest['tables']['hostDirectory']['create']
+        )
     )
 );
 $steps = fogCollectSchemaSteps(

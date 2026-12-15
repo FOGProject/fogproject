@@ -57,7 +57,7 @@ $failures = [];
 if ($old === $create) {
     $failures[] = 'the manifest tasks create has no taskDiskSelect to remove';
 }
-$pdo->exec($old);
+$pdo->exec(portableCreate($pdo, $old));
 
 // Required AFTER boot, as the step 516 test does.
 require __DIR__ . '/lib/fog-schema-collector.php';

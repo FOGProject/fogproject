@@ -275,7 +275,7 @@ register_shutdown_function(static function () use ($admin, $database) {
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 foreach ($manifest['tables'] as $spec) {
     if (!empty($spec['create'])) {
-        $pdo->exec($spec['create']);
+        $pdo->exec(portableCreate($pdo, $spec['create']));
     }
 }
 

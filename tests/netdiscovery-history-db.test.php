@@ -84,7 +84,7 @@ $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
 $manifest = require $web . '/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['hostNetworkNeighbor']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostNetworkNeighbor']['create']));
 $pdo->exec(
     'CREATE TABLE `globalSettings` (`settingID` int NOT NULL AUTO_INCREMENT, '
     . '`settingKey` varchar(255) NOT NULL, `settingDesc` longtext, '

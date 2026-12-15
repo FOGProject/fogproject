@@ -73,8 +73,8 @@ $pdo = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['imageArchive']['create']);
-$pdo->exec($manifest['tables']['imageArchiveStats']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchive']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchiveStats']['create']));
 
 // Node 5 holds two archived generations (1 KiB and 2 KiB), one pending, one
 // broken and one deleting; only the archived bytes count. Node 6 has only a

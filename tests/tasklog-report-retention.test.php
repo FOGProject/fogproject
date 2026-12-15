@@ -20,9 +20,9 @@
  *   the READER prefers it and falls back cleanly  (_logQueryFrom)
  *
  * The reader half runs the real statement -- the method exists so this test
- * cannot drift from a copy of the SQL -- against TEMPORARY tables, which
- * live on one connection and vanish with it. Every CREATE is asserted to be
- * TEMPORARY before it is issued, because a plain CREATE TABLE here would
+ * cannot drift from a copy of the SQL -- against tables in a scratch database
+ * that the test drops at exit. Every CREATE is asserted to run in that
+ * database before it is issued, because a plain CREATE TABLE here would
  * leave a table behind in whatever database FOG_TEST_DSN names.
  *
  * Needs a database only for that half: the join semantics ARE the fix, and a
@@ -159,12 +159,12 @@ $pdo = new \PDO(
 );
 
 /**
- * Issues one statement, refusing any CREATE that is not TEMPORARY.
+ * Issues one statement, refusing any CREATE outside the scratch database.
  *
- * The guard is not decoration. The manifest's create string is a plain
- * CREATE TABLE, and running it here as-is would leave a real `taskLog`
- * shadow behind in whatever database the DSN names -- which may well be a
- * live one, since this test deliberately needs no CREATE DATABASE right.
+ * The guard is not decoration. A CREATE TABLE run here against the DSN's own
+ * database would leave a real `taskLog` shadow behind -- which may well be a
+ * live one. The tables are real, not TEMPORARY: the report query references
+ * taskTypes twice, and MySQL cannot reopen a TEMPORARY table (error 1137).
  *
  * @param \PDO   $pdo the connection
  * @param string $sql the statement
@@ -173,37 +173,47 @@ $pdo = new \PDO(
  */
 function retentionExec($pdo, $sql)
 {
-    if (preg_match('/^\s*CREATE\s+(?!TEMPORARY\b)/i', $sql)) {
-        fwrite(STDERR, "FAIL: refusing a non-TEMPORARY CREATE:\n$sql\n");
+    if (preg_match('/^\s*CREATE\s/i', $sql)
+        && 0 !== strpos((string)$pdo->query('SELECT DATABASE()')->fetchColumn(), 'fog_retention_')
+    ) {
+        fwrite(STDERR, "FAIL: refusing a CREATE outside the scratch database:\n$sql\n");
         exit(1);
     }
     $pdo->exec($sql);
 }
 
+// A scratch database per run; the name carries the pid (#2532).
+$scratchDb = 'fog_retention_' . getmypid();
+$pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+$pdo->exec("CREATE DATABASE `$scratchDb`");
+register_shutdown_function(static function () use ($pdo, $scratchDb) {
+    $pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+});
+$pdo->exec("USE `$scratchDb`");
+
 // taskLog comes from the manifest, so the columns under test are the ones
 // the release actually ships rather than a hand-written copy.
 $manifest = include dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $create = $manifest['tables']['taskLog']['create'] ?? '';
-$create = preg_replace('/^CREATE TABLE IF NOT EXISTS /i', 'CREATE TEMPORARY TABLE ', $create);
 $t->check(
-    'the manifest create for taskLog could be made TEMPORARY',
-    0 === stripos($create, 'CREATE TEMPORARY TABLE')
+    'the manifest has a create for taskLog',
+    0 === stripos($create, 'CREATE TABLE')
 );
 
 // The joined tables only need the columns the query touches.
-retentionExec($pdo, 'CREATE TEMPORARY TABLE `taskStates` ('
+retentionExec($pdo, 'CREATE TABLE `taskStates` ('
     . '`tsID` int(11) NOT NULL, `tsName` varchar(30) NOT NULL,'
     . '`tsIcon` varchar(255) NOT NULL)');
-retentionExec($pdo, 'CREATE TEMPORARY TABLE `tasks` ('
+retentionExec($pdo, 'CREATE TABLE `tasks` ('
     . '`taskID` int(11) NOT NULL, `taskHostID` int(11) NOT NULL,'
     . '`taskTypeID` mediumint(9) NOT NULL)');
-retentionExec($pdo, 'CREATE TEMPORARY TABLE `hosts` ('
+retentionExec($pdo, 'CREATE TABLE `hosts` ('
     . '`hostID` int(11) NOT NULL, `hostName` varchar(16) NOT NULL)');
 // ttName is UNIQUE on the real table and the reportType join relies on it.
-retentionExec($pdo, 'CREATE TEMPORARY TABLE `taskTypes` ('
+retentionExec($pdo, 'CREATE TABLE `taskTypes` ('
     . '`ttID` mediumint(9) NOT NULL, `ttName` varchar(30) NOT NULL UNIQUE,'
     . '`ttIcon` varchar(30) NOT NULL)');
-retentionExec($pdo, $create);
+retentionExec($pdo, portableCreate($pdo, $create));
 
 $pdo->exec("INSERT INTO `taskStates` VALUES (3,'In Progress','fa-play'),(7,'Failed','fa-times')");
 $pdo->exec("INSERT INTO `taskTypes` VALUES (1,'Deploy','fa-download'),(2,'Upload','fa-upload')");

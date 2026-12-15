@@ -88,7 +88,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
 // The parents come from the manifest, which holds no foreign key.
 $manifest = require $web . '/commons/schema-expected.php';
 foreach (['images', 'nfsGroups'] as $parent) {
-    $pdo->exec($manifest['tables'][$parent]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$parent]['create']));
 }
 foreach ($creates as $sql) {
     $pdo->exec($sql);

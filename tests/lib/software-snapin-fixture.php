@@ -17,7 +17,6 @@
 
 require_once __DIR__ . '/directory-db-connect.php';
 require_once __DIR__ . '/fog-schema-collector.php';
-
 /**
  * Creates the database and returns what a test needs.
  *
@@ -83,7 +82,7 @@ function swSnapinFixture($slug)
                 $create
             );
         }
-        $pdo->exec($create);
+        $pdo->exec(portableCreate($pdo, $create));
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
     $pdo->exec("SET SESSION sql_mode=''");

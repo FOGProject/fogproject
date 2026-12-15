@@ -80,7 +80,7 @@ $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.ph
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $spec) {
     if (!empty($spec['create'])) {
-        $pdo->exec($spec['create']);
+        $pdo->exec(portableCreate($pdo, $spec['create']));
     }
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');

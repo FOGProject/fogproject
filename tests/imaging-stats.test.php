@@ -19,7 +19,7 @@
  *
  * THREE HALVES, and they fail differently:
  *
- *   the SQL semantics       run for real against TEMPORARY tables, because
+ *   the SQL semantics       run for real against a scratch database, because
  *                           a GROUP BY is not provable by reading it
  *   the series contract     zero fill, ordering and the clamp, driven
  *                           through a fake connection with canned rows
@@ -542,21 +542,22 @@ $pdo = new \PDO(
 );
 
 // taskLog comes from the manifest, so what is queried is the table the
-// release ships. TEMPORARY is asserted before the statement is issued: the
-// manifest's create is a plain CREATE TABLE and running it as-is would
-// leave a shadow behind in whatever database the DSN names, which may be a
-// live one since this needs no CREATE DATABASE right.
+// release ships. It lives in a scratch database per run, never in the DSN's
+// own database. It is not TEMPORARY: the query joins taskLog to itself, and
+// MySQL cannot reference one TEMPORARY table twice in a query (error 1137).
+$scratchDb = 'fog_imaging_stats_' . getmypid();
+$pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+$pdo->exec("CREATE DATABASE `$scratchDb`");
+register_shutdown_function(static function () use ($pdo, $scratchDb) {
+    $pdo->exec("DROP DATABASE IF EXISTS `$scratchDb`");
+});
+$pdo->exec("USE `$scratchDb`");
 $create = (string)($manifest['tables']['taskLog']['create'] ?? '');
-$create = preg_replace(
-    '/^CREATE TABLE IF NOT EXISTS /i',
-    'CREATE TEMPORARY TABLE ',
-    $create
-);
-if (0 !== stripos($create, 'CREATE TEMPORARY TABLE')) {
-    fwrite(STDERR, "FAIL: refusing a non-TEMPORARY CREATE for taskLog.\n");
+if (0 !== stripos($create, 'CREATE TABLE')) {
+    fwrite(STDERR, "FAIL: no CREATE TABLE for taskLog in the manifest.\n");
     exit(1);
 }
-$pdo->exec($create);
+$pdo->exec(portableCreate($pdo, $create));
 
 $CANCELED = 5;
 $INPROGRESS = 3;

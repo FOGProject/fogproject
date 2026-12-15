@@ -116,7 +116,7 @@ foreach (['started', 'awaiting_reboot', 'unknown', 'failed', 'may_have_run', 're
 }
 
 $pdo->exec('DROP TABLE IF EXISTS tasks');
-$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
 $retryConfig = $protectedConfig;
 $retryConfig['retry_authorized'] = true;
 $retryConfig['config_revision'] = str_repeat('d', 32);

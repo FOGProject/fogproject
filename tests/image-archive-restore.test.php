@@ -146,7 +146,7 @@ register_shutdown_function(static function () use ($db, $creator, $server, $user
 $pdo = wsafePdo($db);
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 // The manifest holds the tables, not the foreign keys. Section 7a needs the
 // one that makes the request row refuse a source image that is gone.

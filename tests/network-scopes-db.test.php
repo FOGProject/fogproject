@@ -460,7 +460,7 @@ $t->check(
 $msKeys = $pdo->query(
     'SELECT `INDEX_NAME`,`NON_UNIQUE`,GROUP_CONCAT(`COLUMN_NAME` ORDER BY `SEQ_IN_INDEX`) AS `c`'
     . ' FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = \'pxeMenuScopes\''
-    . ' GROUP BY `INDEX_NAME`'
+    . ' GROUP BY `INDEX_NAME`,`NON_UNIQUE`'
 )->fetchAll();
 $msKeyMap = [];
 foreach ($msKeys as $k) {

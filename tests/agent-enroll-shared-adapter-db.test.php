@@ -51,7 +51,7 @@ foreach ($manifest['tables'] as $table => $spec) {
         continue;
     }
     $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
-    $pdo->exec($spec['create']);
+    $pdo->exec(portableCreate($pdo, $spec['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $pdo->exec(

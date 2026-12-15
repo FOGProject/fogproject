@@ -22,7 +22,7 @@ $host = (new FOG\Items\Host())
 $pdo->exec("UPDATE hosts SET hostName='B',hostADDomain='corp.example',hostUseAD=1,hostAgentFingerprint='" . str_repeat('f', 64) . "' WHERE hostID=7");
 $pdo->exec("UPDATE hostDirectory SET hdRejoinConfig=NULL,hdRejoinState=NULL WHERE hdHostID=7");
 $pdo->exec('DROP TABLE IF EXISTS tasks');
-$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
 
 FogTestHarness::setStatic('FOGBase', '_settingsCache', [
     'FOG_AGENT_INVENTORY_ENABLED' => ['value' => '1']

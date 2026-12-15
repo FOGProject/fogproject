@@ -28,11 +28,14 @@ $t = new FogChecks();
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach (['images', 'inventory', 'storageEpoch'] as $table) {
     $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 $pdo->exec('DELETE FROM hosts');
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 
+// Host 5 carries zero dates, as a 1.5 upgrade does. FOG's PDODB clears sql_mode
+// (the NO_ZERO_DATE a stock MySQL 8 sets), and so does this session.
+$pdo->exec("SET SESSION sql_mode = ''");
 // 1 legacy only, 2 agent only, 3 both (agent newer), 4 neither, 5 zero dates.
 $insert = $pdo->prepare(
     'INSERT INTO hosts (hostID, hostName, hostLastCheckin, hostAgentCheckin) VALUES (?, ?, ?, ?)'

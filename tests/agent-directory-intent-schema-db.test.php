@@ -25,7 +25,11 @@ foreach ($pdo->query('SHOW FULL COLUMNS FROM `directoryPlacementIntent`')->fetch
     $columns[(string)$column['Field']] = [
         'type' => strtolower((string)$column['Type']),
         'null' => (string)$column['Null'],
-        'collation' => null === $column['Collation'] ? null : strtolower((string)$column['Collation']),
+        // MariaDB below 10.6 reports the alias utf8_bin for the utf8mb3_bin the
+        // manifest asks for; the collation is the same one.
+        'collation' => null === $column['Collation']
+            ? null
+            : preg_replace('/^utf8_/', 'utf8mb3_', strtolower((string)$column['Collation'])),
         'default' => $column['Default']
     ];
 }

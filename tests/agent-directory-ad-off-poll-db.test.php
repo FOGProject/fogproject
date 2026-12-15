@@ -69,7 +69,7 @@ FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
 // whichever of them are missing from the manifest, empty.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $mac = 'aa:bb:cc:dd:ee:07';

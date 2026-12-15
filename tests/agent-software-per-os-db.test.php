@@ -90,7 +90,7 @@ foreach ($manifest['tables'] as $table => $spec) {
     if ('hostFactState' === $table) {
         $create = str_replace('`hfsKind` varchar(32)', '`hfsKind` varchar(16)', $create);
     }
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $t->check('premise: hostSoftware has no hsOS before the step', 0 === count($pdo->query("SHOW COLUMNS FROM hostSoftware LIKE 'hsOS'")->fetchAll()));
