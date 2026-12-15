@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"data\":[{\"id\":\"1\",\"name\":\"hostName-1\"},{\"id\":\"2\",\"name\":\"hostName-2\"}]}"
+}

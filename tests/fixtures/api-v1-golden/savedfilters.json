@@ -1,0 +1,5 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"table\":\"host\",\"filters\":[{\"id\":1,\"name\":\"mine\",\"mine\":true,\"global\":false,\"source\":\"mine\",\"sharedBy\":\"\",\"value\":\"v\",\"modified\":\"2026-12-10 09:30:00\"},{\"id\":2,\"name\":\"never\",\"mine\":true,\"global\":false,\"source\":\"mine\",\"sharedBy\":\"\",\"value\":\"v\",\"modified\":\"\"}],\"mayShareGlobally\":true,\"msg\":\"success\"}"
+}

@@ -2134,6 +2134,9 @@ msgstr ""
 msgid "An empty list is every event."
 msgstr ""
 
+msgid "An empty string, never null, when there is no name."
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "Token rejestracyjny, jeśli przekazano go instalatorowi."
 
@@ -2145,6 +2148,10 @@ msgstr "Wymagany termin ważności. Token zatwierdza rejestracje do wyczerpania 
 
 msgid "An http or https URL. It must pass the URL guard."
 msgstr ""
+
+#, fuzzy
+msgid "An id and a name."
+msgstr "Filtr wymaga nazwy"
 
 msgid "An id that matches no object is skipped: nothing is written for it and the answer is still 202."
 msgstr ""
@@ -2186,6 +2193,10 @@ msgstr "Opcjonalna ostatnia kolumna może zawierać relacje do utworzenia, w for
 
 msgid "An ou already exists with this name!"
 msgstr "Jednostka organizacyjna (OU) o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "An unpaged list of ids and names."
+msgstr "Lista wartości bez stronicowania."
 
 msgid "An unpaged list of values."
 msgstr "Lista wartości bez stronicowania."
@@ -5057,6 +5068,9 @@ msgstr "Każdy wybrany agent otrzyma certyfikat i pobierze go przy następnym po
 #, fuzzy
 msgid "Each storage node compares the files it holds with that record."
 msgstr "Węzeł magazynowania o tej nazwie już istnieje!"
+
+msgid "Each value is typed by its column, as on a list."
+msgstr ""
 
 msgid "Edit"
 msgstr "Edytuj"
@@ -9073,6 +9087,9 @@ msgstr "Węzeł główny"
 #, fuzzy
 msgid "Master node"
 msgstr "Węzeł główny"
+
+msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
+msgstr ""
 
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr "Dopasowuje termin do pola nazwy klasy. Zwraca taki sam format odpowiedzi jak lista. Nie przyjmuje filtra — całe zapytanie stanowi wyszukiwany termin."
@@ -19422,6 +19439,9 @@ msgid "When a host has software assigned, this snapin runs before the software i
 msgstr "Jeśli do komputera przypisano oprogramowanie, ten pakiet zostanie uruchomiony przed nim, a nie po nim. Użyj tej opcji dla pakietu, którego działanie zostałoby zablokowane przez zainstalowane oprogramowanie, np. skryptu PowerShell blokowanego po instalacji oprogramowania zabezpieczającego. Wymaga FOG Agent w wersji 0.1.27 lub nowszej."
 
 msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
+msgstr ""
+
+msgid "When the filter was last modified, or null."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."

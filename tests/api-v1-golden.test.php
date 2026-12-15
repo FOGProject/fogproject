@@ -69,8 +69,28 @@ function v1GoldenCases()
     $cases['pendingmacs'] = ['macaddressassociation', 'pendingmacs', ''];
     $cases['list-image-paged'] = ['image', 'image', 'length=1'];
     $cases['list-image-fields'] = ['image', 'image', 'fields=name,createdTime,isEnabled'];
+    // Scorecard row 13: the routes that are not lists. The rig answers an
+    // integer column as text on these (SNAP_V1_TEXTIDS), as PHP 7.4 does.
+    $cases['names-host'] = ['host', 'host/names', ''];
+    $cases['ids-host'] = ['host', 'host/ids', ''];
+    $cases['ids-host-createdTime'] = ['host', 'host/ids/id=1/createdTime', ''];
+    $cases['count-host'] = ['host', 'host/count', ''];
+    $cases['unisearch'] = ['host', 'unisearch', 'q=a'];
+    $cases['savedfilters'] = ['host', 'system/savedfilters', 'table=host'];
+    $cases['unisearch-path'] = ['host', 'unisearch/a/1', ''];
+    $cases['names-noname'] = ['groupassociation', 'groupassociation/names', ''];
 
     return $cases;
+}
+
+/**
+ * The cases of scorecard row 13: not lists, not singles.
+ *
+ * @return array case names
+ */
+function v1GoldenValueCases()
+{
+    return ['names-host', 'ids-host', 'ids-host-createdTime', 'count-host', 'unisearch', 'savedfilters', 'unisearch-path', 'names-noname'];
 }
 
 /**
@@ -89,6 +109,10 @@ function v1GoldenRun($name, $prefix, array $env = [])
     $env['SNAP_V1_SQL'] = (string)getenv('SNAP_V1_SQL');
     if (false !== strpos($name, '-paged')) {
         $env['SNAP_V1_ROWS'] = '1';
+    }
+    if (in_array($name, v1GoldenValueCases(), true)) {
+        $env['SNAP_V1_TEXTIDS'] = '1';
+        $env['SNAP_V1_SAVEDFILTERS'] = '1';
     }
     $r = apiRouteRun(
         __FILE__,
@@ -157,6 +181,10 @@ foreach (v1GoldenCases() as $name => $case) {
     $plain = v1GoldenRun($name, '');
     $same = ['status' => $plain['status'], 'type' => $plain['type'], 'body' => $plain['body']] === $golden;
     $t->check("$name: the unversioned answer is byte-identical to its golden", $same);
+    if (in_array($name, v1GoldenValueCases(), true)) {
+        // The v1 side of these cases is checked in its own block below.
+        continue;
+    }
 
     $v1 = v1GoldenRun($name, 'api/v1/');
     $t->check("$name: v1 answers 200 (got {$v1['status']} {$v1['log']})", 200 === $v1['status']);
@@ -300,5 +328,125 @@ foreach (['2026-11-30 12:00:00' => '2026-11-30T12:00:00Z', '2026-12-01 05:00:00'
     $b = json_decode($r['body'], true);
     $t->check("epoch Tokyo, timestamp $stored is never pre-boundary or null (got " . json_encode($b['createdTime'] ?? 'MISSING') . ')', $wire === ($b['createdTime'] ?? 'MISSING'));
 }
+
+// Scorecard row 13: names, ids, count, unisearch and system/savedfilters type
+// their stored values on v1 and keep their keys and envelopes. The rig answers
+// every integer column as text (SNAP_V1_TEXTIDS), as PHP 7.4 does.
+$valueEnv = ['SNAP_V1_CLASS' => 'host', 'SNAP_V1_TEXTIDS' => '1', 'SNAP_V1_SAVEDFILTERS' => '1'];
+$dual = function ($method, $path, $body = '', array $env = []) use ($valueEnv) {
+    $env += $valueEnv;
+    $out = [];
+    foreach (['' => 'plain', 'api/v1/' => 'v1'] as $prefix => $label) {
+        $r = apiRouteRun(__FILE__, $method, '/fog/' . $prefix . $path, $body, true, $env);
+        $out[$label] = $r + ['json' => json_decode($r['body'], true)];
+    }
+
+    return $out;
+};
+
+$names = $dual('GET', 'host/names');
+$t->check('names: v1 answers 200', 200 === $names['v1']['status']);
+$t->check('names: the unversioned id is text on this rig', is_string($names['plain']['json']['data'][0]['id'] ?? null));
+$t->check('names: v1 body is data and nothing else', ['data'] === array_keys((array)$names['v1']['json']));
+$rows = (array)($names['v1']['json']['data'] ?? []);
+$t->check('names: v1 has the same rows as the unversioned answer', count($rows) === count((array)$names['plain']['json']['data']) && count($rows) > 0);
+foreach ($rows as $i => $row) {
+    $t->check("names: v1 row $i keeps id and name only", ['id', 'name'] === array_keys($row));
+    $t->check("names: v1 row $i id is an int", is_int($row['id'] ?? null));
+    $t->check("names: v1 row $i name is the stored string", ($names['plain']['json']['data'][$i]['name'] ?? null) === ($row['name'] ?? ''));
+}
+
+// A class with no name column: the body does not move on either prefix.
+$noname = $dual('GET', 'groupassociation/names', '', ['SNAP_V1_CLASS' => 'groupassociation']);
+$t->check('names, no name column: v1 body is {"data":[]}', '{"data":[]}' === $noname['v1']['body'] && $noname['plain']['body'] === $noname['v1']['body']);
+
+$ids = $dual('GET', 'host/ids');
+$t->check('ids: v1 answers 200', 200 === $ids['v1']['status']);
+$t->check('ids: v1 body is data and nothing else', ['data'] === array_keys((array)$ids['v1']['json']));
+$vals = (array)($ids['v1']['json']['data'] ?? []);
+$t->check('ids: v1 has rows', count($vals) > 0);
+$t->check('ids: every v1 id is an int', [] === array_filter($vals, function ($v) { return !is_int($v); }));
+$idsDate = $dual('GET', 'host/ids/id=1/createdTime');
+$dates = (array)($idsDate['v1']['json']['data'] ?? []);
+$t->check('ids createdTime: v1 has rows', count($dates) > 0);
+$t->check('ids createdTime: every value is RFC 3339 with Z', [] === array_filter($dates, function ($v) use ($isDate) { return !$isDate($v); }));
+$t->check('ids createdTime: the unversioned values stay the stored text', '2026-12-12 14:03:00' === ($idsDate['plain']['json']['data'][0] ?? null));
+// A refused ids request answers a problem, not data. The refusal exits
+// before the arm, so this does not pin the >= 400 guard in _v1Shape().
+$bad = $dual('GET', 'host/ids/id=1/nosuchfield');
+$t->check('ids, unknown field: v1 answers 400 and no data key', 400 === $bad['v1']['status'] && !array_key_exists('data', (array)$bad['v1']['json']));
+
+$count = $dual('GET', 'host/count');
+$t->check('count: v1 body is total and nothing else', ['total'] === array_keys((array)$count['v1']['json']));
+$t->check('count: v1 total is an int', is_int($count['v1']['json']['total'] ?? null));
+$t->check('count: the unversioned total is an int too', is_int($count['plain']['json']['total'] ?? null));
+$t->check('count: v1 and unversioned bodies are byte-identical', $count['plain']['body'] === $count['v1']['body']);
+
+// unisearch: GET query, GET path, POST path and POST form.
+$searches = [
+    'GET q' => $dual('GET', 'unisearch?q=a'),
+    'GET path' => $dual('GET', 'unisearch/a/1'),
+    'POST path' => $dual('POST', 'unisearch/a/1'),
+    'POST form' => $dual('POST', 'unisearch', 'q=a&limit=1'),
+];
+foreach ($searches as $label => $pair) {
+    $t->check("unisearch $label: v1 answers 200 (got {$pair['v1']['status']})", 200 === $pair['v1']['status']);
+    $p = (array)$pair['plain']['json'];
+    $v = (array)$pair['v1']['json'];
+    $t->check("unisearch $label: v1 has the unversioned keys in the unversioned order", array_keys($p) === array_keys($v));
+    $t->check("unisearch $label: _query and _lang are unchanged", ($p['_query'] ?? 1) === ($v['_query'] ?? 2) && ($p['_lang'] ?? 1) === ($v['_lang'] ?? 2));
+    $t->check("unisearch $label: _results is unchanged and ints", ($p['_results'] ?? 1) === ($v['_results'] ?? 2));
+    $buckets = array_diff(array_keys($v), ['_query', '_lang', '_results']);
+    $t->check("unisearch $label: there are buckets", count($buckets) > 5);
+    foreach ($buckets as $bucket) {
+        foreach ((array)$v[$bucket] as $i => $row) {
+            $t->check("unisearch $label: $bucket row $i has id and name only", ['id', 'name'] === array_keys((array)$row));
+            $t->check("unisearch $label: $bucket row $i id is an int", is_int($row['id'] ?? null));
+        }
+    }
+}
+// The ipxe bucket is typed by pxeMenu, the table it queried (not ipxeTable).
+$ipxe = (array)($searches['GET q']['v1']['json']['ipxe'] ?? []);
+$t->check('unisearch ipxe: the bucket has rows', count($ipxe) > 0);
+$t->check('unisearch ipxe: the id is an int, typed by pxeMenu', is_int($ipxe[0]['id'] ?? null));
+$t->check('unisearch ipxe: the unversioned id is text', is_string($searches['GET q']['plain']['json']['ipxe'][0]['id'] ?? null));
+
+// system/savedfilters: only `modified` changes.
+$sf = $dual('GET', 'system/savedfilters?table=host');
+$t->check('savedfilters: v1 answers 200', 200 === $sf['v1']['status']);
+$t->check('savedfilters: v1 has the unversioned keys', array_keys((array)$sf['plain']['json']) === array_keys((array)$sf['v1']['json']));
+$f1 = (array)($sf['v1']['json']['filters'] ?? []);
+$f0 = (array)($sf['plain']['json']['filters'] ?? []);
+$t->check('savedfilters: modified is RFC 3339 with Z (got ' . json_encode($f1[0]['modified'] ?? 'MISSING') . ')', '2026-12-10T09:30:00Z' === ($f1[0]['modified'] ?? ''));
+$t->check('savedfilters: an empty modified is null', array_key_exists('modified', (array)($f1[1] ?? [])) && null === $f1[1]['modified']);
+$t->check('savedfilters: the unversioned modified is the stored text and ""', '2026-12-10 09:30:00' === ($f0[0]['modified'] ?? '') && '' === ($f0[1]['modified'] ?? 'MISSING'));
+$t->check('savedfilters: sharedBy stays the empty string', '' === ($f1[0]['sharedBy'] ?? 'MISSING'));
+$t->check('savedfilters: nothing else changed', array_diff_key((array)$f0[0], ['modified' => 1]) === array_diff_key((array)$f1[0], ['modified' => 1]));
+
+// The UTC storage boundary east of UTC, on the DATETIME `modified`.
+foreach ([
+    'before the boundary: read in Tokyo' => ['2026-11-30 12:00:00', '2026-11-30T03:00:00Z'],
+    'inside the window: unknown, null' => ['2026-12-01 05:00:00', null],
+    'after the window: UTC' => ['2026-12-01 09:00:00', '2026-12-01T09:00:00Z'],
+] as $label => $pair) {
+    $r = apiRouteRun(
+        __FILE__,
+        'GET',
+        '/fog/api/v1/system/savedfilters?table=host',
+        '',
+        true,
+        $valueEnv + $tokyo + ['SNAP_V1_SFMODIFIED' => $pair[0]]
+    );
+    $b = json_decode($r['body'], true);
+    $got = is_array($b) && isset($b['filters'][0]) ? $b['filters'][0]['modified'] : 'MISSING';
+    $t->check("epoch Tokyo, saved filter modified $label (got " . json_encode($got) . ')', $pair[1] === $got);
+}
+
+// An arm of names()/ids() inside another read must not replace that read's
+// own arm. A host GET reads its MACs through getIds(); its booleans stay shaped.
+$single = apiRouteRun(__FILE__, 'GET', '/fog/api/v1/host/1', '', true, ['SNAP_V1_CLASS' => 'host', 'SNAP_V1_SQL' => '1']);
+$sb = json_decode($single['body'], true);
+$t->check('arm isolation: the host GET really reads its MACs through ids()', false !== strpos($single['log'], 'SELECT `hmMAC` FROM `hostMAC`'));
+$t->check('arm isolation: the host GET is still shaped (pending is true)', is_array($sb) && true === ($sb['pending'] ?? null));
 
 $t->finish();
