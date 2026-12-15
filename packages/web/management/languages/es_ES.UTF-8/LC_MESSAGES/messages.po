@@ -6441,8 +6441,12 @@ msgstr "No se pudo leer el archivo tmp."
 msgid "Failed to move the existing snapin file aside"
 msgstr "No se pudo crear la tarea"
 
-#, fuzzy
-msgid "Failed to move the uploaded snapin file into place, it remains at"
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %1$s. The original file remains at: %2$s"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %s"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy, php-format
@@ -22844,9 +22848,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Grupo de almacenamiento primaria"
-
-msgid "the original file remains at"
-msgstr ""
 
 #, fuzzy
 msgid "the query failed"

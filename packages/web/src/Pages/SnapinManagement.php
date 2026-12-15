@@ -1882,21 +1882,28 @@ class SnapinManagement extends FOGPage
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
-                $msg = sprintf(
-                    '%s: %s',
-                    _('Failed to move the uploaded snapin file into place, it remains at'),
-                    $tmp
-                );
+                // One whole-sentence msgid per case, with numbered
+                // placeholders, so a translator can place each path (#2827).
                 if (null !== $pending['old']
                     && !self::$FOGSSH->sftp_rename($pending['old'], $dest)
                 ) {
-                    $msg .= sprintf(
-                        '; %s: %s',
-                        _('the original file remains at'),
-                        $pending['old']
+                    throw new \Exception(
+                        sprintf(
+                            _(
+                                'Failed to move the uploaded snapin file into place. '
+                                . 'It remains at: %1$s. The original file remains at: %2$s'
+                            ),
+                            $tmp,
+                            $pending['old']
+                        )
                     );
                 }
-                throw new \Exception($msg);
+                throw new \Exception(
+                    sprintf(
+                        _('Failed to move the uploaded snapin file into place. It remains at: %s'),
+                        $tmp
+                    )
+                );
             }
             if (null !== $pending['old']) {
                 // The moved-aside original; a failure leaves a stray file

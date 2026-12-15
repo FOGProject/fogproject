@@ -6418,8 +6418,12 @@ msgstr "无法读取tmp文件。"
 msgid "Failed to move the existing snapin file aside"
 msgstr "无法删除图像文件"
 
-#, fuzzy
-msgid "Failed to move the uploaded snapin file into place, it remains at"
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %1$s. The original file remains at: %2$s"
+msgstr "无法更新任务"
+
+#, fuzzy, php-format
+msgid "Failed to move the uploaded snapin file into place. It remains at: %s"
 msgstr "无法更新任务"
 
 #, fuzzy, php-format
@@ -22753,9 +22757,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "主存储组"
-
-msgid "the original file remains at"
-msgstr ""
 
 #, fuzzy
 msgid "the query failed"
