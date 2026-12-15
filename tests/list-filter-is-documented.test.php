@@ -163,7 +163,7 @@ $parse = static function ($segment, $filter = null) {
     FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
     try {
         return FOG\Router\Route::handleWhereItems($segment, 'host');
-    } catch (Throwable $e) {
+    } catch (\Throwable $e) {
         return 'threw: ' . $e->getMessage();
     } finally {
         FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
