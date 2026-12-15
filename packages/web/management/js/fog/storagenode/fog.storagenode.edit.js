@@ -133,6 +133,49 @@
     });
 
     // ----------------------------------------------------
+    // TLS PIN (#2880)
+    // Read asks the server for the key the node serves now and saves
+    // nothing. Confirm posts the pin the admin saw, and the server saves it
+    // only when it is still the live key.
+    var pinBase = '../management/index.php?node=' + Common.node + '&sub=',
+        pinRead = $('#read-node-pin'),
+        pinConfirm = $('#confirm-node-pin'),
+        pinValue = $('#read-node-pin-value'),
+        pinSeen = '';
+
+    function clearSeenPin() {
+        pinSeen = '';
+        pinValue.text('').addClass('d-none');
+        pinConfirm.addClass('d-none');
+    }
+
+    pinRead.on('click', function() {
+        pinRead.prop('disabled', true);
+        clearSeenPin();
+        $.apiCall('POST', pinBase + 'readpin&id=' + Common.id, {}, function(err, data) {
+            pinRead.prop('disabled', false);
+            if (err || !data || !data.pin) {
+                return;
+            }
+            pinSeen = data.pin;
+            pinValue.text(pinSeen).removeClass('d-none');
+            pinConfirm.removeClass('d-none');
+        });
+    });
+
+    pinConfirm.on('click', function() {
+        pinConfirm.prop('disabled', true);
+        $.apiCall('POST', pinBase + 'confirmpin&id=' + Common.id, {pin: pinSeen}, function(err, data) {
+            pinConfirm.prop('disabled', false);
+            if (err || !data || !data.pin) {
+                return;
+            }
+            $('#tlsPin').val(data.pin);
+            clearSeenPin();
+        });
+    });
+
+    // ----------------------------------------------------
     // ADDRESSES TAB (#2152)
     // One form, two actions: the hidden addressaction field says which.
     // The page reloads on success so the list shows the stored rows.
