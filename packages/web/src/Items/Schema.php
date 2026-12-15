@@ -1644,6 +1644,141 @@ class Schema extends FOGController
         ];
     }
     /**
+     * Take the schema update lock for this database, without waiting.
+     *
+     * The lock is per database, so two FOG servers on one MySQL server do not
+     * block each other. It belongs to the connection: it ends with
+     * releaseUpdateLock(), or when the connection closes.
+     *
+     * @return bool False only when another updater holds it. A query that
+     *              fails (no connection) is not a held lock: it returns true,
+     *              and the next database check reports the failure.
+     */
+    public static function acquireUpdateLock(): bool
+    {
+        $res = self::$DB->query(
+            "SELECT GET_LOCK(CONCAT('fog_schema_update.', DATABASE()), 0) AS `l`"
+        );
+        return false !== $res->error || 1 === (int)$res->fetch()->get('l');
+    }
+    /**
+     * Release the lock acquireUpdateLock() took.
+     *
+     * @return void
+     */
+    public static function releaseUpdateLock()
+    {
+        self::$DB->query(
+            "SELECT RELEASE_LOCK(CONCAT('fog_schema_update.', DATABASE()))"
+        );
+    }
+    /**
+     * Create the ledger table when it is not there.
+     *
+     * @return string|null The error, or null.
+     */
+    public static function ensureNamedLedger(): ?string
+    {
+        $res = self::$DB->query(self::NAMED_LEDGER_DDL);
+        return false === $res->error ? null : (string)self::$DB->error;
+    }
+    /**
+     * Record one named step as run. A row that is already there counts as
+     * recorded: two updaters that both ran a step that guards itself end the
+     * same.
+     *
+     * @param string $id The step ID.
+     *
+     * @return string|null The error, or null.
+     */
+    public static function recordNamed(string $id): ?string
+    {
+        if (!self::isValidNamedId($id)) {
+            return sprintf('malformed step ID: %s', $id);
+        }
+        $res = self::$DB->query(
+            sprintf(
+                'INSERT INTO `schemaNamedSteps` (`snsID`,`snsFogVersion`) '
+                . "VALUES ('%s',%s)",
+                $id,
+                self::$DB->escape(defined('FOG_VERSION') ? FOG_VERSION : '')
+            )
+        );
+        if (false === $res->error || 1062 === (int)self::$DB->errorCode) {
+            return null;
+        }
+        return (string)self::$DB->error;
+    }
+    /**
+     * Run every named step the ledger does not hold, in file order.
+     *
+     * The ledger table is created first. Nothing runs when the ledger cannot
+     * be read, or when it holds an ID this code does not know (a database
+     * from a newer line). A step records its ID only after every statement
+     * passed. The first failing statement, or a failed record, stops the
+     * run: the steps after it do not run.
+     *
+     * The caller runs each statement, so it keeps one way to tolerate an
+     * error code, repair a table, and log. $exec takes the statement, the
+     * step ID and the step's whole statement list, and returns true when the
+     * statement stands.
+     *
+     * @param callable $exec fn($statement, string $id, array $statements): bool
+     *
+     * @return array ['ran' => IDs recorded, 'failed' => ID or null,
+     *               'unknown' => IDs, 'error' => string or null]
+     */
+    public static function runNamedSteps(callable $exec): array
+    {
+        $out = ['ran' => [], 'failed' => null, 'unknown' => [], 'error' => null];
+        $out['error'] = self::ensureNamedLedger();
+        if (null !== $out['error']) {
+            return $out;
+        }
+        $status = self::namedStatus();
+        if (null !== $status['error']) {
+            $out['error'] = $status['error'];
+            return $out;
+        }
+        if ($status['unknown']) {
+            $out['unknown'] = $status['unknown'];
+            return $out;
+        }
+        $byId = [];
+        foreach (self::namedSteps() as $step) {
+            if (is_array($step) && self::isValidNamedId($step['id'] ?? null)) {
+                $byId[$step['id']] = $step;
+            }
+        }
+        foreach ($status['pending'] as $id) {
+            try {
+                $statements = $byId[$id]['run']();
+            } catch (\Throwable $e) {
+                $out['failed'] = $id;
+                $out['error'] = sprintf('%s: %s', $id, $e->getMessage());
+                return $out;
+            }
+            if (!is_array($statements)) {
+                $out['failed'] = $id;
+                $out['error'] = sprintf('%s: run did not return a list', $id);
+                return $out;
+            }
+            foreach ($statements as $statement) {
+                if (!$exec($statement, $id, $statements)) {
+                    $out['failed'] = $id;
+                    return $out;
+                }
+            }
+            $out['error'] = self::recordNamed($id);
+            if (null !== $out['error']) {
+                $out['failed'] = $id;
+                return $out;
+            }
+            $out['ran'][] = $id;
+        }
+        return $out;
+    }
+    /**
      * The machine-readable named step line, for the installer.
      *
      * It is not translated. An ID is lowercase letters, digits and hyphens,

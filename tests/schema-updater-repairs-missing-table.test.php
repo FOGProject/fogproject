@@ -108,9 +108,9 @@ foreach ([1064, 1452, 1005] as $code) {
 // --- the production call site ------------------------------------------------
 $src = file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/SchemaUpdaterPage.php');
 $t->check(
-    'update() consults _repairAndRetry() after the tolerated codes',
+    '_runStatement() consults _repairAndRetry() after the tolerated codes',
     (bool)preg_match(
-        '/in_array\(\$err, \$skiperrs\)\)\s*\{\s*continue;\s*\}\s*if \(self::_repairAndRetry\(\$update, \$err, \$skiperrs\)\)\s*\{\s*continue;\s*\}/',
+        '/in_array\(\$err, \$skiperrs\)\)\s*\{\s*return true;\s*\}\s*if \(self::_repairAndRetry\(\$update, \$err, \$skiperrs\)\)\s*\{\s*return true;\s*\}/',
         $src
     )
 );

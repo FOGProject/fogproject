@@ -433,6 +433,22 @@ class SchemaUpdaterPage extends FOGPage
                 ]
             ));
         }
+        // One updater at a time for this database. Two admins, or an admin and
+        // the installer, would otherwise run the same steps together. The
+        // lock is the connection's: the finally below releases it, and so does
+        // the end of the request. A lock query that fails is not a held lock:
+        // with no connection the check inside the try reports it.
+        if (!Schema::acquireUpdateLock()) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_CONFLICT, json_encode(
+                [
+                    'error' => _(
+                        'Another schema update is running on this '
+                        . 'database. Wait for it to finish.'
+                    ),
+                    'title' => _('Schema Update Fail')
+                ]
+            ));
+        }
         include sprintf(
             '%s%scommons%sschema.php',
             BASEPATH,
@@ -441,10 +457,13 @@ class SchemaUpdaterPage extends FOGPage
         );
         $errors = [];
         $serverFault = false;
+        // True when the database holds a named step this code does not know.
+        $conflict = false;
         // Set inside the try once the check has run, and carried by the error
         // reply too, so a failed run does not lose them.
         $warnings = [];
         $stepCheck = '';
+        $namedCheck = '';
         try {
             if (!DatabaseManager::getLink()) {
                 throw new \Exception(_('Database connection unavailable.'));
@@ -463,6 +482,29 @@ class SchemaUpdaterPage extends FOGPage
                     )
                 );
             }
+            // A database that holds a named step this code does not know ran
+            // newer code. Run nothing against it and say which steps.
+            $named = Schema::namedStatus();
+            if ($named['unknown']) {
+                $conflict = true;
+                $namedCheck = Schema::namedCheckLine($named);
+                throw new \Exception(
+                    sprintf(
+                        _(
+                            'This database holds schema steps this code does '
+                            . 'not know: %s. It ran newer code. Update FOG on '
+                            . 'this server.'
+                        ),
+                        implode(
+                            ', ',
+                            array_filter(
+                                $named['unknown'],
+                                [Schema::class, 'isValidNamedId']
+                            )
+                        )
+                    )
+                );
+            }
             // Whether there is any INDEXED work. There may be none and still
             // be work to do: the reconcile and the required-row seed below are
             // keyed on what the database actually looks like, not on a
@@ -472,6 +514,11 @@ class SchemaUpdaterPage extends FOGPage
             // left such a server permanently "up to date" AND permanently
             // missing whatever a later step was supposed to insert.
             $hasIndexed = count($this->schema) > self::$mySchema;
+            // A named step that is pending is work too. A ledger that cannot
+            // be read is not "no work": the run below reports it.
+            $hasWork = $hasIndexed
+                || [] !== $named['pending']
+                || null !== $named['error'];
             $items = $hasIndexed
                 ? array_slice(
                     $this->schema,
@@ -491,146 +538,63 @@ class SchemaUpdaterPage extends FOGPage
             $lastApplied = $start;
             $newSchema = new Schema(1);
             $sqlMode = self::_relaxZeroDateChecks();
-            foreach ((array)$items as $version => &$updates) {
-                foreach ((array)$updates as &$update) {
-                    if (!$update) {
-                        continue;
-                    }
-                    if (is_string($update)) {
-                        // schema.php is written for MariaDB; rewrite the
-                        // TEXT/BLOB defaults for MySQL, as the reconciler
-                        // does for the manifest.
-                        $update = SchemaReconciler::portableDdl(
-                            $update,
-                            $serverVersion
-                        );
-                    }
-                    if (is_callable($update)) {
-                        $result = $update();
-                        if (is_string($result)) {
-                            $errors[] = sprintf(
-                                "%s: %s\n",
-                                _('Update ID'),
-                                $version + 1
-                            )
-                            . ' '
-                            . sprintf(
-                                "%s: %s\n",
-                                _('Function Error'),
-                                $result
-                            )
-                            . ' '
-                            . sprintf(
-                                "%s: %s\n",
-                                _('Function'),
-                                print_r($update, 1)
-                            );
-                            self::_updateLog(
-                                sprintf(
-                                    "%s: %s\n",
-                                    _('Update ID'),
-                                    $version + 1
-                                )
-                            );
-                            self::_updateLog(
-                                sprintf(
-                                    "%s: %s\n",
-                                    _('Function Error'),
-                                    $result
-                                )
-                            );
-                            self::_updateLog(
-                                sprintf(
-                                    "%s: %s\n",
-                                    _('Function'),
-                                    print_r($update, 1)
-                                )
-                            );
-                            unset($update);
-                            break 2;
-                        }
-                    } elseif (false !== self::$DB->query($update)->error) {
-                        $skiperrs = [
-                            1050, // Can't drop not exist
-                            1054, // Column not found.
-                            1060, // Duplicate column name
-                            1061, // Duplicate index/key name
-                            1062, // Duplicate entry
-                            1091  // Table not exist.
-                        ];
-                        $err = self::$DB->errorCode;
-                        if (in_array($err, $skiperrs)) {
-                            continue;
-                        }
-                        if (self::_repairAndRetry($update, $err, $skiperrs)) {
-                            continue;
-                        }
-                        $errors[] = sprintf(
-                            "%s: %s\n",
-                            _('Update ID'),
-                            $version + 1
-                        )
-                        . ' '
-                        . sprintf(
-                            "%s: %s\n",
-                            _('Database Error'),
-                            // Written to the updater's error log; PDODB's
-                            // debug tail would add the
-                            // statement's bound values to it.
-                            self::stripQueryDebug(self::$DB->error)
-                        )
-                        . ' '
-                        . sprintf(
-                            "%s: %s\n",
-                            _('Variable contains'),
-                            print_r($this->schema[$version], 1)
-                        )
-                        . ' '
-                        . sprintf(
-                            "%s: %s\n",
-                            _('Database SQL'),
-                            $update
-                        );
-
-                        self::_updateLog(
-                            sprintf(
-                                "%s: %s\n",
-                                _('Update ID'),
-                                $version + 1
-                            )
-                        );
-                        self::_updateLog(
-                            sprintf(
-                                "%s: %s\n",
-                                _('Database Error'),
-                                // Same text, into the updater's error log;
-                                // the debug tail would add bound values.
-                                self::stripQueryDebug(self::$DB->error)
-                            )
-                        );
-                        self::_updateLog(
-                            sprintf(
-                                "%s: %s\n",
-                                _('Variable contains'),
-                                print_r($this->schema[$version], 1)
-                            )
-                        );
-                        self::_updateLog(
-                            sprintf(
-                                "%s: %s\n",
-                                _('Database SQL'),
-                                $update
-                            )
-                        );
-                        unset($update);
+            foreach ((array)$items as $version => $updates) {
+                foreach ((array)$updates as $update) {
+                    if (!self::_runStatement(
+                        $update,
+                        $version + 1,
+                        $this->schema[$version],
+                        $serverVersion,
+                        $errors
+                    )) {
                         break 2;
                     }
-                    unset($update);
                 }
                 $newSchema->set('version', $version + 1);
                 $lastApplied = $version + 1;
-                unset($updates);
             }
+            // Named steps, once the positional steps are done and none
+            // failed. A named step may rely on the table or column a
+            // positional step made. It runs before the reconcile, as the
+            // positional steps do.
+            if (!$errors && $lastApplied >= FOG_SCHEMA) {
+                $namedRun = Schema::runNamedSteps(
+                    function ($statement, $id, $statements) use (
+                        &$errors,
+                        $serverVersion
+                    ) {
+                        return self::_runStatement(
+                            $statement,
+                            $id,
+                            $statements,
+                            $serverVersion,
+                            $errors
+                        );
+                    }
+                );
+                $namedFault = $namedRun['error'];
+                if (null === $namedFault && $namedRun['unknown']) {
+                    $namedFault = sprintf(
+                        'unknown step ID(s): %s',
+                        implode(', ', $namedRun['unknown'])
+                    );
+                }
+                if (null !== $namedFault) {
+                    $errors[] = sprintf(
+                        "%s: %s\n",
+                        _('Named schema step'),
+                        $namedFault
+                    );
+                    self::_updateLog(
+                        sprintf("%s: %s\n", _('Named schema step'), $namedFault)
+                    );
+                    error_log(
+                        sprintf('%s: %s', _('Named schema step'), $namedFault)
+                    );
+                }
+                self::schemaIsCurrent(true);
+            }
+            $namedCheck = Schema::namedCheckLine(Schema::namedStatus());
             // Structural reconcile, after every update run.
             //
             // Deliberately NOT an indexed step. vValue is a count of applied
@@ -705,7 +669,9 @@ class SchemaUpdaterPage extends FOGPage
             // server with no indexed steps left still gets its reconcile and
             // its row seed before being told there was nothing to do.
             // A 204 drops the body, so a warning takes the 200 reply instead.
-            if (!$hasIndexed && $seeded < 1 && empty($warnings)) {
+            if (!$hasWork && $seeded < 1 && empty($warnings)) {
+                // jsonSend() exits, which skips the finally below.
+                Schema::releaseUpdateLock();
                 $this->jsonSend(HTTPResponseCodes::HTTP_NO_CONTENT, json_encode(
                     [
                         'msg' => _('Update not required'),
@@ -726,20 +692,26 @@ class SchemaUpdaterPage extends FOGPage
                         )
                     ),
                     'stepCheck' => $stepCheck,
+                    'namedCheck' => $namedCheck,
                     'warnings' => $warnings,
                     'title' => _('Schema Update Success')
                 ]
             );
         } catch (\Exception $e) {
             $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                $conflict ?
+                HTTPResponseCodes::HTTP_CONFLICT :
+                (
+                    $serverFault ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
                     'stepCheck' => $stepCheck,
+                    'namedCheck' => $namedCheck,
                     'warnings' => $warnings,
                     'title' => _('Schema Update Fail')
                 ]
@@ -748,9 +720,165 @@ class SchemaUpdaterPage extends FOGPage
                 $fatal = implode("\n", $errors);
                 self::_updateLog($fatal);
             };
+        } finally {
+            Schema::releaseUpdateLock();
         }
         self::_lockErrorLog();
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * Run one statement of a step: a positional step and a named step share
+     * this, so both tolerate the same error codes, repair a missing table the
+     * same way, and write the same error text and log.
+     *
+     * @param mixed  $update        The statement: SQL, a callable, or empty.
+     * @param mixed  $id            The step number or ID, for the messages.
+     * @param mixed  $context       The step's statements, for the messages.
+     * @param string $serverVersion The server version, for portableDdl().
+     * @param array  $errors        Receives the error text on a failure.
+     *
+     * @return bool True when the statement stands: it ran, was empty, or hit
+     *              a tolerated code. False after the failure is recorded in
+     *              $errors and the update log.
+     */
+    private static function _runStatement(
+        $update,
+        $id,
+        $context,
+        $serverVersion,
+        array &$errors
+    ) {
+        if (!$update) {
+            return true;
+        }
+        if (is_string($update)) {
+            // schema.php is written for MariaDB; rewrite the
+            // TEXT/BLOB defaults for MySQL, as the reconciler
+            // does for the manifest.
+            $update = SchemaReconciler::portableDdl(
+                $update,
+                $serverVersion
+            );
+        }
+        if (is_callable($update)) {
+            $result = $update();
+            if (is_string($result)) {
+                $errors[] = sprintf(
+                    "%s: %s\n",
+                    _('Update ID'),
+                    $id
+                )
+                . ' '
+                . sprintf(
+                    "%s: %s\n",
+                    _('Function Error'),
+                    $result
+                )
+                . ' '
+                . sprintf(
+                    "%s: %s\n",
+                    _('Function'),
+                    print_r($update, 1)
+                );
+                self::_updateLog(
+                    sprintf(
+                        "%s: %s\n",
+                        _('Update ID'),
+                        $id
+                    )
+                );
+                self::_updateLog(
+                    sprintf(
+                        "%s: %s\n",
+                        _('Function Error'),
+                        $result
+                    )
+                );
+                self::_updateLog(
+                    sprintf(
+                        "%s: %s\n",
+                        _('Function'),
+                        print_r($update, 1)
+                    )
+                );
+                return false;
+            }
+        } elseif (false !== self::$DB->query($update)->error) {
+            $skiperrs = [
+                1050, // Can't drop not exist
+                1054, // Column not found.
+                1060, // Duplicate column name
+                1061, // Duplicate index/key name
+                1062, // Duplicate entry
+                1091  // Table not exist.
+            ];
+            $err = self::$DB->errorCode;
+            if (in_array($err, $skiperrs)) {
+                return true;
+            }
+            if (self::_repairAndRetry($update, $err, $skiperrs)) {
+                return true;
+            }
+            $errors[] = sprintf(
+                "%s: %s\n",
+                _('Update ID'),
+                $id
+            )
+            . ' '
+            . sprintf(
+                "%s: %s\n",
+                _('Database Error'),
+                // Written to the updater's error log; PDODB's
+                // debug tail would add the
+                // statement's bound values to it.
+                self::stripQueryDebug(self::$DB->error)
+            )
+            . ' '
+            . sprintf(
+                "%s: %s\n",
+                _('Variable contains'),
+                print_r($context, 1)
+            )
+            . ' '
+            . sprintf(
+                "%s: %s\n",
+                _('Database SQL'),
+                $update
+            );
+
+            self::_updateLog(
+                sprintf(
+                    "%s: %s\n",
+                    _('Update ID'),
+                    $id
+                )
+            );
+            self::_updateLog(
+                sprintf(
+                    "%s: %s\n",
+                    _('Database Error'),
+                    // Same text, into the updater's error log;
+                    // the debug tail would add bound values.
+                    self::stripQueryDebug(self::$DB->error)
+                )
+            );
+            self::_updateLog(
+                sprintf(
+                    "%s: %s\n",
+                    _('Variable contains'),
+                    print_r($context, 1)
+                )
+            );
+            self::_updateLog(
+                sprintf(
+                    "%s: %s\n",
+                    _('Database SQL'),
+                    $update
+                )
+            );
+            return false;
+        }
+        return true;
     }
     /**
      * Repair the structure and run the statement once more after a 1146.
