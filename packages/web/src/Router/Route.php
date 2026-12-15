@@ -2046,7 +2046,10 @@ class Route extends FOGBase
      * generator would emit a separate operation for each. A query parameter
      * documents as one optional argument on the operation that already
      * exists. The segment keeps working and still wins when both are sent;
-     * nothing that relied on it changes.
+     * nothing that relied on it changes. Encoding: both forms take the same
+     * bytes. Encode a value that holds & = % or +, then encode the whole
+     * string. PHP decodes `?filter=` once; the raw path segment is decoded
+     * once in handleWhereItems() to match.
      *
      * @param string|array $whereItems The test item.
      * @param string       $class      Class to validate request keys against.
@@ -2462,7 +2465,10 @@ class Route extends FOGBase
      *
      * @param mixed       $whereItems What the caller filters on: false or an
      *                                empty array for none, a query string, or
-     *                                an array.
+     *                                an array. A string passed in is decoded
+     *                                once here (the raw path segment). The
+     *                                captured ?filter= is already decoded by
+     *                                PHP, so it is not decoded again.
      * @param string|null $class      The class, for the key checks. Null skips
      *                                them.
      * @param bool        $resolved   True when the caller already took and
@@ -2492,16 +2498,22 @@ class Route extends FOGBase
         // before any route has been dispatched, so ?filter=hostID=1 turned
         // the whole API into a 500 at boot. Taking it once means the
         // dispatched handler gets it and every nested call sees null.
+        $fromQuery = false;
         if (!$resolved
             && (false === $whereItems || (is_array($whereItems) && count($whereItems) < 1))
         ) {
             $filter = self::takeRequestFilter();
             if (null !== $filter && '' !== $filter) {
                 $whereItems = $filter;
+                $fromQuery = true;
             }
         }
         if (is_string($whereItems)) {
-            parse_str(urldecode($whereItems), $whereItems);
+            // A ?filter= value was already HTTP-decoded once when PHP read the
+            // query string, so a second urldecode() would turn an encoded %XX,
+            // & or = in a value into syntax. The trailing path segment arrives
+            // raw, so it keeps its one decode here.
+            parse_str($fromQuery ? $whereItems : urldecode($whereItems), $whereItems);
 
             // Process comma-separated values
             foreach ($whereItems as $key => $val) {

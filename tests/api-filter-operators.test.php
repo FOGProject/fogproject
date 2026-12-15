@@ -160,6 +160,17 @@ foreach ($ops as $op => $sqlOp) {
 $r = $run('/fog/host?filter=' . rawurlencode('name[like]=ab*cd'));
 $t->check('like: * becomes % in the bound value', [':binding_0' => 'ab%cd'] === $bound($r, $rowSql($r)));
 
+// #2887: ?filter= is decoded once. A value encoded once inside the string
+// reaches the query as written.
+$r = $run('/fog/host?filter=' . rawurlencode('name=' . rawurlencode('a&b')));
+$t->check('encoded & in a value answers 200 (got ' . $r['status'] . ')', 200 === $r['status']);
+// A plain equality is written into the SQL text, not bound.
+$t->check('encoded & in a value reaches the row query as a&b', false !== strpos($rowSql($r), "`hostName` = 'a&b'"));
+$r = $run('/fog/host?filter=' . rawurlencode('name=' . rawurlencode('%41')));
+$t->check('encoded %41 in a value answers 200 (got ' . $r['status'] . ')', 200 === $r['status']);
+// The % is not decoded to A. A % in a value is the filter's own wildcard, so it becomes LIKE.
+$t->check('encoded %41 in a value reaches the row query as LIKE %41', false !== strpos($rowSql($r), "`hostName` LIKE '%41'"));
+
 // A date window on hosts.createdTime: two operators AND together.
 $from = '2026-01-02 03:04:05';
 $to = '2026-02-03';
