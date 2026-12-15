@@ -72,7 +72,7 @@ foreach ($manifest['tables'] as $table => $spec) {
             $create
         );
     }
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $t->check(

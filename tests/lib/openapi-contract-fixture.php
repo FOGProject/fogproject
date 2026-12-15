@@ -46,7 +46,6 @@
  */
 
 require_once __DIR__ . '/api-write-safety-db.php';
-
 /** The StorageEpoch boundary the fixture seeds, UTC. */
 const CFX_BOUNDARY = '2026-06-01 00:00:00';
 /** Rows per class, see the file header. */
@@ -181,7 +180,7 @@ function cfxBuild()
     $pdo = wsafePdo($name);
     $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
     foreach ($manifest['tables'] as $table) {
-        $pdo->exec($table['create']);
+        $pdo->exec(portableCreate($pdo, $table['create']));
     }
     cfxApplyConstraints($pdo, $name);
     cfxSeed($pdo, $manifest);

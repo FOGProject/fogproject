@@ -52,7 +52,7 @@ directoryTestBindPdodb($pdo);
 // CREATE is IF NOT EXISTS, so the tables directory-db.php built stay.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($GLOBALS['manifest']['tables'] as $spec) {
-    $pdo->exec($spec['create']);
+    $pdo->exec(portableCreate($pdo, $spec['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $t = new FogChecks();
@@ -164,7 +164,7 @@ $settingsCache = [
 FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsCache);
 FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
 $pdo->exec('DROP TABLE IF EXISTS hostMAC');
-$pdo->exec($GLOBALS['manifest']['tables']['hostMAC']['create']);
+$pdo->exec(portableCreate($pdo, $GLOBALS['manifest']['tables']['hostMAC']['create']));
 $pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary,hmPending) VALUES (201,'02:46:00:00:02:01',1,0)");
 $stateRow = function () use ($pdo) {
     return $pdo->query('SELECT hdRejoinConfig, hdRejoinState FROM hostDirectory WHERE hdHostID = 201')->fetch(\PDO::FETCH_NUM);
@@ -256,7 +256,7 @@ $t->check(
 $settingsCache['FOG_DIRECTORY_PLACEMENT_ENABLED'] = ['value' => '1'];
 FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsCache);
 $pdo->exec('DROP TABLE IF EXISTS hostFactState');
-$pdo->exec($GLOBALS['manifest']['tables']['hostFactState']['create']);
+$pdo->exec(portableCreate($pdo, $GLOBALS['manifest']['tables']['hostFactState']['create']));
 $pdo->exec(
     "UPDATE hosts SET hostADOU = 'OU=Managed,DC=corp,DC=example' WHERE hostID = 201"
 );

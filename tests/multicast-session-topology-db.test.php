@@ -117,8 +117,8 @@ function linkStatements(RealLinkDb $fake, int $from)
 }
 
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['hostNetworkNeighbor']['create']);
-$pdo->exec($manifest['tables']['hostMAC']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostNetworkNeighbor']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostMAC']['create']));
 
 // Host 21: the primary MAC is upper case in hostMAC, lower case in the
 // report. A "No LLDP heard" row comes first (lower hnnID), then the heard one.

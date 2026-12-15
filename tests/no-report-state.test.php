@@ -131,7 +131,7 @@ if (0 !== stripos($create, 'CREATE TEMPORARY TABLE')) {
     fwrite(STDERR, "FAIL: refusing a non-TEMPORARY CREATE for taskStates.\n");
     exit(1);
 }
-$pdo->exec($create);
+$pdo->exec(portableCreate($pdo, $create));
 
 // An administrator's state already holds id 7 (what the old seed used).
 $pdo->exec(

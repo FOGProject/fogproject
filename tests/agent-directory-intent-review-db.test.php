@@ -29,7 +29,7 @@ use FOG\Agent\DirectoryRejoin;
 // The audit row needs its table: build what is missing.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 

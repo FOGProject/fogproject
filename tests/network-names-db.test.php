@@ -134,7 +134,8 @@ $t->check(
         return 0 === stripos($c['COLUMN_TYPE'], 'enum');
     })
     && 'YES' === $byName['nnrRequestedBy']['IS_NULLABLE'] && 'YES' === $byName['nnrDoneAt']['IS_NULLABLE']
-    && "'pending'" === $byName['nnrState']['COLUMN_DEFAULT'] && "'add'" === $byName['nnrAction']['COLUMN_DEFAULT']
+    // MariaDB reports a string default quoted ('pending'); MySQL reports it bare (pending).
+    && 'pending' === trim($byName['nnrState']['COLUMN_DEFAULT'], "'") && 'add' === trim($byName['nnrAction']['COLUMN_DEFAULT'], "'")
     && 'varchar(253)' === $byName['nnrName']['COLUMN_TYPE']
 );
 

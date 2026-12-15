@@ -1291,7 +1291,7 @@ $t->check(
 // ---------------------------------------------------------------------------
 if (!$sqlite) {
     $manifest = require $repo . '/packages/web/commons/schema-expected.php';
-    $pdo->exec($manifest['tables']['images']['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables']['images']['create']));
     // The Image model answers from this table, through the fake's responder.
     $fakeDb->responder = function ($sql, $binds) use ($pdo) {
         // The model's load joins four more tables; the keep number is a

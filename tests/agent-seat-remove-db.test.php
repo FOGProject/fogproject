@@ -65,7 +65,7 @@ $t = new FogChecks();
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $table => $spec) {
     if (!empty($spec['create'])) {
-        $pdo->exec($spec['create']);
+        $pdo->exec(portableCreate($pdo, $spec['create']));
     }
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');

@@ -142,9 +142,9 @@ $t->check(
 // did the same, and the test passed while the page failed on every real
 // server, where the column is `taskStateID` (#2313 phase 6).
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['hosts']['create']);
-$pdo->exec($manifest['tables']['tasks']['create']);
-$pdo->exec($manifest['tables']['hostMAC']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hosts']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostMAC']['create']));
 $pdo->exec(
     "INSERT INTO `hosts` (`hostName`,`hostIP`) VALUES ('labpc01','10.0.0.5'),('labpc02','10.0.0.6'),('noip','')"
 );

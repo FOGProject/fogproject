@@ -32,7 +32,7 @@ $t = new FogChecks();
 // The poll route loads a Host and reads the client module switches.
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $pdo->exec('DELETE FROM tasks');

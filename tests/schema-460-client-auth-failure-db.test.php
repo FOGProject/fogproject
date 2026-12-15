@@ -82,7 +82,7 @@ $pre = preg_replace(
     'CREATE TEMPORARY TABLE',
     $pre
 );
-$pdo->exec($pre);
+$pdo->exec(portableCreate($pdo, $pre));
 
 // Required AFTER boot, as the step 450 and 458 tests do.
 require __DIR__ . '/lib/fog-schema-collector.php';
@@ -118,7 +118,9 @@ foreach ($manifest['tables']['hosts']['columns'] as $name => $definition) {
     if (!isset($added[$name])) {
         continue;
     }
-    if (false === strpos($shown, "`$name` $definition")) {
+    // MySQL's SHOW CREATE TABLE quotes a numeric default (DEFAULT '0'); MariaDB does not.
+    $quoted = preg_replace('/DEFAULT (\d+)/', "DEFAULT '\$1'", $definition);
+    if (false === strpos($shown, "`$name` $definition") && false === strpos($shown, "`$name` $quoted")) {
         $failures[] = "$name: the server made something other than the manifest's '$definition'";
     }
 }

@@ -47,7 +47,8 @@ $pdo->exec("CREATE DATABASE `$db`");
 $pdo->exec("USE `$db`");
 
 // The old shape: varchar(25), the index, and longtext NOT NULL DEFAULT ''.
-$pdo->exec(
+$pdo->exec(portableCreate(
+    $pdo,
     'CREATE TABLE `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, '
     . '`hostName` varchar(16) NOT NULL, '
     . "`hostDesc` longtext NOT NULL DEFAULT '', "
@@ -56,7 +57,7 @@ $pdo->exec(
     . 'PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), '
     . 'KEY `new_index1` (`hostIP`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 '
     . 'COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC'
-);
+));
 $pdo->exec("INSERT INTO `hosts` (`hostName`, `hostIP`) VALUES ('h1', '10.0.0.5')");
 
 // Required AFTER boot, as the step 450 test does.

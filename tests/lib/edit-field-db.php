@@ -25,7 +25,6 @@ use FOG\Items\User;
 
 require_once __DIR__ . '/fog-test-harness.php';
 require_once __DIR__ . '/pages-filter-input-fixture.php';
-
 /**
  * What a page throws instead of sending its terminal response.
  */
@@ -95,7 +94,7 @@ function efdBoot($label)
     $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
     foreach ($manifest['tables'] as $spec) {
         if (!empty($spec['create'])) {
-            $pdo->exec($spec['create']);
+            $pdo->exec(portableCreate($pdo, $spec['create']));
         }
     }
     $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'field-tester', 'x')");

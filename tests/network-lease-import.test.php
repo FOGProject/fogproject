@@ -397,8 +397,8 @@ foreach (eval('return ' . $m[1] . ';') as $sql) {
     $pdo->exec($sql);
 }
 $manifest = require $web . '/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['hosts']['create']);
-$pdo->exec($manifest['tables']['hostMAC']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hosts']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostMAC']['create']));
 $pdo->exec("INSERT INTO `hosts` (`hostName`,`hostIP`) VALUES ('labpc01','10.0.0.5')");
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`) VALUES (1,'02:00:00:aa:bb:01')");
 
@@ -549,7 +549,7 @@ $t->check(
 );
 
 // The storage node names an import may not take.
-$pdo->exec($manifest['tables']['nfsGroupMembers']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['nfsGroupMembers']['create']));
 $pdo->exec(
     "INSERT INTO `nfsGroupMembers` (`ngmMemberName`,`ngmHostname`,`ngmGroupID`,`ngmRootPath`,`ngmFTPPath`,`ngmUser`,`ngmPass`)"
     . " VALUES ('DefaultMember','10.0.0.9',1,'/images','/images','u','p'),"
@@ -573,8 +573,8 @@ $t->check(
 // The scope filter of the topology page ignores the imported rows. A scope
 // is one of FOG's own DHCP scopes, so a lease an external server pushed in
 // its range does not put the neighbor in the filter.
-$pdo->exec($manifest['tables']['networkScopes']['create']);
-$pdo->exec($manifest['tables']['hostNetworkNeighbor']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['networkScopes']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostNetworkNeighbor']['create']));
 $pdo->exec(
     "INSERT INTO `networkScopes` (`nsName`,`nsKind`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`)"
     . " VALUES ('lab','dhcp','10.50.0.0',24,'10.50.0.10','10.50.0.200')"

@@ -131,7 +131,7 @@ foreach ($tables as $table) {
         fwrite(STDERR, "FAIL: $table is not in schema-expected.php\n");
         exit(1);
     }
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 // A log of the nsEnabled each INSERT carried. A row that is inserted enabled
 // and disabled a moment later ends up off, so only the INSERT shows it.

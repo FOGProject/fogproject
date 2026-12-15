@@ -115,6 +115,15 @@ $pass = ($pass === false) ? '' : $pass;
 // Per-run name (#2532).
 $db = 'fog_view_default_screen_test_' . getmypid();
 
+// portableCreate() needs the real SchemaReconciler. Load it BEFORE the
+// collector, whose autoloader would stub it, then drop boot()'s autoloader as
+// schema-executes.test.php does (the collector stubs every FOG class).
+require_once __DIR__ . '/lib/fog-test-harness.php';
+FogTestHarness::boot('view-default-screen');
+class_exists(\FOG\Db\SchemaReconciler::class, true);
+foreach (spl_autoload_functions() as $loader) {
+    spl_autoload_unregister($loader);
+}
 require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps($schemaFile, $db, PHP_INT_MAX);
 
@@ -172,7 +181,7 @@ foreach ($cases as $label => $case) {
     $pdo->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $db));
     $pdo->exec(sprintf('CREATE DATABASE `%s`', $db));
     $pdo->exec(sprintf('USE `%s`', $db));
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
     if ($before !== null) {
         $ins = $pdo->prepare(
             'INSERT INTO `globalSettings` '

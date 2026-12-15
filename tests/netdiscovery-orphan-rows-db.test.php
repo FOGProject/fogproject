@@ -62,8 +62,8 @@ $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
 $manifest = require $web . '/commons/schema-expected.php';
-$pdo->exec($manifest['tables']['hostNetworkNeighbor']['create']);
-$pdo->exec($manifest['tables']['hostNetworkConnection']['create']);
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostNetworkNeighbor']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostNetworkConnection']['create']));
 $pdo->exec('CREATE TABLE `hosts` (`hostID` int NOT NULL, PRIMARY KEY (`hostID`))');
 $pdo->exec('INSERT INTO `hosts` (`hostID`) VALUES (12)');
 // Host 12 is alive. Host 99 was deleted before the cascade named these tables.

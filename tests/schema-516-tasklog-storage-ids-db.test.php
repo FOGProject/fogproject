@@ -66,8 +66,8 @@ $failures = [];
 if ($oldTaskLog === $manifest['tables']['taskLog']['create']) {
     $failures[] = 'the manifest taskLog create has no storage columns to remove';
 }
-$pdo->exec($oldTaskLog);
-$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec(portableCreate($pdo, $oldTaskLog));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['tasks']['create']));
 
 // Required AFTER boot, as the step 450 test does.
 require __DIR__ . '/lib/fog-schema-collector.php';
@@ -224,7 +224,7 @@ foreach ([1, 2] as $run) {
             . "AND COLUMN_NAME = '$column'"
         )->fetch(\PDO::FETCH_ASSOC);
         if (($col['COLUMN_TYPE'] ?? '') !== 'int(11)' || ($col['IS_NULLABLE'] ?? '') !== 'YES'
-            || !in_array($col['COLUMN_DEFAULT'] ?? 'x', [null, 'NULL'], true)
+            || !in_array($col['COLUMN_DEFAULT'] ?? null, [null, 'NULL'], true) // MySQL reports NULL, MariaDB 'NULL'
         ) {
             $failures[] = "run $run: $column is " . var_export($col, true);
         }

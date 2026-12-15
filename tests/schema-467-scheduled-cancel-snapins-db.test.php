@@ -72,7 +72,7 @@ $pre = preg_replace(
     'CREATE TEMPORARY TABLE',
     $pre
 );
-$pdo->exec($pre);
+$pdo->exec(portableCreate($pdo, $pre));
 
 // Rows that exist before the step: types 1 Deploy, 2 Capture, 8 Multicast,
 // 16 Capture - Debug.
@@ -115,7 +115,9 @@ try {
 
 $shown = (string)$pdo->query('SHOW CREATE TABLE `scheduledTasks`')->fetch(\PDO::FETCH_NUM)[1];
 $definition = $manifest['tables']['scheduledTasks']['columns']['stCancelSnapins'] ?? '';
-if (false === strpos($shown, "`stCancelSnapins` $definition")) {
+// MySQL's SHOW CREATE TABLE quotes a numeric default (DEFAULT '0'); MariaDB does not.
+$quoted = preg_replace('/DEFAULT (\d+)/', "DEFAULT '\$1'", $definition);
+if (false === strpos($shown, "`stCancelSnapins` $definition") && false === strpos($shown, "`stCancelSnapins` $quoted")) {
     $failures[] = "the server made something other than the manifest's '$definition'";
 }
 

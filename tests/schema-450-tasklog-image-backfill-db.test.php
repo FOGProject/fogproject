@@ -45,7 +45,7 @@ $pdo->exec("USE `$db`");
 // The three tables the step joins, as the release ships them.
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 foreach (['taskLog', 'tasks', 'images'] as $table) {
-    $pdo->exec($manifest['tables'][$table]['create']);
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 
 // Required AFTER boot, so FOG's own autoloader answers TaskType and TaskLog

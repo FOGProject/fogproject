@@ -231,7 +231,7 @@ foreach (['groups', 'groupMembers', 'hosts'] as $table) {
         fwrite(STDERR, "FAIL: refusing a non-TEMPORARY CREATE for $table.\n");
         exit(1);
     }
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
 }
 $db->pdo = $pdo;
 

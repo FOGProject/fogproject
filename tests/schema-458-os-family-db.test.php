@@ -49,13 +49,14 @@ $pdo->exec("CREATE DATABASE `$db`");
 $pdo->exec("USE `$db`");
 
 // The os table before step 458.
-$pdo->exec(
+$pdo->exec(portableCreate(
+    $pdo,
     'CREATE TABLE IF NOT EXISTS `os` ( `osID` mediumint(9) NOT NULL '
     . 'AUTO_INCREMENT, `osName` varchar(30) NOT NULL, `osDescription` text '
     . 'NOT NULL DEFAULT \'\', PRIMARY KEY (`osID`), UNIQUE KEY `osName` '
     . '(`osName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 '
     . 'COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC'
-);
+));
 
 // Required AFTER boot, as the step 450 test does.
 require __DIR__ . '/lib/fog-schema-collector.php';

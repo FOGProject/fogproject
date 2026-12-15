@@ -80,7 +80,7 @@ foreach ($manifest['tables'] as $table => $spec) {
     if ('snapins' === $table) {
         $create = str_replace(" `sOS` varchar(20) NOT NULL DEFAULT '',", '', $create);
     }
-    $pdo->exec($create);
+    $pdo->exec(portableCreate($pdo, $create));
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $t->check('premise: snapins has no sOS before the step', 0 === count($pdo->query("SHOW COLUMNS FROM snapins LIKE 'sOS'")->fetchAll()));
@@ -133,7 +133,7 @@ $rerun = array_values(array_filter($step, static function ($sql) {
 $pdo->exec($rerun[0]);
 $t->check('migration: a re-run adds nothing', 2 === (int)$pdo->query('SELECT COUNT(*) FROM hostAgents')->fetchColumn());
 $t->check('migration: the hosts mirror columns stay', $fpA === $pdo->query('SELECT hostAgentFingerprint FROM hosts WHERE hostID=1')->fetchColumn());
-$t->check('migration: snapins gets sOS defaulting to any OS', "''" === (string)$pdo->query("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='snapins' AND COLUMN_NAME='sOS'")->fetchColumn());
+$t->check('migration: snapins gets sOS defaulting to any OS', in_array($pdo->query("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='snapins' AND COLUMN_NAME='sOS'")->fetchColumn(), ["''", ''], true)); // MariaDB reports the empty default quoted, MySQL bare
 
 // The pre-existing rows are not part of the cases below.
 $pdo->exec('DELETE FROM hostAgents');

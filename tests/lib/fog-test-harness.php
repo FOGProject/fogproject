@@ -39,6 +39,10 @@ use FOG\Base\FOGCore;
 use FOG\Base\HookManager;
 use FOG\Items\User;
 
+// portableCreate(): every DB fixture that executes a manifest CREATE needs it,
+// and every one of them already includes this file.
+require_once __DIR__ . '/portable-create.php';
+
 /**
  * One prepared statement's worth of canned rows.
  */
