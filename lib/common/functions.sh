@@ -2242,6 +2242,47 @@ schemaStepCount() {
     [[ -z $count || $count -lt 1 ]] && return 0
     printf '%s' "$count"
 }
+# The named schema step IDs in the text on stdin, in file order (#2894).
+#
+# commons/schema-named.php lists each step as an `'id' => 'gh123-slug',` line.
+# Only an ID that fits Schema::NAMED_ID_PATTERN and its 64 character limit
+# is printed, so nothing else a file holds can reach a shell or a query. A
+# comment never matches: its lines start with `*`.
+schemaNamedIdsFromText() {
+    sed -n "s/^[[:space:]]*'id' => '\([a-z][a-z0-9-]*\)',\{0,1\}[[:space:]]*\$/\1/p" \
+        | grep -E '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' \
+        | awk 'length($0) <= 64' \
+        || true
+}
+# The named step IDs this release carries. Empty when it carries none, or the
+# file cannot be read.
+schemaNamedIds() {
+    [[ -r $webdirdest/commons/schema-named.php ]] || return 0
+    schemaNamedIdsFromText < $webdirdest/commons/schema-named.php
+}
+# The named step IDs the database has recorded, one on each line. Returns 1
+# when the probe cannot run (external database mode, credentials we do not
+# hold, a query that fails -- the ledger table is created by the first
+# deploy). Success with no output means the ledger is empty. Callers must
+# treat a failure as "unknown", never as "empty".
+schemaNamedAppliedInDB() {
+    [[ ${DB_external} == yes ]] && return 1
+    [[ -z $sqloptionsuser ]] && return 1
+    $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT snsID FROM \`${DB_name}\`.\`schemaNamedSteps\`" 2>/dev/null
+}
+# Whether every named step this release carries is recorded in the database.
+# 0 = all recorded, or the release carries none. 1 = one is missing, or the
+# ledger cannot be read (the same "unknown is work" rule as below).
+schemaNamedStepsDone() {
+    local ids=$(schemaNamedIds)
+    [[ -z $ids ]] && return 0
+    local applied id
+    applied=$(schemaNamedAppliedInDB) || return 1
+    for id in $ids; do
+        grep -qxF -- "$id" <<<"$applied" || return 1
+    done
+    return 0
+}
 # Whether every indexed migration step this release carries is already applied.
 #
 # 0 = nothing indexed left to run. 1 = there is work, OR either number is
@@ -2258,7 +2299,9 @@ schemaStepCount() {
 schemaIndexedStepsDone() {
     local expected=$(schemaStepCount)
     local deployed=$(schemaVersionInDB)
-    [[ -n $expected && -n $deployed && $deployed -ge $expected ]]
+    [[ -n $expected && -n $deployed && $deployed -ge $expected ]] || return 1
+    # A named step (#2894) is work too, and it never moves the version.
+    schemaNamedStepsDone
 }
 # The answer to a yes/no prompt, with the things a terminal adds removed:
 # a carriage return, and leading or trailing whitespace. Lowercased so a
@@ -2314,8 +2357,22 @@ verifySchemaDeploy() {
     fi
     dots "Verifying database schema"
     if [[ $deployed -ge $expected ]]; then
-        echo "Done"
-        return 0
+        # The named steps (#2894) never move the version, so the ledger is the
+        # proof for them. A release with none passes here.
+        if schemaNamedStepsDone; then
+            echo "Done"
+            return 0
+        fi
+        echo "Failed!"
+        echo
+        echo "   The database schema is at version ${deployed}, but this release"
+        echo "   carries named schema steps that the database has not recorded."
+        echo "   The update did not complete, so FOG will not work correctly."
+        echo
+        echo "   Re-run this installer once the cause is resolved."
+        echo
+        [[ -z $exitFail ]] && exit 1
+        return 1
     fi
     echo "Failed!"
     echo
@@ -2363,6 +2420,37 @@ printSchemaStepWarnings() {
         printed=1
     done
     [[ $printed -eq 1 ]] && echo " * See https://docs.fogproject.org/kb/troubleshooting/schema-step-applied-from-different-code"
+    return 0
+}
+# Print the findings of the named step line the schema page returns (#2894):
+#   FOG_SCHEMA_NAMED pending=gh1-a,gh2-b unknown=gh9-newer
+# An ID in "unknown" is recorded in this database, but this release does not
+# carry it: the database ran newer code, and the page ran nothing against it.
+# That fails the deploy. An ID in "pending" is one the page did not run. The
+# installer writes its own English. The line is data from a server: only an ID
+# that fits the pattern reaches the output, and nothing runs it.
+# $1: the line. Empty prints nothing.
+# Returns 1 when the "unknown" field holds anything, else 0.
+printSchemaNamedCheck() {
+    local namedcheck="${1:-}"
+    [[ -z $namedcheck ]] && return 0
+    local pending="${namedcheck#*pending=}"
+    pending="${pending%% *}"
+    local unknown="${namedcheck#*unknown=}"
+    unknown="${unknown%% *}"
+    local -a pendingids=() unknownids=()
+    IFS=',' read -ra pendingids <<< "$pending"
+    IFS=',' read -ra unknownids <<< "$unknown"
+    local id
+    for id in ${pendingids[@]+"${pendingids[@]}"}; do
+        [[ $id =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#id} -le 64 ]] || continue
+        echo " * WARNING: schema step ${id} was not applied."
+    done
+    for id in ${unknownids[@]+"${unknownids[@]}"}; do
+        [[ $id =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#id} -le 64 ]] || continue
+        echo " * ERROR: schema step ${id} is recorded in this database, but this release does not carry it. The database ran newer code, so the schema update ran nothing."
+    done
+    [[ -n $unknown ]] && return 1
     return 0
 }
 updateDB() {
@@ -2458,6 +2546,9 @@ updateDB() {
             # status, where the operator sees it.
             local stepcheck
             stepcheck=$(grep -o 'FOG_SCHEMA_STEPS [^"\\]*' "$schemabody" 2>/dev/null | head -n 1)
+            # The named step line (#2894), read the same way.
+            local namedcheck
+            namedcheck=$(grep -o 'FOG_SCHEMA_NAMED [^"\\]*' "$schemabody" 2>/dev/null | head -n 1)
             rm -f "$schemabody"
             # 300, not 400: with no -L a redirect is the final answer, and the
             # schema page never ran.
@@ -2508,10 +2599,24 @@ updateDB() {
                     exit $schemarc
                     ;;
             esac
+            # A database that holds a named step this release does not carry
+            # ran newer code. The page answered 409 and ran nothing, so say
+            # which steps and stop, before errorStat's generic banner.
+            local namedout namedrc=0
+            namedout=$(printSchemaNamedCheck "$namedcheck") || namedrc=$?
+            if [[ $namedrc -ne 0 ]]; then
+                echo "Failed!"
+                echo
+                echo "$namedout"
+                echo " * Full error in $error_log"
+                echo
+                exit 1
+            fi
             errorStat $schemarc
             if [[ -n $stepcheck ]]; then
                 printSchemaStepWarnings "$stepcheck"
             fi
+            [[ -n $namedout ]] && echo "$namedout"
             ;;
         *)
             echo

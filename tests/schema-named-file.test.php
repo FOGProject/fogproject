@@ -40,6 +40,21 @@ $t->check(
 );
 $t->check('every shipped ID matches the pattern', count(Schema::namedIds()) === count(Schema::namedSteps()));
 
+// The installer and revertupdate.sh read the IDs as text
+// (schemaNamedIdsFromText() in lib/common/functions.sh): an `'id' => '...'`
+// line of its own. A step written another way is one they do not see, so the
+// file must keep that shape and the text read must equal namedIds().
+$text = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema-named.php');
+preg_match_all(
+    "/^[ \\t]*'id' => '([a-z][a-z0-9]*(?:-[a-z0-9]+)*)',?[ \\t]*\$/m",
+    $text,
+    $found
+);
+$t->check(
+    'the installer text read of the shipped file equals namedIds()',
+    $found[1] === Schema::namedIds()
+);
+
 // isValidNamedId().
 foreach (['gh2894-x', 'a', 'a1', 'gh1-a-b-2', str_repeat('a', 64)] as $good) {
     $t->check("valid ID: $good", Schema::isValidNamedId($good));
