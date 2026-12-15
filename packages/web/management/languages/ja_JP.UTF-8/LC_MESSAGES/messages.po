@@ -2407,6 +2407,18 @@ msgstr "ファイルを読み取れません"
 msgid "Archive file does not match the expected one"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "ファイルを読み取れません"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "インポートに失敗しました！"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "ファイルを読み取れません"
@@ -2414,6 +2426,10 @@ msgstr "ファイルを読み取れません"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "ファイルを読み取れません"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2456,10 +2472,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "インポートに失敗しました！"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -20084,6 +20107,10 @@ msgstr "approve は CSR に署名し、証明書をホストに紐付けて保�
 
 msgid "architecture not recorded"
 msgstr "アーキテクチャが記録されていません"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "アーカイブに %s が含まれていません。"
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"

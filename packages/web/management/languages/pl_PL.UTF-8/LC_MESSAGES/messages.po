@@ -2425,6 +2425,18 @@ msgstr "nie można odczytać pliku"
 msgid "Archive file does not match the expected one"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 
+#, php-format
+msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claim could not start for %s"
+msgstr "nie można odczytać pliku"
+
+#, fuzzy, php-format
+msgid "Archive folder claim started for %s"
+msgstr "Import nie powiódł się!"
+
 #, fuzzy
 msgid "Archive folder claimed by another FOG server"
 msgstr "nie można odczytać pliku"
@@ -2432,6 +2444,10 @@ msgstr "nie można odczytać pliku"
 #, php-format
 msgid "Archive folder claimed by another FOG server (%1$s): %2$s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archive folder claimed on %s"
+msgstr "nie można odczytać pliku"
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -2475,10 +2491,17 @@ msgstr ""
 msgid "Archive step failed for %s"
 msgstr "Import nie powiódł się!"
 
+#, php-format
+msgid "Archive step skipped on %s: no .mntcheck file (is the storage mounted?)"
+msgstr ""
+
 msgid "Archive step skipped: the FOG_UUID setting gives no folder name"
 msgstr ""
 
 msgid "Archive step skipped: this machine has no id"
+msgstr ""
+
+msgid "Archive step: the image keep numbers cannot be read; the archive counts as off this pass"
 msgstr ""
 
 msgid "Archive stopped: the service is gone"
@@ -19962,6 +19985,10 @@ msgstr "Zatwierdzenie (approve) podpisuje CSR, wiąże certyfikat z komputerem i
 
 msgid "architecture not recorded"
 msgstr "nie zapisano architektury"
+
+#, fuzzy, php-format
+msgid "archive claim of %s"
+msgstr "Archiwum nie zawiera %s."
 
 #, php-format
 msgid "archive of generation %1$d of image ID %2$d on %3$s"
