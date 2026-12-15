@@ -15,7 +15,9 @@
  * the UTC storage boundary), SNAP_V1_SQL=1 (the error log names every
  * statement), SNAP_V1_TASKTYPES=1 (task type 1 exists), SNAP_V1_WRITES=1 (the error log names the bound values of every
  * INSERT and UPDATE) and SNAP_V1_BINDS=1 (the error log names every value a
- * list query bound).
+ * list query bound). SNAP_V1_TEXTIDS=1 makes an integer column arrive as
+ * text. SNAP_V1_SAVEDFILTERS=1 gives the user two saved filters, the first
+ * modified at SNAP_V1_SFMODIFIED.
  *
  * DB-free. Not a test: tests/run-all.sh runs only tests/*.test.*.
  */
@@ -137,11 +139,25 @@ function apiRouteRigHook($db)
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     // The fake answers no LIMIT: a paged case names how many rows it returns.
     $db->pdo->rowCount = '' !== (string)getenv('SNAP_V1_ROWS') ? (int)getenv('SNAP_V1_ROWS') : 2;
-    $db->pdo->rowFactory = function ($cols, $n) use ($over) {
+    // SNAP_V1_TEXTIDS=1: an integer column arrives as text, as the PDO
+    // driver answers it on PHP 7.4. The names, ids and unisearch cases need
+    // it: without it the fake already answers an int and no test can fail.
+    $textIds = '1' === (string)getenv('SNAP_V1_TEXTIDS');
+    $db->pdo->rowFactory = function ($cols, $n) use ($over, $textIds) {
         $row = FogFakePdo::defaultRow($cols, $n);
         foreach ($over as $col => $value) {
             if (array_key_exists($col, $row)) {
                 $row[$col] = $value;
+            }
+        }
+        if ($textIds) {
+            foreach ($row as $col => $value) {
+                if (is_int($value)) {
+                    $row[$col] = (string)$value;
+                } elseif (1 === preg_match('/^(\w*ID|\w*Id|id)$/', (string)$col)) {
+                    // A key column the default row marks as text (users.uId).
+                    $row[$col] = (string)$n;
+                }
             }
         }
 
@@ -168,11 +184,32 @@ function apiRouteRigHook($db)
     $epoch = (string)getenv('SNAP_EPOCH');
     $writes = '1' === (string)getenv('SNAP_V1_WRITES');
     $taskTypes = '1' === (string)getenv('SNAP_V1_TASKTYPES');
-    $db->responder = function ($sql, $params) use ($base, $over, $keys, $epoch, $writes, $taskTypes) {
+    $db->responder = function ($sql, $params) use ($db, $base, $over, $keys, $epoch, $writes, $taskTypes, $textIds) {
         // SNAP_V1_TASKTYPES=1: task type 1 exists, so the task-type gate
         // (a permission per ttID) lets a task row through.
         if ($taskTypes && false !== strpos($sql, 'FROM `taskTypes`')) {
             return [['ttID' => 1, 'ttName' => 'Deploy']];
+        }
+        // SNAP_V1_SAVEDFILTERS=1: the caller's saved filters. The first
+        // was modified at SNAP_V1_SFMODIFIED, the second never (NULL).
+        if ('1' === (string)getenv('SNAP_V1_SAVEDFILTERS')
+            && false !== strpos($sql, 'FROM `savedFilters` f')
+        ) {
+            $stamp = '' !== (string)getenv('SNAP_V1_SFMODIFIED')
+                ? (string)getenv('SNAP_V1_SFMODIFIED')
+                : '2026-12-10 09:30:00';
+            $row = [
+                'sfID' => '1', 'sfUserID' => '1', 'sfName' => 'mine',
+                'sfValue' => 'v', 'sfModifiedTime' => $stamp,
+                'creatorName' => 'tom', 'viaUser' => '0', 'viaGroup' => '0',
+                'viaRole' => '0'
+            ];
+
+            return [
+                $row,
+                ['sfID' => '2', 'sfName' => 'never', 'sfModifiedTime' => null]
+                    + $row
+            ];
         }
         // SNAP_EPOCH: the row StorageEpoch reads.
         if ('' !== $epoch && false !== strpos($sql, 'FROM `storageEpoch`')) {
@@ -191,6 +228,23 @@ function apiRouteRigHook($db)
             && 1 !== preg_match('/`(hookEvents|auditLog|auditChange)`/', $sql)
         ) {
             error_log('WRITE ' . json_encode($params));
+        }
+        // SNAP_V1_TEXTIDS=1: the id and name (or one column) selects of
+        // names(), ids() and unisearch() answer two rows. The fake answers
+        // nothing for them otherwise. A configuration read puts a space
+        // after its comma and does not match.
+        if ($textIds
+            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', $sql, $m)
+            && 'hookEvents' !== $m[2]
+            && false === strpos($sql, 'COUNT(')
+        ) {
+            $rows = [];
+            $cols = explode(',', str_replace('`', '', $m[1]));
+            for ($n = 1; $n <= 2; $n++) {
+                $rows[] = call_user_func($db->pdo->rowFactory, $cols, $n);
+            }
+
+            return $rows;
         }
         if (null !== $keys
             && false !== strpos($sql, 'FROM `' . $keys[0] . '`')

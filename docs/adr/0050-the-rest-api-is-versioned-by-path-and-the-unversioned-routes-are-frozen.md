@@ -8,6 +8,9 @@ marked **provisional** wait for review.
 Amended 2026-12-12 (section 9): v1 also carries the data-layer corrections,
 in 1.7.2. v1 is frozen from 1.7.2 on.
 
+Amended 2026-12-14: v1 also types the values of names, ids, unisearch and
+saved filters (scorecard row 13). See the amendment below.
+
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in
@@ -38,6 +41,38 @@ unversioned route keeps its answer.
 for the same reason, and the unversioned route stays at 400 (scorecard gap 29).
 `Route::$serverOwnedFields` lists `hostID` for hostdirectory
 (`Route.php:949`), and `HostDirectory::$databaseFieldsRequired` requires it.
+
+**Scope of the v1 data layer (P3-1), widened.** From 2026-12-14 (scorecard row
+13), names, ids, unisearch and `system/savedfilters` type their stored values
+as a list does. Their keys and envelopes do not change. This replaces the sentence
+in section 9 that says these routes "keep the 1.x bodies". Only `count`,
+`system/status`, `system/info` and the rest of `system/*` keep the unversioned
+bodies. `count` already answers an integer. The rest hold no stored values.
+
+- `names`: `id` is an integer. `name` is typed by its column.
+  `Route::names()` arms the shaping after the rows are built.
+- `ids`: each scalar is typed by the column that `getField` selects.
+  `Route::ids()` arms the shaping as its last statement. It runs after the
+  setting-value drop and after both refusals, so a refused request is never
+  shaped. A call that selects several fields is internal and is not shaped.
+- `unisearch`: each bucket row is typed by the class that bucket queried, so
+  the `ipxe` bucket uses `pxemenuoptions`. `_query`, `_lang` and `_results`
+  stay as they are. `Route::unisearch()` arms the shaping only when the
+  dispatched route is `unisearch`, because `FOGPage::unisearch()` calls it in
+  process.
+- `savedfilters`: `modified` is an RFC 3339 instant in UTC, or null.
+  `sharedBy` stays an empty string.
+
+The arms are the `_armV1()` calls in `Route::names()`, `Route::ids()`,
+`Route::unisearch()` and `Route::savedfilters()` (GET and POST).
+
+`getIds()` and `getNames()` run inside other reads. They never arm, so the arm
+of the outer read survives. `Route::_v1Shape()` hands these four kinds to
+`Route::_v1ValuesOnly()`, which changes values and adds or drops no key.
+`V1Shape` is unchanged. The v1 document adds `NamedId`, `NamedIdList` and
+`UnisearchResult`, and types `savedFilter.modified`. The unversioned routes and
+the unversioned document do not move. `tests/api-v1-golden.test.php` and
+`tests/openapi-unversioned-frozen.test.php` pin both.
 
 ## Context
 
@@ -267,7 +302,9 @@ shapes. The build fixed these points.
   entity list is `list`, `/{class}/search/{item}`, `/{class}/current` and
   `/pendingmacs`. The last three get the shape but not `sort`, `fields` or
   `cursor`. The `count`, `names`, `ids` and `unisearch` routes and
-  `system/*` keep the 1.x bodies. One choke point, `Route::printer()`, shapes a body.
+  `system/*` keep the 1.x bodies. (Amended 2026-12-14: names, ids, unisearch
+  and `system/savedfilters` now type their values. See the amendment at the top.)
+  One choke point, `Route::printer()`, shapes a body.
   It shapes only a v1 request, a status below 400, and a route that armed
   it.
 - **Time zones (P3-3).** A TIMESTAMP is UTC once the UTC boundary exists.
