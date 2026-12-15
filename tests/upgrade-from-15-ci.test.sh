@@ -47,7 +47,7 @@
 #   UP15_USER   default root
 #   UP15_PASS   default empty
 #   UP15_DB     default up15_ci_<pid> (dropped and recreated, dropped on exit)
-#   FROM_REF    default origin/stable
+#   FROM_REF    default the pin in tests/fixtures/upgrade-from-15-stable.ref
 #
 # Exit status 0 = pass or skip, 1 = fail.
 
@@ -66,7 +66,9 @@ DBPASS="${UP15_PASS:-}"
 # A per-run default: two runs at once on one server must not share a database
 # (#2532). CI sets UP15_DB itself, so it keeps its own name.
 DB="${UP15_DB:-up15_ci_$$}"
-FROM_REF="${FROM_REF:-origin/stable}"
+# The default is the same pinned 1.5 commit CI passes. origin/stable is the
+# 1.6 line now, so it has no 1.5 tree to upgrade from (#2896).
+FROM_REF="${FROM_REF:-$(tr -d '[:space:]' < "$REPO/tests/fixtures/upgrade-from-15-stable.ref")}"
 
 # The database is dropped first, so it must never be a real install's.
 case $DB in
