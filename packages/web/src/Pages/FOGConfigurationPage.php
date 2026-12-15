@@ -4417,9 +4417,7 @@ class FOGConfigurationPage extends FOGPage
         if (null !== $refusal) {
             // The backstop of generate() is a 403, the other refusals a 400.
             $this->_jsonExit(
-                APIToken::SUBSET_NOT_HELD === $token
-                    ? HTTPResponseCodes::HTTP_FORBIDDEN
-                    : HTTPResponseCodes::HTTP_BAD_REQUEST,
+                TokenIssueForm::refusalCode($token),
                 [
                     'error' => $refusal,
                     'title' => _('API Token Failed')

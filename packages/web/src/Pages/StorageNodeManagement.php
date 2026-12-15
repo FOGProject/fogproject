@@ -2194,10 +2194,12 @@ class StorageNodeManagement extends FOGPage
                     . 'FOG server stops working with this server in both '
                     . 'directions until you set its key to the server-wide '
                     . 'key with %s; its services pick the change up within '
-                    . '5 minutes.'
+                    . '5 minutes. Read the server-wide key on this server '
+                    . 'with %s.'
                 )
             ),
-            $cmd
+            $cmd,
+            '<code>php bin/fog-node-key.php --show</code>'
         );
         $actions = [
             'regenerate' => [_('Regenerate the node key'), $newKeyBody],

@@ -349,20 +349,14 @@ foreach ($pageCases as $c) {
     list($label, $caller, $target, $want) = $c;
     utgSeed($pdo);
     utgSignIn($caller);
-    if (201 === $want) {
-        // The success arm answers through self::jsonSend(), which the page
-        // stub cannot capture (it would print and exit). The allowed
-        // decision is asked of the helper the page calls, and the token
-        // itself is covered by the generate() cases below.
-        $t->check(
-            "user page Issue Token: $label: the helper allows it, with no DENIED row",
-            '' === \FOG\Util\TokenIssueForm::subsetDenial($caller, $target, 'apitoken.issued', 'x') && [] === utgDenied($pdo)
-        );
-        continue;
-    }
     list($status, $body) = utgIssueOnUserPage($target);
     $shown = $status . ' ' . ($body['error'] ?? '');
     $t->check("user page Issue Token: $label: $want [$shown]", $want === $status);
+    if (201 === $want) {
+        $t->check("user page Issue Token: $label: exactly one token row", 1 === utgTokenRows($pdo));
+        $t->check("user page Issue Token: $label: the token is in the body, no DENIED row", isset($body['token']) && [] === utgDenied($pdo));
+        continue;
+    }
     $t->check("user page Issue Token: $label: no token row", 0 === utgTokenRows($pdo));
     $t->check("user page Issue Token: $label: the subset message", UTG_REFUSAL === ($body['error'] ?? ''));
     $t->check("user page Issue Token: $label: one apitoken.issued DENIED row", 1 === count(utgDenied($pdo, 'apitoken.issued')));

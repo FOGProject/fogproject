@@ -170,6 +170,7 @@ The maintainer directed this change on 2026-12-14.
 - The target's permissions and sites must be inside the caller's.
 - These are the two subset checks of the impersonation gate.
 - A user's own token needs neither check.
-- Issue Token on the user page and the admin pane's issue-for-user follow the same rule.
+- Issue Token on the user page and Issue Token for another user in the admin pane follow the same rule.
+- OAuth client create, rotate and enable for another user follow it too.
 - `APIToken::generate()` enforces the rule as a backstop.
 - The REST API needs no gate. `user.token` is server-owned, so a write that changes it is refused.

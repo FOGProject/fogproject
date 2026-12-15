@@ -1529,6 +1529,19 @@ class UserManagement extends FOGPage
                 _('Pick at least one permission.')
             );
         }
+        // A client for ANOTHER user hands its secret holder that user's
+        // reach, so their permissions and sites must be inside the actor's.
+        // Refused before any write; self and a '*' holder pass.
+        $denial = TokenIssueForm::subsetDenial(
+            (int)self::$FOGUser->get('id'),
+            (int)$this->obj->get('id'),
+            Audit::OAUTH_CLIENT_CREATED,
+            (string)$this->obj->get('name'),
+            'oauthclient.create'
+        );
+        if ('' !== $denial) {
+            self::_oauthRefuse(HTTPResponseCodes::HTTP_FORBIDDEN, $denial);
+        }
         $made = OAuthClient::create(
             (int)$this->obj->get('id'),
             $name,
@@ -1598,7 +1611,7 @@ class UserManagement extends FOGPage
         $clients = $this->_oauthPosted();
         // Disabling hands nothing over; enabling follows the issuer rule.
         if ($enabled) {
-            $this->_oauthAssertMayHandOver($clients);
+            $this->_oauthAssertMayHandOver($clients, Audit::OAUTH_CLIENT_ENABLED);
         }
         foreach ($clients as $client) {
             if ($client->setEnabled($enabled)) {
@@ -1649,7 +1662,7 @@ class UserManagement extends FOGPage
                 _('Select one client to rotate.')
             );
         }
-        $this->_oauthAssertMayHandOver($clients);
+        $this->_oauthAssertMayHandOver($clients, Audit::OAUTH_CLIENT_ROTATED);
         $secret = $clients[0]->rotate();
         if (!is_string($secret)) {
             self::_oauthRefuse(
@@ -1750,12 +1763,15 @@ class UserManagement extends FOGPage
      * refusal writes an access.inline DENIED row through
      * Authorization::recordInlineDenied(), the writer refuses() uses.
      * Nothing is changed before the check ends: every client is tested first.
+     * A client bound to ANOTHER user also needs that user's permissions and
+     * sites inside the actor's (TokenIssueForm::subsetDenial()).
      *
-     * @param array $clients OAuthClient objects.
+     * @param array  $clients OAuthClient objects.
+     * @param string $type    The audit type of the subset refusal row.
      *
      * @return void
      */
-    private function _oauthAssertMayHandOver(array $clients)
+    private function _oauthAssertMayHandOver(array $clients, $type)
     {
         $actorPerms = Authorization::getPermissions(
             (int)self::$FOGUser->get('id')
@@ -1770,18 +1786,29 @@ class UserManagement extends FOGPage
                     $allowed = false;
                 }
             }
-            if ($allowed) {
-                continue;
+            if (!$allowed) {
+                Authorization::recordInlineDenied(
+                    'oauthclient.edit',
+                    'oauthclient',
+                    (int)$client->get('id')
+                );
+                self::_oauthRefuse(
+                    HTTPResponseCodes::HTTP_FORBIDDEN,
+                    _('You cannot rotate or enable a client that holds more than you do.')
+                );
             }
-            Authorization::recordInlineDenied(
-                'oauthclient.edit',
-                'oauthclient',
-                (int)$client->get('id')
+            // The permission checks above leave the SITE half: the bound
+            // user must not reach a site the actor does not.
+            $denial = TokenIssueForm::subsetDenial(
+                (int)self::$FOGUser->get('id'),
+                (int)$client->get('userID'),
+                $type,
+                (string)(new User((int)$client->get('userID')))->get('name'),
+                'oauthclient.edit'
             );
-            self::_oauthRefuse(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                _('You cannot rotate or enable a client that holds more than you do.')
-            );
+            if ('' !== $denial) {
+                self::_oauthRefuse(HTTPResponseCodes::HTTP_FORBIDDEN, $denial);
+            }
         }
     }
     /**
@@ -2163,14 +2190,12 @@ class UserManagement extends FOGPage
         // what to delete, and "(no name), never used" is not a decision
         // anybody will act on.
         if ('' === $name) {
-            self::jsonSend(
+            $this->_jsonExit(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => _('Give the token a name saying what it is for.'),
-                        'title' => _('API Token Failed')
-                    ]
-                )
+                [
+                    'error' => _('Give the token a name saying what it is for.'),
+                    'title' => _('API Token Failed')
+                ]
             );
         }
 
@@ -2200,14 +2225,12 @@ class UserManagement extends FOGPage
             (int)self::$FOGUser->get('id')
         );
         if (isset($access['error'])) {
-            self::jsonSend(
+            $this->_jsonExit(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => $access['error'],
-                        'title' => _('API Token Failed')
-                    ]
-                )
+                [
+                    'error' => $access['error'],
+                    'title' => _('API Token Failed')
+                ]
             );
         }
 
@@ -2225,16 +2248,12 @@ class UserManagement extends FOGPage
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
             // The backstop of generate() is a 403, the other refusals a 400.
-            self::jsonSend(
-                APIToken::SUBSET_NOT_HELD === $token
-                    ? HTTPResponseCodes::HTTP_FORBIDDEN
-                    : HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => $refusal,
-                        'title' => _('API Token Failed')
-                    ]
-                )
+            $this->_jsonExit(
+                TokenIssueForm::refusalCode($token),
+                [
+                    'error' => $refusal,
+                    'title' => _('API Token Failed')
+                ]
             );
         }
         if (APIToken::DUPLICATE_NAME === $token) {
@@ -2242,18 +2261,16 @@ class UserManagement extends FOGPage
             // when it comes time to revoke one. Refused rather than
             // silently made unique, because a name the administrator did
             // not choose is no more identifying than no name at all.
-            self::jsonSend(
+            $this->_jsonExit(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                json_encode(
-                    [
-                        'error' => sprintf(
-                            _('This account already has a token called '
-                                . '"%s". Pick a different name.'),
-                            $name
-                        ),
-                        'title' => _('API Token Failed')
-                    ]
-                )
+                [
+                    'error' => sprintf(
+                        _('This account already has a token called '
+                            . '"%s". Pick a different name.'),
+                        $name
+                    ),
+                    'title' => _('API Token Failed')
+                ]
             );
         }
         if (false === $token) {
@@ -2261,28 +2278,24 @@ class UserManagement extends FOGPage
             // is "there is no token", not "there might be one you cannot
             // see". Reported as a server fault because nothing the user
             // typed can cause it.
-            self::jsonSend(
+            $this->_jsonExit(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode(
-                    [
-                        'error' => _('Could not issue the token!'),
-                        'title' => _('API Token Failed')
-                    ]
-                )
+                [
+                    'error' => _('Could not issue the token!'),
+                    'title' => _('API Token Failed')
+                ]
             );
         }
 
-        self::jsonSend(
+        $this->_jsonExit(
             HTTPResponseCodes::HTTP_CREATED,
-            json_encode(
-                [
-                    'msg' => _('API token issued!'),
-                    'title' => _('API Token Created'),
-                    'token' => $token,
-                    'name' => $name,
-                    'created' => self::storageNow()
-                ]
-            )
+            [
+                'msg' => _('API token issued!'),
+                'title' => _('API Token Created'),
+                'token' => $token,
+                'name' => $name,
+                'created' => self::storageNow()
+            ]
         );
     }
     /**

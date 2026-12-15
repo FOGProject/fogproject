@@ -318,6 +318,18 @@ final class TokenIssueForm
     }
 
     /**
+     * The HTTP status for a refusal constant from APIToken::generate().
+     *
+     * @param mixed $token The return value of generate().
+     *
+     * @return int 403 for the subset backstop, else 400.
+     */
+    public static function refusalCode($token)
+    {
+        return APIToken::SUBSET_NOT_HELD === $token ? 403 : 400;
+    }
+
+    /**
      * The 403 sentence for a target outside the caller's permissions or
      * sites.
      *
@@ -344,19 +356,26 @@ final class TokenIssueForm
      * and the one DENIED audit row when they are not.
      *
      * The one place the subset rule is asked for a credential handed to
-     * another user: the legacy token, Issue Token on the user page and the
-     * admin pane's issue-for-user. The caller is exempt for itself. The
+     * another user: the legacy token, Issue Token on the user page, the
+     * admin pane's issue-for-user and OAuth client create, rotate and
+     * enable. The caller is exempt for itself. The
      * caller answers the 403 its own way with the returned sentence.
      *
      * @param int    $callerID The user handing over the credential.
      * @param int    $targetID The user who would hold it.
      * @param string $type     The audit type of the row.
      * @param string $label    The target's name, for the row.
+     * @param string $perm     The permission the row names.
      *
      * @return string '' when allowed, else the 403 sentence.
      */
-    public static function subsetDenial($callerID, $targetID, $type, $label)
-    {
+    public static function subsetDenial(
+        $callerID,
+        $targetID,
+        $type,
+        $label,
+        $perm = 'apitoken.create'
+    ) {
         $callerID = (int)$callerID;
         $targetID = (int)$targetID;
         if ($callerID === $targetID) {
@@ -372,7 +391,7 @@ final class TokenIssueForm
                 'subjectType' => 'user',
                 'subjectID' => $targetID,
                 'subjectLabel' => (string)$label,
-                'permission' => 'apitoken.create',
+                'permission' => (string)$perm,
                 'outcome' => Audit::DENIED,
                 'renderable' => 1,
                 'text' => 'refused to hand over a token: ' . $why

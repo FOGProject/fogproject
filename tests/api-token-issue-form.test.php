@@ -210,7 +210,7 @@ foreach ($handlers as $label => $h) {
     $t->check(
         "$label maps a scope refusal to 400 before the duplicate check",
         (bool)preg_match(
-            '/TokenIssueForm::refusal\(\$token\);\s*if \(null !== \$refusal\)\s*\{.*?HTTP_BAD_REQUEST.*?\'error\' => \$refusal.*?DUPLICATE_NAME/s',
+            '/TokenIssueForm::refusal\(\$token\);\s*if \(null !== \$refusal\)\s*\{.*?(?:HTTP_BAD_REQUEST|TokenIssueForm::refusalCode\(\$token\)).*?\'error\' => \$refusal.*?DUPLICATE_NAME/s',
             $body
         )
     );
