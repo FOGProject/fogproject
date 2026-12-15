@@ -73,6 +73,13 @@ class System
         if (!defined('FOG_CHANNEL')) {
             define('FOG_CHANNEL', 'Stable');
         }
+        // FROZEN at 570 (#2894). This is the positional cutoff: the number of
+        // steps in commons/schema.php, and no step is added there on any
+        // branch. A later step is a named step in commons/schema-named.php,
+        // and FOG_SCHEMA never changes for it. FOGBase::schemaIsCurrent() is
+        // the "update needed" check. The text below describes the positional
+        // steps up to the cutoff.
+        //
         // Bumped by one for every element added to $this->schema in
         // commons/schema.php, and it must never fall BELOW that element
         // count. DatabaseManager::init() and schemaNeedsDeploy() test

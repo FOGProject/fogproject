@@ -1394,4 +1394,253 @@ class Schema extends FOGController
         }
         return $lines;
     }
+    /**
+     * The shape of a named step ID: lowercase letters and digits, single
+     * hyphens between them, a letter first.
+     *
+     * @var string
+     */
+    const NAMED_ID_PATTERN = '/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/';
+    /**
+     * The longest named step ID. The ledger column is varchar(64).
+     *
+     * @var int
+     */
+    const NAMED_ID_MAX = 64;
+    /**
+     * The ledger of named steps: one row for each ID a database has run.
+     *
+     * snsID is utf8mb3_bin so two IDs never compare equal by case. The
+     * updater runs this before it reads the table.
+     *
+     * @var string
+     */
+    const NAMED_LEDGER_DDL = "CREATE TABLE IF NOT EXISTS `schemaNamedSteps` ( "
+        . "`snsID` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, "
+        . "`snsFogVersion` varchar(32) NOT NULL DEFAULT '', "
+        . "`snsAppliedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+        . "PRIMARY KEY (`snsID`) "
+        . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC";
+    /**
+     * The named steps file to read. Null reads commons/schema-named.php.
+     * A test points it at a fixture.
+     *
+     * @var string|null
+     */
+    public static $namedFile = null;
+    /**
+     * The path of the named steps file in use.
+     *
+     * @return string
+     */
+    public static function namedFilePath(): string
+    {
+        return null !== self::$namedFile
+            ? self::$namedFile
+            : sprintf('%s%scommons%sschema-named.php', BASEPATH, DS, DS);
+    }
+    /**
+     * Load the named steps file.
+     *
+     * @return array ['data' => mixed, 'error' => string|null]
+     */
+    private static function _loadNamedFile(): array
+    {
+        $file = self::namedFilePath();
+        if (!is_readable($file)) {
+            return ['data' => null, 'error' => 'cannot read ' . $file];
+        }
+        try {
+            $data = (static function ($file) {
+                return include $file;
+            })($file);
+        } catch (\Throwable $e) {
+            return ['data' => null, 'error' => $e->getMessage()];
+        }
+        return ['data' => $data, 'error' => null];
+    }
+    /**
+     * Whether a value is a well-formed named step ID.
+     *
+     * @param mixed $id The value.
+     *
+     * @return bool
+     */
+    public static function isValidNamedId($id): bool
+    {
+        return is_string($id)
+            && strlen($id) <= self::NAMED_ID_MAX
+            && 1 === preg_match(self::NAMED_ID_PATTERN, $id);
+    }
+    /**
+     * The named steps, in run order.
+     *
+     * @return array A list of steps. Empty when the file is unreadable or
+     *               has no list of steps. namedFileProblems() says why.
+     */
+    public static function namedSteps(): array
+    {
+        $loaded = self::_loadNamedFile();
+        $steps = is_array($loaded['data'])
+            ? ($loaded['data']['steps'] ?? null)
+            : null;
+        return is_array($steps) ? array_values($steps) : [];
+    }
+    /**
+     * The IDs of the named steps, in run order. A step with a malformed ID
+     * is left out: it cannot be recorded.
+     *
+     * @return array A list of ID strings.
+     */
+    public static function namedIds(): array
+    {
+        $ids = [];
+        foreach (self::namedSteps() as $step) {
+            $id = is_array($step) ? ($step['id'] ?? null) : null;
+            if (self::isValidNamedId($id)) {
+                $ids[] = $id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * Every defect in the named steps file.
+     *
+     * A file with no defect returns an empty list. The test suite refuses a
+     * file with one, so the updater never meets it.
+     *
+     * @return array A list of strings.
+     */
+    public static function namedFileProblems(): array
+    {
+        $loaded = self::_loadNamedFile();
+        if (null !== $loaded['error']) {
+            return [$loaded['error']];
+        }
+        $data = $loaded['data'];
+        if (!is_array($data) || !is_array($data['steps'] ?? null)) {
+            return ['the file does not return an array with a steps list'];
+        }
+        $steps = $data['steps'];
+        if (array_keys($steps) !== array_keys(array_values($steps))) {
+            return ['steps is not a list: it must have no keys'];
+        }
+        $problems = [];
+        $position = [];
+        foreach ($steps as $index => $step) {
+            $id = is_array($step) ? ($step['id'] ?? null) : null;
+            if (self::isValidNamedId($id)) {
+                if (isset($position[$id])) {
+                    $problems[] = sprintf('duplicate ID %s', $id);
+                } else {
+                    $position[$id] = $index;
+                }
+            }
+        }
+        foreach ($steps as $index => $step) {
+            if (!is_array($step)) {
+                $problems[] = sprintf('step %d is not an array', $index);
+                continue;
+            }
+            $id = $step['id'] ?? null;
+            if (!self::isValidNamedId($id)) {
+                $problems[] = sprintf(
+                    'step %d has a malformed ID (%s)',
+                    $index,
+                    is_string($id) ? $id : gettype($id)
+                );
+                $id = sprintf('#%d', $index);
+            }
+            if (!($step['run'] ?? null) instanceof \Closure) {
+                $problems[] = sprintf('step %s: run is not a Closure', $id);
+            }
+            if (!array_key_exists('requires', $step)) {
+                continue;
+            }
+            if (!is_array($step['requires'])) {
+                $problems[] = sprintf('step %s: requires is not a list', $id);
+                continue;
+            }
+            foreach ($step['requires'] as $need) {
+                if (!is_string($need) || !isset($position[$need])) {
+                    $problems[] = sprintf(
+                        'step %s: requires an unknown ID (%s)',
+                        $id,
+                        is_string($need) ? $need : gettype($need)
+                    );
+                } elseif ($position[$need] >= $index) {
+                    $problems[] = sprintf(
+                        'step %s: requires %s, which is not earlier in the file',
+                        $id,
+                        $need
+                    );
+                }
+            }
+        }
+        return $problems;
+    }
+    /**
+     * The statement that creates the ledger table.
+     *
+     * @return string
+     */
+    public static function namedLedgerDdl(): string
+    {
+        return self::NAMED_LEDGER_DDL;
+    }
+    /**
+     * The IDs this database has recorded.
+     *
+     * A missing ledger table is a database from before the table: no ID is
+     * recorded and there is no error. Any other failure is an error, so the
+     * caller can fail closed.
+     *
+     * @return array ['ids' => list of string, 'error' => string|null]
+     */
+    public static function namedApplied(): array
+    {
+        $res = self::$DB->query('SELECT `snsID` FROM `schemaNamedSteps`');
+        if (false !== $res->error) {
+            // 1146 is "table does not exist".
+            if (1146 === (int)self::$DB->errorCode) {
+                return ['ids' => [], 'error' => null];
+            }
+            return ['ids' => [], 'error' => (string)self::$DB->error];
+        }
+        $ids = [];
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$rows as $row) {
+            if (is_array($row) && isset($row['snsID'])) {
+                $ids[] = (string)$row['snsID'];
+            }
+        }
+        return ['ids' => $ids, 'error' => null];
+    }
+    /**
+     * Which named steps this database still needs, and which IDs it holds
+     * that this code does not know.
+     *
+     * A code with no named steps reads nothing. An unknown ID is a database
+     * that ran newer code: it is reported, and it never makes the database
+     * not current, so an older node keeps working against a newer one.
+     *
+     * @return array ['pending' => IDs in run order, 'unknown' => IDs,
+     *               'error' => string|null]
+     */
+    public static function namedStatus(): array
+    {
+        $known = self::namedIds();
+        if (!$known) {
+            return ['pending' => [], 'unknown' => [], 'error' => null];
+        }
+        $applied = self::namedApplied();
+        if (null !== $applied['error']) {
+            return ['pending' => [], 'unknown' => [], 'error' => $applied['error']];
+        }
+        return [
+            'pending' => array_values(array_diff($known, $applied['ids'])),
+            'unknown' => array_values(array_diff($applied['ids'], $known)),
+            'error' => null,
+        ];
+    }
 }
