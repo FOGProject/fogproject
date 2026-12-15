@@ -37,9 +37,14 @@ every `validation.*` code does. `PUT /group/join` is unchanged.
 task could never succeed. This is a v1 change and needs no exception. The
 unversioned route keeps its answer.
 
-**Scope of the v1 data layer (P3-1), widened.** Tom decided on 2026-12-14 that
-names, ids, unisearch and `system/savedfilters` type their stored values as a
-list does. Their keys and envelopes do not change. This replaces the sentence
+`POST /api/v1/hostdirectory` joins task: it answers 405 with `Allow: GET, HEAD`
+for the same reason, and the unversioned route stays at 400 (scorecard gap 29).
+`Route::$serverOwnedFields` lists `hostID` for hostdirectory
+(`Route.php:949`), and `HostDirectory::$databaseFieldsRequired` requires it.
+
+**Scope of the v1 data layer (P3-1), widened.** From 2026-12-14 (scorecard row
+13), names, ids, unisearch and `system/savedfilters` type their stored values
+as a list does. Their keys and envelopes do not change. This replaces the sentence
 in section 9 that says these routes "keep the 1.x bodies". Only `count`,
 `system/status`, `system/info` and the rest of `system/*` keep the unversioned
 bodies. `count` already answers an integer. The rest hold no stored values.

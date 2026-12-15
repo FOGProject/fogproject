@@ -3308,9 +3308,10 @@ class OpenAPI extends FOGBase
                 self::_listParameters($class)
             ),
         ];
-        // v1: the generic create of a task answers 405 (it could never
-        // succeed), so the document offers no `post` there. The note says why.
-        $createRefused = self::$_v1 && 'task' === $class;
+        // v1: the generic create of a task or a host directory row answers
+        // 405 (it could never succeed), so the document offers no `post`
+        // there. The note says why.
+        $createRefused = self::$_v1 && in_array($class, ['task', 'hostdirectory'], true);
         if ($createRefused) {
             $paths['/' . $class]['get']['description'] .= self::_createRefusedNote($class);
         }
@@ -3332,14 +3333,9 @@ class OpenAPI extends FOGBase
                     . self::_macOwned($class)
                     . self::_idempotencyInProgress()
                 )
-                // On v1 the refusal is the 422 validation.* answer, which also
-                // carries the Idempotency-Key reuse: two meanings, so the
-                // refusal is its own sentence after the reuse one.
-                + self::_errorResponse(
-                    '422',
-                    self::_idempotencyKeyReused()
-                    . (self::$_v1 ? self::_createRefusedNote($class) : '')
-                )
+                // The refused classes (task, hostdirectory) never reach here
+                // on v1: they answer 405 and have no POST in the document.
+                + self::_errorResponse('422', self::_idempotencyKeyReused())
                 + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
                 [['$ref' => '#/components/parameters/IdempotencyKey']],
                 self::_entityBody($ref)
@@ -5254,7 +5250,8 @@ class OpenAPI extends FOGBase
      * What a generic create of a class that cannot be created over REST says.
      *
      * Reported, not changed: the router refuses every such create. A missing
-     * required field is 400 unversioned and 422 on /api/v1 (validation.*).
+     * required field is 400 unversioned. On /api/v1 the create answers 405,
+     * so the note sits on the collection GET description, not on a POST.
      *
      * @param string $class The lowercase route class name.
      *
@@ -5262,15 +5259,20 @@ class OpenAPI extends FOGBase
      */
     private static function _createRefusedNote($class)
     {
-        $code = self::$_v1 ? '422' : '400';
+        if ('hostdirectory' === $class && self::$_v1) {
+            return ' ' . _('POST on this collection answers 405 '
+                . '`request.method_not_allowed` with `Allow: GET, HEAD`. '
+                . 'The server writes these rows from FOG Client reports '
+                . 'and directory rejoins.');
+        }
         if ('hostdirectory' === $class) {
             return ' ' . sprintf(
                 _('The server creates these rows, so a create over REST is '
                     . 'always refused: %s `validation.invalid` when hostID is '
                     . 'sent (it is server-owned), and %s `validation.required` '
                     . 'when it is not (it is required).'),
-                $code,
-                $code
+                '400',
+                '400'
             );
         }
         if ('task' === $class && self::$_v1) {
@@ -5285,7 +5287,7 @@ class OpenAPI extends FOGBase
                     . 'POST /group/{id}/task. This generic create always '
                     . 'answers %s `validation.required`, because Task '
                     . 'requires `id`, which a new task does not have yet.'),
-                $code
+                '400'
             );
         }
         return '';
