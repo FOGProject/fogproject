@@ -20100,9 +20100,6 @@ msgstr "Falhou ao conectar"
 msgid "Unable to connect to ssh during move upload"
 msgstr "Falhou ao conectar"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr ""
-
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Falha ao criar sessão"

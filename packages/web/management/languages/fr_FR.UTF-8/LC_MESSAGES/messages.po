@@ -18661,9 +18661,6 @@ msgstr "Impossible de se connecter en SSH"
 msgid "Unable to connect to ssh during move upload"
 msgstr "Impossible de se connecter en SSH pendant le transfert."
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr "Impossible de se connecter avec l'adresse IP, l'utilisateur et/ou le mot de passe fournis !"
-
 msgid "Unable to create association"
 msgstr "Impossible de créer une association"
 
@@ -22377,6 +22374,9 @@ msgstr[1] "Problème"
 
 #~ msgid "Total Rows"
 #~ msgstr "Nombre de lignes"
+
+#~ msgid "Unable to connect using ip, user, and/or password provided!"
+#~ msgstr "Impossible de se connecter avec l'adresse IP, l'utilisateur et/ou le mot de passe fournis !"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

@@ -17523,9 +17523,6 @@ msgstr ""
 msgid "Unable to connect to ssh during move upload"
 msgstr ""
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr ""
-
 msgid "Unable to create association"
 msgstr ""
 

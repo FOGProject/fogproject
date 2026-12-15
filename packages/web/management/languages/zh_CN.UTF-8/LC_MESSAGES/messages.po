@@ -20100,9 +20100,6 @@ msgstr "连接失败"
 msgid "Unable to connect to ssh during move upload"
 msgstr "连接失败"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr ""
-
 #, fuzzy
 msgid "Unable to create association"
 msgstr "无法创建会话"

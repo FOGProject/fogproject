@@ -18571,9 +18571,6 @@ msgstr "Nie można połączyć się przez SSH"
 msgid "Unable to connect to ssh during move upload"
 msgstr "Nie można połączyć się przez SSH podczas przenoszenia przesłanego pliku"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr "Nie można nawiązać połączenia z podanym IP, użytkownikiem i/lub hasłem!"
-
 msgid "Unable to create association"
 msgstr "Nie można utworzyć powiązania"
 
@@ -21622,6 +21619,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Time Already Exists"
 #~ msgstr "Czas już istnieje"
+
+#~ msgid "Unable to connect using ip, user, and/or password provided!"
+#~ msgstr "Nie można nawiązać połączenia z podanym IP, użytkownikiem i/lub hasłem!"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Prześlij raporty"

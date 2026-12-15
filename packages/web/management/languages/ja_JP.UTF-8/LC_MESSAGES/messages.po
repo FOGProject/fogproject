@@ -18675,9 +18675,6 @@ msgstr "SSH に接続できません"
 msgid "Unable to connect to ssh during move upload"
 msgstr "アップロードしたファイルの移動中に SSH へ接続できません"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr "指定された IP アドレス、ユーザー名、またはパスワードでは接続できません！"
-
 msgid "Unable to create association"
 msgstr "関連付けを作成できません"
 
@@ -23542,6 +23539,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "UAC introduced in Vista and up"
 #~ msgstr "UAC は Windows Vista 以降で導入されました"
+
+#~ msgid "Unable to connect using ip, user, and/or password provided!"
+#~ msgstr "指定された IP アドレス、ユーザー名、またはパスワードでは接続できません！"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "基本情報が見つかりません！"
