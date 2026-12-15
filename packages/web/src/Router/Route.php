@@ -30,6 +30,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
@@ -5311,7 +5312,8 @@ class Route extends FOGBase
         // and leaves it open. Roll it back for every error, 401 and 403
         // included, or a write after this point (the audit outcome, the
         // idempotency record) is discarded with it.
-        if ((int)$code >= 400 && method_exists(self::$DB, 'rollBackOpen')) {
+        // self::$DB is null on a path with no database connection.
+        if ((int)$code >= 400 && self::$DB instanceof PDODB) {
             self::$DB->rollBackOpen();
         }
         if ((int)$code >= 400
