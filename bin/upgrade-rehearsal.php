@@ -333,6 +333,39 @@ if (!$row) {
 }
 $bootstrap->exec('UPDATE `schemaVersion` SET `vValue` = 2147483647');
 
+// The same guard, for the named steps (#2894). establish() now returns early
+// only when FOGBase::schemaIsCurrent() holds, and that needs every named step
+// this tree carries in the ledger. A rehearsal database is not there yet --
+// that is what the run is for -- so each known ID that is missing is parked in
+// the ledger for the boot only, and exactly those rows are taken out again
+// below. The IDs are read as text, as the installer does: the classes are not
+// loaded before the boot.
+$namedFile = rtrim($web, '/') . '/commons/schema-named.php';
+$namedIds = [];
+if (is_readable($namedFile)) {
+    preg_match_all(
+        "/^[ \\t]*'id' => '([a-z][a-z0-9]*(?:-[a-z0-9]+)*)',?[ \\t]*\$/m",
+        (string)file_get_contents($namedFile),
+        $namedFound
+    );
+    $namedIds = array_filter($namedFound[1], static function ($id) {
+        return strlen($id) <= 64;
+    });
+}
+$ledgerExisted = 1 === $bootstrap->query("SHOW TABLES LIKE 'schemaNamedSteps'")->rowCount();
+$namedParked = [];
+if ($namedIds) {
+    if (!$ledgerExisted) {
+        // Only for the boot: dropped below, so the run creates the real one.
+        $bootstrap->exec('CREATE TABLE `schemaNamedSteps` (`snsID` varchar(64) NOT NULL, PRIMARY KEY (`snsID`))');
+    }
+    $held = $bootstrap->query('SELECT `snsID` FROM `schemaNamedSteps`')->fetchAll(\PDO::FETCH_COLUMN);
+    $namedParked = array_values(array_diff($namedIds, $held));
+    foreach ($namedParked as $id) {
+        $bootstrap->exec('INSERT INTO `schemaNamedSteps` (`snsID`) VALUES (' . $bootstrap->quote($id) . ')');
+    }
+}
+
 // Paths held in variables rather than written as literals. PHPStan resolves a
 // literal include path and reports one it cannot find, and none of these exist
 // relative to the repo -- the tree being booted is a lab copy named at runtime.
@@ -371,6 +404,16 @@ $initSetting->invoke(null);
 new \FOG\Base\LoadGlobals();
 // Boot over. Put the real version back before anything reads it.
 $bootstrap->exec('UPDATE `schemaVersion` SET `vValue` = ' . (int)$trueVersion);
+// Take the parked named step rows out again, exactly those and no others.
+if ($namedParked) {
+    if ($ledgerExisted) {
+        foreach ($namedParked as $id) {
+            $bootstrap->exec('DELETE FROM `schemaNamedSteps` WHERE `snsID` = ' . $bootstrap->quote($id));
+        }
+    } else {
+        $bootstrap->exec('DROP TABLE `schemaNamedSteps`');
+    }
+}
 $bootstrap = null;
 
 // constant(), not the bare name. build/phpstan/constants.stub.php declares
@@ -852,6 +895,18 @@ switch ($cmd) {
                 "  PARTIAL: stopped %d step(s) short. The server is stranded on\n"
                 . "           ?node=schema and the web tree has already been replaced.\n",
                 FOG_SCHEMA - $out['landed']
+            );
+        }
+        // The named steps (#2894). A server with one still pending is on
+        // ?node=schema too: schemaIsCurrent() is false until it is recorded.
+        if (null === $stopAt && $out['named']['ran']) {
+            printf("  named steps ran: %s\n", implode(', ', $out['named']['ran']));
+        }
+        if (null === $stopAt && $out['named']['pending']) {
+            printf(
+                "  PARTIAL: named step(s) not applied: %s. The server is stranded on\n"
+                . "           ?node=schema until they are recorded.\n",
+                implode(', ', $out['named']['pending'])
             );
         }
         $reconcile = \FOG\Db\SchemaReconciler::reconcile();

@@ -1628,6 +1628,14 @@ return [
                 'stCancelSnapins' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
+        'schemaNamedSteps' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `schemaNamedSteps` ( `snsID` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `snsFogVersion` varchar(32) NOT NULL DEFAULT \'\', `snsAppliedAt` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`snsID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'snsID' => 'varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL',
+                'snsFogVersion' => 'varchar(32) NOT NULL DEFAULT \'\'',
+                'snsAppliedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'schemaSteps' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `schemaSteps` ( `ssStep` int(10) unsigned NOT NULL, `ssHash` char(64) NOT NULL, `ssAppliedAt` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ssStep`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -103,6 +103,15 @@ class RehearsalRunner extends \FOG\Base\FOGBase
                 if (!$update) {
                     continue;
                 }
+                if (is_string($update)) {
+                    // As update() does: schema.php is written for MariaDB, and
+                    // MySQL needs the TEXT/BLOB defaults and ADD ... IF NOT
+                    // EXISTS rewritten. A no-op on MariaDB.
+                    $update = \FOG\Db\SchemaReconciler::portableDdl(
+                        $update,
+                        \FOG\Db\SchemaReconciler::serverVersion()
+                    );
+                }
                 if (is_callable($update)) {
                     $result = $update();
                     if (is_string($result)) {
@@ -130,8 +139,58 @@ class RehearsalRunner extends \FOG\Base\FOGBase
             $schema = new \FOG\Items\Schema(1);
             $schema->set('version', $landed)->save();
         }
+        // The named steps (#2894), as SchemaUpdaterPage::indexPost() runs
+        // them: only for a full run, and only when no positional step failed
+        // and the positional steps reached the cutoff. A named step records
+        // its ID in the ledger. A statement that fails stops the run, with
+        // the same tolerated codes as above.
+        $named = ['ran' => [], 'pending' => []];
+        if (null === $to && !$errors && $landed >= FOG_SCHEMA) {
+            $namedRun = \FOG\Items\Schema::runNamedSteps(
+                static function ($update, $id) use (&$errors, $skiperrs) {
+                    if (!$update) {
+                        return true;
+                    }
+                    if (is_callable($update)) {
+                        $result = $update();
+                        if (is_string($result)) {
+                            $errors[] = sprintf('named step %s: %s', $id, $result);
+                            return false;
+                        }
+                        return true;
+                    }
+                    if (false !== self::$DB->query($update)->error
+                        && !in_array(self::$DB->errorCode, $skiperrs)
+                    ) {
+                        $errors[] = sprintf(
+                            'named step %s: %s',
+                            $id,
+                            trim(strtok((string)self::$DB->error, "\n"))
+                        );
+                        return false;
+                    }
+                    return true;
+                }
+            );
+            $named['ran'] = $namedRun['ran'];
+            if (null !== $namedRun['error']) {
+                $errors[] = 'named steps: ' . $namedRun['error'];
+            }
+            if ($namedRun['unknown']) {
+                $errors[] = 'named steps: the database holds IDs this code '
+                    . 'does not know: ' . implode(', ', $namedRun['unknown']);
+            }
+        }
+        if (null === $to) {
+            $named['pending'] = \FOG\Items\Schema::namedStatus()['pending'];
+        }
 
-        return ['ran' => $ran, 'landed' => $landed, 'errors' => $errors];
+        return [
+            'ran' => $ran,
+            'landed' => $landed,
+            'errors' => $errors,
+            'named' => $named,
+        ];
     }
 
     /**
@@ -139,9 +198,10 @@ class RehearsalRunner extends \FOG\Base\FOGBase
      *
      * FOGBase::$DB is protected, so global-scope code cannot touch it. A
      * subclass can, and everything below runs against the same connection the
-     * schema steps do -- which matters: PDODB issues `SET SESSION sql_mode=''`
-     * on connect, and a second connection with the server's own sql_mode
-     * would reject seed rows the application itself accepts.
+     * schema steps do -- which matters: a session setting the rehearsal makes
+     * on that connection, such as its sql_mode, applies to the steps too, and
+     * a second connection would not carry it. (PDODB no longer clears
+     * sql_mode on connect, GH-1245.)
      *
      * @return object
      */
