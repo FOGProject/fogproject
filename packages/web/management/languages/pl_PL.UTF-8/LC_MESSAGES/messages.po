@@ -1028,6 +1028,9 @@ msgstr "Nie udało się rozpakować archiwum."
 msgid "A link-local address cannot be a storage node address"
 msgstr "Adres lokalny dla łącza (link-local) nie może być adresem węzła magazynowania"
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5025,6 +5028,10 @@ msgstr "Każdy adres musi być prawidłowym adresem e-mail. Oddziel adresy przec
 
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr "Każdy klient wymaga jednokrotnego zarejestrowania tego certyfikatu przez osobę fizycznie obecną przy komputerze"
+
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "musi być liczbą całkowitą od 0 do 100"
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "Każdy z poniższych certyfikatów jest publiczny. Możesz go pobrać, aby dodać ten serwer do zaufanych na innym komputerze, przekazać audytorowi łańcuch lub sprawdzić, jaki certyfikat otrzymuje klient. Porównaj odcisk SHA-256 z magazynem zaufania klienta przy diagnozie problemów z uwierzytelnianiem. Klucze prywatne nie są udostępniane — ta strona nie może ich odczytać ani przekazać."
@@ -10927,6 +10934,9 @@ msgstr "Opcjonalnie. Wybierz typ, aby wstępnie uzupełnić poniższe pola polec
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "Lub jeden plik PKCS#12 zawierający wszystkie elementy (.p12/.pfx)"
 
@@ -16511,9 +16521,6 @@ msgstr ""
 msgid "The object."
 msgstr "Obiekt."
 
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
-
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
 
@@ -21405,6 +21412,9 @@ msgstr[2] "Problem"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Ustawienie „Is Master Node” określa, który"
+
+#~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+#~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
