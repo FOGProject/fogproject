@@ -427,8 +427,11 @@ echo "  ok    every seeded row and every index a fresh install has"
 # step this tree carries. The IDs are read as text, as the installer reads
 # them (schemaNamedIdsFromText in lib/common/functions.sh): a step is an
 # `'id' => '...'` line of its own.
-named=$(sed -n "s/^[[:space:]]*'id' => '\([a-z][a-z0-9-]*\)',\{0,1\}[[:space:]]*\$/\1/p" \
-    "$REPO/packages/web/commons/schema-named.php" | grep -E '^[a-z][a-z0-9]*(-[a-z0-9]+)*$')
+# The whole of functions.sh is not sourced: it has side effects. The three
+# ID functions are taken from it as text, so the pattern is the installer's.
+eval "$(sed -n '/^isSchemaNamedId() {/,/^}/p;/^schemaNamedIdFilter() {/,/^}/p;/^schemaNamedIdsFromText() {/,/^}/p' \
+    "$REPO/lib/common/functions.sh")"
+named=$(schemaNamedIdsFromText < "$REPO/packages/web/commons/schema-named.php")
 for side in "$DB" "$FRESH"; do
     have=$(sql "SHOW TABLES FROM \`$side\` LIKE 'schemaNamedSteps'") \
         || fail "could not look for the named step ledger in $side"

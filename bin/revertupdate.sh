@@ -207,7 +207,7 @@ schemaOfDump() {
         want { print }
         want && /;[[:space:]]*$/ { want = 0 }
     ' "$1" 2>/dev/null | grep -o "('[a-z][a-z0-9-]*'" | tr -d "('" \
-        | grep -E '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' | LC_ALL=C sort | paste -sd, -)
+        | schemaNamedIdFilter | LC_ALL=C sort | paste -sd, -)
     echo "${schema}${ids:+"+$ids"}"
 }
 short() { echo "${1:0:12}"; }

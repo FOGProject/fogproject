@@ -2250,9 +2250,20 @@ schemaStepCount() {
 # comment never matches: its lines start with `*`.
 schemaNamedIdsFromText() {
     sed -n "s/^[[:space:]]*'id' => '\([a-z][a-z0-9-]*\)',\{0,1\}[[:space:]]*\$/\1/p" \
-        | grep -E '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' \
-        | awk 'length($0) <= 64' \
-        || true
+        | schemaNamedIdFilter
+}
+# Whether $1 is a named step ID: Schema::NAMED_ID_PATTERN and its 64
+# character limit. This is the one place the installer holds the pattern.
+isSchemaNamedId() {
+    [[ $1 =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -le 64 ]]
+}
+# Print each line on stdin that is a named step ID. Always returns 0.
+schemaNamedIdFilter() {
+    local id
+    while IFS= read -r id; do
+        isSchemaNamedId "$id" && echo "$id"
+    done
+    return 0
 }
 # The named step IDs this release carries. Empty when it carries none, or the
 # file cannot be read.
@@ -2438,20 +2449,21 @@ printSchemaNamedCheck() {
     pending="${pending%% *}"
     local unknown="${namedcheck#*unknown=}"
     unknown="${unknown%% *}"
-    local -a pendingids=() unknownids=()
-    IFS=',' read -ra pendingids <<< "$pending"
-    IFS=',' read -ra unknownids <<< "$unknown"
-    local id
-    for id in ${pendingids[@]+"${pendingids[@]}"}; do
-        [[ $id =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#id} -le 64 ]] || continue
-        echo " * WARNING: schema step ${id} was not applied."
-    done
-    for id in ${unknownids[@]+"${unknownids[@]}"}; do
-        [[ $id =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#id} -le 64 ]] || continue
-        echo " * ERROR: schema step ${id} is recorded in this database, but this release does not carry it. The database ran newer code, so the schema update ran nothing."
-    done
+    _printSchemaNamedIds " * WARNING: schema step %s was not applied." "$pending"
+    _printSchemaNamedIds " * ERROR: schema step %s is recorded in this database, but this release does not carry it. The database ran newer code, so the schema update ran nothing." "$unknown"
     [[ -n $unknown ]] && return 1
     return 0
+}
+# Print $1, a printf format with one %s, for each named step ID in $2, a
+# comma list. A field that is not an ID is skipped.
+_printSchemaNamedIds() {
+    local -a ids=()
+    local id
+    IFS=',' read -ra ids <<< "$2"
+    for id in ${ids[@]+"${ids[@]}"}; do
+        isSchemaNamedId "$id" || continue
+        printf "$1\n" "$id"
+    done
 }
 updateDB() {
     # Every URL below -- the POST, the failure messages and the browser
