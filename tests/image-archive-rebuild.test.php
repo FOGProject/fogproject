@@ -648,10 +648,13 @@ $t->check(
         && 40 * $gib + 21 + 2 * $gib + 2 === ImageArchiveStore::withMargin(40 * $gib + 21)
 );
 
-// A size past what an int holds stays an int (no TypeError).
+// A size past what an int holds is capped at NEED_MAX, so the margin
+// cannot overflow: the exact answer is NEED_MAX plus its 5% (NEED_MAX is
+// a multiple of 20). The return type is int, so is_int() proves nothing.
 $t->check(
-    'withMargin() of the largest int is still an int, at most PHP_INT_MAX',
-    is_int(ImageArchiveStore::withMargin(PHP_INT_MAX)) && ImageArchiveStore::withMargin(PHP_INT_MAX) <= PHP_INT_MAX
+    'withMargin() of the largest int caps at NEED_MAX plus 5%, with no overflow',
+    ImageArchiveStore::NEED_MAX + intdiv(ImageArchiveStore::NEED_MAX, 20)
+        === ImageArchiveStore::withMargin(PHP_INT_MAX)
 );
 
 // End to end, on the real disk: two recipes of 2^62 bytes each (together
