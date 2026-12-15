@@ -12076,6 +12076,10 @@ msgstr "Gestion de Pushbullet"
 msgid "Pushbullet Token"
 msgstr "Jeton Pushbullet"
 
+#, fuzzy
+msgid "Put the group and its hosts in site"
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
 msgid "Queue Deletion Cancel Fail"
 msgstr "Échec de l'annulation de la suppression en file d'attente"
 
@@ -17290,6 +17294,10 @@ msgstr ""
 
 msgid "The signing request could not be generated"
 msgstr "La demande de signature n'a pas pu être générée."
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""

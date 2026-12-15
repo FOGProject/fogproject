@@ -13169,6 +13169,9 @@ msgstr "Client Management"
 msgid "Pushbullet Token"
 msgstr "Pushbullet Accounts"
 
+msgid "Put the group and its hosts in site"
+msgstr ""
+
 #, fuzzy
 msgid "Queue Deletion Cancel Fail"
 msgstr "User created"
@@ -18717,6 +18720,10 @@ msgstr ""
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "There are no groups on this server."
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""

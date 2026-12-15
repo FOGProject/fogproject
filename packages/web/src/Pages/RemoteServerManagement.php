@@ -21,6 +21,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
+use FOG\Items\Site;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Router\HTTPResponseCodes;
@@ -205,6 +206,8 @@ class RemoteServerManagement extends FOGPage
                     'open-page' => _('Open the page'),
                     'pull-group' => _('Pull group'),
                     'col-group' => _('Host group'),
+                    'dest-site' => _('Put the group and its hosts in site'),
+                    'dest-site-source' => _('The site of the same name as on the source'),
                     'confirm-pull-group' => _('Pull this group and its hosts? A group or host whose name exists here is skipped.'),
                     'pull' => _('Pull'),
                     'pull-now' => _('Pull now'),
@@ -1032,9 +1035,13 @@ class RemoteServerManagement extends FOGPage
                     $data[] = ['name' => $name];
                 }
             }
+            // The sites a Pull group may put the group and its hosts in
+            // (#2867). Empty while the install has no real site.
             static::jsonSend(
                 HTTPResponseCodes::HTTP_SUCCESS,
-                (string)json_encode(['data' => $data])
+                (string)json_encode(
+                    ['data' => $data, 'sites' => Site::importDestinationSites()]
+                )
             );
         } catch (\Exception $e) {
             self::_sendFail($e, _('Source Groups Fail'));
@@ -1221,6 +1228,10 @@ class RemoteServerManagement extends FOGPage
      * Needs remoteserver.edit (the route) AND group.create and host.create
      * (here), the permissions the two imports need.
      *
+     * An optional `site` puts the group and every host in that site instead
+     * of the source's site names (#2867), so a user with several sites can
+     * pull. The site must pass Site::assertCanManage().
+     *
      * @return void
      */
     public function pullgroupPost()
@@ -1266,16 +1277,44 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
+            // The destination site the user chose (#2867), or 0 to keep the
+            // source's site names. Checked by the same gate the import uses,
+            // before anything is written. The import checks it again per row.
+            $siteID = (int)self::requestParam('site', 0);
+            $siteName = '';
+            if ($siteID > 0) {
+                // The gate first: a site id that does not exist then answers
+                // a restricted user the same 403 as a site that is not theirs,
+                // so the answer does not tell which ids exist.
+                Site::assertCanManage([$siteID], 'group.create');
+                $site = new Site($siteID);
+                if (!$site->isValid()) {
+                    throw new \Exception(
+                        _('The selected site no longer exists'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $siteName = (string)$site->get('name');
+            }
             // A host joins the pulled group only: its other source groups
             // would match local groups of the same name, and their snapins.
-            foreach ($hosts as $i => $host) {
-                $links = self::parseAssociationCell((string)($host['associations'] ?? ''));
-                $links['groups'] = [$name];
+            // A chosen site replaces the source's site on the group and on
+            // every host.
+            $relink = function (array $row, array $set) {
+                $links = self::parseAssociationCell((string)($row['associations'] ?? ''));
                 $cell = [];
-                foreach ($links as $label => $values) {
+                foreach ($set + $links as $label => $values) {
                     $cell[] = $label . ':' . implode('|', array_map([self::class, 'escapeAssociationValue'], $values));
                 }
-                $hosts[$i]['associations'] = implode(';', $cell);
+                $row['associations'] = implode(';', $cell);
+                return $row;
+            };
+            $siteSet = '' === $siteName ? [] : ['site' => [$siteName]];
+            foreach ($hosts as $i => $host) {
+                $hosts[$i] = $relink($host, ['groups' => [$name]] + $siteSet);
+            }
+            if ([] !== $siteSet) {
+                $groups[0] = $relink($groups[0], $siteSet);
             }
             // Both imports or neither: a refused host import (a site rule)
             // must not leave the group behind.

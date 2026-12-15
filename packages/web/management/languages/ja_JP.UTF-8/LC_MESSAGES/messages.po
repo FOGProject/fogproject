@@ -12082,6 +12082,10 @@ msgstr "Pushbullet 管理"
 msgid "Pushbullet Token"
 msgstr "Pushbullet トークン"
 
+#, fuzzy
+msgid "Put the group and its hosts in site"
+msgstr "このモジュールには設定可能な項目がありません。"
+
 msgid "Queue Deletion Cancel Fail"
 msgstr "削除キューのキャンセルに失敗しました"
 
@@ -17299,6 +17303,10 @@ msgstr ""
 
 msgid "The signing request could not be generated"
 msgstr "証明書署名要求を生成できませんでした"
+
+#, fuzzy
+msgid "The site of the same name as on the source"
+msgstr "「あり」の場合は UI の一覧から非表示になります。"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
