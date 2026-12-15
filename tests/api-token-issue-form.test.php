@@ -210,7 +210,7 @@ foreach ($handlers as $label => $h) {
     $t->check(
         "$label maps a scope refusal to 400 before the duplicate check",
         (bool)preg_match(
-            '/TokenIssueForm::refusal\(\$token\);\s*if \(null !== \$refusal\)\s*\{.*?HTTP_BAD_REQUEST.*?\'error\' => \$refusal.*?DUPLICATE_NAME/s',
+            '/TokenIssueForm::refusal\(\$token\);\s*if \(null !== \$refusal\)\s*\{.*?(?:HTTP_BAD_REQUEST|TokenIssueForm::refusalCode\(\$token\)).*?\'error\' => \$refusal.*?DUPLICATE_NAME/s',
             $body
         )
     );
@@ -308,6 +308,17 @@ $t->check(
     'gridFields: a list stays a list, an expiry is a display date',
     ['host.view'] === $g['scopes']
     && 1 === preg_match('/^2099-06-1[56] \d\d:\d\d$/', $g['expires'])
+);
+
+// refusalCode() picks the status the two issue pages send. The source-shape
+// check above only proves they call it, so pin what it returns.
+$t->check(
+    'refusalCode: the subset backstop answers 403',
+    403 === TokenIssueForm::refusalCode(APIToken::SUBSET_NOT_HELD)
+);
+$t->check(
+    'refusalCode: a scope refusal answers 400',
+    400 === TokenIssueForm::refusalCode(APIToken::SCOPE_NOT_HELD)
 );
 
 $t->finish();

@@ -382,6 +382,28 @@ class Identity extends FOGBase
         return '';
     }
     /**
+     * Is the target's permission set AND site set inside the caller's?
+     *
+     * The two subset checks of the impersonation gate, without its
+     * impersonation-only steps (the impersonate permission, the API-only
+     * refusal): an API-only account is exactly the account that holds a
+     * token. Used where a caller hands a credential to another user.
+     *
+     * @param int $callerID the user handing over the credential
+     * @param int $targetID the user who would hold it
+     *
+     * @return string '' when allowed, untranslated machine detail otherwise
+     */
+    public static function subsetRefusal($callerID, $targetID)
+    {
+        $why = self::permissionRefusal($callerID, $targetID);
+        if ('' !== $why) {
+            return $why;
+        }
+
+        return self::siteRefusal($callerID, $targetID);
+    }
+    /**
      * Is the target's site set inside the impersonator's?
      *
      * Site scope is NOT a permission node, so permissionRefusal() above

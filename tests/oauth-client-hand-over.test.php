@@ -63,6 +63,9 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
     // CLI. The fixture answers for FOG\Pages, where the handler calls it.
     require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
     $GLOBALS['filter_input_fixture'][INPUT_POST]['enabled'] = (string)$argv[6];
+    // What the Create handler reads; the other handlers ignore both.
+    $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientname'] = 'created-by-test';
+    $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientscopes'] = ['host.view'];
     ob_start();
     register_shutdown_function(static function () {
         $body = (string)ob_get_clean();
@@ -231,6 +234,80 @@ foreach (
     $t->check("$label for a user outside the actor's site answers 403, not an empty 200 (saw $code)", 403 === $code);
 }
 $t->check('...and nothing changed', $before === $hash() && 1 === $count('SELECT COUNT(*) FROM `oauthClients` WHERE `ocID` = ' . $ocid));
+
+// ---- 7. A client for ANOTHER user needs that user's permissions AND sites
+// inside the actor's (TokenIssueForm::subsetDenial()), on create, rotate and
+// enable. Actor 41 is in site 3. Target 42 is in site 3 only (equal). Target
+// 43 is in sites 3 and 4: reachable through site 3, but wider. Actor 44 is
+// the self case. The bound users are API-only.
+$admin->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (3, 'three'), (4, 'four')");
+$admin->exec(
+    "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIOnly`) VALUES "
+    . "(41, 'site-actor', 'x', 1, 0), (42, 'site-equal', 'x', 1, 1), "
+    . "(43, 'site-wider', 'x', 1, 1), (44, 'site-self', 'x', 1, 1)"
+);
+$admin->exec(
+    "INSERT INTO `roles` (`rID`, `rName`) VALUES (41, 'a-role'), (42, 'e-role'), (43, 'w-role'), (44, 's-role')"
+);
+$admin->exec(
+    "INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES "
+    . "(41, 'oauthclient.create'), (41, 'oauthclient.edit'), (41, 'host.*'), (41, 'image.view'), "
+    . "(42, 'host.*'), (42, 'image.view'), (43, 'host.*'), (43, 'image.view'), "
+    . "(44, 'oauthclient.create'), (44, 'host.*'), (44, 'image.view')"
+);
+$admin->exec(
+    "INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (41, 41), (42, 42), (43, 43), (44, 44)"
+);
+$admin->exec(
+    "INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (3, 41), (3, 42), (3, 43), (4, 43), (3, 44)"
+);
+\FOG\Auth\Authorization::resetCache();
+$subsetRows = static function ($type, $target) use ($count) {
+    return $count(
+        "SELECT COUNT(*) FROM `auditLog` WHERE `alType` = '$type' AND `alOutcome` = 'denied' "
+        . "AND `alSubjectType` = 'user' AND `alSubjectID` = $target"
+    );
+};
+$clientsOf = static function ($uid) use ($count) {
+    return $count("SELECT COUNT(*) FROM `oauthClients` WHERE `ocUserID` = $uid");
+};
+$subsetMsg = 'You can only set a token for a user whose permissions and sites are within your own.';
+
+// create: wider target refused with no client made; equal and self allowed.
+list($code, $body) = $run('userOAuthClientCreatePost', 41, 43);
+$t->check("create for a site-outside target answers 403 [$code]", 403 === $code);
+$t->check('...with the subset message', false !== strpos($body, 'sites are within your own'));
+$t->check('...no client row and no secret in the body', 0 === $clientsOf(43) && false === strpos($body, 'secret'));
+$t->check('...one oauthclient.created DENIED row for the target', 1 === $subsetRows('oauthclient.created', 43));
+list($code, $body) = $run('userOAuthClientCreatePost', 41, 42);
+$t->check("create for an equal target answers 201 with a secret [$code]", 201 === $code && false !== strpos($body, '"secret"') && 1 === $clientsOf(42));
+$t->check('...and writes no DENIED row', 0 === $subsetRows('oauthclient.created', 42));
+list($code, $body) = $run('userOAuthClientCreatePost', 44, 44);
+$t->check("create for self answers 201 [$code]", 201 === $code && 1 === $clientsOf(44));
+
+// rotate and enable: the clients are made by the seed admin.
+$madeEq = OAuthClient::create(42, 'eq', ['host.view', 'image.view'], 35);
+$madeWide = OAuthClient::create(43, 'wide', ['host.view', 'image.view'], 35);
+$ocEq = (int)($madeEq['client'] ?? new OAuthClient())->get('id');
+$ocWide = (int)($madeWide['client'] ?? new OAuthClient())->get('id');
+$t->check('the site fixture clients were created', $ocEq > 0 && $ocWide > 0);
+$admin->exec("UPDATE `oauthClients` SET `ocEnabled` = 0 WHERE `ocID` IN ($ocEq, $ocWide)");
+$ocid = $ocWide;
+$before = $hash();
+list($code, $body) = $run('userOAuthClientRotatePost', 41, 43);
+$t->check("rotate for a site-outside target answers 403 [$code]", 403 === $code && false !== strpos($body, 'sites are within your own'));
+$t->check('...the secret is unchanged and not in the body', $before === $hash() && false === strpos($body, '"secret"'));
+$t->check('...one oauthclient.rotated DENIED row', 1 === $subsetRows('oauthclient.rotated', 43));
+list($code, $body) = $run('userOAuthClientEnablePost', 41, 43, 1);
+$t->check("enable for a site-outside target answers 403 [$code]", 403 === $code && '0' === $enabled());
+$t->check('...one oauthclient.enabled DENIED row', 1 === $subsetRows('oauthclient.enabled', 43));
+$ocid = $ocEq;
+$before = $hash();
+list($code, $body) = $run('userOAuthClientRotatePost', 41, 42);
+$t->check("rotate for an equal target answers 200 [$code]", 200 === $code && $before !== $hash());
+list($code, $body) = $run('userOAuthClientEnablePost', 41, 42, 1);
+$t->check("enable for an equal target answers 200 [$code]", 200 === $code && '1' === $enabled());
+$t->check('...and neither writes a DENIED row', 0 === $subsetRows('oauthclient.rotated', 42) && 0 === $subsetRows('oauthclient.enabled', 42));
 
 // ---- D1 and T4, by source: the FOG Configuration token grid marks a client
 // token as the user tab does, and the TTL bounds have one owner.
