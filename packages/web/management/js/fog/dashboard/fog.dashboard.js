@@ -407,7 +407,10 @@
       var rows = (res && res.data) || [];
       var total = parseInt(res && res.recordsFiltered, 10) || rows.length;
       if (!rows.length) {
-        $(SEL).html('<p class="mb-0">' + $.escapeHtml(cfg.empty) + '</p>');
+        // The link stays: scheduled tasks and history live on that page.
+        $(SEL).html('<p class="mb-0">' + $.escapeHtml(cfg.empty) + ' '
+          + '<a href="../management/index.php?node=task&sub=active">'
+          + $.escapeHtml(cfg.all) + '</a></p>');
         return;
       }
       var html = '<table class="table table-sm mb-2"><thead><tr><th>'
