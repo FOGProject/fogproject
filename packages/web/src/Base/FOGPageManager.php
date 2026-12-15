@@ -110,6 +110,39 @@ class FOGPageManager extends FOGBase
         return 1 === preg_match('/(ajax|post)$/i', $method);
     }
     /**
+     * Whether a resolved method name is a Post handler. Case insensitive,
+     * because method_exists() is: sub=EDITPOST reaches editPost.
+     *
+     * @param string $method the resolved method name
+     *
+     * @return bool
+     */
+    private static function _isPostHandler(string $method): bool
+    {
+        return 1 === preg_match('/post$/i', $method);
+    }
+    /**
+     * Answers 405 for a handler that must arrive by POST, and stops. The
+     * Allow header names the one method it accepts, as a 405 must.
+     *
+     * @param string $title the toast title
+     *
+     * @return never
+     */
+    private static function _methodNotAllowed(string $title)
+    {
+        header('Content-type: application/json');
+        header('Allow: POST');
+        http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
+        echo json_encode(
+            [
+                'error' => _('Method Not Allowed'),
+                'title' => $title
+            ]
+        );
+        exit;
+    }
+    /**
      * Whether a resolved method name is a destructive handler with no
      * Ajax or Post suffix. delete and deletemulti destroy objects, but the
      * suffix test misses them, so bulk delete ran with no CSRF check on
@@ -247,15 +280,19 @@ class FOGPageManager extends FOGBase
                 && self::_isDestructiveHandler($method)
                 && 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')
             ) {
-                header('Content-type: application/json');
-                http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
-                echo json_encode(
-                    [
-                        'error' => _('Method Not Allowed'),
-                        'title' => _('Delete Fail')
-                    ]
-                );
-                exit;
+                self::_methodNotAllowed(_('Delete Fail'));
+            }
+            // A Post handler must arrive by POST. A GET (or HEAD, PUT) that
+            // names it (sub=editPost, sub=EDITPOST) passes method_exists(),
+            // so no suffix is appended. The CSRF check returns early on a
+            // GET, and the permission gate resolves the lowercased sub with
+            // isPost false to "view". So the handler ran with view
+            // permission and no CSRF check (#2882).
+            if (!$schemaBootstrap
+                && self::_isPostHandler($method)
+                && 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')
+            ) {
+                self::_methodNotAllowed(_('Error'));
             }
             // One CSRF gate for every suffixed handler and for the two
             // unsuffixed destructive handlers (delete, deletemulti), after
