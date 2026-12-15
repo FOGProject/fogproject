@@ -318,7 +318,8 @@ class State extends FOGBase
             // it, so a reporting host does not move its own revision.
             $state['software'] = SoftwareSet::desired(
                 $Host,
-                SoftwareSet::requested($body)
+                SoftwareSet::requested($body),
+                $ip
             );
         }
         if (in_array('printers', $capabilities, true)) {

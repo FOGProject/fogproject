@@ -887,6 +887,12 @@ msgstr ""
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
+msgid "A database read failed"
+msgstr ""
+
+msgid "A database write failed"
+msgstr ""
+
 msgid "A date and time as YYYY-MM-DD HH:MM:SS, in the server time zone, with no zone suffix. It is not RFC 3339. A NULL column answers null or an empty string."
 msgstr ""
 
@@ -2126,6 +2132,9 @@ msgstr ""
 msgid "An independent FOG server that holds an image transfer token can pull this image."
 msgstr ""
 
+msgid "An installer name is not a SHA-256 name"
+msgstr ""
+
 msgid "An integer, a string or an object."
 msgstr ""
 
@@ -3020,6 +3029,9 @@ msgstr ""
 
 #, php-format
 msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
+
+msgid "Cannot record the software cache state"
 msgstr ""
 
 #, php-format
@@ -9341,6 +9353,9 @@ msgstr ""
 msgid "No disk health has been reported for this host."
 msgstr ""
 
+msgid "No enabled storage node record is on this machine"
+msgstr ""
+
 msgid "No error report was recorded for this task."
 msgstr ""
 
@@ -13026,6 +13041,9 @@ msgstr ""
 msgid "Services"
 msgstr ""
 
+msgid "Serving the software cache from storage nodes is off (FOG_SOFTWARECACHE_NODES)"
+msgstr ""
+
 msgid "Session"
 msgstr ""
 
@@ -13653,6 +13671,12 @@ msgid "Software added!"
 msgstr ""
 
 msgid "Software cache"
+msgstr ""
+
+msgid "Software cache on this node"
+msgstr ""
+
+msgid "Software cache pull failed"
 msgstr ""
 
 msgid "Software cache sync failed"
@@ -14685,6 +14709,9 @@ msgstr ""
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+msgid "The FOG server recorded no manifest hash"
+msgstr ""
+
 msgid "The FOG server serves the two built-in items, the post-download scripts and the post-init scripts, from its script store. Storage Sync does not copy them. Their storage groups decide which groups share one set of scripts."
 msgstr ""
 
@@ -15610,6 +15637,9 @@ msgstr ""
 msgid "The manifest does not match the grant"
 msgstr ""
 
+msgid "The manifest does not match the hash the FOG server recorded"
+msgstr ""
+
 msgid "The manifest does not match the versionData hash"
 msgstr ""
 
@@ -15620,6 +15650,9 @@ msgid "The manifest lists no installer"
 msgstr ""
 
 msgid "The manifest names a path that is not safe"
+msgstr ""
+
+msgid "The manifest path is not a safe CDN path"
 msgstr ""
 
 #, php-format
@@ -15737,6 +15770,9 @@ msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
 msgid "The node did not answer on the network"
+msgstr ""
+
+msgid "The node does not serve"
 msgstr ""
 
 msgid "The node key changed since this page loaded. Reload the page, then regenerate again if you still need to."
@@ -16322,6 +16358,9 @@ msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
+
+msgid "The software cache pass could not read its entries"
 msgstr ""
 
 msgid "The sort values are too long to make a cursor for this page."

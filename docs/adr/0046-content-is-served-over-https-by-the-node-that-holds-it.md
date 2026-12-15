@@ -62,6 +62,46 @@ decides:
 An agent that does not declare the poll feature `snapin-node-v1` gets no
 `source` block and keeps the main server route.
 
+### Slice 5b: the WinGet cache on nodes
+
+Slice 5b amends "Caches are replicated to nodes like any other content" and
+step 5 for the WinGet cache. Tom approved the access changes on 2026-12-15.
+
+- **A node pull, not a Sync item.** The cache reaches nodes through
+  `SoftwareCache::mirror()`, a pass of `FOGAgentReleaseSync` on the node. The
+  Sync item (#2336) is not used. The node cannot learn which files it needs
+  from a Sync item: the manifests are not served and the store has no index.
+  The node reads `scManifestPath` and `scManifestSHA256` from `softwareCache`,
+  fetches the manifest from the Microsoft CDN, and keeps it only when it
+  hashes to the recorded value. It then downloads each installer from the main
+  server's public store and keeps it only when it hashes to `InstallerSha256`.
+- **Plain HTTP, and the hash is the check.** winget does not trust the FOG CA,
+  so the node URL is `http://`, like the main server's. The installer is public
+  content, and winget refuses a file that does not match `InstallerSha256`.
+- **"A verified copy only" holds for this cache through a holdings row.**
+  winget reads one manifest and never falls back. So a node is named only
+  when `softwareCacheNodes` has a `held` row for that entry, with the SHA-256
+  of the current manifest, checked within three sync intervals. The node
+  writes `held` only after every installer is in its store and its own web
+  server served one back whole. The new table is written as the storage node
+  database user, which now has INSERT and UPDATE on it.
+- **Network scope only.** The Location plugin has no hook for software.
+- **The lowest node id wins**, among the site nodes of the host's network
+  scope that are enabled, have an address and are not the main server's own
+  machine. Load is not used, for the revision reason above.
+- **Off by default.** `FOG_SOFTWARECACHE_NODES` is 0. Each node serving the
+  cache makes one more machine serve the same public installers.
+- **A storage-node install runs the node pass instead of the main server's
+  passes.** The agent release pass (`_releasePass`) and the cache pass
+  (`_cachePass`) no longer run there, and the master check is skipped. The
+  main server is unchanged.
+- **A failed read ends the pass.** The node pass and the main server's cache
+  pass throw when a read of `software`, `softwareCache` or the node records
+  fails. An empty list from a failed read would prune every cached file.
+
+An older node writes no row, so it is never named, and the host keeps the main
+server URL.
+
 ## Context
 
 FOG moves image files four ways today, and each way has its own transport.
@@ -71,7 +111,7 @@ FOG moves image files four ways today, and each way has its own transport.
 | FOS, on a deploy | An NFS mount of `storage=`, then `cat` of each file |
 | A storage node, on replication | FTP. The master logs in to the node with the node's storage account and pushes with `lftp` |
 | The agent, for a snapin | FTP from the web tier to the node, relayed through PHP |
-| The agent, for a cached WinGet installer (#2236) | Plain HTTP from the main server's `softwarecache/`, served by the web server |
+| The agent, for a cached WinGet installer (#2236) | Plain HTTP from `softwarecache/`, served by the web server of the main server or, when `FOG_SOFTWARECACHE_NODES` is on, of a node that holds it |
 | FOS, for a cached firmware file (#2465) | The main server's firmware cache |
 | Another, independent FOG server | Nothing |
 
@@ -81,7 +121,8 @@ Each path also picks its source its own way:
 |---|---|
 | Deploy | A site node of the client's network scope (#2407), else the Location plugin's node, else the least-loaded node of the image's groups |
 | Agent snapin | The Location plugin's node (`SNAPIN_NODE`), else the master of the snapin's group. Network scopes are not consulted |
-| WinGet and firmware caches | Always the main server. Nodes do not hold them |
+| WinGet cache | A site node of the client's network scope that holds the current manifest (#2874, 5b; off by default), else the main server |
+| Firmware cache | Always the main server. Nodes do not hold it |
 
 So a remote site that deploys locally still fetches its snapins, installers
 and firmware across the WAN, unless the Location plugin happens to cover the

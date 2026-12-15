@@ -600,4 +600,11 @@ return [
     // store of one node and means nothing once the node is gone. The table
     // is new, so there is nothing to sweep.
     ['child' => 'imageArchiveStats', 'column' => 'iasNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 21],
+    // Which node holds which cached WinGet manifest (schema 569, #2874, 5b).
+    // `satellite` and CASCADE, as softwareCache.scSoftwareID and
+    // syncStates.ssNodeID are: a row describes one software entry on one
+    // node and means nothing once either is gone. The table is new, so
+    // there is nothing to sweep.
+    ['child' => 'softwareCacheNodes', 'column' => 'scnSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
+    ['child' => 'softwareCacheNodes', 'column' => 'scnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 22],
 ];

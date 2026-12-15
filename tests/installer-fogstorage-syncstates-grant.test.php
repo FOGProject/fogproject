@@ -30,8 +30,9 @@ $src = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 $fails = [];
 
 // The tables a storage node's services write that joined the grant list
-// after the taskLog probe: Image Verify and Storage Sync.
-$nodeTables = ['imageVerifications', 'fileHashes', 'syncStates'];
+// after the taskLog probe: Image Verify, Storage Sync and the software cache
+// (softwareCacheNodes, schema 569).
+$nodeTables = ['imageVerifications', 'fileHashes', 'syncStates', 'softwareCacheNodes'];
 
 // 1. The grant list names each of them.
 foreach ($nodeTables as $t) {

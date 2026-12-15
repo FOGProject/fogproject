@@ -1830,6 +1830,18 @@ return [
                 'scCachedAt' => 'datetime DEFAULT NULL',
             ],
         ],
+        'softwareCacheNodes' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `softwareCacheNodes` ( `scnID` int(10) unsigned NOT NULL AUTO_INCREMENT, `scnSoftwareID` int(11) NOT NULL, `scnNodeID` int(11) NOT NULL, `scnManifestSHA256` char(64) NOT NULL DEFAULT \'\', `scnState` varchar(16) NOT NULL DEFAULT \'\', `scnMessage` varchar(255) NOT NULL DEFAULT \'\', `scnCheckedAt` datetime DEFAULT NULL, PRIMARY KEY (`scnID`), UNIQUE KEY `scnSoftwareNode` (`scnSoftwareID`,`scnNodeID`), KEY `scnNodeID` (`scnNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'scnID' => 'int(10) unsigned NOT NULL',
+                'scnSoftwareID' => 'int(11) NOT NULL',
+                'scnNodeID' => 'int(11) NOT NULL',
+                'scnManifestSHA256' => 'char(64) NOT NULL DEFAULT \'\'',
+                'scnState' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'scnMessage' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'scnCheckedAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'softwareStatus' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `softwareStatus` ( `sstID` int(11) NOT NULL AUTO_INCREMENT, `sstHostID` int(11) NOT NULL, `sstSoftwareID` int(11) NOT NULL, `sstInstalledVersion` varchar(64) NOT NULL DEFAULT \'\', `sstStatus` varchar(16) NOT NULL DEFAULT \'\', `sstReturnCode` int(11) NOT NULL DEFAULT 0, `sstDetails` text NOT NULL DEFAULT \'\', `sstChecked` datetime DEFAULT NULL, PRIMARY KEY (`sstID`), UNIQUE KEY `sstHostSoftware` (`sstHostID`,`sstSoftwareID`), KEY `sstSoftwareID` (`sstSoftwareID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

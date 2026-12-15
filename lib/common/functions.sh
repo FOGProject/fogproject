@@ -2606,10 +2606,11 @@ updateDB() {
         # The taskLog probe passes on a server granted before these three
         # tables joined the grant list, so it alone would skip the grant
         # below forever. Image Verify (imageVerifications, fileHashes) and
-        # Storage Sync (syncStates, schema 533) write them on a storage node.
+        # Storage Sync (syncStates, schema 533) and the software cache
+        # (softwareCacheNodes, schema 569) write them on a storage node.
         # Read the grants themselves: their rows need real ids (foreign
         # keys), so a throwaway INSERT cannot probe them.
-        local nodeTables="imageVerifications fileHashes syncStates"
+        local nodeTables="imageVerifications fileHashes syncStates softwareCacheNodes"
         local nodeGrants="" missingTables="" t=""
         nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
         # -i: with lower_case_table_names=1 the server prints syncstates.
@@ -2626,7 +2627,7 @@ updateDB() {
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
             echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
-            echo "   * Storage nodes cannot record Image Verify or Storage Sync"
+            echo "   * Storage nodes cannot record Image Verify, Storage Sync or software cache"
             echo "     results until the database root user runs:"
             for t in $missingTables; do
                 echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
@@ -2687,6 +2688,7 @@ GRANT INSERT,UPDATE ON ${DB_name}.snapinJobs TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.softwareCacheNodes TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF

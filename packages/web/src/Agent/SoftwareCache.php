@@ -14,6 +14,10 @@
 namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
+use FOG\Net\ContentToken;
+use FOG\Net\NetworkScopes;
+use FOG\Router\Route;
+use FOG\Service\AgentReleaseSync;
 
 /**
  * The WinGet installer cache (FOGProject/fogproject#2236).
@@ -71,6 +75,85 @@ class SoftwareCache extends FOGBase
      * @var int
      */
     const MIN_FREE_BYTES = 5368709120;
+
+    /**
+     * The state of a softwareCacheNodes row whose node holds every installer
+     * of the manifest named in the row, and served one back whole.
+     *
+     * @var string
+     */
+    const NODE_HELD = 'held';
+
+    /**
+     * The state of a softwareCacheNodes row whose last pass did not finish.
+     *
+     * @var string
+     */
+    const NODE_FAILED = 'failed';
+
+    /**
+     * The name of a stored installer: a SHA-256 and, at most, one extension
+     * from EXTENSIONS. The one pattern for every check of a store name.
+     *
+     * @return string a PCRE
+     */
+    private static function _installerNamePattern()
+    {
+        return '/^[0-9a-f]{64}(\.(' . implode('|', self::EXTENSIONS) . '))?$/';
+    }
+
+    /**
+     * Is serving the cache from storage nodes on? FOG_SOFTWARECACHE_NODES is
+     * 0 by default, and a missing row is off.
+     *
+     * @return bool
+     */
+    private static function _nodesOn()
+    {
+        return 1 === (int)self::getSetting('FOG_SOFTWARECACHE_NODES');
+    }
+
+    /**
+     * Reads rows, and refuses a failed read. PDODB::get() answers an empty
+     * set after a failed query, so an empty answer alone is not "no rows":
+     * a caller that prunes on it would delete everything. ->error is what
+     * records the failure (FOGBase::getSetting() reads it the same way).
+     *
+     * @param string $sql    the statement
+     * @param array  $params the named values
+     *
+     * @throws \RuntimeException when the read failed
+     *
+     * @return array the rows
+     */
+    private static function _read($sql, array $params = [])
+    {
+        $rows = self::$DB->query($sql, [], $params)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows) || !empty(self::$DB->error)) {
+            throw new \RuntimeException(_('A database read failed'));
+        }
+        return $rows;
+    }
+
+    /**
+     * Writes, and refuses a failed write. PDODB::query() answers itself on
+     * failure and sets ->error.
+     *
+     * @param string $sql    the statement
+     * @param array  $params the named values
+     *
+     * @throws \RuntimeException when the write failed
+     *
+     * @return void
+     */
+    private static function _write($sql, array $params = [])
+    {
+        self::$DB->query($sql, [], $params);
+        if (!empty(self::$DB->error)) {
+            throw new \RuntimeException(_('A database write failed'));
+        }
+    }
 
     /**
      * Decodes a WinGet MSZIP file (versionData.mszyml).
@@ -387,8 +470,119 @@ class SoftwareCache extends FOGBase
     public static function baseUrl($host, $root)
     {
         $root = trim((string)$root, '/');
-        return 'http://' . trim((string)$host) . '/'
+        // An IPv6 literal is bracketed, as it is the host part of a URL.
+        return 'http://' . self::urlHost($host) . '/'
             . ('' === $root ? '' : $root . '/') . 'softwarecache/';
+    }
+
+    /**
+     * Where a host fetches cached installers from a storage node: the
+     * node's own address over plain HTTP, as baseUrl() does for this server.
+     * An empty node web root takes FOG_WEB_ROOT, then 'fog' (the rule the
+     * node's own content URL follows).
+     *
+     * @param string $host    the node's address
+     * @param string $webroot the node's web root, in any slash form
+     *
+     * @return string the URL of the node's store, ending in a slash
+     */
+    public static function nodeBaseUrl($host, $webroot)
+    {
+        return ContentToken::serviceUrl(
+            'http',
+            trim((string)$host),
+            (string)$webroot,
+            'softwarecache/'
+        );
+    }
+
+    /**
+     * The storage nodes this host may fetch cached installers from.
+     *
+     * Empty when the switch FOG_SOFTWARECACHE_NODES is off (its default) or
+     * the host's address is unknown. Otherwise the site nodes of the
+     * network scope that holds the address, as NetworkScopes::siteNodesFor()
+     * has them (valid, enabled, with an address, not this machine).
+     *
+     * @param string $ip the host's address
+     * @param array  $io seams: switch (a bool), siteNodeIDs, node, isLocal
+     *
+     * @return array [nodeID => the node's store URL], ascending by id
+     */
+    public static function nodeCandidates(string $ip, array $io = []): array
+    {
+        $io += [
+            'switch' => function (): bool {
+                return self::_nodesOn();
+            },
+        ];
+        if ('' === trim($ip) || !$io['switch']()) {
+            return [];
+        }
+        $out = [];
+        foreach (NetworkScopes::siteNodesFor(
+            $ip,
+            array_intersect_key($io, array_flip(['siteNodeIDs', 'node', 'isLocal']))
+        ) as $id => $node) {
+            $out[(int)$id] = self::nodeBaseUrl(
+                (string)$node->get('ip'),
+                (string)$node->get('webroot')
+            );
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /**
+     * The lowest node id among the candidates that holds the current
+     * manifest and proved it recently.
+     *
+     * A row counts when its state is 'held', it carries this manifest's
+     * SHA-256, and its check is no older than three sync intervals. The
+     * node re-stamps its rows every pass, so a node that stopped syncing
+     * ages out and the host falls back to this server.
+     *
+     * Both clocks are the database server's own: the node writes
+     * scnCheckedAt with UTC_TIMESTAMP() and this compares with it, so a node
+     * and a main server in different zones or with different clocks agree.
+     *
+     * @param int    $softwareID the entry
+     * @param string $sha        the SHA-256 of the manifest text this server holds
+     * @param array  $nodeIDs    the candidate node ids
+     *
+     * @return int|null the node id, or null for none or a failed query
+     */
+    private static function _holder(int $softwareID, string $sha, array $nodeIDs): ?int
+    {
+        $nodeIDs = array_values(array_map('intval', $nodeIDs));
+        if ([] === $nodeIDs) {
+            return null;
+        }
+        $window = 3 * max(
+            1,
+            (int)(self::getSetting('AGENTRELEASESYNCSLEEPTIME') ?: AgentReleaseSync::SLEEP_DEFAULT)
+        );
+        $marks = [];
+        $params = [
+            ':id' => $softwareID,
+            ':sha' => $sha,
+            ':state' => self::NODE_HELD,
+            ':win' => $window
+        ];
+        foreach ($nodeIDs as $i => $nodeID) {
+            $marks[] = ':n' . $i;
+            $params[':n' . $i] = $nodeID;
+        }
+        $rows = self::_read(
+            'SELECT `scnNodeID` FROM `softwareCacheNodes` '
+            . 'WHERE `scnSoftwareID`=:id AND `scnManifestSHA256`=:sha '
+            . 'AND `scnState`=:state '
+            . 'AND `scnCheckedAt` >= UTC_TIMESTAMP() - INTERVAL :win SECOND '
+            . 'AND `scnNodeID` IN (' . implode(',', $marks) . ') '
+            . 'ORDER BY `scnNodeID` LIMIT 1',
+            $params
+        );
+        return isset($rows[0]['scnNodeID']) ? (int)$rows[0]['scnNodeID'] : null;
     }
 
     /**
@@ -500,12 +694,13 @@ class SoftwareCache extends FOGBase
      * none: only a WinGet entry on the public source with its cache on
      * carries one.
      *
-     * @param array $entry   the entry: 'backend', 'id', 'package', 'version', 'source'
-     * @param mixed $cacheOn the entry's cache flag
+     * @param array $entry      the entry: 'backend', 'id', 'package', 'version', 'source'
+     * @param mixed $cacheOn    the entry's cache flag
+     * @param array $candidates nodeCandidates() of the host
      *
      * @return array|null payloadFor(), or null
      */
-    public static function entryCache(array $entry, $cacheOn)
+    public static function entryCache(array $entry, $cacheOn, array $candidates = [])
     {
         if ('winget' !== ($entry['backend'] ?? '')
             || !$cacheOn
@@ -513,27 +708,54 @@ class SoftwareCache extends FOGBase
         ) {
             return null;
         }
-        return self::payloadFor($entry);
+        return self::payloadFor($entry, $candidates);
     }
 
     /**
      * The 'cache' payload of one software entry for the agent.
      *
-     * @param array $entry the entry: 'id', 'package', 'version'
+     * The installers come from the lowest-numbered candidate node that holds
+     * this manifest (a fresh 'held' row with its SHA-256), else from this
+     * server. A host with no candidates gets this server, as before.
+     *
+     * @param array $entry      the entry: 'id', 'package', 'version'
+     * @param array $candidates nodeCandidates() of the host
+     * @param array $io         seams: holder (softwareID, manifest SHA-256,
+     *                          candidate ids to a node id or null)
      *
      * @return array ['manifest' => text], ['manifest' => text, 'message' =>
      *               the stale-cache warning], or ['manifest' => '', 'message' => why]
      */
-    public static function payloadFor(array $entry)
+    public static function payloadFor(array $entry, array $candidates = [], array $io = [])
     {
         $decision = self::cacheDecision($entry, self::statusFor($entry['id']));
         if ($decision['ready']) {
             $text = @file_get_contents(self::manifestFile((int)$entry['id']));
             if (is_string($text) && '' !== $text) {
                 list($host, $root) = self::getSetting(['FOG_WEB_HOST', 'FOG_WEB_ROOT']);
+                $base = self::baseUrl($host, $root);
+                if ([] !== $candidates) {
+                    $io += [
+                        'holder' => function (int $id, string $sha, array $ids): ?int {
+                            return self::_holder($id, $sha, $ids);
+                        },
+                    ];
+                    try {
+                        $id = $io['holder'](
+                            (int)$entry['id'],
+                            hash('sha256', $text),
+                            array_keys($candidates)
+                        );
+                    } catch (\Throwable $e) {
+                        $id = null;
+                    }
+                    if (null !== $id && isset($candidates[(int)$id])) {
+                        $base = $candidates[(int)$id];
+                    }
+                }
                 try {
                     $out = [
-                        'manifest' => self::rewriteManifest($text, self::baseUrl($host, $root))
+                        'manifest' => self::rewriteManifest($text, $base)
                     ];
                     if ('' !== $decision['message']) {
                         $out['message'] = $decision['message'];
@@ -598,19 +820,21 @@ class SoftwareCache extends FOGBase
     /**
      * The software entries that ask for a cache: WinGet, cache on, enabled.
      *
+     * @throws \RuntimeException when the read fails: an empty list from a
+     *                           failed read would prune every cached file
+     *
      * @return array [['id' => , 'package' => , 'version' => ], ...]
      */
     public static function qualifying()
     {
-        $rows = self::$DB->query(
+        $rows = self::_read(
             'SELECT `swID`, `swPackage`, `swVersion`, `swSource` FROM `software` '
             . 'WHERE `swBackend`=:backend AND `swCache`=1 AND `swEnabled`=1 '
             . 'ORDER BY `swID`',
-            [],
             [':backend' => 'winget']
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        );
         $out = [];
-        foreach ((array)$rows as $row) {
+        foreach ($rows as $row) {
             if (!self::isPublicSource($row['swSource'] ?? '')) {
                 continue;
             }
@@ -638,9 +862,7 @@ class SoftwareCache extends FOGBase
         if (!empty($entries)) {
             return true;
         }
-        $rows = self::$DB->query(
-            'SELECT COUNT(*) AS `n` FROM `softwareCache`'
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = self::_read('SELECT COUNT(*) AS `n` FROM `softwareCache`');
         if ((int)($rows[0]['n'] ?? 0) > 0) {
             return true;
         }
@@ -965,13 +1187,12 @@ class SoftwareCache extends FOGBase
      */
     private static function _plan(array $ids)
     {
-        $rows = self::$DB->query(
-            'SELECT `scSoftwareID`, `scState` FROM `softwareCache`'
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // A failed read throws: an empty answer would plan every file out.
+        $rows = self::_read('SELECT `scSoftwareID`, `scState` FROM `softwareCache`');
         $plan = ['rows' => [], 'files' => []];
         $keep = [];
         $manifests = [];
-        foreach ((array)$rows as $row) {
+        foreach ($rows as $row) {
             $id = (int)$row['scSoftwareID'];
             if (!in_array($id, $ids, true)) {
                 $plan['rows'][] = $id;
@@ -997,7 +1218,7 @@ class SoftwareCache extends FOGBase
         $store = self::storeDir();
         // Built from EXTENSIONS, so every name cachedName() can produce is
         // one the prune can see.
-        $pattern = '/^[0-9a-f]{64}(\.(' . implode('|', self::EXTENSIONS) . '))?$/';
+        $pattern = self::_installerNamePattern();
         foreach (array_diff(self::_names($store, $pattern), $keep) as $name) {
             $plan['files'][] = [$store, $store . DS . $name];
         }
@@ -1126,6 +1347,440 @@ class SoftwareCache extends FOGBase
         }
         $counts['pruned'] = self::_prune(array_column($entries, 'id'), $say);
         return $counts;
+    }
+
+    /**
+     * The default seams of mirror(): the setting, the database, the CDN,
+     * the disk and the node's own web server.
+     *
+     * @return array
+     */
+    private static function _mirrorIo(): array
+    {
+        return [
+            'switch' => function (): bool {
+                return self::_nodesOn();
+            },
+            // The enabled node records of this machine, masters included. Ids
+            // and fields only: a full node item opens an ssh connection (#1806).
+            'localNodes' => function (): array {
+                self::getIPAddress();
+                $nodes = [];
+                $ids = (array)Route::getIds('storagenode', ['isEnabled' => 1]);
+                if (!empty(self::$DB->error)) {
+                    throw new \RuntimeException(_('A database read failed'));
+                }
+                foreach ($ids as $id) {
+                    $ips = (array)Route::getIds('storagenode', ['id' => $id], 'ip');
+                    $nodeIP = (string)array_shift($ips);
+                    if (!in_array(self::resolveHostname($nodeIP), self::$ips)) {
+                        continue;
+                    }
+                    $webroot = (array)Route::getIds('storagenode', ['id' => $id], 'webroot');
+                    $nodes[] = [
+                        'id' => (int)$id,
+                        'ip' => $nodeIP,
+                        'webroot' => (string)array_shift($webroot)
+                    ];
+                }
+                return $nodes;
+            },
+            // The entries the main server holds a manifest for.
+            'entries' => function (): array {
+                // A failed read throws here and in qualifying(): an empty
+                // list would make the pass prune every file the node holds.
+                $rows = self::_read(
+                    'SELECT `scSoftwareID`, `scPackage`, `scVersion`, '
+                    . '`scManifestSHA256`, `scManifestPath`, `scCachedAt` '
+                    . 'FROM `softwareCache`'
+                );
+                $held = [];
+                foreach ($rows as $row) {
+                    $held[(int)$row['scSoftwareID']] = $row;
+                }
+                $out = [];
+                foreach (self::qualifying() as $entry) {
+                    $row = $held[$entry['id']] ?? null;
+                    if (null === $row
+                        || !self::holdsVersion($row)
+                        || $entry['package'] !== (string)$row['scPackage']
+                    ) {
+                        continue;
+                    }
+                    $out[] = [
+                        'id' => $entry['id'],
+                        'package' => $entry['package'],
+                        'sha' => strtolower((string)$row['scManifestSHA256']),
+                        'path' => (string)$row['scManifestPath']
+                    ];
+                }
+                return $out;
+            },
+            'getCdn' => function (string $url): string {
+                return self::_get($url, 60);
+            },
+            'fetch' => function ($url, $part, $timeout, $sha256, $final) {
+                return self::_fetch($url, $part, $timeout, $sha256, $final);
+            },
+            // Does the node's own web server serve a held file, whole?
+            'probe' => function (string $url, int $size): bool {
+                $ch = curl_init($url);
+                if (false === $ch) {
+                    return false;
+                }
+                curl_setopt_array(
+                    $ch,
+                    [
+                        CURLOPT_NOBODY => true,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_FOLLOWLOCATION => false,
+                        CURLOPT_TIMEOUT => 30,
+                    ]
+                );
+                curl_exec($ch);
+                return 200 === (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE)
+                    && $size === (int)curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
+            },
+            // The time is the database server's UTC_TIMESTAMP(), the clock the
+            // holder query compares with.
+            'record' => function (int $id, int $nodeID, string $sha, string $state, string $message) {
+                self::_write(
+                    'INSERT INTO `softwareCacheNodes` (`scnSoftwareID`,`scnNodeID`,'
+                    . '`scnManifestSHA256`,`scnState`,`scnMessage`,`scnCheckedAt`) '
+                    . 'VALUES (:id,:node,:sha,:state,:msg,UTC_TIMESTAMP()) '
+                    . 'ON DUPLICATE KEY UPDATE '
+                    . '`scnManifestSHA256`=VALUES(`scnManifestSHA256`),'
+                    . '`scnState`=VALUES(`scnState`),`scnMessage`=VALUES(`scnMessage`),'
+                    . '`scnCheckedAt`=VALUES(`scnCheckedAt`)',
+                    [
+                        ':id' => $id,
+                        ':node' => $nodeID,
+                        ':sha' => $sha,
+                        ':state' => $state,
+                        ':msg' => substr($message, 0, 255)
+                    ]
+                );
+            },
+            // Keeps a row that is held with this manifest fresh. It writes
+            // nothing else, so it never claims a file this pass did not check.
+            'restamp' => function (int $id, int $nodeID, string $sha) {
+                self::_write(
+                    'UPDATE `softwareCacheNodes` SET `scnCheckedAt`=UTC_TIMESTAMP() '
+                    . 'WHERE `scnSoftwareID`=:id AND `scnNodeID`=:node AND '
+                    . '`scnManifestSHA256`=:sha AND `scnState`=:state',
+                    [
+                        ':id' => $id,
+                        ':node' => $nodeID,
+                        ':sha' => $sha,
+                        ':state' => self::NODE_HELD
+                    ]
+                );
+            },
+            'free' => function () {
+                return @disk_free_space(self::storeDir());
+            },
+        ];
+    }
+
+    /**
+     * Is a CDN path safe to append to the CDN URL? Relative, no empty or dot
+     * segment, only [A-Za-z0-9._/-].
+     *
+     * @param string $path the scManifestPath value
+     *
+     * @return bool
+     */
+    private static function _safeCdnPath($path)
+    {
+        return (bool)preg_match('#^[A-Za-z0-9_-][A-Za-z0-9._/-]*$#', (string)$path)
+            && !preg_match('#(^|/)\.{0,2}(/|$)#', (string)$path);
+    }
+
+    /**
+     * The manifest an entry names, verified against the hash the main server
+     * recorded: the copy in the work directory, else the CDN's. A manifest
+     * that does not hash to that value is never kept or trusted.
+     *
+     * @param array  $entry the entry: 'sha', 'path'
+     * @param string $dir   the manifests directory
+     * @param array  $io    the seams
+     *
+     * @throws \RuntimeException when no copy matches the hash
+     *
+     * @return string the manifest text
+     */
+    private static function _mirrorManifest(array $entry, $dir, array $io)
+    {
+        $file = $dir . DS . $entry['sha'] . '.yaml';
+        if (is_file($file) && hash_equals($entry['sha'], (string)hash_file('sha256', $file))) {
+            return (string)file_get_contents($file);
+        }
+        if (!self::_safeCdnPath($entry['path'])) {
+            throw new \RuntimeException(_('The manifest path is not a safe CDN path'));
+        }
+        $text = (string)$io['getCdn'](self::CDN . $entry['path']);
+        if ('' === $text || !hash_equals($entry['sha'], hash('sha256', $text))) {
+            throw new \RuntimeException(_('The manifest does not match the hash the FOG server recorded'));
+        }
+        $part = $file . '.part';
+        if (false === @file_put_contents($part, $text) || !@rename($part, $file)) {
+            @unlink($part);
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $file));
+        }
+        @chmod($file, 0644);
+        return $text;
+    }
+
+    /**
+     * The installer names of a manifest. Each name is checked against the
+     * pattern the store holds, so no other name is written or served.
+     *
+     * @param string $text the manifest text
+     *
+     * @throws \RuntimeException for no installer, or a name outside the pattern
+     *
+     * @return array [name => the installer's SHA-256], in file order
+     */
+    private static function _mirrorNames($text)
+    {
+        $pairs = self::parseInstallers($text);
+        if (empty($pairs)) {
+            throw new \RuntimeException(_('The manifest lists no installer'));
+        }
+        $pattern = self::_installerNamePattern();
+        $names = [];
+        foreach ($pairs as $item) {
+            $name = self::cachedName($item['url'], $item['sha256']);
+            if (!preg_match($pattern, $name)) {
+                throw new \RuntimeException(_('An installer name is not a SHA-256 name'));
+            }
+            $names[$name] = $item['sha256'];
+        }
+        return $names;
+    }
+
+    /**
+     * The node pass: this machine's storage node records pull the installers
+     * of every cached entry from the main server, and record that they hold
+     * them (FOGProject/fogproject#2874, slice 5b).
+     *
+     * Off unless FOG_SOFTWARECACHE_NODES is 1. The node reads the manifest
+     * hash and path from softwareCache, gets the manifest from the CDN and
+     * keeps it only when it hashes to the recorded value, then downloads each
+     * installer from the main server's public store and keeps it only when it
+     * hashes to InstallerSha256. A row is written as 'held' only when every
+     * installer is in the store and the node's own web server serves one of
+     * them whole. Files nothing references go only when every entry was
+     * checked without a failure this pass.
+     *
+     * @param callable $say takes one line for the service log
+     * @param array    $io  seams: switch, localNodes, entries, getCdn, fetch,
+     *                      probe, record, restamp, free
+     *
+     * @return array ['idle' => why nothing ran, or '', 'entries' => n,
+     *               'downloaded' => n, 'failed' => n, 'pruned' => n]
+     */
+    public static function mirror(callable $say, array $io = []): array
+    {
+        $io += self::_mirrorIo();
+        $counts = ['idle' => '', 'entries' => 0, 'downloaded' => 0, 'failed' => 0, 'pruned' => 0];
+        if (!$io['switch']()) {
+            $counts['idle'] = _('Serving the software cache from storage nodes is off (FOG_SOFTWARECACHE_NODES)');
+            return $counts;
+        }
+        // A failed read of the node records or of the entries is a failure
+        // of the whole pass: nothing is pruned, re-stamped or recorded. An
+        // empty list from a failed read would delete every file the node
+        // holds while its held rows still tell hosts to fetch them.
+        try {
+            $nodes = (array)$io['localNodes']();
+            if ([] === $nodes) {
+                $counts['idle'] = _('No enabled storage node record is on this machine');
+                return $counts;
+            }
+            $entries = (array)$io['entries']();
+        } catch (\Throwable $e) {
+            $counts['failed']++;
+            $say(sprintf('%s: %s', _('The software cache pass could not read its entries'), $e->getMessage()));
+            return $counts;
+        }
+        $counts['entries'] = count($entries);
+        $store = self::storeDir();
+        $mdir = self::workDir() . DS . 'manifests';
+        // One write per node record. A failed write is logged and never ends the pass.
+        $write = function (array $entry, $state, $message) use ($io, $nodes, $say) {
+            foreach ($nodes as $node) {
+                try {
+                    $io['record'](
+                        (int)$entry['id'],
+                        (int)$node['id'],
+                        self::NODE_HELD === $state ? $entry['sha'] : '',
+                        $state,
+                        $message
+                    );
+                } catch (\Throwable $e) {
+                    $say(sprintf('%s: %s', _('Cannot record the software cache state'), $e->getMessage()));
+                }
+            }
+        };
+        $fail = function (array $entry, $message) use (&$counts, $say, $write) {
+            $counts['failed']++;
+            $say(sprintf('%s: %s', $entry['package'], $message));
+            $write($entry, self::NODE_FAILED, $message);
+        };
+        try {
+            self::_ensureDir($store);
+            self::_ensureDir($mdir);
+        } catch (\Throwable $e) {
+            foreach ($entries as $entry) {
+                $fail($entry, $e->getMessage());
+            }
+            return $counts;
+        }
+        // A row the node already holds stays fresh, before any long pull. It
+        // is kept only for a manifest and installers still on this disk.
+        foreach ($entries as $entry) {
+            try {
+                $file = $mdir . DS . $entry['sha'] . '.yaml';
+                if (!preg_match('/^[0-9a-f]{64}$/', $entry['sha'])
+                    || !is_file($file)
+                    || !hash_equals($entry['sha'], (string)hash_file('sha256', $file))
+                ) {
+                    continue;
+                }
+                $names = self::_mirrorNames((string)file_get_contents($file));
+                foreach (array_keys($names) as $name) {
+                    if (!is_file($store . DS . $name)) {
+                        continue 2;
+                    }
+                }
+                foreach ($nodes as $node) {
+                    $io['restamp']((int)$entry['id'], (int)$node['id'], $entry['sha']);
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+        $ok = [];
+        $keepNames = [];
+        $keepManifests = [];
+        // The main server's store, read once for the pass.
+        $mainBase = self::baseUrl(
+            self::getSetting('FOG_WEB_HOST'),
+            self::getSetting('FOG_WEB_ROOT')
+        );
+        foreach ($entries as $entry) {
+            $part = '';
+            try {
+                if (!preg_match('/^[0-9a-f]{64}$/', $entry['sha'])) {
+                    throw new \RuntimeException(_('The FOG server recorded no manifest hash'));
+                }
+                $text = self::_mirrorManifest($entry, $mdir, $io);
+                $keepManifests[] = $entry['sha'] . '.yaml';
+                $names = self::_mirrorNames($text);
+                $keepNames = array_merge($keepNames, array_keys($names));
+                foreach ($names as $name => $sha256) {
+                    if (!is_file($store . DS . $name) && !self::hasRoom($io['free']())) {
+                        throw new \RuntimeException(
+                            sprintf(
+                                _('Less than %s is free on the disk that holds %s, so caching stops here'),
+                                self::formatByteSize(self::MIN_FREE_BYTES),
+                                $store
+                            )
+                        );
+                    }
+                    $part = self::workDir() . DS . $name . '.part';
+                    if ($io['fetch']($mainBase . $name, $part, 900, $sha256, $store . DS . $name)) {
+                        $say(sprintf('%s %s', _('Cached'), $name));
+                        $counts['downloaded']++;
+                    }
+                    $part = '';
+                }
+                $ok[] = ['entry' => $entry, 'names' => array_keys($names)];
+            } catch (\Throwable $e) {
+                if ('' !== $part) {
+                    @unlink($part);
+                }
+                $fail($entry, $e->getMessage());
+            }
+        }
+        // The node's own web server must serve what it holds. One file per
+        // record proves the vhost, the web root and the store's permissions.
+        if ([] !== $ok) {
+            $name = $ok[0]['names'][0];
+            $size = (int)@filesize($store . DS . $name);
+            $reach = [];
+            foreach ($nodes as $node) {
+                try {
+                    $url = self::nodeBaseUrl($node['ip'], $node['webroot']) . $name;
+                    $reach[$node['id']] = $io['probe']($url, $size)
+                        ? ''
+                        : sprintf('%s: %s', _('The node does not serve'), $url);
+                } catch (\Throwable $e) {
+                    $reach[$node['id']] = $e->getMessage();
+                }
+            }
+            foreach ($ok as $item) {
+                foreach ($nodes as $node) {
+                    $problem = $reach[$node['id']];
+                    if ('' !== $problem) {
+                        $counts['failed']++;
+                        $say(sprintf('%s: %s', $item['entry']['package'], $problem));
+                    }
+                    try {
+                        $io['record'](
+                            (int)$item['entry']['id'],
+                            (int)$node['id'],
+                            '' === $problem ? $item['entry']['sha'] : '',
+                            '' === $problem ? self::NODE_HELD : self::NODE_FAILED,
+                            $problem
+                        );
+                    } catch (\Throwable $e) {
+                        $say(sprintf('%s: %s', _('Cannot record the software cache state'), $e->getMessage()));
+                    }
+                }
+            }
+        }
+        if (0 === $counts['failed']) {
+            $counts['pruned'] = self::_mirrorPrune($keepNames, $keepManifests, $say);
+        }
+        return $counts;
+    }
+
+    /**
+     * Removes what no manifest of this pass references: store files, the
+     * manifests of past hashes, and stale download and temp files.
+     *
+     * @param array    $keepNames     the installer names to keep
+     * @param array    $keepManifests the manifest file names to keep
+     * @param callable $say           the log
+     *
+     * @return int how many files were deleted
+     */
+    private static function _mirrorPrune(array $keepNames, array $keepManifests, callable $say)
+    {
+        $store = self::storeDir();
+        $work = self::workDir();
+        $mdir = $work . DS . 'manifests';
+        $pattern = self::_installerNamePattern();
+        $files = [];
+        foreach (array_diff(self::_names($store, $pattern), $keepNames) as $name) {
+            $files[] = [$store, $store . DS . $name];
+        }
+        foreach (array_diff(self::_names($mdir, '/^[0-9a-f]{64}\.yaml$/'), $keepManifests) as $name) {
+            $files[] = [$work, $mdir . DS . $name];
+        }
+        foreach (self::_names($work, '/\.(part|tmp)$/') as $name) {
+            $files[] = [$work, $work . DS . $name];
+        }
+        $pruned = 0;
+        foreach ($files as $file) {
+            if (self::_forget($file[0], $file[1])) {
+                $say(sprintf('%s %s', _('Removed'), $file[1]));
+                $pruned++;
+            }
+        }
+        return $pruned;
     }
 
     /**
