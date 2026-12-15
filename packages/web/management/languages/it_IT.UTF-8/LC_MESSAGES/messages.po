@@ -19836,9 +19836,6 @@ msgstr "Connessione fallita"
 msgid "Unable to connect to ssh during move upload"
 msgstr "Connessione fallita"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr ""
-
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Impossibile creare Session"

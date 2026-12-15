@@ -20112,9 +20112,6 @@ msgstr "Failed to connect"
 msgid "Unable to connect to ssh during move upload"
 msgstr "Failed to connect"
 
-msgid "Unable to connect using ip, user, and/or password provided!"
-msgstr ""
-
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Failed to create Session"
