@@ -3443,7 +3443,12 @@ class OpenAPI extends FOGBase
                 sprintf(_('Ids for %s'), $class),
                 _('Unpaged and uncapped. Accepts an optional filter and an '
                     . 'optional trailing field name to return instead of the '
-                    . 'id.'),
+                    . 'id.')
+                . ('setting' === $class
+                    ? ' ' . _('When the value field is selected, rows whose '
+                        . 'setting holds a credential are left out of the '
+                        . 'answer. A value filter is refused.')
+                    : ''),
                 self::_rawArrayResponse(),
                 self::_filterParameters()
             )
@@ -3598,7 +3603,12 @@ class OpenAPI extends FOGBase
                         . 'no ids matches nothing and succeeds without '
                         . 'changing anything.'),
                     self::_acceptedResponse()
-                    + self::_errorResponse('400', self::_bodyNotObject())
+                    + self::_errorResponse(
+                        '400',
+                        self::_bodyNotObject() . ' ' . _('Or ids holds an id '
+                            . 'that is not a whole number, such as "%". '
+                            . 'Nothing is read or written.')
+                    )
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
@@ -3956,6 +3966,7 @@ class OpenAPI extends FOGBase
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
+            'imagegenerationupdate' => 'UpdateGeneration',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -4025,6 +4036,7 @@ class OpenAPI extends FOGBase
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
+            'imagegenerationupdate' => 'Image',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -4807,9 +4819,13 @@ class OpenAPI extends FOGBase
                 'ids' => [
                     'type' => 'array',
                     'items' => ['type' => 'integer'],
-                    'description' => _('The objects to apply these values '
-                        . 'to. An empty or absent list matches nothing and '
-                        . 'edits nothing.')
+                    'description' => _('A list of whole numbers: the objects '
+                        . 'to apply these values to. A string of digits, '
+                        . 'such as "7", and a whole float, such as 7.0, are '
+                        . 'also accepted, and so is a single whole id in '
+                        . 'place of the list. An empty or absent list '
+                        . 'matches nothing and edits nothing. An id that is '
+                        . 'not a whole number, such as "%", answers 400.')
                 ]
             ]
         ];
@@ -6608,6 +6624,8 @@ class OpenAPI extends FOGBase
                                                 'bytes' => ['type' => 'integer'],
                                                 'size' => ['type' => 'string'],
                                                 'created' => ['type' => 'string'],
+                                                'protected' => ['type' => 'boolean'],
+                                                'label' => ['type' => 'string'],
                                                 'checked' => [
                                                     'type' => 'string',
                                                     'enum' => ['manifest', 'ingest']
@@ -6689,8 +6707,9 @@ class OpenAPI extends FOGBase
                     _('Delete an archived generation'),
                     _('Marks the generation `deleting`. The service removes '
                         . 'it on its next pass. A request for a generation '
-                        . 'that is already `deleting` answers 202 again. '
-                        . 'Needs image.delete.'),
+                        . 'that is already `deleting` answers 202 again. A '
+                        . 'protected generation answers 409: remove the '
+                        . 'protection first. Needs image.delete.'),
                     [
                         '202' => [
                             'description' => _('Requested.'),
@@ -6706,10 +6725,64 @@ class OpenAPI extends FOGBase
                             'description' => _('No such image or generation.')
                         ]
                     ] + self::_conflictResponse(
-                        _('The generation is pending, or a restore of it is '
-                            . 'queued, running or placing.')
+                        _('The generation is pending, it is protected, or a '
+                            . 'restore of it is queued, running or placing.')
                     ),
                     [self::_idParameter(), self::_generationParameter()]
+                ),
+                'patch' => self::_op(
+                    '',
+                    'imagegenerationupdate',
+                    _('Protect or label an archived generation'),
+                    _('Sets `protected` and the `label` of a generation. A '
+                        . 'protected generation is never removed by the trim '
+                        . 'that keeps the newest generations, does not count '
+                        . 'toward the keep number, and cannot be deleted '
+                        . 'until the protection is removed. Give at least '
+                        . 'one key. The label is trimmed, has no control '
+                        . 'character and is at most 255 characters. The '
+                        . 'change applies only to an `archived` or `broken` '
+                        . 'generation. Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The updated generation.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'generation' => ['type' => 'integer'],
+                                    'nodeID' => ['type' => 'integer'],
+                                    'state' => ['type' => 'string'],
+                                    'bytes' => ['type' => 'integer'],
+                                    'created' => ['type' => 'string'],
+                                    'protected' => ['type' => 'boolean'],
+                                    'label' => ['type' => 'string']
+                                ]
+                            ]]]
+                        ],
+                        '400' => [
+                            'description' => _('The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid.')
+                        ],
+                        '404' => [
+                            'description' => _('No such image or generation.')
+                        ]
+                    ] + self::_conflictResponse(
+                        _('The generation is pending or deleting.')
+                    ),
+                    [self::_idParameter(), self::_generationParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'protected' => ['type' => 'boolean'],
+                                'label' => [
+                                    'type' => 'string',
+                                    'maxLength' => 255
+                                ]
+                            ]
+                        ]]]
+                    ]
                 )
             ],
             '/network/leases/import' => [

@@ -60,6 +60,7 @@ const EFI_KEY = [
     'isEnabled' => 'isEnabled',
     'toReplicate' => 'toReplicate',
     'allowRemotePull' => 'allowRemotePull',
+    'archiveKeep' => 'archiveKeep',
 ];
 // The opt-outs: input name => the columns a change may write. The delete
 // confirm box is posted to sub=delete, so an edit save ignores it.
@@ -144,6 +145,10 @@ foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list
 
 $known = [
     'compression' => function ($current) {
+        return (string)((int)$current + 1);
+    },
+    // A whole number 0 to 100; a changed value must pass Image::save().
+    'archiveKeep' => function ($current) {
         return (string)((int)$current + 1);
     },
 ];
@@ -246,6 +251,34 @@ foreach ([true, false] as $checked) {
     foreach (array_merge($expected, array_keys(EFI_OPTOUT)) as $name) {
         $t->check("$state: the general form posts an element named $name", isset($seenNames[$name]));
     }
+}
+
+// The "Generations to keep" field through the real general-tab save (S5).
+// The fixture holds 7. '' is NULL (inherit), 0 and 5 are stored as numbers,
+// and 101 or text is refused and leaves the 7 as it was.
+foreach ([
+    ['', null, true], ['0', '0', true], ['5', '5', true],
+    ['101', '7', false], ['abc', '7', false]
+] as list($posted, $stored, $accepted)) {
+    efiSeed($pdo, true);
+    $pdo->exec('UPDATE `images` SET `imageArchiveKeep` = 7 WHERE `imageID` = 1');
+    $rows = [];
+    foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+        if ('image-general' === $tab) {
+            $rows = efdElements($form);
+        }
+    }
+    $post = efdDefaults($rows);
+    $post['archiveKeep'] = $posted;
+    list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+    $now = $pdo->query('SELECT `imageArchiveKeep` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+    $now = null === $now || false === $now ? null : (string)$now;
+    $t->check(
+        "general save: archiveKeep '$posted' "
+        . ($accepted ? 'stores ' . var_export($stored, true) :'is refused and leaves 7')
+        . " (got status $status, stored " . var_export($now, true) . ", $error)",
+        $stored === $now && $accepted === (202 === $status)
+    );
 }
 
 $t->finish();

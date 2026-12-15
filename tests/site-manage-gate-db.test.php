@@ -1228,21 +1228,18 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("router $label: description-only join over [own, stranger]: no description changed [" . json_encode($siteNames($rpdo)) . ']', '' === $siteNames($rpdo)[1][1] && '' === $siteNames($rpdo)[3][1]);
     $t->check("router $label: description-only join over [own, stranger]: one DENIED site.manage row for site 4 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 4]] === smgDenied($rpdo));
 
-    // "%" resolves through the LIKE to every site: the check runs on the
-    // resolved ids, so the join is refused as a whole. This is a 403/no-change
-    // guard only. It cannot go red with this seed: the catch-all (site 1)
-    // saves first and is refused before any write, even without the
-    // resolved-id pre-check.
+    // "%" used to resolve through the LIKE to every site. A non-digit id is
+    // refused with 400 now (#2843), before the join reads or writes a site,
+    // so no denied row is written either. The resolved-id site.manage
+    // pre-check is covered by the [own, stranger] cases above.
     $r = $rrename($prefix, 'PUT', '/site/join', '{"ids":"%","description":"efjoindesc"}', 'site.edit');
-    $t->check("router $label: a restricted PUT /site/join with ids '%' answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: a restricted PUT /site/join with ids '%' answers 400 [{$r['status']}]", 400 === $r['status']);
     $descs = array_column($siteNames($rpdo), 1);
     $t->check("router $label: join with ids '%': no site's description changed [" . json_encode($descs) . ']', ['', '', '', ''] === $descs);
-    $t->check("router $label: join with ids '%': a denied row was written [" . json_encode(smgDenied($rpdo)) . ']', [] !== smgDenied($rpdo));
+    $t->check("router $label: join with ids '%': no denied row was written [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
 
-    // "2%" resolves through the LIKE to sites 2 (own) and 21 (a stranger's,
-    // named to sort after efown). It skips the catch-all, so only the
-    // pre-check on the resolved ids stops the own site from being saved
-    // first: reverting it to the raw body ids changes site 2's description.
+    // "2%" used to resolve through the LIKE to sites 2 (own) and 21 (a
+    // stranger's, named to sort after efown). It is refused as a whole now.
     $r = $rrename(
         $prefix,
         'PUT',
@@ -1251,13 +1248,13 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
         'site.edit',
         "INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`, `siteCatchAll`) VALUES (21, 'efzzwild', '', NULL)"
     );
-    $t->check("router $label: a restricted PUT /site/join with ids '2%' answers 403 [{$r['status']}]", 403 === $r['status']);
+    $t->check("router $label: a restricted PUT /site/join with ids '2%' answers 400 [{$r['status']}]", 400 === $r['status']);
     // MariaDB 11.8 returns the id as a string, so cast it.
     $wild = array_map(static function ($row) {
         return [(int)$row[0], $row[1]];
     }, $rpdo->query('SELECT `siteID`, `siteDesc` FROM `sites` WHERE `siteID` IN (2, 21) ORDER BY `siteID`')->fetchAll(\PDO::FETCH_NUM));
     $t->check("router $label: join with ids '2%': neither site 2 nor site 21 changed [" . json_encode($wild) . ']', [[2, ''], [21, '']] === $wild);
-    $t->check("router $label: join with ids '2%': one DENIED site.manage row for site 21 [" . json_encode(smgDenied($rpdo)) . ']', [['site.manage', 'denied', 21]] === smgDenied($rpdo));
+    $t->check("router $label: join with ids '2%': no denied row was written [" . json_encode(smgDenied($rpdo)) . ']', [] === smgDenied($rpdo));
 
     // A nonexistent id resolves to nothing: only the own site is saved, and
     // nothing is refused.

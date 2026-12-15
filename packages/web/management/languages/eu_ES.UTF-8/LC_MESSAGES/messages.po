@@ -1033,6 +1033,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5434,6 +5437,10 @@ msgstr ""
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr ""
 
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
+
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr ""
 
@@ -6836,6 +6843,17 @@ msgstr ""
 msgid "Generation"
 msgstr "Host-Registrierung"
 
+#, fuzzy, php-format
+msgid "Generation %d updated."
+msgstr "Host-Registrierung"
+
+#, fuzzy
+msgid "Generation Updated"
+msgstr "Host-Registrierung"
+
+msgid "Generation history is off for this image."
+msgstr ""
+
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
@@ -6846,6 +6864,14 @@ msgstr "Host-Registrierung"
 #, fuzzy
 msgid "Generations Failed"
 msgstr "Host-Registrierung"
+
+#, fuzzy
+msgid "Generations to keep"
+msgstr "Host-Registrierung"
+
+#, fuzzy
+msgid "Generations to keep must be empty or a whole number from 0 to 100."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
 msgid "Generic LDAP"
 msgstr "Generic LDAP"
@@ -6878,6 +6904,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give protected, label, or both."
 msgstr ""
 
 msgid "Give the client a name saying what it is for."
@@ -7648,6 +7677,9 @@ msgstr ""
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
 msgstr ""
 
+msgid "How many older generations of this image FOG keeps when it is captured again. Empty uses the global setting. 0 keeps no new history for this image. A change takes effect at the next archived capture of this image. Protected generations do not count."
+msgstr ""
+
 msgid "I am not the fog web server"
 msgstr "Ich bin nicht der FOG-Web-Server"
 
@@ -8403,6 +8435,10 @@ msgstr "Informationen"
 msgid "Inherit"
 msgstr ""
 
+#, php-format
+msgid "Inherit (global %d)"
+msgstr ""
+
 msgid "Inherit - use the system ldap.conf setting"
 msgstr ""
 
@@ -9065,6 +9101,9 @@ msgstr "LDAP-Server aktualisiert"
 #, fuzzy
 msgid "LDAP Servers"
 msgstr "LDAP-Server"
+
+msgid "Label"
+msgstr ""
 
 msgid "Language"
 msgstr "Sprache"
@@ -9865,7 +9904,7 @@ msgstr "Laden fehlgeschlagen: %s"
 msgid "Marked no report, task"
 msgstr "Laden fehlgeschlagen: %s"
 
-msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. A protected generation answers 409: remove the protection first. Needs image.delete."
 msgstr ""
 
 #, fuzzy
@@ -11929,6 +11968,9 @@ msgstr ""
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr ""
 
@@ -12869,8 +12911,19 @@ msgstr "Objekt"
 msgid "Proposed address"
 msgstr "IP-Adresse"
 
+#, fuzzy
+msgid "Protect"
+msgstr "Geschützt"
+
+#, fuzzy
+msgid "Protect or label an archived generation"
+msgstr "Host-Registrierung"
+
 msgid "Protected"
 msgstr "Geschützt"
+
+msgid "Protected: remove the protection first"
+msgstr ""
 
 msgid "Protocol/Port"
 msgstr ""
@@ -14193,6 +14246,10 @@ msgstr "Änderungen speichern"
 msgid "Save completed but no valid ID was assigned (insertId=0). Possible duplicate-key update or missing auto-increment."
 msgstr ""
 
+#, fuzzy
+msgid "Save label"
+msgstr "Änderungen speichern"
+
 msgid "Save or undo the software changes below first."
 msgstr ""
 
@@ -14942,6 +14999,9 @@ msgid "Set the relay (helper) address on each router interface that faces a clie
 msgstr ""
 
 msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
+msgid "Sets `protected` and the `label` of a generation. A protected generation is never removed by the trim that keeps the newest generations, does not count toward the keep number, and cannot be deleted until the protection is removed. Give at least one key. The label is trimmed, has no control character and is at most 255 characters. The change applies only to an `archived` or `broken` generation. Needs image.edit."
 msgstr ""
 
 #, fuzzy
@@ -17059,6 +17119,9 @@ msgstr "Task-Typ ist nicht gültig"
 msgid "The bearer token is not valid."
 msgstr "Task-Typ ist nicht gültig"
 
+msgid "The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid."
+msgstr ""
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -17427,7 +17490,11 @@ msgstr ""
 msgid "The generation is not archived"
 msgstr "Task-Typ ist nicht gültig"
 
-msgid "The generation is pending, or a restore of it is queued, running or placing."
+#, fuzzy
+msgid "The generation is pending or deleting."
+msgstr "Task-Typ ist nicht gültig"
+
+msgid "The generation is pending, it is protected, or a restore of it is queued, running or placing."
 msgstr ""
 
 #, fuzzy
@@ -17722,6 +17789,14 @@ msgstr ""
 msgid "The key will be assigned to registered hosts when a"
 msgstr "Der Schlüssel wird registrierten Hosts zugewiesen, wenn"
 
+#, fuzzy, php-format
+msgid "The label has a control character or is over %d characters."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
+msgid "The label must be text."
+msgstr "konnte nicht gespeichert werden"
+
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
 msgstr ""
 
@@ -17967,9 +18042,6 @@ msgstr ""
 #, fuzzy
 msgid "The object."
 msgstr "Objekt"
-
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr ""
 
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
@@ -18772,6 +18844,10 @@ msgstr ""
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr ""
 
+#, fuzzy
+msgid "The updated generation."
+msgstr "Host-Registrierung"
+
 msgid "The upload did not arrive."
 msgstr ""
 
@@ -19087,6 +19163,10 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "Monats-Wert ist nicht gültig"
+
+#, fuzzy
+msgid "This generation is being archived or deleted."
+msgstr "Drucker-Update fehlgeschlagen!"
 
 #, fuzzy
 msgid "This generation is not archived."
@@ -20221,6 +20301,10 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr ""
 
 #, fuzzy
+msgid "Unprotect"
+msgstr "Geschützt"
+
+#, fuzzy
 msgid "Unreachable since:"
 msgstr "Nicht verfügbar"
 
@@ -20280,6 +20364,10 @@ msgstr "Update"
 
 msgid "Update"
 msgstr "Update"
+
+#, fuzzy
+msgid "Update Generation Failed"
+msgstr "Host-Registrierung"
 
 #, fuzzy
 msgid "Update ID"
@@ -20954,6 +21042,9 @@ msgid "When the plugin is removed, the assigned key will remain"
 msgstr "Wenn das Plugin entfernt wird, verbleibt der zugewiesene"
 
 msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
 msgstr ""
 
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
@@ -22284,6 +22375,10 @@ msgstr ""
 
 msgid "present"
 msgstr ""
+
+#, fuzzy
+msgid "protected must be true or false."
+msgstr "konnte nicht gespeichert werden"
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
 msgstr ""

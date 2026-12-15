@@ -196,6 +196,8 @@ class Audit extends FOGBase
     // generation. Listing the generations writes no row.
     const IMAGE_GENERATION_RESTORE_REQUESTED = 'image.generation.restore.requested';
     const IMAGE_GENERATION_DELETE_REQUESTED = 'image.generation.delete.requested';
+    // The same, for a protect, an unprotect or a label (S5).
+    const IMAGE_GENERATION_UPDATE_REQUESTED = 'image.generation.update.requested';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

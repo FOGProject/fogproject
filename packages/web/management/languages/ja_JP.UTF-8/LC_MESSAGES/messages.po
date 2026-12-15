@@ -989,6 +989,9 @@ msgstr "アーカイブを展開できませんでした。"
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5026,6 +5029,10 @@ msgstr ""
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr "各クライアントでは、端末の前にいる担当者がこの証明書を一度登録する必要があります"
 
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "0～100 の整数で指定してください"
+
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "ここに表示されるものはすべて公開証明書です。ダウンロードして別の端末の信頼ストアに追加したり、監査担当者に証明書チェーンを提供したり、クライアントに実際に提示される証明書を確認したりできます。認証が失敗する原因を調べる際は、SHA-256 の値をクライアントの信頼ストアと照合してください。秘密鍵は意図的に含まれておらず、このページから読み取ったり取得したりすることはできません。"
 
@@ -6321,6 +6328,17 @@ msgstr "別の署名要求を生成すると、新しい鍵が生成され、現
 msgid "Generation"
 msgstr "生成"
 
+#, fuzzy, php-format
+msgid "Generation %d updated."
+msgstr "生成"
+
+#, fuzzy
+msgid "Generation Updated"
+msgstr "生成"
+
+msgid "Generation history is off for this image."
+msgstr ""
+
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
@@ -6331,6 +6349,14 @@ msgstr "生成"
 #, fuzzy
 msgid "Generations Failed"
 msgstr "生成"
+
+#, fuzzy
+msgid "Generations to keep"
+msgstr "生成"
+
+#, fuzzy
+msgid "Generations to keep must be empty or a whole number from 0 to 100."
+msgstr "0～100 の整数で指定してください"
 
 msgid "Generic LDAP"
 msgstr "汎用 LDAP"
@@ -6363,6 +6389,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give protected, label, or both."
 msgstr ""
 
 #, fuzzy
@@ -7028,6 +7057,9 @@ msgstr ""
 
 #, php-format
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
+msgstr ""
+
+msgid "How many older generations of this image FOG keeps when it is captured again. Empty uses the global setting. 0 keeps no new history for this image. A change takes effect at the next archived capture of this image. Protected generations do not count."
 msgstr ""
 
 msgid "I am not the fog web server"
@@ -7711,6 +7743,10 @@ msgstr "情報"
 msgid "Inherit"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Inherit (global %d)"
+msgstr "全体設定を継承（%s）"
+
 msgid "Inherit - use the system ldap.conf setting"
 msgstr "継承（システムの ldap.conf 設定を使用）"
 
@@ -8280,6 +8316,9 @@ msgstr "LDAP サーバーを更新しました！"
 
 msgid "LDAP Servers"
 msgstr "LDAP サーバー"
+
+msgid "Label"
+msgstr ""
 
 msgid "Language"
 msgstr "言語"
@@ -9017,7 +9056,7 @@ msgstr "失敗として記録したタスク:"
 msgid "Marked no report, task"
 msgstr "失敗として記録したタスク:"
 
-msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. A protected generation answers 409: remove the protection first. Needs image.delete."
 msgstr ""
 
 msgid "Mass Edit Fail"
@@ -10949,6 +10988,9 @@ msgstr "任意。種類を選択すると、下のコマンド欄に初期値が
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "または、すべてを含む PKCS#12 ファイル 1 つ（.p12/.pfx）"
 
@@ -11796,8 +11838,19 @@ msgstr "プロジェクト"
 msgid "Proposed address"
 msgstr "自宅住所"
 
+#, fuzzy
+msgid "Protect"
+msgstr "保護済み"
+
+#, fuzzy
+msgid "Protect or label an archived generation"
+msgstr "ホスト登録"
+
 msgid "Protected"
 msgstr "保護済み"
+
+msgid "Protected: remove the protection first"
+msgstr ""
 
 msgid "Protocol/Port"
 msgstr ""
@@ -13036,6 +13089,10 @@ msgstr "変更を保存"
 msgid "Save completed but no valid ID was assigned (insertId=0). Possible duplicate-key update or missing auto-increment."
 msgstr "保存は完了しましたが、有効な ID が割り当てられませんでした（insertId=0）。重複キーによる更新、または自動採番が設定されていない可能性があります。"
 
+#, fuzzy
+msgid "Save label"
+msgstr "変更を保存"
+
 msgid "Save or undo the software changes below first."
 msgstr ""
 
@@ -13741,6 +13798,9 @@ msgid "Set the relay (helper) address on each router interface that faces a clie
 msgstr ""
 
 msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
+msgid "Sets `protected` and the `label` of a generation. A protected generation is never removed by the trim that keeps the newest generations, does not count toward the keep number, and cannot be deleted until the protection is removed. Give at least one key. The label is trimmed, has no control character and is at most 255 characters. The change applies only to an `archived` or `broken` generation. Needs image.edit."
 msgstr ""
 
 msgid "Setting"
@@ -15644,6 +15704,9 @@ msgstr "現在のユーザーが無効です。"
 msgid "The bearer token is not valid."
 msgstr "現在のユーザーが無効です。"
 
+msgid "The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid."
+msgstr ""
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -16010,7 +16073,11 @@ msgstr "インデックス %d のファイルにファイル名が設定され�
 msgid "The generation is not archived"
 msgstr "現在のユーザーが無効です。"
 
-msgid "The generation is pending, or a restore of it is queued, running or placing."
+#, fuzzy
+msgid "The generation is pending or deleting."
+msgstr "現在のユーザーが無効です。"
+
+msgid "The generation is pending, it is protected, or a restore of it is queued, running or placing."
 msgstr ""
 
 #, fuzzy
@@ -16301,6 +16368,14 @@ msgstr ""
 msgid "The key will be assigned to registered hosts when a"
 msgstr "このキーは、次の場合に登録済みホストへ割り当てられます"
 
+#, fuzzy, php-format
+msgid "The label has a control character or is over %d characters."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
+msgid "The label must be text."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
 msgstr ""
 
@@ -16548,9 +16623,6 @@ msgstr ""
 
 msgid "The object."
 msgstr "オブジェクト。"
-
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
@@ -17344,6 +17416,10 @@ msgstr ""
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr "信頼の起点となる証明書で、ca.cert.der として公開されます。すべての fog-client がこの証明書をピン留めします。"
 
+#, fuzzy
+msgid "The updated generation."
+msgstr "該当するトークンが存在しません。"
+
 msgid "The upload did not arrive."
 msgstr "アップロードデータが届きませんでした。"
 
@@ -17651,6 +17727,10 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "This generation is being archived or deleted."
+msgstr "保存済みフィルター。"
 
 #, fuzzy
 msgid "This generation is not archived."
@@ -18743,6 +18823,10 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr "ページ分割も件数上限もありません。任意のフィルターと、ID の代わりに返すフィールド名を末尾に任意で指定できます。"
 
 #, fuzzy
+msgid "Unprotect"
+msgstr "保護済み"
+
+#, fuzzy
 msgid "Unreachable since:"
 msgstr "到達できません"
 
@@ -18799,6 +18883,10 @@ msgstr "更新"
 
 msgid "Update"
 msgstr "更新"
+
+#, fuzzy
+msgid "Update Generation Failed"
+msgstr "ホスト登録"
 
 msgid "Update ID"
 msgstr "更新 ID"
@@ -19413,6 +19501,9 @@ msgid "When the plugin is removed, the assigned key will remain"
 msgstr "プラグインを削除しても、割り当てられたキーは残ります"
 
 msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
 msgstr ""
 
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
@@ -20637,6 +20728,10 @@ msgstr "プラグインのデータベース更新が必要です"
 
 msgid "present"
 msgstr "あり"
+
+#, fuzzy
+msgid "protected must be true or false."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
 msgstr "インストーラーを再実行し、インストールログで鍵の生成または署名の失敗を確認してください"
@@ -23123,6 +23218,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
+
+#~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+#~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
 #~ msgid "The old client is what was distributed with"
 #~ msgstr "旧クライアントは次のバージョンまで配布されていました"

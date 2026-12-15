@@ -1028,6 +1028,9 @@ msgstr "Nie udało się rozpakować archiwum."
 msgid "A link-local address cannot be a storage node address"
 msgstr "Adres lokalny dla łącza (link-local) nie może być adresem węzła magazynowania"
 
+msgid "A list of whole numbers: the objects to apply these values to. A string of digits, such as \"7\", and a whole float, such as 7.0, are also accepted, and so is a single whole id in place of the list. An empty or absent list matches nothing and edits nothing. An id that is not a whole number, such as \"%\", answers 400."
+msgstr ""
+
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
@@ -5026,6 +5029,10 @@ msgstr "Każdy adres musi być prawidłowym adresem e-mail. Oddziel adresy przec
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr "Każdy klient wymaga jednokrotnego zarejestrowania tego certyfikatu przez osobę fizycznie obecną przy komputerze"
 
+#, fuzzy
+msgid "Each id must be a whole number."
+msgstr "musi być liczbą całkowitą od 0 do 100"
+
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "Każdy z poniższych certyfikatów jest publiczny. Możesz go pobrać, aby dodać ten serwer do zaufanych na innym komputerze, przekazać audytorowi łańcuch lub sprawdzić, jaki certyfikat otrzymuje klient. Porównaj odcisk SHA-256 z magazynem zaufania klienta przy diagnozie problemów z uwierzytelnianiem. Klucze prywatne nie są udostępniane — ta strona nie może ich odczytać ani przekazać."
 
@@ -6310,6 +6317,17 @@ msgstr "Wygenerowanie kolejnego żądania utworzy nowy klucz i zastąpi poprzedn
 msgid "Generation"
 msgstr "Rejestracja komputera"
 
+#, fuzzy, php-format
+msgid "Generation %d updated."
+msgstr "Rejestracja komputera"
+
+#, fuzzy
+msgid "Generation Updated"
+msgstr "Rejestracja komputera"
+
+msgid "Generation history is off for this image."
+msgstr ""
+
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
 msgstr ""
 
@@ -6320,6 +6338,14 @@ msgstr "Rejestracja komputera"
 #, fuzzy
 msgid "Generations Failed"
 msgstr "Rejestracja komputera"
+
+#, fuzzy
+msgid "Generations to keep"
+msgstr "Rejestracja komputera"
+
+#, fuzzy
+msgid "Generations to keep must be empty or a whole number from 0 to 100."
+msgstr "musi być liczbą całkowitą od 0 do 100"
 
 msgid "Generic LDAP"
 msgstr "Ogólny LDAP"
@@ -6352,6 +6378,9 @@ msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
+msgid "Give protected, label, or both."
 msgstr ""
 
 #, fuzzy
@@ -7015,6 +7044,9 @@ msgstr ""
 #, php-format
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
 msgstr "Czas ważności tego kodu PIN w minutach, od %d do wartości FOG_BOOT_PIN_MAX_MINUTES (domyślnie %d). Jeśli nie zostanie podany, używana jest wartość FOG_BOOT_PIN_MINUTES, nie większa niż ten limit."
+
+msgid "How many older generations of this image FOG keeps when it is captured again. Empty uses the global setting. 0 keeps no new history for this image. A change takes effect at the next archived capture of this image. Protected generations do not count."
+msgstr ""
 
 msgid "I am not the fog web server"
 msgstr "Nie jestem serwerem WWW FOG"
@@ -7693,6 +7725,10 @@ msgstr "Informacje"
 msgid "Inherit"
 msgstr "Dziedzicz"
 
+#, fuzzy, php-format
+msgid "Inherit (global %d)"
+msgstr "Dziedzicz globalne (%s)"
+
 msgid "Inherit - use the system ldap.conf setting"
 msgstr "Dziedzicz — użyj systemowego ustawienia ldap.conf"
 
@@ -8261,6 +8297,9 @@ msgstr "Zaktualizowano: serwer LDAP!"
 
 msgid "LDAP Servers"
 msgstr "Serwery LDAP"
+
+msgid "Label"
+msgstr ""
 
 msgid "Language"
 msgstr "Język"
@@ -8990,7 +9029,7 @@ msgstr "Oznaczono jako nieudane, zadanie"
 msgid "Marked no report, task"
 msgstr "Oznaczono brak raportu, zadanie"
 
-msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. Needs image.delete."
+msgid "Marks the generation `deleting`. The service removes it on its next pass. A request for a generation that is already `deleting` answers 202 again. A protected generation answers 409: remove the protection first. Needs image.delete."
 msgstr ""
 
 msgid "Mass Edit Fail"
@@ -10895,6 +10934,9 @@ msgstr "Opcjonalnie. Wybierz typ, aby wstępnie uzupełnić poniższe pola polec
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
 
+msgid "Or ids holds an id that is not a whole number, such as \"%\". Nothing is read or written."
+msgstr ""
+
 msgid "Or one PKCS#12 file carrying all of it (.p12/.pfx)"
 msgstr "Lub jeden plik PKCS#12 zawierający wszystkie elementy (.p12/.pfx)"
 
@@ -11734,8 +11776,19 @@ msgstr "Projekt"
 msgid "Proposed address"
 msgstr "Adres nadawcy"
 
+#, fuzzy
+msgid "Protect"
+msgstr "Chronione"
+
+#, fuzzy
+msgid "Protect or label an archived generation"
+msgstr "Wdróż po rejestracji"
+
 msgid "Protected"
 msgstr "Chronione"
+
+msgid "Protected: remove the protection first"
+msgstr ""
 
 msgid "Protocol/Port"
 msgstr ""
@@ -12955,6 +13008,10 @@ msgstr "Zapisz zmiany"
 msgid "Save completed but no valid ID was assigned (insertId=0). Possible duplicate-key update or missing auto-increment."
 msgstr "Zapis zakończono, ale nie przydzielono prawidłowego ID (insertId=0). Możliwa aktualizacja zduplikowanego klucza albo brak autoinkrementacji."
 
+#, fuzzy
+msgid "Save label"
+msgstr "Zapisz zmiany"
+
 msgid "Save or undo the software changes below first."
 msgstr "Najpierw zapisz lub cofnij poniższe zmiany oprogramowania."
 
@@ -13655,6 +13712,9 @@ msgid "Set the relay (helper) address on each router interface that faces a clie
 msgstr ""
 
 msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
+msgid "Sets `protected` and the `label` of a generation. A protected generation is never removed by the trim that keeps the newest generations, does not count toward the keep number, and cannot be deleted until the protection is removed. Give at least one key. The label is trimmed, has no control character and is at most 255 characters. The change applies only to an `archived` or `broken` generation. Needs image.edit."
 msgstr ""
 
 msgid "Setting"
@@ -15548,6 +15608,9 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 msgid "The bearer token is not valid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
+msgid "The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid."
+msgstr ""
+
 msgid "The body is empty, is not readable, or is a document for another class. The message says which."
 msgstr ""
 
@@ -15911,7 +15974,11 @@ msgstr ""
 msgid "The generation is not archived"
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
-msgid "The generation is pending, or a restore of it is queued, running or placing."
+#, fuzzy
+msgid "The generation is pending or deleting."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+msgid "The generation is pending, it is protected, or a restore of it is queued, running or placing."
 msgstr ""
 
 #, fuzzy
@@ -16201,6 +16268,14 @@ msgstr ""
 msgid "The key will be assigned to registered hosts when a"
 msgstr "Klucz zostanie przypisany zarejestrowanym komputerom, gdy"
 
+#, fuzzy, php-format
+msgid "The label has a control character or is over %d characters."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, fuzzy
+msgid "The label must be text."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
 msgstr "Język, w którym FOG będzie wyświetlany po każdym zalogowaniu. Zmiana dotyczy wyłącznie Twojego interfejsu."
 
@@ -16445,9 +16520,6 @@ msgstr ""
 
 msgid "The object."
 msgstr "Obiekt."
-
-msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
-msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
 
 msgid "The offset of the first row. Null in cursor mode."
 msgstr ""
@@ -17241,6 +17313,10 @@ msgstr ""
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
 msgstr "Kotwica zaufania publikowana jako ca.cert.der. Każdy fog-client przypina ten certyfikat."
 
+#, fuzzy
+msgid "The updated generation."
+msgstr "Nie istnieje taki token."
+
 msgid "The upload did not arrive."
 msgstr "Przesyłany plik nie dotarł."
 
@@ -17547,6 +17623,10 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "Wartość miesiąca jest nieprawidłowa"
+
+#, fuzzy
+msgid "This generation is being archived or deleted."
+msgstr "Zapisany filtr."
 
 #, fuzzy
 msgid "This generation is not archived."
@@ -18634,6 +18714,10 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr "Bez stronicowania i limitów. Przyjmuje opcjonalny filtr i opcjonalną nazwę pola końcowego, którą zwróci zamiast ID."
 
 #, fuzzy
+msgid "Unprotect"
+msgstr "Chronione"
+
+#, fuzzy
 msgid "Unreachable since:"
 msgstr "niedostępny"
 
@@ -18689,6 +18773,10 @@ msgstr "Aktualizuj"
 
 msgid "Update"
 msgstr "Aktualizuj"
+
+#, fuzzy
+msgid "Update Generation Failed"
+msgstr "Wdróż po rejestracji"
 
 msgid "Update ID"
 msgstr "Zaktualizuj ID"
@@ -19301,6 +19389,9 @@ msgid "When the plugin is removed, the assigned key will remain"
 msgstr "Po usunięciu wtyczki przypisany klucz pozostanie"
 
 msgid "When the transfer token expires, RFC 3339 in UTC."
+msgstr ""
+
+msgid "When the value field is selected, rows whose setting holds a credential are left out of the answer. A value filter is refused."
 msgstr ""
 
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
@@ -20516,6 +20607,10 @@ msgstr "wtyczki wymagają aktualizacji bazy danych"
 msgid "present"
 msgstr "obecny"
 
+#, fuzzy
+msgid "protected must be true or false."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
 msgstr "uruchom ponownie instalator i sprawdź dziennik instalacji pod kątem błędów generowania klucza lub podpisywania"
 
@@ -21317,6 +21412,9 @@ msgstr[2] "Problem"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Ustawienie „Is Master Node” określa, który"
+
+#~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+#~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."

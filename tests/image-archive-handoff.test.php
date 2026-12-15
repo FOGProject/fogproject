@@ -50,6 +50,8 @@
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('image-archive-handoff');
+// ImageGenerations::keepFor() reads the global setting through FOGBase.
+FogTestHarness::fakeDb();
 
 $queue = dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 
@@ -143,16 +145,18 @@ eval(
  * img7) to node 3, with the old copy on disk.
  *
  * @param mixed $setting    The IMAGEARCHIVEGENERATIONS value, null for none.
+ *                          The image's own number (S5) is $keep.
  * @param array $extraPaths Paths that exist before the run.
  * @param array $fail       Steps that fail: any of 'rename' (into the pending
  *                          folder), 'renameBack', 'mkdir', 'delete', 'save'.
  * @param array $files      Files on the node: path => contents. The default
  *                          is a machine id and no owner file.
  * @param string $uuid      The FOG_UUID setting.
+ * @param mixed  $keep      The image's own keep number (S5): null inherits.
  *
  * @return string The exception message ('' for none).
  */
-function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid')
+function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid', $keep = null)
 {
     \FOGTest\Audit::$outcomes = [];
     \FOGTest\ImageArchive::$rows = [];
@@ -171,11 +175,18 @@ function runArchive($setting, array $extraPaths = [], array $fail = [], $files =
     if (null !== $setting) {
         \FOGTest\Q::$settings['IMAGEARCHIVEGENERATIONS'] = (string)$setting;
     }
+    // ImageGenerations::keepFor() reads the real settings cache, not Q's.
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        null === $setting ? [] : ['IMAGEARCHIVEGENERATIONS' => ['value' => (string)$setting, 'ts' => time() + 86400]]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
     \FOGTest\Q::$FOGSSH = new \FOGTest\Ssh();
     \FOGTest\Q::$Host = new \FOGTest\Row(['archID' => 0]);
     $q = new \FOGTest\Q();
     $q->Task = new \FOGTest\Task();
-    $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => 'img7', 'format' => 0]);
+    $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => 'img7', 'format' => 0, 'archiveKeep' => $keep]);
     $q->StorageNode = new \FOGTest\Row(
         ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3', 'serveHttps' => 0]
     );
@@ -412,6 +423,39 @@ $error = runArchive(null, [], ['delete']);
 $t->check(
     'setting absent, the delete fails: today\'s one PARTIAL, naming the backup path',
     '' === $error && onePartial(['previous copy needs manual removal', $backup])
+);
+
+// S5 (#2331): the image's own keep number decides, not only the global one.
+// Global 0 and image keep 2: the old copy is handed to the archive.
+$error = runArchive(0, [], [], null, 'test-uuid', 2);
+$t->check(
+    'global 0 and image keep 2: the previous copy is renamed to the pending path and one row is written',
+    '' === $error
+        && isset(\FOGTest\Ssh::$paths[$pending])
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+);
+// No global setting row at all and image keep 2: the same.
+$error = runArchive(null, [], [], null, 'test-uuid', '2');
+$t->check(
+    'no global setting and image keep "2": the previous copy is archived',
+    '' === $error && isset(\FOGTest\Ssh::$paths[$pending]) && 1 === count(\FOGTest\ImageArchive::$rows)
+);
+// Global 2 and image keep 0: deleted as today.
+$error = runArchive(2, [], [], null, 'test-uuid', 0);
+$t->check(
+    'global 2 and image keep 0: the previous copy is deleted, nothing is archived',
+    '' === $error
+        && !isset(\FOGTest\Ssh::$paths[$backup])
+        && !isset(\FOGTest\Ssh::$paths[$pending])
+        && [] === \FOGTest\ImageArchive::$rows
+        && [] === preg_grep('/\.chunks/', \FOGTest\Ssh::$log)
+);
+// An empty own number inherits the global setting.
+$error = runArchive(2, [], [], null, 'test-uuid', '');
+$t->check(
+    'global 2 and an empty image keep: inherits, so the previous copy is archived',
+    '' === $error && isset(\FOGTest\Ssh::$paths[$pending]) && 1 === count(\FOGTest\ImageArchive::$rows)
 );
 
 $t->finish();
