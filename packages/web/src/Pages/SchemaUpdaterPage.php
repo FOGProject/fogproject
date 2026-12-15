@@ -46,15 +46,14 @@ class SchemaUpdaterPage extends FOGPage
     public function __construct($name = '')
     {
         parent::__construct($name);
-        $schema = new Schema(1);
-        // The row seed has to survive this gate. vValue >= FOG_SCHEMA is the
+        // The row seed has to survive this gate. A current schema is the
         // normal "nothing to do" state, but it is also exactly the state a
         // database with a carried-over 1.5 count sits in permanently -- and
         // that is the install most likely to be missing a seeded row. Bouncing
         // it to index.php made Schema::seedRequiredRows() unreachable for the
         // very case it was written for, including via the installer, which
         // POSTs its deploy to this same page.
-        if ($schema->get('version') >= FOG_SCHEMA
+        if (self::schemaIsCurrent()
             && !Schema::requiredRowsMissing()
         ) {
             /*
@@ -81,6 +80,11 @@ class SchemaUpdaterPage extends FOGPage
                 echo _('Database schema is already up to date.');
                 if ('' !== $check['line']) {
                     echo "\n" . $check['line'];
+                }
+                // An ID this database holds and this code does not know.
+                $namedLine = Schema::namedCheckLine(Schema::namedStatus());
+                if ('' !== $namedLine) {
+                    echo "\n" . $namedLine;
                 }
                 exit;
             }

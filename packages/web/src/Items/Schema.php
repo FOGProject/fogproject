@@ -1643,4 +1643,29 @@ class Schema extends FOGController
             'error' => null,
         ];
     }
+    /**
+     * The machine-readable named step line, for the installer.
+     *
+     * It is not translated. An ID is lowercase letters, digits and hyphens,
+     * so it holds nothing the installer's shell could run. A recorded ID
+     * that does not fit the pattern is left out.
+     *
+     * @param array $status The result of namedStatus().
+     *
+     * @return string Empty when nothing is pending or unknown, else
+     *                "FOG_SCHEMA_NAMED pending=a,b unknown=c".
+     */
+    public static function namedCheckLine(array $status): string
+    {
+        $pending = array_filter((array)($status['pending'] ?? []), [self::class, 'isValidNamedId']);
+        $unknown = array_filter((array)($status['unknown'] ?? []), [self::class, 'isValidNamedId']);
+        if (!$pending && !$unknown) {
+            return '';
+        }
+        return sprintf(
+            'FOG_SCHEMA_NAMED pending=%s unknown=%s',
+            implode(',', $pending),
+            implode(',', $unknown)
+        );
+    }
 }
