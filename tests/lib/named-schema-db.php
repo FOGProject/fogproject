@@ -61,6 +61,50 @@ function namedDbOpen(): \PDO
 }
 
 /**
+ * Holds the error text SchemaUpdaterPage::_runStatement() writes.
+ */
+class NamedErrorSink
+{
+    /** @var array */
+    public $errors = [];
+
+    public function reset(): void
+    {
+        $this->errors = [];
+    }
+
+    public function count(): int
+    {
+        return count($this->errors);
+    }
+
+    public function first(): string
+    {
+        return (string)($this->errors[0] ?? '');
+    }
+}
+
+/**
+ * The statement runner the updater page hands to Schema::runNamedSteps():
+ * the real _runStatement(), with its errors collected in $sink.
+ *
+ * @param NamedErrorSink $sink Where the error text goes.
+ *
+ * @return Closure fn($statement, $id, $statements): bool
+ */
+function namedExecutor(NamedErrorSink $sink): Closure
+{
+    $method = new \ReflectionMethod('FOG\\Pages\\SchemaUpdaterPage', '_runStatement');
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+    return static function ($statement, $id, $statements) use ($method, $sink) {
+        $args = [$statement, $id, $statements, '', &$sink->errors];
+        return $method->invokeArgs(null, $args);
+    };
+}
+
+/**
  * Point Schema::$namedFile at a fixture that returns the given steps.
  *
  * @param string $steps A PHP expression for the steps list.

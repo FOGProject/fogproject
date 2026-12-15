@@ -57,36 +57,8 @@ use FOG\Items\Schema;
 
 $t = new FogChecks();
 
-/**
- * Holds the error text _runStatement() writes.
- */
-class GuardErrorSink
-{
-    /** @var array */
-    public $errors = [];
-
-    public function reset(): void
-    {
-        $this->errors = [];
-    }
-
-    public function first(): string
-    {
-        return (string)($this->errors[0] ?? '');
-    }
-}
-$sink = new GuardErrorSink();
-$runStatement = new ReflectionMethod('FOG\\Pages\\SchemaUpdaterPage', '_runStatement');
-if (PHP_VERSION_ID < 80100) {
-    $runStatement->setAccessible(true);
-}
-/**
- * Run one statement as the updater page does.
- */
-$exec = static function ($statement, $id, $statements) use ($runStatement, $sink) {
-    $args = [$statement, $id, $statements, '', &$sink->errors];
-    return $runStatement->invokeArgs(null, $args);
-};
+$sink = new NamedErrorSink();
+$exec = namedExecutor($sink);
 
 $guardDbs = ['fog_named_' . getmypid() . '_fx'];
 register_shutdown_function(static function () use ($pdo, &$guardDbs) {

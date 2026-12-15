@@ -56,41 +56,8 @@ use FOG\Items\Schema;
 $t = new FogChecks();
 $files = [];
 
-$runStatement = new ReflectionMethod('FOG\\Pages\\SchemaUpdaterPage', '_runStatement');
-if (PHP_VERSION_ID < 80100) {
-    $runStatement->setAccessible(true);
-}
-/**
- * Holds the error text _runStatement() writes.
- */
-class ErrorSink
-{
-    /** @var array */
-    public $errors = [];
-
-    public function reset(): void
-    {
-        $this->errors = [];
-    }
-
-    public function count(): int
-    {
-        return count($this->errors);
-    }
-
-    public function first(): string
-    {
-        return (string)($this->errors[0] ?? '');
-    }
-}
-$sink = new ErrorSink();
-/**
- * The statement runner the updater page hands to runNamedSteps().
- */
-$exec = static function ($statement, $id, $statements) use ($runStatement, $sink) {
-    $args = [$statement, $id, $statements, '', &$sink->errors];
-    return $runStatement->invokeArgs(null, $args);
-};
+$sink = new NamedErrorSink();
+$exec = namedExecutor($sink);
 $ledger = static function () use ($pdo) {
     return $pdo->query('SELECT `snsID` FROM `schemaNamedSteps` ORDER BY `snsAppliedAt`, `snsID`')
         ->fetchAll(PDO::FETCH_COLUMN);

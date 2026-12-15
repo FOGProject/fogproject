@@ -24,7 +24,7 @@
  * @link     https://fogproject.org
  */
 
-require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/named-schema-db.php';
 
 FogTestHarness::boot('schema-named-file');
 
@@ -74,9 +74,7 @@ foreach ([
  * @return array
  */
 $problems = static function (string $php): array {
-    $file = tempnam(sys_get_temp_dir(), 'named');
-    file_put_contents($file, "<?php\nreturn ['steps' => $php];\n");
-    Schema::$namedFile = $file;
+    $file = namedFixture($php);
     $out = Schema::namedFileProblems();
     unlink($file);
     return $out;
