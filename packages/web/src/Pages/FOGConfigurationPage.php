@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Agent\Snapins;
 use FOG\Audit\Audit;
 use FOG\Audit\Retention;
 use FOG\Auth\Authorization;
@@ -7730,6 +7731,11 @@ class FOGConfigurationPage extends FOGPage
             // secret into a form field is a leak with no upside. Rotation
             // is deleting the row -- the next request regenerates one.
             if ($row['settingKey'] === self::NODE_API_KEY_SETTING) {
+                continue;
+            }
+            // Same for the secret that signs snapin download tokens
+            // (Agent\Snapins::contentSecret()); rotation is deleting the row.
+            if ($row['settingKey'] === Snapins::SECRET_SETTING) {
                 continue;
             }
             // Taken over by a plugin (SETTINGS_HIDDEN in _settingsMeta()).

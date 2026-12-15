@@ -13,6 +13,8 @@
 
 namespace FOG\Net;
 
+use FOG\Managers\NetworkScopeManager;
+
 /**
  * Validates a DHCP scope, and writes the text of /opt/fog/.fogscopes.
  *
@@ -1240,6 +1242,37 @@ class NetworkScopes
             $addresses[$id] = $resolved[$hostname];
         }
         return $addresses;
+    }
+    /**
+     * The site node ids of the network scope that holds an address.
+     *
+     * Shared by BootMenuBase::scopeNode() and the snapin node source: the
+     * scope's explicit list, or else every node whose address is inside its
+     * network (siteNodeIDs()). Reads the scopes from the database.
+     *
+     * @param string $ip the client's address
+     *
+     * @return int[] node ids, ascending; empty when no scope holds the
+     *               address or its set is empty
+     */
+    public static function siteNodeIDsForAddress(string $ip): array
+    {
+        $scope = self::scopeForAddress(
+            $ip,
+            (new NetworkScopeManager())->all()
+        );
+        if (null === $scope) {
+            return [];
+        }
+        // DNS only when the scope has no explicit list: an explicit list
+        // is the set as it stands, so no name is resolved.
+        $addresses = [];
+        if ([] === (array)($scope['storageNodeIDs'] ?? [])) {
+            $addresses = self::addressesByNode(
+                (new NetworkScopeManager())->storageNodes()
+            );
+        }
+        return self::siteNodeIDs($scope, $addresses);
     }
     /**
      * Whether a site storage node of a scope can serve a storage group.

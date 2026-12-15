@@ -15,12 +15,15 @@ namespace FOG\Agent;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Net\ContentToken;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 
 /**
@@ -50,6 +53,18 @@ class Snapins extends FOGBase
      * this is the server's own bound on what it keeps.
      */
     const MAX_DETAILS = 4096;
+
+    /**
+     * The poll feature an agent declares to be offered a storage node as the
+     * source of a snapin (ADR 0046, step 5a).
+     */
+    const NODE_FEATURE = 'snapin-node-v1';
+
+    /**
+     * The globalSettings key of the secret the snapin tokens are signed with.
+     * The name matches Route::SENSITIVE_SETTING_PATTERN, so REST redacts it.
+     */
+    const SECRET_SETTING = 'FOG_AGENT_CONTENT_SECRET';
 
     /**
      * What a reported run says about itself: the payload ran and the exit
@@ -92,11 +107,14 @@ class Snapins extends FOGBase
      * The tasks still to run for this host, in run order. Empty when the
      * host has no live snapin job.
      *
-     * @param Host $Host the principal
+     * @param Host   $Host       the principal
+     * @param bool   $nodeSource the agent declared NODE_FEATURE, so an entry
+     *                           may carry a `source` block
+     * @param string $ip         the agent's address, for the site node
      *
      * @return array
      */
-    public static function queue(Host $Host)
+    public static function queue(Host $Host, bool $nodeSource = false, string $ip = '')
     {
         // A deploy queued with snapins creates its snapin job up front, but
         // those snapins are for the system the image puts down. Hand none
@@ -148,7 +166,7 @@ class Snapins extends FOGBase
             } elseif ($Snapin->get('reboot')) {
                 $action = 'reboot';
             }
-            $out[] = [
+            $entry = [
                 'task' => (int)$SnapinTask->get('id'),
                 'snapin' => (int)$Snapin->get('id'),
                 'name' => (string)$Snapin->get('name'),
@@ -178,8 +196,222 @@ class Snapins extends FOGBase
                 // revision.
                 'reruns' => (int)$SnapinTask->get('reruns')
             ];
+            // A storage node that serves this snapin over HTTPS. Only for an
+            // agent that declared NODE_FEATURE: an older agent never sees the
+            // key, so its entry is the one it always got.
+            if ($nodeSource) {
+                $source = self::source(
+                    $Host,
+                    $Snapin,
+                    (int)$SnapinTask->get('id'),
+                    $ip
+                );
+                if (null !== $source) {
+                    $entry['source'] = $source;
+                }
+            }
+            $out[] = $entry;
         }
         return $out;
+    }
+
+    /**
+     * Did the request declare the snapin node source feature?
+     *
+     * @param array $body the decoded JSON body
+     *
+     * @return bool
+     */
+    public static function nodeSourceRequested(array $body): bool
+    {
+        return in_array(self::NODE_FEATURE, (array)($body['features'] ?? []), true);
+    }
+
+    /**
+     * The secret the snapin tokens are signed with.
+     *
+     * Same shape as FOGBase::nodeApiKey(): INSERT IGNORE, then read again, so
+     * two first polls that race agree on one value. The storage node reads it
+     * over its own database connection and passes false: it never makes one.
+     *
+     * @param bool $create make the row when it is absent
+     *
+     * @return string the secret, or '' when there is none
+     */
+    public static function contentSecret(bool $create): string
+    {
+        // No CSPRNG means no secret, so no source block.
+        return self::generatedSecret(
+            self::SECRET_SETTING,
+            'Secret that signs the snapin download tokens a storage '
+            . 'node accepts. Generated automatically; there is '
+            . 'nothing to set here, and the FOG Configuration page '
+            . 'does not show it. Delete the row to rotate it: the '
+            . 'next agent poll makes a new one.',
+            'FOG Agent',
+            $create
+        );
+    }
+
+    /**
+     * The token for one snapin task. Deterministic on purpose: the desired
+     * state revision is a digest of the state, so a random token would move
+     * it on every poll.
+     *
+     * @param int    $taskID   the snapin task
+     * @param int    $hostID   the host
+     * @param int    $snapinID the snapin
+     * @param string $secret   contentSecret()
+     *
+     * @return string 64 lowercase hex characters
+     */
+    public static function contentToken(
+        int $taskID,
+        int $hostID,
+        int $snapinID,
+        string $secret
+    ): string {
+        return hash_hmac(
+            'sha256',
+            "snapin|$taskID|$hostID|$snapinID",
+            $secret
+        );
+    }
+
+    /**
+     * The storage node that serves one snapin task over HTTPS, or null.
+     *
+     * Candidates: the SNAPIN_NODE hook's node alone, else the site nodes of
+     * the agent's address that are in one of the snapin's storage groups. A
+     * node is eligible with serveHttps = 1, an address, a valid pin, and an
+     * address that is not this machine (a node on the main server gains
+     * nothing over the fallback). The lowest node id wins, never the load:
+     * a pick that changes between polls moves the revision.
+     *
+     * @param Host   $Host   the principal
+     * @param Snapin $Snapin the snapin
+     * @param int    $taskID the snapin task
+     * @param string $ip     the agent's address
+     * @param array  $io     seams: hook, siteNodeIDs, groupNodeIDs, node,
+     *                       isLocal, secret
+     *
+     * @return array|null url, pin and token
+     */
+    public static function source(
+        Host $Host,
+        Snapin $Snapin,
+        int $taskID,
+        string $ip,
+        array $io = []
+    ): ?array {
+        $io += self::_sourceIo();
+        $candidates = [];
+        $hooked = $io['hook']($Host, $Snapin);
+        if (null !== $hooked) {
+            $candidates[(int)$hooked->get('id')] = $hooked;
+        } else {
+            $ids = array_intersect(
+                array_map('intval', $io['siteNodeIDs']($ip)),
+                array_map('intval', $io['groupNodeIDs']($Snapin))
+            );
+            foreach ($ids as $id) {
+                $node = $io['node']((int)$id);
+                if (null !== $node) {
+                    $candidates[(int)$id] = $node;
+                }
+            }
+        }
+        ksort($candidates);
+        $pick = null;
+        foreach ($candidates as $node) {
+            $nodeIP = trim((string)$node->get('ip'));
+            if (1 !== (int)$node->get('serveHttps')
+                || '' === $nodeIP
+                || $io['isLocal']($nodeIP)
+                || !FosTlsPin::isPin((string)$node->get('tlsPin'))
+            ) {
+                continue;
+            }
+            $pick = $node;
+            break;
+        }
+        if (null === $pick) {
+            return null;
+        }
+        $secret = (string)$io['secret']();
+        if ('' === $secret) {
+            return null;
+        }
+        return [
+            'url' => ContentToken::urlFor(
+                trim((string)$pick->get('ip')),
+                (string)$pick->get('webroot')
+            ) . '?kind=snapin&task=' . $taskID,
+            'pin' => (string)$pick->get('tlsPin'),
+            'token' => self::contentToken(
+                $taskID,
+                (int)$Host->get('id'),
+                (int)$Snapin->get('id'),
+                $secret
+            ),
+        ];
+    }
+
+    /**
+     * The default seams of source(): the hook, the database and this
+     * machine's addresses.
+     *
+     * @return array
+     */
+    private static function _sourceIo(): array
+    {
+        return [
+            'hook' => function (Host $Host, Snapin $Snapin) {
+                $node = self::_hooked(
+                    'SNAPIN_NODE',
+                    [
+                        'Host' => &$Host,
+                        'Snapin' => &$Snapin,
+                        'StorageNode' => null
+                    ],
+                    'StorageNode'
+                );
+                return ($node instanceof StorageNode && $node->isValid())
+                    ? $node
+                    : null;
+            },
+            'siteNodeIDs' => function (string $ip): array {
+                return NetworkScopes::siteNodeIDsForAddress($ip);
+            },
+            'groupNodeIDs' => function (Snapin $Snapin): array {
+                $groups = [$Snapin->getStorageGroup()];
+                $seen = [(int)$groups[0]->get('id')];
+                foreach ((array)$Snapin->get('storagegroups') as $groupID) {
+                    if (in_array((int)$groupID, $seen, true)) {
+                        continue;
+                    }
+                    $seen[] = (int)$groupID;
+                    $groups[] = new StorageGroup($groupID);
+                }
+                $ids = [];
+                foreach ($groups as $group) {
+                    foreach ((array)$group->get('enablednodes') as $id) {
+                        $ids[] = (int)$id;
+                    }
+                }
+                return $ids;
+            },
+            'node' => function (int $id) {
+                $node = new StorageNode($id);
+                return $node->isValid() ? $node : null;
+            },
+            'isLocal' => function (string $host): bool {
+                return FosTlsPin::isLocalHost($host);
+            },
+            'secret' => function (): string {
+                return self::contentSecret(true);
+            },
+        ];
     }
 
     /**
@@ -250,6 +482,21 @@ class Snapins extends FOGBase
         // the task, the job and the host task as they were.
         $fh = self::openStream($Host, $Snapin);
         $file = (string)$Snapin->get('file');
+        self::markInProgress($Host, $SnapinTask);
+        self::emit($fh, $file);
+    }
+
+    /**
+     * Marks the task, job and host task in progress. Shared by stream() and
+     * by a storage node that serves the file (ContentEndpoint).
+     *
+     * @param Host       $Host       the principal
+     * @param SnapinTask $SnapinTask the task being fetched
+     *
+     * @return void
+     */
+    public static function markInProgress(Host $Host, SnapinTask $SnapinTask): void
+    {
         $date = self::niceDate()->format('Y-m-d H:i:s');
         // Only a snapin task is this run's to move; see queue().
         $Task = $Host->get('task');
@@ -266,7 +513,6 @@ class Snapins extends FOGBase
             ->set('return', -1)
             ->set('details', _('Pending...'))
             ->save();
-        self::emit($fh, $file);
     }
 
     /**

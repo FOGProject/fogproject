@@ -256,13 +256,15 @@ class State extends FOGBase
     /**
      * The desired state, with its revision.
      *
-     * @param Host  $Host the principal
-     * @param array $body the decoded poll body; its declared features
-     *                    shape what is sent (software backends)
+     * @param Host   $Host the principal
+     * @param array  $body the decoded poll body; its declared features
+     *                     shape what is sent (software backends, snapin
+     *                     node source)
+     * @param string $ip   the agent's address, for the snapin node source
      *
      * @return array
      */
-    public static function desired(Host $Host, array $body = [])
+    public static function desired(Host $Host, array $body = [], string $ip = '')
     {
         $capabilities = self::capabilities($Host);
         $state = ['capabilities' => $capabilities];
@@ -304,7 +306,11 @@ class State extends FOGBase
             // The host's snapin queue in run order (Agent\Snapins). Tasks
             // leave it as they complete, so the revision moves with the
             // queue and an empty list is the resting state.
-            $state['snapins'] = Snapins::queue($Host);
+            $state['snapins'] = Snapins::queue(
+                $Host,
+                Snapins::nodeSourceRequested($body),
+                $ip
+            );
         }
         if (in_array('software', $capabilities, true)) {
             // The desired package set in run order with the drift

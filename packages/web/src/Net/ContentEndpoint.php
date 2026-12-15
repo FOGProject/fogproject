@@ -12,11 +12,14 @@
  */
 namespace FOG\Net;
 
+use FOG\Agent\Snapins;
 use FOG\Auth\Authorization;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\APIToken;
+use FOG\Items\Host;
+use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Util\ImageChunker;
@@ -91,9 +94,12 @@ class ContentEndpoint extends FOGBase
      * @param string|null $token the Bearer token of the request, as
      *                           Route::bearerCredential() parses it
      * @param array       $query the query string values: op, imageid, path,
-     *                           and nodeid for a node request
+     *                           and nodeid for a node request; kind and task
+     *                           for a snapin download
      * @param array       $io    seams: rows, isLocal, liveStates, secret,
-     *                           now, pulls, storageNow, transferAllowed
+     *                           now, pulls, storageNow, transferAllowed,
+     *                           snapinStates, snapinSecret, openSnapin,
+     *                           markSnapin, sendSnapin, log
      * @param array       $peer  a node request's id, time and mac (the
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
@@ -107,6 +113,16 @@ class ContentEndpoint extends FOGBase
         array $peer = []
     ): array {
         $io += self::defaultIo();
+        // A snapin download (ADR 0046, step 5a) takes its own credential and
+        // never falls through to the task, transfer or node paths. An
+        // unknown kind is a 404; an absent kind keeps the paths below.
+        $kind = (string)($query['kind'] ?? '');
+        if ('snapin' === $kind) {
+            return self::_snapinRequest((string)$token, $query, $io);
+        }
+        if ('' !== $kind) {
+            return self::_text(404, 'not found');
+        }
         // A request with no Bearer token and a node header is a node's
         // HTTPS pull (ADR 0046, step 2). A Bearer request keeps the task
         // path exactly.
@@ -140,6 +156,133 @@ class ContentEndpoint extends FOGBase
             $query,
             $io
         );
+    }
+    /**
+     * Answer one snapin download (ADR 0046, step 5a): kind=snapin&task=N.
+     *
+     * The token is Snapins::contentToken(): an HMAC of the snapin task, its
+     * host and its snapin. It is valid while that task is queued or in
+     * progress, so cancelling or finishing the task revokes it. The order of
+     * the answers, first match wins:
+     *
+     *  - 401 a token of the wrong shape, a task id of the wrong shape, no such
+     *    task or job, a task that is not open, no secret on this node, or a
+     *    token that does not match. One answer for all, so the task id space
+     *    is not an oracle, and a failed lookup fails closed;
+     *  - 503 this machine holds no node of the snapin's storage groups, or the
+     *    file is not a readable regular file inside that node's snapin path;
+     *  - 200 the file, streamed by PHP. The task is marked in progress first,
+     *    as a fetch through the main server marks it.
+     *
+     * @param string $token the Bearer token, '' when there was none
+     * @param array  $query the query string values: task
+     * @param array  $io    the seams
+     *
+     * @return array
+     */
+    private static function _snapinRequest(string $token, array $query, array $io): array
+    {
+        $unauthorized = self::_text(401, 'unauthorized');
+        $taskID = (string)($query['task'] ?? '');
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)
+            || 1 !== preg_match(self::ID_PATTERN, $taskID)
+        ) {
+            return $unauthorized;
+        }
+        $row = $io['rows'](
+            'SELECT `stID`, `stJobID`, `stSnapinID`, `stState`, `sjHostID` '
+            . 'FROM `snapinTasks` JOIN `snapinJobs` ON `sjID` = `stJobID` '
+            . 'WHERE `stID` = :id',
+            [':id' => (int)$taskID]
+        )[0] ?? null;
+        if (null === $row
+            || (int)$row['stID'] !== (int)$taskID
+            || !in_array((int)$row['stState'], array_map('intval', $io['snapinStates']()), true)
+        ) {
+            return $unauthorized;
+        }
+        $secret = (string)$io['snapinSecret']();
+        if ('' === $secret) {
+            return $unauthorized;
+        }
+        $hostID = (int)$row['sjHostID'];
+        $snapinID = (int)$row['stSnapinID'];
+        $expect = Snapins::contentToken((int)$taskID, $hostID, $snapinID, $secret);
+        if (!hash_equals($expect, $token)) {
+            return $unauthorized;
+        }
+        $who = sprintf('snapin task %d', (int)$taskID);
+        $snapin = $io['rows'](
+            'SELECT `sFilePath` FROM `snapins` WHERE `sID` = :id',
+            [':id' => $snapinID]
+        )[0] ?? null;
+        $groups = array_map(
+            'intval',
+            array_column(
+                $io['rows'](
+                    'SELECT `sgaStorageGroupID` FROM `snapinGroupAssoc` '
+                    . 'WHERE `sgaSnapinID` = :id',
+                    [':id' => $snapinID]
+                ),
+                'sgaStorageGroupID'
+            )
+        );
+        $name = null === $snapin ? '' : basename((string)$snapin['sFilePath']);
+        if ([] === $groups || '' === $name || '.' === $name || '..' === $name) {
+            return self::_text(503, 'unavailable');
+        }
+        $binds = [];
+        $marks = [];
+        foreach (array_values(array_unique($groups)) as $i => $group) {
+            $marks[] = ':g' . $i;
+            $binds[':g' . $i] = $group;
+        }
+        $nodes = $io['rows'](
+            'SELECT `ngmID`, `ngmHostname`, `ngmSnapinPath` '
+            . 'FROM `nfsGroupMembers` WHERE `ngmGroupID` IN ('
+            . implode(',', $marks) . ') ORDER BY `ngmID`',
+            $binds
+        );
+        $abs = null;
+        foreach ($nodes as $node) {
+            if (!$io['isLocal'](trim((string)$node['ngmHostname']))) {
+                continue;
+            }
+            // The real file must sit inside the real snapin root, so a
+            // symlink that leaves it is refused.
+            // realpath('') is the working directory, so an empty path is
+            // refused first.
+            $path = trim((string)$node['ngmSnapinPath']);
+            $root = '' === $path ? false : realpath($path);
+            if (false === $root) {
+                continue;
+            }
+            $real = realpath(rtrim($root, '/') . '/' . $name);
+            if (false === $real
+                || 0 !== strpos($real, rtrim($root, '/') . '/')
+                || !is_file($real)
+                || !is_readable($real)
+            ) {
+                continue;
+            }
+            $abs = $real;
+            break;
+        }
+        if (null === $abs) {
+            return self::_text(503, 'unavailable');
+        }
+        // The file opens before anything is marked, as Snapins::stream()
+        // does: a failed open leaves the task as it was.
+        $fh = $io['openSnapin']($abs);
+        if (false === $fh) {
+            return self::_text(503, 'unavailable');
+        }
+        $io['markSnapin']($hostID, (int)$taskID);
+        if (!$io['sendSnapin']($fh, $abs)) {
+            $io['log'](sprintf('FOG content: could not send a snapin to %s', $who));
+            return self::_text(500, 'server error');
+        }
+        return ['status' => 200, 'type' => '', 'body' => ''];
     }
     /**
      * The one gate both a task token and a transfer token pass.
@@ -501,6 +644,40 @@ class ContentEndpoint extends FOGBase
             },
             'liveStates' => function (): array {
                 return TaskState::getLiveStates();
+            },
+            // A snapin download (ADR 0046, step 5a): the states in which the
+            // task is open (the set Snapins::queue() lists), the secret (never
+            // made here), the marking, the send and the log line.
+            'snapinStates' => function (): array {
+                return array_merge(
+                    (array)TaskState::getQueuedStates(),
+                    [TaskState::getProgressState()]
+                );
+            },
+            'snapinSecret' => function (): string {
+                return Snapins::contentSecret(false);
+            },
+            'markSnapin' => function (int $hostID, int $taskID): void {
+                Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
+            },
+            'openSnapin' => function (string $path) {
+                return @fopen($path, 'rb');
+            },
+            'sendSnapin' => function ($fh, string $path): bool {
+                while (ob_get_level()) {
+                    ob_end_clean();
+                }
+                set_time_limit(0);
+                header('Content-Type: application/octet-stream');
+                header('Content-Length: ' . (string)filesize($path));
+                // fpassthru() answers false when the read fails, so the
+                // caller's "could not send" line can fire.
+                $sent = fpassthru($fh) !== false;
+                fclose($fh);
+                return $sent;
+            },
+            'log' => function (string $line): void {
+                FOGBase::logFault($line);
             },
             // A node request (ADR 0046, step 2): the shared secret, the
             // clock, and whether the node pulls the image.

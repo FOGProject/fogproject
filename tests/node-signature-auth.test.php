@@ -503,19 +503,28 @@ if (isset($methods['validNodeSignature'])) {
  * arbiter of a race, so two processes reaching this at once agree instead of
  * one signing with a key the other has replaced.
  */
+// nodeApiKey() delegates to generatedSecret(), which Agent\Snapins shares.
 if (!preg_match(
     '#public static function nodeApiKey\(\).*?\n    \}#s',
     $base,
+    $nk
+) || false === strpos($nk[0], 'self::generatedSecret(')) {
+    $fails[] = 'FOGBase::nodeApiKey() is gone or no longer uses'
+        . ' generatedSecret()';
+}
+if (!preg_match(
+    '#protected static function generatedSecret\(.*?\n    \}#s',
+    $base,
     $mk
 )) {
-    $fails[] = 'FOGBase::nodeApiKey() is gone';
+    $fails[] = 'FOGBase::generatedSecret() is gone';
 } else {
     if (false === strpos($mk[0], 'random_bytes(')) {
-        $fails[] = 'nodeApiKey() no longer uses random_bytes(); the node key'
-            . ' has to be unguessable';
+        $fails[] = 'generatedSecret() no longer uses random_bytes(); the node'
+            . ' key has to be unguessable';
     }
     if (false === strpos($mk[0], 'INSERT IGNORE')) {
-        $fails[] = 'nodeApiKey() no longer creates the row with INSERT'
+        $fails[] = 'generatedSecret() no longer creates the row with INSERT'
             . ' IGNORE; setSetting() cannot create it, and a plain INSERT'
             . ' makes concurrent generation a lost update';
     }
