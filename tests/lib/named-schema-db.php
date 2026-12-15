@@ -78,13 +78,11 @@ function namedUseDatabase(\PDO $pdo, string $db): void
 {
     $pdo->exec("USE `$db`");
     $name = new \ReflectionProperty(FOG\Db\PDODB::class, '_dbName');
-    $memo = new \ReflectionProperty(FOG\Db\DatabaseManager::class, '_tableColumns');
     if (PHP_VERSION_ID < 80100) {
         $name->setAccessible(true);
-        $memo->setAccessible(true);
     }
     $name->setValue(null, $db);
-    $memo->setValue(null, []);
+    FOG\Db\DatabaseManager::forgetTableColumns();
 }
 
 /**

@@ -127,6 +127,8 @@ $guardRun = static function (array $steps) use ($exec, $sink): ?string {
         return (int)$handle->errorCode;
     };
     foreach ($steps as $step) {
+        // As runNamedSteps() does: the guard reads the columns as they are.
+        \FOG\Db\DatabaseManager::forgetTableColumns();
         $statements = $step['run']();
         foreach ($statements as $statement) {
             $sink->reset();
@@ -284,10 +286,7 @@ $derived = static function (array $requires): array {
         [
             'id' => 'gh1-seed',
             'run' => function (): array {
-                return [
-                    'CREATE TABLE IF NOT EXISTS `seedsB` (`k` int NOT NULL, PRIMARY KEY (`k`))',
-                    'INSERT IGNORE INTO `seedsB` VALUES (1)',
-                ];
+                return ["INSERT IGNORE INTO `seeds` VALUES ('a', 5)"];
             },
         ],
         array_merge(
@@ -295,9 +294,12 @@ $derived = static function (array $requires): array {
             $requires ? ['requires' => $requires] : [],
             [
                 'run' => function (): array {
+                    // Without the seeded row the subquery is NULL, and a strict
+                    // server refuses NULL in the NOT NULL column (1048).
                     return [
-                        "INSERT IGNORE INTO `globalSettings` (`settingKey`, `settingValue`)"
-                        . " SELECT 'derived', COUNT(*) FROM `seedsB`",
+                        "INSERT INTO `globalSettings` (`settingKey`, `settingValue`)"
+                        . " SELECT 'derived', (SELECT `v` FROM `seeds` WHERE `k` = 'a') FROM DUAL"
+                        . " WHERE NOT EXISTS (SELECT 1 FROM `globalSettings` WHERE `settingKey` = 'derived')",
                     ];
                 },
             ]

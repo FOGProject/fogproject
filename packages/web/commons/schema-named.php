@@ -46,8 +46,9 @@
  * A step must guard itself: it must succeed whether or not a step from
  * another branch has run, and a second run must change nothing. Write
  * CREATE TABLE IF NOT EXISTS, INSERT IGNORE, and a check of
- * information_schema before an ALTER. tests/schema-named-self-guard-db.test.php
- * enforces this.
+ * information_schema before an ALTER. A guard reads before it writes: it
+ * never relies on an error such as a duplicate column to mean "already done".
+ * tests/schema-named-self-guard-db.test.php enforces this.
  *
  * The list is in run order. Add a step at the end. Never reorder, rename or
  * remove one: a database records the ID.
