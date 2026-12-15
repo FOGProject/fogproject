@@ -307,6 +307,67 @@ class MulticastManager extends FOGService
      */
     private $_budgetNoted = [];
     /**
+     * Session IDs already reported as children no node sends (#2892).
+     *
+     * @var array
+     */
+    private $_unclaimedNoted = [];
+    /**
+     * Logs each site child that no node has claimed, once (#2892).
+     *
+     * The rule is MulticastSession::isUnclaimed(), the one the task list
+     * uses. A child that is claimed, or over, is forgotten, so a later return
+     * of the condition is reported again.
+     *
+     * @return void
+     */
+    private function _noteUnclaimed()
+    {
+        $now = self::niceDate()->getTimestamp();
+        $unclaimed = [];
+        foreach ((array)Route::getList(
+            'multicastsession',
+            ['stateID' => MulticastSession::activeStates()]
+        ) as $Session) {
+            if (!MulticastSession::isUnclaimed(
+                [
+                    'stateID' => $Session->stateID,
+                    'parentID' => $Session->parentID,
+                    'sendernode' => $Session->sendernode,
+                    'starttime' => $Session->starttime
+                ],
+                $now,
+                (int)static::$zzz
+            )) {
+                continue;
+            }
+            $id = (int)$Session->id;
+            $unclaimed[] = $id;
+            $nodeName = '';
+            if ((int)$Session->nodeID > 0) {
+                $Node = Route::getItem('storagenode', $Session->nodeID);
+                $nodeName = $Node ? (string)$Node->name : '';
+            }
+            self::_noteOnce(
+                $this->_unclaimedNoted,
+                $id,
+                sprintf(
+                    ' | %s: %s %s: %s %s',
+                    _('Task ID'),
+                    $id,
+                    _('Name'),
+                    $Session->name,
+                    MulticastSession::unclaimedNotice($nodeName)
+                )
+            );
+        }
+        foreach ($this->_unclaimedNoted as $noted) {
+            if (!in_array($noted, $unclaimed, true)) {
+                self::_forgetNote($this->_unclaimedNoted, $noted);
+            }
+        }
+    }
+    /**
      * Whether a new session may start on a node now (#2471).
      *
      * The budget decides only when a session starts. It never caps a
@@ -753,6 +814,12 @@ class MulticastManager extends FOGService
                 }
 
                 foreach ($this->_senderNodes() as $StorageNode) {
+                    // A master says when a site child has no sender (#2892):
+                    // only the daemon of its own node can send it, and it may
+                    // not be running.
+                    if ((int)$StorageNode->isMaster > 0) {
+                        $this->_noteUnclaimed();
+                    }
                     // Now that tasks are removed, lets check new/current tasks
                     $allTasks = MulticastTask::getAllMulticastTasks(
                         $StorageNode->path,
