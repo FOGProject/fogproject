@@ -1522,6 +1522,9 @@ msgstr "Añadir fallidos SNAPin!"
 msgid "API Tokens"
 msgstr "Nombre de usuario"
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 #, fuzzy
 msgid "API Tokens Revoked"
 msgstr "Añadir fallidos SNAPin!"
@@ -1970,6 +1973,10 @@ msgstr "modificar Grupo"
 
 #, fuzzy
 msgid "Administrator"
+msgstr "modificar Grupo"
+
+#, fuzzy
+msgid "Administrator (everything)"
 msgstr "modificar Grupo"
 
 #, fuzzy
@@ -2817,6 +2824,9 @@ msgstr "Activo"
 msgid "Audit Log"
 msgstr ""
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 #, fuzzy
 msgid "Audit Report"
 msgstr "Directorio Activo"
@@ -3159,6 +3169,10 @@ msgstr "Impresora actualiza!"
 
 msgid "Bundles"
 msgstr ""
+
+#, fuzzy
+msgid "Bundles (named lists of software, snapins and printers)"
+msgstr "Evento debe ser una cadena"
 
 msgid "Button Icon"
 msgstr ""
@@ -5693,6 +5707,9 @@ msgstr ""
 msgid "Engineer"
 msgstr ""
 
+msgid "Enroll"
+msgstr ""
+
 msgid "Enroll from the command line"
 msgstr ""
 
@@ -5861,6 +5878,12 @@ msgid "Every selected host already has a task."
 msgstr "Anfitriones en tareas"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Example: 192.168.20.2/24"
@@ -6721,6 +6744,9 @@ msgstr "Nombre de la tarea"
 msgid "Firmware"
 msgstr ""
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 msgid "Firmware Releases"
 msgstr ""
 
@@ -7050,6 +7076,9 @@ msgstr "Descripción del Grupo"
 #, fuzzy
 msgid "Global Options"
 msgstr "Opciones de arranque:"
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
+msgstr ""
 
 #, fuzzy
 msgid "Global Settings Update Fail"
@@ -8071,6 +8100,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr "Asociación para la imagen"
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 #, fuzzy
 msgid "Image Compression Rating"
 msgstr "Asociación para la imagen"
@@ -8149,6 +8181,9 @@ msgstr "nodo de almacenamiento"
 #, fuzzy
 msgid "Image Task Completed"
 msgstr "después de la realización de tareas"
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgstr ""
 
 msgid "Image Type"
 msgstr "Tipo de imagen"
@@ -8376,6 +8411,10 @@ msgstr "Asociación para la imagen"
 #, fuzzy
 msgid "Impersonating"
 msgstr "Asociación para la imagen"
+
+#, fuzzy
+msgid "Impersonation (act as another user)"
+msgstr "Nombre de sesión"
 
 #, fuzzy
 msgid "Impersonation ended"
@@ -10009,6 +10048,10 @@ msgid "Makes a new, disabled image named `<name> (generation N)` with the path `
 msgstr ""
 
 #, fuzzy
+msgid "Manage"
+msgstr "Tipo de imagen"
+
+#, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "Crear nueva entrada de menú gpxe"
 
@@ -10559,6 +10602,9 @@ msgstr "actualización Valoración falló"
 #, fuzzy
 msgid "Network"
 msgstr "impresora de red"
+
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
+msgstr ""
 
 #, fuzzy
 msgid "Network Discovery"
@@ -12241,6 +12287,9 @@ msgstr ""
 msgid "PIN"
 msgstr ""
 
+msgid "PKI"
+msgstr ""
+
 msgid "PLUGIN OPTIONS"
 msgstr ""
 
@@ -12805,6 +12854,9 @@ msgstr ""
 msgid "Plugins"
 msgstr "Nombre de la impresora"
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 #, fuzzy
 msgid "Plugins Forgotten"
 msgstr "Nombre de la impresora"
@@ -13309,6 +13361,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 #, fuzzy
@@ -15957,6 +16012,10 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+#, fuzzy
+msgid "Start"
+msgstr "comienzo"
+
 #. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -16504,6 +16563,9 @@ msgstr ""
 msgid "System"
 msgstr "Tipo de sistema"
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 #, fuzzy
 msgid "System Log"
 msgstr "Tipo de sistema"
@@ -16825,6 +16887,10 @@ msgstr "tipo de tarea no es válida"
 #, fuzzy
 msgid "Task type update failed!"
 msgstr "actualización Valoración falló"
+
+#, fuzzy
+msgid "Task types"
+msgstr "Tipo de tarea"
 
 #. translators: %d is a number of hosts
 #, fuzzy, php-format
@@ -18191,9 +18257,6 @@ msgstr "Método no existe"
 #, fuzzy
 msgid "The most VLANs are already defined."
 msgstr "Impresora ya existe"
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
-msgstr ""
 
 #, fuzzy
 msgid "The most scopes are already defined."
@@ -19979,7 +20042,13 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -20939,6 +21008,10 @@ msgstr "Contraseña de usuario"
 #, fuzzy
 msgid "User Sessions"
 msgstr "Asociación para la imagen"
+
+#, fuzzy
+msgid "User Tracking"
+msgstr "Nombre de usuario"
 
 #, fuzzy
 msgid "User Update Fail"
@@ -23265,10 +23338,6 @@ msgstr[1] "No un número"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Añadir fallidos SNAPin!"
 
-#, fuzzy
-#~ msgid "Administrator Group"
-#~ msgstr "modificar Grupo"
-
 #~ msgid "Advanced"
 #~ msgstr "Avanzado"
 
@@ -24181,10 +24250,6 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Servicio de Actualización!"
-
-#, fuzzy
-#~ msgid "User Tracker"
-#~ msgstr "Nombre de usuario"
 
 #, fuzzy
 #~ msgid "You have version"

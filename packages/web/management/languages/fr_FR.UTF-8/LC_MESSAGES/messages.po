@@ -1476,6 +1476,9 @@ msgstr "Échec du jeton API"
 msgid "API Tokens"
 msgstr "Jetons API"
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 msgid "API Tokens Revoked"
 msgstr "Jetons API révoqués"
 
@@ -1858,6 +1861,10 @@ msgstr "Actions administratives"
 
 msgid "Administrator"
 msgstr "Administrateur"
+
+#, fuzzy
+msgid "Administrator (everything)"
+msgstr "Modifier Groupe"
 
 msgid "Administrator (full access)"
 msgstr "Administrateur (accès complet)"
@@ -2651,6 +2658,9 @@ msgstr "actif"
 msgid "Audit Log"
 msgstr "Journal d'audit"
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 msgid "Audit Report"
 msgstr "Rapport d'audit"
 
@@ -2967,6 +2977,10 @@ msgstr "Module mis à jour !"
 
 msgid "Bundles"
 msgstr ""
+
+#, fuzzy
+msgid "Bundles (named lists of software, snapins and printers)"
+msgstr "La clé doit être une chaîne de caractères ou un index"
 
 msgid "Button Icon"
 msgstr "Icône de bouton"
@@ -5276,6 +5290,10 @@ msgstr "Imposer les redémarrages liés au changement de nom et à l'intégratio
 msgid "Engineer"
 msgstr "Ingénieur"
 
+#, fuzzy
+msgid "Enroll"
+msgstr "SB Inscrit"
+
 msgid "Enroll from the command line"
 msgstr "Inscrivez-vous depuis la ligne de commande"
 
@@ -5432,6 +5450,12 @@ msgid "Every selected host already has a task."
 msgstr "Aucun hôte disponible pour la tâche"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Example: 192.168.20.2/24"
@@ -6210,6 +6234,9 @@ msgstr "Terminé"
 msgid "Firmware"
 msgstr "micrologiciel du disque dur"
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 #, fuzzy
 msgid "Firmware Releases"
 msgstr "Version FOS"
@@ -6522,6 +6549,9 @@ msgstr "Paramètres globaux du module"
 
 msgid "Global Options"
 msgstr "Options globales"
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
+msgstr ""
 
 msgid "Global Settings Update Fail"
 msgstr "Échec de la mise à jour des paramètres globaux"
@@ -7418,6 +7448,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr "Image associée"
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 msgid "Image Compression Rating"
 msgstr "Indice de compression d'image"
 
@@ -7481,6 +7514,9 @@ msgstr "Associations entre images et groupes de stockage"
 
 msgid "Image Task Completed"
 msgstr "Tâche d'image terminée"
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgstr ""
 
 msgid "Image Type"
 msgstr "Type d'image"
@@ -7672,6 +7708,10 @@ msgstr "Emprunter l’identité d’un utilisateur"
 
 msgid "Impersonating"
 msgstr "Emprunt d'identité en cours"
+
+#, fuzzy
+msgid "Impersonation (act as another user)"
+msgstr "Emprunter l’identité d’un autre utilisateur"
 
 msgid "Impersonation ended"
 msgstr "Fin de l'emprunt d'identité"
@@ -9116,6 +9156,10 @@ msgid "Makes a new, disabled image named `<name> (generation N)` with the path `
 msgstr ""
 
 #, fuzzy
+msgid "Manage"
+msgstr "Déployée par"
+
+#, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "Nouvelle entrée du menu iPXE"
 
@@ -9602,6 +9646,10 @@ msgstr "La recherche de groupes imbriqués a échoué"
 #, fuzzy
 msgid "Network"
 msgstr "Réseau (Mo/s)"
+
+#, fuzzy
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
+msgstr "Aucune racine externe n'est importée sur ce serveur."
 
 #, fuzzy
 msgid "Network Discovery"
@@ -11197,6 +11245,10 @@ msgstr ""
 msgid "PIN"
 msgstr "API"
 
+#, fuzzy
+msgid "PKI"
+msgstr "API"
+
 msgid "PLUGIN OPTIONS"
 msgstr "OPTIONS DE PLUGIN"
 
@@ -11687,6 +11739,9 @@ msgstr "Le téléversement de plugins est désactivé. Activez FOG_PLUGIN_UI_INS
 msgid "Plugins"
 msgstr "Plugins"
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 msgid "Plugins Forgotten"
 msgstr "Plugins oubliés"
 
@@ -12143,6 +12198,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 msgid "Quick tasks"
@@ -14586,6 +14644,10 @@ msgstr "Périmé"
 msgid "Standard"
 msgstr ""
 
+#, fuzzy
+msgid "Start"
+msgstr "Commencé"
+
 #. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -15061,6 +15123,9 @@ msgstr ""
 msgid "System"
 msgstr "Système"
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 msgid "System Log"
 msgstr "Journal système"
 
@@ -15335,6 +15400,10 @@ msgstr "Le type de tâche est invalide."
 
 msgid "Task type update failed!"
 msgstr "La mise à jour du type de tâche a échoué !"
+
+#, fuzzy
+msgid "Task types"
+msgstr "Types de tâches"
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -16682,9 +16751,6 @@ msgstr "Le fichier ou le chemin d'accès est introuvable."
 #, fuzzy
 msgid "The most VLANs are already defined."
 msgstr "Imprimante existe déjà"
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
-msgstr ""
 
 #, fuzzy
 msgid "The most scopes are already defined."
@@ -18463,7 +18529,13 @@ msgstr "Ce module ne comporte aucun paramètre à configurer."
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -19336,6 +19408,10 @@ msgstr "Mot de passe de l'utilisateur"
 
 msgid "User Sessions"
 msgstr "Sessions utilisateur"
+
+#, fuzzy
+msgid "User Tracking"
+msgstr "Suivi des utilisateurs"
 
 msgid "User Update Fail"
 msgstr "Échec de la mise à jour de l'utilisateur"
@@ -21516,10 +21592,6 @@ msgstr[1] "Problème"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Ajouter SnapIn a échoué!"
 
-#, fuzzy
-#~ msgid "Administrator Group"
-#~ msgstr "Modifier Groupe"
-
 #~ msgid "Advanced"
 #~ msgstr "Avancé"
 
@@ -22516,9 +22588,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Service de mise à jour!"
-
-#~ msgid "User Tracker"
-#~ msgstr "Suivi des utilisateurs"
 
 #~ msgid "You are currently running PHP Version"
 #~ msgstr "Vous utilisez actuellement la version PHP"

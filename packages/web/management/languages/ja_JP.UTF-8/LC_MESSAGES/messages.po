@@ -1450,6 +1450,9 @@ msgstr "API トークンの処理に失敗しました"
 msgid "API Tokens"
 msgstr "API トークン"
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 msgid "API Tokens Revoked"
 msgstr "API トークンを失効させました"
 
@@ -1835,6 +1838,10 @@ msgstr "管理操作"
 
 msgid "Administrator"
 msgstr "管理者"
+
+#, fuzzy
+msgid "Administrator (everything)"
+msgstr "管理者グループ"
 
 msgid "Administrator (full access)"
 msgstr "管理者（すべての権限）"
@@ -2634,6 +2641,9 @@ msgstr "最終アクティビティ"
 msgid "Audit Log"
 msgstr "監査ログ"
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 msgid "Audit Report"
 msgstr "監査レポート"
 
@@ -2949,6 +2959,10 @@ msgstr "ルールを更新しました！"
 
 msgid "Bundles"
 msgstr ""
+
+#, fuzzy
+msgid "Bundles (named lists of software, snapins and printers)"
+msgstr "キーは文字列またはインデックスで指定してください"
 
 msgid "Button Icon"
 msgstr "ボタンアイコン"
@@ -5261,6 +5275,10 @@ msgstr "ホスト名変更・AD 参加時の再起動を強制"
 msgid "Engineer"
 msgstr "担当者"
 
+#, fuzzy
+msgid "Enroll"
+msgstr "Secure Boot 登録済み"
+
 msgid "Enroll from the command line"
 msgstr "コマンドラインから登録"
 
@@ -5417,6 +5435,12 @@ msgid "Every selected host already has a task."
 msgstr "タスクを実行できるホストがありません"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Example: 192.168.20.2/24"
@@ -6200,6 +6224,9 @@ msgstr "終了"
 msgid "Firmware"
 msgstr "ハードディスクファームウェア"
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 #, fuzzy
 msgid "Firmware Releases"
 msgstr "FOS リリース"
@@ -6514,6 +6541,9 @@ msgstr "モジュールの全体設定"
 
 msgid "Global Options"
 msgstr "全体オプション"
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
+msgstr ""
 
 msgid "Global Settings Update Fail"
 msgstr "全体設定の更新に失敗しました"
@@ -7411,6 +7441,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr "イメージ関連付け済み"
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 msgid "Image Compression Rating"
 msgstr "イメージの圧縮レベル"
 
@@ -7474,6 +7507,9 @@ msgstr "イメージとストレージグループの関連付け"
 
 msgid "Image Task Completed"
 msgstr "イメージタスクが完了しました"
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgstr ""
 
 msgid "Image Type"
 msgstr "イメージタイプ"
@@ -7665,6 +7701,10 @@ msgstr "ユーザーとして代理ログイン"
 
 msgid "Impersonating"
 msgstr "代理ログイン中"
+
+#, fuzzy
+msgid "Impersonation (act as another user)"
+msgstr "別のユーザーとして代理ログイン"
 
 msgid "Impersonation ended"
 msgstr "代理ログインを終了しました"
@@ -9112,6 +9152,10 @@ msgid "Makes a new, disabled image named `<name> (generation N)` with the path `
 msgstr ""
 
 #, fuzzy
+msgid "Manage"
+msgstr "イメージ処理実行者"
+
+#, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "新しい iPXE メニューエントリを作成"
 
@@ -9599,6 +9643,10 @@ msgstr "ネストされたグループの検索に失敗しました"
 #, fuzzy
 msgid "Network"
 msgstr "ネットワークプリンター"
+
+#, fuzzy
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
+msgstr "このサーバーには外部ルート CA 証明書がインポートされていません。"
 
 #, fuzzy
 msgid "Network Discovery"
@@ -11201,6 +11249,10 @@ msgstr ""
 msgid "PIN"
 msgstr "API"
 
+#, fuzzy
+msgid "PKI"
+msgstr "API"
+
 msgid "PLUGIN OPTIONS"
 msgstr "プラグインオプション"
 
@@ -11693,6 +11745,9 @@ msgstr "プラグインのアップロードが無効になっています。FOG
 msgid "Plugins"
 msgstr "プラグイン"
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 msgid "Plugins Forgotten"
 msgstr "プラグインの登録情報を削除しました"
 
@@ -12149,6 +12204,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 msgid "Quick tasks"
@@ -14598,6 +14656,10 @@ msgstr "期間内未展開"
 msgid "Standard"
 msgstr ""
 
+#, fuzzy
+msgid "Start"
+msgstr "開始済み"
+
 #. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -15074,6 +15136,9 @@ msgstr ""
 msgid "System"
 msgstr "システム"
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 msgid "System Log"
 msgstr "システムログ"
 
@@ -15350,6 +15415,10 @@ msgstr "タスクタイプが無効です"
 
 msgid "Task type update failed!"
 msgstr "タスクタイプの更新に失敗しました！"
+
+#, fuzzy
+msgid "Task types"
+msgstr "タスクタイプ"
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -16695,9 +16764,6 @@ msgstr "ファイルまたはパスが存在しません"
 #, fuzzy
 msgid "The most VLANs are already defined."
 msgstr "このタスクは既に終了しています。"
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
-msgstr ""
 
 #, fuzzy
 msgid "The most scopes are already defined."
@@ -18477,7 +18543,13 @@ msgstr "このタスクはイメージ処理タスクではありません"
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -19352,6 +19424,9 @@ msgstr "ユーザーパスワード"
 
 msgid "User Sessions"
 msgstr "ユーザーセッション"
+
+msgid "User Tracking"
+msgstr "ユーザー追跡"
 
 msgid "User Update Fail"
 msgstr "ユーザーの更新に失敗しました"
@@ -21531,9 +21606,6 @@ msgstr[0] "数値ではありません"
 #~ msgstr "追加 MAC アドレス"
 
 #~ msgid "Admin Group"
-#~ msgstr "管理者グループ"
-
-#~ msgid "Administrator Group"
 #~ msgstr "管理者グループ"
 
 #~ msgid "Advanced"
@@ -23727,9 +23799,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "User Tracker"
 #~ msgstr "ユーザートラッカー"
-
-#~ msgid "User Tracking"
-#~ msgstr "ユーザー追跡"
 
 #~ msgid "User name"
 #~ msgstr "ユーザー名"

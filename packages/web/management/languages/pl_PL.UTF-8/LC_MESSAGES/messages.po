@@ -1484,6 +1484,9 @@ msgstr "Błąd tokenu API"
 msgid "API Tokens"
 msgstr "Tokeny API"
 
+msgid "API Tokens (issue, disable and delete the API credentials of users)"
+msgstr ""
+
 msgid "API Tokens Revoked"
 msgstr "Unieważniono tokeny API"
 
@@ -1863,6 +1866,10 @@ msgid "Administrative actions"
 msgstr "Działania administracyjne"
 
 msgid "Administrator"
+msgstr "Administrator"
+
+#, fuzzy
+msgid "Administrator (everything)"
 msgstr "Administrator"
 
 msgid "Administrator (full access)"
@@ -2652,6 +2659,9 @@ msgstr "Ostatnio wdrożono"
 msgid "Audit Log"
 msgstr "Dziennik audytu"
 
+msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
+msgstr ""
+
 msgid "Audit Report"
 msgstr "Raport audytu"
 
@@ -2960,6 +2970,10 @@ msgstr "Zaktualizowano: moduł!"
 
 msgid "Bundles"
 msgstr ""
+
+#, fuzzy
+msgid "Bundles (named lists of software, snapins and printers)"
+msgstr "Klucz musi być łańcuchem znaków lub indeksem"
 
 msgid "Button Icon"
 msgstr "Ikona przycisku"
@@ -5262,6 +5276,10 @@ msgstr "Wymuś ponowne uruchomienie po zmianie nazwy komputera / dołączeniu do
 msgid "Engineer"
 msgstr "Inżynier"
 
+#, fuzzy
+msgid "Enroll"
+msgstr "Secure Boot zarejestrowany"
+
 msgid "Enroll from the command line"
 msgstr "Zarejestruj z wiersza poleceń"
 
@@ -5419,6 +5437,12 @@ msgstr "Niektóre komputery mają już zadanie"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr "Na każdym wybranym komputerze zostanie wdrożony ten obraz. Obraz przypisany do danego komputera pozostanie bez zmian."
+
+msgid "Everything this client can hold"
+msgstr ""
+
+msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgstr ""
 
 msgid "Example: 192.168.20.2/24"
 msgstr ""
@@ -6191,6 +6215,9 @@ msgstr "Zakończono"
 msgid "Firmware"
 msgstr "Oprogramowanie układowe dysku"
 
+msgid "Firmware (one approval flashes the whole fleet)"
+msgstr ""
+
 #, fuzzy
 msgid "Firmware Releases"
 msgstr "Wydanie FOS"
@@ -6503,6 +6530,9 @@ msgstr "Globalne ustawienia modułów"
 
 msgid "Global Options"
 msgstr "Opcje globalne"
+
+msgid "Global Saved Filters (appear in every user's filter picker)"
+msgstr ""
 
 msgid "Global Settings Update Fail"
 msgstr "Nie udało się zaktualizować ustawień globalnych"
@@ -7394,6 +7424,9 @@ msgstr ""
 msgid "Image Associated"
 msgstr "Obraz powiązany"
 
+msgid "Image Boot PINs (read an issued PIN again)"
+msgstr ""
+
 msgid "Image Compression Rating"
 msgstr "Poziom kompresji obrazu"
 
@@ -7457,6 +7490,9 @@ msgstr "Przypisane grupy magazynowania obrazu"
 
 msgid "Image Task Completed"
 msgstr "Zadanie obrazu zakończone"
+
+msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgstr ""
 
 msgid "Image Type"
 msgstr "Typ obrazu"
@@ -7647,6 +7683,10 @@ msgstr "Podszyj się pod użytkownika"
 
 msgid "Impersonating"
 msgstr "Podszywanie się"
+
+#, fuzzy
+msgid "Impersonation (act as another user)"
+msgstr "Podszyj się pod innego użytkownika"
 
 msgid "Impersonation ended"
 msgstr "Zakończono podszywanie się"
@@ -9085,6 +9125,10 @@ msgstr "Ustaw jako główne"
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
 
+#, fuzzy
+msgid "Manage"
+msgstr "Obraz wdrożony przez"
+
 msgid "Manage iPXE menu entry"
 msgstr "Zarządzaj pozycją menu iPXE"
 
@@ -9568,6 +9612,10 @@ msgstr "Wyszukiwanie grup zagnieżdżonych nie powiodło się"
 #, fuzzy
 msgid "Network"
 msgstr "Sieć (MB/s)"
+
+#, fuzzy
+msgid "Network (VLAN interfaces, DNS and lease import on this server)"
+msgstr "Na tym serwerze nie zaimportowano zewnętrznego certyfikatu głównego."
 
 #, fuzzy
 msgid "Network Discovery"
@@ -11145,6 +11193,10 @@ msgstr "W PHP nie skonfigurowano polecenia wysyłania poczty. Ustaw sendmail_pat
 msgid "PIN"
 msgstr "API"
 
+#, fuzzy
+msgid "PKI"
+msgstr "API"
+
 msgid "PLUGIN OPTIONS"
 msgstr "OPCJE WTYCZEK"
 
@@ -11633,6 +11685,9 @@ msgstr "Przesyłanie wtyczek jest wyłączone. Włącz FOG_PLUGIN_UI_INSTALL_ENA
 msgid "Plugins"
 msgstr "Wtyczki"
 
+msgid "Plugins (install uploads executable code to the server)"
+msgstr ""
+
 msgid "Plugins Forgotten"
 msgstr "Zapomniano wtyczki"
 
@@ -12087,6 +12142,9 @@ msgid "Queued. `id` is the delivery id."
 msgstr ""
 
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
+msgstr ""
+
+msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
 msgstr ""
 
 msgid "Quick tasks"
@@ -14507,6 +14565,10 @@ msgstr "Nieaktualny"
 msgid "Standard"
 msgstr ""
 
+#, fuzzy
+msgid "Start"
+msgstr "Uruchomiono"
+
 #. translators: %d is a number of sessions
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -14984,6 +15046,9 @@ msgstr ""
 msgid "System"
 msgstr "System"
 
+msgid "System (database export with every stored secret; trusted certificate authorities)"
+msgstr ""
+
 msgid "System Log"
 msgstr "Dziennik systemowy"
 
@@ -15258,6 +15323,10 @@ msgstr "Nieprawidłowy typ zadania"
 
 msgid "Task type update failed!"
 msgstr "Aktualizacja typu zadania nie powiodła się!"
+
+#, fuzzy
+msgid "Task types"
+msgstr "Typy zadań"
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -16593,9 +16662,6 @@ msgstr "Jedna z pozycji menu na liście nie istnieje."
 #, fuzzy
 msgid "The most VLANs are already defined."
 msgstr "Ta sesja została już uruchomiona"
-
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
-msgstr ""
 
 #, fuzzy
 msgid "The most scopes are already defined."
@@ -18373,7 +18439,13 @@ msgstr "Ten moduł nie ma ustawień do skonfigurowania."
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Nakazuje klientowi wymuszać restart po zmianie nazwy komputera i dołączeniu do AD."
 
+msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view, so a read-only token would grant nothing."
+msgstr ""
+
+msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
 msgid "This value has a character that is not allowed."
@@ -19243,6 +19315,10 @@ msgstr "Hasło użytkownika"
 
 msgid "User Sessions"
 msgstr "Sesje użytkowników"
+
+#, fuzzy
+msgid "User Tracking"
+msgstr "Śledzenie użytkowników"
 
 msgid "User Update Fail"
 msgstr "Nie udało się zaktualizować: użytkownik"
@@ -21706,9 +21782,6 @@ msgstr[2] "Problem"
 
 #~ msgid "User Already Exists"
 #~ msgstr "Użytkownik już istnieje"
-
-#~ msgid "User Tracker"
-#~ msgstr "Śledzenie użytkowników"
 
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "Musisz mieć co najmniej jedną grupę magazynu"
