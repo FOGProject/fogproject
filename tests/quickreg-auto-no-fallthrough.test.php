@@ -56,6 +56,8 @@ $world = new class {
     public $sql = [];
     /** @var array globalSettings the fake answers */
     public $settings = [];
+    /** @var string[] MACs another host owns (Host::macsOwnedElsewhere()) */
+    public $ownedElsewhere = [];
 };
 
 $db->responder = function ($sql, $params = []) use ($world, $mac) {
@@ -64,6 +66,19 @@ $db->responder = function ($sql, $params = []) use ($world, $mac) {
         ++$world->hostInserts;
         $world->macOwned = true;
         return null;
+    }
+    if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
+        && false !== strpos($sql, '`hmHostID` <> :id')
+    ) {
+        // Host::macsOwnedElsewhere(): answer the MACs bound that another
+        // host owns.
+        $rows = [];
+        foreach ($params as $value) {
+            if (in_array($value, $world->ownedElsewhere, true)) {
+                $rows[] = ['hmMAC' => $value];
+            }
+        }
+        return $rows;
     }
     if (false !== strpos($sql, '`globalSettings`')) {
         // getSetting() asks for `settingKey IN ('A','B')`; answer the keys
@@ -179,6 +194,45 @@ foreach ($world->sql as $q) {
     }
 }
 $t->check('AUTOPOP registration writes the secondary MAC to hostMAC', $wrote);
+
+// Row 45: an additional MAC another host owns is dropped, not moved. The
+// reply and the one host insert are as before.
+$autopop = [
+    'FOG_QUICKREG_AUTOPOP' => '1',
+    'FOG_QUICKREG_SYS_NAME' => 'MAC',
+    'FOG_QUICKREG_IMG_WHEN_REG' => '0',
+    'FOG_QUICKREG_PROD_KEY_BIOS' => '0',
+];
+$mac3 = '52:54:00:24:98:a3';
+$addMacInserts = function () use ($world) {
+    $n = 0;
+    foreach ($world->sql as $q) {
+        if (0 === stripos(ltrim($q), 'INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`)')) {
+            $n += substr_count($q, '"hostID_');
+        }
+    }
+    return $n;
+};
+$world->ownedElsewhere = [$mac2];
+$out = $register([$mac2], $autopop);
+$t->check(
+    'an owned additional MAC: the usual reply (got: ' . $out . ')',
+    'Done, without imaging!' === $out
+);
+$t->check(
+    'an owned additional MAC: one host insert (got ' . $world->hostInserts . ')',
+    1 === $world->hostInserts
+);
+$t->check(
+    'an owned additional MAC: no hostMAC insert for it (got ' . $addMacInserts() . ')',
+    0 === $addMacInserts()
+);
+$out = $register([$mac2, $mac3], $autopop);
+$t->check(
+    'owned plus free: the free MAC alone is inserted (got ' . $addMacInserts() . ')',
+    1 === $addMacInserts()
+);
+$world->ownedElsewhere = [];
 
 // The guard stays: a MAC another host owns is still refused.
 $world->macOwned = true;

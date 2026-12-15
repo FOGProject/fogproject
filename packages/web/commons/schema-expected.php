@@ -916,6 +916,16 @@ return [
                 'iaLabel' => 'varchar(255) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'imageArchiveStats' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchiveStats` ( `iasNodeID` int(11) NOT NULL, `iasChunks` bigint(20) NOT NULL DEFAULT 0, `iasBytes` bigint(20) NOT NULL DEFAULT 0, `iasLogical` bigint(20) NOT NULL DEFAULT 0, `iasAt` bigint(20) NOT NULL DEFAULT 0, PRIMARY KEY (`iasNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'iasNodeID' => 'int(11) NOT NULL',
+                'iasChunks' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iasBytes' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iasLogical' => 'bigint(20) NOT NULL DEFAULT 0',
+                'iasAt' => 'bigint(20) NOT NULL DEFAULT 0',
+            ],
+        ],
         'imageGroupAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageGroupAssoc` ( `igaID` mediumint(9) NOT NULL AUTO_INCREMENT, `igaImageID` int(11) NOT NULL, `igaStorageGroupID` int(11) NOT NULL, `igaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`igaID`), UNIQUE KEY `igaImageID` (`igaImageID`,`igaStorageGroupID`), UNIQUE KEY `igaImageID_2` (`igaImageID`,`igaStorageGroupID`), KEY `fk_imageGroupAssoc_igaStorageGroupID` (`igaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
