@@ -6165,6 +6165,9 @@ class FOGConfigurationPage extends FOGPage
             // Accept a Bearer token on /api/v1 over plain HTTP (schema 568):
             // a 1/0 flag, so a checkbox.
             'FOG_API_ALLOW_HTTP' => true,
+            // Firmware CAB files from a site storage node (schema 570): a
+            // 1/0 flag, so a checkbox.
+            'FOG_FIRMWARECACHE_NODES' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,

@@ -277,6 +277,7 @@ class TaskType extends StubModel
     const MULTICAST = 8;
     const FIRMWARE_INVENTORY = 29;
     const FIRMWARE_UPDATE = 30;
+    const DBX_UPDATE = 32;
     /**
      * The names of the task types falseTasking() builds by id.
      *

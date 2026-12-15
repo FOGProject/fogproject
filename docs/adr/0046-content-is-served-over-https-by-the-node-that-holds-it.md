@@ -112,7 +112,7 @@ FOG moves image files four ways today, and each way has its own transport.
 | A storage node, on replication | FTP. The master logs in to the node with the node's storage account and pushes with `lftp` |
 | The agent, for a snapin | FTP from the web tier to the node, relayed through PHP |
 | The agent, for a cached WinGet installer (#2236) | Plain HTTP from `softwarecache/`, served by the web server of the main server or, when `FOG_SOFTWARECACHE_NODES` is on, of a node that holds it |
-| FOS, for a cached firmware file (#2465) | The main server's firmware cache |
+| FOS, for a cached firmware file (#2465) | The main server's firmware cache or, when `FOG_FIRMWARECACHE_NODES` is on, a site node's, over pinned HTTPS |
 | Another, independent FOG server | Nothing |
 
 Each path also picks its source its own way:
@@ -122,7 +122,7 @@ Each path also picks its source its own way:
 | Deploy | A site node of the client's network scope (#2407), else the Location plugin's node, else the least-loaded node of the image's groups |
 | Agent snapin | The Location plugin's node (`SNAPIN_NODE`), else the master of the snapin's group. Network scopes are not consulted |
 | WinGet cache | A site node of the client's network scope that holds the current manifest (#2874, 5b; off by default), else the main server |
-| Firmware cache | Always the main server. Nodes do not hold it |
+| Firmware cache | The firmware CAB files only: the lowest-id site node of the client's network scope that serves HTTPS and has a valid pin (#2874, 5c; off by default), else the main server. The metadata is always the main server's |
 
 So a remote site that deploys locally still fetches its snapins, installers
 and firmware across the WAN, unless the Location plugin happens to cover the
@@ -211,9 +211,9 @@ to be trusted for integrity. The WinGet cache already works this way.
 - **Private content** (images, snapins) needs a credential and TLS, because a
   snapin can carry a password and an image can carry anything.
 
-**Caches are replicated to nodes like any other content.** The WinGet and
-firmware caches become Storage Sync items (#2336). The resolver picks a node
-for them only after that node's copy is verified.
+**Caches are not Storage Sync items.** Neither cache has per-node state in
+Storage Sync (#2874). The WinGet cache reaches nodes by a node pass (5b). The
+firmware cache needs no pass: a node fills itself on request (5c).
 
 **Each kind of caller has its own credential, and each credential reads only
 what it needs.**
@@ -273,8 +273,8 @@ The order:
 5. **The agent's snapins and caches.** The desired state names a node URL,
    a pin, and a token where the content is private. The agent falls back to
    the main server when the node does not answer, and checks the hash either
-   way. The WinGet and firmware caches move to nodes once Storage Sync carries
-   them. This changes the agent's wire protocol, so fog-agent's
+   way. The WinGet cache moves to nodes by a node pass (5b), and FOS takes
+   firmware files from a node on request (5c). This changes the agent's wire protocol, so fog-agent's
    `docs/design/protocol-v1.md` changes in the same pull request.
 
 The resolver is not a step of its own. Step 1 generalizes it. Step 5 is the
@@ -328,3 +328,47 @@ most. A node reads only the images it pulls from its own group's master.
   task, as a failed NFS read does today.
 - **Throughput against NFS and lftp.** Benchmark this on the same hardware
   before any default changes.
+
+## Amended 2026-12-15 (5c)
+
+This amends step 5 for the firmware cache (#2874, slice 5c). Tom approved the
+trust change on 2026-12-15: a storage node is a source of firmware CAB bytes
+for FOS, the host MAC goes to the node over pinned TLS, and the node reaches
+`cdn.fwupd.org` and `r2.fwupd.org`. The setting is off by default. Slice 5c
+decides:
+
+- **Firmware needs no node pull and no holdings.** Every node already deploys
+  `service/firmware-cache.php` and `/opt/fog/firmware`. `FirmwareCache` on the
+  node fetches a CAB from the LVFS on the first request, under the same task
+  and approval gate as the main server. FOS downloads each file in its own
+  call, so it falls back per file. A holdings table is not needed.
+- **Metadata always comes from the main server.** Only CAB files come from a
+  node. FOS checks the metadata signature, then each CAB against the SHA-256
+  in that metadata, so the node adds availability and no trust. A node copy of
+  the metadata could roll back or freeze a signed release list.
+- **The wire is two hostinfo variables.** `fwcacheurl` and `fwcachepin` are
+  always sent and are empty unless every condition holds. They are set last,
+  after the kernel tokens, `HOST_INFO_EXPOSE` and the `FirmwareApproval`
+  fields, so no listener and no kernel argument can set them. FOS reads them
+  only from `/tmp/hinfo.continue`.
+- **Eligibility.** The task is a Firmware Update task, a firmware-first
+  deploy or a dbx Update task (`FirmwareCache::isCacheTask()`, the rule the
+  endpoint gate already uses). `FOG_FIRMWARECACHE_NODES` is 1. The node is a
+  site node of the host's address, enabled, with an address, not the main
+  server's own machine, with `serveHttps` 1 and a valid `tlsPin`. The lowest
+  node id wins, for the revision reason above. Any error sends no node.
+- **HTTPS with a pin, not plain HTTP.** The request carries the host MAC, and
+  FOS can pin a node (`fog.curl --node-pin`). An empty pin refuses the node.
+- **Off by default.** `FOG_FIRMWARECACHE_NODES` is 0, in the Firmware
+  category. A default install sends no node. Using the node also needs the
+  node's Serve images over HTTPS setting, a network scope that names the node,
+  and node egress to the LVFS, directly or through the global proxy.
+- **Paths around the hash check.** The metadata never comes from a node. A
+  wrong or corrupt CAB fails the hash and FOS fetches it from the main
+  server. A DB writer who changes a node address or pin can redirect the host
+  MAC to another host, but cannot change what FOS installs. The approval check
+  on the node is the same `cabRefused` as on the main server, and FOS picks
+  only approved releases first.
+
+An older FOS ignores `fwcacheurl` and `fwcachepin` and keeps using the main
+server.

@@ -161,6 +161,8 @@ $check(
     \FOG\Boot\FosTlsPin::isPin($want)
         && !\FOG\Boot\FosTlsPin::isPin('')
         && !\FOG\Boot\FosTlsPin::isPin(substr($want, 1))
+        // FOS refuses a pin with a trailing newline, so the server must too.
+        && !\FOG\Boot\FosTlsPin::isPin($want . "\n")
 );
 
 echo $failures ? "FAIL ($failures)\n" : "PASS\n";

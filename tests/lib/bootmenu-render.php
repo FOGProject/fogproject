@@ -34,6 +34,10 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
 // And FirmwareApproval::hostinfoFields() (#2457, phase 3). It reads the
 // decision rows through the harness database below.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php';
+// And FirmwareCache::hostinfoFields() (#2874, slice 5c): the storage node a
+// firmware CAB may come from.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
+require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -646,12 +650,52 @@ register_shutdown_function(
             $initBlock = $TaskType->isInitNeededTasking()
                 ? substr($source, $nodeFrom, $nodeTo - $nodeFrom)
                 : '';
+            // The firmware node offer (#2874, slice 5c). A scenario that names
+            // `firmwareCacheNodes` (id => fields) gets those nodes through the
+            // nodes seam; the setting and the address stay the real inputs.
+            // The seams reach the call by rewriting its text, so the rewrite
+            // must find it: a changed call shape stops the render.
+            $fwcIo = [];
+            $mergeBlock = substr($source, $from, $to - $from);
+            if (isset($scenario['firmwareCacheNodes'])) {
+                $nodes = [];
+                foreach ((array)$scenario['firmwareCacheNodes'] as $id => $fields) {
+                    $nodes[(int)$id] = fwNodeStub($fields);
+                }
+                $fwcIo = [
+                    'nodes' => function ($ip) use ($nodes) {
+                        return $nodes;
+                    },
+                    'url' => 'fwNodeUrl',
+                    'isLocal' => function ($host) {
+                        return false;
+                    },
+                ];
+                $call = "FirmwareCache::hostinfoFields(\n"
+                    . "        \$Task,\n"
+                    . "        (string)FOGCore::\$remoteaddr\n"
+                    . "    )";
+                if (false === strpos($mergeBlock, $call)) {
+                    echo "harness: hostinfo FirmwareCache call not found\n";
+                    return;
+                }
+                $mergeBlock = str_replace(
+                    $call,
+                    "FirmwareCache::hostinfoFields(\n"
+                    . "        \$Task,\n"
+                    . "        (string)FOGCore::\$remoteaddr,\n"
+                    . "        \$fwcIo\n"
+                    . "    )",
+                    $mergeBlock
+                );
+            }
             eval(
                 "namespace FOG\\HostinfoParity;\n"
                 . "use FOG\\Base\\FOGBase as FOGCore;\n"
                 . "use FOG\\Boot\\BootMenuBase;\n"
                 . "use FOG\\Items\\MulticastSession;\n"
                 . "use FOG\\Net\\ContentToken;\n"
+                . "use FOG\\Net\\FirmwareCache;\n"
                 . "use FOG\\Net\\ReportToken;\n"
                 . "use FOG\\Net\\TaskBootArm;\n"
                 . "use FOG\\Router\\Route;\n"
@@ -659,7 +703,7 @@ register_shutdown_function(
                 . "use FOG\\Util\\DeployPolicy;\n"
                 . "use FOG\\Util\\FirmwareApproval;\n"
                 . $initBlock
-                . substr($source, $from, $to - $from)
+                . $mergeBlock
             );
             echo '#hostinfo-fields ', json_encode($repFields), "\n";
             echo '#task-keys ', json_encode(\FOG\Boot\BootMenuBase::TASK_KEYS), "\n";

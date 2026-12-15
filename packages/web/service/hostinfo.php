@@ -16,6 +16,7 @@ use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
+use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\Net\TaskBootArm;
 use FOG\Util\FirmwareApproval;
@@ -495,6 +496,16 @@ try {
     // Last, as debugsshkeys is, and always sent, empty unless the task is a
     // Firmware Update task: no listener and no kernel argument decides them.
     foreach (FirmwareApproval::hostinfoFields($Task) as $key => $val) {
+        $repFields[$key] = $val;
+    }
+    // The storage node FOS may fetch firmware CABs from (#2874, slice 5c).
+    // Last, like fwapproval: no listener and no kernel argument decides them,
+    // so a forged fwcacheurl cannot send FOS to another server. Both are
+    // always sent, empty unless the task, the setting and a site node allow.
+    foreach (FirmwareCache::hostinfoFields(
+        $Task,
+        (string)FOGCore::$remoteaddr
+    ) as $key => $val) {
         $repFields[$key] = $val;
     }
     foreach ((array)$repFields as $key => $val) {
