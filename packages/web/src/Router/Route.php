@@ -6325,7 +6325,11 @@ class Route extends FOGBase
         // The machine's own name, when the admin opted in. Before desired(),
         // so the answer below carries the new name. Never fails the poll.
         \FOG\Agent\ReportedName::apply($Host, (array)$body);
-        $desired = \FOG\Agent\State::desired($Host, $body);
+        $desired = \FOG\Agent\State::desired(
+            $Host,
+            $body,
+            (string)filter_input(INPUT_SERVER, 'REMOTE_ADDR')
+        );
         $answer = [
             'status' => 'ok',
             'protocol' => \FOG\Agent\Enrollment::PROTOCOL,

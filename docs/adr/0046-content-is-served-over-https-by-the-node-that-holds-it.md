@@ -25,6 +25,43 @@ digest named by the server covers the scripts, so the node is trusted for
 their content, as NFS trusts it today. Tom accepted this on 2026-12-08. A
 digest named by the server is deferred.
 
+## Amended 2026-12-15
+
+This amends step 5 (#2874). Reading the code showed that step 5 assumed things
+the code does not do.
+
+| Step 5 assumed | The code |
+|---|---|
+| The content service can serve a snapin. | It serves images only. |
+| A node is a candidate only with a verified copy. | Only images have per-node verification. Snapins reach a node by the FTP push, with no per-node state. |
+| The WinGet and firmware caches move when Storage Sync carries them. | Neither cache is a Sync item. Both exist only on the main server. |
+| The agent uses the firmware cache. | FOS uses it. The agent has no firmware download code. |
+| Each token is random and stored as a hash. | The desired-state revision is a digest of the state. A random token made on each build moves the revision on every poll. |
+
+Step 5 therefore splits into three slices (#2874): 5a snapins from the node,
+5b the WinGet cache on nodes, 5c the firmware cache on nodes. Slice 5a
+decides:
+
+- **The token is deterministic.** It is an HMAC-SHA256 of the snapin task, the
+  host and the snapin, keyed with the `FOG_AGENT_CONTENT_SECRET` setting. The
+  node accepts it while that snapin task is queued or in progress. Canceling
+  or finishing the task revokes it. The node never makes the secret.
+- **A node has no per-node snapin verification.** The sha512 in the desired
+  state is the check. A node copy that does not match costs one LAN download.
+  The agent then falls back to the main server. This amends "a verified copy
+  only" for snapins.
+- **The lowest node id wins**, among the nodes that serve HTTPS and hold a
+  valid pin. Load is not used: a pick that changes between polls moves the
+  revision.
+- **The main server's own node is never offered.** The fallback is the same
+  machine, so the node gains nothing.
+- **PHP streams the snapin.** `service/content.php` sends the file itself.
+  Images keep the web server's internal redirect. No installer or web server
+  change is needed for snapins.
+
+An agent that does not declare the poll feature `snapin-node-v1` gets no
+`source` block and keeps the main server route.
+
 ## Context
 
 FOG moves image files four ways today, and each way has its own transport.

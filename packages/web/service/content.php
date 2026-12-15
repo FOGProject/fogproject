@@ -52,6 +52,8 @@ try {
             'imageid' => filter_input(INPUT_GET, 'imageid'),
             'nodeid' => filter_input(INPUT_GET, 'nodeid'),
             'path' => filter_input(INPUT_GET, 'path'),
+            'kind' => filter_input(INPUT_GET, 'kind'),
+            'task' => filter_input(INPUT_GET, 'task'),
         ],
         [],
         [
@@ -75,9 +77,12 @@ try {
     ];
 }
 
-http_response_code($answer['status']);
-if (401 === $answer['status']) {
-    header('WWW-Authenticate: Bearer');
+// A snapin download streams its own bytes, so its headers are already sent.
+if (!headers_sent()) {
+    http_response_code($answer['status']);
+    if (401 === $answer['status']) {
+        header('WWW-Authenticate: Bearer');
+    }
 }
 // A file answer has no body: ContentSender sent its own headers, and the
 // web server substitutes the file.

@@ -5833,14 +5833,45 @@ abstract class FOGBase
      */
     public static function nodeApiKey()
     {
-        $key = trim((string) self::getSetting(self::NODE_API_KEY_SETTING));
-        if ($key !== '') {
-            return $key;
+        return self::generatedSecret(
+            self::NODE_API_KEY_SETTING,
+            'Shared secret FOG signs its own server-to-server '
+            . 'requests with. Generated automatically; there is '
+            . 'nothing to set here, and the FOG Configuration page '
+            . 'does not show it. Delete the row to rotate the key -- '
+            . 'every component reads it from this table, so the next '
+            . 'request regenerates one and they agree again.',
+            'FOG Storage Nodes'
+        );
+    }
+    /**
+     * A generated secret setting: read it, and make the row with INSERT
+     * IGNORE when it is absent and $create is true. nodeApiKey() and
+     * Agent\Snapins::contentSecret() share this, so the race rule lives in
+     * one place (see nodeApiKey()).
+     *
+     * @param string $key      the globalSettings key
+     * @param string $desc     the row's description, for a new row
+     * @param string $category the row's category, for a new row
+     * @param bool   $create   make the row when it is absent; false for a
+     *                         verifier, which never makes one
+     *
+     * @return string The value, or '' if there is none.
+     */
+    protected static function generatedSecret(
+        string $key,
+        string $desc,
+        string $category,
+        bool $create = true
+    ): string {
+        $value = trim((string) self::getSetting($key));
+        if ($value !== '' || !$create) {
+            return $value;
         }
         try {
             $candidate = bin2hex(random_bytes(32));
         } catch (\Exception $e) {
-            // No CSPRNG means no key. Returning '' leaves callers
+            // No CSPRNG means no secret. Returning '' leaves callers
             // unauthenticated, which is the safe direction: an unsigned
             // request is refused, a weakly signed one would not be.
             return '';
@@ -5850,24 +5881,18 @@ abstract class FOGBase
                 "INSERT IGNORE INTO `globalSettings` (`settingKey`, "
                 . "`settingDesc`, `settingValue`, `settingCategory`) "
                 . "VALUES (%s, %s, %s, %s)",
-                self::$DB->escape(self::NODE_API_KEY_SETTING),
-                self::$DB->escape(
-                    'Shared secret FOG signs its own server-to-server '
-                    . 'requests with. Generated automatically; there is '
-                    . 'nothing to set here, and the FOG Configuration page '
-                    . 'does not show it. Delete the row to rotate the key -- '
-                    . 'every component reads it from this table, so the next '
-                    . 'request regenerates one and they agree again.'
-                ),
+                self::$DB->escape($key),
+                self::$DB->escape($desc),
                 self::$DB->escape($candidate),
-                self::$DB->escape('FOG Storage Nodes')
+                self::$DB->escape($category)
             )
         );
         // Re-read rather than trusting $candidate: on a race the INSERT was
-        // ignored and the row holds the other process's value. No cache
-        // flush is needed -- getSetting() never caches a key it did not
-        // find, so this reads the row that just landed.
-        return trim((string) self::getSetting(self::NODE_API_KEY_SETTING));
+        // ignored and the row holds the other process's value. The read
+        // above cached the absent key as null, so drop that entry first, or
+        // this read answers '' for the rest of the request.
+        self::forgetSetting($key);
+        return trim((string) self::getSetting($key));
     }
     /**
      * The signing key for one peer, or '' to fall back to the shared one.

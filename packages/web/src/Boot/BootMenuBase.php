@@ -19,7 +19,6 @@ use FOG\Items\Image;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
-use FOG\Managers\NetworkScopeManager;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
@@ -364,22 +363,11 @@ abstract class BootMenuBase extends FOGBase
      */
     public static function scopeNode(Image $Image, string $ip): ?array
     {
-        $scope = NetworkScopes::scopeForAddress(
-            $ip,
-            (new NetworkScopeManager())->all()
-        );
-        if (null === $scope) {
+        $siteNodeIDs = NetworkScopes::siteNodeIDsForAddress($ip);
+        // No scope, or an empty set: no scope hit, and no verification query.
+        if ([] === $siteNodeIDs) {
             return null;
         }
-        // DNS only when the scope has no explicit list: an explicit list
-        // is the set as it stands, so no name is resolved.
-        $addresses = [];
-        if ([] === (array)($scope['storageNodeIDs'] ?? [])) {
-            $addresses = NetworkScopes::addressesByNode(
-                (new NetworkScopeManager())->storageNodes()
-            );
-        }
-        $siteNodeIDs = NetworkScopes::siteNodeIDs($scope, $addresses);
         // Under Require Verified only a site node with a verified copy of the
         // image counts (#2429). When none does, no scope hit: the caller
         // takes the group pick, which applies the same rule.
