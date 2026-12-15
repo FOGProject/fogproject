@@ -1377,8 +1377,10 @@ class OpenAPI extends FOGBase
             'current list and pendingmacs answer `{data, page, links}`.',
             'Follow `links.next` until it is null. A create answers 201',
             'with a `Location` header. A request or filter datetime with',
-            'no zone answers 422. Count, names, ids, unisearch and',
-            'system routes keep the unversioned bodies.',
+            'no zone answers 422. Names, ids, unisearch and saved filters',
+            'type their stored values as a list does, and keep their keys',
+            'and envelopes. Count, status and the other system routes',
+            'keep the unversioned bodies.',
             '',
             'Webhooks (v1 only): this document lists the events FOG sends',
             'in its top-level `webhooks`. A delivery is a POST with a JSON',
@@ -2278,6 +2280,51 @@ class OpenAPI extends FOGBase
             ];
             // The bodies FOG sends to a consumer, for `webhooks`.
             $schemas += self::_webhookEventSchemas();
+            // Scorecard row 13: names and unisearch answer typed values on
+            // v1 only. The unversioned document keeps ValueList and a bare
+            // object. Written 3.0 style; _to31() converts `nullable`.
+            $schemas['NamedId'] = [
+                'type' => 'object',
+                'description' => _('An id and a name.'),
+                'required' => ['id', 'name'],
+                'properties' => [
+                    'id' => ['type' => 'integer'],
+                    'name' => ['type' => 'string', 'nullable' => true]
+                ]
+            ];
+            $schemas['NamedIdList'] = [
+                'type' => 'object',
+                'description' => _('An unpaged list of ids and names.'),
+                'required' => ['data'],
+                'properties' => [
+                    'data' => [
+                        'type' => 'array',
+                        'items' => ['$ref' => '#/components/schemas/NamedId']
+                    ]
+                ]
+            ];
+            $schemas['UnisearchResult'] = [
+                'type' => 'object',
+                'description' => _('Matches grouped by class. Each other '
+                    . 'key is a class name that holds its matching rows. A '
+                    . 'key that a plugin adds with the API_UNISEARCH_RESULTS '
+                    . 'hook is not described here.'),
+                'properties' => [
+                    '_query' => ['type' => 'string'],
+                    '_lang' => [
+                        'type' => 'object',
+                        'additionalProperties' => ['type' => 'string']
+                    ],
+                    '_results' => [
+                        'type' => 'object',
+                        'additionalProperties' => ['type' => 'integer']
+                    ]
+                ],
+                'additionalProperties' => [
+                    'type' => 'array',
+                    'items' => ['$ref' => '#/components/schemas/NamedId']
+                ]
+            ];
         }
         // The webhook routes are fixed, not a class in $validClasses, so
         // their schemas are not in the entity loop below.
@@ -3431,7 +3478,7 @@ class OpenAPI extends FOGBase
                 sprintf(_('Id and name pairs for %s'), $class),
                 _('Unpaged and uncapped -- the cheap way to enumerate a large '
                     . 'table. Accepts an optional filter.'),
-                self::_rawArrayResponse(),
+                self::_namesResponse(),
                 self::_filterParameters()
             )
         ];
@@ -3448,6 +3495,10 @@ class OpenAPI extends FOGBase
                     ? ' ' . _('When the value field is selected, rows whose '
                         . 'setting holds a credential are left out of the '
                         . 'answer. A value filter is refused.')
+                    : '')
+                . (self::$_v1
+                    ? ' ' . _('Each value is typed by its column, as on a '
+                        . 'list.')
                     : ''),
                 self::_rawArrayResponse(),
                 self::_filterParameters()
@@ -5328,6 +5379,22 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The /names answer: ValueList unversioned, NamedIdList on v1.
+     *
+     * @return array
+     */
+    private static function _namesResponse()
+    {
+        $response = self::_rawArrayResponse();
+        if (self::$_v1) {
+            $response['200']['content']['application/json']['schema']
+                = ['$ref' => '#/components/schemas/NamedIdList'];
+        }
+
+        return $response;
+    }
+
+    /**
      * What /ids, /names and the other unpaged routes answer with.
      *
      * The rows sit under `data`, which is where every list route already
@@ -5569,6 +5636,10 @@ class OpenAPI extends FOGBase
                     'description' => _('Username of whoever created it, on '
                         . 'filters the caller does not own. Empty when the '
                         . 'creator\'s account has since been deleted.')
+                        . (self::$_v1
+                            ? ' ' . _('An empty string, never null, when '
+                                . 'there is no name.')
+                            : '')
                 ],
                 'value' => [
                     'type' => 'string',
@@ -5576,7 +5647,17 @@ class OpenAPI extends FOGBase
                         . 'DataTables SearchBuilder\'s own serialization and '
                         . 'the server does not interpret it.')
                 ],
-                'modified' => ['type' => 'string']
+                // Typed on v1 only (scorecard row 13): RFC 3339 in UTC, or
+                // null when it was never modified.
+                'modified' => self::$_v1
+                    ? [
+                        'type' => 'string',
+                        'format' => 'date-time',
+                        'nullable' => true,
+                        'description' => _('When the filter was last '
+                            . 'modified, or null.')
+                    ]
+                    : ['type' => 'string']
             ]
         ];
     }
@@ -5626,6 +5707,11 @@ class OpenAPI extends FOGBase
                 ]
             ];
         };
+        // All four unisearch operations answer with one schema. Typed on
+        // v1 only (scorecard row 13).
+        $unisearchSchema = self::$_v1
+            ? ['$ref' => '#/components/schemas/UnisearchResult']
+            : ['type' => 'object'];
         return [
             '/system/info' => [
                 'get' => self::_op(
@@ -7629,7 +7715,7 @@ class OpenAPI extends FOGBase
                         . 'nextUrl to follow. Within a class, names that start '
                         . 'with the term sort first. Both fields may also be '
                         . 'sent as POST body fields. Also reachable as /search.'),
-                    $json(['type' => 'object'], _('Grouped matches.')),
+                    $json($unisearchSchema, _('Grouped matches.')),
                     [
                         [
                             'name' => 'q',
@@ -7660,7 +7746,7 @@ class OpenAPI extends FOGBase
                     _('The same search with q and limit sent as form fields '
                         . 'instead of in the query string. Also reachable as '
                         . '/search.'),
-                    $json(['type' => 'object'], _('Grouped matches.')),
+                    $json($unisearchSchema, _('Grouped matches.')),
                     [],
                     [
                         'required' => true,
@@ -7708,7 +7794,7 @@ class OpenAPI extends FOGBase
                         . 'integer caps results PER CLASS, not overall, and this '
                         . 'route is not paged -- there is no nextUrl to follow. '
                         . 'Also reachable as /search.'),
-                    $json(['type' => 'object'], _('Grouped matches.')),
+                    $json($unisearchSchema, _('Grouped matches.')),
                     [],
                     [],
                     'SearchPath'
@@ -7726,7 +7812,7 @@ class OpenAPI extends FOGBase
                         . 'results PER CLASS, not overall. No request body is '
                         . 'read. This route is not paged. Also reachable as '
                         . '/search.'),
-                    $json(['type' => 'object'], _('Grouped matches.')),
+                    $json($unisearchSchema, _('Grouped matches.')),
                     [],
                     [],
                     'SearchPathPost'
