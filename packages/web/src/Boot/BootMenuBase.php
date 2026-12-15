@@ -537,16 +537,15 @@ abstract class BootMenuBase extends FOGBase
             return null;
         }
         list($group, $node) = $hit;
-        $Child = MulticastSession::childFor($MulticastSession, $node, $group);
+        // The task moves into the child inside childFor(), before its lock is
+        // released, so a new child is never seen with no task.
+        $Child = MulticastSession::childFor(
+            $MulticastSession,
+            $node,
+            $group,
+            (int)$Task->get('id')
+        );
         if (!$Child) {
-            return null;
-        }
-        $taskID = (int)$Task->get('id');
-        if (!MulticastSession::moveTask($taskID, $parentID, (int)$Child->get('id'))) {
-            // A child made for this client alone and left empty is canceled.
-            if (!count($Child->getAssociatedTaskIDs())) {
-                $Child->cancel();
-            }
             return null;
         }
         return [$group, $node, $Child];

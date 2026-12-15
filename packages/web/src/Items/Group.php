@@ -1949,93 +1949,120 @@ class Group extends FOGController
                 // refused (#2313). The ports are picked together: the saved
                 // sessions are all activePorts() can see, so each pick has to
                 // be told the ones already taken (#2259).
-                MulticastSession::assertCapacity(count($planned));
-                $ports = [];
-                foreach ($planned as $key) {
-                    $ports[$key] = MulticastSession::allocatePort(
-                        array_values($ports)
-                    );
-                }
-                // Past assertCapacity() and every other check: cancel the
-                // leftover snapins of the hosts being tasked, just before
-                // their task rows are written (forum 18325). The tasks to
-                // replace go first, in the same place (#2213).
-                //
-                // NOT ATOMIC. The replace-cancel and the snapin cancel run
-                // before any session is created, and nothing undoes them. The
-                // sessions below are created one after another, each by
-                // createForHosts() with no transaction around the set. A
-                // database failure after the first session leaves that
-                // session standing, with its tasks, and the later groups get
-                // none. Capacity and the ports are checked above so that the
-                // failures that can be expected leave nothing behind.
-                $hostids = $this->_cancelReplaced(
-                    $hostids,
-                    $TaskType->initIDs,
-                    $replaceTaskIDs,
-                    $dropped
-                );
-                if ($cancelFirst) {
-                    Host::cancelQueuedSnapins(array_values($hostids));
-                }
-                // A host the cancel above dropped is no longer tasked.
-                $remaining = array_map('intval', array_values($hostids));
+                // The ports are held from the pick to the last save, under
+                // the one port lock, so a site child or another session
+                // cannot take one between the two.
+                $remaining = [];
                 $stat = ['sessions' => []];
-                // The session, its task rows and their association rows are
-                // one helper now, shared with Retry incomplete hosts (#2259).
-                // The session is saved after the cancels above instead of
-                // before them, so a refused cancel leaves no empty session.
-                foreach ($buckets as $groupID => $bucket) {
-                    // Split again over the hosts the cancel left. A dropped
-                    // host can leave one kind only: one session then, on the
-                    // group's standard port.
-                    $kinds = self::_speedParts(
-                        array_intersect($bucket['hostIDs'], $remaining),
-                        $slowHostIDs
-                    );
-                    // Two sessions of one deploy must differ by name.
-                    $baseName = count($buckets) > 1
-                        ? $taskName . ' - ' . $bucket['group']->get('name')
-                        : $taskName;
-                    foreach ($kinds as $kind => $bucketHosts) {
-                        if (count($bucketHosts) < 1) {
-                            continue;
-                        }
-                        $sessionName = 'slow' === $kind
-                            ? $baseName . ' - slow'
-                            : $baseName;
-                        $made = MulticastSession::createForHosts(
-                            $bucketHosts,
-                            $TaskType,
-                            $Image,
-                            $bucket['group'],
-                            $bucket['node'],
-                            $sessionName,
-                            $username,
-                            $shutdown,
-                            $debug,
-                            $wol,
-                            $passreset,
-                            $family,
-                            $ports[$groupID . ':' . $kind],
-                            // Every session stores its predicted time, split
-                            // or not, so field data can check the model
-                            // (#2469). NULL when no host has history.
-                            HostImagingRate::predictSeconds(
-                                $bucketHosts,
-                                $imageBytes
-                            )
+                MulticastSession::withPortLock(function () use (
+                    $planned,
+                    $buckets,
+                    $TaskType,
+                    $Image,
+                    $replaceTaskIDs,
+                    $cancelFirst,
+                    $slowHostIDs,
+                    $taskName,
+                    $username,
+                    $shutdown,
+                    $debug,
+                    $wol,
+                    $passreset,
+                    $family,
+                    $imageBytes,
+                    &$hostids,
+                    &$dropped,
+                    &$remaining,
+                    &$stat
+                ) {
+                    MulticastSession::assertCapacity(count($planned));
+                    $ports = [];
+                    foreach ($planned as $key) {
+                        $ports[$key] = MulticastSession::allocatePort(
+                            array_values($ports)
                         );
-                        $stat['sessions'][] = [
-                            'sessionID' => $made['sessionID'],
-                            'taskIDs' => $made['taskIDs'],
-                            'storageGroupID' => (int)$groupID,
-                            'storageGroup' => (string)$bucket['group']->get('name'),
-                            'hostIDs' => $bucketHosts,
-                            'slow' => 'slow' === $kind
-                        ];
                     }
-                }
+                    // Past assertCapacity() and every other check: cancel the
+                    // leftover snapins of the hosts being tasked, just before
+                    // their task rows are written (forum 18325). The tasks to
+                    // replace go first, in the same place (#2213).
+                    //
+                    // NOT ATOMIC. The replace-cancel and the snapin cancel run
+                    // before any session is created, and nothing undoes them. The
+                    // sessions below are created one after another, each by
+                    // createForHosts() with no transaction around the set. A
+                    // database failure after the first session leaves that
+                    // session standing, with its tasks, and the later groups get
+                    // none. Capacity and the ports are checked above so that the
+                    // failures that can be expected leave nothing behind.
+                    $hostids = $this->_cancelReplaced(
+                        $hostids,
+                        $TaskType->initIDs,
+                        $replaceTaskIDs,
+                        $dropped
+                    );
+                    if ($cancelFirst) {
+                        Host::cancelQueuedSnapins(array_values($hostids));
+                    }
+                    // A host the cancel above dropped is no longer tasked.
+                    $remaining = array_map('intval', array_values($hostids));
+                    $stat = ['sessions' => []];
+                    // The session, its task rows and their association rows are
+                    // one helper now, shared with Retry incomplete hosts (#2259).
+                    // The session is saved after the cancels above instead of
+                    // before them, so a refused cancel leaves no empty session.
+                    foreach ($buckets as $groupID => $bucket) {
+                        // Split again over the hosts the cancel left. A dropped
+                        // host can leave one kind only: one session then, on the
+                        // group's standard port.
+                        $kinds = self::_speedParts(
+                            array_intersect($bucket['hostIDs'], $remaining),
+                            $slowHostIDs
+                        );
+                        // Two sessions of one deploy must differ by name.
+                        $baseName = count($buckets) > 1
+                            ? $taskName . ' - ' . $bucket['group']->get('name')
+                            : $taskName;
+                        foreach ($kinds as $kind => $bucketHosts) {
+                            if (count($bucketHosts) < 1) {
+                                continue;
+                            }
+                            $sessionName = 'slow' === $kind
+                                ? $baseName . ' - slow'
+                                : $baseName;
+                            $made = MulticastSession::createForHosts(
+                                $bucketHosts,
+                                $TaskType,
+                                $Image,
+                                $bucket['group'],
+                                $bucket['node'],
+                                $sessionName,
+                                $username,
+                                $shutdown,
+                                $debug,
+                                $wol,
+                                $passreset,
+                                $family,
+                                $ports[$groupID . ':' . $kind],
+                                // Every session stores its predicted time, split
+                                // or not, so field data can check the model
+                                // (#2469). NULL when no host has history.
+                                HostImagingRate::predictSeconds(
+                                    $bucketHosts,
+                                    $imageBytes
+                                )
+                            );
+                            $stat['sessions'][] = [
+                                'sessionID' => $made['sessionID'],
+                                'taskIDs' => $made['taskIDs'],
+                                'storageGroupID' => (int)$groupID,
+                                'storageGroup' => (string)$bucket['group']->get('name'),
+                                'hostIDs' => $bucketHosts,
+                                'slow' => 'slow' === $kind
+                            ];
+                        }
+                    }
+                });
                 $this->_createSnapinTasking(
                     $now,
                     -1,

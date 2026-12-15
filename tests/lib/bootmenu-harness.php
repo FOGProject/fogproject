@@ -700,11 +700,12 @@ class SiteChildLedger
      */
     public static $childCalls = [];
     /**
-     * Every moveTask() call: [task id, parent id, child id], and each cancel.
+     * Every child event, in order: each moveTask() call as [task id, parent
+     * id, child id], and each cancel as ['cancel', child id].
      *
      * @var array
      */
-    public static $moves = [];
+    public static $childEvents = [];
     /**
      * Whether moveTask() reports a failure.
      *
@@ -813,7 +814,7 @@ class MulticastSession extends StubModel
      *
      * @return MulticastSession|null
      */
-    public static function childFor($parent, $node, $group)
+    public static function childFor($parent, $node, $group, int $taskID = 0)
     {
         SiteChildLedger::$childCalls[] = [
             (int)$parent->get('id'),
@@ -823,7 +824,7 @@ class MulticastSession extends StubModel
         if (null === SiteChildLedger::$childFixture) {
             return null;
         }
-        return new MulticastSession(
+        $Child = new MulticastSession(
             SiteChildLedger::$childFixture + [
                 'id' => 77,
                 'image' => $parent->get('image'),
@@ -836,6 +837,14 @@ class MulticastSession extends StubModel
                 'imageRow' => (array)($parent->get('imageRow') ?: []),
             ]
         );
+        // The real childFor() moves the task in itself, under its lock.
+        if ($taskID > 0 && !self::moveTask($taskID, (int)$parent->get('id'), (int)$Child->get('id'))) {
+            if (!count($Child->getAssociatedTaskIDs())) {
+                $Child->cancel();
+            }
+            return null;
+        }
+        return $Child;
     }
     /**
      * Moves a task into the child (#2892), as a scenario allows.
@@ -848,7 +857,7 @@ class MulticastSession extends StubModel
      */
     public static function moveTask(int $taskID, int $parentID, int $childID): bool
     {
-        SiteChildLedger::$moves[] = [$taskID, $parentID, $childID];
+        SiteChildLedger::$childEvents[] = [$taskID, $parentID, $childID];
         return !SiteChildLedger::$moveFails;
     }
     /**
@@ -867,7 +876,7 @@ class MulticastSession extends StubModel
      */
     public function cancel()
     {
-        SiteChildLedger::$moves[] = ['cancel', (int)$this->get('id')];
+        SiteChildLedger::$childEvents[] = ['cancel', (int)$this->get('id')];
     }
     /**
      * The minutes FOS waits for a sender.

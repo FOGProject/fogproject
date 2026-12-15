@@ -776,7 +776,7 @@ register_shutdown_function(
             echo '#harness-child-calls ',
                 json_encode(\FOG\SiteChildLedger::$childCalls), "\n";
             echo '#harness-moves ',
-                json_encode(\FOG\SiteChildLedger::$moves), "\n";
+                json_encode(\FOG\SiteChildLedger::$childEvents), "\n";
         }
         // The deploy policy wiring (#2429): which getter ran for which
         // image, the nodes handed to the hand-off check, and the image the

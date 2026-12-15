@@ -17,6 +17,9 @@
  *    connection. One child is made for each node, both processes of a node
  *    get the same child, and the two children hold different ports.
  *
+ * FOG_TEST_SERIAL: races four workers at one instant and holds GET_LOCK
+ * ('fog_mc_port'), so a neighbor's CPU load could skew the race.
+ *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php; the workers join it.
  *
@@ -76,6 +79,32 @@ if ('worker' === ($argv[1] ?? '')) {
     }
     $child = MulticastSession::childFor($parent, $node, $group);
     echo json_encode(['child' => $child ? (int)$child->get('id') : null]), "\n";
+    exit(0);
+}
+
+// A second kind of worker: an admin-created session, which picks a port and
+// saves its row under the port lock. The pause between the pick and the save
+// is what the lock has to cover.
+if ('allocworker' === ($argv[1] ?? '')) {
+    list(, , $dbName, $name, $startAt) = $argv;
+    FogTestHarness::boot('multicast-site-child-db-allocworker');
+    $pdo = namedDbOpen();
+    namedUseDatabase($pdo, $dbName);
+    while (microtime(true) < (float)$startAt) {
+        usleep(200);
+    }
+    $port = MulticastSession::withPortLock(
+        static function () use ($pdo, $name) {
+            $port = MulticastSession::allocatePort();
+            usleep(400000);
+            $pdo->prepare(
+                'INSERT INTO `multicastSessions` (`msName`, `msBasePort`, `msState`) '
+                . 'VALUES (?, ?, 1)'
+            )->execute([$name, $port]);
+            return $port;
+        }
+    );
+    echo json_encode(['port' => $port]), "\n";
     exit(0);
 }
 
@@ -286,6 +315,111 @@ $t->check(
 $t->check(
     'the other tasks of the parent stay',
     [1] === $assocOf(102) && 1 === $linkOf(102)
+);
+
+// A task that moves only into a child that is still active (A2): a child
+// canceled before the move gets no task, and the task stays in the parent.
+$pdo->exec(
+    'UPDATE `multicastSessions` SET `msState` = ' . (int)MulticastSession::getCancelledState()
+    . ' WHERE `msID` = ' . $otherID
+);
+$t->check(
+    'a task is not moved into a canceled child, and stays in the parent',
+    false === MulticastSession::moveTask(103, 1, $otherID)
+    && [1] === $assocOf(103) && 1 === $linkOf(103)
+);
+$pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` = ' . $otherID);
+
+// A3: the second UPDATE is checked. A task whose row is gone from `tasks` has
+// an association row but no link to write, so the move is undone.
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 777)');
+$t->check(
+    'a move whose task row is gone answers false and leaves the task in the parent',
+    false === MulticastSession::moveTask(777, 1, $childID) && [1] === $assocOf(777)
+);
+
+// childFor() moves the task in itself, before it releases the lock (A2).
+list($node31, $group5) = childNodeAndGroup(31, 5);
+ob_start();
+$moved = MulticastSession::childFor($parent, $node31, $group5, 104);
+ob_end_clean();
+$t->check(
+    'childFor() with a task moves it into the new child',
+    null !== $moved && [(int)$moved->get('id')] === $assocOf(104)
+    && (int)$moved->get('id') === $linkOf(104)
+);
+ob_start();
+$notMoved = MulticastSession::childFor($parent, $node31, $group5, 777);
+ob_end_clean();
+$t->check(
+    'childFor() answers null when the task cannot move',
+    null === $notMoved && [1] === $assocOf(777)
+);
+$pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `tID` = 777');
+
+// A1: with the lock bypassed, a second insert for a pair that has a child
+// must return the FIRST child, unchanged: same id, same port.
+$insert = new ReflectionMethod(MulticastSession::class, '_childInsert');
+$insert->setAccessible(true);
+$before = $pdo->query(
+    'SELECT `msID`, `msBasePort`, `msName` FROM `multicastSessions` WHERE `msID` = ' . $childID
+)->fetch(\PDO::FETCH_ASSOC);
+ob_start();
+$dup = $insert->invoke(null, $parent, $node7, $group2, 63999);
+ob_end_clean();
+$after = $pdo->query(
+    'SELECT `msID`, `msBasePort`, `msName` FROM `multicastSessions` WHERE `msID` = ' . $childID
+)->fetch(\PDO::FETCH_ASSOC);
+$t->check(
+    'a duplicate insert returns the first child, with its id and port unchanged',
+    null !== $dup && (int)$dup->get('id') === $childID && $before === $after
+    && (string)$before['msBasePort'] !== '63999'
+);
+
+// B1: the port lock is re-entrant, takes one GET_LOCK, and lets go.
+$depth = MulticastSession::withPortLock(
+    static function () {
+        return MulticastSession::withPortLock(static function () {
+            return 'inner';
+        });
+    }
+);
+$t->check('withPortLock() is re-entrant', 'inner' === $depth);
+$t->check(
+    'and holds no lock after it returns',
+    null === $pdo->query("SELECT IS_USED_LOCK('fog_mc_port')")->fetchColumn()
+    || false === $pdo->query("SELECT IS_USED_LOCK('fog_mc_port')")->fetchColumn()
+);
+
+// B1: two admin-style allocations from distinct connections, at one instant.
+$startAt = microtime(true) + 3.0;
+$procs = [];
+foreach (['adm-a', 'adm-b'] as $name) {
+    $proc = proc_open(
+        [PHP_BINARY, __FILE__, 'allocworker', $dbName, $name, sprintf('%.6F', $startAt)],
+        [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        null
+    );
+    $procs[] = [$proc, $pipes];
+}
+$ports = [];
+foreach ($procs as $one) {
+    list($proc, $pipes) = $one;
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    foreach (explode("\n", $out) as $l) {
+        if (0 === strpos($l, '{"port"')) {
+            $got = json_decode($l, true);
+            $ports[] = is_array($got) ? $got['port'] : null;
+        }
+    }
+}
+$t->check(
+    'two allocations under the port lock, on two connections, get two ports',
+    2 === count($ports) && !in_array(null, $ports, true) && $ports[0] !== $ports[1]
 );
 
 // --- two clients of one site, at the same instant ---------------------------------

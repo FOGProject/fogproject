@@ -3041,11 +3041,17 @@ class ImageManagement extends FOGPage
                     $titleSuccess = _('Session Create Success');
                     $titleFail = _('Session Create Fail');
 
-                    $MulticastSession = $this->sessionCreate();
-                    if (!$MulticastSession->save()) {
-                        $serverFault = true;
-                        throw new \Exception(_('Failed to create Session'));
-                    }
+                    // sessionCreate() picks the port, so the pick and the save
+                    // run under the one port lock.
+                    MulticastSession::withPortLock(
+                        function () use (&$serverFault) {
+                            $MulticastSession = $this->sessionCreate();
+                            if (!$MulticastSession->save()) {
+                                $serverFault = true;
+                                throw new \Exception(_('Failed to create Session'));
+                            }
+                        }
+                    );
 
                     // The port was already chosen by
                     // MulticastSession::allocatePort() above. This used to

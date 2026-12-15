@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\DuplicateKey;
 use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
@@ -841,13 +842,18 @@ class MulticastSession extends FOGController
      * @param MulticastSession $parent The parent session.
      * @param StorageNode      $node   The site node.
      * @param StorageGroup     $group  The group the node is reached through.
+     * @param int              $taskID A task to move from the parent into the
+     *                                 child before the lock is released, so a
+     *                                 new child is never visible with no
+     *                                 task. 0 moves none.
      *
      * @return MulticastSession|null
      */
     public static function childFor(
         MulticastSession $parent,
         StorageNode $node,
-        StorageGroup $group
+        StorageGroup $group,
+        int $taskID = 0
     ): ?MulticastSession {
         $parentID = (int)$parent->get('id');
         $nodeID = (int)$node->get('id');
@@ -856,8 +862,66 @@ class MulticastSession extends FOGController
         if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()) {
             return null;
         }
+        try {
+            return self::withPortLock(
+                static function () use ($parent, $node, $group, $taskID) {
+                    return self::_childUnderLock($parent, $node, $group, $taskID);
+                }
+            );
+        } catch (\Exception $e) {
+            if (self::PORT_LOCK_BUSY !== $e->getCode()) {
+                throw $e;
+            }
+            self::info(
+                sprintf(
+                    _('Multicast session %d: the site child for node %d is busy; the host stays in the session'),
+                    $parentID,
+                    $nodeID
+                )
+            );
+            return null;
+        }
+    }
+    /**
+     * The exception code withPortLock() throws when it gets no lock in time.
+     *
+     * @var int
+     */
+    const PORT_LOCK_BUSY = 423;
+    /**
+     * Runs a callable under the multicast port lock.
+     *
+     * A port is free only until the next session is saved, so choosing one
+     * and saving the session that holds it is one critical section: a site
+     * child, a retry and an admin-created session must not take one port.
+     * Every caller that allocates a port and saves the session runs here.
+     * It is re-entrant: when this connection already holds the lock, the
+     * callable runs and the lock is left to its owner. It never takes a
+     * second GET_LOCK() on the connection, because MySQL before 5.7.5 and
+     * MariaDB before 10.0.2 release the first lock when it does.
+     *
+     * @param callable $fn The work. Its return value is returned.
+     *
+     * @throws \Exception With code PORT_LOCK_BUSY when no lock came in time.
+     * @return mixed
+     */
+    public static function withPortLock(callable $fn)
+    {
         $lockName = 'fog_mc_port';
         $link = self::$DB->link();
+        try {
+            $held = $link->prepare(
+                'SELECT IS_USED_LOCK(:name) = CONNECTION_ID()'
+            );
+            $held->execute([':name' => $lockName]);
+            $mine = $held->fetchColumn();
+            $held->closeCursor();
+        } catch (\Throwable $e) {
+            $mine = null;
+        }
+        if ('1' === (string)$mine) {
+            return $fn();
+        }
         $got = null;
         try {
             $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
@@ -868,17 +932,13 @@ class MulticastSession extends FOGController
             $got = null;
         }
         if ('1' !== (string)$got) {
-            self::info(
-                sprintf(
-                    _('Multicast session %d: the site child for node %d is busy; the host stays in the session'),
-                    $parentID,
-                    $nodeID
-                )
+            throw new \Exception(
+                _('Another multicast session is being created. Try again.'),
+                self::PORT_LOCK_BUSY
             );
-            return null;
         }
         try {
-            return self::_childUnderLock($parent, $node, $group);
+            return $fn();
         } finally {
             try {
                 $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
@@ -896,10 +956,40 @@ class MulticastSession extends FOGController
      * @param MulticastSession $parent The parent session.
      * @param StorageNode      $node   The site node.
      * @param StorageGroup     $group  The group of the node.
+     * @param int              $taskID The task to move in, 0 for none.
      *
      * @return MulticastSession|null
      */
     private static function _childUnderLock(
+        MulticastSession $parent,
+        StorageNode $node,
+        StorageGroup $group,
+        int $taskID = 0
+    ): ?MulticastSession {
+        $Child = self::_childMade($parent, $node, $group);
+        if (!$Child || $taskID < 1) {
+            return $Child;
+        }
+        // Still under the lock: no other request sees the child with no task.
+        if (!self::moveTask($taskID, (int)$parent->get('id'), (int)$Child->get('id'))) {
+            // A child made for this client alone and left empty is canceled.
+            if (!count($Child->getAssociatedTaskIDs())) {
+                $Child->cancel();
+            }
+            return null;
+        }
+        return $Child;
+    }
+    /**
+     * The child of one (parent, node) pair, made if none exists.
+     *
+     * @param MulticastSession $parent The parent session.
+     * @param StorageNode      $node   The site node.
+     * @param StorageGroup     $group  The group of the node.
+     *
+     * @return MulticastSession|null
+     */
+    private static function _childMade(
         MulticastSession $parent,
         StorageNode $node,
         StorageGroup $group
@@ -924,9 +1014,33 @@ class MulticastSession extends FOGController
             );
             return null;
         }
+        return self::_childInsert($parent, $node, $group, (int)$port);
+    }
+    /**
+     * Inserts the child of one (parent, node) pair on a port.
+     *
+     * The unique key on (msParentID, msNodeID) is the second guard if the
+     * port lock is lost: the insert is a plain one, so a duplicate leaves the
+     * first child untouched, and that first child is returned.
+     *
+     * @param MulticastSession $parent The parent session.
+     * @param StorageNode      $node   The site node.
+     * @param StorageGroup     $group  The group of the node.
+     * @param int              $port   The port from allocatePort().
+     *
+     * @return MulticastSession|null
+     */
+    private static function _childInsert(
+        MulticastSession $parent,
+        StorageNode $node,
+        StorageGroup $group,
+        int $port
+    ): ?MulticastSession {
+        $parentID = (int)$parent->get('id');
+        $nodeID = (int)$node->get('id');
         $Child = (new MulticastSession())
             ->set('name', sprintf('%s - %s', $parent->get('name'), $node->get('name')))
-            ->set('port', (int)$port)
+            ->set('port', $port)
             ->set('logpath', $parent->get('logpath'))
             ->set('image', $parent->get('image'))
             ->set('interface', $node->get('interface'))
@@ -941,7 +1055,14 @@ class MulticastSession extends FOGController
             ->set('predictedSecs', $parent->get('predictedSecs'))
             ->set('nodeID', $nodeID)
             ->set('parentID', $parentID);
-        if (!$Child->save()) {
+        try {
+            // A plain INSERT: the upsert would overwrite the child another
+            // request made first, and the re-select below would never run.
+            $saved = $Child->plainInsert()->save();
+        } catch (DuplicateKey $e) {
+            $saved = false;
+        }
+        if (!$saved) {
             // The unique key refused: another request made it first.
             $found = self::_childRow($parentID, $nodeID);
             return $found && self::_childTakes($found) ? $found : null;
@@ -1008,11 +1129,26 @@ class MulticastSession extends FOGController
         if ($taskID < 1 || $parentID < 1 || $childID < 1) {
             return false;
         }
+        // The task moves only into a child that is still active: a child
+        // canceled or finished before the move takes no one.
+        $states = array_values(array_unique(array_map('intval', self::activeStates())));
+        if (!count($states)) {
+            return false;
+        }
+        $marks = [];
+        $args = [':child' => $childID, ':task' => $taskID, ':parent' => $parentID];
+        foreach ($states as $i => $state) {
+            $marks[] = ':state' . $i;
+            $args[':state' . $i] = $state;
+        }
         self::$DB->query(
-            'UPDATE `multicastSessionsAssoc` SET `msID` = :child '
-            . 'WHERE `tID` = :task AND `msID` = :parent',
+            'UPDATE `multicastSessionsAssoc` AS a '
+            . 'INNER JOIN `multicastSessions` AS c ON c.`msID` = :child '
+            . 'SET a.`msID` = c.`msID` '
+            . 'WHERE a.`tID` = :task AND a.`msID` = :parent '
+            . 'AND c.`msState` IN (' . implode(',', $marks) . ')',
             [],
-            [':child' => $childID, ':task' => $taskID, ':parent' => $parentID]
+            $args
         );
         $now = self::$DB->query(
             'SELECT `msID` FROM `multicastSessionsAssoc` WHERE `tID` = :task',
@@ -1030,6 +1166,28 @@ class MulticastSession extends FOGController
             [],
             [':child' => $childID, ':task' => $taskID]
         );
+        $failed = (bool)self::$DB->error;
+        // 0 rows is a retried move (the link already names the child) or a
+        // task row that is gone: read it to tell which.
+        if (!$failed && 0 === self::$DB->affectedRows()) {
+            $link = self::$DB->query(
+                'SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = :task',
+                [],
+                [':task' => $taskID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $failed = !is_array($link) || 1 !== count($link)
+                || (int)$link[0]['taskMulticastSessionID'] !== $childID;
+        }
+        if ($failed) {
+            // Undo, so the task stays in the parent and the caller sees it.
+            self::$DB->query(
+                'UPDATE `multicastSessionsAssoc` SET `msID` = :parent '
+                . 'WHERE `tID` = :task AND `msID` = :child',
+                [],
+                [':child' => $childID, ':task' => $taskID, ':parent' => $parentID]
+            );
+            return false;
+        }
         return true;
     }
     /**
@@ -1671,23 +1829,38 @@ class MulticastSession extends FOGController
         // Capacity first, so a full server cancels nothing.
         // The port too, before any cancel, as Group does: a refusal for
         // either cancels nothing.
-        self::assertCapacity();
-        $port = self::allocatePort();
-        Host::cancelQueuedSnapins($hostIDs);
-        $made = self::createForHosts(
-            $hostIDs,
-            Route::getItem('tasktype', TaskType::MULTICAST),
-            $Image,
-            $StorageGroup,
-            $StorageNode,
-            $taskName,
-            $username,
-            $shutdown,
-            false,
-            false,
-            '',
-            $family,
-            $port
+        // The port is picked and its session saved under one lock, so a site
+        // child or an admin-made session cannot take the same port between.
+        $made = self::withPortLock(
+            static function () use (
+                $hostIDs,
+                $Image,
+                $StorageGroup,
+                $StorageNode,
+                $taskName,
+                $username,
+                $shutdown,
+                $family
+            ) {
+                self::assertCapacity();
+                $port = self::allocatePort();
+                Host::cancelQueuedSnapins($hostIDs);
+                return self::createForHosts(
+                    $hostIDs,
+                    Route::getItem('tasktype', TaskType::MULTICAST),
+                    $Image,
+                    $StorageGroup,
+                    $StorageNode,
+                    $taskName,
+                    $username,
+                    $shutdown,
+                    false,
+                    false,
+                    '',
+                    $family,
+                    $port
+                );
+            }
         );
         // A wget-less U-Boot board finds its task over TFTP only. Best
         // effort, as Group::createImagePackage() does it.
