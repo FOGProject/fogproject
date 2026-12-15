@@ -665,14 +665,13 @@ $t->check('...but still reads hosts: the flag is the credential routes only', 20
 $person = \FOG\Items\APIToken::PREFIX . 'person_minted_token_for_user_20';
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (20, ?, ?, 1, \'["*"]\')')->execute(['person', hash('sha256', $person)]);
 $t->check('a token a person minted, with the same scope and owner, passes the permission gate', 403 !== $api('/fog/api/v1/user/22', $person, 'PUT', '{"description":"x"}')['status']);
-// Agent enrollment is open to a client token that holds host.create and
-// host.edit: a provisioning client enrolling agents is what those scopes
-// grant. The routes live on the unversioned prefix only (/api/v1 answers 404
-// for /agent/*).
-$t->check('a client token passes the gate to mint an agent enrollment token', 403 !== $api('/fog/agent/token', $token, 'POST', '{}')['status']);
-$t->check('...and to decide an enrollment', 403 !== $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
-$t->check('...while the person token, same owner and scope, passes that gate', 403 !== $api('/fog/agent/token', $person, 'POST', '{}')['status']);
-$t->check('...and the person token passes the approve gate too', 403 !== $api('/fog/agent/enrollment/1/approve', $person, 'POST', '{}')['status']);
+// Agent enrollment needs an explicit agent.* scope on a scoped token
+// (ADR 0052 D10, 2026-12-14). Both tokens hold '*', which does not name it,
+// so both are refused. The routes live on the unversioned prefix only.
+$t->check('a client token without an agent scope cannot mint an agent enrollment token', 403 === $api('/fog/agent/token', $token, 'POST', '{}')['status']);
+$t->check('...nor decide an enrollment', 403 === $api('/fog/agent/enrollment/1/approve', $token, 'POST', '{}')['status']);
+$t->check('...and the person token with scope *, same owner, is refused too', 403 === $api('/fog/agent/token', $person, 'POST', '{}')['status']);
+$t->check('...on the approve gate as well', 403 === $api('/fog/agent/enrollment/1/approve', $person, 'POST', '{}')['status']);
 // The boot PIN and webhook secret routes are open to a client token the
 // same way: task.task and webhook.* are the control. The owner must hold
 // them, or both tokens would get 403 from the scope check instead.

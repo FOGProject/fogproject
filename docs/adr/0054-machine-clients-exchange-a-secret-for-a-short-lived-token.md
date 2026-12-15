@@ -138,7 +138,7 @@ Yes, for a narrow and real gain, stated with its limit.
   - That is not the main control: `TokenScope::bind()` still narrows by the owner's permissions on every request.
 - **At request time.**
   - `Authorization` denies the credential-management routes to any token that has `atClientID` set, whatever its scopes. The refusal covers writes only: the `view` permission of those nodes is not refused. Those routes are the API token, OAuth client, user, user group and role writes.
-  - Machine credentials outside those nodes are open to a client token that holds their scope (decided 2026-12-14). With `host.create` and `host.edit`, it may mint an agent enrollment token. It may also approve or deny an enrollment. With `task.task`, it may mint a boot PIN. With `webhook.create` or `webhook.edit`, it may create a webhook or rotate its signing secret. A person token with the same scopes can do the same. The scope is the control, so there is no route deny list.
+  - Machine credentials outside those nodes are open to a client token that holds their scope (decided 2026-12-14). The agent credential actions are the exception (amended 2026-12-14, ADR 0052 D10). To mint an agent enrollment token, decide an enrollment, or revoke a token or a seat, a client token needs an explicit `agent.enroll`, `agent.approve` or `agent.revoke` scope on top of the `host.*` permission the route checks. `host.*` and `*` do not include it. With `task.task`, a client token may mint a boot PIN. With `webhook.create` or `webhook.edit`, it may create a webhook or rotate its signing secret. A person token with the same scopes can do the same. The scope is the control, so there is no route deny list.
   - A new request-scoped flag in `TokenScope` carries this. `Route::_testBearer()` sets it from `atClientID` when it calls `bind()`. `TokenScope::clear()` resets it. `Authorization` reads it. The flag is never written to a shared cache.
   - This rule backs up the create-time scope rule, so a stored scope list edited by hand still cannot reach the credential-management nodes.
 
@@ -186,7 +186,7 @@ Yes, for a narrow and real gain, stated with its limit.
 ### D8. OpenAPI
 
 - The v1 document gains an `oauth2` security scheme, with the `clientCredentials` flow and `tokenUrl` `/fog/api/v1/oauth/token`. Bearer stays the first scheme.
-- The flow's scopes are the registry's permission strings, minus the D3 exclusions.
+- The flow's scopes are the registry's permission strings, minus the D3 exclusions. From 2026-12-14 that includes `agent.enroll`, `agent.approve` and `agent.revoke` (ADR 0052 D10), which D3 does not exclude.
 - The endpoint is documented with its form body, its 200 body and its RFC error body.
 - The contract walk covers it on both prefixes and every method, including DELETE. Its RFC error body is a named exemption in the error-body check, with a ratchet row.
 

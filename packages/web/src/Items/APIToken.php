@@ -498,13 +498,7 @@ class APIToken extends FOGController
      */
     private static function _boundPermissions()
     {
-        if (!TokenScope::bound() || null === TokenScope::boundScopes()) {
-            return null;
-        }
-        return Authorization::narrow(
-            Authorization::ownerPermissions(TokenScope::boundOwner()),
-            TokenScope::boundScopes()
-        );
+        return Authorization::boundTokenPermissions();
     }
 
     /**

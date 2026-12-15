@@ -1980,6 +1980,9 @@ msgstr "Ativo"
 msgid "Agent Approval Success"
 msgstr "host criado"
 
+msgid "Agent Credentials (token scopes only; changes no session check)"
+msgstr ""
+
 #, fuzzy
 msgid "Agent Denial Success"
 msgstr "Impressora atualizado!"
@@ -6826,7 +6829,7 @@ msgstr "História de login"
 msgid "Full access"
 msgstr "Acesso"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds."
+msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -17988,7 +17991,7 @@ msgstr "O método não existe"
 msgid "The most VLANs are already defined."
 msgstr "Impressora já existe"
 
-msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted."
+msgid "The most a token from this client can do, and never more than this user and you hold. Managing users, user groups, roles, API tokens and OAuth clients cannot be granted. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 #, fuzzy

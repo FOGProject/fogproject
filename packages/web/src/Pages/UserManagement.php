@@ -1309,7 +1309,10 @@ class UserManagement extends FOGPage
                 . _('The most a token from this client can do, and never '
                     . 'more than this user and you hold. Managing users, '
                     . 'user groups, roles, API tokens and OAuth clients '
-                    . 'cannot be granted.')
+                    . 'cannot be granted. The agent.* scopes are for '
+                    . 'tokens only: a token needs one to mint an agent '
+                    . 'enrollment token, decide an enrollment, or revoke '
+                    . 'an agent credential. host.* does not include them.')
                 . '</small></div></div>';
             $modals .= self::makeModal(
                 'userOAuthCreateModal',

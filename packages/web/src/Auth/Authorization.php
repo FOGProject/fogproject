@@ -652,6 +652,24 @@ class Authorization extends FOGBase
         'settingsCacheRefresh' => 'settings.edit'
     ];
     /**
+     * API route name => the explicit token scope the route also needs when
+     * the request came in on a scoped or client token (ADR 0052 D10).
+     *
+     * The route permission above is checked first and unchanged. This map
+     * adds a second test that only a bound, scoped token faces: its scope
+     * list has to NAME this scope or 'agent.*'. A scope of '*' or 'host.*'
+     * does not satisfy it. A session, basic auth, a fog-api-token header
+     * and a NULL-scope Bearer token never reach it.
+     *
+     * @var array
+     */
+    const API_ROUTE_TOKEN_SCOPES = [
+        'agenttokenmint' => 'agent.enroll',
+        'agentenrollmentdecide' => 'agent.approve',
+        'agenttokenrevoke' => 'agent.revoke',
+        'agentseatremove' => 'agent.revoke'
+    ];
+    /**
      * The permission prefix of a plugin REST class that declared itself
      * admin-only (API_CLASS_POLICY). No registry node has this name, so
      * assertCanGrant() refuses it and no role holds it: only a holder of '*'
@@ -953,6 +971,12 @@ class Authorization extends FOGBase
     {
         return [
             'host' => ['view', 'create', 'edit', 'delete', 'task'],
+            // Agent credential actions (ADR 0052 D10). In a role, agent.*
+            // only allows putting the scope on a token. It changes no
+            // session check: a session still needs host.create, host.edit
+            // or host.delete for these routes. Schema step 567 seeds it
+            // from those host permissions.
+            'agent' => ['enroll', 'approve', 'revoke'],
             'group' => ['view', 'create', 'edit', 'delete', 'task'],
             'image' => ['view', 'create', 'edit', 'delete', 'task'],
             'snapin' => ['view', 'create', 'edit', 'delete'],
@@ -2387,10 +2411,80 @@ class Authorization extends FOGBase
             (string)($_SERVER['REQUEST_METHOD'] ?? 'GET')
         );
         if (self::can($perm)) {
+            // ADR 0052 D10: a scoped or client token also needs an explicit
+            // agent.* scope on the agent credential routes. The route
+            // permission above is unchanged, so every other caller passes
+            // here exactly as before.
+            $need = self::tokenScopeFor($routeName);
+            if (null !== $need && !self::_boundTokenHoldsScope($need)) {
+                self::_auditGate($need, Audit::DENIED, 'api', $class, $id);
+                self::_sendForbidden();
+                return;
+            }
             self::_auditGate($perm, Audit::ALLOWED, 'api', $class, $id);
             return;
         }
         self::_auditGate($perm, Audit::DENIED, 'api', $class, $id);
+        self::_sendForbidden();
+    }
+    /**
+     * The explicit token scope a route needs from a scoped token.
+     *
+     * @param string $routeName the matched route name
+     *
+     * @return string|null the scope, or null when the route needs none
+     */
+    public static function tokenScopeFor($routeName)
+    {
+        $routeName = (string)$routeName;
+        return self::API_ROUTE_TOKEN_SCOPES[$routeName] ?? null;
+    }
+    /**
+     * The effective permissions of the scoped token this request came in on.
+     *
+     * @return array|null Null when no scoped token is bound (no token, or a
+     *                    full-access one), so nothing narrows.
+     */
+    public static function boundTokenPermissions()
+    {
+        if (!TokenScope::bound() || null === TokenScope::boundScopes()) {
+            return null;
+        }
+        return self::narrow(
+            self::ownerPermissions(TokenScope::boundOwner()),
+            TokenScope::boundScopes()
+        );
+    }
+    /**
+     * Does the bound token pass the explicit scope rule?
+     *
+     * True when no scoped token is bound. Otherwise the scope list has to
+     * name the scope or its node wildcard ('*' and 'host.*' do not count),
+     * and the owner has to hold it too, so a token never exceeds its owner.
+     *
+     * @param string $need the scope ('agent.enroll')
+     *
+     * @return bool
+     */
+    private static function _boundTokenHoldsScope($need)
+    {
+        $held = self::boundTokenPermissions();
+        if (null === $held) {
+            return true;
+        }
+        $parts = self::splitPermission($need);
+        $named = in_array($need, TokenScope::boundScopes(), true)
+            || (null !== $parts
+                && in_array("{$parts[0]}.*", TokenScope::boundScopes(), true));
+        return $named && self::covers($held, $need);
+    }
+    /**
+     * Sends the 403 every API permission denial answers, and ends.
+     *
+     * @return void
+     */
+    private static function _sendForbidden()
+    {
         Route::sendResponse(
             HTTPResponseCodes::HTTP_FORBIDDEN,
             json_encode(
