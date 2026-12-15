@@ -490,7 +490,7 @@ class SchemaUpdaterPage extends FOGPage
                 $namedCheck = Schema::namedCheckLine($named);
                 throw new \Exception(
                     sprintf(
-                        _('This database ran schema steps this version does not know: %s'),
+                        _('This database ran schema steps this version does not know: %s. Update FOG on this server.'),
                         implode(
                             ', ',
                             array_filter(
@@ -571,7 +571,7 @@ class SchemaUpdaterPage extends FOGPage
                 $namedFault = $namedRun['error'];
                 if (null === $namedFault && $namedRun['unknown']) {
                     $namedFault = sprintf(
-                        _('This database ran schema steps this version does not know: %s'),
+                        _('This database ran schema steps this version does not know: %s. Update FOG on this server.'),
                         implode(', ', $namedRun['unknown'])
                     );
                 }

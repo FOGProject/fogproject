@@ -107,11 +107,12 @@ $t->check('the steps before it stay recorded', in_array('gh2-zeta', $ledger(), t
 $t->check('the error text names the step', 1 === $sink->count() && false !== strpos($sink->first(), 'gh3-bad'));
 
 // A retry after the fix: the earlier statement is a tolerated duplicate (1050).
-$files[] = namedFixture(
+$failingFixture = namedFixture(
     "[['id' => 'gh3-bad', 'run' => function (): array {"
     . " return ['CREATE TABLE `t_before_bad` (`id` int)', 'CREATE TABLE `t_after_bad` (`id` int)']; }],"
     . " ['id' => 'gh4-later', 'run' => function (): array { return ['CREATE TABLE `t_later` (`id` int)']; }]]"
 );
+$files[] = $failingFixture;
 $pdo->exec("DELETE FROM `schemaNamedSteps` WHERE `snsID` IN ('gh2-zeta', 'gh1-alpha')");
 // The code no longer lists gh2-zeta and gh1-alpha: they are unknown IDs now.
 $pdo->exec("INSERT INTO `schemaNamedSteps` (`snsID`) VALUES ('gh2-zeta'), ('gh1-alpha')");
@@ -133,7 +134,7 @@ $t->check('an empty list over a newer ledger: namedStatus names it', ['gh9-newer
 $pdo->exec("DELETE FROM `schemaNamedSteps` WHERE `snsID` = 'gh9-newer'");
 
 // A steps file the code cannot load: the run reports it and runs nothing.
-$failFile = $files[count($files) - 2];
+$failFile = $failingFixture;
 Schema::$namedFile = sys_get_temp_dir() . '/named-does-not-exist-' . getmypid() . '.php';
 $out = Schema::runNamedSteps($exec);
 $t->check('an unloadable file: the error is reported, nothing ran', is_string($out['error']) && [] === $out['ran'] && null === $out['failed']);

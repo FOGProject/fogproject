@@ -8,8 +8,10 @@
  * missed the move is enough: the install is never sent to the updater.
  *
  * WHAT THIS CHECKS (source shape, no database). Each reader calls
- * schemaIsCurrent(), and none of them compares the stored version with
- * FOG_SCHEMA in code (comments are ignored):
+ * schemaIsCurrent(), and none of them except dbrunning.php compares the
+ * stored version with FOG_SCHEMA in code (comments are ignored).
+ * dbrunning.php keeps its `== FOG_SCHEMA` beside the call: it only makes
+ * that answer stricter.
  *  - DatabaseManager::establish's gate
  *  - status/dbrunning.php
  *  - FOGBase's SQL log gate
@@ -31,6 +33,8 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
+// SCHEMA_READERS_ROOT points the check at a copied tree, so a reader can be
+// reverted there to prove the check goes red without touching the real files.
 $root = getenv('SCHEMA_READERS_ROOT') ?: dirname(__DIR__) . '/packages/web';
 $t = new FogChecks();
 

@@ -431,6 +431,10 @@ echo "  ok    every seeded row and every index a fresh install has"
 # ID functions are taken from it as text, so the pattern is the installer's.
 eval "$(sed -n '/^isSchemaNamedId() {/,/^}/p;/^schemaNamedIdFilter() {/,/^}/p;/^schemaNamedIdsFromText() {/,/^}/p' \
     "$REPO/lib/common/functions.sh")"
+# A renamed or reshaped function would leave nothing defined, `named` empty,
+# and the ledger check passing on "0 known". Refuse that instead.
+declare -F isSchemaNamedId schemaNamedIdFilter schemaNamedIdsFromText >/dev/null \
+    || fail "could not load the named step ID functions from lib/common/functions.sh"
 named=$(schemaNamedIdsFromText < "$REPO/packages/web/commons/schema-named.php")
 for side in "$DB" "$FRESH"; do
     have=$(sql "SHOW TABLES FROM \`$side\` LIKE 'schemaNamedSteps'") \
