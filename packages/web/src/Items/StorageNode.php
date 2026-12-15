@@ -645,6 +645,8 @@ class StorageNode extends FOGController
      *     counted once each (DISTINCT msID), when this node is the master of
      *     the session's group. Only when Multicast is one of the used task
      *     types (FOG_USED_TASKS); it is not by default.
+     *   - A session pinned to a site node (msNodeID, #2892) counts on that
+     *     node instead, and not on the master of its group.
      *
      * @param int|array $states The task state id(s).
      *
@@ -675,11 +677,11 @@ class StorageNode extends FOGController
             );
         }
         if (!in_array(TaskType::MULTICAST, array_map('intval', (array)$usedtasks), true)
-            || '1' !== (string)$this->get('isMaster')
             || '1' !== (string)$this->get('isEnabled')
         ) {
             return $countTasks;
         }
+        $isMaster = '1' === (string)$this->get('isMaster');
         $taskids = Route::getIds(
             'task',
             [
@@ -697,7 +699,30 @@ class StorageNode extends FOGController
         if (count($msids) < 1) {
             return $countTasks;
         }
-        // The sessions this node's group serves.
+        // A session pinned to a site node (msNodeID, #2892) counts on that
+        // node, not on the master of its group.
+        $pinnedTo = [];
+        foreach ((array)Route::getIds(
+            'multicastsession',
+            ['id' => array_values($msids)],
+            ['id', 'nodeID']
+        ) as $row) {
+            if ((int)($row['nodeID'] ?? 0) > 0) {
+                $pinnedTo[(int)$row['id']] = (int)$row['nodeID'];
+            }
+        }
+        $sessions = count(
+            array_filter(
+                $pinnedTo,
+                function ($nodeID) {
+                    return $nodeID === (int)$this->get('id');
+                }
+            )
+        );
+        if (!$isMaster) {
+            return $countTasks + $sessions;
+        }
+        // The sessions this node's group serves, less the pinned ones.
         $mine = Route::getIds(
             'multicastsession',
             [
@@ -705,7 +730,12 @@ class StorageNode extends FOGController
                 'storagegroupID' => $this->get('storagegroupID')
             ]
         );
-        return $countTasks + count((array)$mine);
+        foreach ((array)$mine as $sessionID) {
+            if (!isset($pinnedTo[(int)$sessionID])) {
+                $sessions++;
+            }
+        }
+        return $countTasks + $sessions;
     }
     /**
      * The host of each unicast deploy that runs on this node now (#2506).
