@@ -58,13 +58,13 @@ class FOGSSH
     /**
      * The link to the ssh server
      *
-     * @var resource
+     * @var resource|false|null
      */
     private $_link;
     /**
      * The link to the sftp instance
      *
-     * @var resource
+     * @var resource|false|null
      */
     private $_sftp;
     /**
@@ -89,6 +89,18 @@ class FOGSSH
      * @var string
      */
     private $_authMethod = '';
+    /**
+     * Copy connection settings without sharing the original client's session.
+     *
+     * @return void
+     */
+    public function __clone()
+    {
+        $this->_link = null;
+        $this->_sftp = null;
+        $this->_lastFailure = '';
+        $this->_authMethod = '';
+    }
     /**
      * Which credential the last successful login() used.
      *
