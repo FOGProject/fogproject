@@ -784,7 +784,10 @@ class StorageNodeManagement extends FOGPage
             );
             if ($warning) {
                 $warn = $warning;
-                $warn .= '<br/><br/>';
+                // The toast shows text, not HTML (textContent with
+                // white-space: pre-line), so a line break is "\n". A "<br/>"
+                // here showed up literally (#2870).
+                $warn .= "\n\n";
                 $warn .= _('Storage Node created successfully');
                 $title = _('Storage Node Create Warning');
                 $msg = json_encode(
@@ -2095,7 +2098,8 @@ class StorageNodeManagement extends FOGPage
                         // Only the General tab returns a warning.
                         $warning = $this->storagenodeGeneralPost();
                         if ($warning) {
-                            $warning .= '<br/><br/>';
+                            // Text, not HTML: see addPost() (#2870).
+                            $warning .= "\n\n";
                             $warning .= _('Storage Node updated successfully');
                             $this->editPostWarning = $warning;
                         }

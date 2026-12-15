@@ -208,6 +208,10 @@ try {
 }
 $t->check('closed SSH port: create warns before trying credentials', 201 === $status
     && [] === SncSsh::attempts() && strpos((string)($body['warning'] ?? ''), 'The node did not answer on the network') !== false);
+// The toast sets its body with textContent, so markup shows literally (#2870).
+$t->check('create: the warning is plain text, with a line break before the result',
+    false === strpos((string)($body['warning'] ?? ''), '<')
+    && false !== strpos((string)($body['warning'] ?? ''), "\n\nStorage Node created successfully"));
 
 $probe->available = true;
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
@@ -221,5 +225,9 @@ if (false === $pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmID = 1")->
 $t->check('edit: a refused password still allows the update with the existing warning',
     202 === $status && strpos($GLOBALS['efd_last_body'], 'The node refused the SSH login for') !== false
     && 'edited' === $pdo->query('SELECT ngmMemberDescription FROM nfsGroupMembers WHERE ngmID = 1')->fetchColumn());
+$editBody = (array)json_decode((string)$GLOBALS['efd_last_body'], true);
+$t->check('edit: the warning is plain text, with a line break before the result',
+    false === strpos((string)($editBody['warning'] ?? ''), '<')
+    && false !== strpos((string)($editBody['warning'] ?? ''), "\n\nStorage Node updated successfully"));
 
 $t->finish();
