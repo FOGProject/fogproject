@@ -310,4 +310,15 @@ $t->check(
     && 1 === preg_match('/^2099-06-1[56] \d\d:\d\d$/', $g['expires'])
 );
 
+// refusalCode() picks the status the two issue pages send. The source-shape
+// check above only proves they call it, so pin what it returns.
+$t->check(
+    'refusalCode: the subset backstop answers 403',
+    403 === TokenIssueForm::refusalCode(APIToken::SUBSET_NOT_HELD)
+);
+$t->check(
+    'refusalCode: a scope refusal answers 400',
+    400 === TokenIssueForm::refusalCode(APIToken::SCOPE_NOT_HELD)
+);
+
 $t->finish();

@@ -2162,16 +2162,13 @@ class UserManagement extends FOGPage
         // this page at all requires user.edit.
         self::checkAuthAndCSRF();
         if (Authorization::refuses('apitoken.create')) {
-            header('Content-type: application/json');
-            self::jsonSend(
+            $this->_jsonExit(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
-                json_encode(
-                    [
-                        'error' => _('You do not have permission to issue '
-                            . 'API tokens.'),
-                        'title' => _('API Token Failed')
-                    ]
-                )
+                [
+                    'error' => _('You do not have permission to issue '
+                        . 'API tokens.'),
+                    'title' => _('API Token Failed')
+                ]
             );
         }
         // Not optional. Without it jQuery reads the body as text, hands
