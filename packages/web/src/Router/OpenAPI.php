@@ -5200,8 +5200,8 @@ class OpenAPI extends FOGBase
         if ('hostdirectory' === $class && self::$_v1) {
             return ' ' . _('POST on this collection answers 405 '
                 . '`request.method_not_allowed` with `Allow: GET, HEAD`. '
-                . 'The FOG Client reports a host\'s directories. '
-                . 'The server creates these rows.');
+                . 'The server writes these rows from FOG Client reports '
+                . 'and directory rejoins.');
         }
         if ('hostdirectory' === $class) {
             return ' ' . sprintf(

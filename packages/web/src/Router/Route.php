@@ -13225,7 +13225,7 @@ class Route extends FOGBase
         // frozen answer.
         $refusedCreates = [
             'task' => _('A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task.'),
-            'hostdirectory' => _('A host directory row is not created here. The FOG Client reports a host\'s directories.'),
+            'hostdirectory' => _('A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins.'),
         ];
         $refusedKey = strtolower((string)$class);
         if (Problem::$strict && isset($refusedCreates[$refusedKey])) {
