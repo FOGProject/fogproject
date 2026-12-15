@@ -16323,9 +16323,13 @@ $step571 = [
 // key on this column (group 23).
 if (!count($columnhostHardwareModelID ?: [])) {
     $step571[] = "ALTER TABLE `hosts` "
-        . "ADD COLUMN `hostHardwareModelID` int(11) NULL DEFAULT NULL, "
-        . "ADD KEY `hostHardwareModelID` (`hostHardwareModelID`)";
+        . "ADD COLUMN `hostHardwareModelID` int(11) NULL DEFAULT NULL";
 }
+// The key on its own, as step 455 does for step 416's key. On a 1.5 upgrade
+// the reconcile at step 290 adds the column from the manifest first, with no
+// key, so a combined ALTER is skipped and the key is lost. Where the key is
+// already there, this fails with 1061, which the updater skips.
+$step571[] = "ALTER TABLE `hosts` ADD KEY `hostHardwareModelID` (`hostHardwareModelID`)";
 // The flag is set when a person chose the model (or chose none). Inventory
 // never changes the model of such a host.
 if (!count($columnhostHardwareModelManual ?: [])) {
