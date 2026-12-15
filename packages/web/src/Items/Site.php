@@ -716,7 +716,7 @@ class Site extends FOGController
      * this server has (#2867).
      *
      * Site scope hides an object in no site from a site-scoped user, so such
-     * a user who imports one could not see it afterwards. The caller's only
+     * a user who imports one could not see it afterward. The caller's only
      * site is the answer. A caller with several sites, or none, gets a 403
      * before the import writes a row: which site is theirs to say.
      *
