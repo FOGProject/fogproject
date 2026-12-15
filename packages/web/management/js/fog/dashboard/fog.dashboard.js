@@ -7,7 +7,7 @@
  *   - Storage Node Disk Usage  doughnut, polled every 5 min
  *   - Imaging history          stacked bar/time by job kind + total line, polled every 5 min
  *   - Bandwidth                line/time, live (polled every 2.5 s)
- *   - Active tasks             table, live (polled every 2.5 s)
+ *   - Active tasks             table, live (polled every 5 s)
  *
  * Server JSON contracts are unchanged from the Flot version; only the client
  * rendering differs. moment + chartjs-adapter-moment provide the time axis.
@@ -416,8 +416,10 @@
         + $.escapeHtml(cfg.state) + '</th><th>'
         + $.escapeHtml(cfg.progress) + '</th></tr></thead><tbody>'
         + $.map(rows.slice(0, ROWS), row).join('') + '</tbody></table>'
-        + '<a class="ajax-page-link" '
-        + 'href="../management/index.php?node=task&sub=active">'
+        // A plain link, not .ajax-page-link: the AJAX loader marks the
+        // clicked link active and clears the sidebar, so Tasks would open
+        // with no menu entry highlighted. A full load highlights it.
+        + '<a href="../management/index.php?node=task&sub=active">'
         + $.escapeHtml(cfg.all) + '</a>';
       if (total > ROWS) {
         html += ' <span class="text-muted">(' + (total - ROWS) + ' '
