@@ -103,6 +103,15 @@ class RehearsalRunner extends \FOG\Base\FOGBase
                 if (!$update) {
                     continue;
                 }
+                if (is_string($update)) {
+                    // As update() does: schema.php is written for MariaDB, and
+                    // MySQL needs the TEXT/BLOB defaults and ADD ... IF NOT
+                    // EXISTS rewritten. A no-op on MariaDB.
+                    $update = \FOG\Db\SchemaReconciler::portableDdl(
+                        $update,
+                        \FOG\Db\SchemaReconciler::serverVersion()
+                    );
+                }
                 if (is_callable($update)) {
                     $result = $update();
                     if (is_string($result)) {

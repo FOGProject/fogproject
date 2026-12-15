@@ -1,0 +1,349 @@
+<?php
+/**
+ * Every named schema step guards itself (#2894).
+ *
+ * THE RISK. Named steps from two branches run in whatever order the merged
+ * file lists them, and a second updater may run a step that a first already
+ * ran. So a step must not depend on a step from another branch, and a second
+ * run of it must change nothing. A step that breaks either rule works in the
+ * author's database and fails, or corrupts data, in another one.
+ *
+ * WHAT THIS RUNS, on a scratch database that holds the schema at the
+ * positional cutoff:
+ *  1. Each step runs on its own copy of the cutoff, together with ONLY the
+ *     steps it names in `requires` (and theirs), in file order. It must
+ *     succeed. A step that needs a step it does not name fails here.
+ *  2. Every step runs on one copy, in file order. Then each step runs a
+ *     second time, one after the other. After each second run, every table
+ *     (SHOW CREATE TABLE without the AUTO_INCREMENT counter, and CHECKSUM
+ *     TABLE) must be what it was. A step that is not idempotent is named,
+ *     with the tables it changed. The ledger table is not compared: the
+ *     steps do not write it.
+ *
+ * The checker is proven on fixture steps first: a good pair passes, a step
+ * that adds one to a setting on every run is reported, and a step that needs
+ * a row another step seeds is reported until it names that step.
+ *
+ * The shipped commons/schema-named.php is checked last. With no step in it
+ * nothing is built, so the test is quick; with a step in it, the cutoff is
+ * built by running the positional steps, as the upgrade rehearsal does.
+ *
+ * Needs FOG_TEST_DSN. A run without it prints SKIP.
+ *
+ * Usage: php tests/schema-named-self-guard-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP schema named self guard: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+define('FOG_SCHEMA', 570);
+require __DIR__ . '/lib/named-schema-db.php';
+
+FogTestHarness::boot('schema-named-self-guard-db');
+$pdo = namedDbOpen();
+
+use FOG\Items\Schema;
+
+$t = new FogChecks();
+
+/**
+ * Holds the error text _runStatement() writes.
+ */
+class GuardErrorSink
+{
+    /** @var array */
+    public $errors = [];
+
+    public function reset(): void
+    {
+        $this->errors = [];
+    }
+
+    public function first(): string
+    {
+        return (string)($this->errors[0] ?? '');
+    }
+}
+$sink = new GuardErrorSink();
+$runStatement = new ReflectionMethod('FOG\\Pages\\SchemaUpdaterPage', '_runStatement');
+if (PHP_VERSION_ID < 80100) {
+    $runStatement->setAccessible(true);
+}
+/**
+ * Run one statement as the updater page does.
+ */
+$exec = static function ($statement, $id, $statements) use ($runStatement, $sink) {
+    $args = [$statement, $id, $statements, '', &$sink->errors];
+    return $runStatement->invokeArgs(null, $args);
+};
+
+$guardDbs = ['fog_named_' . getmypid() . '_fx'];
+register_shutdown_function(static function () use ($pdo, &$guardDbs) {
+    foreach ($guardDbs as $name) {
+        $pdo->exec("DROP DATABASE IF EXISTS `$name`");
+    }
+});
+
+/**
+ * Copy every table of $from, with its rows, into a new database $to.
+ */
+$guardClone = static function (string $from, string $to) use ($pdo, &$guardDbs) {
+    $guardDbs[] = $to;
+    $pdo->exec("DROP DATABASE IF EXISTS `$to`");
+    $pdo->exec("CREATE DATABASE `$to`");
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    $tables = $pdo->query(
+        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$from' AND TABLE_TYPE = 'BASE TABLE'"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($tables as $table) {
+        $pdo->exec("CREATE TABLE `$to`.`$table` LIKE `$from`.`$table`");
+        $pdo->exec("INSERT INTO `$to`.`$table` SELECT * FROM `$from`.`$table`");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+};
+
+/**
+ * What a database holds, for one comparison: each table's definition
+ * (without the AUTO_INCREMENT counter, which a duplicate INSERT IGNORE moves)
+ * and its checksum. The ledger is left out.
+ */
+$guardSnapshot = static function (string $db) use ($pdo): array {
+    $out = [];
+    $tables = $pdo->query(
+        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db' AND TABLE_TYPE = 'BASE TABLE'"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($tables as $table) {
+        if ('schemaNamedSteps' === $table) {
+            continue;
+        }
+        $create = (string)$pdo->query("SHOW CREATE TABLE `$db`.`$table`")->fetch(PDO::FETCH_NUM)[1];
+        $create = preg_replace('/ AUTO_INCREMENT=\d+/', '', $create);
+        $sum = $pdo->query("CHECKSUM TABLE `$db`.`$table`")->fetch(PDO::FETCH_ASSOC)['Checksum'];
+        $out[$table] = $create . '|' . $sum;
+    }
+    return $out;
+};
+
+/**
+ * Run steps in the given order against the database the connection is in.
+ *
+ * @return string|null The first error, or null.
+ */
+$guardRun = static function (array $steps) use ($exec, $sink): ?string {
+    foreach ($steps as $step) {
+        $statements = $step['run']();
+        foreach ($statements as $statement) {
+            $sink->reset();
+            if (!$exec($statement, $step['id'], $statements)) {
+                return $sink->first();
+            }
+        }
+    }
+    return null;
+};
+
+/**
+ * The step at $index and every step it requires, directly or not, in file
+ * order.
+ */
+$guardClosure = static function (array $steps, int $index): array {
+    $byId = [];
+    foreach ($steps as $i => $step) {
+        $byId[$step['id']] = $i;
+    }
+    $want = [];
+    $walk = static function (int $i) use (&$walk, &$want, $steps, $byId) {
+        if (isset($want[$i])) {
+            return;
+        }
+        $want[$i] = true;
+        foreach ($steps[$i]['requires'] ?? [] as $need) {
+            if (isset($byId[$need])) {
+                $walk($byId[$need]);
+            }
+        }
+    };
+    $walk($index);
+    ksort($want);
+    return array_map(static function ($i) use ($steps) {
+        return $steps[$i];
+    }, array_keys($want));
+};
+
+/**
+ * Every way the named steps fail to guard themselves, on the database $base.
+ *
+ * @return array A list of strings.
+ */
+$guardProblems = static function (string $base, array $steps) use ($pdo, $guardClone, $guardSnapshot, $guardRun, $guardClosure): array {
+    $problems = [];
+    // 1. Each step, with only its requires.
+    foreach ($steps as $i => $step) {
+        $db = $base . '_g' . $i;
+        $guardClone($base, $db);
+        $pdo->exec("USE `$db`");
+        $err = $guardRun($guardClosure($steps, $i));
+        $pdo->exec("DROP DATABASE `$db`");
+        if (null !== $err) {
+            $problems[] = sprintf(
+                'step %s does not run from the cutoff with only its requires: %s',
+                $step['id'],
+                $err
+            );
+        }
+    }
+    // 2. All steps in file order, then each one a second time.
+    $db = $base . '_gall';
+    $guardClone($base, $db);
+    $pdo->exec("USE `$db`");
+    $err = $guardRun($steps);
+    if (null !== $err) {
+        $problems[] = 'the steps do not run together in file order: ' . $err;
+    } else {
+        $before = $guardSnapshot($db);
+        foreach ($steps as $step) {
+            $err = $guardRun([$step]);
+            if (null !== $err) {
+                $problems[] = sprintf('step %s fails when it runs a second time: %s', $step['id'], $err);
+                break;
+            }
+            $after = $guardSnapshot($db);
+            $changed = [];
+            foreach ($after as $table => $state) {
+                if (($before[$table] ?? null) !== $state) {
+                    $changed[] = $table;
+                }
+            }
+            if ($changed) {
+                $problems[] = sprintf(
+                    'step %s changes %s when it runs a second time',
+                    $step['id'],
+                    implode(', ', $changed)
+                );
+            }
+            $before = $after;
+        }
+    }
+    $pdo->exec("DROP DATABASE `$db`");
+    return $problems;
+};
+
+// The fixture cutoff: a settings table with one row and an empty seeds table.
+$fixtureDb = $guardDbs[0];
+$pdo->exec("DROP DATABASE IF EXISTS `$fixtureDb`");
+$pdo->exec("CREATE DATABASE `$fixtureDb`");
+$pdo->exec("USE `$fixtureDb`");
+$pdo->exec('CREATE TABLE `globalSettings` (`settingKey` varchar(64) NOT NULL, `settingValue` int NOT NULL, PRIMARY KEY (`settingKey`))');
+$pdo->exec('CREATE TABLE `seeds` (`k` varchar(10) NOT NULL, `v` int NOT NULL, PRIMARY KEY (`k`))');
+$pdo->exec("INSERT INTO `globalSettings` VALUES ('k', 1)");
+
+$good = [
+    [
+        'id' => 'gh1-table',
+        'run' => function (): array {
+            return [
+                'CREATE TABLE IF NOT EXISTS `t1` (`id` int NOT NULL, PRIMARY KEY (`id`))',
+                'INSERT IGNORE INTO `t1` VALUES (1)',
+            ];
+        },
+    ],
+    [
+        'id' => 'gh2-row',
+        'requires' => ['gh1-table'],
+        'run' => function (): array {
+            return ['INSERT IGNORE INTO `t1` VALUES (2)'];
+        },
+    ],
+];
+$t->check(
+    'fixture: two steps that guard themselves have no problem',
+    [] === $guardProblems($fixtureDb, $good)
+);
+
+$bump = [
+    [
+        'id' => 'gh3-bump',
+        'run' => function (): array {
+            return ["UPDATE `globalSettings` SET `settingValue` = `settingValue` + 1 WHERE `settingKey` = 'k'"];
+        },
+    ],
+];
+$got = $guardProblems($fixtureDb, $bump);
+$t->check(
+    'fixture: a step that adds one to a setting on every run is reported, with the table',
+    1 === count($got) && false !== strpos($got[0], 'gh3-bump') && false !== strpos($got[0], 'globalSettings')
+);
+
+$derived = static function (array $requires): array {
+    return [
+        [
+            'id' => 'gh1-seed',
+            'run' => function (): array {
+                return ["INSERT IGNORE INTO `seeds` VALUES ('a', 5)"];
+            },
+        ],
+        array_merge(
+            ['id' => 'gh4-derived'],
+            $requires ? ['requires' => $requires] : [],
+            [
+                'run' => function (): array {
+                    return [
+                        "INSERT INTO `globalSettings` (`settingKey`, `settingValue`)"
+                        . " VALUES ('derived', (SELECT `v` FROM `seeds` WHERE `k` = 'a'))",
+                    ];
+                },
+            ]
+        ),
+    ];
+};
+$got = $guardProblems($fixtureDb, $derived([]));
+$t->check(
+    'fixture: a step that needs a row another step seeds, and does not name it, is reported',
+    1 === count($got) && false !== strpos($got[0], 'gh4-derived') && false !== strpos($got[0], 'only its requires')
+);
+$t->check(
+    'fixture: the same step passes once it names the step',
+    [] === $guardProblems($fixtureDb, $derived(['gh1-seed']))
+);
+
+$got = $guardProblems($fixtureDb, [[
+    'id' => 'gh5-broken',
+    'run' => function (): array {
+        return ['THIS IS NOT SQL'];
+    },
+]]);
+$t->check('fixture: a statement that is not SQL fails the step', count($got) >= 1 && false !== strpos($got[0], 'gh5-broken'));
+$pdo->exec("USE `$fixtureDb`");
+
+// The shipped steps. Nothing is built when there is none.
+$shipped = Schema::namedSteps();
+if ($shipped) {
+    require __DIR__ . '/lib/rehearsal-runner.php';
+    $base = 'fog_named_' . getmypid();
+    $pdo->exec("USE `$base`");
+    $built = (new RehearsalRunner())->run(0, FOG_SCHEMA);
+    $t->check(
+        'the positional steps build the cutoff: ' . implode('; ', $built['errors']),
+        [] === $built['errors'] && FOG_SCHEMA === $built['landed']
+    );
+    $problems = $guardProblems($base, $shipped);
+    $t->check(
+        'every shipped named step guards itself' . ($problems ? ': ' . implode('; ', $problems) : ''),
+        [] === $problems
+    );
+} else {
+    $t->check('no named step ships yet, so there is nothing to build', [] === Schema::namedFileProblems());
+}
+
+$t->finish();
