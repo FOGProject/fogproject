@@ -298,6 +298,10 @@ rule, and `host.*` no longer implies it.
   the missing scope.
 - `agent` is a registry node, so a role can hold `agent.*`. In a role it only
   allows putting the scope on a token. It changes no session check.
+- A client token always has a scope list: `OAuthClient::create` refuses an
+  empty one. So a client token never takes the no-scope-list pass.
+- Schema step 567 seeds only the roles that exist at upgrade. A role created
+  later needs `agent.*` ticked before its users can put those scopes on a token.
 - Schema step 567 gives `agent.enroll` to each role that holds `host.create` or
   `host.*`, `agent.approve` to each that holds `host.edit` or `host.*`, and
   `agent.revoke` to each that holds `host.delete`, `host.edit` or `host.*`. A role

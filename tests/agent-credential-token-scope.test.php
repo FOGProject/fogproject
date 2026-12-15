@@ -86,9 +86,15 @@ foreach (
         null === Authorization::tokenScopeFor($name)
     );
 }
+// The exact map, so a fifth route cannot join without this test changing.
 $t->check(
     'the map holds exactly the four routes',
-    4 === count(Authorization::API_ROUTE_TOKEN_SCOPES)
+    [
+        'agenttokenmint' => 'agent.enroll',
+        'agentenrollmentdecide' => 'agent.approve',
+        'agenttokenrevoke' => 'agent.revoke',
+        'agentseatremove' => 'agent.revoke',
+    ] == (new \ReflectionClass(Authorization::class))->getConstant('API_ROUTE_TOKEN_SCOPES')
 );
 
 // ---------------------------------------------------------------------------
@@ -222,5 +228,12 @@ $t->check(
     'the enrollment list carries no token scope',
     !isset($paths['/agent/tokens']['get']['x-fog-token-scope'])
 );
+
+// The v1 oauth2 scheme lists the scopes an OAuth client may hold.
+$v1 = json_decode((string)json_encode(\FOG\Router\OpenAPI::document(true)), true);
+$oauthScopes = (array)($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes'] ?? []);
+foreach (['agent.enroll', 'agent.approve', 'agent.revoke'] as $scope) {
+    $t->check("the v1 oauth2 scopes list $scope", array_key_exists($scope, $oauthScopes));
+}
 
 $t->finish();

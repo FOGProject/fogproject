@@ -186,7 +186,7 @@ Yes, for a narrow and real gain, stated with its limit.
 ### D8. OpenAPI
 
 - The v1 document gains an `oauth2` security scheme, with the `clientCredentials` flow and `tokenUrl` `/fog/api/v1/oauth/token`. Bearer stays the first scheme.
-- The flow's scopes are the registry's permission strings, minus the D3 exclusions.
+- The flow's scopes are the registry's permission strings, minus the D3 exclusions. From 2026-12-14 that includes `agent.enroll`, `agent.approve` and `agent.revoke` (ADR 0052 D10), which D3 does not exclude.
 - The endpoint is documented with its form body, its 200 body and its RFC error body.
 - The contract walk covers it on both prefixes and every method, including DELETE. Its RFC error body is a named exemption in the error-body check, with a ratchet row.
 
