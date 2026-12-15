@@ -3427,9 +3427,14 @@ class Route extends FOGBase
      * section 9). A request that is not on the v1 prefix arms nothing, so
      * every unversioned body is untouched.
      *
-     * @param string $kind      'list' or 'single'.
+     * @param string $kind      'list', 'single', or one of the value-only
+     *                          kinds: 'names', 'ids', 'unisearch',
+     *                          'savedfilters' (scorecard row 13).
      * @param string $classname The class being read.
-     * @param array  $columns   A list's output key => database column.
+     * @param array  $columns   A list's output key => database column. For
+     *                          'ids' the selected column under 'value'; for
+     *                          'unisearch' bucket => class; for
+     *                          'savedfilters' key => column.
      * @param string $table     A list's table.
      *
      * @return void
@@ -3567,6 +3572,15 @@ class Route extends FOGBase
         if ('single' === $arm['kind']) {
             return self::_v1Entity($arm['class'], $data, $ctx);
         }
+        // Scorecard row 13: these four re-type stored values in place. They
+        // add no key, drop no key and wrap nothing.
+        if (in_array(
+            $arm['kind'],
+            ['names', 'ids', 'unisearch', 'savedfilters'],
+            true
+        )) {
+            return self::_v1ValuesOnly($arm, $data, $ctx);
+        }
         if (!isset($data['data']) || !is_array($data['data'])) {
             return $data;
         }
@@ -3592,6 +3606,108 @@ class Route extends FOGBase
             $data['nextUrl'] ?? null,
             $data['prevUrl'] ?? null
         );
+    }
+    /**
+     * The definition of a table's column, as V1Shape reads it.
+     *
+     * @param string $table The table.
+     *
+     * @return callable column => manifest definition ('' if not known)
+     */
+    private static function _v1DefinitionOf($table)
+    {
+        return static function ($column) use ($table) {
+            return self::columnType((string)$table, (string)$column);
+        };
+    }
+    /**
+     * One {id, name} row of a class, with both values typed by the class's
+     * own columns. A class or a row it cannot read is left as it is.
+     *
+     * Direct, not through _walkNested(): the row holds no nested class.
+     *
+     * @param string $classname The class the row came from.
+     * @param mixed  $row       The row.
+     * @param array  $ctx       V1Shape::context().
+     *
+     * @return mixed
+     */
+    private static function _v1NamedRow($classname, $row, array $ctx)
+    {
+        if (!is_array($row) || '' === (string)$classname) {
+            return $row;
+        }
+        $vars = self::_classVars($classname);
+        $id = $vars['databaseFields']['id'] ?? null;
+        $name = $vars['databaseFields']['name'] ?? null;
+        if (null === $id || null === $name) {
+            return $row;
+        }
+        return V1Shape::entity(
+            $row,
+            ['id' => $id, 'name' => $name],
+            self::_v1DefinitionOf($vars['databaseTable'] ?? ''),
+            $ctx
+        );
+    }
+    /**
+     * Shapes the routes that only re-type stored values (scorecard row 13).
+     *
+     * names: each {id, name} row. ids: each scalar, by the selected column.
+     * unisearch: each bucket's rows, by the class that bucket queried.
+     * savedfilters: the `modified` of each filter. The keys and the
+     * envelope stay as the unversioned body has them.
+     *
+     * @param array $arm  The armed shaping.
+     * @param array $data The payload.
+     * @param array $ctx  V1Shape::context().
+     *
+     * @return array
+     */
+    private static function _v1ValuesOnly(array $arm, array $data, array $ctx)
+    {
+        switch ($arm['kind']) {
+        case 'names':
+            foreach ((array)($data['data'] ?? []) as $i => $row) {
+                $data['data'][$i] = self::_v1NamedRow($arm['class'], $row, $ctx);
+            }
+            break;
+        case 'ids':
+            $definitionOf = self::_v1DefinitionOf($arm['table']);
+            $column = (string)($arm['columns']['value'] ?? '');
+            foreach ((array)($data['data'] ?? []) as $i => $value) {
+                $data['data'][$i] = V1Shape::value(
+                    $value,
+                    (string)call_user_func($definitionOf, $column),
+                    $ctx
+                );
+            }
+            break;
+        case 'unisearch':
+            foreach ($arm['columns'] as $bucket => $class) {
+                if (!isset($data[$bucket]) || !is_array($data[$bucket])) {
+                    continue;
+                }
+                foreach ($data[$bucket] as $i => $row) {
+                    $data[$bucket][$i] = self::_v1NamedRow($class, $row, $ctx);
+                }
+            }
+            break;
+        case 'savedfilters':
+            $definitionOf = self::_v1DefinitionOf($arm['table']);
+            foreach ((array)($data['filters'] ?? []) as $i => $row) {
+                if (is_array($row)) {
+                    $data['filters'][$i] = V1Shape::entity(
+                        $row,
+                        $arm['columns'],
+                        $definitionOf,
+                        $ctx
+                    );
+                }
+            }
+            break;
+        }
+        return $data;
     }
     /**
      * The keys an ?expand= request names, with their companions.
@@ -5461,6 +5577,14 @@ class Route extends FOGBase
                 'mayShareGlobally' => self::_mayManageGlobalFilters('create'),
                 'msg' => _('success')
             ];
+            // /api/v1 types `modified` as a list types a datetime
+            // (scorecard row 13).
+            self::_armV1(
+                'savedfilters',
+                'savedfilter',
+                ['modified' => 'sfModifiedTime'],
+                'savedFilters'
+            );
 
             return;
         }
@@ -5493,6 +5617,12 @@ class Route extends FOGBase
             ),
             'msg' => _('success')
         ];
+        self::_armV1(
+            'savedfilters',
+            'savedfilter',
+            ['modified' => 'sfModifiedTime'],
+            'savedFilters'
+        );
     }
     /**
      * Reads, renames, re-shares or deletes one saved filter.
@@ -10074,6 +10204,9 @@ class Route extends FOGBase
             // client-side (setupUniversalSearch()). Only the label is sent:
             // the pages come from the menu the browser already rendered.
             $data['_lang']['Pages'] = _('Pages');
+            // Scorecard row 13: bucket => the class it queried, so /api/v1
+            // types the rows of each bucket by that class's columns.
+            $queried = [];
             self::$HookManager->processEvent(
                 'SEARCH_PAGES',
                 ['searchPages' => &self::$searchPages]
@@ -10125,6 +10258,7 @@ class Route extends FOGBase
                 }
                 if (array_key_exists($search, $data)) {
                     $data['_results'][$search] = count(isset($data[$search]) ? $data[$search] : []);
+                    $queried[$search] = $searchfor;
                 }
                 unset($search);
             }
@@ -10133,6 +10267,12 @@ class Route extends FOGBase
                 ['data' => &$data]
             );
             self::$data = $data;
+            // /api/v1 types the ids and names (scorecard row 13). The LAST
+            // statement, so it wins over a hook listener. Only for the
+            // dispatched route: FOGPage::unisearch() calls this in process.
+            if ('unisearch' === (string)(self::$matches['name'] ?? '')) {
+                self::_armV1('unisearch', '', $queried);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
@@ -15675,6 +15815,19 @@ class Route extends FOGBase
             // OpenAPI::_rawArrayResponse() for why a bare top-level array
             // cannot be described to a code generator.
             self::$data = ['data' => $data];
+            // /api/v1 types each scalar by the column it came from
+            // (scorecard row 13). The LAST statement, so it runs only after
+            // the setting-value drop and both refusals above, and only for
+            // the dispatched route: getIds() runs inside another read. A
+            // two-column call answers rows, not scalars, and is internal.
+            if ($ownerScope && !is_array($getField)) {
+                self::_armV1(
+                    'ids',
+                    $classname,
+                    ['value' => $realFields[$getField] ?? ''],
+                    $classVars['databaseTable']
+                );
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
@@ -17995,6 +18148,12 @@ class Route extends FOGBase
             // OpenAPI::_rawArrayResponse() for why a bare top-level array
             // cannot be described to a code generator.
             self::$data = ['data' => $data];
+            // /api/v1 types the id and the name by their columns (scorecard
+            // row 13). Only the dispatched route: getNames() runs inside
+            // another read and must not replace that read's own arm.
+            if ($ownerScope) {
+                self::_armV1('names', $classname);
+            }
         } catch (\Exception $e) {
             self::_sendCaught($e);
         }
