@@ -40,16 +40,13 @@ $check = function ($label, $ok) use (&$fails) {
 
 $funcs = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 if (false === $funcs
+    || !preg_match('#^fogstorageStaleGrantTables\(\) \{.*?\n\}$#ms', $funcs, $tm)
     || !preg_match('#^fogstorageStaleGrantRevokes\(\) \{.*?\n\}$#ms', $funcs, $fm)
 ) {
     fwrite(STDERR, "FAIL: cannot extract fogstorageStaleGrantRevokes from functions.sh\n");
     exit(1);
 }
-$fnFile = tempnam(sys_get_temp_dir(), 'fsrevoke');
-file_put_contents($fnFile, $fm[0] . "\n");
-
-$pdo = new PDO($dsn, getenv('FOG_TEST_USER') ?: 'root', getenv('FOG_TEST_PASS') ?: '');
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$fnFile = '';
 
 $db = 'fog_fsrevoke_' . getmypid();
 $user = 'fsrv_' . getmypid();
@@ -59,13 +56,14 @@ $acct = "'$user'@'%'";
  * The statements the installer function prints for these SHOW GRANTS lines.
  * The scratch user stands in for fogstorage in the printed text.
  */
-$revokes = function (array $lines) use ($fnFile, $db, $user) {
+$revokes = function (array $lines) use (&$fnFile, $db, $user) {
     $p = proc_open(
         ['bash', '-c', 'source "$1"; fogstorageStaleGrantRevokes "$2"', '_', $fnFile, $db],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes
     );
-    fwrite($pipes[0], implode("\n", $lines) . "\n");
+    // SHOW GRANTS names the scratch user; the function matches fogstorage.
+    fwrite($pipes[0], str_replace("`$user`@", '`fogstorage`@', implode("\n", $lines)) . "\n");
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]);
     $err = stream_get_contents($pipes[2]);
@@ -78,7 +76,7 @@ $revokes = function (array $lines) use ($fnFile, $db, $user) {
         return '' !== $l;
     }));
 };
-$grants = function () use ($pdo, $acct) {
+$grants = function (PDO $pdo) use ($acct) {
     return $pdo->query("SHOW GRANTS FOR $acct")->fetchAll(PDO::FETCH_COLUMN);
 };
 $mentions = function (array $lines, $table) {
@@ -90,7 +88,12 @@ $mentions = function (array $lines, $table) {
     return false;
 };
 
+$pdo = null;
 try {
+    $fnFile = tempnam(sys_get_temp_dir(), 'fsrevoke');
+    file_put_contents($fnFile, $tm[0] . "\n" . $fm[0] . "\n");
+    $pdo = new PDO($dsn, getenv('FOG_TEST_USER') ?: 'root', getenv('FOG_TEST_PASS') ?: '');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->exec("DROP DATABASE IF EXISTS `$db`");
     $pdo->exec("DROP USER IF EXISTS $acct");
     $pdo->exec("CREATE DATABASE `$db`");
@@ -123,7 +126,7 @@ try {
         $pdo->exec("GRANT $g TO $acct");
     }
 
-    $before = $grants();
+    $before = $grants($pdo);
     foreach (array_keys($tables) as $t) {
         $check("before: $t is granted", $mentions($before, $t));
     }
@@ -141,7 +144,7 @@ try {
     }
     $pdo->exec('FLUSH PRIVILEGES');
 
-    $after = $grants();
+    $after = $grants($pdo);
     foreach (['imageRestore', 'imageArchive', 'imageArchiveStats', 'imageManifestFiles', 'images'] as $t) {
         $check("after: SHOW GRANTS no longer lists $t", !$mentions($after, $t));
     }
@@ -154,13 +157,13 @@ try {
     $check('after: the hosts grant remains', $mentions($after, 'hosts'));
     $check('after: the multicastSessionsAssoc grant remains', $mentions($after, 'multicastSessionsAssoc'));
 
+    // A second run: the function prints nothing on the post-revoke grants,
+    // and what it printed (nothing) runs through the database without error.
     $again = $revokes($after);
     $check('a second run prints no REVOKE', [] === $again);
     $errored = false;
     try {
-        foreach ($again as $s) {
-            $pdo->exec($s);
-        }
+        $pdo->exec(implode("\n", $again) . "\nFLUSH PRIVILEGES");
     } catch (PDOException $e) {
         $errored = true;
     }
@@ -171,12 +174,41 @@ try {
         'GRANT UPDATE (`imageEnabled`) ON `some_other_db`.`images` TO `fogstorage`@`%`',
         'GRANT SELECT ON `' . $db . '`.* TO `fogstorage`@`%`',
     ]));
+
+    // The REVOKE names 'fogstorage'@'%', so a grant to another host of the
+    // account is not matched: it would raise 1141 and re-run on every upgrade.
+    $check('a grant to fogstorage@localhost prints nothing', [] === $revokes([
+        'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`localhost`',
+        "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'localhost'",
+    ]));
+    $check('a grant to fogstorage@% prints the REVOKE', 1 === count($revokes([
+        'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`%`',
+    ])));
+    $check("a single-quoted grantee 'fogstorage'@'%' is matched", 1 === count($revokes([
+        "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'%' WITH GRANT OPTION",
+    ])));
+
+    // ANSI_QUOTES: the server prints double quotes. The REVOKE gets backticks
+    // and runs on a server in the default mode.
+    $ansi = $revokes([
+        'GRANT UPDATE ("imageEnabled") ON "' . $db . '"."images" TO "fogstorage"@"%"',
+    ]);
+    $check('an ANSI_QUOTES grant prints a REVOKE with backticks', [
+        'REVOKE UPDATE (`imageEnabled`) ON `' . $db . '`.`images` FROM \'' . $user . '\'@\'%\' ;',
+    ] === $ansi);
+    $check('an ANSI_QUOTES grant to another host prints nothing', [] === $revokes([
+        'GRANT UPDATE ("imageEnabled") ON "' . $db . '"."images" TO "fogstorage"@"localhost"',
+    ]));
 } catch (Throwable $e) {
     $check('no exception: ' . $e->getMessage(), false);
 } finally {
-    $pdo->exec("DROP USER IF EXISTS $acct");
-    $pdo->exec("DROP DATABASE IF EXISTS `$db`");
-    unlink($fnFile);
+    if (null !== $pdo) {
+        $pdo->exec("DROP USER IF EXISTS $acct");
+        $pdo->exec("DROP DATABASE IF EXISTS `$db`");
+    }
+    if ('' !== $fnFile && file_exists($fnFile)) {
+        unlink($fnFile);
+    }
 }
 
 if ($fails) {

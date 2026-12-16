@@ -2694,21 +2694,33 @@ updateDB() {
     # External Unprivileged Database Implementation
     # Bypass DB user management (fogstorage) requiring root GRANT
     # ---------------------------------------------------------
+    # FOG 1.8 storage nodes report archive results through the main server
+    # (#2974); an earlier install granted the account rights on five tables.
+    # One note for both places that tell the operator (external database and
+    # failed root probe), and one table list for them and for the probe.
+    local staleGrantNote=" * FOG 1.8 storage nodes report archive results through the main server;
+   the storage account no longer needs these rights."
+    local staleGrantTables="" staleTable="" staleCols=""
+    staleGrantTables=$(fogstorageStaleGrantTables)
     if [[ ${DB_external} == yes ]]; then
         echo " * Skipping fogstorage DB user management (External Database Mode)"
-        # FOG 1.8 storage nodes report archive results through the main server
-        # (#2974); an earlier install granted the account these rights. The
-        # installer changes no grant here, so the operator revokes them. Run
-        # each only if SHOW GRANTS FOR 'fogstorage'@'%' lists the right: a
-        # REVOKE of a right not held is error 1147 or 1141.
-        echo " * FOG 1.8 storage nodes report archive results through the main server;"
-        echo "   the storage account no longer needs these rights. If fogstorage holds them,"
-        echo "   the database admin runs:"
-        echo "     REVOKE UPDATE (irState, irMessage, irChecked) ON ${DB_name}.imageRestore FROM 'fogstorage'@'%';"
-        echo "     REVOKE UPDATE (iaState, iaBytes, iaPendingPath), DELETE ON ${DB_name}.imageArchive FROM 'fogstorage'@'%';"
-        echo "     REVOKE INSERT, DELETE ON ${DB_name}.imageArchiveStats FROM 'fogstorage'@'%';"
-        echo "     REVOKE INSERT, DELETE ON ${DB_name}.imageManifestFiles FROM 'fogstorage'@'%';"
-        echo "     REVOKE UPDATE (imageEnabled) ON ${DB_name}.images FROM 'fogstorage'@'%';"
+        # The installer changes no grant here, so the operator revokes them.
+        # An earlier install can hold the column-level form, the table-level
+        # form, or both; print both for each table. A REVOKE of a right not
+        # held is error 1147 or 1141.
+        echo "${staleGrantNote}"
+        echo "   If fogstorage holds them, the database admin runs:"
+        for staleTable in $staleGrantTables; do
+            case $staleTable in
+                imageRestore) staleCols="UPDATE (irState, irMessage, irChecked)" ;;
+                imageArchive) staleCols="UPDATE (iaState, iaBytes, iaPendingPath), DELETE" ;;
+                images) staleCols="UPDATE (imageEnabled)" ;;
+                *) staleCols="INSERT, DELETE" ;;
+            esac
+            echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
+            echo "     REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
+        done
+        echo "   A line that fails with error 1141 or 1147 names a right the account does not hold; skip it."
         # Return cleanly, skipping the GRANT/ALTER commands below
         return 0
     fi
@@ -2795,8 +2807,8 @@ updateDB() {
                 done
             fi
             if [[ -n $staleRevokes ]]; then
-                echo "   * FOG 1.8 storage nodes report archive results through the main server;"
-                echo "     the storage account no longer needs these rights. The database root user runs:"
+                echo "   ${staleGrantNote}"
+                echo "     The database root user runs:"
                 while IFS= read -r spec; do
                     echo "     ${spec}"
                 done <<<"$staleRevokes"
@@ -2869,29 +2881,46 @@ EOF
     # the account does not hold is error 1147 or 1141, so only what is shown
     # is revoked, and a second run revokes nothing.
     if [[ $grantStatus -eq 0 ]]; then
-        local revokeSql="" shownGrants=""
+        local revokeSql="" shownGrants="" showStatus=0
         shownGrants=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -s --execute="SHOW GRANTS FOR 'fogstorage'@'%';" 2>>$error_log)
-        revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$shownGrants")
-        if [[ -n $revokeSql ]]; then
-            printf '%s\nFLUSH PRIVILEGES ;\n' "$revokeSql" >"${sqltmp}/fog-db-revoke-fogstorage-access.sql"
-            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-revoke-fogstorage-access.sql" >>$error_log 2>&1
-            grantStatus=$?
+        showStatus=$?
+        if [[ $showStatus -ne 0 ]]; then
+            # Not OK: nothing was revoked, because the grants could not be read.
+            echo "Could not read the grants of 'fogstorage'@'%'; the archive and restore grants were not revoked" >>$error_log
+            grantStatus=$showStatus
+        else
+            revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$shownGrants")
+            if [[ -n $revokeSql ]]; then
+                printf '%s\nFLUSH PRIVILEGES ;\n' "$revokeSql" >"${sqltmp}/fog-db-revoke-fogstorage-access.sql"
+                $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-revoke-fogstorage-access.sql" >>$error_log 2>&1
+                grantStatus=$?
+            fi
         fi
     fi
     errorStat $grantStatus
 }
+# The five tables #2964 granted the storage account rights on (#2974).
+fogstorageStaleGrantTables() {
+    echo "imageRestore imageArchive imageArchiveStats imageManifestFiles images"
+}
 # Reads SHOW GRANTS output for the fogstorage account on stdin. For each grant
-# line on one of the five tables #2964 granted, prints the REVOKE that removes
-# it. $1 is the database name. It prints nothing for any other table, for a
-# SELECT on the whole database, or when none of the five is granted.
+# line TO 'fogstorage'@'%' on one of the five tables, prints the REVOKE that
+# removes it. $1 is the database name. It prints nothing for any other table,
+# for a grant to another host of the account (the REVOKE below names '%'), for
+# a SELECT on the whole database, or when none of the five is granted.
 # The privilege text is reused as printed, so a column-level right revokes in
 # its column-level form. A server in ANSI_QUOTES mode prints double quotes:
 # they become backticks.
 fogstorageStaleGrantRevokes() {
-    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain=""
-    local stale=" imagerestore imagearchive imagearchivestats imagemanifestfiles images "
+    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee=""
+    local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
     while IFS= read -r line; do
-        [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\  ]] || continue
+        [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\ (.+)$ ]] || continue
+        grantee=${BASH_REMATCH[3]%% *}
+        case $grantee in
+            '`fogstorage`@`%`' | "'fogstorage'@'%'" | '"fogstorage"@"%"') ;;
+            *) continue ;;
+        esac
         privs=${BASH_REMATCH[1]//\"/\`}
         obj=${BASH_REMATCH[2]}
         table=${obj##*.}

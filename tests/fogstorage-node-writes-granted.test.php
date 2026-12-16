@@ -77,14 +77,18 @@ if (!preg_match('#local nodeGrantSpecs="([^"]*)"#', $funcs, $nm)) {
 if (!preg_match('#fogstorageStaleGrantRevokes\(\) \{(.*?)\n\}#s', $funcs, $fm)) {
     $fails[] = 'the installer has no fogstorageStaleGrantRevokes function';
 } else {
-    foreach ($five as $t) {
-        if (false === strpos(strtolower($fm[1]), strtolower($t) . ' ')) {
-            $fails[] = "fogstorageStaleGrantRevokes does not name $t";
-        }
+    if (false === strpos($fm[1], 'fogstorageStaleGrantTables')) {
+        $fails[] = 'fogstorageStaleGrantRevokes does not take its tables from fogstorageStaleGrantTables';
     }
     if (false === strpos($fm[1], 'REVOKE')) {
         $fails[] = 'fogstorageStaleGrantRevokes prints no REVOKE';
     }
+}
+// The one list of the five tables: exactly these names, in this construct.
+if (!preg_match('#fogstorageStaleGrantTables\(\) \{\s*echo "([^"]*)"\s*\}#', $funcs, $tm)) {
+    $fails[] = 'the installer has no fogstorageStaleGrantTables function of the form echo "<list>"';
+} elseif (preg_split('#\s+#', $tm[1]) !== $five) {
+    $fails[] = 'fogstorageStaleGrantTables lists "' . $tm[1] . '", not ' . implode(' ', $five);
 }
 // The revoke runs only on what SHOW GRANTS printed, after the GRANT batch.
 $show = strpos($funcs, "SHOW GRANTS FOR 'fogstorage'@'%'");
@@ -92,6 +96,13 @@ $use = strpos($funcs, 'revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"
 $run = strpos($funcs, 'fog-db-revoke-fogstorage-access.sql"', (int) $use);
 if (false === $show || false === $use || $show > $use) {
     $fails[] = 'the installer does not read SHOW GRANTS FOR \'fogstorage\'@\'%\' before it builds the REVOKEs';
+}
+// A failed SHOW GRANTS read fails the step: it must not report OK having
+// revoked nothing. The status check sits between the read and the REVOKE build.
+$status = strpos($funcs, 'showStatus=$?', (int) $show);
+$failed = false === $status ? false : strpos($funcs, 'grantStatus=$showStatus', $status);
+if (false === $status || false === $failed || $failed > $use) {
+    $fails[] = 'the installer does not fail the step when SHOW GRANTS FOR \'fogstorage\'@\'%\' fails';
 }
 if (false === $run) {
     $fails[] = 'the installer never runs the REVOKE file';
@@ -104,9 +115,21 @@ if (!preg_match('#-n \$revokeSql#', $funcs)) {
 $extStart = strpos($funcs, 'Skipping fogstorage DB user management');
 $extEnd = false === $extStart ? false : strpos($funcs, 'return 0', $extStart);
 $ext = (false !== $extEnd) ? substr($funcs, $extStart, $extEnd - $extStart) : '';
+if (false === strpos($ext, 'for staleTable in $staleGrantTables')) {
+    $fails[] = 'the external-database branch does not loop over the one table list';
+}
+foreach ([
+    'REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM',
+    'REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM',
+    'error 1141 or 1147',
+] as $needle) {
+    if (false === strpos($ext, $needle)) {
+        $fails[] = "the external-database branch does not print: $needle";
+    }
+}
 foreach ($five as $t) {
-    if (!preg_match('#REVOKE [^\n]*\$\{DB_name\}\.' . $t . ' FROM#', $ext)) {
-        $fails[] = "the external-database branch prints no REVOKE for $t";
+    if (false === strpos($ext, $t . ')') && 'imageArchiveStats' !== $t && 'imageManifestFiles' !== $t) {
+        $fails[] = "the external-database branch has no column-level case for $t";
     }
 }
 
