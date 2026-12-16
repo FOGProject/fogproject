@@ -41,7 +41,8 @@ class ImageAssociation extends FOGController
         'id' => 'igaID',
         'imageID' => 'igaImageID',
         'storagegroupID' => 'igaStorageGroupID',
-        'primary' => 'igaPrimary'
+        'primary' => 'igaPrimary',
+        'newest' => 'igaNewest'
     ];
     /**
      * The required fields
@@ -104,5 +105,14 @@ class ImageAssociation extends FOGController
     public function isPrimary()
     {
         return (bool)$this->get('primary') > 0;
+    }
+    /**
+     * Returns if this group holds the newest copy of the image (#2961)
+     *
+     * @return bool
+     */
+    public function isNewest()
+    {
+        return (int)$this->get('newest') > 0;
     }
 }
