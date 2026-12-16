@@ -69,7 +69,13 @@ function hmgChild($case)
     ]);
     // The page constructor loads the addressed object and answers 404 for a
     // row that does not exist, before the permission gate.
-    $db->responder = function ($sql) {
+    // The audit rows the request writes, as their bound values, so a
+    // refusal can be checked for its DENIED row (#2559).
+    $GLOBALS['hmgAudit'] = [];
+    $db->responder = function ($sql, $params = []) {
+        if (preg_match('/^\s*INSERT INTO\s+`auditLog`/i', $sql)) {
+            $GLOBALS['hmgAudit'][] = json_encode(array_values((array)$params));
+        }
         if (false !== strpos($sql, 'FROM `hardwareModels`')) {
             return ['hwmID' => 7, 'hwmName' => 'probe-model', 'hwmDescription' => ''];
         }
@@ -102,6 +108,7 @@ function hmgChild($case)
             'body' => substr($out, 0, 300),
             // The edit page draws the Hosts tab only with host.view.
             'hosttab' => false !== strpos($out, 'hardwaremodel-hosts-tab'),
+            'audit' => $GLOBALS['hmgAudit'],
             'writes' => $writes,
         ]) . "\n";
     });
@@ -257,6 +264,22 @@ foreach ($reads as $sub) {
             "view alone: GET '$sub' is 403, it lists hosts (" . json_encode($r) . ')',
             403 === ($r['code'] ?? 0)
                 && false === strpos((string)($r['body'] ?? ''), 'card')
+        );
+        // The refusal is recorded: the page gate's row for the page, the
+        // inline row for the data calls.
+        $surface = 'unassigned' === $sub ? 'access.page' : 'access.inline';
+        $denied = array_filter(
+            (array)($r['audit'] ?? []),
+            function ($row) use ($surface) {
+                return false !== strpos($row, '"' . $surface . '"')
+                    && false !== strpos($row, '"host.view"')
+                    && false !== stripos($row, '"denied"');
+            }
+        );
+        $t->check(
+            "view alone: GET '$sub' writes one $surface DENIED row for host.view ("
+            . json_encode($r['audit'] ?? null) . ')',
+            1 === count($denied)
         );
         $r = hmgRun($sub, HMG_VIEWHOST, 'GET');
         $t->check(
