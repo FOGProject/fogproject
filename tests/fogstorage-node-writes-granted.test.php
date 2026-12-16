@@ -1,23 +1,26 @@
 <?php
 /**
- * Every table write the archive and restore managers make has a grant for the
- * fogstorage account (#2964).
+ * The fogstorage account does NOT hold the five archive and restore grants
+ * #2964 gave it, and the installer revokes them on upgrade (#2974).
  *
- * A storage node runs Image Verify, which sweeps archives and settles restores
- * through ImageArchiveManager, ImageRestoreManager and ImageManifestFileManager.
- * It signs in to the main database as fogstorage. A write without a grant is
- * MySQL error 1142: the whole archive step fails ("Archive step failed"), so
- * archive, statistics and restore are dead on every node.
+ * A storage node now reports archive and restore results to the main server
+ * through service/nodereport.php, signed with its own key (ADR 0059). The
+ * account that holds the shared storage password no longer needs UPDATE on
+ * imageRestore, imageArchive and images, or INSERT and DELETE on
+ * imageArchiveStats and imageManifestFiles. A stolen storage password must
+ * not be able to enable an image or rewrite a manifest.
  *
- * This reads each UPDATE, INSERT, DELETE and REPLACE statement out of the
- * three managers and requires a matching grant in the installer's grant
- * heredoc (lib/common/functions.sh). REPLACE needs INSERT and DELETE. An
- * UPDATE needs a table-level UPDATE, or a column-level UPDATE that names
- * every column in its SET list.
+ * This reads lib/common/functions.sh and requires:
+ *   - the GRANT heredoc grants none of the five tables;
+ *   - the node probe list (nodeGrantSpecs) names none of them, so the probe
+ *     never grants them back;
+ *   - the installer revokes each, after reading SHOW GRANTS for the account,
+ *     so a REVOKE of a right the account does not hold (error 1147, 1141)
+ *     never runs;
+ *   - the external-database branch prints a REVOKE for each.
  *
- * Text only: no database. An UPDATE whose SET list is built at run time
- * (ImageArchiveManager::setPolicy, which only the main server runs from the
- * API) names no column in the source, so it is not checked here.
+ * Text only: no database. The revoke logic itself runs against a real
+ * database in tests/fogstorage-revoke-archive-grants-db.test.php.
  *
  * Usage: php tests/fogstorage-node-writes-granted.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -30,111 +33,81 @@ if (false === $funcs) {
     exit(1);
 }
 
-// table => [RIGHT => true (table-level) | [column => true]]
-$grants = [];
-if (preg_match_all(
+$five = ['imageRestore', 'imageArchive', 'imageArchiveStats', 'imageManifestFiles', 'images'];
+$fails = [];
+
+// 1. The heredoc: every per-table fogstorage grant, and a floor so a changed
+//    heredoc shape cannot pass by matching nothing.
+preg_match_all(
     '#^GRANT (\S+) ON \$\{DB_name\}\.([A-Za-z_][A-Za-z0-9_]*) TO \'fogstorage\'@\'%\' ;#m',
     $funcs,
     $gm,
     PREG_SET_ORDER
-)) {
-    foreach ($gm as $g) {
-        // Split on the commas outside parentheses: UPDATE(a,b),DELETE.
-        preg_match_all('#([A-Z]+)(?:\(([^)]*)\))?#', $g[1], $rm, PREG_SET_ORDER);
-        foreach ($rm as $r) {
-            if ('' === ($r[2] ?? '')) {
-                $grants[$g[2]][$r[1]] = true;
-            } elseif (empty($grants[$g[2]][$r[1]]) || is_array($grants[$g[2]][$r[1]])) {
-                foreach (explode(',', $r[2]) as $c) {
-                    $grants[$g[2]][$r[1]][trim($c)] = true;
-                }
-            }
-        }
-    }
-}
-
-$fails = [];
-if (count($grants) < 10) {
-    $fails[] = 'found only ' . count($grants) . ' per-table grants in functions.sh;'
+);
+$granted = array_map(function ($g) {
+    return $g[2];
+}, $gm);
+if (count($granted) < 10) {
+    $fails[] = 'found only ' . count($granted) . ' per-table grants in functions.sh;'
         . ' the extraction is probably broken';
 }
+foreach ($five as $t) {
+    if (in_array($t, $granted, true)) {
+        $fails[] = "the GRANT heredoc still grants fogstorage rights on $t";
+    }
+}
 
-/**
- * Whether the grants cover a right on a table, and columns when given.
- */
-$covered = function ($table, $right, array $cols = []) use ($grants) {
-    $have = $grants[$table][$right] ?? null;
-    if (true === $have) {
-        return true;
+// 2. The probe list.
+if (!preg_match('#local nodeGrantSpecs="([^"]*)"#', $funcs, $nm)) {
+    $fails[] = 'cannot find nodeGrantSpecs';
+} else {
+    $specs = preg_split('#\s+#', trim($nm[1]));
+    if (count($specs) < 5) {
+        $fails[] = 'nodeGrantSpecs lists only ' . count($specs) . ' entries;'
+            . ' the extraction is probably broken';
     }
-    if (!is_array($have)) {
-        return false;
-    }
-    foreach ($cols as $c) {
-        if (empty($have[$c])) {
-            return false;
-        }
-    }
-    return [] !== $cols;
-};
-
-$files = [
-    'ImageRestoreManager.php',
-    'ImageArchiveManager.php',
-    'ImageManifestFileManager.php',
-];
-$seen = 0;
-foreach ($files as $f) {
-    $path = $root . '/packages/web/src/Managers/' . $f;
-    $php = file_get_contents($path);
-    if (false === $php) {
-        $fails[] = "cannot read $f";
-        continue;
-    }
-    // UPDATE `t` SET ... up to the WHERE: the SET columns.
-    preg_match_all('#UPDATE `(\w+)` SET (.*?)(?:WHERE|\);)#s', $php, $um, PREG_SET_ORDER);
-    foreach ($um as $m) {
-        $cols = [];
-        if (preg_match_all('#`(\w+)` =#', $m[2], $cm)) {
-            $cols = array_values(array_unique($cm[1]));
-        }
-        if ([] === $cols) {
-            continue;
-        }
-        $seen++;
-        if (!$covered($m[1], 'UPDATE', $cols)) {
-            $fails[] = "$f: UPDATE on {$m[1]} sets " . implode(', ', $cols)
-                . ' with no matching fogstorage grant';
-        }
-    }
-    preg_match_all('#INSERT INTO `(\w+)`#', $php, $im);
-    foreach (array_unique($im[1]) as $t) {
-        $seen++;
-        if (!$covered($t, 'INSERT')) {
-            $fails[] = "$f: INSERT on $t has no fogstorage grant";
-        }
-    }
-    preg_match_all('#DELETE FROM `(\w+)`#', $php, $dm);
-    foreach (array_unique($dm[1]) as $t) {
-        $seen++;
-        if (!$covered($t, 'DELETE')) {
-            $fails[] = "$f: DELETE on $t has no fogstorage grant";
-        }
-    }
-    preg_match_all('#REPLACE INTO `(\w+)`#', $php, $pm);
-    foreach (array_unique($pm[1]) as $t) {
-        $seen++;
-        foreach (['INSERT', 'DELETE'] as $right) {
-            if (!$covered($t, $right)) {
-                $fails[] = "$f: REPLACE on $t needs $right, which has no fogstorage grant";
-            }
+    foreach ($specs as $s) {
+        if (in_array(explode(':', $s)[0], $five, true)) {
+            $fails[] = "nodeGrantSpecs still lists $s, so the probe grants it back";
         }
     }
 }
-// A floor, so a change that stops the extraction matching cannot pass by
-// finding nothing.
-if ($seen < 12) {
-    $fails[] = "extracted only $seen writes from the managers; the extraction is probably broken";
+
+// 3. The revoke function names all five and is fed by SHOW GRANTS.
+if (!preg_match('#fogstorageStaleGrantRevokes\(\) \{(.*?)\n\}#s', $funcs, $fm)) {
+    $fails[] = 'the installer has no fogstorageStaleGrantRevokes function';
+} else {
+    foreach ($five as $t) {
+        if (false === strpos(strtolower($fm[1]), strtolower($t) . ' ')) {
+            $fails[] = "fogstorageStaleGrantRevokes does not name $t";
+        }
+    }
+    if (false === strpos($fm[1], 'REVOKE')) {
+        $fails[] = 'fogstorageStaleGrantRevokes prints no REVOKE';
+    }
+}
+// The revoke runs only on what SHOW GRANTS printed, after the GRANT batch.
+$show = strpos($funcs, "SHOW GRANTS FOR 'fogstorage'@'%'");
+$use = strpos($funcs, 'revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$shownGrants")');
+$run = strpos($funcs, 'fog-db-revoke-fogstorage-access.sql"', (int) $use);
+if (false === $show || false === $use || $show > $use) {
+    $fails[] = 'the installer does not read SHOW GRANTS FOR \'fogstorage\'@\'%\' before it builds the REVOKEs';
+}
+if (false === $run) {
+    $fails[] = 'the installer never runs the REVOKE file';
+}
+if (!preg_match('#-n \$revokeSql#', $funcs)) {
+    $fails[] = 'the installer runs the REVOKE file when nothing is to be revoked';
+}
+
+// 4. DB_external: the installer changes no grant, so it prints each REVOKE.
+$extStart = strpos($funcs, 'Skipping fogstorage DB user management');
+$extEnd = false === $extStart ? false : strpos($funcs, 'return 0', $extStart);
+$ext = (false !== $extEnd) ? substr($funcs, $extStart, $extEnd - $extStart) : '';
+foreach ($five as $t) {
+    if (!preg_match('#REVOKE [^\n]*\$\{DB_name\}\.' . $t . ' FROM#', $ext)) {
+        $fails[] = "the external-database branch prints no REVOKE for $t";
+    }
 }
 
 if (count($fails) > 0) {
@@ -144,5 +117,5 @@ if (count($fails) > 0) {
     }
     exit(1);
 }
-echo "ok: fogstorage is granted every archive and restore write ($seen checked)\n";
+echo "ok: fogstorage is not granted the five archive tables, and the installer revokes them\n";
 exit(0);

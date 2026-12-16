@@ -2696,6 +2696,19 @@ updateDB() {
     # ---------------------------------------------------------
     if [[ ${DB_external} == yes ]]; then
         echo " * Skipping fogstorage DB user management (External Database Mode)"
+        # FOG 1.8 storage nodes report archive results through the main server
+        # (#2974); an earlier install granted the account these rights. The
+        # installer changes no grant here, so the operator revokes them. Run
+        # each only if SHOW GRANTS FOR 'fogstorage'@'%' lists the right: a
+        # REVOKE of a right not held is error 1147 or 1141.
+        echo " * FOG 1.8 storage nodes report archive results through the main server;"
+        echo "   the storage account no longer needs these rights. If fogstorage holds them,"
+        echo "   the database admin runs:"
+        echo "     REVOKE UPDATE (irState, irMessage, irChecked) ON ${DB_name}.imageRestore FROM 'fogstorage'@'%';"
+        echo "     REVOKE UPDATE (iaState, iaBytes, iaPendingPath), DELETE ON ${DB_name}.imageArchive FROM 'fogstorage'@'%';"
+        echo "     REVOKE INSERT, DELETE ON ${DB_name}.imageArchiveStats FROM 'fogstorage'@'%';"
+        echo "     REVOKE INSERT, DELETE ON ${DB_name}.imageManifestFiles FROM 'fogstorage'@'%';"
+        echo "     REVOKE UPDATE (imageEnabled) ON ${DB_name}.images FROM 'fogstorage'@'%';"
         # Return cleanly, skipping the GRANT/ALTER commands below
         return 0
     fi
@@ -2742,16 +2755,15 @@ updateDB() {
         # Read the grants themselves: their rows need real ids (foreign
         # keys), so a throwaway INSERT cannot probe them.
         #
-        # Each entry is table:rights. The archive and restore work (#2964)
-        # needs column-level UPDATE and DELETE, so a table that holds only
-        # INSERT,UPDATE must still be re-granted. SHOW GRANTS prints a column
-        # right as UPDATE (`col`, ...): split the rights into words (right
-        # names and column names) and require each word on the table's grant.
+        # Each entry is table:rights. A table that holds only INSERT,UPDATE
+        # must still be re-granted DELETE. SHOW GRANTS prints a column right
+        # as UPDATE (`col`, ...): split the rights into words (right names and
+        # column names) and require each word on the table's grant.
         # A site node that sends multicast (#2892) deletes the task links of
         # the session it finished or canceled, so multicastSessionsAssoc
         # needs DELETE too: older installs granted only INSERT,UPDATE there.
-        local nodeGrantSpecs="imageVerifications:INSERT,UPDATE fileHashes:INSERT,UPDATE syncStates:INSERT,UPDATE softwareCacheNodes:INSERT,UPDATE multicastSessionsAssoc:INSERT,UPDATE,DELETE imageRestore:UPDATE(irState,irMessage,irChecked) imageArchive:UPDATE(iaState,iaBytes,iaPendingPath),DELETE imageArchiveStats:INSERT,DELETE imageManifestFiles:INSERT,DELETE images:UPDATE(imageEnabled)"
-        local nodeGrants="" missingGrants="" t="" spec="" tableGrants="" word=""
+        local nodeGrantSpecs="imageVerifications:INSERT,UPDATE fileHashes:INSERT,UPDATE syncStates:INSERT,UPDATE softwareCacheNodes:INSERT,UPDATE multicastSessionsAssoc:INSERT,UPDATE,DELETE"
+        local nodeGrants="" missingGrants="" t="" spec="" tableGrants="" word="" staleRevokes=""
         nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
         # -i: with lower_case_table_names=1 the server prints syncstates.
         for spec in $nodeGrantSpecs; do
@@ -2761,22 +2773,34 @@ updateDB() {
                 grep -qiw "$word" <<<"$tableGrants" || { missingGrants="${missingGrants} ${spec}"; break; }
             done
         done
-        if [[ -z $missingGrants ]]; then
+        # An earlier install granted the #2964 archive and restore rights.
+        # The account must lose them (#2974), so a server that still holds
+        # one is not skipped.
+        staleRevokes=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants")
+        if [[ -z $missingGrants && -z $staleRevokes ]]; then
             echo "Skipped"
             return
         fi
-        # Only these grants are missing. Grant them if the root probe
+        # Only these grants are missing, or stale. Run them if the root probe
         # succeeds. Otherwise say so and go on: a missing grant must not
         # turn an unattended update into a root password prompt.
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
-            echo "fogstorage lacks grants on:${missingGrants}; the database root probe failed (error above), so the grant was not run" >>$error_log
-            echo "   * Storage nodes cannot record Image Verify, Storage Sync, software cache,"
-            echo "     image archive or image restore results, or clean up multicast sessions,"
-            echo "     until the database root user runs:"
-            for spec in $missingGrants; do
-                echo "     GRANT ${spec#*:} ON ${DB_name}.${spec%%:*} TO 'fogstorage'@'%';"
-            done
+            echo "fogstorage lacks grants on:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
+            if [[ -n $missingGrants ]]; then
+                echo "   * Storage nodes cannot record Image Verify, Storage Sync, software cache,"
+                echo "     or clean up multicast sessions, until the database root user runs:"
+                for spec in $missingGrants; do
+                    echo "     GRANT ${spec#*:} ON ${DB_name}.${spec%%:*} TO 'fogstorage'@'%';"
+                done
+            fi
+            if [[ -n $staleRevokes ]]; then
+                echo "   * FOG 1.8 storage nodes report archive results through the main server;"
+                echo "     the storage account no longer needs these rights. The database root user runs:"
+                while IFS= read -r spec; do
+                    echo "     ${spec}"
+                done <<<"$staleRevokes"
+            fi
             return
         fi
     fi
@@ -2834,16 +2858,51 @@ GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.softwareCacheNodes TO 'fogstorage'@'%' ;
-GRANT UPDATE(irState,irMessage,irChecked) ON ${DB_name}.imageRestore TO 'fogstorage'@'%' ;
-GRANT UPDATE(iaState,iaBytes,iaPendingPath),DELETE ON ${DB_name}.imageArchive TO 'fogstorage'@'%' ;
-GRANT INSERT,DELETE ON ${DB_name}.imageArchiveStats TO 'fogstorage'@'%' ;
-GRANT INSERT,DELETE ON ${DB_name}.imageManifestFiles TO 'fogstorage'@'%' ;
-GRANT UPDATE(imageEnabled) ON ${DB_name}.images TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
     $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
-    errorStat $?
+    local grantStatus=$?
+    # The #2964 grants are gone (#2974): a node reports archive and restore
+    # results to the main server, so fogstorage no longer holds them. Revoke
+    # what an earlier install granted. Read the grants first: REVOKE of a right
+    # the account does not hold is error 1147 or 1141, so only what is shown
+    # is revoked, and a second run revokes nothing.
+    if [[ $grantStatus -eq 0 ]]; then
+        local revokeSql="" shownGrants=""
+        shownGrants=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -s --execute="SHOW GRANTS FOR 'fogstorage'@'%';" 2>>$error_log)
+        revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$shownGrants")
+        if [[ -n $revokeSql ]]; then
+            printf '%s\nFLUSH PRIVILEGES ;\n' "$revokeSql" >"${sqltmp}/fog-db-revoke-fogstorage-access.sql"
+            $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-revoke-fogstorage-access.sql" >>$error_log 2>&1
+            grantStatus=$?
+        fi
+    fi
+    errorStat $grantStatus
+}
+# Reads SHOW GRANTS output for the fogstorage account on stdin. For each grant
+# line on one of the five tables #2964 granted, prints the REVOKE that removes
+# it. $1 is the database name. It prints nothing for any other table, for a
+# SELECT on the whole database, or when none of the five is granted.
+# The privilege text is reused as printed, so a column-level right revokes in
+# its column-level form. A server in ANSI_QUOTES mode prints double quotes:
+# they become backticks.
+fogstorageStaleGrantRevokes() {
+    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain=""
+    local stale=" imagerestore imagearchive imagearchivestats imagemanifestfiles images "
+    while IFS= read -r line; do
+        [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\  ]] || continue
+        privs=${BASH_REMATCH[1]//\"/\`}
+        obj=${BASH_REMATCH[2]}
+        table=${obj##*.}
+        table=${table//[\`\"]/}
+        dbraw=${obj%.*}
+        dbraw=${dbraw//[\`\"]/}
+        dbplain=${dbraw//\\/}
+        [[ $dbplain == "$dbname" ]] || continue
+        [[ $stale == *" ${table,,} "* ]] || continue
+        echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+    done
 }
 validip() {
     local ip=$1
