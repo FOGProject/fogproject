@@ -15,6 +15,7 @@
 
 namespace FOG\Client;
 
+use FOG\Audit\Audit;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Host;
 use FOG\Router\Route;
@@ -81,6 +82,16 @@ class RegisterClient extends FOGClient
                     return ['error' => 'ih'];
                 }
                 $PriMAC = array_shift($MACs);
+                // The header goes in before the create, as FOS registration
+                // does, so the create's change rows attach to it. Only
+                // a write is recorded: a request that changes nothing (ig,
+                // over the pending limit) comes back every check-in (#2954).
+                Audit::record([
+                    'type' => 'host.register',
+                    'authSource' => Audit::SOURCE_ANONYMOUS,
+                    'subjectType' => 'host',
+                    'renderable' => 1
+                ]);
                 self::$Host = (new Host())
                     ->set('name', $hostname)
                     ->set(
@@ -100,11 +111,18 @@ class RegisterClient extends FOGClient
                     // A host took the name between the lookup and the
                     // insert: the answer the client already gets for a
                     // failed save.
+                    Audit::markOutcome(Audit::FAILED, 'host name taken');
                     return ['error' => 'db'];
                 }
                 if (!self::$Host->isValid()) {
+                    Audit::markOutcome(Audit::FAILED, 'host save failed');
                     return ['error' => 'db'];
                 }
+                Audit::identify(
+                    'host',
+                    (int)self::$Host->get('id'),
+                    (string)self::$Host->get('name')
+                );
                 // Only after the save: addMAC() writes the hostMAC rows at
                 // once with the id the object holds, and before save() a new
                 // host holds none, so insertBatch()'s foreign-key guard threw
@@ -123,7 +141,15 @@ class RegisterClient extends FOGClient
                     }
                 );
                 if (count($MACs ?: [])) {
-                    self::$Host->addMAC($MACs);
+                    try {
+                        self::$Host->addMAC($MACs);
+                    } catch (\Exception $e) {
+                        // The insert writes at once and throws on failure;
+                        // the header must not stay "allowed" (#2954). The
+                        // client's answer is unchanged.
+                        Audit::markOutcome(Audit::FAILED, 'MAC insert failed');
+                        throw $e;
+                    }
                 }
                 return ['complete' => true];
             }
@@ -175,8 +201,25 @@ class RegisterClient extends FOGClient
                     )
                 ];
             }
-            self::$Host->addPendMAC($MACs);
+            // The host exists, so the header names it now (#2954).
+            Audit::record([
+                'type' => 'host.pendingmac',
+                'authSource' => Audit::SOURCE_ANONYMOUS,
+                'subjectType' => 'host',
+                'subjectID' => self::$Host->get('id'),
+                'subjectLabel' => self::$Host->get('name'),
+                'affectedCount' => count($MACs),
+                'renderable' => 1
+            ]);
+            try {
+                // insertBatch() writes the rows here, not at save().
+                self::$Host->addPendMAC($MACs);
+            } catch (\Exception $e) {
+                Audit::markOutcome(Audit::FAILED, 'pending MAC insert failed');
+                throw $e;
+            }
             if (!self::$Host->save()) {
+                Audit::markOutcome(Audit::FAILED, 'host save failed');
                 return ['error' => 'db'];
             }
             return ['complete' => true];
