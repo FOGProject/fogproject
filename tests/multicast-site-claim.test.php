@@ -188,6 +188,29 @@ $t->check(
 );
 $GLOBALS['mcSessions'] = $sessionsBefore;
 
+// A session with no task and no size is canceled as empty -- but not in its
+// first NEW_SESSION_GRACE seconds. Host::createImagePackage() saves the
+// session before its task joins it, and a cancel in that gap strands the task.
+$at = function ($secondsAgo) {
+    return \FOG\Base\FOGBase::niceDate()
+        ->modify('-' . (int)$secondsAgo . ' seconds')
+        ->format('Y-m-d H:i:s');
+};
+foreach ([
+    'a session made 5 seconds ago with no task yet is left alone' => [5, false],
+    'a session with no task made 2 minutes ago is canceled as empty' => [120, true],
+] as $label => [$ago, $canceled]) {
+    $GLOBALS['mcSessions'] = [siteSession(15, ['msStartDateTime' => $at($ago)])];
+    file_put_contents(MulticastTask::$log, '');
+    $listed = listed(6);
+    $logged = false !== strpos(
+        (string)file_get_contents(MulticastTask::$log),
+        'no associated Tasks'
+    );
+    $t->check($label, [] === $listed && $canceled === $logged);
+}
+$GLOBALS['mcSessions'] = $sessionsBefore;
+
 // ---- the command line of a child -------------------------------------------
 $setSettings = function (array $values) {
     $cache = [];

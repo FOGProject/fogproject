@@ -33,6 +33,32 @@ use FOG\Router\Route;
 class MulticastTask extends FOGService
 {
     /**
+     * How long a new session with no task is left alone, in seconds.
+     */
+    const NEW_SESSION_GRACE = 60;
+    /**
+     * Whether a session was created under NEW_SESSION_GRACE seconds ago.
+     * starttime is written in FOG's time zone by niceDate(), so it is read
+     * back the same way. An empty or unreadable time is not new.
+     *
+     * @param string $starttime The session's starttime.
+     *
+     * @return bool
+     */
+    private static function _justCreated($starttime)
+    {
+        if ('' === trim($starttime)) {
+            return false;
+        }
+        try {
+            $start = self::niceDate($starttime);
+        } catch (\Exception $e) {
+            return false;
+        }
+        $age = self::niceDate()->getTimestamp() - $start->getTimestamp();
+        return $age >= 0 && $age < self::NEW_SESSION_GRACE;
+    }
+    /**
      * Gets all the multicast tasks
      *
      * @param string $root            root to look for items
@@ -189,6 +215,12 @@ class MulticastTask extends FOGService
                 count($taskIDs ?: []),
                 (int)$Task->sessclients
             );
+            if ($count < 1 && self::_justCreated((string)($Task->starttime ?? ''))) {
+                // Host::createImagePackage() saves a new session before its
+                // task joins it (#2892). Canceling it in that gap would leave
+                // the task in a canceled session; wait for the next cycle.
+                continue;
+            }
             if ($count < 1) {
                 (new MulticastSessionManager())->update(
                     ['id' => $Task->id],
