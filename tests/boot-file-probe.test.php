@@ -960,4 +960,32 @@ $eq('main install: the probe pass ran (it read networkScopes)', true, !empty($se
 $eq('node install: the probe pass never ran', false, $seen['node']['probeQuery'] ?? true);
 $eq('main install: the node mirror pass never ran', false, $seen['main']['mirrorQuery'] ?? true);
 
+// --- WinPE names (#2914): a real path, never %2F, and no path for a bad name
+$shaW = hash('sha256', 'wim bytes');
+$r = $run(
+    [
+        'wanted' => function () use ($shaW) {
+            return [
+                'winpe/5/boot.wim' => ['sha' => $shaW, 'size' => 300],
+                'winpe/05/boot.wim' => ['sha' => $shaW, 'size' => 300],
+                '../bzImage' => ['sha' => $shaW, 'size' => 300],
+            ];
+        },
+        'nodes' => function () use ($nodeA) {
+            return [$nodeA];
+        },
+        'fetch' => function ($url, $opts) use ($shaW) {
+            return ['status' => 200, 'sha' => $shaW, 'etag' => '', 'error' => ''];
+        },
+    ]
+);
+$urls = array_column($r['req'], 'url');
+sort($urls);
+$eq(
+    'winpe name: fetched as a real path on http and https; a bad name is never fetched',
+    ['http://10.0.0.11/fog/service/ipxe/winpe/5/boot.wim', 'https://10.0.0.11/fog/service/ipxe/winpe/5/boot.wim'],
+    $urls
+);
+$eq('winpe name: the file is recorded ready', 1, ($recFor($r, 11, 'winpe/5/boot.wim')[3] ?? 0));
+
 $t->finish();
