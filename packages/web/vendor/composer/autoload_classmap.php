@@ -384,6 +384,7 @@ return array(
     'FOG\\Net\\ContentEndpoint' => $baseDir . '/src/Net/ContentEndpoint.php',
     'FOG\\Net\\ContentSender' => $baseDir . '/src/Net/ContentSender.php',
     'FOG\\Net\\ContentToken' => $baseDir . '/src/Net/ContentToken.php',
+    'FOG\\Net\\DhcpBootOptions' => $baseDir . '/src/Net/DhcpBootOptions.php',
     'FOG\\Net\\FOGFTP' => $baseDir . '/src/Net/FOGFTP.php',
     'FOG\\Net\\FOGLdap' => $baseDir . '/src/Net/FOGLdap.php',
     'FOG\\Net\\FOGRollingURL' => $baseDir . '/src/Net/FOGRollingURL.php',
