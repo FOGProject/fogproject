@@ -1,0 +1,193 @@
+<?php
+/**
+ * FOGFileDeleter keeps an unfinished delete queued, and clears fileHashes (#3007).
+ *
+ * A queue row used to complete even when a node was unreachable or refused the
+ * delete, so the file stayed on disk and nothing retried. This drives the real
+ * FOGFileDeleter loop (its private _commonOutput()) against a scratch
+ * database, with only the SSH layer stubbed, and asserts:
+ *
+ *  - (a) one node's delete fails: the row stays queued, that node's
+ *    fileHashes rows stay, the other node's rows are gone;
+ *  - (b) every node succeeds: the row is complete and the rows are gone;
+ *  - (c) the SSH connect fails: the row stays queued;
+ *  - (d) the next cycle after (a), with the node fixed, completes the row.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * Its scratch database is per run: efdBoot() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-retry-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP filedeleter retry DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('filedeleter-retry');
+$t = new FogChecks();
+
+/**
+ * The SSH stub: a host in $failConnect refuses the connection, a host in
+ * $failDelete refuses the delete, and every other host has the file.
+ */
+class FdrSsh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    public $failConnect = [];
+    public $failDelete = [];
+    public $deleted = [];
+    public function connect($a = '', $port = 22)
+    {
+        return !in_array($this->host, $this->failConnect, true);
+    }
+    public $absent = [];
+    public function sftp_lstat($path)
+    {
+        // A host in $absent no longer holds the file ("Nothing to do").
+        return in_array($this->host, $this->absent, true) ? false : ['size' => 1];
+    }
+    public function delete($path)
+    {
+        if (in_array($this->host, $this->failDelete, true)) {
+            return false;
+        }
+        $this->deleted[] = $this->host . ' ' . $path;
+        return true;
+    }
+    public function disconnect()
+    {
+        return true;
+    }
+}
+
+$log = tempnam(sys_get_temp_dir(), 'fdrlog');
+$ssh = new FdrSsh();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+FogTestHarness::setStatic('FOGService', 'log', $log);
+FogTestHarness::setStatic('FOGService', 'zzz', 0);
+$pdo->exec(
+    "INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FILEDELETEQUEUEGLOBALENABLED', '1')"
+);
+
+/**
+ * Seed one group with nodes 1 and 2, one queued image row and a fileHashes
+ * row under the image on each node.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return void
+ */
+function fdrSeed(\PDO $pdo)
+{
+    foreach (['nfsGroups', 'nfsGroupMembers', 'fileDeleteQueue', 'fileHashes'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1')");
+    foreach ([1 => '10.9.0.1', 2 => '10.9.0.2'] as $id => $ip) {
+        $pdo->exec(
+            'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+            . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES ('
+            . "$id, 'n$id', 1, '/', '/images', '/opt/fog/snapins', '1', '$ip', 'u', 'p')"
+        );
+        $pdo->exec(
+            'INSERT INTO `fileHashes` (`fhNodeID`,`fhPath`,`fhPathHash`,`fhSize`,`fhMtime`,`fhCtime`,'
+            . '`fhSha256`,`fhHashedAt`) VALUES ('
+            . "$id, '/images/img1/d1p1.img', '" . hash('sha256', '/images/img1/d1p1.img')
+            . "', 1, 1, 1, 'x', '2000-01-01 00:00:00')"
+        );
+    }
+    $pdo->exec(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+        . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES ('
+        . "'img1', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+    );
+}
+
+/**
+ * Run one pass of the real deleter loop.
+ *
+ * @param FdrSsh $ssh the SSH stub
+ * @param string $log the log path
+ *
+ * @return string the log text
+ */
+function fdrRun(FdrSsh $ssh, $log)
+{
+    $ssh->deleted = [];
+    file_put_contents($log, '');
+    $svc = (new \ReflectionClass(\FOG\Service\FileDeleter::class))->newInstanceWithoutConstructor();
+    $m = new \ReflectionMethod($svc, '_commonOutput');
+    if (PHP_VERSION_ID < 80100) {
+        $m->setAccessible(true);
+    }
+    $m->invoke($svc);
+    return (string)file_get_contents($log);
+}
+
+/**
+ * @param \PDO $pdo the connection
+ *
+ * @return string the queue row's state
+ */
+function fdrState(\PDO $pdo)
+{
+    return (string)$pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchColumn();
+}
+
+/**
+ * @param \PDO $pdo the connection
+ *
+ * @return array the node ids that still hold a fileHashes row
+ */
+function fdrNodes(\PDO $pdo)
+{
+    $nodes = array_map('intval', $pdo->query('SELECT `fhNodeID` FROM `fileHashes`')->fetchAll(\PDO::FETCH_COLUMN));
+    sort($nodes);
+    return $nodes;
+}
+
+// (a) node 2 refuses the delete.
+fdrSeed($pdo);
+$ssh->failConnect = [];
+$ssh->failDelete = ['10.9.0.2'];
+$text = fdrRun($ssh, $log);
+$t->check('(a) the row stays queued', '1' === fdrState($pdo));
+$t->check('(a) the failed node keeps its hash rows, the other loses them', [2] === fdrNodes($pdo));
+$t->check('(a) the log says it is kept', false !== strpos($text, 'Kept in the queue'));
+
+// (d) the node recovers on the next cycle.
+$ssh->failDelete = [];
+fdrRun($ssh, $log);
+$t->check('(d) the retry completes the row', '4' === fdrState($pdo));
+$t->check('(d) the retry clears the last hash rows', [] === fdrNodes($pdo));
+
+// (b) every node succeeds.
+fdrSeed($pdo);
+fdrRun($ssh, $log);
+$t->check('(b) the row is complete', '4' === fdrState($pdo));
+$t->check('(b) every hash row is gone', [] === fdrNodes($pdo));
+
+// (c) node 1 cannot be reached.
+fdrSeed($pdo);
+$ssh->failConnect = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check('(c) an unreachable node keeps the row queued', '1' === fdrState($pdo));
+$t->check('(c) the unreachable node keeps its hash rows', [1] === fdrNodes($pdo));
+
+// (e) node 1 no longer holds the file: nothing to delete there, but its
+// hash rows describe a file that is gone, so they go too.
+fdrSeed($pdo);
+$ssh->failConnect = [];
+$ssh->absent = ['10.9.0.1'];
+fdrRun($ssh, $log);
+$t->check('(e) the row is complete', '4' === fdrState($pdo));
+$t->check('(e) the absent node loses its hash rows', [] === fdrNodes($pdo));
+$t->check('(e) nothing was deleted on the absent node', 1 === count($ssh->deleted));
+$ssh->absent = [];
+
+$t->finish();
