@@ -378,6 +378,17 @@ const TABLE = [
     // in Service.
     'BootFileProbe' => 'Service',
     'BootFileMirror' => 'Service',
+    // The archive and restore writes (#2974): the interface and its two
+    // writers have no parent that a RULES ancestry rule could place. Service,
+    // beside ImageVerify, which calls them.
+    'ArchiveWrites' => 'Service',
+    'DbArchiveWrites' => 'Service',
+    'ApiArchiveWrites' => 'Service',
+    // The report key of a storage node and the endpoint that takes its
+    // reports (#2974): both extend FOGBase for the database handle, which no
+    // RULES ancestry rule places. Net, beside NodeCertIssuer.
+    'NodeIdentity' => 'Net',
+    'NodeReportEndpoint' => 'Net',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
     // parent that a RULES ancestry rule could place. Net, beside

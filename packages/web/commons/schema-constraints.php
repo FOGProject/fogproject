@@ -495,6 +495,10 @@ return [
     // 2). `junction` and CASCADE: a row means nothing once its node is gone.
     // The table is new, so there is nothing to sweep.
     ['child' => 'bootFileNodes', 'column' => 'bfnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // The key a storage node signs its reports with (#2974). `junction` and
+    // CASCADE: a key means nothing once its node record is gone. The table is
+    // new, so there is nothing to sweep.
+    ['child' => 'nodeIdentities', 'column' => 'niNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     // The WinPE media a menu entry boots (gh2914-pxemenu-winpe, #2914). `config`
     // and RESTRICT: media in use cannot be deleted. SET NULL would turn the
     // entry into a plain entry, which boots FOS when it has no Parameters.

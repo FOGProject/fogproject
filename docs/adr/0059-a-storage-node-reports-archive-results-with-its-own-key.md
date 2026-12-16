@@ -1,0 +1,133 @@
+# A storage node reports archive results with its own key
+
+## Status
+
+accepted, 2026-12-16, on the maintainer's approval of the plan for #2974. The
+trust rules below are the maintainer's: a node key is trusted on first use, a
+different key needs an admin, and a node may act only on rows of its own.
+
+This amends ADR 0046, which gave a storage node a read path to the main
+server. This ADR gives it a narrow write path, and it replaces the database
+grants that #2964 added for the archive and the restore.
+
+## Context
+
+#2964 let a storage node write the archive and restore rows itself. The
+`fogstorage` database user got `UPDATE (irState, irMessage, irChecked)` on
+`imageRestore`, `UPDATE (iaState, iaBytes, iaPendingPath)` and `DELETE` on
+`imageArchive`, `INSERT` and `DELETE` on `imageArchiveStats` and
+`imageManifestFiles`, and `UPDATE (imageEnabled)` on `images`. One stolen node
+could then enable any image, rewrite any manifest, and fail or move any
+restore.
+
+The node has no identity of its own today. `fogstorage` has `SELECT` on the
+whole database, so every secret is readable from every node: the
+`FOG_NODE_API_KEY`, the `FOG_STORAGENODE_MYSQLPASS` and each `ngmKey`. It also
+holds `INSERT, UPDATE` on `nfsGroupMembers`, so a node can rewrite the host
+name and the TLS pin of any node record. A check on the source address, or on
+the pin, is only as strong as that table. The existing node calls (`nodecert.php`,
+`nodesshkey.php`, the content endpoint) prove only that the caller knows the
+storage password, and `validNodeSignature` signs the time and the URI, not the
+body.
+
+## Decisions
+
+- **D1. The node has its own key.** The node installer makes an EC P-256
+  key once, root-only (mode 0600), at `/etc/fog/pki/node/identity.key`. A key
+  that exists is kept. The fingerprint is the SHA-256 of the DER public key, in
+  lowercase hex.
+- **D2. Enrollment rides on `nodecert.php`.** The request has `type=identity`.
+  It carries the public key and the same HMAC (keyed on the storage password)
+  as a certificate request, and the same source-address rule: the caller must
+  match a registered node record. Every record at that address gets the key,
+  as every record gets the web pin. The answer carries a MAC, so a node can tell
+  who answered.
+- **D3. Trust on first use, then an admin.** The first key for a node record is
+  stored as approved. The same key again changes nothing. A different key is
+  stored as the record's pending key and signs nothing. An admin approves it on
+  the storage node page (the `Approve pending key` button, a POST with CSRF,
+  `storagenode.edit`). The button posts the fingerprint that the page showed,
+  so a key that arrived later is not approved by mistake.
+- **D4. The master stores keys where `fogstorage` cannot write.** Table
+  `nodeIdentities` (one row for each node record, with a foreign key to
+  `nfsGroupMembers`, `ON DELETE CASCADE`) and `nodeReportNonces`. `fogstorage`
+  gets no right on either table.
+- **D5. The report is signed, with a body hash and a nonce.** The endpoint is
+  `service/nodereport.php` (`FOG_MACHINE_REQUEST`, POST, JSON
+  `{nodeIDs, ops}`). The headers are `X-FOG-Node-Key` (the fingerprint),
+  `X-FOG-Node-Time`, `X-FOG-Node-Nonce` and `X-FOG-Node-Sig`: ECDSA over
+  `nodereport LF POST LF <path> LF <time> LF <nonce> LF sha256hex(body)`.
+  The time must be within 300 seconds of the master's clock. A nonce works
+  once: the master keeps it until the request could no longer pass the time
+  check. A body that changed, a stale time, a repeated nonce, an unknown key and
+  a pending key are all refused with 401.
+- **D6. The acting set is the records bound to the approved key.** A request
+  that names a node record the key is not bound to is refused whole, with 403.
+  Every operation is then checked against the master's own rows, in the
+  states below, and each gets its own result. A repeated operation answers ok
+  with no change.
+
+  | Operation | The master requires |
+  |---|---|
+  | archived(id, bytes), broken(id) | the archive row's node is in the set; state `pending`. The master runs the trim itself |
+  | brokenArchived(image, gen) | the owner is in the set; state `archived`; a restore of that generation is `running` |
+  | drop(id) | the owner is in the set; state `deleting` |
+  | stats | every named node is in the set |
+  | restoreMove(id, from, to) | the archive's node is in the set; only queued to running, running to queued, running to placing, placing to running |
+  | restoreFail(id) | the archive's node is in the set; the restore is open; the message is cut to 255 |
+  | finishPlace(id, files, checked) | the restore is `placing`; the master takes the new image and its generation from its own rows; `manifest` needs the files to equal the source manifest; `ingest` is accepted only when the source has no manifest |
+  | baseline(image, gen, files) | a node in the set is the master of a primary group of the image; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
+
+- **D7. The node client uses the pinned master transport.** `ApiArchiveWrites`
+  posts over https only, with the main server's key pinned (the pin that
+  `BootFileMirror` uses) and no redirect. `ImageVerify` uses it when the
+  install is a storage node. The main server keeps its own path unchanged
+  (`DbArchiveWrites`). `failOrphans` and the trim run only on the main
+  server. A `restoreMove` and a `finishPlace` go at once. The other results
+  are held for the pass of one ftppath.
+- **D8. The master unreachable changes nothing.** The node logs one line an
+  hour. Each pass derives its work again from the `.done` files and the result
+  files on the node disk, and the master answers a repeated report with ok, so
+  no queue is needed.
+
+## Known gaps
+
+- **The enrollment race.** A node that was never enrolled has no key to
+  protect it. A stolen node can rewrite `ngmHostname` of that record (it holds
+  `INSERT, UPDATE` on `nfsGroupMembers`) and enroll its own key first. #2987
+  closes it, with a registration endpoint and a narrower `nfsGroupMembers`
+  grant.
+- **Other node writes.** `imageVerifications`, `fileHashes`, `syncStates`,
+  `softwareCacheNodes`, `hosts`, `inventory`, `tasks`, `taskStates`,
+  `taskLog`, `snapinTasks`, `snapinJobs`, `multicastSessions`,
+  `multicastSessionsAssoc` and `nfsGroupMembers` stay direct database
+  writes, and `fogstorage` keeps `SELECT` on the whole database. #2988 moves
+  them to the same endpoint. This ADR changes the archive and restore rows only.
+- **A node can lie about its own bytes.** The master checks who may report and
+  what a row may become. It cannot check the bytes on the node disk. A node
+  can report a wrong size for an archive of its own, or `ingest` files for a
+  source that has no manifest. It can not touch another node's rows, enable an
+  image that no `placing` restore of its own produced, or replace a manifest.
+- **A key the master did not see made.** The first key is trusted. An admin who
+  wants to check it compares the fingerprint on the storage node page with the
+  one on the node (`openssl pkey -in /etc/fog/pki/node/identity.key -pubout
+  -outform DER | openssl dgst -sha256`).
+- **The five #2964 grants stay until the next change.** This change adds the
+  endpoint and the node client. A later change revokes the grants, after a lab
+  run shows that a node archives and restores through the endpoint.
+
+## Consequences
+
+- **Default install.** A node that has no enrolled key reports nothing. The
+  archive and the restore of that node wait with no error until the installer
+  has enrolled its key. The main server keeps archiving and restoring as before.
+  A node that updates before its master gets a 404 from `nodereport.php` and
+  idles. Nothing is lost, because each pass derives its work again.
+- **No new setting.** The endpoint needs the pin of the main server (the same
+  condition as the boot file mirror), the storage password and a registered
+  node record.
+- **Schema.** Named step `gh2974-node-identities` adds `nodeIdentities` and
+  `nodeReportNonces`. A deleted node record takes its key (ADR 0031).
+- **OpenAPI.** `nodereport.php` and `nodecert.php` are service endpoints, not
+  REST routes. No OpenAPI change.
+- **Downstream.** FogApi gains no route class.

@@ -144,6 +144,13 @@ eval(
     . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
     . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
     . "    protected static function _archiveMachineId() { return self::\$machineId; }\n"
+    // The main server's writer: the manager calls, straight to the database.
+    . "    public static \$writesFactory = null;\n"
+    . "    public static \$posts = [];\n"
+    . "    protected static function archiveWrites(array \$nodeIDs) {\n"
+    . "        \$make = self::\$writesFactory;\n"
+    . "        return null === \$make ? new \\FOG\\Service\\DbArchiveWrites() : \$make(\$nodeIDs);\n"
+    . "    }\n"
     . "    protected static function _runAsAccount() { return self::\$runAs; }\n"
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
@@ -454,6 +461,53 @@ if ('' === \FOGTestRebuild\Svc::$machineId) {
     exit(0);
 }
 \FOGTestRebuild\Svc::$nodes = [(object)['id' => 3, 'ftppath' => $root, 'name' => 'n3']];
+// FOG_ARCHIVE_VIA_API=1 (tests/image-archive-rebuild-via-node-report.test.php):
+// the pass runs as a storage node (#2974). Every write goes through
+// ApiArchiveWrites, signed with a key enrolled for node 3, to a transport
+// that hands the request to the real NodeReportEndpoint in this process.
+if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
+    $keyFile = $work . '/node.key';
+    $nodePem = \FOG\Net\NodeIdentity::ensureKey($keyFile);
+    \FOG\Net\NodeIdentity::enroll([3], (string)$nodePem);
+    \FOGTestRebuild\Svc::$writesFactory = static function (array $nodeIDs) use ($keyFile) {
+        return new \FOG\Service\ApiArchiveWrites(
+            $nodeIDs,
+            [
+                'keyFile' => static function () use ($keyFile) {
+                    return $keyFile;
+                },
+                'url' => static function () {
+                    return 'https://master.test/fog/service/nodereport.php';
+                },
+                'pin' => static function () {
+                    return str_repeat('A', 43) . '=';
+                },
+                'now' => static function () {
+                    return time();
+                },
+                'log' => static function ($line) {
+                    \FOGTestRebuild\Svc::$log[] = $line;
+                },
+                'post' => static function ($url, array $headers, $body, $pin) {
+                    $named = [];
+                    foreach ($headers as $line) {
+                        list($name, $value) = explode(': ', $line, 2);
+                        $named[strtolower($name)] = $value;
+                    }
+                    list($code, $out) = \FOG\Net\NodeReportEndpoint::handle(
+                        $named,
+                        'POST',
+                        (string)parse_url($url, PHP_URL_PATH),
+                        $body,
+                        time()
+                    );
+                    \FOGTestRebuild\Svc::$posts[] = json_decode($body, true);
+                    return [$code, (string)json_encode($out)];
+                },
+            ]
+        );
+    };
+}
 $svc = new \FOGTestRebuild\Svc();
 
 /**
@@ -1000,6 +1054,10 @@ $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageDes
 $pdo->exec("INSERT INTO `imageRestore` (`irSourceImageID`, `irGeneration`, `irNewImageID`, `irState`, `irCreated`) VALUES (7, 99, 50, 'queued', '2030-01-01 10:00:00')");
 $goneID = (int)$pdo->lastInsertId();
 arbCycle($svc);
+if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
+    // A node's writer does not sweep orphans: the main server's own pass does.
+    (new \FOG\Service\DbArchiveWrites())->failOrphans('The archived generation is gone');
+}
 $t->check('a queued restore of a generation with no archive row is failed', 'failed' === (arbRestoreRow($pdo, $goneID)[0] ?? ''));
 
 // ---------------------------------------------------------------------------
@@ -1493,5 +1551,18 @@ $t->check(
 );
 list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '21', (string)$r['restoreID']], arbExpectedJson($g[21]));
 $t->check('claim: the restore child itself refuses a folder another machine owns', 0 !== $rc && !is_dir($restoreDir . '/' . $r['restoreID']));
+if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
+    // The writes really went over the signed report, not the database.
+    $opsSent = [];
+    foreach (\FOGTestRebuild\Svc::$posts as $post) {
+        foreach ((array)($post['ops'] ?? []) as $op) {
+            $opsSent[$op['op'] ?? ''] = true;
+        }
+    }
+    $t->check(
+        'node mode: archived, restoreMove and finishPlace were sent as signed operations, got ' . implode(',', array_keys($opsSent)),
+        isset($opsSent['archived'], $opsSent['restoreMove'], $opsSent['finishPlace'])
+    );
+}
 
 $t->finish();

@@ -1,0 +1,338 @@
+<?php
+/**
+ * What a signed report may change (#2974, ADR 0059).
+ *
+ * Runs the real FOG\Net\NodeReportEndpoint::handle() and the real
+ * DbArchiveWrites against a scratch database, with two nodes that each hold
+ * their own key. Each section sends operations as the node with key A (node
+ * 1, the master of storage group 1, the primary group of image 10) or key B
+ * (node 2, group 2), and reads the rows back. It checks that:
+ *  - an operation on a row of another node is refused, and changes nothing;
+ *  - a bad transition is refused: archived on a row that is not pending, a
+ *    restore move that is not one of the four allowed, a drop of a generation
+ *    that is not deleting, brokenArchived with no restore running;
+ *  - finishPlace refuses files that differ from the manifest of the source, a
+ *    check of `ingest` when the source has a manifest, and a `manifest` check
+ *    when it has none; it enables the image the master's row names, not an
+ *    image the report names;
+ *  - a baseline is refused over an existing manifest, for a node that is not
+ *    the master of a primary group, for a generation that is not the current
+ *    one, and while a capture runs; the same files again are a repeat;
+ *  - every repeated operation answers ok with no change.
+ *
+ * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
+ * fog_nodereport_own_<pid>.
+ *
+ * Usage: php tests/node-report-ownership.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP node report ownership: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/node-report-rig.php';
+
+use FOG\Net\NodeIdentity;
+use FOG\Net\NodeReportEndpoint;
+
+$pdo = nodeReportRigOpen('own');
+$t = new FogChecks();
+
+$dir = sys_get_temp_dir() . '/fog-nodereport-own-' . getmypid() . '-' . bin2hex(random_bytes(4));
+mkdir($dir, 0700, true);
+register_shutdown_function(static function () use ($dir) {
+    foreach ((array)glob($dir . '/*') as $f) {
+        @unlink($f);
+    }
+    @rmdir($dir);
+});
+
+const PATH = '/fog/service/nodereport.php';
+$GLOBALS['clock'] = 1800000000;
+
+nodeReportRigNode($pdo, 1, 1, true, '10.0.0.1');
+nodeReportRigNode($pdo, 2, 2, true, '10.0.0.2');
+list($fileA, $pemA, $fpA) = nodeReportRigKey($dir, 'a.key');
+list($fileB, $pemB, $fpB) = nodeReportRigKey($dir, 'b.key');
+NodeIdentity::enroll([1], $pemA);
+NodeIdentity::enroll([2], $pemB);
+
+/**
+ * Sends operations as a node; returns the list of results.
+ */
+function ownSend(string $who, array $ops): array
+{
+    global $fileA, $fpA, $fileB, $fpB;
+    $file = 'A' === $who ? $fileA : $fileB;
+    $fp = 'A' === $who ? $fpA : $fpB;
+    $now = ++$GLOBALS['clock'];
+    list($h, $b) = nodeReportRigRequest($file, $fp, PATH, ['ops' => $ops], $now);
+    list($code, $out) = NodeReportEndpoint::handle($h, 'POST', PATH, $b, $now);
+    return 200 === $code ? $out['results'] : [['ok' => false, 'changed' => false, 'error' => "HTTP $code"]];
+}
+
+/**
+ * Sends one operation; returns its result.
+ */
+function ownOne(string $who, array $op): array
+{
+    return ownSend($who, [$op])[0];
+}
+
+/**
+ * One value of one query.
+ */
+function ownVal(\PDO $pdo, string $sql)
+{
+    return $pdo->query($sql)->fetchColumn();
+}
+
+$sha = static function (string $s): string {
+    return hash('sha256', $s);
+};
+
+// Images: 10 is the image archived on node 1 (current generation 5). 20 and
+// 21 are restore targets (disabled). 30 is an image no restore names.
+nodeReportRigImage($pdo, 10, 5, 1);
+nodeReportRigImage($pdo, 20, 3, 0);
+nodeReportRigImage($pdo, 21, 7, 0);
+nodeReportRigImage($pdo, 30, 1, 0);
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1)');
+
+$ar = $pdo->prepare(
+    'INSERT INTO `imageArchive` (`iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaPendingPath`)'
+    . " VALUES (?, ?, ?, ?, ?, 'p')"
+);
+// 1, 2: pending on node 1. 3: pending on node 2. 4: deleting on node 1.
+// 5, 6: archived on node 1 (restore sources). 7: archived on node 2.
+foreach ([[1, 10, 1, 1, 'pending'], [2, 10, 2, 1, 'pending'], [3, 10, 3, 2, 'pending'],
+    [4, 10, 4, 1, 'deleting'], [5, 10, 5, 1, 'archived'], [6, 10, 6, 1, 'archived'],
+    [7, 10, 7, 2, 'archived']] as $row) {
+    $ar->execute($row);
+}
+
+// ---- archived, broken ------------------------------------------------------
+$r = ownOne('B', ['op' => 'archived', 'id' => 1, 'bytes' => 99]);
+$t->check('archived on a row of another node is refused', false === $r['ok']);
+$t->check('and the row is still pending', 'pending' === ownVal($pdo, 'SELECT `iaState` FROM `imageArchive` WHERE `iaID` = 1'));
+$r = ownOne('A', ['op' => 'archived', 'id' => 1, 'bytes' => 1234]);
+$t->check('archived on a pending row of the node works', true === $r['ok'] && true === $r['changed']);
+$row = $pdo->query('SELECT `iaState`, `iaBytes`, `iaPendingPath` FROM `imageArchive` WHERE `iaID` = 1')
+    ->fetch(\PDO::FETCH_ASSOC);
+$t->check('the row is archived with its bytes and no pending path', ['archived', '1234', ''] === array_values(array_map('strval', $row)));
+$r = ownOne('A', ['op' => 'archived', 'id' => 1, 'bytes' => 1234]);
+$t->check('archived again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+$r = ownOne('A', ['op' => 'archived', 'id' => 4, 'bytes' => 5]);
+$t->check('archived on a deleting row is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'archived', 'id' => 2, 'bytes' => -5]);
+$t->check('archived with negative bytes is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'archived', 'id' => 9999, 'bytes' => 5]);
+$t->check('archived on a row that does not exist is refused', false === $r['ok']);
+
+$r = ownOne('B', ['op' => 'broken', 'id' => 2]);
+$t->check('broken on a row of another node is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'broken', 'id' => 2]);
+$t->check('broken on a pending row of the node works', true === $r['ok'] && true === $r['changed']);
+$r = ownOne('A', ['op' => 'broken', 'id' => 2]);
+$t->check('broken again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+$r = ownOne('A', ['op' => 'broken', 'id' => 1]);
+$t->check('broken on an archived row is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'archived', 'id' => 2, 'bytes' => 5]);
+$t->check('archived on a broken row is refused', false === $r['ok']);
+
+// ---- drop ------------------------------------------------------------------
+$pdo->exec('INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`)'
+    . " VALUES (10, 4, 'f', 1, '" . str_repeat('1', 64) . "', NOW())");
+$r = ownOne('B', ['op' => 'drop', 'id' => 4]);
+$t->check('drop on a row of another node is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'drop', 'id' => 5]);
+$t->check('drop on an archived row is refused', false === $r['ok'] && 1 === (int)ownVal($pdo, 'SELECT COUNT(*) FROM `imageArchive` WHERE `iaID` = 5'));
+$r = ownOne('A', ['op' => 'drop', 'id' => 4]);
+$t->check(
+    'drop on a deleting row of the node removes the row and its manifest',
+    true === $r['ok'] && true === $r['changed']
+    && 0 === (int)ownVal($pdo, 'SELECT COUNT(*) FROM `imageArchive` WHERE `iaID` = 4')
+    && 0 === (int)ownVal($pdo, 'SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = 10 AND `imfGeneration` = 4')
+);
+$r = ownOne('A', ['op' => 'drop', 'id' => 4]);
+$t->check('drop again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+
+// ---- stats -----------------------------------------------------------------
+$r = ownOne('A', ['op' => 'stats', 'nodeIDs' => [1, 2], 'chunks' => 1, 'bytes' => 1, 'logical' => 1, 'at' => 1]);
+$t->check('stats naming another node is refused', false === $r['ok'] && 0 === (int)ownVal($pdo, 'SELECT COUNT(*) FROM `imageArchiveStats`'));
+$r = ownOne('A', ['op' => 'stats', 'nodeIDs' => [1], 'chunks' => 3, 'bytes' => 4, 'logical' => 5, 'at' => 6]);
+$t->check('stats of the node works', true === $r['ok'] && 3 === (int)ownVal($pdo, 'SELECT `iasChunks` FROM `imageArchiveStats` WHERE `iasNodeID` = 1'));
+
+// ---- brokenArchived --------------------------------------------------------
+$rs = $pdo->prepare(
+    'INSERT INTO `imageRestore` (`irID`, `irSourceImageID`, `irGeneration`, `irNewImageID`, `irState`) VALUES (?, ?, ?, ?, ?)'
+);
+// 1: queued, source gen 5 (node 1), new image 20. 2: running, gen 6 (node 1),
+// new image 21. 3: placing, gen 5 (node 1) ... see below. 4: queued on node 2's gen 7.
+$rs->execute([1, 10, 5, 20, 'queued']);
+$r = ownOne('A', ['op' => 'brokenArchived', 'image' => 10, 'gen' => 6]);
+$t->check('brokenArchived with no restore running is refused', false === $r['ok']);
+$rs->execute([2, 10, 6, 21, 'running']);
+$r = ownOne('B', ['op' => 'brokenArchived', 'image' => 10, 'gen' => 6]);
+$t->check('brokenArchived on a generation of another node is refused', false === $r['ok']);
+$r = ownOne('A', ['op' => 'brokenArchived', 'image' => 10, 'gen' => 6]);
+$t->check(
+    'brokenArchived with a restore running works',
+    true === $r['ok'] && true === $r['changed']
+    && 'broken' === ownVal($pdo, 'SELECT `iaState` FROM `imageArchive` WHERE `iaID` = 6')
+);
+$r = ownOne('A', ['op' => 'brokenArchived', 'image' => 10, 'gen' => 6]);
+$t->check('brokenArchived again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+$r = ownOne('A', ['op' => 'brokenArchived', 'image' => 10, 'gen' => 5]);
+$t->check('brokenArchived on a generation whose restore is only queued is refused', false === $r['ok']
+    && 'archived' === ownVal($pdo, 'SELECT `iaState` FROM `imageArchive` WHERE `iaID` = 5'));
+
+// ---- restoreMove -----------------------------------------------------------
+$move = static function (string $who, int $id, string $from, string $to) {
+    return ownOne($who, ['op' => 'restoreMove', 'id' => $id, 'from' => $from, 'to' => $to, 'message' => 'm']);
+};
+$state = static function (int $id) use ($pdo) {
+    return ownVal($pdo, 'SELECT `irState` FROM `imageRestore` WHERE `irID` = ' . $id);
+};
+$t->check('a move on a restore of another node is refused', false === $move('B', 1, 'queued', 'running')['ok'] && 'queued' === $state(1));
+foreach ([['queued', 'done'], ['queued', 'placing'], ['queued', 'failed'], ['running', 'done'], ['running', 'failed'],
+    ['placing', 'queued'], ['placing', 'done'], ['done', 'running'], ['failed', 'queued'], ['queued', 'queued']] as $bad) {
+    $r = $move('A', 1, $bad[0], $bad[1]);
+    $t->check('the move ' . $bad[0] . ' to ' . $bad[1] . ' is refused', false === $r['ok'] && 'queued' === $state(1));
+}
+$r = $move('A', 1, 'queued', 'running');
+$t->check('queued to running works', true === $r['ok'] && true === $r['changed'] && 'running' === $state(1));
+$r = $move('A', 1, 'queued', 'running');
+$t->check('queued to running again answers ok with no change', true === $r['ok'] && false === $r['changed'] && 'running' === $state(1));
+$t->check('running to placing works', true === $move('A', 1, 'running', 'placing')['changed'] && 'placing' === $state(1));
+$t->check('placing to running works', true === $move('A', 1, 'placing', 'running')['changed'] && 'running' === $state(1));
+$t->check('running to queued works', true === $move('A', 1, 'running', 'queued')['changed'] && 'queued' === $state(1));
+
+// ---- restoreFail -----------------------------------------------------------
+$r = ownOne('B', ['op' => 'restoreFail', 'id' => 1, 'message' => 'x']);
+$t->check('restoreFail on a restore of another node is refused', false === $r['ok'] && 'queued' === $state(1));
+$r = ownOne('A', ['op' => 'restoreFail', 'id' => 1, 'message' => str_repeat('é', 300)]);
+$t->check('restoreFail on an open restore works', true === $r['ok'] && 'failed' === $state(1));
+$t->check(
+    'the message is cut to 255 characters',
+    255 === mb_strlen((string)ownVal($pdo, 'SELECT `irMessage` FROM `imageRestore` WHERE `irID` = 1'))
+);
+$r = ownOne('A', ['op' => 'restoreFail', 'id' => 1, 'message' => 'again']);
+$t->check('restoreFail again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+
+// ---- finishPlace -----------------------------------------------------------
+// Source generation 5 of image 10 has a manifest of two files.
+$files = ['a/one' => ['size' => 11, 'sha256' => $sha('one')], 'two' => ['size' => 22, 'sha256' => $sha('two')]];
+$im = $pdo->prepare('INSERT INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`, `imfSize`, `imfSha256`, `imfCreatedAt`) VALUES (?, ?, ?, ?, ?, NOW())');
+foreach ($files as $path => $info) {
+    $im->execute([10, 5, $path, $info['size'], $info['sha256']]);
+}
+$rs->execute([3, 10, 5, 20, 'placing']);
+$fin = static function (string $who, int $id, array $f, string $checked, array $extra = []) {
+    return ownOne($who, ['op' => 'finishPlace', 'id' => $id, 'files' => $f, 'checked' => $checked] + $extra);
+};
+$enabled = static function (int $id) use ($pdo) {
+    return (int)ownVal($pdo, 'SELECT `imageEnabled` FROM `images` WHERE `imageID` = ' . $id);
+};
+$nfiles = static function (int $img, int $gen) use ($pdo) {
+    return (int)ownVal($pdo, "SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = $img AND `imfGeneration` = $gen");
+};
+$r = $fin('B', 3, $files, 'manifest');
+$t->check('finishPlace on a restore of another node is refused', false === $r['ok'] && 0 === $enabled(20) && 'placing' === $state(3));
+$short = $files;
+unset($short['two']);
+$r = $fin('A', 3, $short, 'manifest');
+$t->check('finishPlace with a file fewer than the source manifest is refused', false === $r['ok'] && 0 === $enabled(20) && 'placing' === $state(3) && 0 === $nfiles(20, 3));
+$more = $files + ['three' => ['size' => 1, 'sha256' => $sha('three')]];
+$r = $fin('A', 3, $more, 'manifest');
+$t->check('finishPlace with a file more than the source manifest is refused', false === $r['ok'] && 0 === $enabled(20));
+$wrong = $files;
+$wrong['two']['sha256'] = $sha('other');
+$r = $fin('A', 3, $wrong, 'manifest');
+$t->check('finishPlace with a different hash is refused', false === $r['ok'] && 0 === $enabled(20));
+$wrong = $files;
+$wrong['two']['size'] = 23;
+$r = $fin('A', 3, $wrong, 'manifest');
+$t->check('finishPlace with a different size is refused', false === $r['ok'] && 0 === $enabled(20));
+$r = $fin('A', 3, $files, 'ingest');
+$t->check('an ingest check is refused when the source has a manifest', false === $r['ok'] && 0 === $enabled(20));
+$r = $fin('A', 3, $files, 'nonsense');
+$t->check('a check that is neither manifest nor ingest is refused', false === $r['ok'] && 0 === $enabled(20));
+$r = $fin('A', 3, ['x' => ['size' => 1, 'sha256' => 'nothex']], 'manifest');
+$t->check('a file with a bad hash is refused', false === $r['ok'] && 0 === $enabled(20));
+$r = $fin('A', 3, [], 'manifest');
+$t->check('no files is refused', false === $r['ok'] && 0 === $enabled(20));
+// The report names image 30. The master's own row names image 20.
+$r = $fin('A', 3, $files, 'manifest', ['newImage' => 30, 'newImageID' => 30, 'generation' => 99]);
+$t->check('a good finishPlace works', true === $r['ok'] && true === $r['changed']);
+$t->check('it enabled the image of the master\'s row, and not the image the report named', 1 === $enabled(20) && 0 === $enabled(30));
+$t->check('it wrote the manifest of the new image at the generation of the master\'s row', 2 === $nfiles(20, 3) && 0 === $nfiles(30, 99) && 0 === $nfiles(30, 1));
+$t->check(
+    'the restore is done, checked against the manifest',
+    'done' === $state(3) && 'manifest' === ownVal($pdo, 'SELECT `irChecked` FROM `imageRestore` WHERE `irID` = 3')
+);
+$r = $fin('A', 3, $files, 'manifest');
+$t->check('finishPlace again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+$rs->execute([4, 10, 6, 21, 'queued']);
+$r = $fin('A', 4, $files, 'manifest');
+$t->check('finishPlace on a restore that is not placing is refused', false === $r['ok'] && 0 === $enabled(21));
+
+// Ingest: generation 7 of image 10 (node 2) has no manifest.
+$rs->execute([5, 10, 7, 21, 'placing']);
+$ing = ['only' => ['size' => 5, 'sha256' => $sha('only')]];
+$r = $fin('B', 5, $ing, 'manifest');
+$t->check('a manifest check is refused when the source has no manifest', false === $r['ok'] && 0 === $enabled(21));
+$r = $fin('A', 5, $ing, 'ingest');
+$t->check('an ingest by a node that does not own the generation is refused', false === $r['ok'] && 0 === $enabled(21));
+$r = $fin('B', 5, $ing, 'ingest');
+$t->check('an ingest is accepted when the source has no manifest', true === $r['ok'] && 1 === $enabled(21) && 'done' === $state(5));
+$t->check('and it wrote the manifest of the new image', 1 === $nfiles(21, 7));
+
+// ---- baseline --------------------------------------------------------------
+$base = ['f/1' => ['size' => 10, 'sha256' => $sha('1')], 'f/2' => ['size' => 20, 'sha256' => $sha('2')]];
+$bl = static function (string $who, int $image, int $gen, array $f) {
+    return ownOne($who, ['op' => 'baseline', 'image' => $image, 'gen' => $gen, 'files' => $f]);
+};
+$r = $bl('B', 10, 5, $base);
+$t->check('a baseline from a node that is not the master of a primary group is refused', false === $r['ok']);
+$r = $bl('A', 10, 4, $base);
+$t->check('a baseline for a generation that is not the current one is refused', false === $r['ok']);
+$r = $bl('A', 10, 5, $base);
+$t->check('a baseline over an existing manifest is refused (generation 5 has one)', false === $r['ok'] && 2 === $nfiles(10, 5)
+    && $sha('one') === ownVal($pdo, "SELECT `imfSha256` FROM `imageManifestFiles` WHERE `imfImageID` = 10 AND `imfGeneration` = 5 AND `imfPath` = 'a/one'"));
+// A new generation 6 of image 10, with no manifest yet.
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 6 WHERE `imageID` = 10');
+// A capture queued or running makes the baseline wait.
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (1, 3, 2, 10)');
+$r = $bl('A', 10, 6, $base);
+$t->check('a baseline while a capture runs is refused', false === $r['ok'] && 0 === $nfiles(10, 6));
+$pdo->exec('DELETE FROM `tasks`');
+$r = $bl('A', 10, 6, $base);
+$t->check('a first baseline of the current generation works', true === $r['ok'] && true === $r['changed'] && 2 === $nfiles(10, 6));
+$r = $bl('A', 10, 6, $base);
+$t->check('the same baseline again answers ok with no change', true === $r['ok'] && false === $r['changed'] && 2 === $nfiles(10, 6));
+$other = ['f/1' => ['size' => 10, 'sha256' => $sha('different')]];
+$r = $bl('A', 10, 6, $other);
+$t->check('another baseline over it is refused and replaces nothing', false === $r['ok']
+    && 2 === $nfiles(10, 6) && $sha('1') === ownVal($pdo, "SELECT `imfSha256` FROM `imageManifestFiles` WHERE `imfImageID` = 10 AND `imfGeneration` = 6 AND `imfPath` = 'f/1'"));
+$r = $bl('A', 99, 1, $base);
+$t->check('a baseline for an image that does not exist is refused', false === $r['ok']);
+$r = $bl('A', 10, 6, []);
+$t->check('a baseline with no files is refused', false === $r['ok']);
+
+// ---- shape -----------------------------------------------------------------
+$res = ownSend('A', [['op' => 'nonsense'], 'text', ['op' => 'archived']]);
+$t->check('an unknown operation, a non-object and missing fields are each refused', 3 === count($res)
+    && false === $res[0]['ok'] && false === $res[1]['ok'] && false === $res[2]['ok']);
+
+$t->finish();
