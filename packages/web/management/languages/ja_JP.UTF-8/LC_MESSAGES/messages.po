@@ -23,6 +23,9 @@ msgstr " * イメージサイズ機能は全体設定で無効になっていま
 msgid " * Image verification is globally disabled"
 msgstr " * イメージレプリケーションは全体設定で無効になっています"
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr " * マルチキャストサービスは全体設定で無効になっています"
 
@@ -14357,9 +14360,6 @@ msgstr "該当するタスクタイプがないためスキップします"
 msgid "Skipping, not a PluginTask"
 msgstr "PluginTask ではないためスキップします"
 
-msgid "Skipping, will need manual removal"
-msgstr "手動での削除が必要なためスキップします"
-
 msgid "Slack Accounts"
 msgstr "Slack アカウント"
 
@@ -19910,6 +19910,9 @@ msgstr ""
 msgid "Will link on save"
 msgstr ""
 
+msgid "Will retry on the next cycle"
+msgstr ""
+
 msgid "Will stop managing"
 msgstr ""
 
@@ -23386,6 +23389,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Site Association"
 #~ msgstr "サイトの関連付け"
+
+#~ msgid "Skipping, will need manual removal"
+#~ msgstr "手動での削除が必要なためスキップします"
 
 #~ msgid "Snapin Client"
 #~ msgstr "スナップインクライアント"

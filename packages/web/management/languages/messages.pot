@@ -26,6 +26,9 @@ msgstr ""
 msgid " * Image verification is globally disabled"
 msgstr ""
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr ""
 
@@ -13521,9 +13524,6 @@ msgstr ""
 msgid "Skipping, not a PluginTask"
 msgstr ""
 
-msgid "Skipping, will need manual removal"
-msgstr ""
-
 msgid "Slack Accounts"
 msgstr ""
 
@@ -18669,6 +18669,9 @@ msgid "Will add"
 msgstr ""
 
 msgid "Will link on save"
+msgstr ""
+
+msgid "Will retry on the next cycle"
 msgstr ""
 
 msgid "Will stop managing"
