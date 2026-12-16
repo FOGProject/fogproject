@@ -165,7 +165,10 @@ CT="${UP15_CONTAINER:-docker}"
 command -v "$CT" >/dev/null || fail "no $CT to run the web server (set UP15_CONTAINER)"
 IMAGE=fog-upgrade-from-15:php74
 mkdir -p "$WORK/image"
-printf 'FROM docker.io/library/php:7.4-apache\nRUN docker-php-ext-install pdo_mysql mysqli gettext >/dev/null\n' \
+# mirror.gcr.io is Google's pull-through copy of Docker Hub's library images.
+# Anonymous Docker Hub pulls from CI runners are throttled (429), which failed
+# this test before it started.
+printf 'FROM mirror.gcr.io/library/php:7.4-apache\nRUN docker-php-ext-install pdo_mysql mysqli gettext >/dev/null\n' \
     > "$WORK/image/Containerfile"
 "$CT" build -q -t "$IMAGE" -f "$WORK/image/Containerfile" "$WORK/image" >/dev/null \
     || fail "could not build the web server image"
