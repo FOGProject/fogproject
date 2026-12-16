@@ -504,4 +504,27 @@ $t->check('m) nothing is put on the node', [] === supWrites($ssh));
 $t->check('m) the snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
 $t->check('m) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
 
+// h) Scorecard row 62, the edit page: another snapin names the uploaded file
+// in the same storage group. The edit is refused 409 before any node call,
+// the node's file and the row stay as they were. (Case c is the other half:
+// a snapin that re-uploads its own file name is not refused.)
+supSeed($pdo);
+$pdo->exec(
+    "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (2, 'othersnapin', 'b.sh', '')"
+);
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (2, 1, 1)');
+$post = supGeneralPost();
+$before = efdRow($pdo, 'snapins', 'sID');
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$t->check("h) another snapin's file: 409 [$status $error]", 409 === $status);
+$t->check('h) no SSH call at all', [] === $ssh->calls);
+$t->check(
+    'h) the node still holds the two files',
+    [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'] === $sorted($ssh->files)
+);
+$t->check('h) the edited snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
+$t->check('h) no queue row', [] === $queueRows());
+
 $t->finish();
