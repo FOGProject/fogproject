@@ -16,7 +16,8 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
-use FOG\Base\FOGPage;
+use FOG\Base\FOGCore;
+use FOG\Net\FOGSSH;
 
 /**
  * The one writer of WinPE media files.
@@ -30,8 +31,10 @@ use FOG\Base\FOGPage;
  *    looks at the temporary file only.
  *  - A file is accepted by its first bytes, not by its name.
  *  - Nothing else is ever written in that folder. A temporary name is the
- *    fixed path plus a suffix, and it is renamed or removed before install()
- *    returns.
+ *    fixed path plus a suffix, and install() renames or removes it before it
+ *    returns. If a removal fails, install() logs a warning that names the
+ *    leftover path. The leftover is never served: only the three fixed names
+ *    are read.
  *
  * @category WinpeStore
  * @package  FOGProject
@@ -92,6 +95,24 @@ final class WinpeStore
      */
     private static $_factory = null;
     /**
+     * A test replaces the warning log with this.
+     *
+     * @var callable|null
+     */
+    private static $_logger = null;
+    /**
+     * Replaces the log that warns about a leftover file. For tests.
+     *
+     * @param callable|null $logger receives the log line, or null to restore
+     *                              the default
+     *
+     * @return void
+     */
+    public static function useLogger(?callable $logger): void
+    {
+        self::$_logger = $logger;
+    }
+    /**
      * Replaces the way transport() opens a session. For tests.
      *
      * @param callable|null $factory returns a WinpeTransport, or null to
@@ -115,7 +136,7 @@ final class WinpeStore
         if (null !== self::$_factory) {
             return (self::$_factory)();
         }
-        return new WinpeSshTransport(FOGPage::tftpSession());
+        return new WinpeSshTransport((new FOGSSH())->connectTftp());
     }
     /**
      * The base directory, as SoftwareCache reads it.
@@ -168,7 +189,7 @@ final class WinpeStore
      *
      * @return string
      */
-    private static function _label(string $key): string
+    public static function label(string $key): string
     {
         switch ($key) {
             case 'bcd':
@@ -207,7 +228,7 @@ final class WinpeStore
         }
         return sprintf(
             _('The file for %s is not the right kind of file. Its first bytes do not match.'),
-            self::_label($key)
+            self::label($key)
         );
     }
     /**
@@ -262,7 +283,7 @@ final class WinpeStore
                 throw new \InvalidArgumentException(
                     sprintf(
                         _('The upload of %s failed. The file may be larger than the server accepts.'),
-                        self::_label($key)
+                        self::label($key)
                     )
                 );
             }
@@ -275,7 +296,7 @@ final class WinpeStore
                 throw new \InvalidArgumentException(
                     sprintf(
                         _('The file for %s was not received as an upload.'),
-                        self::_label($key)
+                        self::label($key)
                     )
                 );
             }
@@ -296,10 +317,16 @@ final class WinpeStore
      * leaves the previous files, or none. The caller writes the hashes of
      * the row only after this returns.
      *
-     * @param WinpeTransport $t     the SFTP session
-     * @param string         $base  the base directory
-     * @param int            $id    the media id
-     * @param array          $local key => local file, for a subset of KEYS
+     * $beforeSwap runs once, after every file is uploaded and before the
+     * first rename. The caller uses it to empty the hashes of the row, so
+     * the row is never complete while the folder holds a mixed set. If it
+     * throws, nothing was swapped and the temporary files are removed.
+     *
+     * @param WinpeTransport $t          the SFTP session
+     * @param string         $base       the base directory
+     * @param int            $id         the media id
+     * @param array          $local      key => local file, a subset of KEYS
+     * @param callable|null  $beforeSwap runs before the first rename
      *
      * @throws \InvalidArgumentException when no known key is given
      * @throws \RuntimeException         when a step failed; the code is
@@ -308,8 +335,13 @@ final class WinpeStore
      *
      * @return void
      */
-    public static function install(WinpeTransport $t, string $base, int $id, array $local): void
-    {
+    public static function install(
+        WinpeTransport $t,
+        string $base,
+        int $id,
+        array $local,
+        ?callable $beforeSwap = null
+    ): void {
         $keys = array_values(array_intersect(self::KEYS, array_keys($local)));
         if (!count($keys)) {
             throw new \InvalidArgumentException(_('No file was given.'));
@@ -333,6 +365,9 @@ final class WinpeStore
                         _('Failed to set the mode of an uploaded file.')
                     );
                 }
+            }
+            if (null !== $beforeSwap) {
+                $beforeSwap();
             }
             foreach ($keys as $key) {
                 $dest = self::path($base, $id, $key);
@@ -367,7 +402,7 @@ final class WinpeStore
                 }
             }
             foreach ($tmp as $path) {
-                $t->unlink($path);
+                self::_unlinkOrWarn($t, $path);
             }
             throw new \RuntimeException(
                 $e->getMessage(),
@@ -377,7 +412,28 @@ final class WinpeStore
         }
         foreach ($aside as $old) {
             if (null !== $old) {
-                $t->unlink($old);
+                self::_unlinkOrWarn($t, $old);
+            }
+        }
+    }
+    /**
+     * Removes a leftover remote file. A failure is logged with the path, so
+     * the admin can remove it. It is never served: only the three fixed
+     * names are read.
+     *
+     * @param WinpeTransport $t    the SFTP session
+     * @param string         $path the remote path
+     *
+     * @return void
+     */
+    private static function _unlinkOrWarn(WinpeTransport $t, string $path): void
+    {
+        if (!$t->unlink($path)) {
+            $line = 'WinPE media: could not remove the leftover file ' . $path;
+            if (null !== self::$_logger) {
+                (self::$_logger)($line);
+            } else {
+                FOGCore::error($line);
             }
         }
     }

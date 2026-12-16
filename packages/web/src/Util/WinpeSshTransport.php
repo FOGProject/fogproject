@@ -19,7 +19,7 @@ use FOG\Net\FOGSSH;
 
 /**
  * Wraps an open FOGSSH session. The session is the one
- * FOGPage::connectTftpSsh() opens: SFTP as FOG_TFTP_FTP_USERNAME to
+ * FOGSSH::connectTftp() opens: SFTP as FOG_TFTP_FTP_USERNAME to
  * FOG_TFTP_HOST.
  *
  * @category WinpeSshTransport

@@ -286,6 +286,67 @@ try {
 }
 $t->check('install ignores a key that is not one of the three, and writes nothing', $unknownOnly && [] === $ignored->touchedPaths());
 
+// --- beforeSwap: after every upload, before the first rename ---------------------
+$fake6 = new WinpeFakeTransport();
+$order = [];
+$fake6->onRename = static function () use (&$order) {
+    $order[] = 'rename';
+};
+WinpeStore::install($fake6, $base, 13, $good, static function () use (&$order, $fake6) {
+    $order[] = 'before:' . count($fake6->files());
+});
+$t->check(
+    'beforeSwap runs once, after the three uploads and before the first rename',
+    'before:3' === ($order[0] ?? '') && 1 === count(array_keys($order, 'before:3', true)) && 'rename' === ($order[1] ?? '')
+);
+$fake7 = new WinpeFakeTransport();
+$thrown = null;
+try {
+    WinpeStore::install($fake7, $base, 14, $good, static function () {
+        throw new \RuntimeException('cannot mark incomplete');
+    });
+} catch (\RuntimeException $e) {
+    $thrown = $e;
+}
+$t->check(
+    'a beforeSwap that throws stops the install with no file left and no rename',
+    null !== $thrown && 0 === $thrown->getCode() && [] === $fake7->files()
+);
+
+// --- a leftover that cannot be removed is logged with its path ------------------
+$logLines = [];
+WinpeStore::useLogger(static function ($line) use (&$logLines) {
+    $logLines[] = $line;
+});
+$fake8 = new WinpeFakeTransport();
+WinpeStore::install($fake8, $base, 15, $good);
+$fake8->failOn('unlink', '.fogold-');
+WinpeStore::install($fake8, $base, 15, ['wim' => $newWim]);
+$fake9 = new WinpeFakeTransport();
+WinpeStore::install($fake9, $base, 16, $good);
+$fake9->failOn('rename', '/boot.wim.fogupload-', 'from');
+$fake9->failOn('unlink', '.fogupload-');
+try {
+    WinpeStore::install($fake9, $base, 16, ['bcd' => $newBcd, 'wim' => $newWim]);
+} catch (\RuntimeException $e) {
+}
+WinpeStore::useLogger(null);
+$logged = implode("\n", $logLines);
+$t->check(
+    'an aside file that cannot be removed is logged with its path',
+    1 === preg_match('#could not remove the leftover file /opt/fog/winpe/15/boot\.wim\.fogold-[0-9a-f]{12}#', $logged)
+);
+$t->check(
+    'a temporary file that cannot be removed is logged with its path',
+    1 === preg_match('#could not remove the leftover file /opt/fog/winpe/16/boot\.wim\.fogupload-[0-9a-f]{12}#', $logged)
+);
+
+// --- label is public, one map for every caller ------------------------------------
+$t->check(
+    'label() names the three files',
+    'boot.sdi' === WinpeStore::label('sdi') && 'boot.wim' === WinpeStore::label('wim') && '' !== WinpeStore::label('bcd')
+);
+
 // --- remove ---------------------------------------------------------------------
 $fake5 = new WinpeFakeTransport();
 WinpeStore::install($fake5, $base, 11, $good);

@@ -203,6 +203,90 @@ $t->check('the row holds the previous hashes after the failed edit', $goodRow ==
 $t->check('the host holds the previous files after the failed edit', $goodFiles === $fake->snapshot());
 $t->check('the row is still complete after the failed edit', true === (new WinpeMedia($id))->isComplete());
 
+// --- an edit: the row holds no hash while the folder is swapped ------------------
+$fake4 = new WinpeFakeTransport();
+WinpeStore::useTransport(static function () use ($fake4) {
+    return $fake4;
+});
+$m4 = (new WinpeMedia())->set('name', 'edit atomic');
+$m4->save();
+$id4 = (int)$m4->get('id');
+$t->check('the edit-test row starts complete', null === $runStore($m4, $set1) && true === (new WinpeMedia($id4))->isComplete());
+$start4 = $row($id4);
+$seenEdit = [];
+$fake4->onRename = static function ($from, $to) use ($row, $id4, &$seenEdit) {
+    $r = $row($id4);
+    $seenEdit[] = $r['wpmBcdSHA256'] . $r['wpmSdiSHA256'] . $r['wpmWimSHA256']
+        . $r['wpmBcdSize'] . $r['wpmWimSize'];
+};
+$set4 = [
+    'bcd' => $make('b4', 'regf' . str_repeat('1', 12)),
+    'wim' => $make('w4', "MSWIM\0\0\0" . str_repeat('2', 12)),
+];
+$err = $runStore(new WinpeMedia($id4), $set4);
+$t->check('a two-file edit succeeds: ' . (string)$err, null === $err);
+$t->check('an edit renames files', count($seenEdit) >= 4);
+$t->check(
+    'during every rename of an edit the row held no hash and no size',
+    '' === str_replace('0', '', implode('', $seenEdit))
+);
+$r4 = $row($id4);
+$t->check(
+    'after a partial edit the row holds the new bcd and wim and the old sdi',
+    $sha($set4['bcd']) === $r4['wpmBcdSHA256'] && $sha($set4['wim']) === $r4['wpmWimSHA256']
+    && $start4['wpmSdiSHA256'] === $r4['wpmSdiSHA256'] && (int)$start4['wpmSdiSize'] === (int)$r4['wpmSdiSize']
+    && true === (new WinpeMedia($id4))->isComplete()
+);
+// A failed partial edit: the rollback restores the files and the old values.
+$before4 = $row($id4);
+$files4 = $fake4->snapshot();
+$fake4->onRename = null;
+$fake4->failOn('rename', '/boot.wim.fogupload-', 'from');
+$err = $runStore(new WinpeMedia($id4), ['bcd' => $set1['bcd'], 'wim' => $set1['wim']]);
+$t->check('a failed partial edit reports an error', null !== $err);
+$t->check('a failed partial edit restores the previous hashes and sizes', $before4 === $row($id4));
+$t->check('a failed partial edit restores the previous files', $files4 === $fake4->snapshot());
+// A failure before the swap leaves the row alone.
+$fake5 = new WinpeFakeTransport();
+WinpeStore::useTransport(static function () use ($fake5) {
+    return $fake5;
+});
+$m5 = (new WinpeMedia())->set('name', 'edit early');
+$m5->save();
+$id5 = (int)$m5->get('id');
+$runStore($m5, $set1);
+$before5 = $row($id5);
+$fake5->failOn('put', '.fogupload-');
+$err = $runStore(new WinpeMedia($id5), $set4);
+$t->check('an edit that fails during upload reports an error', null !== $err);
+$t->check('an edit that fails during upload keeps the hashes', $before5 === $row($id5));
+
+// --- save() never writes the hash columns back ------------------------------------
+$stale = new WinpeMedia($id4);
+$other = new WinpeMedia($id4);
+$other->recordFiles([
+    'bcd' => [str_repeat('a', 64), 11],
+    'sdi' => [str_repeat('b', 64), 22],
+    'wim' => [str_repeat('c', 64), 33],
+]);
+$t->check('writeFiles from another instance succeeds', true === $other->writeFiles());
+// The stale object holds changed hash values of its own (as after
+// recordFiles()), then saves a name change.
+$stale->recordFiles([
+    'bcd' => [str_repeat('d', 64), 1],
+    'sdi' => [str_repeat('d', 64), 1],
+    'wim' => [str_repeat('d', 64), 1],
+]);
+$stale->set('name', 'renamed while stale');
+$stale->save();
+$r6 = $row($id4);
+$t->check(
+    'save() of a stale object keeps the hashes another writer stored',
+    str_repeat('a', 64) === $r6['wpmBcdSHA256'] && str_repeat('b', 64) === $r6['wpmSdiSHA256']
+    && str_repeat('c', 64) === $r6['wpmWimSHA256'] && 33 === (int)$r6['wpmWimSize']
+);
+$t->check('the name change was saved', 'renamed while stale' === $r6['wpmName']);
+
 // --- a new row whose second rename fails ----------------------------------------
 $fake2 = new WinpeFakeTransport();
 WinpeStore::useTransport(static function () use ($fake2) {

@@ -68,13 +68,13 @@ class WinpeManagement extends FOGPage
     /**
      * The words for the state of a media row.
      *
-     * @param WinpeMedia $media the row
+     * @param bool $complete whether all three files are recorded
      *
      * @return string
      */
-    private static function _status(WinpeMedia $media): string
+    private static function _status(bool $complete): string
     {
-        return $media->isComplete()
+        return $complete
             ? _('Ready')
             : _('Incomplete: upload all three files');
     }
@@ -122,18 +122,28 @@ class WinpeManagement extends FOGPage
     {
         $data = [];
         $q = self::$DB->link()->prepare(
-            'SELECT `wpmID` FROM `winpeMedia` ORDER BY `wpmName`'
+            'SELECT `wpmID`, `wpmName`, `wpmDescription`, '
+            . '`wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`, '
+            . '`wpmWimSHA256`, `wpmWimSize` '
+            . 'FROM `winpeMedia` ORDER BY `wpmName`'
         );
         $q->execute();
-        $ids = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
         $q->closeCursor();
-        foreach ($ids as $id) {
-            $media = new WinpeMedia((int)$id);
+        foreach ($rows as $row) {
             $data[] = [
-                'id' => (int)$media->get('id'),
-                'name' => (string)$media->get('name'),
-                'description' => (string)$media->get('description'),
-                'status' => self::_status($media)
+                'id' => (int)$row['wpmID'],
+                'name' => (string)$row['wpmName'],
+                'description' => (string)$row['wpmDescription'],
+                'status' => self::_status(
+                    WinpeMedia::valuesComplete(
+                        [
+                            'bcd' => [$row['wpmBcdSHA256'], $row['wpmBcdSize']],
+                            'sdi' => [$row['wpmSdiSHA256'], $row['wpmSdiSize']],
+                            'wim' => [$row['wpmWimSHA256'], $row['wpmWimSize']]
+                        ]
+                    )
+                )
             ];
         }
         header('Content-type: application/json');
@@ -141,23 +151,6 @@ class WinpeManagement extends FOGPage
             HTTPResponseCodes::HTTP_SUCCESS,
             (string)json_encode(['data' => $data], JSON_INVALID_UTF8_SUBSTITUTE)
         );
-    }
-    /**
-     * The name of a file in a label, for each key.
-     *
-     * @param string $key bcd, sdi or wim
-     *
-     * @return string
-     */
-    private static function _fileLabel(string $key): string
-    {
-        switch ($key) {
-            case 'bcd':
-                return _('BCD store (bcd)');
-            case 'sdi':
-                return _('boot.sdi');
-        }
-        return _('boot.wim');
     }
     /**
      * What the form says about the file a key holds now.
@@ -169,17 +162,12 @@ class WinpeManagement extends FOGPage
      */
     private function _fileHelp(string $key, bool $new): string
     {
-        switch ($key) {
-            case 'bcd':
-                $rule = _('The file must be a BCD store: a Windows registry hive that starts with "regf".');
-                break;
-            case 'sdi':
-                $rule = _('The file must be a boot.sdi file that starts with "$SDI0001".');
-                break;
-            default:
-                $rule = _('The file must be a boot.wim file, a Windows image that starts with "MSWIM".');
-        }
-        $text = $rule;
+        $rules = [
+            'bcd' => _('The file must be a BCD store: a Windows registry hive that starts with "regf".'),
+            'sdi' => _('The file must be a boot.sdi file that starts with "$SDI0001".'),
+            'wim' => _('The file must be a boot.wim file, a Windows image that starts with "MSWIM".')
+        ];
+        $text = $rules[$key];
         if (!$new) {
             $hash = (string)$this->obj->get($key . 'SHA256');
             $text .= ' ' . ('' === $hash
@@ -246,7 +234,7 @@ class WinpeManagement extends FOGPage
             $fields[self::makeLabel(
                 $labelClass,
                 $field,
-                self::_fileLabel($key)
+                WinpeStore::label($key)
             )] = self::makeInput(
                 'form-control',
                 $field,
@@ -311,16 +299,31 @@ class WinpeManagement extends FOGPage
             $described[$key] = WinpeStore::describe($local);
         }
         set_time_limit(0);
+        // The stored values now, read fresh, for the files this upload does
+        // not replace and for a rollback.
+        $previous = $media->storedFiles();
+        $cleared = false;
         $session = WinpeStore::transport();
         try {
             WinpeStore::install(
                 $session,
                 WinpeStore::baseDir(),
                 (int)$media->get('id'),
-                $files
+                $files,
+                // After the upload and before the first rename: the row is
+                // incomplete while the folder holds a mixed set.
+                function () use ($media, &$cleared) {
+                    $cleared = true;
+                    if (!$media->clearFiles()->writeFiles()) {
+                        throw new \RuntimeException(
+                            _('Failed to mark the media incomplete before replacing its files.')
+                        );
+                    }
+                }
             );
         } catch (\RuntimeException $e) {
             if (WinpeStore::ROLLBACK_FAILED === $e->getCode()) {
+                // The values stay empty: the folder holds no usable set.
                 $media->clearFiles()->writeFiles();
                 throw new \RuntimeException(
                     $e->getMessage()
@@ -328,11 +331,16 @@ class WinpeManagement extends FOGPage
                     . _('The previous files could not be restored. The media is incomplete. Upload all three files again.')
                 );
             }
+            // The old files are back, so the old values are true again. If
+            // this write fails the row stays incomplete, which is safe.
+            if ($cleared) {
+                $media->recordFiles($previous)->writeFiles();
+            }
             throw $e;
         } finally {
             $session->close();
         }
-        $media->recordFiles($described);
+        $media->recordFiles($previous)->recordFiles($described);
         if (!$media->writeFiles()) {
             $media->clearFiles()->writeFiles();
             throw new \RuntimeException(

@@ -60,6 +60,22 @@ class WinpeMedia extends FOGController
         'createdBy' => 'wpmCreatedBy'
     ];
     /**
+     * The hash and size keys are written on a new row only. After that only
+     * writeFiles() writes them, through its own UPDATE, so a save() of a
+     * name change from an object loaded earlier cannot put stale hashes
+     * back over the hashes of a later upload.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [
+        'bcdSHA256',
+        'bcdSize',
+        'sdiSHA256',
+        'sdiSize',
+        'wimSHA256',
+        'wimSize'
+    ];
+    /**
      * The required fields.
      *
      * @var array
@@ -106,10 +122,28 @@ class WinpeMedia extends FOGController
      */
     public function isComplete(): bool
     {
+        $values = [];
         foreach (WinpeStore::KEYS as $key) {
-            $hash = (string)$this->get($key . 'SHA256');
-            if (1 !== preg_match('/^[0-9a-f]{64}$/', $hash)
-                || (int)$this->get($key . 'Size') < 1
+            $values[$key] = [
+                $this->get($key . 'SHA256'),
+                $this->get($key . 'Size')
+            ];
+        }
+        return self::valuesComplete($values);
+    }
+    /**
+     * The one rule of "complete", for a model or for a row read in a list.
+     *
+     * @param array $values key (bcd, sdi, wim) => [sha256, size]
+     *
+     * @return bool
+     */
+    public static function valuesComplete(array $values): bool
+    {
+        foreach (WinpeStore::KEYS as $key) {
+            if (!isset($values[$key])
+                || 1 !== preg_match('/^[0-9a-f]{64}$/', (string)$values[$key][0])
+                || (int)$values[$key][1] < 1
             ) {
                 return false;
             }
@@ -136,6 +170,28 @@ class WinpeMedia extends FOGController
             $this->set($key . 'Size', (int)$described[$key][1]);
         }
         return $this;
+    }
+    /**
+     * Reads the six stored values from the database now.
+     *
+     * @return array key (bcd, sdi, wim) => [sha256, size]
+     */
+    public function storedFiles(): array
+    {
+        $q = self::$DB->link()->prepare(
+            'SELECT `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, '
+            . '`wpmSdiSize`, `wpmWimSHA256`, `wpmWimSize` '
+            . 'FROM `winpeMedia` WHERE `wpmID` = ?'
+        );
+        $q->execute([(int)$this->get('id')]);
+        $row = $q->fetch(\PDO::FETCH_ASSOC);
+        $q->closeCursor();
+        $row = is_array($row) ? $row : [];
+        return [
+            'bcd' => [(string)($row['wpmBcdSHA256'] ?? ''), (int)($row['wpmBcdSize'] ?? 0)],
+            'sdi' => [(string)($row['wpmSdiSHA256'] ?? ''), (int)($row['wpmSdiSize'] ?? 0)],
+            'wim' => [(string)($row['wpmWimSHA256'] ?? ''), (int)($row['wpmWimSize'] ?? 0)]
+        ];
     }
     /**
      * Empties every hash and size, which makes the row incomplete.

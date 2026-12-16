@@ -3590,7 +3590,7 @@ abstract class FOGPage extends FOGBase
                         $destfile,
                         self::formatTime('now', 'Ymd_His')
                     );
-                    self::tftpSession();
+                    self::$FOGSSH->connectTftp();
                     if (!self::$FOGSSH->exists($backuppath)) {
                         self::$FOGSSH->sftp_mkdir($backuppath);
                     }
@@ -3676,39 +3676,6 @@ abstract class FOGPage extends FOGBase
                 ]
             ));
         }
-    }
-    /**
-     * Opens the SFTP session to the TFTP host, as the storage account.
-     *
-     * The Kernel Update path and the WinPE media upload write boot files
-     * through it: FOG_TFTP_FTP_USERNAME and FOG_TFTP_FTP_PASSWORD, to
-     * FOG_TFTP_HOST. The shared self::$FOGSSH is left connected.
-     *
-     * @throws \Exception when the session cannot open
-     *
-     * @return \FOG\Net\FOGSSH the connected session
-     */
-    public static function tftpSession()
-    {
-        $keys = [
-            'FOG_TFTP_FTP_PASSWORD',
-            'FOG_TFTP_FTP_USERNAME',
-            'FOG_TFTP_HOST'
-        ];
-        list(
-            $tftpPass,
-            $tftpUser,
-            $tftpHost
-        ) = self::getSetting($keys);
-        self::$FOGSSH->username = $tftpUser;
-        self::$FOGSSH->password = $tftpPass;
-        self::$FOGSSH->host = $tftpHost;
-        // The TFTP host is not a storage node: it has no per-node
-        // port, so this stays on the global FOG_SSH_PORT.
-        if (!self::$FOGSSH->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
-        }
-        return self::$FOGSSH;
     }
     /**
      * Reads the first $len bytes of a file, for magic-number checks.

@@ -313,6 +313,39 @@ class FOGSSH
         return $this;
     }
     /**
+     * Connects to the TFTP host as the storage account.
+     *
+     * The Kernel Update path and the WinPE media upload write boot files
+     * through it: FOG_TFTP_FTP_USERNAME and FOG_TFTP_FTP_PASSWORD, to
+     * FOG_TFTP_HOST. The TFTP host is not a storage node: it has no
+     * per-node port, so this stays on the global FOG_SSH_PORT.
+     *
+     * @throws \Exception when the session cannot open
+     *
+     * @return self the connected session
+     */
+    public function connectTftp()
+    {
+        list(
+            $tftpPass,
+            $tftpUser,
+            $tftpHost
+        ) = FOGCore::getSetting(
+            [
+                'FOG_TFTP_FTP_PASSWORD',
+                'FOG_TFTP_FTP_USERNAME',
+                'FOG_TFTP_HOST'
+            ]
+        );
+        $this->data['username'] = $tftpUser;
+        $this->data['password'] = $tftpPass;
+        $this->data['host'] = $tftpHost;
+        if (!$this->connect()) {
+            throw new \Exception(_('Unable to connect to ssh'));
+        }
+        return $this;
+    }
+    /**
      * Returns the ssh error
      *
      * @param mixed $data the data info
