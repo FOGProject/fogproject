@@ -13224,10 +13224,20 @@ class Route extends FOGBase
             (int)$class->get('id')
         );
         if (null !== $error) {
+            // The errors[] entry in the shape _sendDuplicate() uses, so a
+            // client that reads errors[].field on resource.duplicate finds
+            // `ip` here too.
             self::setErrorMessage(
                 $error,
                 HTTPResponseCodes::HTTP_CONFLICT,
-                ['code' => 'resource.duplicate']
+                [
+                    'code' => 'resource.duplicate',
+                    'errors' => [[
+                        'field' => 'ip',
+                        'code' => 'resource.duplicate',
+                        'message' => _('This value is already in use')
+                    ]]
+                ]
             );
         }
     }

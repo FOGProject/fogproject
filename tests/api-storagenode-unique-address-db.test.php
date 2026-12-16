@@ -74,6 +74,11 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         $out = json_decode($r['body'], true) ?: [];
         $t->check("$label: create with '$ip' answers 409 (got {$r['status']})", 409 === $r['status']);
         $t->check("$label: create with '$ip' names the other node", $message === ($out['error'] ?? null));
+        $t->check(
+            "$label: create with '$ip' puts ip in errors as resource.duplicate",
+            'ip' === ($out['errors'][0]['field'] ?? null)
+            && 'resource.duplicate' === ($out['errors'][0]['code'] ?? null)
+        );
         $t->check("$label: create with '$ip' adds no row", 2 === $count());
     }
     // Control: a free address is created.

@@ -3357,6 +3357,7 @@ class OpenAPI extends FOGBase
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
+                    . self::_nodeAddressTaken($class)
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here
@@ -3418,6 +3419,7 @@ class OpenAPI extends FOGBase
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
+                            . self::_nodeAddressTaken($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -5289,6 +5291,26 @@ class OpenAPI extends FOGBase
             . '(`mac`, `primac` or `macs`) in `errors`. The MAC is not '
             . 'moved and nothing is written. A MAC this host already owns '
             . 'is not refused.');
+    }
+    /**
+     * The sentence a storage node write adds for an address another node
+     * holds (#2965). It starts with a space, to follow the text before it,
+     * and is empty for every other class.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _nodeAddressTaken($class)
+    {
+        if ('storagenode' !== $class) {
+            return '';
+        }
+        return ' ' . _('An `ip` that another storage node already uses '
+            . '(compared without case or surrounding spaces) answers '
+            . '`resource.duplicate`, with `ip` in `errors`; the message '
+            . 'names that node. Nothing is written. A node keeps its own '
+            . 'address on update.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
