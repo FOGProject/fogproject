@@ -98,6 +98,29 @@ $t->check('siteNodes keeps only group nodes, ascending', [5, 9] === array_keys($
 // SnapinClient: lowest id site node in the group wins.
 $pick = SnapinClient::siteNode($snapin, '10.1.1.1', true, legacyIo([9, 5], [5, 9], $all));
 $t->check('client: site node in group is picked, lowest id', $pick === $n5);
+// The pick names the node in the URL the client downloads from. json()
+// never builds one (StorageNode declares $location_url, so its
+// property_exists() guard is always true): without this the client gets ''
+// and downloads from the server, and the site pick does nothing.
+// Read through get_object_vars(): other test files declare stub
+// FOG\Items\StorageNode classes, and the tests phpstan pass resolves the name
+// to one without the property.
+$urlOf = function ($node) {
+    return get_object_vars($node)['location_url'] ?? null;
+};
+$t->check(
+    'client: the site pick carries the node URL',
+    'https://10.0.0.5/fog' === $urlOf($pick)
+);
+$t->check(
+    'client: an http pick carries an http URL',
+    'http://10.0.0.5/fog' === $urlOf(SnapinClient::siteNode(
+        $snapin,
+        '10.1.1.1',
+        false,
+        legacyIo([5], [5], $all)
+    ))
+);
 
 // A site node outside the snapin's groups is ignored.
 $pick = SnapinClient::siteNode($snapin, '10.1.1.1', true, legacyIo([3], [5, 9], $all));

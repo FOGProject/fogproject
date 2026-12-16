@@ -74,6 +74,16 @@ class SnapinClient extends FOGClient
             ) {
                 continue;
             }
+            // The URL the client downloads from. json() never builds it:
+            // StorageNode declares $location_url, so its property_exists()
+            // guard is always true and a master pick sends '' (the client
+            // then uses its own server). A site pick must name the node.
+            $node->location_url = sprintf(
+                '%s://%s/%s',
+                $https ? 'https' : 'http',
+                self::urlHost(trim((string)$node->get('ip'))),
+                trim((string)$node->get('webroot'), '/')
+            );
             return $node;
         }
         return null;
