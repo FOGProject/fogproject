@@ -113,7 +113,7 @@ $t->check(
 $t->check(
     'the list row carries data-bootfiles and the script reads it back into the checkbox',
     false !== strpos(bootMethodBody($pageSrc, 'netscopes'), "' data-bootfiles=\"' . (\$r['bootFiles'] ? 1 : 0)")
-    && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "'storageNodeIDs', 'bootFiles']")
+    && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "'storageNodeIDs', 'bootFiles',\n      'storageGroupID']")
     && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "\$('#scope-bootFiles').prop('checked', row.bootFiles === '1')")
 );
 
@@ -167,6 +167,16 @@ $t->check(
 $t->check(
     'an explicit node list is the M of the count',
     'Yes (1 of 3 nodes ready)' === $cell->invoke($page, ['storageNodeIDs' => [4, 5, 6]] + $scope, $siteNodes, $addr, [6])
+);
+$t->check(
+    'a group scope counts the group nodes, not the network: group [4, 5] with 5 ready is Yes (1 of 2 nodes ready) (*)',
+    'Yes (1 of 2 nodes ready)' === $cell->invoke(
+        $page,
+        ['storageGroupID' => 3, 'storageGroupNodeIDs' => [4, 5], 'network' => '10.50.0.0'] + $scope,
+        $siteNodes,
+        [],
+        [5]
+    )
 );
 $t->check(
     'with no count (the read failed or the table is missing) the cell says Yes alone, never an error',
