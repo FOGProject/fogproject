@@ -90,10 +90,31 @@ _nodeIdentityResponseOk() {
     '
 }
 
+# Lets the node's web server read the node key (#2988, ADR 0062). The web
+# server sends the node's web-path writes (boot arm, boot token, snapin start,
+# task bind) to the master as ops signed with this key, so it must read it.
+# Tom approved this on 2026-12-16 (option A): a break-in through the web server
+# could already write those tables before #2988, and the master still accepts
+# each op only for the node's own rows. Directory 0750, key 0640, both root and
+# the primary group of the web user. Returns non-zero when the user or a step
+# fails; the key stays as it was then.
+#
+# $1 the key file; $2 the web user ($apacheuser)
+_nodeKeyWebReadable() {
+    local keyfile=$1 webuser=$2 group
+    [[ -n $webuser && -s $keyfile ]] || return 1
+    group=$(id -gn "$webuser" 2>/dev/null) || return 1
+    [[ -n $group ]] || return 1
+    chgrp "$group" "$(dirname "$keyfile")" "$keyfile" 2>/dev/null || return 1
+    chmod 0750 "$(dirname "$keyfile")" 2>/dev/null || return 1
+    chmod 0640 "$keyfile" 2>/dev/null || return 1
+}
+
 # Make this node's report key and tell the master about it (#2974, ADR 0059).
 #
 # A storage node signs its archive and restore reports with an EC P-256 key.
-# The key is made once, root-only (0600), at /etc/fog/pki/node/identity.key, and
+# The key is made once at /etc/fog/pki/node/identity.key, readable by root and
+# the web user's group (0640, #2988: _nodeKeyWebReadable below), and
 # a key that is there is kept. The public half goes to nodecert.php as
 # type=identity, with the same HMAC and the same source address as a certificate
 # request. The master trusts the first key of a node record. A different key
@@ -128,6 +149,10 @@ _enrollNodeIdentity() {
             return 1
         fi
     fi
+    # Every run, for a key made by an older installer too. A failure only
+    # warns: the services, which run as root, still sign.
+    _nodeKeyWebReadable "$keyfile" "${apacheuser:-}" \
+        || echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."
     pub=$(openssl pkey -in "$keyfile" -pubout 2>>"$errlog") || return 1
     [[ -n $pub ]] || return 1
     # The fingerprint the master will answer with: SHA-256 of the DER key, hex.
