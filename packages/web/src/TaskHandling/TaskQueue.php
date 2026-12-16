@@ -33,6 +33,7 @@ use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareHold;
+use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
 
@@ -1083,11 +1084,40 @@ class TaskQueue extends TaskingElement
         // ties a manifest to a capture.
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
-        $this->Image
+        $generationSaved = $this->Image
             ->set(
                 'deployed',
                 self::niceDate()->format('Y-m-d H:i:s')
             )->save();
+        // The upload is in the image folder and the new generation is saved:
+        // the newest-copy flag the Complete save wrote as 2 (landing) is now
+        // 1 (landed), and only then may the replicator hand the source back
+        // (#2961, ADR 0060). A capture into the primary group wrote no flag,
+        // and the conditional UPDATE changes nothing. A throw above leaves
+        // the 2 for the revert in checkout(). A failure of this write is not
+        // fatal: the move cannot be run twice, and a 2 left in place only
+        // keeps the branch as the source. save() returns false on a database
+        // error and does not throw: the generation is then unchanged, and a 1
+        // would let handBack() match the old generation, so the 2 stays.
+        try {
+            if (!$generationSaved) {
+                throw new \RuntimeException('the image generation was not saved');
+            }
+            ImageSource::landed(
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('storagegroupID')
+            );
+        } catch (\Throwable $e) {
+            Audit::markOutcome(
+                Audit::PARTIAL,
+                sprintf(
+                    '%s: %s',
+                    // Untranslated, as above.
+                    'Image captured; the newest-copy flag stays landing',
+                    $e->getMessage()
+                )
+            );
+        }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
         try {
@@ -1217,6 +1247,17 @@ class TaskQueue extends TaskingElement
                     $updateFields['deployed'] = self::$Host->get('deployed');
                 }
             }
+            // A capture lands on a node that can take it, or FOS retries and
+            // the upload stays in dev/<mac> (#2961). Nothing is written yet.
+            // The group of that node is the group that will hold the newest
+            // copy (ImageSource, ADR 0060).
+            $isCapture = !$isDeploy && $this->Task->isCapture();
+            $landGroup = 0;
+            $promoted = null;
+            if ($isCapture) {
+                ImageSource::assertLandable($this->StorageNode);
+                $landGroup = (int)$this->StorageNode->get('storagegroupID');
+            }
             // What the task was, so a capture whose upload cannot be moved
             // can be put back below.
             $previousState = $this->Task->get('stateID');
@@ -1246,8 +1287,20 @@ class TaskQueue extends TaskingElement
             if (!Outbox::transition(
                 $this->Task,
                 Outbox::TASK_COMPLETED,
-                function () {
-                    return $this->Task->save();
+                function () use ($isCapture, $landGroup, &$promoted) {
+                    $saved = $this->Task->save();
+                    // The newest-copy flag is written in the transaction that
+                    // completes the capture task, so a task is never Complete
+                    // with the flag missing, and a flag is never written for a
+                    // task that did not complete (#2961). A throw rolls both
+                    // back.
+                    if ($saved && $isCapture) {
+                        $promoted = ImageSource::promote(
+                            (int)$this->Image->get('id'),
+                            $landGroup
+                        );
+                    }
+                    return $saved;
                 }
             )) {
                 throw new \Exception(_('Failed to update Task'));
@@ -1258,10 +1311,32 @@ class TaskQueue extends TaskingElement
             // task goes back to what it was and FOS gets the error, so the
             // retry finds an active task with nothing else done. A task left
             // Complete with the image still in dev/ would lose the capture.
-            if (!$isDeploy && $this->Task->isCapture()) {
+            if ($isCapture) {
                 try {
                     $this->_moveUpload();
                 } catch (\Throwable $e) {
+                    // The capture did not land: the flag goes back first,
+                    // while it is still what promote() left (#2961). A
+                    // failure here is logged and does not stop the task
+                    // from being put back.
+                    if (null !== $promoted) {
+                        try {
+                            ImageSource::revert(
+                                (int)$this->Image->get('id'),
+                                $promoted['group'],
+                                $landGroup,
+                                $promoted['flag']
+                            );
+                        } catch (\Throwable $revertError) {
+                            self::logFault(
+                                sprintf(
+                                    'The newest-copy flag of image %d could not be put back: %s',
+                                    (int)$this->Image->get('id'),
+                                    $revertError->getMessage()
+                                )
+                            );
+                        }
+                    }
                     $this->Task
                         ->set('pct', $previousPct)
                         ->set('percent', $previousPercent)
@@ -1297,6 +1372,21 @@ class TaskQueue extends TaskingElement
                         throw new \Exception($msg, 0, $e);
                     }
                     throw $e;
+                }
+                // The node's group is not one of the image's groups (a
+                // Location plugin's node, say): the capture landed, and no
+                // flag moved, so replication does not copy it (#2961).
+                // Untranslated, as for the other PARTIAL texts of this file
+                // (ADR 0021).
+                if (null === $promoted) {
+                    Audit::markOutcome(
+                        Audit::PARTIAL,
+                        sprintf(
+                            'Image captured on node %s in storage group %s, which is not one of the image\'s storage groups; it is not replicated',
+                            (string)$this->StorageNode->get('name'),
+                            (string)$landGroup
+                        )
+                    );
                 }
             }
             // From here the task is Complete and FOS gets '##' whatever

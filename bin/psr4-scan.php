@@ -160,6 +160,11 @@ const TABLE = [
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
     'ImageIntegrity' => 'Util',
+    // The group that holds the newest copy of an image, and the checks
+    // around it (#2961). Static, and it extends FOGBase only for the
+    // database handle, so no RULES ancestry rule places it. Util, beside
+    // ImageIntegrity, whose capture-state set it reuses.
+    'ImageSource' => 'Util',
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,
     // so no RULES ancestry rule places it. Util for the same reason as

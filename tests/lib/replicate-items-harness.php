@@ -123,8 +123,25 @@ final class ReplicateItemsHarness
             . "function ftp_pwd(\$link) { return \$link->pwdStub(); }\n"
             . "class Route {\n"
             . "    public static \$nodes = [];\n"
-            . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
-            . "    public static function getItem(\$c, \$id) { return self::\$nodes[\$id] ?? null; }\n"
+            // $items: the rows getList('image', ...) answers (#2961). $filter:
+            // true to apply the storagegroupID and isMaster filters of a node
+            // list, as the real router does; off, every node is answered.
+            . "    public static \$items = [];\n"
+            . "    public static \$filter = false;\n"
+            . "    public static function getList(\$c, \$f) {\n"
+            . "        if ('image' === \$c) { return self::\$items; }\n"
+            . "        \$out = array_values(self::\$nodes);\n"
+            . "        if (!self::\$filter) { return \$out; }\n"
+            . "        return array_values(array_filter(\$out, function (\$n) use (\$f) {\n"
+            . "            if (isset(\$f['storagegroupID']) && !in_array(\$n->storagegroupID, (array)\$f['storagegroupID'])) { return false; }\n"
+            . "            if (!empty(\$f['isMaster']) && !\$n->isMaster) { return false; }\n"
+            . "            return true;\n"
+            . "        }));\n"
+            . "    }\n"
+            . "    public static function getItem(\$c, \$id) {\n"
+            . "        if ('storagegroup' === \$c) { return (object)['id' => \$id, 'name' => 'Group' . \$id]; }\n"
+            . "        return self::\$nodes[\$id] ?? null;\n"
+            . "    }\n"
             . "}\n"
             // The due mark of a recopied image (#2429): the SQL runs in
             // tests/image-integrity-db.test.php.
@@ -203,6 +220,47 @@ final class ReplicateItemsHarness
             . "        return self::\$owners[\$ip] ?? null;\n"
             . "    }\n"
             . "}\n"
+            // The newest-copy rules of an image (#2961, ADR 0060): which
+            // groups a capture is pending into, and which group is the
+            // source. The SQL runs in tests/image-source-db.test.php. A test
+            // sets $pending['<imageID>'] to group ids and $source['<imageID>']
+            // to the source group (absent: the sending group is the source).
+            // $queue holds answers for pushAllowed() in order, to flip it
+            // between the compare and the launch. $asked records each call.
+            . "class ImageSource {\n"
+            . "    public static \$pending = [];\n"
+            . "    public static \$source = [];\n"
+            . "    public static \$queue = [];\n"
+            . "    public static \$asked = [];\n"
+            // The branch sender rules (D6): \$primary is the primary group;
+            // the sender is \$source[image] when it is not the primary.
+            // \$handBacks records each handBack() call; \$handBackResult is
+            // what it answers.
+            . "    public static \$primary = 1;\n"
+            . "    public static \$handBacks = [];\n"
+            . "    public static \$handBackResult = true;\n"
+            . "    public static function branchHubGroupID(int \$i, int \$g) { return \$g === (self::\$source[\$i] ?? self::\$primary) && \$g !== self::\$primary ? self::\$primary : 0; }\n"
+            . "    public static function isBranchSender(int \$i, int \$g) { return self::branchHubGroupID(\$i, \$g) > 0; }\n"
+            . "    public static function sendsToHubOnly(int \$i, int \$from, int \$target) { \$hub = self::branchHubGroupID(\$i, \$from); return \$hub > 0 && \$target !== \$hub; }\n"
+            // \$landing[image] = true is the flag at 2 (landing): the real
+            // handBack() clears only a 1, so it answers false (the SQL runs
+            // in tests/image-source-db.test.php).
+            . "    public static \$landing = [];\n"
+            // \$stuck[image] is the row stuckLanding() answers (group, name,
+            // node, since). Absent: no stuck landing. The SQL runs in
+            // tests/image-source-db.test.php.
+            . "    public static \$stuck = [];\n"
+            . "    public static function stuckLanding(int \$i) { return self::\$stuck[\$i] ?? null; }\n"
+            . "    public static function handBack(int \$i, int \$g, int \$gen) { self::\$handBacks[] = [\$i, \$g, \$gen]; return self::\$handBackResult && empty(self::\$landing[\$i]); }\n"
+            . "    public static function pendingCaptureGroupIDs(\$imageID) { return self::\$pending[\$imageID] ?? []; }\n"
+            . "    public static function pushAllowed(int \$imageID, int \$target, int \$from) {\n"
+            . "        self::\$asked[] = [\$imageID, \$target, \$from];\n"
+            . "        if (self::\$queue) { return array_shift(self::\$queue); }\n"
+            . "        if (\$from !== (self::\$source[\$imageID] ?? \$from)) { return false; }\n"
+            . "        if (self::sendsToHubOnly(\$imageID, \$from, \$target)) { return false; }\n"
+            . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
+            . "    }\n"
+            . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
             . "}\n"
@@ -269,6 +327,9 @@ final class ReplicateItemsHarness
             . "    public \$startedLogs = [];\n"
             . "    public function getPID(\$p) { return 0; }\n"
             . "    public function killTasking(\$i, \$t, \$n) { }\n"
+            // Each stopTransfers() call (#2961): [type, key, index].
+            . "    public \$stopped = [];\n"
+            . "    protected function stopTransfers(\$t, \$n, ?int \$i = null) { \$this->stopped[] = [\$t, \$n, \$i]; }\n"
             . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n, \$runAs = null, \$stdin = null) {\n"
             . "        \$this->startedRunAs[] = \$runAs;\n"
             . "        if (false === \$this->startReturn) { \$this->startFailure = \$this->startReason; return false; }\n"

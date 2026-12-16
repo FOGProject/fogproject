@@ -1,0 +1,103 @@
+<?php
+/**
+ * The master of the group that holds the newest copy builds the manifest
+ * (#2961, ADR 0060).
+ *
+ * THE RISK. After a capture lands on a group that is not the image's primary
+ * group, the primary group's master still held the right to record the
+ * manifest, and the master that holds the new copy did not. The first
+ * verification would then compare the new files with the OLD generation's
+ * manifest, or record the old copy's. This runs the REAL
+ * ImageVerify::_verifyImage() (lifted by FogTestHarness::liftMethod into a
+ * class with stubbed neighbors) and reads the $canBuild it hands to
+ * serveImage(). The newest-copy rules are stubbed (their SQL runs in
+ * tests/image-source-db.test.php): the source group of image 7 is a variable.
+ *
+ * The cases, for image 7 whose source is group 2:
+ *  - the master of group 2: canBuild
+ *  - the master of group 1 (primary, not the source): not
+ *  - a non-master of group 2: not
+ *  - the source is group 1 again (no flag): the master of group 1 builds
+ *  - an invalid image path (no folder): never
+ *
+ * Usage: php tests/image-verify-can-build.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('image-verify-can-build');
+
+$verify = dirname(__DIR__) . '/packages/web/src/Service/ImageVerify.php';
+
+eval(
+    'namespace FOGTest;'
+    . 'class Image {'
+    . '  public function __construct($id) { }'
+    . '  public function isValid() { return true; }'
+    . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7"][$f] ?? ""; }'
+    . '}'
+    . 'class ImageIntegrity { public static function isBeingCaptured($id) { return false; } }'
+    . 'class ImageSource {'
+    . '  public static $source = 2;'
+    . '  public static function isSource($group, $image) { return $group === self::$source; }'
+    . '}'
+    . 'class ImageVerificationManager { }'
+    . 'class ImageManifestFileManager { }'
+    . 'class Probe {'
+    . '  public static $canBuild = null; public static $folder = "/f";'
+    . '  public static function outall($s) { }'
+    . '  public static function getSetting($k) { return 1; }'
+    . '  public static function imageFolder($root, $path) { return self::$folder; }'
+    . '  public static function currentGeneration($id) { return 3; }'
+    . '  public static function withSlot($serve, $max, $name) { return $serve(); }'
+    // #2974: _verifyImage() takes its manifest writer from archiveWrites().
+    . '  public static function archiveWrites(array $ids) {'
+    . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
+    . '  }'
+    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild) { self::$canBuild = $canBuild; return null; }'
+    . FogTestHarness::liftMethod($verify, '_verifyImage')
+    . '}'
+);
+
+/**
+ * Runs _verifyImage() for a node and answers the canBuild it passed on.
+ *
+ * @param int    $groupID  The node's group.
+ * @param int    $isMaster 1 for a master node.
+ * @param string|null $folder The folder imageFolder() answers, null for none.
+ *
+ * @return bool|null
+ */
+function canBuildFor($groupID, $isMaster, ?string $folder = '/f')
+{
+    \FOGTest\Probe::$canBuild = null;
+    \FOGTest\Probe::$folder = $folder;
+    $node = (object)[
+        'id' => 9, 'name' => 'n', 'ftppath' => '/images', 'isMaster' => $isMaster,
+        'storagegroupID' => $groupID
+    ];
+    (new \FOGTest\Probe())->_verifyImage($node, 7);
+    return \FOGTest\Probe::$canBuild;
+}
+
+$t = new FogChecks();
+
+\FOGTest\ImageSource::$source = 2;
+$t->check('1: the master of the group that holds the newest copy builds', true === canBuildFor(2, 1));
+$t->check('2: the master of the primary group, which is not the source, does not', false === canBuildFor(1, 1));
+$t->check('3: a node of the source group that is not a master does not', false === canBuildFor(2, 0));
+\FOGTest\ImageSource::$source = 1;
+$t->check('4: no flag: the master of the primary group builds, as before', true === canBuildFor(1, 1));
+$t->check('4b: no flag: the master of another group does not', false === canBuildFor(2, 1));
+$t->check('5: an image path that is not valid never builds', false === canBuildFor(1, 1, null));
+
+$t->finish();

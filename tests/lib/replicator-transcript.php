@@ -176,6 +176,32 @@ class Image
     {
         return in_array($itemID, Scenario::$primary);
     }
+    /**
+     * Is the group the one the item is copied from? An image names this
+     * method in its descriptor (#2961). With no newest-copy flag the source
+     * is the primary group, so the transcript is the one it always was.
+     *
+     * @param int $groupID The group.
+     * @param int $itemID  The item.
+     *
+     * @return bool
+     */
+    public static function isReplicationSource($groupID, $itemID)
+    {
+        return self::getPrimaryGroup($groupID, $itemID);
+    }
+    /**
+     * The group the item is copied from. 0: no flag is set, so the log says
+     * the group is not the primary group, as it always did.
+     *
+     * @param int $itemID The item.
+     *
+     * @return int
+     */
+    public static function replicationSourceGroupID($itemID)
+    {
+        return 0;
+    }
 }
 
 /**
@@ -398,6 +424,19 @@ abstract class FOGService
                 ? ''
                 : ' transferLog=' . basename($this->transferLogPath)
         );
+    }
+    /**
+     * Stops the running transfers of an item (#2961). The pass has none
+     * here, and the call writes nothing, so the transcript is unchanged.
+     *
+     * @param string   $itemType The item type.
+     * @param string   $procKey  The item's key.
+     * @param int|null $index    One transfer, or null for every one.
+     *
+     * @return void
+     */
+    protected function stopTransfers($itemType, $procKey, ?int $index = null)
+    {
     }
     /**
      * The master's own pin (ADR 0046, step 2), tested in

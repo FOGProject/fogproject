@@ -14,7 +14,7 @@
 use FOG\Net\NodeRegisterEndpoint;
 
 /**
- * A storage node has no right to write its own record (#2987, ADR 0060). The
+ * A storage node has no right to write its own record (#2987, ADR 0061). The
  * installer of a node posts what it wants, as JSON, to this endpoint:
  * newNode and nodePass carry an HMAC keyed with the storage password
  * (X-FOG-Node-Time, X-FOG-Node-Nonce, X-FOG-Node-Mac). nodeIp is signed with

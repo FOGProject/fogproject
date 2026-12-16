@@ -3,10 +3,10 @@
 ## Status
 
 accepted, 2026-12-16, on the maintainer's approval of the plan for #2988. It
-completes the grant narrowing that ADR 0060 (#2987) left for part 2.
+completes the grant narrowing that ADR 0061 (#2987) left for part 2.
 
-This amends ADR 0059 and ADR 0060. It closes the "Other node writes" gap of
-ADR 0059. It replaces decision D8 of ADR 0060: the sync stamps are no longer a
+This amends ADR 0059 and ADR 0061. It closes the "Other node writes" gap of
+ADR 0059. It replaces decision D8 of ADR 0061: the sync stamps are no longer a
 direct write.
 
 ## Context
@@ -189,7 +189,7 @@ A stolen node can still:
   scope node) also fails closed on `bootToken`, and the machine boots without
   a token;
 - register a new record at its own address, change its own credentials and its
-  own pin (ADR 0060).
+  own pin (ADR 0061).
 
 `SELECT` on the database stays for 1.8. The `globalSettings` table holds
 secrets beside ordinary settings, so narrowing the read needs a node settings
@@ -202,7 +202,7 @@ operation and a per-table `SELECT`. #2998 tracks it.
     its writes are dropped with a log line.
   - `FOG_WEB_HOST` is the IP address of the main server (the installer
     default). A host name gets no pin, so the node cannot sign its reports.
-  - The main server holds a pin for its own key on its record (ADR 0060).
+  - The main server holds a pin for its own key on its record (ADR 0061).
   - The node key is enrolled (ADR 0059). A node that has no enrolled key
     reports nothing: its Image Verify, Storage Sync, software cache and
     multicast results are not recorded, with one log line an hour.

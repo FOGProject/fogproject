@@ -473,7 +473,13 @@ class Image extends StubModel
      */
     public function getPrimaryStorageGroup()
     {
-        return new StorageGroup(['id' => 1, 'name' => 'default', 'primary' => true]);
+        return new StorageGroup(
+            [
+                'id' => (int)($this->data['primaryGroupID'] ?? 1),
+                'name' => 'default',
+                'primary' => true,
+            ]
+        );
     }
 }
 
@@ -577,8 +583,15 @@ class StorageGroup extends StubModel
     public function getMasterStorageNode()
     {
         self::$picked[] = 'master@group' . (int)$this->get('id');
-        return new StorageNode(1);
+        return new StorageNode((int)(self::$masters[(int)$this->get('id')] ?? 1));
     }
+    /**
+     * The master node of each group as a scenario sets it: group id => node
+     * id. A group with no entry has node 1 as its master.
+     *
+     * @var array
+     */
+    public static $masters = [];
     /**
      * Each pick, in order: 'optimal:<image id or none>@group<id>' or
      * 'master@group<id>'. A scenario reads it to see which getter ran.
@@ -2343,6 +2356,22 @@ class StorageNode extends StubModel
             }
         }
         parent::__construct($found);
+    }
+    /**
+     * Reads a field. `online` is the probe the real node answers (#2961):
+     * a row that does not name it is online, and a row with 'online' => 0 is
+     * a master that does not answer.
+     *
+     * @param string $key the field to read
+     *
+     * @return mixed
+     */
+    public function get($key = '')
+    {
+        if ('online' === $key && !array_key_exists('online', $this->data)) {
+            return 1;
+        }
+        return parent::get($key);
     }
     /**
      * The load of each node as a scenario sets it: node id => load. A node

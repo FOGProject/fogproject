@@ -239,7 +239,27 @@ abstract class BootMenuBase extends FOGBase
                 if ($Task->isCapture()
                     || $TaskType->isCapture()
                 ) {
-                    $StorageGroup = $Image->getPrimaryStorageGroup();
+                    // A capture goes to the master of the host's site, when
+                    // that master is in one of the image's groups, and
+                    // otherwise to the master of the image's primary group
+                    // (#2961). The task records the site's group, so check-out
+                    // finds the same node. When the capture lands, that group
+                    // holds the newest copy and replication copies from it
+                    // (ImageSource, ADR 0060). A node a plugin set in the
+                    // first hook wins, as for a deploy.
+                    $captureHit = null;
+                    if (!$StorageNode || !$StorageNode->isValid()) {
+                        $captureHit = self::captureSiteMaster(
+                            $Image,
+                            (string)self::$remoteaddr,
+                            self::$Host
+                        );
+                    }
+                    if ($captureHit) {
+                        list($StorageGroup, $StorageNode) = $captureHit;
+                    } else {
+                        $StorageGroup = $Image->getPrimaryStorageGroup();
+                    }
                     $getter = 'getMasterStorageNode';
                 }
                 if ($TaskType->isMulticast()) {
@@ -260,8 +280,9 @@ abstract class BootMenuBase extends FOGBase
                 // mounts `storage=` once, so a client on a remote site must
                 // get its site's node now: it cannot move later without
                 // crossing the WAN. Only an imaging deploy takes it (the
-                // overflow gate below): capture and multicast use the master,
-                // and a debug, wipe or inventory boot keeps today's node.
+                // overflow gate below): capture and multicast use a master
+                // (captureSiteMaster() for a capture, #2961), and a debug,
+                // wipe or inventory boot keeps today's node.
                 $scopeNodeID = 0;
                 if ((!$StorageNode || !$StorageNode->isValid())
                     && 'getOptimalStorageNode' === $getter
@@ -609,12 +630,60 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The master of the host's site that a capture goes to (#2961).
+     *
+     * The scope that holds the address, or the one the host is pinned to,
+     * has a set of site nodes. The first of them, lowest id first, that is
+     * enabled, a master and online, and whose group is one of the image's
+     * groups, takes the capture. A site node that is not a master, a master
+     * that is down, or a master of a group the image lacks is skipped. The
+     * caller falls back to the master of the image's primary group when none
+     * qualifies.
+     *
+     * @param Image     $Image the image to capture
+     * @param string    $ip    the booting client's address
+     * @param Host|null $Host  the booting host when known: the scope it is
+     *                         pinned to wins (#2959)
+     *
+     * @return array|null [StorageGroup, StorageNode], null when there is no
+     *                    site master to use
+     */
+    public static function captureSiteMaster(
+        Image $Image,
+        string $ip,
+        ?Host $Host = null
+    ): ?array {
+        $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
+        if ([] === $siteNodeIDs) {
+            return null;
+        }
+        $imageGroups = array_map('intval', (array)$Image->get('storagegroups'));
+        foreach ($siteNodeIDs as $nodeID) {
+            $node = new StorageNode($nodeID);
+            if (!$node->isValid()
+                || 1 !== (int)$node->get('isEnabled')
+                || 1 !== (int)$node->get('isMaster')
+                || !$node->get('online')
+            ) {
+                continue;
+            }
+            $groupID = (int)$node->get('storagegroupID');
+            if (!in_array($groupID, $imageGroups, true)) {
+                continue;
+            }
+            return [new StorageGroup($groupID), $node];
+        }
+        return null;
+    }
+
+    /**
      * The site node for a task, when its type takes one.
      *
      * The one gate for "this boot takes a site node": an imaging task that
      * is not a capture (Task or TaskType) and not multicast. Capture and
-     * multicast use the master; a debug, wipe or inventory boot keeps
-     * today's node. getTasking() and service/hostinfo.php both call this.
+     * multicast use a master (captureSiteMaster() for a capture, #2961); a
+     * debug, wipe or inventory boot keeps today's node. getTasking() and
+     * service/hostinfo.php both call this.
      *
      * @param object $Task     the host's task
      * @param object $TaskType the task's type

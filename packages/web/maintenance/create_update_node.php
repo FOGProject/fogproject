@@ -385,7 +385,7 @@ function holdsAddress($ip)
 /**
  * Asks the main server to do a command, when this is a storage node install.
  *
- * #2987, ADR 0060. A storage node has no right to write its own record in
+ * #2987, ADR 0061. A storage node has no right to write its own record in
  * nfsGroupMembers, so its installer asks the main server, which checks the
  * proof and the source address (service/noderegister.php). The main server
  * itself writes the database directly, as it always did: null is returned and

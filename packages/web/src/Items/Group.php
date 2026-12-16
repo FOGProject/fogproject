@@ -33,6 +33,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImageSource;
 
 /**
  * Main class for group objects.
@@ -2093,6 +2094,17 @@ class Group extends FOGController
                             _('%s can only be run on one host at a time'),
                             $TaskType->name
                         )
+                    );
+                }
+                // Two captures of one image write one folder (#2961). The
+                // host's own capture, which this call may replace, is not a
+                // conflict. Refused before the cancels below, so it changes
+                // nothing.
+                if ($TaskType->isCapture) {
+                    ImageSource::assertNoOtherCapture(
+                        (int)$Image->get('id'),
+                        (string)$Image->get('name'),
+                        (int)reset($hostids)
                     );
                 }
                 // Under Require Verified a deploy needs a verified copy in one

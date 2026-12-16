@@ -107,7 +107,7 @@ class MasterPin extends FOGBase
             },
             // One column, not a StorageNode save(): the record's other
             // fields are the admin's. A storage node has no right to write
-            // the table (#2987, ADR 0060), so it reports the pin to the main
+            // the table (#2987, ADR 0061), so it reports the pin to the main
             // server, which checks that the record is one of its own.
             'write' => function (int $id, string $pin): bool {
                 if (FOGService::onStorageNodeInstall()) {

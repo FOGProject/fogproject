@@ -19,7 +19,7 @@ use FOG\Net\NodeIdentity;
 use FOG\Net\NodeRegisterEndpoint;
 
 /**
- * The client of service/noderegister.php (#2987, ADR 0060).
+ * The client of service/noderegister.php (#2987, ADR 0061).
  *
  * A storage node has no right to write `nfsGroupMembers`. The installer's
  * maintenance script (create_update_node.php) calls this on a node for

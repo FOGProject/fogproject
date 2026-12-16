@@ -60,6 +60,8 @@ function runChild($case)
     $perms = [
         'denied' => ['syncpath.view', 'snapin.view'],
         'allowed' => ['syncpath.view', 'snapin.view', 'image.view'],
+        'newest' => ['syncpath.view', 'snapin.view', 'image.view'],
+        'stuck' => ['syncpath.view', 'snapin.view', 'image.view'],
         'imageonly' => ['syncpath.view', 'image.view']
     ];
     FogTestHarness::setStatic(
@@ -70,15 +72,25 @@ function runChild($case)
     // Image 1 is in groups 5 and 6, and 6 is flagged primary, so the flag
     // and the lowest id differ. Image 2 has groups 7 and 8 and no flag.
     // Image 3 has two flagged groups, 9 and 10. Group names hold markup.
+    // In the `newest` scenario a capture landed in group 5 of image 1, so
+    // group 5 holds the newest copy (flag 2, landing) and group 6 is the
+    // primary (#2961).
+    $newest = in_array($scenario, ['newest', 'stuck'], true) ? 5 : 0;
     $assoc = [
-        ['image' => 1, 'group' => 5, 'primary' => 0],
-        ['image' => 1, 'group' => 6, 'primary' => 1],
-        ['image' => 2, 'group' => 7, 'primary' => 0],
-        ['image' => 2, 'group' => 8, 'primary' => 0],
-        ['image' => 3, 'group' => 9, 'primary' => 1],
-        ['image' => 3, 'group' => 10, 'primary' => 1],
+        ['image' => 1, 'group' => 5, 'primary' => 0, 'newest' => 5 === $newest ? 2 : 0],
+        ['image' => 1, 'group' => 6, 'primary' => 1, 'newest' => 0],
+        ['image' => 2, 'group' => 7, 'primary' => 0, 'newest' => 0],
+        ['image' => 2, 'group' => 8, 'primary' => 0, 'newest' => 0],
+        ['image' => 3, 'group' => 9, 'primary' => 1, 'newest' => 0],
+        ['image' => 3, 'group' => 10, 'primary' => 1, 'newest' => 0],
     ];
-    $db->responder = function ($sql, $params) use ($assoc) {
+    $db->responder = function ($sql, $params) use ($assoc, $scenario) {
+        // stuckLandingImageIDs(): the `stuck` scenario has image 1 stuck
+        // (its 2 is older than 15 minutes, no capture pending). The SQL of
+        // the rule runs in tests/image-source-db.test.php.
+        if (0 === strpos($sql, 'SELECT') && false !== strpos($sql, 'igaNewestSince')) {
+            return 'stuck' === $scenario ? [['iid' => 1]] : [];
+        }
         // A storage group load: the id is the one bound value.
         if (0 === strpos($sql, 'SELECT') && false !== strpos($sql, 'nfsGroups')
             && false === strpos($sql, 'imageGroupAssoc')
@@ -102,6 +114,7 @@ function runChild($case)
                     'igaImageID' => 'image',
                     'igaStorageGroupID' => 'group',
                     'igaPrimary' => 'primary',
+                    'igaNewest' => 'newest',
                 ]
             )) {
                 continue;
@@ -111,6 +124,7 @@ function runChild($case)
                 'igaImageID' => $row['image'],
                 'igaStorageGroupID' => $row['group'],
                 'igaPrimary' => $row['primary'],
+                'igaNewest' => $row['newest'],
             ];
         }
         return $out;
@@ -241,6 +255,43 @@ $t->check(
     'an image with two flagged groups shows both as primary',
     $g(9) . ', ' . $g(10) === ($third->primarygroup ?? null)
     && '' === ($third->othergroups ?? null)
+);
+$t->check(
+    'no capture landed outside the primary group: the Newest copy field is empty on every row',
+    '' === ($first->newestgroup ?? null)
+    && '' === ($second->newestgroup ?? null)
+    && '' === ($third->newestgroup ?? null)
+);
+// A capture is landing in group 5 of image 1 (flag 2, #2961): the Primary
+// column still shows the real primary group, 6, and the Newest copy field
+// names group 5. Group 5 stays under Other.
+list($out) = runImageCase('newest:list');
+$doc = json_decode($out);
+$rows2 = is_object($doc) ? (array)$doc->data : [];
+$first2 = $rows2 ? $rows2[0] : new \stdClass();
+$t->check(
+    'the Primary column keeps the real primary group, and the Newest copy field names the other group',
+    $g(6) === ($first2->primarygroup ?? null)
+    && $g(5) === ($first2->othergroups ?? null)
+    && $g(5) === ($first2->newestgroup ?? null)
+);
+// The same landing is stuck (#2961): the Newest copy field says so.
+list($out) = runImageCase('stuck:list');
+$doc = json_decode($out);
+$rows3 = is_object($doc) ? (array)$doc->data : [];
+$t->check(
+    '(*) a stuck landing marks the Newest copy field "(landing not confirmed)"; a landing that is not stuck does not',
+    isset($rows3[0]) && $g(5) . ' (landing not confirmed)' === ($rows3[0]->newestgroup ?? null)
+    && $g(5) === ($first2->newestgroup ?? null)
+    && '' === ($rows3[1]->newestgroup ?? null)
+);
+$t->check(
+    'an image with no newest flag keeps the stored primary flag and an empty Newest copy field',
+    isset($rows2[1], $rows2[2])
+    && 'None' === ($rows2[1]->primarygroup ?? null)
+    && $g(9) . ', ' . $g(10) === ($rows2[2]->primarygroup ?? null)
+    && '' === ($rows2[1]->newestgroup ?? null)
+    && '' === ($rows2[2]->newestgroup ?? null)
 );
 $t->check(
     'the group names, the path and the name link are escaped',

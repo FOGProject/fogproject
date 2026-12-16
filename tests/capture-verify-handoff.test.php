@@ -53,6 +53,12 @@ eval(
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { Q::$events[] = "purge"; }'
     . '}'
+    // The newest-copy flag turns landed after the move (#2961); its SQL runs
+    // in tests/image-source-db.test.php. Kept out of $events, which the
+    // cases below compare as a whole.
+    . 'class ImageSource {'
+    . '  public static function landed($imageID, $groupID) { return true; }'
+    . '}'
     . 'class ImageVerificationManager {'
     . '  public static $throw = false;'
     . '  public function markDue($imageID, $nodeID) {'

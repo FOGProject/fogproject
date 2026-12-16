@@ -287,6 +287,50 @@ $t->check(
 $t->check('a pull at the recorded generation that moved a file: the link is idle', 'idle' === $l['riState'] && 0 === (int)$l['riPullRequested']);
 
 // ---------------------------------------------------------------------------
+// The pull lands on the master of group 1 (#2961). When group 1 is not the
+// image's primary group, group 1 holds the newest copy, so replication copies
+// from it. When group 1 is the primary group, no flag is set.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 0), (10, 2, 1)');
+$flags = function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT `igaStorageGroupID`, `igaNewest` FROM `imageGroupAssoc` WHERE `igaImageID` = 10 ORDER BY 1')->fetchAll(\PDO::FETCH_KEY_PAIR));
+};
+// The pull above purged the generation 1 manifest; the link's conflict check
+// needs it back, as $reset() puts the image at generation 1.
+$gen1Manifest = [];
+foreach ($gen1 as $path => $bytes) {
+    $gen1Manifest[$path] = ['size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+}
+$restoreManifest = function () use ($gen1Manifest) {
+    (new \FOG\Managers\ImageManifestFileManager())->replace(10, 1, $gen1Manifest);
+};
+$restoreManifest();
+$clearStaging();
+$reset();
+file_put_contents($root . '/win11/A.img', 'changed locally again');
+$world->generation = 1;
+$world->files = $gen1;
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1');
+$pass();
+$t->check(
+    'a pull that lands on the master of a group that is not the primary group: that group holds the newest copy (' . json_encode($flags()) . ')',
+    [1 => 1, 2 => 0] === $flags() && 'idle' === $link()['riState']
+);
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = (`igaStorageGroupID` = 1), `igaNewest` = 0 WHERE `igaImageID` = 10');
+$restoreManifest();
+$clearStaging();
+$reset();
+file_put_contents($root . '/win11/A.img', 'changed locally a third time');
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1');
+$pass();
+$t->check(
+    'a pull that lands on the master of the primary group sets no flag (' . json_encode($flags()) . ')',
+    [1 => 0, 2 => 0] === $flags() && 'idle' === $link()['riState']
+);
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 10');
+
+// ---------------------------------------------------------------------------
 // A first pull that waits for a task leaves the image disabled (it has no
 // files of the source yet).
 // ---------------------------------------------------------------------------

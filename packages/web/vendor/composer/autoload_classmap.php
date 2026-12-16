@@ -549,6 +549,7 @@ return array(
     'FOG\\Util\\ImageChunker' => $baseDir . '/src/Util/ImageChunker.php',
     'FOG\\Util\\ImageGenerations' => $baseDir . '/src/Util/ImageGenerations.php',
     'FOG\\Util\\ImageIntegrity' => $baseDir . '/src/Util/ImageIntegrity.php',
+    'FOG\\Util\\ImageSource' => $baseDir . '/src/Util/ImageSource.php',
     'FOG\\Util\\IpxeImport' => $baseDir . '/src/Util/IpxeImport.php',
     'FOG\\Util\\Mailer' => $baseDir . '/src/Util/Mailer.php',
     'FOG\\Util\\MassEdit' => $baseDir . '/src/Util/MassEdit.php',
