@@ -2664,7 +2664,8 @@ class OpenAPI extends FOGBase
             'filedeletequeue' => ['taskstateicon', 'taskstatename'],
             'group' => ['members', 'grants', 'grants_list', 'hostcount'],
             'history' => ['summary'],
-            'host' => ['image', 'archname', 'macs', 'pingstatuscode', 'pingstatustext', 'sbstatecode', 'sbenrollfresh', 'groups_list', 'primac_vendor'],
+            // `sitescope`: the pinned scope's name, from the host grid (#2959).
+            'host' => ['image', 'archname', 'macs', 'pingstatuscode', 'pingstatustext', 'sbstatecode', 'sbenrollfresh', 'groups_list', 'primac_vendor', 'sitescope'],
             'image' => ['imagetypename', 'imageparttypename', 'archname', 'osname', 'storagegroupname'],
             'inventory' => ['hostname', 'memory'],
             'macaddressassociation' => ['mac_vendor'],
