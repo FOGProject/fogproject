@@ -350,6 +350,9 @@ class NetworkScopeManager extends NetworkRowManager
      *
      * @throws \InvalidArgumentException when the row names a node list and a
      *                                   storage group; nothing is written
+     * @throws \PDOException             when a key refuses the row; a name or
+     *                                   subnet another row holds, or a deleted
+     *                                   group (missingGroup())
      *
      * @return void
      */

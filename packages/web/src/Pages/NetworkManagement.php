@@ -6244,6 +6244,7 @@ class NetworkManagement extends FOGPage
             'vlans' => (new NetworkVlanManager())->listing(),
             'regProfiles' => $profiles,
             'storageNodes' => $storageNodes,
+            'storageGroups' => $scopes->storageGroups(),
             'menus' => $menus,
             'managedMenus' => $managed,
             'menuPairs' => $scopes->menuPairs(),

@@ -211,6 +211,9 @@ $stateOf = function () use ($config, $ifaces, $scopes, $pdo) {
         'storageNodes' => $pdo->query(
             'SELECT `ngmID`,`ngmMemberName` FROM `nfsGroupMembers`'
         )->fetchAll(\PDO::FETCH_KEY_PAIR),
+        'storageGroups' => $pdo->query(
+            'SELECT `ngID`,`ngName` FROM `nfsGroups`'
+        )->fetchAll(\PDO::FETCH_KEY_PAIR),
         'menus' => $scopes->menuNames(),
         'managedMenus' => $scopes->managedMenus(),
         'menuPairs' => $scopes->menuPairs(),
@@ -404,5 +407,40 @@ $t->check(
     'D an import with no storageNodes key empties the set',
     1 === $plan8['counts']['change'] && [] === $nodeOf() && !array_key_exists('storageNodes', $export()['scopes'][0])
 );
+
+// ---- E: the storage group of a scope (#2960) --------------------------------------
+$groupOf = function () use ($pdo) {
+    $v = $pdo->query("SELECT `nsStorageGroupID` FROM `networkScopes` WHERE `nsName` = 'Branch'")->fetchColumn();
+    return null === $v ? null : (int)$v;
+};
+$withGroup = $clear;
+$withGroup['scopes'][0]['storageGroup'] = 'SITEB';
+list($plan9) = $import($withGroup);
+$t->check(
+    'E an import that names a storage group stores its id and no node list (*)',
+    1 === $plan9['counts']['change'] && 2 === $groupOf() && [] === $nodeOf()
+);
+$out = $export();
+$t->check(
+    'E the export names the group by name, and has no storageNodes key (*)',
+    'siteb' === ($out['scopes'][0]['storageGroup'] ?? null) && !array_key_exists('storageNodes', $out['scopes'][0])
+);
+list($plan10) = $import(json_decode(json_encode($out), true));
+$notSame = count(array_filter($plan10['sections']['scopes'], function ($i) {
+    return 'same' !== $i['status'];
+}));
+$t->check(
+    'E the exported file imports back as Same, and the group is kept (*)',
+    0 === $notSame && 2 === $groupOf()
+);
+$bothDoc = $withGroup;
+$bothDoc['scopes'][0]['storageNodes'] = ['main-node'];
+list($plan11) = $import($bothDoc);
+$t->check(
+    'E a file with a node list and a group refuses the scope and keeps the group',
+    1 === $plan11['counts']['refused'] && 2 === $groupOf()
+);
+list($plan12) = $import($clear);
+$t->check('E a file with no storageGroup key clears the group', 1 === $plan12['counts']['change'] && null === $groupOf());
 
 $t->finish();
