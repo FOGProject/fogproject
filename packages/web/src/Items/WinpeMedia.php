@@ -172,6 +172,59 @@ class WinpeMedia extends FOGController
         return $this;
     }
     /**
+     * Seconds lockFiles() waits for another change to finish.
+     *
+     * @var int
+     */
+    public static $lockSeconds = 5;
+    /**
+     * Takes the MySQL advisory lock for this media's files.
+     *
+     * Every change to the folder (a store, a delete) holds it, so two
+     * changes to one media never interleave. Without it, an edit that keeps
+     * one old file could write back that file's hash after another edit had
+     * replaced it, and the row would be complete over a file it did not
+     * describe. The lock belongs to the connection, so MySQL frees it if the
+     * request dies.
+     *
+     * @return string|null The lock name for unlockFiles(), or null when the
+     *                     lock is held elsewhere or the database cannot lock.
+     */
+    public function lockFiles(): ?string
+    {
+        $name = 'fog_winpe_media_' . (int)$this->get('id');
+        try {
+            $q = self::$DB->link()->prepare('SELECT GET_LOCK(?, ?)');
+            $q->execute([$name, (int)self::$lockSeconds]);
+            $got = $q->fetchColumn();
+            $q->closeCursor();
+        } catch (\Throwable $e) {
+            self::error('WinPE media lock: ' . $e->getMessage());
+            return null;
+        }
+        return '1' === (string)$got ? $name : null;
+    }
+    /**
+     * Frees what lockFiles() took.
+     *
+     * @param string|null $name What lockFiles() returned.
+     *
+     * @return void
+     */
+    public static function unlockFiles(?string $name)
+    {
+        if (null === $name) {
+            return;
+        }
+        try {
+            $q = self::$DB->link()->prepare('SELECT RELEASE_LOCK(?)');
+            $q->execute([$name]);
+            $q->closeCursor();
+        } catch (\Throwable $e) {
+            self::error('WinPE media unlock: ' . $e->getMessage());
+        }
+    }
+    /**
      * Reads the six stored values from the database now.
      *
      * @return array key (bcd, sdi, wim) => [sha256, size]
@@ -252,6 +305,12 @@ class WinpeMedia extends FOGController
         if ($id >= 1) {
             $gone = false;
             $session = null;
+            // A store in progress keeps the folder: the delete is refused.
+            $lock = $this->lockFiles();
+            if (null === $lock) {
+                self::error('WinPE media delete: another change to media ' . $id . ' is in progress');
+                return false;
+            }
             try {
                 $session = WinpeStore::transport();
                 $gone = WinpeStore::remove(
@@ -266,8 +325,12 @@ class WinpeMedia extends FOGController
                 $session->close();
             }
             if (!$gone) {
+                self::unlockFiles($lock);
                 return false;
             }
+            $done = parent::destroy($key);
+            self::unlockFiles($lock);
+            return $done;
         }
         return parent::destroy($key);
     }

@@ -299,6 +299,34 @@ class WinpeManagement extends FOGPage
             $described[$key] = WinpeStore::describe($local);
         }
         set_time_limit(0);
+        // One change to a media's files at a time. Taken before the stored
+        // values are read, so the values written back for a file this upload
+        // keeps cannot be replaced underneath it by another edit.
+        $lock = $media->lockFiles();
+        if (null === $lock) {
+            throw new \RuntimeException(
+                _('Another change to this WinPE media is in progress. Try again when it finishes.')
+            );
+        }
+        try {
+            $this->_storeFilesLocked($media, $files, $described);
+        } finally {
+            WinpeMedia::unlockFiles($lock);
+        }
+    }
+    /**
+     * The body of _storeFiles(), run while the media's lock is held.
+     *
+     * @param WinpeMedia $media     The row, saved, with an id.
+     * @param array      $files     key => local path of each new file.
+     * @param array      $described key => [sha256, size] of each new file.
+     *
+     * @throws \RuntimeException with a message for the page
+     *
+     * @return void
+     */
+    private function _storeFilesLocked(WinpeMedia $media, array $files, array $described)
+    {
         // The stored values now, read fresh, for the files this upload does
         // not replace and for a rollback.
         $previous = $media->storedFiles();

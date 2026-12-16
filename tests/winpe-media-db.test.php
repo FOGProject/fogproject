@@ -318,6 +318,42 @@ $t->check('a failed rollback reports an error that names the incomplete media', 
 $t->check('a failed rollback empties the hashes', '' === $row($id3)['wpmBcdSHA256'] && '' === $row($id3)['wpmSdiSHA256'] && '' === $row($id3)['wpmWimSHA256']);
 $t->check('a failed rollback leaves the row incomplete', false === (new WinpeMedia($id3))->isComplete());
 
+// --- one change at a time: a held lock refuses a store and a delete ------------
+$fakeL = new WinpeFakeTransport();
+WinpeStore::install($fakeL, $base, $id, $set1);
+WinpeStore::useTransport(static function () use ($fakeL) {
+    return $fakeL;
+});
+// Another request's change in progress: a second connection holds the lock.
+$other = new \PDO(
+    preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')),
+    false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+    false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS'),
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+WinpeMedia::$lockSeconds = 0;
+$held = $other->query("SELECT GET_LOCK('fog_winpe_media_" . $id . "', 0)")->fetchColumn();
+$t->check('the second connection holds the media lock', '1' === (string)$held);
+$beforeLocked = $row($id);
+$filesLocked = $fakeL->files();
+$renamesLocked = 0;
+$fakeL->onRename = static function () use (&$renamesLocked) {
+    $renamesLocked++;
+};
+$err = $runStore(new WinpeMedia($id), $set2);
+$t->check('a store while another change holds the lock is refused: ' . (string)$err, null !== $err && false !== stripos($err, 'in progress'));
+$t->check('a refused store renames nothing', 0 === $renamesLocked);
+$t->check('a refused store leaves the row as it was', $beforeLocked === $row($id));
+$t->check('a refused store leaves the files as they were', $filesLocked === $fakeL->files());
+$t->check('a delete while another change holds the lock keeps the row', false === (new WinpeMedia($id))->destroy() && [] !== $row($id));
+$t->check('a refused delete keeps the files', $filesLocked === $fakeL->files());
+$other->query("SELECT RELEASE_LOCK('fog_winpe_media_" . $id . "')");
+$fakeL->onRename = null;
+$t->check('a store releases the lock it took', null === $runStore(new WinpeMedia($id), $set2)
+    && '1' === (string)$other->query("SELECT IS_FREE_LOCK('fog_winpe_media_" . $id . "')")->fetchColumn());
+$other = null;
+WinpeMedia::$lockSeconds = 5;
+
 // --- delete: the folder first --------------------------------------------------
 WinpeStore::useTransport(static function () use ($fake) {
     return $fake;
