@@ -448,7 +448,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');
     $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 2');
 
-    // Row 22, one rule per case of _fileNamedAtLocation(). Each case holds
+    // Row 22, one rule per case of fileNamedAtLocation(). Each case holds
     // snapin 77, which names $file, and an upload to group 1 must answer 409
     // with the bytes and the row unchanged. A case differs from the cases
     // above in one thing only, so a change to the matching rule turns that

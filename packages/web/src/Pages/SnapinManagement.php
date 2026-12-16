@@ -1522,6 +1522,18 @@ class SnapinManagement extends FOGPage
         );
         $dest = $destpath . '/' . $snapinfile;
         if ($uploadfile) {
+            // Scorecard row 62, edit page (row 22's rule): another snapin that names this
+            // file in this group owns the bytes at $dest, and the rename
+            // below would destroy them. Refuse before any node call, as the
+            // 409 a unique key gives. This snapin may re-upload its own name.
+            if (Snapin::fileNamedAtLocation(
+                $snapinfile,
+                (int)$this->obj->getStorageGroup()->get('id'),
+                $StorageNode,
+                (int)$this->obj->get('id')
+            )) {
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+            }
             // * We must remove the prexisting file to overwrite
             // * So the only way is to phsyically delete it
             // * unforutnately.

@@ -146,7 +146,7 @@ version and does not nest.
   the same place, and writes no file of the request. The route used to
   overwrite that file and answer 204. It now uses the rule
   `POST /snapin/createwithfile` uses (row 22,
-  `Snapin::_fileNamedAtLocation()`).
+  `Snapin::fileNamedAtLocation()`).
 
 ### 3. What `v1` adds over the unversioned routes
 

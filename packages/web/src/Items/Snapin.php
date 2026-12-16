@@ -575,7 +575,7 @@ class Snapin extends FOGController
             // is what produces the 409 for a shared file name.
             // A group with any node at the same IP and snapin path as this
             // upload's node is the same place, so it counts too.
-            if (self::_fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
+            if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
         }
@@ -702,10 +702,13 @@ class Snapin extends FOGController
      * @param string $snapinfile   the sanitized file name
      * @param int    $storagegroup the group the upload goes to
      * @param object $StorageNode  that group's master node
+     * @param int    $exceptId     a snapin id that does not count (the snapin
+     *                             being edited, which may re-upload its own
+     *                             file name); 0 excludes nothing
      *
      * @return bool
      */
-    private static function _fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)
+    public static function fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, $exceptId = 0)
     {
         $ip = (string)$StorageNode->get('ip');
         $path = trim((string)$StorageNode->get('snapinpath'), '/');
@@ -720,7 +723,7 @@ class Snapin extends FOGController
                 'SELECT COUNT(*) FROM `snapins` `s` '
                 . 'LEFT JOIN `snapinGroupAssoc` `sga` '
                 . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
-                . 'WHERE `s`.`sFilePath` = :file AND ('
+                . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self AND ('
                 . 'COALESCE(`sga`.`sgaStorageGroupID`, '
                 . '(SELECT MIN(`ngID`) FROM `nfsGroups`)) = :group '
                 . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
@@ -732,6 +735,7 @@ class Snapin extends FOGController
             $statement->execute(
                 [
                     ':file' => (string)$snapinfile,
+                    ':self' => (int)$exceptId,
                     ':group' => (int)$storagegroup,
                     ':ip' => $ip,
                     ':path' => $path
@@ -950,7 +954,7 @@ class Snapin extends FOGController
      *
      * Collision policy (scorecard row 62): a file that a snapin row names
      * at this place is refused with DuplicateKey, by the same rule as
-     * uploadAndCreate() (row 22, _fileNamedAtLocation()). Every name is
+     * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
      * checked before the node is called, so one refused file means nothing
      * is written. A file at that name that no snapin row names is
      * overwritten.
@@ -1013,7 +1017,7 @@ class Snapin extends FOGController
             $storagegroup = (int)$StorageNode->get('storagegroupID');
         }
         foreach ($transfers as $t) {
-            if (self::_fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
+            if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
             }
         }
