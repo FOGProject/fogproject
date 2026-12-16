@@ -331,7 +331,7 @@ $t->check(
 $t->check(
     'the write reads storageGroupID with filter_input() and checks both sources with NetworkScopes::siteSource() (*)',
     1 === preg_match('/filter_input\(\s*INPUT_POST,\s*\'storageGroupID\',\s*FILTER_UNSAFE_RAW\s*\)/', $post)
-    && 1 === preg_match('/NetworkScopes::siteSource\(\s*\$postedNodes,\s*\$postedGroup,\s*array_keys\(\$this->_storageNodes\(\)\),\s*array_keys\(\(new NetworkScopeManager\(\)\)->storageGroups\(\)\)\s*\)/', $post)
+    && 1 === preg_match('/NetworkScopes::siteSource\(\s*\$postedNodes,\s*\$postedGroup,\s*array_keys\(\$this->_storageNodes\(\)\),\s*array_keys\(\$manager->storageGroups\(\)\)\s*\)/', $post)
     && false !== strpos($post, "'storageGroupID' => \$source['storageGroupID']")
 );
 $t->check(
