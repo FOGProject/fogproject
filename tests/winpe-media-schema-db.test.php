@@ -14,7 +14,7 @@
  *    database agrees with the manifest column by column;
  *  - a bare insert of a name gives empty hashes and zero sizes;
  *  - the name is unique (error 1062);
- *  - the step is the last one in the file, and schema.php does not carry it.
+ *  - gh2914-pxemenu-winpe follows it, and schema.php does not carry it.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php.
@@ -57,7 +57,13 @@ foreach ($all as $candidate) {
 if (!$t->check('the step is shipped', null !== $step)) {
     $t->finish();
 }
-$t->check('the step is the last one in the file', 'gh2914-winpe-media' === end($all)['id']);
+// The menu entry step (gh2914-pxemenu-winpe) comes right after it.
+$ids = array_column($all, 'id');
+$t->check(
+    'the step comes right before gh2914-pxemenu-winpe',
+    array_search('gh2914-winpe-media', $ids, true) + 1
+    === array_search('gh2914-pxemenu-winpe', $ids, true)
+);
 $t->check(
     'schema.php does not carry the table',
     false === strpos((string)file_get_contents($web . '/commons/schema.php'), 'winpeMedia')

@@ -75,6 +75,11 @@ class ConstraintViolation extends FOGBase
         // hardwareModelRules.hwrManufacturerID is RESTRICT (schema 571, #2651).
         'hardwareModelRules' => 'hardware model rule',
         'hardwareManufacturers' => 'hardware manufacturer',
+        // pxeMenu.pxeWinpeID is RESTRICT (#2914): WinPE media that a menu
+        // entry boots cannot be deleted.
+        // "a %2$s" in the template: a consonant sound, not "a iPXE ...".
+        'pxeMenu' => 'boot menu entry',
+        'winpeMedia' => 'WinPE media',
         // Plugin tables. A plugin's rows block a core delete exactly as
         // core's own do, and the administrator reading the message has no
         // reason to care which repository the table ships from.

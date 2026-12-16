@@ -749,6 +749,102 @@ class Snapin extends FOGController
         return $count > 0;
     }
     /**
+     * Finds another snapin that names a file where a replication would put it.
+     *
+     * fileNamedAtLocation() is the write-time rule: it guards the place an
+     * upload goes to. This is the replication rule (#2926): Storage Sync
+     * copies a snapin's file into every other group of the snapin, and it
+     * must not replace a file that another snapin names there and gets from
+     * somewhere else. The other snapin counts when it names the same file,
+     * is on the target node's group (or on a group with a node at the same
+     * address and snapin path), and does not take the file from this push:
+     * on the group pass its primary group is not the source group; on the
+     * node pass it is not on the source group. A snapin with no group row
+     * is on the lowest group id. Disabled, hidden and other-site snapins
+     * count. A snapin with the same non-empty hash is no conflict: the bytes
+     * are the same. A failed read throws, so the caller refuses.
+     *
+     * @param string $file          the file the push would write
+     * @param int    $snapinId      the snapin being pushed
+     * @param string $hash          that snapin's hash
+     * @param int    $sourceGroupId the group the push comes from
+     * @param bool   $groupPass     true for a group pass, false for a node pass
+     * @param int    $targetGroupId the target node's group
+     * @param string $targetIp      the target node's address
+     * @param string $targetPath    the target's snapin path, trimmed of '/'
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest
+     *                    conflicting snapin, or null
+     */
+    public static function replicaOwner(
+        string $file,
+        int $snapinId,
+        string $hash,
+        int $sourceGroupId,
+        bool $groupPass,
+        int $targetGroupId,
+        string $targetIp,
+        string $targetPath
+    ): ?array {
+        // The lowest group id: where a snapin with no group row lives.
+        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
+        // The primary group: the sgaPrimary row, else the lowest associated
+        // group, else the lowest group. Read only, unlike getPrimaryGroup().
+        $primary = 'COALESCE('
+            . '(SELECT `p`.`sgaStorageGroupID` FROM `snapinGroupAssoc` `p` '
+            . "WHERE `p`.`sgaSnapinID` = `s`.`sID` AND `p`.`sgaPrimary` = 1 "
+            . 'ORDER BY `p`.`sgaStorageGroupID` LIMIT 1), '
+            . '(SELECT MIN(`p`.`sgaStorageGroupID`) FROM `snapinGroupAssoc` `p` '
+            . 'WHERE `p`.`sgaSnapinID` = `s`.`sID`), '
+            . $lowest . ')';
+        if ($groupPass) {
+            $fromElsewhere = $primary . ' <> :src1';
+        } else {
+            $fromElsewhere = 'NOT (EXISTS (SELECT 1 FROM `snapinGroupAssoc` `o` '
+                . 'WHERE `o`.`sgaSnapinID` = `s`.`sID` '
+                . 'AND `o`.`sgaStorageGroupID` = :src1) '
+                . 'OR (NOT EXISTS (SELECT 1 FROM `snapinGroupAssoc` `o` '
+                . 'WHERE `o`.`sgaSnapinID` = `s`.`sID`) AND ' . $lowest . ' = :src2))';
+        }
+        // PDO cannot reuse a name when prepares are not emulated.
+        $bind = [
+            ':file' => $file,
+            ':self' => $snapinId,
+            ':hash1' => $hash,
+            ':hash2' => $hash,
+            ':group' => $targetGroupId,
+            ':ip' => $targetIp,
+            ':path' => $targetPath,
+            ':src1' => $sourceGroupId
+        ];
+        if (!$groupPass) {
+            $bind[':src2'] = $sourceGroupId;
+        }
+        $statement = self::$DB->link()->prepare(
+            'SELECT `s`.`sID`, `s`.`sName` FROM `snapins` `s` '
+            . 'LEFT JOIN `snapinGroupAssoc` `sga` '
+            . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
+            . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self '
+            . "AND (:hash1 = '' OR COALESCE(`s`.`sHash`, '') = '' "
+            . 'OR `s`.`sHash` <> :hash2) '
+            . 'AND (COALESCE(`sga`.`sgaStorageGroupID`, ' . $lowest . ') = :group '
+            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
+            . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
+            . $lowest . ') '
+            . 'AND `n`.`ngmHostname` = :ip '
+            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path)) "
+            . 'AND ' . $fromElsewhere . ' '
+            . 'ORDER BY `s`.`sID` LIMIT 1'
+        );
+        $statement->execute($bind);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
+        }
+        return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
+    }
+    /**
      * Removes the temporary file uploadAndCreate() put on a node, after its
      * create was refused or failed. Best effort: the refusal is the answer.
      * The path is the temporary name only, never a file a snapin row owns.

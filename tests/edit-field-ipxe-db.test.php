@@ -72,6 +72,7 @@ const EFX_KEY = [
     'displayorder' => 'order',
     'submenu' => 'submenu',
     'parentmenu' => 'parent',
+    'winpe' => 'winpeID',
 ];
 // The opt-outs: input name => the keys a change to the entry row may write.
 // The password writes the password store, the networks write the scope links.
@@ -100,9 +101,11 @@ const EFX_OPTOUT_SIBLINGS = ['history', 'auditLog', 'auditChange', 'pxeMenuPassw
  */
 function efxSeed(\PDO $pdo, $checked)
 {
-    foreach (['pxeMenuPasswords', 'pxeMenuScopes', 'pxeMenu', 'networkScopes'] as $table) {
+    foreach (['pxeMenuPasswords', 'pxeMenuScopes', 'pxeMenu', 'networkScopes', 'winpeMedia'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
+    // Two WinPE media rows (#2914), so the WinPE select has an option to change to.
+    $pdo->exec("INSERT INTO `winpeMedia` (`wpmID`, `wpmName`) VALUES (1, 'efpe1'), (2, 'efpe2')");
     $pdo->exec(
         "INSERT INTO `networkScopes` (`nsID`, `nsName`, `nsKind`, `nsNetwork`, `nsPrefix`, `nsRangeStart`,"
         . " `nsRangeEnd`) VALUES (1, 'efnet1', 'lan', '10.1.0.0', 24, '10.1.0.10', '10.1.0.20'),"

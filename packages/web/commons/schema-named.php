@@ -356,5 +356,56 @@ return [
                 ];
             },
         ],
+        [
+            // A WinPE menu entry (#2914). pxeMenu.pxeWinpeID names the media
+            // an entry boots through wimboot. NULL (the default) is any other
+            // entry. The type matches winpeMedia.wpmID exactly (int(11),
+            // signed). The foreign key is ON DELETE RESTRICT: media that an
+            // entry boots cannot be deleted, so the entry never turns into
+            // a plain entry that boots FOS. Every ALTER
+            // reads information_schema first (DatabaseManager for the
+            // column, a direct query for the key), so a second run changes
+            // nothing, and the reconcile at step 290 may have added the
+            // column from the manifest already.
+            'id' => 'gh2914-pxemenu-winpe',
+            'requires' => ['gh2914-winpe-media'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('pxeMenu', 'pxeWinpeID')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `pxeMenu` "
+                            . "ADD COLUMN `pxeWinpeID` int(11) NULL DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'pxeMenu' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = 'fk_pxeMenu_pxeWinpeID'"
+                        );
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `pxeMenu` "
+                            . "ADD CONSTRAINT `fk_pxeMenu_pxeWinpeID` "
+                            . "FOREIGN KEY (`pxeWinpeID`) "
+                            . "REFERENCES `winpeMedia` (`wpmID`) ON DELETE RESTRICT"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

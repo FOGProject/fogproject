@@ -191,6 +191,11 @@ $db->responder = function ($sql, $p) use ($world, $db) {
             ? [['pxeID' => (int)$p[':id']]]
             : [];
     }
+    // RecycleBin::restore()'s check of a WinPE entry's media (#2914): no
+    // media row exists in this world.
+    if (0 === strpos($flat, 'SELECT `wpmID` FROM `winpeMedia`')) {
+        return [];
+    }
     if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeDefault`')) {
         foreach ($world->menu as $r) {
             if (1 === (int)$r['pxeDefault']) {
@@ -258,7 +263,7 @@ function binMenuRow($id, $name, array $extra = [])
         'pxeParams' => 'chain http://x', 'pxeRegOnly' => '0',
         'pxeArgs' => null, 'pxeDefault' => '0', 'pxeHotKeyEnable' => '0',
         'pxeKeySequence' => '', 'pxeOrder' => '3', 'pxeParentID' => null,
-        'pxeSubmenu' => '0'
+        'pxeSubmenu' => '0', 'pxeWinpeID' => null
     ];
 }
 /**
@@ -547,6 +552,13 @@ $refusal('missing parent', function ($w) {
         'doDeletedAt' => '2026-12-01 00:00:00'];
     unset($w->menu[12]);
 }, 'restore its parent menu Plain first');
+$refusal('missing WinPE media', function ($w) {
+    // The entry booted media 7; the media row was deleted while it sat in
+    // the bin (#2914). The INSERT would fail on the foreign key.
+    $snap = json_decode($w->bin[1]['doSnapshot'], true);
+    $snap['row']['pxeWinpeID'] = '7';
+    $w->bin[1]['doSnapshot'] = json_encode($snap);
+}, 'the WinPE media of Tools no longer exists');
 $refusal('missing network', function ($w) {
     $w->networks = [1, 3];
 }, 'network(s) 2 no longer exist');

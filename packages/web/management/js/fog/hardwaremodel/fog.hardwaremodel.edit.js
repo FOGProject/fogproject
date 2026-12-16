@@ -32,7 +32,9 @@ $(function() {
   if (rulesRoot.length) {
     var modelID = rulesRoot.attr('data-model'),
       addBtn = $('#hardwaremodel-rule-add'),
-      rulesTable = $('#hardwaremodel-rules-table').DataTable({
+      // The shared grid setup, like every other tab grid. No selection: each
+      // row carries its own Remove button.
+      rulesTable = $('#hardwaremodel-rules-table').registerTable(null, {
         columns: [
           {data: 'manufacturer', render: function(d) { return e(d); }},
           {
@@ -47,6 +49,9 @@ $(function() {
           {
             data: 'id',
             orderable: false,
+            // Responsive folds the other columns first, so Remove stays in
+            // the row.
+            responsivePriority: 1,
             render: function(d) {
               return '<button type="button" class="btn btn-sm btn-danger '
                 + 'hardwaremodel-rule-remove" data-id="' + (parseInt(d, 10) || 0)
@@ -55,6 +60,8 @@ $(function() {
           }
         ],
         order: [[0, 'asc']],
+        rowId: 'id',
+        select: false,
         processing: true,
         serverSide: false,
         ajax: {
@@ -104,7 +111,8 @@ $(function() {
   // ---------------------------------------------------------------
   // HOSTS TAB
   if (hostsRoot.length) {
-    $('#hardwaremodel-hosts-table').DataTable({
+    // The shared grid setup, like every other tab grid. Read only.
+    $('#hardwaremodel-hosts-table').registerTable(null, {
       columns: [
         {
           data: 'name',
@@ -123,6 +131,8 @@ $(function() {
         }
       ],
       order: [[0, 'asc']],
+      rowId: 'id',
+      select: false,
       processing: true,
       serverSide: false,
       ajax: {

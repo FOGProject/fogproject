@@ -8870,6 +8870,12 @@ abstract class FOGPage extends FOGBase
             if (in_array($common, $secretColumns, true)) {
                 continue;
             }
+            // A WinPE entry's media id (#2914) is not portable: the media
+            // and its files stay on this server, and an import has no
+            // column for it.
+            if ($this->childClass == 'PXEMenuOptions' && 'winpeID' === $common) {
+                continue;
+            }
             // Maintained by the server and refused on import (Route::
             // $serverOwnedFields), so the file does not carry it: an image's
             // generation ties it to its manifest (#2429). Only the image,

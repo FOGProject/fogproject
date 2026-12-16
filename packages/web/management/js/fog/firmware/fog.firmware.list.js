@@ -83,7 +83,11 @@
           : d;
       }
     },
-    deviceTable = devices.DataTable({
+    // The shared grid setup, like every other list: Refresh, infinite scroll,
+    // column visibility and a saved layout. No column reorder: each filter
+    // box below is bound to its column by position, and a dragged column
+    // would leave the box filtering the wrong one.
+    deviceTable = devices.registerTable(null, {
       columns: [
         hostLink,
         escaped('manufacturer'),
@@ -98,6 +102,8 @@
         escaped('policy')
       ],
       order: [[0, 'asc']],
+      colReorder: false,
+      select: false,
       processing: true,
       serverSide: false,
       ajax: {

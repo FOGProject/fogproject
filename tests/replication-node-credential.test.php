@@ -181,6 +181,18 @@ class StorageNode
     }
 }
 
+/**
+ * The check for another snapin that names the file (#2926): none here. Its
+ * SQL runs in tests/snapin-replica-owner-db.test.php.
+ */
+class Snapin
+{
+    public static function replicaOwner($file, $id, $hash, $src, $groupPass, $group, $ip, $path)
+    {
+        return null;
+    }
+}
+
 class Node
 {
     private $f;
