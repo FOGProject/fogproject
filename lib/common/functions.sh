@@ -18702,6 +18702,11 @@ class Config
         // account (#2366), so it is defined for every caller, not only
         // the schema node (forum 18350).
         define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
+        // BootFileMirror logs in to the TFTP host with these on a storage
+        // node, where the database views mask the stored password (#2998),
+        // so they are defined for every caller too.
+        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
+        define('TFTP_FTP_PASSWORD', '${SVC_password}');
     }
     /**
      * Initial values if fresh install are set here
@@ -18718,8 +18723,6 @@ class Config
     private static function _initSetting()
     {
         define('TFTP_HOST', \"${confighostip}\");
-        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
-        define('TFTP_FTP_PASSWORD', '${SVC_password}');
         define('TFTP_PXE_KERNEL_DIR', \"${webdirdest}/service/ipxe/\");
         define('TFTP_ROOT_DIR', \"${tftpdirdst}\");
         define('PXE_KERNEL', 'bzImage');
