@@ -394,6 +394,9 @@ $t->check('17h: a deploy and a cancelled capture do not hold it', true === Image
 
 ImageSource::promote(8, 3);
 $t->check('17i: the flag moved to group 3: a handBack from group 2 changes nothing', false === ImageSource::handBack(8, 2, 4) && 3 === ImageSource::sourceGroupID(8));
-$t->check('17j: another image\'s flag is untouched', 2 === ImageSource::sourceGroupID(1) || 1 === ImageSource::sourceGroupID(1));
+$t->check(
+    '17j: flaggedImageIDs lists the images whose newest copy is in the group',
+    [8] === ImageSource::flaggedImageIDs(3) && [] === ImageSource::flaggedImageIDs(2)
+);
 
 $t->finish();

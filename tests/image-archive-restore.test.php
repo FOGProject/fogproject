@@ -160,7 +160,7 @@ $t = new FogChecks();
 
 // Two groups. Group 1 is the primary group of the source images; node 5 is
 // its master, node 6 is not. Group 2 has its own master, node 7.
-$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'group1'), (2, 'group2')");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'group1'), (2, 'group2'), (3, 'group3')");
 $node = $pdo->prepare(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, '
     . '`ngmRootPath`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmWebroot`) '
@@ -169,6 +169,11 @@ $node = $pdo->prepare(
 $node->execute([5, 'master-a', '1', 1, '192.0.2.50']);
 $node->execute([6, 'second-a', '0', 1, '192.0.2.51']);
 $node->execute([7, 'master-b', '1', 2, '192.0.2.52']);
+// Group 3 is not one of image 1's groups (#2961): its master is refused.
+$node->execute([8, 'master-c', '1', 3, '192.0.2.53']);
+// A master of group 2 that is disabled: refused.
+$node->execute([9, 'master-off', '1', 2, '192.0.2.54']);
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = 0 WHERE `ngmID` = 9');
 
 // Image 1 is in both groups, group 1 primary. Image 2 has a 40-character
 // name. Image 3 is the one a scope listener refuses. Image 9 holds the path
@@ -196,8 +201,11 @@ $image->execute([23, 'race2', 'race2', '', '1']);
 // 24: a rival renames the archive table mid-request, so the second read of
 // the generation throws after the new image and the request row exist.
 $image->execute([24, 'race3', 'race3', '', '1']);
+// 30: primary group 1 and group 2; its archives are on group 2's masters
+// (#2961): an enabled one (restores, and flags group 2) and a disabled one.
+$image->execute([30, 'twogroups', 'twogroups', '', '1']);
 $assoc = $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, ?, ?)');
-foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1], [20, 1, 1], [21, 1, 1], [22, 1, 1], [23, 1, 1], [24, 1, 1]] as $a) {
+foreach ([[1, 1, 1], [1, 2, 0], [2, 1, 1], [3, 1, 1], [9, 1, 1], [10, 1, 1], [20, 1, 1], [21, 1, 1], [22, 1, 1], [23, 1, 1], [24, 1, 1], [30, 1, 1], [30, 2, 0]] as $a) {
     $assoc->execute($a);
 }
 $archive = $pdo->prepare(
@@ -217,7 +225,7 @@ foreach (
         [1, 10, 5, 'archived', 10],
         [1, 11, 5, 'archived', 10],
         [1, 12, 5, 'archived', 10],
-        [1, 14, 7, 'archived', 10],
+        [1, 14, 8, 'archived', 10],
         [1, 15, 5, 'archived', 10],
         [2, 3, 5, 'archived', 10],
         [3, 1, 5, 'archived', 10],
@@ -229,6 +237,8 @@ foreach (
         [24, 1, 5, 'archived', 10],
         [21, 1, 5, 'archived', 10],
         [22, 1, 5, 'archived', 10],
+        [30, 1, 7, 'archived', 10],
+        [30, 2, 9, 'archived', 10],
     ] as $row
 ) {
     $archive->execute($row);
@@ -479,8 +489,9 @@ $t->check(
 );
 $r = $req(1, 14);
 $t->check(
-    'restore: an archive on the master of another group is 409, got ' . $r['status'],
-    409 === $r['status'] && false !== strpos($r['body'], 'master-b')
+    'restore: an archive on the master of a group the image is not in is 409, got ' . $r['status'],
+    409 === $r['status'] && false !== strpos($r['body'], 'master-c')
+        && false !== strpos($r['body'], 'one of this image')
 );
 $r = $req(1, 7);
 $t->check('restore: a duplicate name is 409, got ' . $r['status'], 409 === $r['status']);
@@ -604,8 +615,40 @@ $t->check(
         && 'image.delete' === \FOG\Auth\Authorization::resolveApiPermission('imagegenerationdelete')
 );
 
+// The archive on a master of another of the image's groups (#2961): it
+// restores, the new image keeps primary group 1, and group 2 holds the
+// newest copy. A disabled master is refused and writes nothing.
+$imagesBefore = $count('images');
+$r = $req(30, 2);
+$t->check(
+    'restore: an archive on a disabled master is 409, got ' . $r['status'],
+    409 === $r['status'] && false !== strpos($r['body'], 'master-off') && $imagesBefore === $count('images')
+);
+$r = $req(30, 1);
+$body = $json($r);
+$t->check(
+    'restore: an archive on an enabled master of group 2, an image group that is not primary, is 202, got ' . $r['status'] . ' ' . substr($r['log'], 0, 300),
+    202 === $r['status'] && isset($body['imageID'])
+);
+$g = $pdo->prepare('SELECT `igaStorageGroupID`, `igaPrimary`, `igaNewest` FROM `imageGroupAssoc` WHERE `igaImageID` = ? ORDER BY 1');
+$g->execute([(int)($body['imageID'] ?? 0)]);
+$rowsOf30 = array_map(
+    static function ($row) {
+        return array_map('intval', array_values($row));
+    },
+    $g->fetchAll(\PDO::FETCH_ASSOC)
+);
+$t->check(
+    'restore: the new image keeps primary group 1 and group 2 holds the newest copy, got ' . json_encode($rowsOf30),
+    [[1, 1, 0], [2, 0, 1]] === $rowsOf30
+);
+$t->check(
+    'restore: the restore of image 1 from the primary master flagged nothing',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaNewest` = 1')->fetchColumn() - 1
+);
+
 $p = $page('generationsPost', 1, 0);
-$pl = json_decode((string)($p['body'] ?? ''), true) ?: [];
+$pl =json_decode((string)($p['body'] ?? ''), true) ?: [];
 $t->check(
     'page generations: 200 with generations and restores, got ' . ($p['code'] ?? '?') . ' ' . substr((string)($p['body'] ?? ''), 0, 600)
     . ' log: ' . substr((string)($p['log'] ?? ''), -600),

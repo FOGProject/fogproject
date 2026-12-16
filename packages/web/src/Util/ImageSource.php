@@ -133,6 +133,35 @@ class ImageSource extends FOGBase
         return $groupID === self::sourceGroupID($imageID);
     }
     /**
+     * The images whose newest copy is in a group.
+     *
+     * The scanners (image size) read these as well as the images the group
+     * is primary for: a capture can land in a group that is not primary.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[] Image ids, lowest first.
+     */
+    public static function flaggedImageIDs(int $groupID): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `igaImageID` AS `iid` FROM `imageGroupAssoc` '
+            . 'WHERE `igaStorageGroupID` = :group AND `igaNewest` = 1 '
+            . 'ORDER BY `igaImageID` ASC',
+            [],
+            [':group' => $groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows)) {
+            return [];
+        }
+        return array_map(
+            static function ($row) {
+                return (int)$row['iid'];
+            },
+            $rows
+        );
+    }
+    /**
      * The states in which a capture is pending: queued, checked in and in
      * progress, as ImageIntegrity::isBeingCaptured() reads them.
      *

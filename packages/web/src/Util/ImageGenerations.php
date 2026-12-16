@@ -334,7 +334,9 @@ class ImageGenerations extends FOGBase
      * Asks the service to restore one archived generation as a new image.
      *
      * The new image is disabled. The rebuild enables it only when every file
-     * checks out.
+     * checks out. The archive must be on an enabled master node of one of the
+     * image's storage groups. The new image keeps the primary group, and when
+     * the archive is in another group that group holds the newest copy.
      *
      * @param Image $Image      The source image, loaded and valid.
      * @param int   $generation The generation.
@@ -357,23 +359,31 @@ class ImageGenerations extends FOGBase
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        // Replication copies only from the master of the primary group, so
-        // the archive must be on that node.
+        // Replication copies from the master of the group that holds the
+        // newest copy, so the archive must be on an enabled master node of
+        // one of the image's storage groups (#2961). The restored image
+        // keeps the primary group; when the archive is in another group,
+        // that group is flagged as the newest copy below.
         $primary = $Image->getPrimaryStorageGroup();
+        $imageGroups = array_values(
+            array_map('intval', (array)$Image->get('storagegroups'))
+        );
         $Node = new StorageNode($row['nodeID']);
         if (!$Node->isValid()
             || '1' !== (string)$Node->get('isMaster')
-            || (int)$Node->get('storagegroupID') !== (int)$primary->get('id')
+            || 1 !== (int)$Node->get('isEnabled')
+            || !in_array((int)$Node->get('storagegroupID'), $imageGroups, true)
         ) {
             throw new \Exception(
                 sprintf(
                     _('The archive is on %s, which is not the master node of '
-                    . 'the primary storage group of this image.'),
+                    . 'one of this image\'s storage groups.'),
                     (string)$Node->get('name')
                 ),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        $nodeGroupID = (int)$Node->get('storagegroupID');
         $suffix = sprintf(' (generation %d)', (int)$generation);
         $name = mb_substr(
             (string)$Image->get('name'),
@@ -437,7 +447,18 @@ class ImageGenerations extends FOGBase
             }
             $newID = (int)$New->get('id');
             Image::setPrimaryGroup((int)$primary->get('id'), $newID);
-            $Restore = (new ImageRestore())
+            // The archive is in a group that is not the primary group: the
+            // restored files are there, so that group holds the newest copy.
+            // A failure rolls the image back with the rest.
+            if ($nodeGroupID !== (int)$primary->get('id')
+                && null === ImageSource::promote($newID, $nodeGroupID)
+            ) {
+                throw new \Exception(
+                    _('Add image failed!'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $Restore =(new ImageRestore())
                 ->set('sourceImageID', $imageID)
                 ->set('generation', (int)$generation)
                 ->set('newImageID', $newID)

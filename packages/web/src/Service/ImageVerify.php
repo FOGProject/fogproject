@@ -23,6 +23,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
 
@@ -35,8 +36,9 @@ use FOG\Util\Timer;
  * mtime or ctime changed) and compares the result with the manifest of the image's
  * current generation.
  *
- * The manifest is recorded by the master of the image's primary storage
- * group. That is the node a capture lands on. It records the manifest on its
+ * The manifest is recorded by the master of the group that holds the image's
+ * newest copy: its primary storage group, or the group a capture landed in
+ * (ImageSource). That is the node a capture lands on. It records the manifest on its
  * first pass after a capture. An image captured before this existed has
  * generation 0, and for it only an administrator's Verify request records the
  * first manifest. Every other node, and a master with no manifest yet, only
@@ -418,7 +420,9 @@ class ImageVerify extends FOGService
      *                                            An administrator's request
      *                                            and the schedule both do.
      * @param bool                     $canBuild  True on the master of the
-     *                                            image's primary group.
+     *                                            group that holds the newest
+     *                                            copy (the primary group when
+     *                                            none does).
      * @param object                   $manifests The manifest store: an
      *                                            ImageManifestFileManager.
      * @param callable|null            $isCurrent Answers whether the image is
@@ -2626,16 +2630,14 @@ class ImageVerify extends FOGService
         );
         $canBuild = false;
         if (null !== $folder) {
-            $primaryGroups = array_map(
-                'intval',
-                (array)Route::getIds(
-                    'imageassociation',
-                    ['imageID' => $imageID, 'primary' => 1],
-                    'storagegroupID'
-                )
-            );
+            // The master of the group that holds the newest copy builds the
+            // manifest (#2961): the primary group, or the group a capture
+            // landed in.
             $canBuild = 1 === (int)$StorageNode->isMaster
-                && in_array((int)$StorageNode->storagegroupID, $primaryGroups, true);
+                && ImageSource::isSource(
+                    (int)$StorageNode->storagegroupID,
+                    $imageID
+                );
         }
         // The request path and the full pass both come here, so both are held
         // to IMAGEVERIFYMAXJOBS.
