@@ -1649,8 +1649,9 @@ abstract class FOGController extends FOGBase
                 : null;
             // Read the failure before anything else runs a query on the
             // shared handle and replaces it (manifest() asks the server for
-            // its version). The server text is read only for a duplicate.
-            $failCode = (int)self::$DB->errorCode;
+            // its version). The code is read only after a failure, and the
+            // server text only for a duplicate.
+            $failCode = self::$DB->error ? (int)self::$DB->errorCode : 0;
             $failInfo = 1062 === $failCode ? (array)self::$DB->lastErrorInfo : [];
             if (self::$DB->error && 1062 === $failCode) {
                 // The key name is parsed here, in a call that has returned
