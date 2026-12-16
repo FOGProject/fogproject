@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Managers\ImageVerificationManager;
@@ -1389,6 +1390,48 @@ abstract class FOGService extends FOGBase
                     );
                 if (null !== $reason) {
                     $refuseSync($reason, $StorageNode->name, $StorageNode->id);
+                    continue;
+                }
+            }
+            // Another snapin can name this file on this node and get it from
+            // another group (#2926). The copy would replace its file, so the
+            // push is refused, before any connection. A failed check refuses
+            // too.
+            if ($isSnapin) {
+                try {
+                    $owner = Snapin::replicaOwner(
+                        (string)$myFile,
+                        (int)$Obj->get('id'),
+                        (string)$Obj->get('hash'),
+                        (int)$myStorageGroupID,
+                        (bool)$master,
+                        (int)$StorageNode->storagegroupID,
+                        (string)$StorageNode->ip,
+                        trim((string)$StorageNode->snapinpath, '/')
+                    );
+                } catch (\Throwable $e) {
+                    $refuseSync(
+                        sprintf(
+                            _('Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced.'),
+                            $myFile,
+                            $e->getMessage()
+                        ),
+                        $StorageNode->name,
+                        $StorageNode->id
+                    );
+                    continue;
+                }
+                if (null !== $owner) {
+                    $refuseSync(
+                        sprintf(
+                            _('Snapin %1$s (id %2$d) names the file %3$s on this node and gets it from another storage group. The file is not replaced.'),
+                            $owner['name'],
+                            $owner['id'],
+                            $myFile
+                        ),
+                        $StorageNode->name,
+                        $StorageNode->id
+                    );
                     continue;
                 }
             }
