@@ -83,10 +83,63 @@
                             + $.escapeHtml(data.newest) + '</span></div>'
                         );
                     }
+                    // A landing that never confirmed (#2961): two actions.
+                    // The commit is the right button; the one that replaces
+                    // the branch copy is the destructive one, on the left.
+                    // Each opens its confirmation modal with the text the
+                    // server wrote. The group rides on the modal.
+                    if (data.stuck) {
+                        imageStoragegroupPrimarySelector.append(
+                            '<div class="mt-2 clearfix">'
+                            + '<button type="button" class="btn btn-primary float-end" '
+                            + 'id="image-newest-confirm-open"></button>'
+                            + '<button type="button" class="btn btn-danger float-start" '
+                            + 'id="image-newest-primary-open"></button></div>'
+                        );
+                        $('#image-newest-confirm-open').text(data.stuck.confirmLabel);
+                        $('#image-newest-primary-open').text(data.stuck.primaryLabel);
+                        $('#image-newest-confirm-modal-text').text(data.stuck.confirmText);
+                        $('#image-newest-primary-modal-text').text(data.stuck.primaryText);
+                        $('#image-newest-confirm-modal, #image-newest-primary-modal')
+                            .data('groupid', data.stuck.group);
+                    }
                     imageStoragegroupPrimaryUpdateBtn.prop('disabled', data.disablebtn);
                 }, 'json');
             });
         };
+
+    // The two actions of a stuck landing (#2961). The buttons are drawn by
+    // the selector update above, so the clicks are delegated.
+    imageStoragegroupPrimarySelector.on('click', '#image-newest-confirm-open', function(e) {
+        e.preventDefault();
+        $('#image-newest-confirm-modal').modal('show');
+    });
+    imageStoragegroupPrimarySelector.on('click', '#image-newest-primary-open', function(e) {
+        e.preventDefault();
+        $('#image-newest-primary-modal').modal('show');
+    });
+    function newestCopySend(modalID, sub) {
+        var modal = $(modalID);
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            {imageid: Common.id, groupid: modal.data('groupid')},
+            function() {
+                // Redraw either way: a refused action means the landing
+                // changed, and the page shows what it is now.
+                modal.modal('hide');
+                imageStoragegroupPrimarySelectorUpdate();
+            }
+        );
+    }
+    $('#image-newest-confirm-send').on('click', function(e) {
+        e.preventDefault();
+        newestCopySend('#image-newest-confirm-modal', 'confirmnewestcopy');
+    });
+    $('#image-newest-primary-send').on('click', function(e) {
+        e.preventDefault();
+        newestCopySend('#image-newest-primary-modal', 'useprimarycopy');
+    });
 
     function disableStoragegroupPrimaryButtons(disable) {
         imageStoragegroupPrimaryUpdateBtn.prop('disabled', disable);

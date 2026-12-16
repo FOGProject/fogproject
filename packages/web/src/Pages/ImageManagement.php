@@ -1122,6 +1122,52 @@ class ImageManagement extends FOGPage
         echo $buttons;
         echo '</div>';
         echo '</div>';
+        // The two confirmations of a stuck landing (#2961). They ship empty:
+        // fog.image.edit.js fills the text and the group from the page's
+        // own answer, and shows the buttons only when the landing is stuck.
+        echo $this->_newestCopyModal(
+            'image-newest-confirm-modal',
+            _('Confirm branch copy'),
+            'image-newest-confirm-send',
+            'btn btn-primary float-end'
+        );
+        echo $this->_newestCopyModal(
+            'image-newest-primary-modal',
+            _('Use primary copy'),
+            'image-newest-primary-send',
+            'btn btn-danger float-end'
+        );
+    }
+    /**
+     * One confirmation modal of a stuck landing: a title, an empty text and
+     * the Cancel and commit buttons.
+     *
+     * @param string $id       The modal id.
+     * @param string $title    The title and the commit label.
+     * @param string $sendID   The commit button id.
+     * @param string $sendClass The commit button classes.
+     *
+     * @return string
+     */
+    private function _newestCopyModal($id, $title, $sendID, $sendClass)
+    {
+        return self::makeModal(
+            $id,
+            '<h4 class="card-title">' . $title . '</h4>',
+            '<p id="' . $id . '-text"></p>',
+            self::makeButton(
+                $id . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $sendID,
+                $title,
+                $sendClass,
+                'type="button"'
+            )
+        );
     }
     /**
      * Image storage groups post.
@@ -1253,7 +1299,11 @@ class ImageManagement extends FOGPage
         // Shown only when a capture landed outside the primary group.
         $newest = $this->_newestGroupName();
         if ('' !== $newest) {
-            $this->notes[_('Newest copy')] = $newest;
+            $this->notes[_('Newest copy')] = null === ImageSource::stuckLanding(
+                (int)$this->obj->get('id')
+            )
+                ? $newest
+                : sprintf(_('%s (landing not confirmed)'), $newest);
         }
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
@@ -2110,6 +2160,132 @@ class ImageManagement extends FOGPage
                             )
                         ]
                     )
+                ];
+            }
+        );
+    }
+    /**
+     * Dispatch anchor for sub=confirmnewestcopy. A GET never does the work.
+     *
+     * @return void
+     */
+    public function confirmnewestcopy()
+    {
+        $this->_postOnly(_('Confirm Branch Copy Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=useprimarycopy. A GET never does the work.
+     *
+     * @return void
+     */
+    public function useprimarycopy()
+    {
+        $this->_postOnly(_('Use Primary Copy Failed'));
+    }
+    /**
+     * The group a stuck-landing click posts.
+     *
+     * @return int
+     */
+    protected function _postedGroupID()
+    {
+        return (int)filter_input(INPUT_POST, 'groupid', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The audit row of a stuck-landing action.
+     *
+     * @param string $type  The Audit type.
+     * @param int    $id    The image.
+     * @param string $name  The name of the image.
+     * @param int    $group The group the admin saw stuck.
+     *
+     * @return array
+     */
+    private static function _newestCopyAuditRow($type, $id, $name, $group)
+    {
+        return [
+            'type' => $type,
+            'subjectType' => 'image',
+            'subjectID' => (int)$id,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.edit',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1,
+            'text' => sprintf('group %d', (int)$group)
+        ];
+    }
+    /**
+     * The admin confirms that the stuck branch copy landed (#2961).
+     *
+     * The route-level permission is image.edit, as the image save. The
+     * flag changes only while the landing is still stuck on that group.
+     *
+     * @return void
+     */
+    public function confirmnewestcopyPost()
+    {
+        $this->_generationSub(
+            _('Confirm Branch Copy Failed'),
+            function ($Image, $id) {
+                $group = $this->_postedGroupID();
+                if (!ImageSource::confirmLanding($id, $group)) {
+                    throw new \Exception(
+                        _('The landing is not stuck any more. Nothing changed.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                Audit::record(
+                    self::_newestCopyAuditRow(
+                        Audit::IMAGE_NEWEST_COPY_CONFIRMED,
+                        $id,
+                        $Image->get('name'),
+                        $group
+                    )
+                );
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    [
+                        'title' => _('Branch Copy Confirmed'),
+                        'msg' => _('The branch copy is the newest copy. It hands back after the primary group has it.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * The admin drops the stuck branch copy for the primary copy (#2961).
+     *
+     * The route-level permission is image.edit. The flag clears only while
+     * the landing is still stuck on that group.
+     *
+     * @return void
+     */
+    public function useprimarycopyPost()
+    {
+        $this->_generationSub(
+            _('Use Primary Copy Failed'),
+            function ($Image, $id) {
+                $group = $this->_postedGroupID();
+                if (!ImageSource::usePrimaryCopy($id, $group)) {
+                    throw new \Exception(
+                        _('The landing is not stuck any more. Nothing changed.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                Audit::record(
+                    self::_newestCopyAuditRow(
+                        Audit::IMAGE_NEWEST_COPY_PRIMARY_USED,
+                        $id,
+                        $Image->get('name'),
+                        $group
+                    )
+                );
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    [
+                        'title' => _('Primary Copy Restored'),
+                        'msg' => _('The primary group\'s copy is the newest copy again.')
+                    ]
                 ];
             }
         );
@@ -3285,15 +3461,40 @@ class ImageManagement extends FOGPage
         // A read-only badge: the group that holds the newest copy, when it
         // is not the primary group (#2961). The browser escapes it.
         $newest = $this->_newestGroupName();
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            [
-                'content' => $storagegroupSelector,
-                'disablebtn' => false,
-                'newest' => '' === $newest
-                    ? ''
-                    : sprintf(_('Newest copy: %s'), $newest)
-            ]
-        ));
+        // A landing that never confirmed (#2961) adds the marker, and the
+        // two actions the page then offers. The texts are built here, so the
+        // script carries no English. The browser escapes them.
+        $stuck = '' === $newest
+            ? null
+            : ImageSource::stuckLanding((int)$this->obj->get('id'));
+        $answer = [
+            'content' => $storagegroupSelector,
+            'disablebtn' => false,
+            'newest' => '' === $newest
+                ? ''
+                : sprintf(
+                    null === $stuck
+                        ? _('Newest copy: %s')
+                        : _('Newest copy: %s (landing not confirmed)'),
+                    $newest
+                )
+        ];
+        if (null !== $stuck) {
+            $answer['stuck'] = [
+                'group' => $stuck['group'],
+                'confirmLabel' => _('Confirm branch copy'),
+                'primaryLabel' => _('Use primary copy'),
+                'confirmText' => sprintf(
+                    _('The copy in %1$s becomes the newest copy. The primary group\'s copy will be replaced by it, then %1$s hands back.'),
+                    $newest
+                ),
+                'primaryText' => sprintf(
+                    _('The primary group\'s copy becomes the newest copy again. The copy in %s will be replaced by it.'),
+                    $newest
+                )
+            ];
+        }
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($answer));
     }
     /**
      * How many images the Overview's list shows for one search.

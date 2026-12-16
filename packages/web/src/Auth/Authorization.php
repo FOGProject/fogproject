@@ -397,7 +397,12 @@ class Authorization extends FOGBase
             'restoregeneration' => 'image.create',
             'deletegeneration' => 'image.delete',
             // Protect or label a generation (S5): editing the image's history.
-            'updategeneration' => 'image.edit'
+            'updategeneration' => 'image.edit',
+            // Settle a landing that never confirmed (#2961). POST only,
+            // anchored on the base method. image.edit, as the image save:
+            // it decides which copy of the image replication keeps.
+            'confirmnewestcopy' => 'image.edit',
+            'useprimarycopy' => 'image.edit'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same

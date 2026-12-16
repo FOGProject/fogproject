@@ -61,6 +61,7 @@ function runChild($case)
         'denied' => ['syncpath.view', 'snapin.view'],
         'allowed' => ['syncpath.view', 'snapin.view', 'image.view'],
         'newest' => ['syncpath.view', 'snapin.view', 'image.view'],
+        'stuck' => ['syncpath.view', 'snapin.view', 'image.view'],
         'imageonly' => ['syncpath.view', 'image.view']
     ];
     FogTestHarness::setStatic(
@@ -74,7 +75,7 @@ function runChild($case)
     // In the `newest` scenario a capture landed in group 5 of image 1, so
     // group 5 holds the newest copy (flag 2, landing) and group 6 is the
     // primary (#2961).
-    $newest = 'newest' === $scenario ? 5 : 0;
+    $newest = in_array($scenario, ['newest', 'stuck'], true) ? 5 : 0;
     $assoc = [
         ['image' => 1, 'group' => 5, 'primary' => 0, 'newest' => 5 === $newest ? 2 : 0],
         ['image' => 1, 'group' => 6, 'primary' => 1, 'newest' => 0],
@@ -83,7 +84,13 @@ function runChild($case)
         ['image' => 3, 'group' => 9, 'primary' => 1, 'newest' => 0],
         ['image' => 3, 'group' => 10, 'primary' => 1, 'newest' => 0],
     ];
-    $db->responder = function ($sql, $params) use ($assoc) {
+    $db->responder = function ($sql, $params) use ($assoc, $scenario) {
+        // stuckLandingImageIDs(): the `stuck` scenario has image 1 stuck
+        // (its 2 is older than 15 minutes, no capture pending). The SQL of
+        // the rule runs in tests/image-source-db.test.php.
+        if (0 === strpos($sql, 'SELECT') && false !== strpos($sql, 'igaNewestSince')) {
+            return 'stuck' === $scenario ? [['iid' => 1]] : [];
+        }
         // A storage group load: the id is the one bound value.
         if (0 === strpos($sql, 'SELECT') && false !== strpos($sql, 'nfsGroups')
             && false === strpos($sql, 'imageGroupAssoc')
@@ -267,6 +274,16 @@ $t->check(
     $g(6) === ($first2->primarygroup ?? null)
     && $g(5) === ($first2->othergroups ?? null)
     && $g(5) === ($first2->newestgroup ?? null)
+);
+// The same landing is stuck (#2961): the Newest copy field says so.
+list($out) = runImageCase('stuck:list');
+$doc = json_decode($out);
+$rows3 = is_object($doc) ? (array)$doc->data : [];
+$t->check(
+    '(*) a stuck landing marks the Newest copy field "(landing not confirmed)"; a landing that is not stuck does not',
+    isset($rows3[0]) && $g(5) . ' (landing not confirmed)' === ($rows3[0]->newestgroup ?? null)
+    && $g(5) === ($first2->newestgroup ?? null)
+    && '' === ($rows3[1]->newestgroup ?? null)
 );
 $t->check(
     'an image with no newest flag keeps the stored primary flag and an empty Newest copy field',

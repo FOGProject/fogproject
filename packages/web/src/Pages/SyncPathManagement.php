@@ -21,6 +21,7 @@ use FOG\Items\SyncPath;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -313,6 +314,8 @@ class SyncPathManagement extends FOGPage
         header('Content-type: application/json');
         Route::listem($node);
         $data = json_decode(Route::getData());
+        // One read for the page: the images whose landing never confirmed.
+        $stuckImages = $withNewest ? ImageSource::stuckLandingImageIDs() : [];
         foreach ((array)$data->data as &$row) {
             // _groupCells() casts both lists to int.
             $groups = (array)Route::getIds(
@@ -353,6 +356,13 @@ class SyncPathManagement extends FOGPage
                         $row->newestgroup = \Initiator::e(
                             (string)(new StorageGroup($groupID))->get('name')
                         );
+                        // A landing that never confirmed (#2961) says so.
+                        if (in_array((int)$row->id, $stuckImages, true)) {
+                            $row->newestgroup = sprintf(
+                                _('%s (landing not confirmed)'),
+                                $row->newestgroup
+                            );
+                        }
                         break;
                     }
                 }

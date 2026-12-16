@@ -43,10 +43,11 @@ overwrites a new capture with old files.
   valid, enabled and a master, or FOS gets an error and retries with the upload
   still in `dev/<mac>`. A `_moveUpload` failure reverts the flag with a
   conditional update before the task is restored. The revert gives the
-  previous group the flag as 2, not 1, and a failed generation save also
-  leaves 2. That group then stays the source until the next capture of the
-  image, and the primary group does not copy the image out to the other groups
-  until then. A 1 could hand back over a folder whose upload never moved. The promote writes the flag
+  previous group the flag it had (1 stays 1, 2 stays 2), and a failed
+  generation save leaves 2. A 2 stays the source until the next capture or
+  until an admin settles it (see Known gaps, a stuck landing). A 1 could hand
+  back over a folder whose upload never moved, which is why the 2 never turns
+  into 1 by itself. The promote writes the flag
   as 2 (landing) in that transaction. The task is then Complete, but the
   upload moves into the image folder and the generation goes up only later,
   in `_moveUpload`. In that window nothing is pending and the generation is
@@ -98,11 +99,27 @@ overwrites a new capture with old files.
   the next pass repairs the folder from the source. The window is one cycle.
 - **A capture into a group the image lacks** is not replicated. The run is
   marked PARTIAL so the admin sees it.
-- **A crash between the commit and the move.** If the server stops after the
-  task is saved Complete and before `landed()` runs, the flag stays at 2. The
-  branch stays the source and never hands back until the next capture sets the
-  flag again. That is the safe direction: the primary group is not overwritten,
-  and the branch keeps sending its copy to the primary master.
+- **A landing that never confirms is a stuck landing.** A crash between the
+  commit and `landed()`, a failed generation save, and a `revert()` of a 2 each
+  leave the flag at 2. The branch stays the source and never hands back, so the
+  image is not copied to the other groups. That is the safe direction: the
+  primary group is not overwritten. It is not silent. `igaNewestSince` holds
+  the database time `promote()` wrote the 2. A 2 older than
+  `ImageSource::STUCK_AFTER_MINUTES` (15) with no capture pending is stuck: a
+  checkout's move runs in one HTTP request, so no move runs that long.
+  `revert()` writes the previous group back with the flag it had (a 1 stays 1).
+  - **The warning.** Each replicator cycle, the master of the stuck group logs
+    that the capture never confirmed landing, that the group stays the only
+    sender, and where to act. Behavior does not change: the pass still sends to
+    the primary master only.
+  - **The display.** The image page (info card and Storage Groups badge) and the
+    Storage Sync Images "Newest Copy" column add "(landing not confirmed)".
+  - **The two actions.** On the image's Storage Groups tab, only while stuck,
+    behind a confirmation each, both gated by `image.edit` and audited.
+    Confirm branch copy turns the 2 into 1: the primary group's copy is
+    replaced by it, then the branch hands back. Use primary copy clears the
+    flag: the branch copy is replaced by the primary copy. Each is one
+    conditional UPDATE that changes nothing if the landing stopped being stuck.
 - **The hand-back needs a confirmed hash.** A file the replicator cannot hash
   (too large for the whole-file compare) keeps the branch as the source until
   an admin acts.
