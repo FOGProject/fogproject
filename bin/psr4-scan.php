@@ -565,6 +565,12 @@ const TABLE = [
     // The 500 a page post answers when a write fails below its build
     // closure (#2791). It extends \Exception, which RULES does not place.
     'ServerFault' => 'Exception',
+    // The 403 assertPermission() and assertTaskType() throw when a token's
+    // scope list caused the refusal; it carries the scope for the
+    // insufficient_scope header (scorecard row 75). Auth, beside the
+    // Authorization class that throws it; it extends \Exception, which RULES
+    // does not place.
+    'ScopeMissException' => 'Auth',
     // The key and the cipher for a remote server's API token (ADR 0055, slice
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
