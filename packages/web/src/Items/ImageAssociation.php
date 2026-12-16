@@ -41,7 +41,9 @@ class ImageAssociation extends FOGController
         'id' => 'igaID',
         'imageID' => 'igaImageID',
         'storagegroupID' => 'igaStorageGroupID',
-        'primary' => 'igaPrimary'
+        'primary' => 'igaPrimary',
+        'newest' => 'igaNewest',
+        'newestSince' => 'igaNewestSince'
     ];
     /**
      * The required fields
@@ -104,5 +106,18 @@ class ImageAssociation extends FOGController
     public function isPrimary()
     {
         return (bool)$this->get('primary') > 0;
+    }
+    /**
+     * Returns if this group holds the newest copy of the image (#2961)
+     *
+     * The field newest is 0 (no), 1 (the copy has landed) or 2 (the copy is
+     * landing: the capture task is complete but its upload has not moved
+     * yet). Both 1 and 2 hold the newest copy.
+     *
+     * @return bool
+     */
+    public function isNewest()
+    {
+        return (int)$this->get('newest') > 0;
     }
 }

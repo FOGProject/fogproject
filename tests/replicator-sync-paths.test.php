@@ -246,6 +246,33 @@ class Image
     {
         return (World::$primary[$itemID] ?? null) === $groupID;
     }
+
+    /**
+     * Is the group the one the item is copied from? An image names this
+     * method in its descriptor (#2961). With no newest-copy flag it is the
+     * primary group.
+     *
+     * @param int $groupID The group.
+     * @param int $itemID  The item.
+     *
+     * @return bool
+     */
+    public static function isReplicationSource($groupID, $itemID)
+    {
+        return self::getPrimaryGroup($groupID, $itemID);
+    }
+
+    /**
+     * The group the item is copied from; 0 when no flag is set.
+     *
+     * @param int $itemID The item.
+     *
+     * @return int
+     */
+    public static function replicationSourceGroupID($itemID)
+    {
+        return 0;
+    }
 }
 
 /**
@@ -392,6 +419,19 @@ abstract class FOGService
             // The log name a transfer log would take: the pass's own, or ''.
             'transferLog' => basename($this->transferLogPath)
         ];
+    }
+    /**
+     * Stops the running transfers of an item (#2961). The pass has none
+     * here.
+     *
+     * @param string   $itemType The item type.
+     * @param string   $procKey  The item's key.
+     * @param int|null $index    One transfer, or null for every one.
+     *
+     * @return void
+     */
+    protected function stopTransfers($itemType, $procKey, ?int $index = null)
+    {
     }
     /**
      * The master's own pin and the image pull pass (ADR 0046, step 2) do

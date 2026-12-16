@@ -1159,6 +1159,12 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         $pdo->prepare('INSERT INTO `images` (`' . implode('`, `', array_keys($copy)) . '`) VALUES (' . implode(', ', array_fill(0, count($copy), '?')) . ')')
             ->execute(array_values($copy));
         $genImage = (int)$pdo->lastInsertId();
+        // A restore needs the archive on an ENABLED master node of one of
+        // the image's groups (#2961): a disabled node runs no service, so
+        // the request would never be filled. The fixture leaves ngmIsEnabled
+        // empty, so enable this one node.
+        $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = ?")
+            ->execute([(int)$master['ngmID']]);
         $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, ?, 1)')
             ->execute([$genImage, (int)$master['ngmGroupID']]);
         $archive = $pdo->prepare("INSERT INTO `imageArchive` (`iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaBytes`, `iaCreated`) VALUES (?, ?, ?, 'archived', 1048576, '2026-12-14 08:00:00')");

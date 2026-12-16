@@ -32,6 +32,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImageSource;
 
 /**
  * The host object (main item FOG deals with
@@ -1998,6 +1999,17 @@ class Host extends FOGController
                 }
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
+                }
+                // Two captures of one image write one folder. Refuse before
+                // anything is written, so the refusal changes nothing. The
+                // host's own capture task is not a conflict: re-tasking the
+                // same host stays "already a member of an active task".
+                if ($isCapture) {
+                    ImageSource::assertNoOtherCapture(
+                        (int)$Image->get('id'),
+                        (string)$Image->get('name'),
+                        (int)$this->get('id')
+                    );
                 }
                 // Refuse a deploy the target cannot possibly boot.
                 //

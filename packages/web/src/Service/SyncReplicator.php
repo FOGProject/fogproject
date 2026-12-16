@@ -136,6 +136,9 @@ class SyncReplicator extends FOGReplicator
                 'assocRoute' => 'imageassociation',
                 'assocField' => 'imageID',
                 'model' => 'Image',
+                // An image is copied from the group that holds the newest
+                // copy, else from its primary group (#2961).
+                'isSource' => 'isReplicationSource',
                 // An image group takes the plain "associate" branch, like a
                 // snapin, and a target-only file is always deleted.
                 'nodesInEveryGroup' => false,

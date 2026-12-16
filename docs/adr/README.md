@@ -76,4 +76,5 @@ Status is summarized here and stated in full in each file.
 | 0057 | [A hardware model's firmware policy only tightens](0057-a-hardware-models-firmware-policy-only-tightens.md) | accepted |
 | 0058 | [Boot files come from a site node only when the master proved its bytes](0058-boot-files-come-from-a-site-node-only-when-the-master-proved-its-bytes.md) | accepted |
 | 0059 | [A storage node reports archive results with its own key](0059-a-storage-node-reports-archive-results-with-its-own-key.md) | accepted |
+| 0060 | [The newest copy is the replication source](0060-the-newest-copy-is-the-replication-source.md) | accepted |
 | 0061 | [A storage node changes its record only through the master](0061-a-storage-node-changes-its-record-only-through-the-master.md) | accepted |

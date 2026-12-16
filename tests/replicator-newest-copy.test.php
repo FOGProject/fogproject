@@ -1,0 +1,557 @@
+<?php
+/**
+ * Replication copies an image from the group that holds the newest copy
+ * (#2961, ADR 0060).
+ *
+ * THE RISK. A capture can land on the master of a group that is not the
+ * image's primary group. If the primary group's master keeps copying out, it
+ * overwrites that capture with the old files. If the new source copies into a
+ * group a capture is pending into, or an old transfer keeps running, old files
+ * land in the folder of the new capture. This runs the REAL _replicateGroup()
+ * of FOGReplicator, the REAL image descriptor of SyncReplicator and the REAL
+ * replicateItems() of FOGService, lifted into one class by
+ * tests/lib/replicate-items-harness.php, on real files. The outside world is
+ * faked: the FTP server (the files are local folders), the lftp launch and the
+ * newest-copy answers (their SQL runs in tests/image-source-db.test.php).
+ *
+ * The world: group 1 (primary) has master 11 and node 12; group 2 has master
+ * 51 and node 52; group 3 has master 81. Node 11 holds the old image, node 51
+ * the new one. The cases:
+ *
+ *  1. no flag: the group 1 master copies to 51 and 81, as today
+ *  2. flag on group 2, daemon on node 11: no group pass, no lftp to 51 or 81,
+ *     the log names group 2 and stops a running group transfer
+ *  3. flag on group 2, daemon on node 51: lftp opens node 11 and node 81, the
+ *     file only the target has is deleted, the other node pass still runs
+ *  4. no flag, a capture pending into group 2: lftp to group 3 only
+ *  5. a transfer into node 51 runs when the pending capture appears: stopped
+ *  6. the source flips between the compare and the launch: no lftp, no more
+ *     delete
+ *  7. the node pass of the group that holds the newest copy still runs
+ *
+ * Usage: php tests/replicator-newest-copy.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/replicate-items-harness.php';
+
+FogTestHarness::boot('replicator-newest-copy');
+
+ReplicateItemsHarness::load(
+    <<<'PHP'
+    public $deleted = [];
+    public $_link;
+    public function connect() { $this->_link = $this; return true; }
+    public function lastFailure() { return ''; }
+    public function size($p) { return is_file($p) ? filesize($p) : 0; }
+    public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
+    // When $unlink is on, a delete really removes the file, as the FTP server
+    // does. A stub that only records the call leaves the file there, and the
+    // compare after a delete then reads a file that is still present. Off,
+    // the other cases keep their fixtures between runs, because the stub
+    // never copies the file back as lftp does.
+    public static $unlink = false;
+    public function delete($p) { $this->deleted[] = $p; if (self::$unlink && is_file($p)) { unlink($p); } }
+    public function rawlist($arg) {
+        $lines = [];
+        foreach ((array)scandir($arg) as $name) {
+            if ('.' === $name || '..' === $name) { continue; }
+            $full = $arg . '/' . $name;
+            $lines[] = sprintf(
+                '%s    1 0        0        %8d Dec 02 12:00 %s',
+                is_dir($full) ? 'drwxr-xr-x' : '-rw-r--r--',
+                is_file($full) ? filesize($full) : 4096,
+                $name
+            );
+        }
+        return $lines;
+    }
+PHP
+    ,
+    true
+);
+
+if (!defined('DS')) {
+    define('DS', DIRECTORY_SEPARATOR);
+}
+
+$replicator = dirname(__DIR__) . '/packages/web/src/Service/FOGReplicator.php';
+$sync = dirname(__DIR__) . '/packages/web/src/Service/SyncReplicator.php';
+
+// The Image model of the newest-copy rules, as the replicator asks it. The
+// answers are the test's; the SQL is image-source-db's.
+eval(
+    'namespace FOGTest;'
+    . 'class ImageModel {'
+    . '  public static $primary = 1; public static $flag = 0;'
+    . '  public static function source() { return self::$flag ?: self::$primary; }'
+    . '  public static function getPrimaryGroup($g, $i) { return (int)$g === self::$primary; }'
+    . '  public static function isReplicationSource($g, $i) { return (int)$g === self::source(); }'
+    . '  public static function replicationSourceGroupID($i) { return self::source(); }'
+    . '}'
+    . 'class Rep extends Svc {'
+    . '  const IMAGE_TRANSFER_LOG = "fogreplicator.log";'
+    . '  public $_current = null;'
+    . '  public static function wlog($s, $p) { }'
+    . '  protected function _modelClass() { return "FOGTest\\\\ImageModel"; }'
+    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => 3, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
+    . '  public function _itemsToReplicate($g) { return [7]; }'
+    . '  public function _enabledItemIDs() { return [7]; }'
+    . '  public function pullingNodeIDs($g, $o) { return []; }'
+    . FogTestHarness::liftMethod($sync, 'descriptor')
+    . FogTestHarness::liftMethod($sync, 'descriptors')
+    . FogTestHarness::liftMethod($replicator, '_d')
+    . FogTestHarness::liftMethod($replicator, '_replicateGroup')
+    . FogTestHarness::liftMethod($replicator, '_banner')
+    . FogTestHarness::liftMethod($replicator, '_deleteTargetOnlyFiles')
+    . '}'
+);
+
+$work = sys_get_temp_dir() . '/fog-rnew-' . getmypid();
+$nodes = [11 => 1, 12 => 1, 51 => 2, 52 => 2, 81 => 3];
+$masters = [11, 51, 81];
+foreach ($nodes as $id => $group) {
+    if (!mkdir("$work/n$id/img1", 0777, true)) {
+        fwrite(STDERR, "cannot create $work\n");
+        exit(1);
+    }
+}
+register_shutdown_function(function () use ($work) {
+    $tree = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($work, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($tree as $entry) {
+        $entry->isDir() ? @rmdir($entry->getPathname()) : @unlink($entry->getPathname());
+    }
+    @rmdir($work);
+});
+$old = time() - 7200;
+// The new copy on 51, the old copy on 11. The others hold an older one, and a
+// file the source lacks.
+file_put_contents("$work/n11/img1/disk.img", str_repeat('O', 4096));
+file_put_contents("$work/n51/img1/disk.img", str_repeat('N', 8192));
+foreach ([12, 52, 81] as $id) {
+    file_put_contents("$work/n$id/img1/disk.img", str_repeat('x', 1024));
+    file_put_contents("$work/n$id/img1/gone.bin", 'orphan');
+    touch("$work/n$id/img1/disk.img", $old);
+    touch("$work/n$id/img1/gone.bin", $old);
+}
+// A file only the old copy has: the new source's pass deletes it on node 11.
+file_put_contents("$work/n11/img1/only-old.bin", 'old');
+touch("$work/n11/img1/only-old.bin", $old);
+touch("$work/n11/img1/disk.img", $old);
+touch("$work/n51/img1/disk.img", $old);
+clearstatcache();
+
+/**
+ * One group pass of the real replicator for a daemon on one node.
+ *
+ * @param int   $daemon  The node id the daemon masters (11, 51 or 81).
+ * @param int   $flag    The group that holds the newest copy, 0 for none.
+ * @param array $pending The groups a capture is pending into.
+ * @param array $queue   pushAllowed() answers, in order, before the real rule.
+ * @param array $running procRef entries: node index => true.
+ *
+ * @return array [the Rep, its FTP stub]
+ */
+function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], array $running = [])
+{
+    global $work, $nodes, $masters;
+    foreach ($nodes as $id => $group) {
+        \FOGTest\Route::$nodes[$id] = (object)[
+            'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
+            'online' => true, 'isMaster' => in_array($id, $masters, true),
+            'storagegroupID' => $group, 'ftpport' => 0, 'bandwidth' => 0,
+            'user' => 'u', 'pass' => 'p', 'ftppath' => "$work/n$id",
+            'snapinpath' => "$work/n$id",
+        ];
+    }
+    \FOGTest\Route::$filter = true;
+    \FOGTest\Route::$items = [(object)['id' => 7, 'name' => 'img1']];
+    \FOGTest\ImageModel::$flag = $flag;
+    \FOGTest\ImageSource::$pending = [7 => $pending];
+    \FOGTest\ImageSource::$source = [7 => \FOGTest\ImageModel::source()];
+    \FOGTest\ImageSource::$queue = $queue;
+    \FOGTest\ImageSource::$primary = 1;
+    \FOGTest\ImageSource::$handBacks = [];
+    \FOGTest\ImageSource::$asked = [];
+    $ftp = new \FOGTest\Ftp();
+    \FOGTest\Svc::$FOGFTP = $ftp;
+    // The target's gethash.php: the sha256 of the file it is asked about. A
+    // file above 10 MiB answers nothing, as a target that has not hashed it.
+    \FOGTest\Svc::$FOGURLRequests = new class () {
+        public function isAvailable()
+        {
+            return [true];
+        }
+        public function process($url, $method = 'GET', $data = [])
+        {
+            $file = base64_decode((string)($data['file'] ?? ''));
+            if (!is_file($file) || filesize($file) >= 10485760) {
+                return [''];
+            }
+            return [hash_file('sha256', $file)];
+        }
+    };
+    \FOGTest\Svc::$out = [];
+    \FOGTest\Svc::$settings = [];
+    $rep = new \FOGTest\Rep();
+    foreach ($running as $index => $on) {
+        $rep->procRef['group']['Image:img1'][$index] = 'stub';
+    }
+    // The image pass of SyncReplicator: the third descriptor.
+    $rep->_current = $rep->descriptors()[2];
+    try {
+        @$rep->_replicateGroup(\FOGTest\Route::$nodes[$daemon]);
+    } catch (\Throwable $e) {
+        \FOGTest\Svc::$out[] = 'EXCEPTION: ' . $e->getMessage();
+    }
+    return [$rep, $ftp];
+}
+
+/**
+ * The node ids lftp was started for, in order.
+ *
+ * @param object $rep The Rep.
+ *
+ * @return int[]
+ */
+function lftpNodes($rep)
+{
+    $out = [];
+    foreach ($rep->started as $one) {
+        if (preg_match('/open -u [^\n]* -p \d+ "?10\.0\.0\.(\d+)/', $one, $m)) {
+            $out[] = (int)$m[1];
+        }
+    }
+    return $out;
+}
+
+/**
+ * The node ids of the group to group pass: lftp targets that are masters.
+ *
+ * @param object $rep The Rep.
+ *
+ * @return int[]
+ */
+function groupPass($rep)
+{
+    return array_values(array_intersect(lftpNodes($rep), [11, 51, 81]));
+}
+
+/**
+ * Whether a log line matches.
+ *
+ * @param string $pattern The pattern.
+ *
+ * @return bool
+ */
+function logHas($pattern)
+{
+    return [] !== preg_grep($pattern, \FOGTest\Svc::$out);
+}
+
+$t = new FogChecks();
+
+// --- 1. no flag: today's group pass -----------------------------------------
+list($rep, $ftp) = runPass(11);
+$t->check(
+    '1: no flag, daemon on the primary master: lftp opens group 2 and group 3 masters (' . json_encode(lftpNodes($rep)) . ')',
+    [51, 81] === groupPass($rep)
+);
+$t->check(
+    '1b: nothing was stopped, and the log has no newest-copy line',
+    [] === $rep->stopped && !logHas('/holds the newest copy/')
+);
+list($rep, $ftp) = runPass(51);
+$t->check(
+    '1c: no flag, daemon on a group 2 master: no group pass, the old log lines',
+    [] === array_diff(lftpNodes($rep), [52]) && logHas('/This is not the primary group/')
+        && !logHas('/holds the newest copy/')
+);
+
+// --- 2. the flag is on group 2; the primary master stops copying out ------
+list($rep, $ftp) = runPass(11, 2, [], [], [1 => true]);
+$t->check(
+    '2: flag on group 2, daemon on the primary master: no lftp to group 2 or group 3 (' . json_encode(lftpNodes($rep)) . ')',
+    [] === array_intersect(lftpNodes($rep), [51, 81])
+);
+$t->check(
+    '2b: the log names group 2 as the holder, and not the old primary line',
+    logHas('/Group Group2 holds the newest copy/') && !logHas('/This is not the primary group/')
+);
+$t->check(
+    '2c: the running group transfer of the item is stopped (' . json_encode($rep->stopped) . ')',
+    [['group', 'Image:img1', null]] === $rep->stopped
+);
+$t->check(
+    '2d: no file was deleted on a target by the primary master',
+    [] === array_filter($ftp->deleted, function ($p) {
+        return false !== strpos($p, '/n51/') || false !== strpos($p, '/n81/');
+    })
+);
+
+// --- 3. the daemon is on the node that holds the newest copy ---------------
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '3: flag on group 2, daemon on node 51: the group pass opens the primary master only, not group 3 (' . json_encode(lftpNodes($rep)) . ')',
+    [11] === groupPass($rep)
+);
+$t->check(
+    '3a: the log says the newest copy goes to the primary group first, and nothing was deleted on node 81',
+    logHas('/img1: the newest copy goes to the primary group first; not copying to node81/')
+        && [] === array_filter($ftp->deleted, function ($p) {
+            return false !== strpos($p, '/n81/');
+        })
+);
+$t->check('3e: the primary master\'s copy differs: no hand-back', [] === \FOGTest\ImageSource::$handBacks);
+$mirrorIntoPrimary = false;
+foreach ($rep->started as $one) {
+    if (false !== strpos($one, '10.0.0.11') && false !== strpos($one, 'mirror')
+        && false !== strpos($one, '/n51/img1') && false !== strpos($one, '/n11/img1')
+    ) {
+        $mirrorIntoPrimary = true;
+    }
+}
+$t->check('3b: the lftp script mirrors node 51\'s folder into node 11\'s', $mirrorIntoPrimary);
+$t->check(
+    '3c: a file that exists only on the primary master is deleted, as for any target',
+    in_array($work . '/n11/img1/only-old.bin', $ftp->deleted, true)
+);
+$t->check(
+    '3d: the log says nothing about newest copy for the source itself',
+    !logHas('/holds the newest copy/') && [] === $rep->stopped
+);
+
+// --- 4. a capture is pending into group 2 -----------------------------------
+list($rep, $ftp) = runPass(11, 0, [2]);
+$t->check(
+    '4: capture pending into group 2: lftp opens group 3 only (' . json_encode(lftpNodes($rep)) . ')',
+    [81] === groupPass($rep)
+);
+$t->check(
+    '4b: nothing was deleted on node 51, and the log says why',
+    [] === array_filter($ftp->deleted, function ($p) {
+        return false !== strpos($p, '/n51/');
+    }) && logHas('/img1: a capture into storage group 2 is pending; not copying to node51/')
+);
+$t->check(
+    '4c: the transfer to node 51 is stopped (' . json_encode($rep->stopped) . ')',
+    [['group', 'Image:img1', 1]] === $rep->stopped
+);
+
+// --- 5. a transfer into node 51 is already running --------------------------
+list($rep, $ftp) = runPass(11, 0, [2], [], [1 => true]);
+$t->check(
+    '5: a running transfer into node 51 and a pending capture: it is stopped before the running skip',
+    [['group', 'Image:img1', 1]] === $rep->stopped
+        && !logHas('/Replication already running/')
+);
+list($rep, $ftp) = runPass(11, 0, [], [], [1 => true]);
+$t->check(
+    '5b: control, no pending capture: the running transfer is left alone and skipped',
+    [] === $rep->stopped && logHas('/Replication already running/')
+);
+
+// --- 6. the source flips between the compare and the launch ----------------
+list($rep, $ftp) = runPass(11, 0, [], [false]);
+$t->check(
+    '6: pushAllowed() turns false at the first delete: no delete on that target, and its lftp does not start',
+    [] === array_filter($ftp->deleted, function ($p) {
+        return false !== strpos($p, '/n51/');
+    }) && !in_array(51, lftpNodes($rep), true)
+        && logHas('/the source or a pending capture changed; not copying to node51 now/')
+);
+// The answers a clean run asks for, to turn only the launch check of node 51
+// false: every check before it stays true.
+runPass(11);
+$asked = \FOGTest\ImageSource::$asked;
+$lastFor51 = -1;
+foreach ($asked as $at => $call) {
+    if (2 === $call[1]) {
+        $lastFor51 = $at;
+    }
+}
+list($rep, $ftp) = runPass(11, 0, [], array_merge(array_fill(0, max(0, $lastFor51), true), [false]));
+$t->check(
+    '6b: pushAllowed() turns false only at the launch of node 51 (check ' . $lastFor51 . '): its files were deleted, its lftp does not start, group 3 still copies',
+    $lastFor51 > 0 && [] !== array_filter($ftp->deleted, function ($p) {
+        return false !== strpos($p, '/n51/');
+    }) && !in_array(51, lftpNodes($rep), true) && in_array(81, lftpNodes($rep), true)
+        && logHas('/the source or a pending capture changed; not copying to node51 now/')
+);
+list($rep, $ftp) = runPass(11, 0, [], array_fill(0, 40, false));
+$t->check(
+    '6c: a source that is gone for every target: no group lftp and no delete on a master',
+    [] === groupPass($rep) && [] === array_filter($ftp->deleted, function ($p) {
+        return false !== strpos($p, '/n51/') || false !== strpos($p, '/n81/');
+    })
+);
+
+// --- 7. the node pass of the group that holds the newest copy -------------
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '7: the group to node pass still copies to node 52, whatever the flag (' . json_encode(lftpNodes($rep)) . ')',
+    in_array(52, lftpNodes($rep), true)
+);
+list($rep, $ftp) = runPass(11, 2);
+$t->check(
+    '7b: the primary group still copies to its own node 12 when it is not the source',
+    in_array(12, lftpNodes($rep), true)
+);
+
+// --- 8. the hand-back (D6) -------------------------------------------------
+// Node 11 now holds the same files as node 51: same bytes, same size.
+copy("$work/n51/img1/disk.img", "$work/n11/img1/disk.img");
+unlink("$work/n11/img1/only-old.bin");
+touch("$work/n11/img1/disk.img", $old);
+clearstatcache();
+$handBackLine = '/img1: the primary group holds the newest copy again/';
+
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8: every file of the primary master is confirmed equal: handBack(image 7, group 2, generation 3) is called once (' . json_encode(\FOGTest\ImageSource::$handBacks) . ')',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
+);
+$t->check(
+    '8b: the log says the primary group holds the newest copy again; no lftp and no delete on node 11',
+    logHas($handBackLine) && [] === groupPass($rep)
+        && [] === array_filter($ftp->deleted, function ($p) {
+            return false !== strpos($p, '/n11/');
+        })
+);
+
+\FOGTest\ImageSource::$handBackResult = false;
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\ImageSource::$handBackResult = true;
+$t->check(
+    '8c: handBack() refuses (the generation moved, or a capture is pending): no "holds again" line',
+    !logHas($handBackLine)
+);
+
+// The delete really removes the file here: the compare that follows it must
+// not read the two missing files as equal (two sizes of 0, two missing
+// hashes).
+file_put_contents("$work/n11/img1/extra.bin", 'extra');
+\FOGTest\Ftp::$unlink = true;
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\Ftp::$unlink = false;
+$t->check(
+    '8d: a file only the primary master has: no hand-back, and it is deleted there',
+    [] === \FOGTest\ImageSource::$handBacks
+        && in_array($work . '/n11/img1/extra.bin', $ftp->deleted, true)
+        && !is_file("$work/n11/img1/extra.bin")
+);
+@unlink("$work/n11/img1/extra.bin");
+
+// The capture that flagged group 2 is still landing (flag 2): the primary
+// master's copy is the old one, equal to node 51's only because the capture's
+// files have not moved yet. The pass asks handBack(), which refuses a 2, and
+// the branch stays the source. This is a caller-wiring check only: the refusal
+// here comes from the harness stub. The real SQL rule is pinned by
+// image-source-db "17-landing".
+\FOGTest\ImageSource::$landing = [7 => true];
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\ImageSource::$landing = [];
+$t->check(
+    '8l (wiring): a pass while the capture is landing calls handBack() and, refused, logs no "holds again" line and starts no lftp',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
+        && !logHas($handBackLine) && [] === groupPass($rep)
+);
+
+// A landing that never confirmed (#2961): stuckLanding() answers a row, the
+// pass logs the warning once, and still does not hand back. The 15 minute
+// rule is the SQL of image-source-db; a landing inside 15 minutes answers
+// null here and logs nothing.
+$stuckLine = '/img1: the capture into group Group2 never confirmed landing \(since 2026-12-16 10:00:00\)\. Group2 stays the only sender and the image is not copied to the other groups\. Check the image folder on node51, then use Confirm branch copy or Use primary copy/';
+\FOGTest\ImageSource::$landing = [7 => true];
+\FOGTest\ImageSource::$stuck = [7 => ['group' => 2, 'name' => 'Group2', 'node' => 'node51', 'ip' => '10.0.0.51', 'since' => '2026-12-16 10:00:00']];
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8m (*): a stuck landing logs the warning once and still does not hand back',
+    1 === count(preg_grep($stuckLine, \FOGTest\Svc::$out))
+        && !logHas($handBackLine) && [] === groupPass($rep)
+);
+\FOGTest\ImageSource::$stuck = [];
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8n (*): a fresh landing (not stuck) logs nothing and does not hand back',
+    !logHas('/never confirmed landing/') && !logHas($handBackLine) && [] === groupPass($rep)
+);
+\FOGTest\ImageSource::$stuck = [7 => ['group' => 2, 'name' => 'Group2', 'node' => 'node51', 'ip' => '10.0.0.51', 'since' => '2026-12-16 10:00:00']];
+list($rep, $ftp) = runPass(11, 2);
+$t->check(
+    '8o: the primary master, which is not the stuck group, does not log it',
+    !logHas('/never confirmed landing/')
+);
+\FOGTest\ImageSource::$stuck = [];
+\FOGTest\ImageSource::$landing = [];
+
+file_put_contents("$work/n51/img1/second.bin", 'second');
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8e: a file the primary master lacks: no hand-back, and lftp copies it',
+    [] === \FOGTest\ImageSource::$handBacks && [11] === groupPass($rep)
+);
+unlink("$work/n51/img1/second.bin");
+
+file_put_contents("$work/n11/img1/disk.img", str_repeat('Z', 8192));
+touch("$work/n11/img1/disk.img", $old);
+clearstatcache();
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8f: a file of the same size and other bytes: no hand-back',
+    [] === \FOGTest\ImageSource::$handBacks && in_array($work . '/n11/img1/disk.img', $ftp->deleted, true)
+);
+copy("$work/n51/img1/disk.img", "$work/n11/img1/disk.img");
+touch("$work/n11/img1/disk.img", $old);
+clearstatcache();
+
+// A file above the 10 MiB the partial compare covers, with no hash from the
+// target: it is only unconfirmed, and the branch stays the source.
+foreach ([51, 11] as $big) {
+    $fh = fopen("$work/n$big/img1/big.bin", 'wb');
+    ftruncate($fh, 11 * 1024 * 1024);
+    fclose($fh);
+    touch("$work/n$big/img1/big.bin", $old);
+}
+clearstatcache();
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8g: a file only the compared parts of which match (no whole-file hash): no hand-back',
+    [] === \FOGTest\ImageSource::$handBacks
+);
+unlink("$work/n51/img1/big.bin");
+unlink("$work/n11/img1/big.bin");
+
+list($rep, $ftp) = runPass(51, 2, [1]);
+$t->check(
+    '8h: a capture is pending into the primary group: nothing is copied and nothing handed back',
+    [] === \FOGTest\ImageSource::$handBacks && [] === groupPass($rep)
+);
+list($rep, $ftp) = runPass(51, 2, [], [], [0 => true]);
+$t->check(
+    '8i: a transfer into the primary master is running: no hand-back',
+    [] === \FOGTest\ImageSource::$handBacks
+);
+list($rep, $ftp) = runPass(11, 0);
+$t->check(
+    '8j: the primary master as the source never hands back, even when it is equal everywhere',
+    [] === \FOGTest\ImageSource::$handBacks
+);
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8k: control: the same equal copy hands back again',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
+);
+
+$t->finish();
