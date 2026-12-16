@@ -468,7 +468,8 @@ return [
         ],
         [
             // The group that holds the newest copy of an image (#2961).
-            // imageGroupAssoc.igaNewest is 1 on the one row whose group got
+            // imageGroupAssoc.igaNewest is 1 (landed) or 2 (landing, until
+            // the capture's upload has moved) on the one row whose group got
             // the last capture, 0 everywhere else. 0 for every row means
             // the primary group is the replication source, as before, so
             // no data is written and no image changes on upgrade. The flag

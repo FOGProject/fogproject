@@ -53,7 +53,13 @@ ReplicateItemsHarness::load(
     public function lastFailure() { return ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }
     public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
-    public function delete($p) { $this->deleted[] = $p; }
+    // When $unlink is on, a delete really removes the file, as the FTP server
+    // does. A stub that only records the call leaves the file there, and the
+    // compare after a delete then reads a file that is still present. Off,
+    // the other cases keep their fixtures between runs, because the stub
+    // never copies the file back as lftp does.
+    public static $unlink = false;
+    public function delete($p) { $this->deleted[] = $p; if (self::$unlink && is_file($p)) { unlink($p); } }
     public function rawlist($arg) {
         $lines = [];
         foreach ((array)scandir($arg) as $name) {
@@ -432,14 +438,33 @@ $t->check(
     !logHas($handBackLine)
 );
 
+// The delete really removes the file here: the compare that follows it must
+// not read the two missing files as equal (two sizes of 0, two missing
+// hashes).
 file_put_contents("$work/n11/img1/extra.bin", 'extra');
+\FOGTest\Ftp::$unlink = true;
 list($rep, $ftp) = runPass(51, 2);
+\FOGTest\Ftp::$unlink = false;
 $t->check(
     '8d: a file only the primary master has: no hand-back, and it is deleted there',
     [] === \FOGTest\ImageSource::$handBacks
         && in_array($work . '/n11/img1/extra.bin', $ftp->deleted, true)
+        && !is_file("$work/n11/img1/extra.bin")
 );
-unlink("$work/n11/img1/extra.bin");
+@unlink("$work/n11/img1/extra.bin");
+
+// The capture that flagged group 2 is still landing (flag 2): the primary
+// master's copy is the old one, equal to node 51's only because the capture's
+// files have not moved yet. The pass asks handBack(), which refuses a 2, and
+// the branch stays the source.
+\FOGTest\ImageSource::$landing = [7 => true];
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\ImageSource::$landing = [];
+$t->check(
+    '8l: a pass while the capture is landing (flag 2): handBack() is refused, no "holds again" line, no lftp',
+    [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
+        && !logHas($handBackLine) && [] === groupPass($rep)
+);
 
 file_put_contents("$work/n51/img1/second.bin", 'second');
 list($rep, $ftp) = runPass(51, 2);

@@ -2101,19 +2101,11 @@ class Group extends FOGController
                 // conflict. Refused before the cancels below, so it changes
                 // nothing.
                 if ($TaskType->isCapture) {
-                    $other = ImageSource::activeCapture(
+                    ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
+                        (string)$Image->get('name'),
                         (int)reset($hostids)
                     );
-                    if (null !== $other) {
-                        throw new \Exception(
-                            sprintf(
-                                _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
-                                (string)$Image->get('name'),
-                                $other['hostName']
-                            )
-                        );
-                    }
                 }
                 // Under Require Verified a deploy needs a verified copy in one
                 // of the image's groups (#2429), not only its primary one: a

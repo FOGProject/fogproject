@@ -458,7 +458,11 @@ class ImageGenerations extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
-            $Restore =(new ImageRestore())
+            // The archive's files are already on the node: landed at once.
+            if ($nodeGroupID !== (int)$primary->get('id')) {
+                ImageSource::landed($newID, $nodeGroupID);
+            }
+            $Restore = (new ImageRestore())
                 ->set('sourceImageID', $imageID)
                 ->set('generation', (int)$generation)
                 ->set('newImageID', $newID)

@@ -372,7 +372,11 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 // from there (#2961). A group the image is not in changes
                 // nothing. It is in this transaction, so a failure leaves
                 // no flag behind.
-                ImageSource::promote($imageID, (int)$this->_target->storagegroupID);
+                // The files and the generation are already in place, so the
+                // flag is landed at once, not landing.
+                $pullGroup = (int)$this->_target->storagegroupID;
+                ImageSource::promote($imageID, $pullGroup);
+                ImageSource::landed($imageID, $pullGroup);
                 (new ImageVerificationManager())->record(
                     $imageID,
                     (int)$this->_target->id,

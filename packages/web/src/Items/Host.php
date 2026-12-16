@@ -2005,19 +2005,11 @@ class Host extends FOGController
                 // host's own capture task is not a conflict: re-tasking the
                 // same host stays "already a member of an active task".
                 if ($isCapture) {
-                    $other = ImageSource::activeCapture(
+                    ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
+                        (string)$Image->get('name'),
                         (int)$this->get('id')
                     );
-                    if (null !== $other) {
-                        throw new \Exception(
-                            sprintf(
-                                _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
-                                (string)$Image->get('name'),
-                                $other['hostName']
-                            )
-                        );
-                    }
                 }
                 // Refuse a deploy the target cannot possibly boot.
                 //

@@ -33,6 +33,16 @@ use FOG\Items\TaskType;
  * the image leaves the group (the row goes) or the group is deleted (the
  * existing CASCADE).
  *
+ * The flag has two values, and both mean "holds the newest copy":
+ * 1 is a copy that has landed, 2 is a copy that is landing. promote() writes
+ * 2 in the transaction that completes the capture task, but the upload moves
+ * into the image folder and the generation moves up only afterward
+ * (TaskQueue::_moveUpload()). landed() turns 2 into 1 once both are done.
+ * handBack() clears only a 1, so the branch never hands the source back in
+ * that window, when nothing is pending and the generation is unchanged. A
+ * crash between the commit and landed() leaves 2: the branch stays the
+ * source and never hands back until the next capture. That is the safe side.
+ *
  * A capture that is queued, checked in or in progress, with its storage node
  * in a group, is "pending into" that group. It is derived from the task
  * rows, never stored, so a cancelled, failed or deleted task lifts it by
@@ -83,7 +93,8 @@ class ImageSource extends FOGBase
         return count($rows) > 0 ? (int)$rows[0]['gid'] : 0;
     }
     /**
-     * The group that holds the newest copy of an image, 0 for none.
+     * The group that holds the newest copy of an image, 0 for none. A flag
+     * of 1 (landed) and of 2 (landing) both count.
      *
      * @param array $rows The rows of _rows().
      *
@@ -92,7 +103,7 @@ class ImageSource extends FOGBase
     private static function _flagged(array $rows): int
     {
         foreach ($rows as $row) {
-            if (1 === (int)$row['newest']) {
+            if ((int)$row['newest'] >= 1) {
                 return (int)$row['gid'];
             }
         }
@@ -146,7 +157,7 @@ class ImageSource extends FOGBase
     {
         $rows = self::$DB->query(
             'SELECT `igaImageID` AS `iid` FROM `imageGroupAssoc` '
-            . 'WHERE `igaStorageGroupID` = :group AND `igaNewest` = 1 '
+            . 'WHERE `igaStorageGroupID` = :group AND `igaNewest` >= 1 '
             . 'ORDER BY `igaImageID` ASC',
             [],
             [':group' => $groupID]
@@ -182,6 +193,21 @@ class ImageSource extends FOGBase
         );
     }
     /**
+     * The SQL condition on `tasks` for "a capture is pending": a CAPTURE or
+     * CAPTURE_DEBUG task in a pending state. The one definition, read by
+     * pendingCaptureGroupIDs(), handBack() and activeCapture(). The caller
+     * adds the image.
+     *
+     * @return string
+     */
+    private static function _pendingCaptureCondition(): string
+    {
+        return '`tasks`.`taskTypeID` IN ('
+            . implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG])
+            . ') AND `tasks`.`taskStateID` IN ('
+            . implode(',', self::_pendingStates()) . ')';
+    }
+    /**
      * The groups that a capture of an image is pending into.
      *
      * A capture task (CAPTURE or CAPTURE_DEBUG) in a pending state, whose
@@ -194,15 +220,12 @@ class ImageSource extends FOGBase
      */
     public static function pendingCaptureGroupIDs(int $imageID): array
     {
-        $states = implode(',', self::_pendingStates());
-        $types = implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG]);
         $rows = self::$DB->query(
             'SELECT DISTINCT `nfsGroupMembers`.`ngmGroupID` AS `gid` '
             . 'FROM `tasks` JOIN `nfsGroupMembers` ON '
             . '`nfsGroupMembers`.`ngmID` = `tasks`.`taskNFSMemberID` '
-            . 'WHERE `tasks`.`taskImageID` = :image '
-            . 'AND `tasks`.`taskTypeID` IN (' . $types . ') '
-            . 'AND `tasks`.`taskStateID` IN (' . $states . ') '
+            . 'WHERE `tasks`.`taskImageID` = :image AND '
+            . self::_pendingCaptureCondition() . ' '
             . 'ORDER BY `nfsGroupMembers`.`ngmGroupID` ASC',
             [],
             [':image' => $imageID]
@@ -218,11 +241,30 @@ class ImageSource extends FOGBase
         );
     }
     /**
-     * Is a group a temporary sender of an image?
+     * The primary group, when a group is a temporary sender of an image.
      *
-     * True when the group holds the newest copy and is not the primary
-     * group. It sends to the primary group's master only, until the primary
-     * group's copy is confirmed equal and handBack() clears the flag.
+     * A group is a branch sender when it holds the newest copy and is not the
+     * primary group. It sends to the primary group's master only, until the
+     * primary group's copy is confirmed equal and handBack() clears the flag.
+     * One read of the rows answers both questions.
+     *
+     * @param int $imageID The image.
+     * @param int $groupID The storage group.
+     *
+     * @return int The primary group id, 0 when the group is not a branch
+     *             sender.
+     */
+    public static function branchHubGroupID(int $imageID, int $groupID): int
+    {
+        $rows = self::_rows($imageID);
+        $flagged = self::_flagged($rows);
+        $primary = self::_primary($rows);
+        return $flagged > 0 && $flagged === $groupID && $flagged !== $primary
+            ? $primary
+            : 0;
+    }
+    /**
+     * Is a group a temporary sender of an image?
      *
      * @param int $imageID The image.
      * @param int $groupID The storage group.
@@ -231,11 +273,7 @@ class ImageSource extends FOGBase
      */
     public static function isBranchSender(int $imageID, int $groupID): bool
     {
-        $rows = self::_rows($imageID);
-        $flagged = self::_flagged($rows);
-        return $flagged > 0
-            && $flagged === $groupID
-            && $flagged !== self::_primary($rows);
+        return self::branchHubGroupID($imageID, $groupID) > 0;
     }
     /**
      * Must a group pass from this group skip the target group?
@@ -255,41 +293,34 @@ class ImageSource extends FOGBase
         int $fromGroupID,
         int $targetGroup
     ): bool {
-        $rows = self::_rows($imageID);
-        $flagged = self::_flagged($rows);
-        $primary = self::_primary($rows);
-        return $flagged > 0
-            && $flagged === $fromGroupID
-            && $flagged !== $primary
-            && $targetGroup !== $primary;
+        $hub = self::branchHubGroupID($imageID, $fromGroupID);
+        return $hub > 0 && $targetGroup !== $hub;
     }
     /**
      * May the replicator write an image into a group right now?
      *
-     * False when a capture is pending into the target group. With $fromGroupID
-     * (a group to group pass) it is also false when that group is no longer
-     * the source of the image. The replicator asks again right before it
-     * deletes a file or starts a transfer, because a capture or a promote can
-     * land between its first look and the write.
+     * False when the sending group is no longer the source of the image, when
+     * it is a branch sender and the target is not the primary group, or when
+     * a capture is pending into the target group. The replicator asks again
+     * right before it deletes a file or starts a transfer, because a capture
+     * or a promote can land between its first look and the write.
      *
-     * @param int      $imageID     The image.
-     * @param int      $targetGroup The group the files go into.
-     * @param int|null $fromGroupID The group that sends, for a group pass.
+     * @param int $imageID     The image.
+     * @param int $targetGroup The group the files go into.
+     * @param int $fromGroupID The group that sends.
      *
      * @return bool
      */
     public static function pushAllowed(
         int $imageID,
         int $targetGroup,
-        ?int $fromGroupID = null
+        int $fromGroupID
     ): bool {
-        if (null !== $fromGroupID && !self::isSource($fromGroupID, $imageID)) {
+        if (!self::isSource($fromGroupID, $imageID)) {
             return false;
         }
         // A branch sender writes only into the primary group.
-        if (null !== $fromGroupID
-            && self::sendsToHubOnly($imageID, $fromGroupID, $targetGroup)
-        ) {
+        if (self::sendsToHubOnly($imageID, $fromGroupID, $targetGroup)) {
             return false;
         }
         return !in_array(
@@ -326,9 +357,10 @@ class ImageSource extends FOGBase
      * Mark the group a capture landed in as the group with the newest copy.
      *
      * The primary group clears every flag, because the primary group is the
-     * source with none set. Any other group of the image gets the flag, and
-     * every other row loses it. Runs in the transaction that completes the
-     * capture task.
+     * source with none set. Any other group of the image gets the flag, set
+     * to 2 (landing), and every other row loses it. landed() turns the 2
+     * into 1 once the upload has moved and the generation is saved. Runs in
+     * the transaction that completes the capture task.
      *
      * @param int $imageID The image.
      * @param int $groupID The group the capture landed in.
@@ -362,11 +394,34 @@ class ImageSource extends FOGBase
         }
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = '
-            . '(`igaStorageGroupID` = :group) WHERE `igaImageID` = :image',
+            . 'IF(`igaStorageGroupID` = :group, 2, 0) WHERE `igaImageID` = :image',
             [],
             [':group' => $groupID, ':image' => $imageID]
         );
         return $previous;
+    }
+    /**
+     * The capture has landed: turn the landing flag into a landed one.
+     *
+     * Called after the upload moved into the image folder and the new
+     * generation is saved. Conditional: it changes only a row that is still
+     * 2, so a revert or a later capture is not undone.
+     *
+     * @param int $imageID The image.
+     * @param int $groupID The group promote() was given.
+     *
+     * @return bool Whether a row changed.
+     */
+    public static function landed(int $imageID, int $groupID): bool
+    {
+        self::$DB->query(
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 '
+            . 'WHERE `igaImageID` = :image AND `igaStorageGroupID` = :group '
+            . 'AND `igaNewest` = 2',
+            [],
+            [':image' => $imageID, ':group' => $groupID]
+        );
+        return 1 === (int)self::$DB->affectedRows();
     }
     /**
      * Put the flag back after a capture that did not finish landing.
@@ -405,9 +460,12 @@ class ImageSource extends FOGBase
      * its master pushes the image to the primary group's master only. When
      * the replicator has confirmed the primary master's copy equal, file by
      * file, it calls this. ONE conditional UPDATE clears the flag only when
-     * the flag is still on the sending group, the image generation is still
-     * the one the compare saw, and no capture is pending for the image. Any
-     * other state leaves the branch as the source, which is the safe side.
+     * the flag is still on the sending group and is 1 (landed, not 2), the
+     * image generation is still the one the compare saw, and no capture is
+     * pending for the image. Any other state leaves the branch as the
+     * source, which is the safe side. The 1 matters: between the commit of a
+     * capture and the move of its upload nothing is pending and the
+     * generation is unchanged, and only the 2 tells handBack() so.
      *
      * @param int $imageID       The image.
      * @param int $sourceGroupID The group that sent, and holds the flag.
@@ -420,8 +478,6 @@ class ImageSource extends FOGBase
         int $sourceGroupID,
         int $generation
     ): bool {
-        $states = implode(',', self::_pendingStates());
-        $types = implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG]);
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = 0 '
             . 'WHERE `igaImageID` = :image AND `igaNewest` = 1 '
@@ -429,9 +485,8 @@ class ImageSource extends FOGBase
             . 'AND (SELECT `imageGeneration` FROM `images` '
             . 'WHERE `imageID` = :imagegen) = :generation '
             . 'AND NOT EXISTS (SELECT 1 FROM `tasks` '
-            . 'WHERE `tasks`.`taskImageID` = :imagecap '
-            . 'AND `tasks`.`taskTypeID` IN (' . $types . ') '
-            . 'AND `tasks`.`taskStateID` IN (' . $states . '))',
+            . 'WHERE `tasks`.`taskImageID` = :imagecap AND '
+            . self::_pendingCaptureCondition() . ')',
             [],
             [
                 ':image' => $imageID,
@@ -452,21 +507,18 @@ class ImageSource extends FOGBase
      * @param int $imageID       The image.
      * @param int $excludeHostID A host whose own task is not a conflict.
      *
-     * @return array|null The host id and name of the capture, null for none.
+     * @return string|null The name of the host with the capture, null for none.
      */
     public static function activeCapture(
         int $imageID,
         int $excludeHostID = 0
-    ): ?array {
-        $states = implode(',', self::_pendingStates());
-        $types = implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG]);
+    ): ?string {
         $rows = self::$DB->query(
-            'SELECT `tasks`.`taskHostID` AS `hid`, `hosts`.`hostName` AS `hname` '
+            'SELECT `hosts`.`hostName` AS `hname` '
             . 'FROM `tasks` LEFT JOIN `hosts` ON '
             . '`hosts`.`hostID` = `tasks`.`taskHostID` '
-            . 'WHERE `tasks`.`taskImageID` = :image '
-            . 'AND `tasks`.`taskTypeID` IN (' . $types . ') '
-            . 'AND `tasks`.`taskStateID` IN (' . $states . ') '
+            . 'WHERE `tasks`.`taskImageID` = :image AND '
+            . self::_pendingCaptureCondition() . ' '
             . 'AND (`tasks`.`taskHostID` IS NULL '
             . 'OR `tasks`.`taskHostID` <> :host) '
             . 'ORDER BY `tasks`.`taskID` ASC LIMIT 1',
@@ -476,9 +528,37 @@ class ImageSource extends FOGBase
         if (!is_array($rows) || count($rows) < 1) {
             return null;
         }
-        return [
-            'hostID' => (int)$rows[0]['hid'],
-            'hostName' => (string)$rows[0]['hname']
-        ];
+        return (string)$rows[0]['hname'];
+    }
+    /**
+     * Refuse a second capture of an image.
+     *
+     * The one refusal that Host::createImagePackage() and the group capture
+     * arm both call, before anything is written, so the refusal changes
+     * nothing.
+     *
+     * @param int    $imageID       The image.
+     * @param string $imageName     The image name, for the message.
+     * @param int    $excludeHostID The host asking: its own capture is not a
+     *                              conflict.
+     *
+     * @throws \Exception
+     * @return void
+     */
+    public static function assertNoOtherCapture(
+        int $imageID,
+        string $imageName,
+        int $excludeHostID
+    ): void {
+        $other = self::activeCapture($imageID, $excludeHostID);
+        if (null !== $other) {
+            throw new \Exception(
+                sprintf(
+                    _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
+                    $imageName,
+                    $other
+                )
+            );
+        }
     }
 }

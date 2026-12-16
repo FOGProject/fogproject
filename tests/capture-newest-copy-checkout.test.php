@@ -198,6 +198,9 @@ class NewestFs extends \FOG\Net\FOGSSH
                 return false;
             }
             ++$this->moves;
+            // The upload moved: a marker in the statement log, so a test can
+            // read the order of the move against the flag writes.
+            $GLOBALS['db']->log[] = 'FS UPLOAD MOVED';
         }
         if (!isset($this->tree[$from])) {
             return false;
@@ -379,7 +382,16 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
     if (0 === strpos($sql, 'UPDATE `imageGroupAssoc`')) {
         $seen[] = [$sql, $params];
         foreach ($assoc as $gid => &$row) {
-            if (false !== strpos($sql, ':group')) {
+            if (false !== strpos($sql, '`igaNewest` = 1 WHERE')) {
+                // landed(): only the row that is still 2 becomes 1.
+                if ((int)$params[':group'] === $gid && 2 === $row['newest']) {
+                    $row['newest'] = 1;
+                }
+            } elseif (false !== strpos($sql, 'IF(')) {
+                // promote() into a group that is not the primary group.
+                $row['newest'] = (int)$params[':group'] === $gid ? 2 : 0;
+            } elseif (false !== strpos($sql, ':group')) {
+                // revert(): the group that held the flag before.
                 $row['newest'] = (int)$params[':group'] === $gid ? 1 : 0;
             } else {
                 $row['newest'] = 0;
@@ -501,7 +513,7 @@ $fs->reset([$dev]);
 $out = newestCheckout();
 $t->check("a. the capture completes: '##' (got: $out)", '##' === $out);
 $t->check(
-    'a. the flag is on group 2 and only there (' . json_encode(newestFlags()) . ')',
+    'a. the flag is on group 2 and only there, and it is 1 (landed) at the end (' . json_encode(newestFlags()) . ')',
     [1 => 0, 2 => 1] === newestFlags()
 );
 $start = newestAt($db->log, 'START TRANSACTION');
@@ -509,11 +521,26 @@ $taskSave = newestAt($db->log, 'INSERT INTO `tasks`', $start);
 if (-1 === $taskSave) {
     $taskSave = newestAt($db->log, 'UPDATE `tasks`', $start);
 }
-$flagWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc`', $start);
+$flagWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc` SET `igaNewest` = IF(', $start);
 $commit = newestAt($db->log, 'COMMIT', $start);
 $t->check(
-    "a. the flag is written after the task save and before the COMMIT (start $start, task $taskSave, flag $flagWrite, commit $commit)",
+    "a. the flag is written (as 2, landing) after the task save and before the COMMIT (start $start, task $taskSave, flag $flagWrite, commit $commit)",
     $start >= 0 && $taskSave > $start && $flagWrite > $taskSave && $commit > $flagWrite
+);
+// The flag becomes 1 (landed) only after the upload moved and the new
+// generation is saved, so handBack() cannot clear it in between.
+$moved = newestAt($db->log, 'FS UPLOAD MOVED', $commit);
+$generationSave = newestAt($db->log, 'INSERT INTO `images`', $moved);
+$landedWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 WHERE', $commit);
+$t->check(
+    "a. the flag turns 1 only after the move and the generation save, both after the COMMIT (commit $commit, move $moved, generation $generationSave, landed $landedWrite)",
+    $commit > 0 && $moved > $commit && $generationSave > $moved && $landedWrite > $generationSave
+);
+$t->check(
+    'a. two flag writes in all: the 2 and the 1',
+    2 === count(array_filter($db->log, static function ($sql) {
+        return 0 === strpos(trim((string)$sql), 'UPDATE `imageGroupAssoc`');
+    }))
 );
 $t->check(
     'a. the upload moves after the commit, into place',

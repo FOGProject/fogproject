@@ -125,7 +125,7 @@ $t->check('1c: an image with no id: every group is a source', ImageSource::isSou
 $t->check('1d: an image with no group has source 0', 0 === ImageSource::sourceGroupID(99));
 
 $t->check('2: promote(2) returns 0 (nothing was flagged)', 0 === ImageSource::promote(1, 2));
-$t->check('2b: group 2 is the only flagged row', [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(1)));
+$t->check('2b: group 2 is the only flagged row, and it is 2 (landing)', [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(1)));
 $t->check(
     '2c: the source is group 2, and not the primary group',
     2 === ImageSource::sourceGroupID(1) && ImageSource::isSource(2, 1) && !ImageSource::isSource(1, 1)
@@ -135,7 +135,7 @@ $t->check(
     Image::isReplicationSource(2, 1) && !Image::isReplicationSource(1, 1)
 );
 $t->check('3: promote(3) returns the group that held the flag (2)', 2 === ImageSource::promote(1, 3));
-$t->check('3b: the flag moved: group 3 only', [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1)));
+$t->check('3b: the flag moved: group 3 only', [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1)));
 $t->check('4: promote(primary) returns 3 and clears every flag', 3 === ImageSource::promote(1, 1));
 $t->check(
     '4b: the source is the primary group again, with no flag set',
@@ -171,7 +171,7 @@ ImageSource::promote(1, 2);
 $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = (`igaStorageGroupID` = 3) WHERE `igaImageID` = 1');
 $t->check(
     '7: the primary group changes to 3: the flag stays on group 2 and the source is still 2',
-    2 === ImageSource::sourceGroupID(1) && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(1))
+    2 === ImageSource::sourceGroupID(1) && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(1))
 );
 $t->check('7b: promote(3) is now the primary group: it clears the flag', 2 === ImageSource::promote(1, 3)
     && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(1)));
@@ -186,7 +186,7 @@ $t->check('8c: an image with no row returns null', null === ImageSource::promote
 // One image, one flag: a second promote moves it.
 ImageSource::promote(1, 2);
 ImageSource::promote(1, 3);
-$t->check('9: one image holds one flag', 1 === array_sum($flags(1)));
+$t->check('9: one image holds one flag', 2 === array_sum($flags(1)) && 1 === count(array_filter($flags(1))));
 ImageSource::promote(1, 1);
 
 // --- revert ----------------------------------------------------------------
@@ -203,7 +203,7 @@ ImageSource::promote(1, 2);
 ImageSource::promote(1, 3);
 $t->check(
     '10d: revert is conditional: a later capture keeps its flag',
-    false === ImageSource::revert(1, 0, 2) && [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1))
+    false === ImageSource::revert(1, 0, 2) && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1))
 );
 // A promote into the primary group left no flag. Revert restores the old one.
 $prev = ImageSource::promote(1, 1);
@@ -266,7 +266,7 @@ $t->check('13: the node decides, not task.storagegroupID', [2] === ImageSource::
 
 // --- pushAllowed -----------------------------------------------------------
 $pdo->exec('DELETE FROM `tasks`');
-$t->check('14: no capture pending: a push into group 2 is allowed', ImageSource::pushAllowed(1, 2));
+$t->check('14: no capture pending: a push from the source (group 1) into group 2 is allowed', ImageSource::pushAllowed(1, 2, 1));
 $t->check(
     '14b: a group pass from the source (group 1) is allowed, from group 2 is not',
     ImageSource::pushAllowed(1, 2, 1) && !ImageSource::pushAllowed(1, 3, 2)
@@ -274,9 +274,9 @@ $t->check(
 $newTask(1, 21, TaskType::CAPTURE, $progress);
 $t->check(
     '14c: a capture pending into group 2 refuses a push into group 2, and only that one',
-    !ImageSource::pushAllowed(1, 2) && !ImageSource::pushAllowed(1, 2, 1) && ImageSource::pushAllowed(1, 3, 1)
+    !ImageSource::pushAllowed(1, 2, 1) && ImageSource::pushAllowed(1, 3, 1)
 );
-$t->check('14d: another image is not held', ImageSource::pushAllowed(2, 2));
+$t->check('14d: another image is not held', ImageSource::pushAllowed(2, 2, 1));
 $pdo->exec('DELETE FROM `tasks`');
 ImageSource::promote(1, 2);
 $t->check(
@@ -354,7 +354,24 @@ $pdo->exec('DELETE FROM `tasks`');
 $t->check('16: no capture: null', null === ImageSource::activeCapture(1, 2));
 $newTask(1, 21, TaskType::CAPTURE, $queued, 1);
 $active = ImageSource::activeCapture(1, 2);
-$t->check('16b: host 1 has a capture: host 2 is told', is_array($active) && 1 === $active['hostID'] && 'hosta' === $active['hostName']);
+$t->check('16b: host 1 has a capture: host 2 is told its name', 'hosta' === $active);
+$refusal = '';
+try {
+    ImageSource::assertNoOtherCapture(1, 'img1', 2);
+} catch (\Exception $e) {
+    $refusal = $e->getMessage();
+}
+$t->check(
+    '16b2: the refusal names the image and the host',
+    'Image img1 already has a capture task (host hosta). Cancel it first.' === $refusal
+);
+$refusal = '';
+try {
+    ImageSource::assertNoOtherCapture(1, 'img1', 1);
+} catch (\Exception $e) {
+    $refusal = $e->getMessage();
+}
+$t->check('16b3: the asking host\'s own capture does not refuse', '' === $refusal);
 $t->check('16c: the asking host\'s own task is not a conflict', null === ImageSource::activeCapture(1, 1));
 $pdo->exec('DELETE FROM `tasks`');
 $newTask(1, 21, TaskType::DEPLOY, $progress, 1);
@@ -371,7 +388,21 @@ $newImage(8, [1, 2, 3], 1);
 $pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 8');
 $pdo->exec('DELETE FROM `tasks`');
 ImageSource::promote(8, 2);
-$t->check('17: handBack with the flag, the generation and no capture clears it', true === ImageSource::handBack(8, 2, 4));
+// The window of a capture that has committed (the task is Complete, nothing
+// is pending, the generation is what the compare saw) but whose upload has
+// not moved yet: the flag is 2, and only a 1 may be handed back.
+$t->check(
+    '17-landing: handBack refuses while the flag is 2 (landing), though no capture is pending and the generation matches',
+    false === ImageSource::handBack(8, 2, 4) && 2 === ImageSource::sourceGroupID(8)
+        && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(8))
+);
+$t->check(
+    '17-landing b: a landing flag still holds the newest copy (source, flagged list)',
+    ImageSource::isSource(2, 8) && [8] === ImageSource::flaggedImageIDs(2)
+);
+$t->check('17-landing c: landed() turns the 2 into a 1', true === ImageSource::landed(8, 2) && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(8)));
+$t->check('17-landing d: landed() is conditional: a second call changes nothing', false === ImageSource::landed(8, 2) && false === ImageSource::landed(8, 3));
+$t->check('17: handBack with the flag landed, the generation and no capture clears it', true === ImageSource::handBack(8, 2, 4));
 $t->check(
     '17b: the source is the primary group again, and no row is flagged',
     1 === ImageSource::sourceGroupID(8) && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(8))
@@ -379,6 +410,7 @@ $t->check(
 $t->check('17c: a second handBack changes nothing and says so', false === ImageSource::handBack(8, 2, 4));
 
 ImageSource::promote(8, 2);
+ImageSource::landed(8, 2);
 $t->check('17d: the generation moved since the compare: not cleared', false === ImageSource::handBack(8, 2, 3));
 $t->check('17e: the flag is still on group 2', 2 === ImageSource::sourceGroupID(8));
 
@@ -393,6 +425,7 @@ $newTask(8, 21, TaskType::CAPTURE, TaskState::getCancelledState(), 1);
 $t->check('17h: a deploy and a cancelled capture do not hold it', true === ImageSource::handBack(8, 2, 4));
 
 ImageSource::promote(8, 3);
+ImageSource::landed(8, 3);
 $t->check('17i: the flag moved to group 3: a handBack from group 2 changes nothing', false === ImageSource::handBack(8, 2, 4) && 3 === ImageSource::sourceGroupID(8));
 $t->check(
     '17j: flaggedImageIDs lists the images whose newest copy is in the group',

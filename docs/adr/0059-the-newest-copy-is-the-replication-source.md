@@ -19,12 +19,14 @@ overwrites a new capture with old files.
 
 - **D1. A flag on the association row.** `imageGroupAssoc.igaNewest`
   (`tinyint(1) NOT NULL DEFAULT 0`), field `newest` on `ImageAssociation`. One
-  row per image holds it. Code enforces that, not an index. The flag leaves
+  row per image holds it. Code enforces that, not an index. The flag has two
+  values that both mean "holds the newest copy": 1 (landed) and 2 (landing,
+  see D4). 0 means no. The flag leaves
   with its row: removing the image from the group deletes it, and deleting the
   group cascades. Adding the group again does not bring it back. The field is
   server-owned (`Route::$serverOwnedFields`), so the API and a CSV import
   refuse a write.
-- **D2. The source group.** The source is the group with `igaNewest = 1`, else
+- **D2. The source group.** The source is the group with `igaNewest >= 1`, else
   the primary group. Changing the primary group writes nothing. A capture that
   lands in the primary group clears every flag. A capture that lands in
   another group of the image flags that row. A capture on a node whose group
@@ -40,7 +42,14 @@ overwrites a new capture with old files.
   `ImageSource::assertLandable()` runs before the commit: the node must be
   valid, enabled and a master, or FOS gets an error and retries with the upload
   still in `dev/<mac>`. A `_moveUpload` failure reverts the flag with a
-  conditional update before the task is restored.
+  conditional update before the task is restored. The promote writes the flag
+  as 2 (landing) in that transaction. The task is then Complete, but the
+  upload moves into the image folder and the generation goes up only later,
+  in `_moveUpload`. In that window nothing is pending and the generation is
+  unchanged, so a hand-back (D6) would look safe and then the primary master
+  would overwrite the new capture. After the rename and the generation save,
+  `ImageSource::landed()` turns the 2 into 1 with a conditional update, only
+  if the row is still 2.
 - **D5. The replicator re-checks.** A group that is not the source stops its
   running group-pass transfer for that image. A target with a pending capture
   gets no push, and a running transfer into it stops. `pushAllowed()` is read
@@ -51,9 +60,12 @@ overwrites a new capture with old files.
   master's copy confirmed equal for every file (a whole-file SHA-256, no
   unconfirmed, missing or extra file, no transfer running), the master calls
   `ImageSource::handBack()`. That is one conditional UPDATE. It clears the flag
-  only if the flag is still on that group, the image generation is the one
-  compared, and no capture is pending. Any doubt keeps the branch as the
-  source. The next cycle, the primary master is the source and fans out as
+  only if the flag is still on that group and is 1 (landed, not 2), the image
+  generation is the one compared, and no capture is pending. The "extra file"
+  rule holds after the replicator deletes a file that only the target has: that
+  cycle is not "in sync", and the compare of a missing file never reads two
+  missing sizes and two missing hashes as equal. Any doubt keeps the branch as
+  the source. The next cycle, the primary master is the source and fans out as
   before.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
@@ -63,7 +75,8 @@ overwrites a new capture with old files.
   builder (`ImageVerify`) and the size scan (`ImageSize`) run on the source
   group's master. An archive restore accepts an archive on a master of any of
   the image's groups, and a restore into another group flags that group. A
-  remote pull flags the group where it lands.
+  remote pull flags the group where it lands. Both write the flag as 1 at
+  once, because their files are already in place.
 
 ## Consequences
 
@@ -81,6 +94,11 @@ overwrites a new capture with old files.
   the next pass repairs the folder from the source. The window is one cycle.
 - **A capture into a group the image lacks** is not replicated. The run is
   marked PARTIAL so the admin sees it.
+- **A crash between the commit and the move.** If the server stops after the
+  task is saved Complete and before `landed()` runs, the flag stays at 2. The
+  branch stays the source and never hands back until the next capture sets the
+  flag again. That is the safe direction: the primary group is not overwritten,
+  and the branch keeps sending its copy to the primary master.
 - **The hand-back needs a confirmed hash.** A file the replicator cannot hash
   (too large for the whole-file compare) keeps the branch as the source until
   an admin acts.

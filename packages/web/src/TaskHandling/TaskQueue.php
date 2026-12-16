@@ -1089,6 +1089,30 @@ class TaskQueue extends TaskingElement
                 'deployed',
                 self::niceDate()->format('Y-m-d H:i:s')
             )->save();
+        // The upload is in the image folder and the new generation is saved:
+        // the newest-copy flag the Complete save wrote as 2 (landing) is now
+        // 1 (landed), and only then may the replicator hand the source back
+        // (#2961, ADR 0059). A capture into the primary group wrote no flag,
+        // and the conditional UPDATE changes nothing. A throw above leaves
+        // the 2 for the revert in checkout(). A failure of this write is not
+        // fatal: the move cannot be run twice, and a 2 left in place only
+        // keeps the branch as the source.
+        try {
+            ImageSource::landed(
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('storagegroupID')
+            );
+        } catch (\Throwable $e) {
+            Audit::markOutcome(
+                Audit::PARTIAL,
+                sprintf(
+                    '%s: %s',
+                    // Untranslated, as above.
+                    'Image captured; the newest-copy flag stays landing',
+                    $e->getMessage()
+                )
+            );
+        }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
         try {

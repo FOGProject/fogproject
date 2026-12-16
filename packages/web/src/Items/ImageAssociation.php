@@ -109,6 +109,10 @@ class ImageAssociation extends FOGController
     /**
      * Returns if this group holds the newest copy of the image (#2961)
      *
+     * The field newest is 0 (no), 1 (the copy has landed) or 2 (the copy is
+     * landing: the capture task is complete but its upload has not moved
+     * yet). Both 1 and 2 hold the newest copy.
+     *
      * @return bool
      */
     public function isNewest()

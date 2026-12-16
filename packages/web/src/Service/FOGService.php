@@ -1212,8 +1212,8 @@ abstract class FOGService extends FOGBase
         // for the pass, and pushAllowed() asks again right before a file is
         // deleted or lftp starts: a capture or a flag change can land during
         // the compare, which takes minutes for a large image. Snapins and
-        // sync items never ask. $pushBlocked answers true when the push into
-        // $StorageNode must stop now.
+        // sync items never ask. $pushBlocked answers true, and logs it, when
+        // the push into $StorageNode must stop now.
         $guardPush = 'Image' === $objType && $master;
         $imageIDForPush = (int)$Obj->get('id');
         $pendingGroups = $guardPush
@@ -1222,19 +1222,32 @@ abstract class FOGService extends FOGBase
         // A non-primary group that holds the newest copy is a temporary
         // sender: it pushes to the primary group's master only, and gives
         // the source back (handBack()) once that copy is confirmed equal.
+        // $branchHubGroupID is the primary group in that case, else 0.
         // The generation is read before any compare, so a recapture during
         // the compare stops the hand-back.
-        $branchSender = $guardPush && ImageSource::isBranchSender(
-            $imageIDForPush,
-            (int)$myStorageGroupID
-        );
+        $branchHubGroupID = $guardPush
+            ? ImageSource::branchHubGroupID(
+                $imageIDForPush,
+                (int)$myStorageGroupID
+            )
+            : 0;
         $generationAtCompare = (int)$Obj->get('generation');
-        $pushBlocked = function ($StorageNode) use ($guardPush, $imageIDForPush, $myStorageGroupID) {
-            return $guardPush && !ImageSource::pushAllowed(
+        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
+            if (!$guardPush || ImageSource::pushAllowed(
                 $imageIDForPush,
                 (int)$StorageNode->storagegroupID,
                 (int)$myStorageGroupID
+            )) {
+                return false;
+            }
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: the source or a pending capture changed; not copying to %2$s now'),
+                    $shownName,
+                    $nodename
+                )
             );
+            return true;
         };
         $myAddItem = false;
         foreach ($StorageNodes as $i => &$StorageNode) {
@@ -1284,12 +1297,8 @@ abstract class FOGService extends FOGBase
             // (#2961). The other groups get the image from the primary
             // group after the hand-back, so the branch uplink carries one
             // copy.
-            if ($branchSender
-                && ImageSource::sendsToHubOnly(
-                    $imageIDForPush,
-                    (int)$myStorageGroupID,
-                    (int)$StorageNode->storagegroupID
-                )
+            if ($branchHubGroupID > 0
+                && (int)$StorageNode->storagegroupID !== $branchHubGroupID
             ) {
                 self::outall(
                     ' | ' . sprintf(
@@ -1841,14 +1850,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode)) {
-                        self::outall(
-                            ' | ' . sprintf(
-                                _('%1$s: the source or a pending capture changed; not copying to %2$s now'),
-                                $shownName,
-                                $nodename
-                            )
-                        );
+                    if ($pushBlocked($StorageNode, $nodename)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -1864,6 +1866,12 @@ abstract class FOGService extends FOGBase
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
                     FileHashCache::forget($StorageNode->id, $remoteKey);
+                    // The target is not in sync this cycle (#2961): an extra
+                    // file was there. There is nothing local to compare, so
+                    // the compare below must not run on the missing file: it
+                    // reads two missing sizes and two missing hashes as equal.
+                    $allsynced = false;
+                    continue;
                 }
                 $localsize = self::getFilesize($localfilename);
                 $remotesize = null;
@@ -2002,7 +2010,13 @@ abstract class FOGService extends FOGBase
                             $unconfirmed = true;
                         }
                     }
-                    if ($localhash == $remotehash && !$unconfirmed) {
+                    // Strict: a hash that is missing ('' or false) never equals
+                    // another missing hash, and two numeric-looking strings
+                    // are not compared as numbers (#2961).
+                    if (is_string($localhash) && '' !== $localhash
+                        && $localhash === $remotehash
+                        && !$unconfirmed
+                    ) {
                         // A whole-file hash decided it, or the partial hash
                         // covers the whole file. Otherwise only a part of the
                         // file matched.
@@ -2069,14 +2083,7 @@ abstract class FOGService extends FOGBase
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode)) {
-                    self::outall(
-                        ' | ' . sprintf(
-                            _('%1$s: the source or a pending capture changed; not copying to %2$s now'),
-                            $shownName,
-                            $nodename
-                        )
-                    );
+                if ($pushBlocked($StorageNode, $nodename)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -2126,7 +2133,7 @@ abstract class FOGService extends FOGBase
                     // gives the source back (#2961). One conditional
                     // UPDATE; a moved generation or a pending capture
                     // keeps the branch as the source.
-                    if ($branchSender
+                    if ($branchHubGroupID > 0
                         && ImageSource::handBack(
                             $imageIDForPush,
                             (int)$myStorageGroupID,
@@ -2307,14 +2314,7 @@ abstract class FOGService extends FOGBase
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
             // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode)) {
-                self::outall(
-                    ' | ' . sprintf(
-                        _('%1$s: the source or a pending capture changed; not copying to %2$s now'),
-                        $shownName,
-                        $nodename
-                    )
-                );
+            if ($pushBlocked($StorageNode, $nodename)) {
                 continue;
             }
             unset($includeFile, $remItem, $myAddItem);
