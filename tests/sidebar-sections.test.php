@@ -52,7 +52,7 @@ $nodeOrder = [
     'storagegroup', 'storagenode', 'syncpath', 'remoteserver', 'network',
     'service', 'module', 'bundle', 'software', 'snapin', 'printer', 'client',
     'report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity',
-    'about', 'user', 'usergroup', 'role', 'site', 'apidocs', 'plugin',
+    'about', 'user', 'usergroup', 'role', 'site', 'plugin',
 ];
 $headings = [
     'Inventory', 'Imaging', 'Infrastructure', 'Agent', 'Reports',
@@ -92,7 +92,7 @@ $t->check(
 $t->check(
     'a menu with no plugin node still shows the Plugins management entry '
     . 'under Administration, not under Plugins',
-    ['about', 'user', 'usergroup', 'role', 'site', 'apidocs', 'plugin']
+    ['about', 'user', 'usergroup', 'role', 'site', 'plugin']
     === array_keys(
         FOGPage::sectionMenu(array_diff_key($menu, ['zz-plugin-node' => 1]))[6]['nodes']
     )
@@ -201,5 +201,74 @@ foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly
     $empty = $empty || false === strpos($chunk, 'node=');
 }
 $t->check('every heading that is rendered has an entry under it', !$empty);
+
+/*
+ * 3. API Documentation heads the Resources section, not a main heading.
+ */
+/**
+ * Builds the sidebar and returns its Resources entries.
+ *
+ * @param array $perms the permission names
+ *
+ * @return array [main markup, resources markup]
+ */
+function sidebarWithResources(array $perms)
+{
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $main = [];
+    $hook = [];
+    $resources = '';
+    $html = (string)FOGPage::buildMainMenuItems($main, $hook, $resources);
+    return [$html, $resources];
+}
+list($main, $resources) = sidebarWithResources(['*']);
+$t->check(
+    'API Documentation renders in the Resources entries',
+    false !== strpos($resources, 'node=apidocs')
+    && false === strpos($resources, 'nav-header')
+);
+$t->check(
+    'API Documentation is no longer under a main heading',
+    false === strpos($main, 'node=apidocs')
+);
+list($main, $resources) = sidebarWithResources(['host.view']);
+$t->check(
+    'a user who may not open API Documentation does not see it',
+    false === strpos($resources . $main, 'node=apidocs')
+);
+
+/*
+ * 4. The page shell: plain-case headings, Resources fed by the menu, and
+ *    no collapse control on Plugin Options.
+ */
+$shell = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/management/other/index.php'
+);
+$t->check(
+    'the shell headings are not all caps',
+    false !== strpos($shell, "_('Plugin Options')")
+    && false !== strpos($shell, "_('Resources')")
+    && false !== strpos($shell, "_('Main Navigation')")
+    && false === strpos($shell, "_('PLUGIN OPTIONS')")
+    && false === strpos($shell, "_('RESOURCES')")
+);
+$t->check(
+    'the Resources section prints the core resource entries first',
+    1 === preg_match(
+        "#_\('Resources'\); \?></li>\s*<\?= \\\$this->menuResources; \?>#",
+        $shell
+    )
+);
+$t->check(
+    'Plugin Options has no collapse control, like every other heading',
+    false === strpos($shell, 'plugin-options-alternate')
+    && false === strpos(
+        (string)file_get_contents(
+            dirname(__DIR__) . '/packages/web/management/js/fog/fog.common.js'
+        ),
+        'plugin-options-alternate'
+    )
+);
 
 $t->finish();

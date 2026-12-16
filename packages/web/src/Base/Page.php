@@ -49,6 +49,12 @@ class Page extends FOGBase
      */
     protected $menuHook;
     /**
+     * The core entries at the top of the Resources section
+     *
+     * @var mixed
+     */
+    protected $menuResources;
+    /**
      * The media container
      *
      * @var mixed
@@ -620,7 +626,11 @@ class Page extends FOGBase
                 // The AJAX sidebar refresh does not regress: it calls
                 // buildMainMenuItems() directly (PluginManagement::sidebarAjax)
                 // rather than relying on the constructor having run it.
-                FOGPage::buildMainMenuItems($this->menu, $this->menuHook);
+                FOGPage::buildMainMenuItems(
+                    $this->menu,
+                    $this->menuHook,
+                    $this->menuResources
+                );
                 // BASEPATH-anchored, not relative. A bare
                 // '../management/other/index.php' resolved only because
                 // include_path was built from the dirnames of the class

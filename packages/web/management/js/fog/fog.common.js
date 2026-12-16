@@ -7280,31 +7280,6 @@ function reinitialize() {
       hostname: ""
     }
   };
-  var pluginOptionsOpen = true,
-    pluginOptionsAlt = $('.plugin-options-alternate');
-
-  // Animate the plugin items. reinitialize() runs on every AJAX nav and
-  // .plugin-options-alternate lives in the persistent chrome (never torn
-  // down), so clear any prior handler first to avoid stacking one per nav.
-  pluginOptionsAlt.off('click').on('click', function(event) {
-    event.preventDefault();
-    var whenDone = function() {
-      $(window).resize();
-    };
-    if (pluginOptionsOpen) {
-      $('.plugin-options').slideUp('fast', whenDone);
-      $('.plugin-options-alternate .fa')
-        .removeClass('fa-minus')
-        .addClass('fa-plus');
-    }
-    if (!pluginOptionsOpen) {
-      $('.plugin-options').slideDown('fast', whenDone);
-      $('.plugin-options-alternate .fa')
-        .removeClass('fa-plus')
-        .addClass('fa-minus');
-    }
-    pluginOptionsOpen = !pluginOptionsOpen;
-  });
   Common.iCheck = function(match) {
     match = match || 'input';
     // iCheck retired: apply native Bootstrap 5 form-check styling to
