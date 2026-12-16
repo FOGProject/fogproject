@@ -2151,6 +2151,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Wystąpił błąd SQL"
 
+msgid "An `ip` that another storage node already uses (compared without case or surrounding spaces) answers `resource.duplicate`, with `ip` in `errors`. A node keeps its own address on update."
+msgstr ""
+
 #, fuzzy
 msgid "An absent snapin entry needs an uninstall snapin."
 msgstr "Przypięty wpis wymaga wersji."
@@ -2284,6 +2287,10 @@ msgstr ""
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
 msgstr "Inny profil używa już tego identyfikatora."
+
+#, fuzzy
+msgid "Another storage node already uses this address."
+msgstr "Ten węzeł magazynowania ma już taki adres"
 
 #, fuzzy, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -14911,6 +14918,10 @@ msgstr "Grupa magazynowania"
 #, fuzzy
 msgid "Storage group:"
 msgstr "Grupa magazynowania"
+
+#, fuzzy, php-format
+msgid "Storage node %s already uses this address."
+msgstr "Ten węzeł magazynowania ma już taki adres"
 
 msgid "Storage nodes"
 msgstr "Węzły magazynu"
