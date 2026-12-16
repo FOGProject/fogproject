@@ -123,11 +123,13 @@ class FosTlsPin
          * left alone, as the node path below leaves it: FOS cannot reach the
          * server at 127.0.0.1 or ::1, so a pin there helps nothing.
          */
-        $literal = trim($parts['host'], '[]');
+        // One loopback test for both paths below, so the two cannot drift.
+        $host = trim($parts['host'], '[]');
+        $isIp = (bool)filter_var($host, FILTER_VALIDATE_IP);
+        $loopback = $isIp && self::isLoopback($host);
         if ('http' === strtolower($parts['scheme'] ?? '')
             && (!isset($parts['port']) || 80 === (int)$parts['port'])
-            && !(filter_var($literal, FILTER_VALIDATE_IP)
-            && self::isLoopback($literal))
+            && !$loopback
         ) {
             $https = 'https://' . $parts['host'] . ($parts['path'] ?? '');
             $own = (string)$io['localPin']($https);
@@ -135,9 +137,8 @@ class FosTlsPin
                 return [$https, ' fogpin=' . $own];
             }
         }
-        $host = trim($parts['host'], '[]');
-        if (!filter_var($host, FILTER_VALIDATE_IP)
-            || self::isLoopback($host)
+        if (!$isIp
+            || $loopback
             || $io['isLocal']($host)
         ) {
             return [$web, ''];
