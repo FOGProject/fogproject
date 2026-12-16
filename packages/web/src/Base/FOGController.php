@@ -1305,6 +1305,11 @@ abstract class FOGController extends FOGBase
      * columns do not undo each other. A new row writes every column, as it
      * always did. See $databaseFieldsAlwaysWritten.
      *
+     * A unique value another row holds throws DuplicateKey on every arm:
+     * the UPDATE, the plain INSERT and the upsert. An edit conflict throws
+     * EditConflict (#2693), and a subclass may throw its own refusal. Other
+     * failures return false.
+     *
      * @return bool|object
      */
     public function save()
@@ -1613,22 +1618,25 @@ abstract class FOGController extends FOGBase
             );
             self::info($msg);
 
-            // An UPDATE onto a unique value another row holds is refused the
-            // same way a plain INSERT is (#2756 for create): nothing is
-            // logged and no server text is recorded, because both hold the
-            // value the caller sent. The upsert arm keeps its old handling.
-            $quiet = $plainInsert || $isExisting;
+            // A unique value another row holds is refused the same way on
+            // every arm (#2756 for a plain INSERT create, then the UPDATE,
+            // then the upsert, scorecard row 65): nothing is logged and no
+            // server text is recorded, because it holds the value the
+            // caller sent, and the caller gets a DuplicateKey. The upsert
+            // meets one when its UPDATE half moves a row onto a value a
+            // third row holds: an object with an id it did not load, or a
+            // table with two unique keys.
             $wasQuiet = PDODB::$quietDuplicateKey;
-            PDODB::$quietDuplicateKey = $quiet;
+            PDODB::$quietDuplicateKey = true;
             try {
                 self::$DB->query($query, [], $queryArray);
             } catch (\PDOException $pe) {
                 // Inside PDODB::transaction() the query throws instead of
-                // returning. A duplicate on a plain INSERT or an UPDATE must still become
-                // DuplicateKey below, not reach the generic catch, which
-                // writes the object's name (the duplicate value) to history
-                // and answers 500. Anything else propagates as before.
-                if (!$quiet || 1062 !== (int)($pe->errorInfo[1] ?? 0)) {
+                // returning. A duplicate must still become DuplicateKey
+                // below, not reach the generic catch, which writes the
+                // object's name (the duplicate value) to history and answers
+                // 500. Anything else propagates as before.
+                if (1062 !== (int)($pe->errorInfo[1] ?? 0)) {
                     throw $pe;
                 }
             } finally {
@@ -1641,12 +1649,10 @@ abstract class FOGController extends FOGBase
                 : null;
             // Read the failure before anything else runs a query on the
             // shared handle and replaces it (manifest() asks the server for
-            // its version). Only for a plain INSERT or an UPDATE of an
-            // existing row: every other save reads nothing new from the
-            // handle. The server text is read only for a duplicate.
-            $failCode = $quiet ? (int)self::$DB->errorCode : 0;
+            // its version). The server text is read only for a duplicate.
+            $failCode = (int)self::$DB->errorCode;
             $failInfo = 1062 === $failCode ? (array)self::$DB->lastErrorInfo : [];
-            if ($quiet && self::$DB->error && 1062 === $failCode) {
+            if (self::$DB->error && 1062 === $failCode) {
                 // The key name is parsed here, in a call that has returned
                 // before the exception exists. Passing the server message
                 // into the builder would put the entry value in the
@@ -1655,7 +1661,15 @@ abstract class FOGController extends FOGBase
                     $this->databaseTable,
                     (string)($failInfo[2] ?? '')
                 );
-                throw $this->_duplicateKey($dupKey);
+                $dup = $this->_duplicateKey($dupKey);
+                // Row 65: callers of the upsert used to ignore its false, so
+                // the old failed-save log line was the only trace a daemon
+                // or a FOS endpoint left. Keep one, without the value: the
+                // message names the table and the key only.
+                if (!$isExisting && !$plainInsert) {
+                    self::logFault($dup->getMessage());
+                }
+                throw $dup;
             }
             /*
              * PDODB swallows a rejected statement, so ASK it.
@@ -1791,7 +1805,7 @@ abstract class FOGController extends FOGBase
             if ($e instanceof EditConflict) {
                 throw $e;
             }
-            // #2756: a duplicate on a plain INSERT create is the caller's to
+            // #2756, row 65: a duplicate on any arm is the caller's to
             // answer. No history row and no fault line: either would carry
             // the entry the caller sent.
             if ($e instanceof DuplicateKey) {
