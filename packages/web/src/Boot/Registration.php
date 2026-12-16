@@ -486,6 +486,12 @@ class Registration extends FOGBase
             // sending a bare doad=1 would fail.
             $wantAD = !empty($_POST['doad']);
             $adRefused = $wantAD && !self::_registrantMayJoinDomain();
+            // The no-AD values, what a quick registration stores (#2955).
+            // The AD branch below overwrites them; without them a host
+            // registered with no doad read six undefined variables.
+            $enforce = 0;
+            $useAD = '';
+            $ADDomain = $ADOU = $ADUser = $ADPass = '';
             if ($wantAD && !$adRefused) {
                 $serviceNames = [
                     'FOG_AD_DEFAULT_DOMAINNAME',
