@@ -85,6 +85,9 @@ Three writers on a node need the table today:
 - **D8. The sync stamps stay a direct write.** Part 2 keeps `UPDATE
   (ngmSyncCycleStart, ngmSyncCycleEnd)` for `fogstorage`. The two columns are
   display only. A test refuses any other write of `nfsGroupMembers` in the
+  node-side code. **Amended by ADR 0061 (#2988):** the stamps are the
+  `syncCycle` operation of the node report. `fogstorage` keeps no write right
+  on `nfsGroupMembers`, and the test refuses every database write in the
   node-side code.
 
 ## Known gaps

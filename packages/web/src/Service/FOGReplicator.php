@@ -404,6 +404,11 @@ abstract class FOGReplicator extends FOGService
             return;
         }
         try {
+            // A storage node writes nothing (#2988, ADR 0061): the main
+            // server stamps its own clock, for the nodes the key is bound to.
+            if (!NodeWrites::route(['op' => 'syncCycle', 'column' => (string)$column, 'nodeIDs' => $ids])) {
+                return;
+            }
             self::$DB->link()->prepare(
                 'UPDATE `nfsGroupMembers` SET `' . $column . '` = NOW()'
                 . ' WHERE `ngmID` IN ('

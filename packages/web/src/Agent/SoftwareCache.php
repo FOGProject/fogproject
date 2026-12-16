@@ -19,6 +19,7 @@ use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Service\AgentReleaseSync;
+use FOG\Service\NodeWrites;
 
 /**
  * The WinGet installer cache (FOGProject/fogproject#2236).
@@ -154,6 +155,64 @@ class SoftwareCache extends FOGBase
         if (!empty(self::$DB->error)) {
             throw new \RuntimeException(_('A database write failed'));
         }
+    }
+
+    /**
+     * Writes the softwareCacheNodes row of one node, with the database
+     * server's UTC_TIMESTAMP(), the clock the holder query compares with. The
+     * main server's write: a storage node asks for it through the node report
+     * (NodeReportOps, #2988).
+     *
+     * @param int    $id      The software id.
+     * @param int    $nodeID  The node.
+     * @param string $sha     The manifest hash.
+     * @param string $state   The state.
+     * @param string $message The reason.
+     *
+     * @return void
+     */
+    public static function recordNode(int $id, int $nodeID, string $sha, string $state, string $message)
+    {
+        self::_write(
+            'INSERT INTO `softwareCacheNodes` (`scnSoftwareID`,`scnNodeID`,'
+            . '`scnManifestSHA256`,`scnState`,`scnMessage`,`scnCheckedAt`) '
+            . 'VALUES (:id,:node,:sha,:state,:msg,UTC_TIMESTAMP()) '
+            . 'ON DUPLICATE KEY UPDATE '
+            . '`scnManifestSHA256`=VALUES(`scnManifestSHA256`),'
+            . '`scnState`=VALUES(`scnState`),`scnMessage`=VALUES(`scnMessage`),'
+            . '`scnCheckedAt`=VALUES(`scnCheckedAt`)',
+            [
+                ':id' => $id,
+                ':node' => $nodeID,
+                ':sha' => $sha,
+                ':state' => $state,
+                ':msg' => substr($message, 0, 255)
+            ]
+        );
+    }
+
+    /**
+     * Keeps a held row fresh; writes nothing else.
+     *
+     * @param int    $id     The software id.
+     * @param int    $nodeID The node.
+     * @param string $sha    The manifest hash the row must hold.
+     *
+     * @return void
+     */
+    public static function restampNode(int $id, int $nodeID, string $sha)
+    {
+        self::_write(
+            'UPDATE `softwareCacheNodes` SET `scnCheckedAt`=UTC_TIMESTAMP() '
+            . 'WHERE `scnSoftwareID`=:id AND `scnNodeID`=:node AND '
+            . '`scnManifestSHA256`=:sha AND `scnState`=:state',
+            [
+                ':id' => $id,
+                ':node' => $nodeID,
+                ':sha' => $sha,
+                ':state' => self::NODE_HELD
+            ]
+        );
     }
 
     /**
@@ -1451,38 +1510,31 @@ class SoftwareCache extends FOGBase
             },
             // The time is the database server's UTC_TIMESTAMP(), the clock the
             // holder query compares with.
+            // A storage node writes nothing (#2988, ADR 0061): it reports
+            // the row, and the main server writes it (recordNode()).
             'record' => function (int $id, int $nodeID, string $sha, string $state, string $message) {
-                self::_write(
-                    'INSERT INTO `softwareCacheNodes` (`scnSoftwareID`,`scnNodeID`,'
-                    . '`scnManifestSHA256`,`scnState`,`scnMessage`,`scnCheckedAt`) '
-                    . 'VALUES (:id,:node,:sha,:state,:msg,UTC_TIMESTAMP()) '
-                    . 'ON DUPLICATE KEY UPDATE '
-                    . '`scnManifestSHA256`=VALUES(`scnManifestSHA256`),'
-                    . '`scnState`=VALUES(`scnState`),`scnMessage`=VALUES(`scnMessage`),'
-                    . '`scnCheckedAt`=VALUES(`scnCheckedAt`)',
+                if (NodeWrites::route(
                     [
-                        ':id' => $id,
-                        ':node' => $nodeID,
-                        ':sha' => $sha,
-                        ':state' => $state,
-                        ':msg' => substr($message, 0, 255)
+                        'op' => 'cacheNode',
+                        'kind' => 'record',
+                        'id' => $id,
+                        'node' => $nodeID,
+                        'sha' => $sha,
+                        'state' => $state,
+                        'message' => substr($message, 0, 255),
                     ]
-                );
+                )) {
+                    self::recordNode($id, $nodeID, $sha, $state, $message);
+                }
             },
             // Keeps a row that is held with this manifest fresh. It writes
             // nothing else, so it never claims a file this pass did not check.
             'restamp' => function (int $id, int $nodeID, string $sha) {
-                self::_write(
-                    'UPDATE `softwareCacheNodes` SET `scnCheckedAt`=UTC_TIMESTAMP() '
-                    . 'WHERE `scnSoftwareID`=:id AND `scnNodeID`=:node AND '
-                    . '`scnManifestSHA256`=:sha AND `scnState`=:state',
-                    [
-                        ':id' => $id,
-                        ':node' => $nodeID,
-                        ':sha' => $sha,
-                        ':state' => self::NODE_HELD
-                    ]
-                );
+                if (NodeWrites::route(
+                    ['op' => 'cacheNode', 'kind' => 'restamp', 'id' => $id, 'node' => $nodeID, 'sha' => $sha]
+                )) {
+                    self::restampNode($id, $nodeID, $sha);
+                }
             },
             'free' => function () {
                 return @disk_free_space(self::storeDir());

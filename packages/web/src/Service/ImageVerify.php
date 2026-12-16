@@ -2704,22 +2704,28 @@ class ImageVerify extends FOGService
                     $tick,
                     $manifests
                 ) {
-                    return self::serveImage(
-                        new ImageVerificationManager(),
-                        $manifests,
-                        (int)$StorageNode->id,
-                        $imageID,
-                        $name,
-                        $generation,
-                        $folder,
-                        (string)$StorageNode->ftppath,
-                        $canBuild,
-                        function () use ($imageID, $generation) {
-                            return self::currentGeneration($imageID) === $generation;
-                        },
-                        $tick,
-                        (string)$StorageNode->name
-                    );
+                    try {
+                        return self::serveImage(
+                            new ImageVerificationManager(),
+                            $manifests,
+                            (int)$StorageNode->id,
+                            $imageID,
+                            $name,
+                            $generation,
+                            $folder,
+                            (string)$StorageNode->ftppath,
+                            $canBuild,
+                            function () use ($imageID, $generation) {
+                                return self::currentGeneration($imageID) === $generation;
+                            },
+                            $tick,
+                            (string)$StorageNode->name
+                        );
+                    } finally {
+                        // A storage node reports the hashes of one image
+                        // together (#2988). Nothing to send on the main server.
+                        FileHashCache::flush();
+                    }
                 },
                 (int)self::getSetting('IMAGEVERIFYMAXJOBS'),
                 $name

@@ -160,6 +160,15 @@ class FileHashCache
         );
     }
     /**
+     * Sends the hashes a storage node held back (#2988). A no-op elsewhere.
+     *
+     * @return void
+     */
+    public static function flush()
+    {
+        self::_manager()->flushStores();
+    }
+    /**
      * The sha256 of a file on this machine, from the cache when it is current.
      *
      * Returns null for a path that is not a readable regular file, for a file

@@ -116,7 +116,8 @@ body.
   `taskLog`, `snapinTasks`, `snapinJobs`, `multicastSessions`,
   `multicastSessionsAssoc` and `nfsGroupMembers` stay direct database
   writes, and `fogstorage` keeps `SELECT` on the whole database. #2988 moves
-  them to the same endpoint. This ADR changes the archive and restore rows only.
+  them to the same endpoint (ADR 0061, which closes this gap). This ADR changes
+  the archive and restore rows only.
 - **A node can lie about its own bytes.** The master checks who may report and
   what a row may become. It cannot check the bytes on the node disk. A node
   can report a wrong size for an archive of its own, or `ingest` files for a

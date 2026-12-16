@@ -1947,7 +1947,7 @@ class MulticastSession extends FOGController
     /**
      * Cancels this particular session.
      *
-     * @return void
+     * @return bool|object What save() returns: false on a failed save.
      */
     public function cancel()
     {
@@ -1994,7 +1994,7 @@ class MulticastSession extends FOGController
      *
      * @param bool $awaitCheckout leave received tasks for the client.
      *
-     * @return void
+     * @return bool|object What save() returns: false on a failed save.
      */
     public function complete($awaitCheckout = false)
     {

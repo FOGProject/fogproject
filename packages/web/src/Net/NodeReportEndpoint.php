@@ -50,6 +50,9 @@ use FOG\Util\ImageIntegrity;
  *    image, and the generation has no manifest yet. It never replaces one.
  *  - pin(id, pin): the record is in N, and the pin has the shape of a pin. It
  *    writes the one column ngmTlsPin (#2987).
+ *  - verify, hashStore, hashForget, syncState, cacheNode, syncCycle, mcClaim,
+ *    mcRelease, mcState, mcStats, mcCancel, mcComplete (#2988): see
+ *    NodeReportOps. They replace every other database write of a node.
  *
  * Every answer is a list with one result per operation: ok, changed (the row
  * moved), and an error text. A repeated operation answers ok with no change.
@@ -209,7 +212,8 @@ class NodeReportEndpoint extends FOGBase
             case 'pin':
                 return self::_pin($op, $nodes);
         }
-        return self::_no('unknown operation');
+        // The writes that replace a storage node's own (#2988, ADR 0061).
+        return NodeReportOps::run($op, $nodes) ?? self::_no('unknown operation');
     }
 
     /**

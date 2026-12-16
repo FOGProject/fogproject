@@ -286,6 +286,15 @@ abstract class FOGService
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
     /**
+     * The cycle times are written directly: this is the main server.
+     *
+     * @return bool
+     */
+    public static function onStorageNodeInstall()
+    {
+        return false;
+    }
+    /**
      * Builds the stub.
      */
     public function __construct()
@@ -443,6 +452,8 @@ class_alias(FOGService::class, 'FOG\\Service\\FOGService');
 FOGService::$DB = new StampDb();
 
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
+require_once $svc . '/NodeReportClient.php';
+require_once $svc . '/NodeWrites.php';
 require_once $svc . '/FOGReplicator.php';
 require_once $svc . '/SyncReplicator.php';
 

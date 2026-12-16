@@ -671,13 +671,14 @@ class MulticastManager extends FOGService
                         )
                     );
                 }
-                (new MulticastSession($Session->id))
-                    ->set('senderpid', 0)
-                    // senderpid is a process id and 0 is a real "no process".
-                    // sendernode is a reference, so its "none" is NULL --
-                    // see schema step 386.
-                    ->set('sendernode', null)
-                    ->save();
+                // senderpid is a process id and 0 is a real "no process".
+                // sendernode is a reference, so its "none" is NULL -- see
+                // schema step 386. A storage node asks the main server to
+                // write it (#2988, ADR 0061).
+                MulticastSessionWrites::state(
+                    new MulticastSession($Session->id),
+                    ['senderpid' => 0, 'sendernode' => null]
+                );
             }
         }
     }
@@ -862,7 +863,7 @@ class MulticastManager extends FOGService
                             // a check never holds it.
                             $pinned = $curTask->getSess()->isPinned();
                             $claimIsOurs = $pinned
-                                ? MulticastSession::claimSender(
+                                ? MulticastSessionWrites::claim(
                                     (int)$curTask->getID(),
                                     (int)$StorageNode->id
                                 )
@@ -1055,8 +1056,11 @@ class MulticastManager extends FOGService
                             // one conditional UPDATE: of two nodes that pass
                             // the free check in the same tick, one wins. A
                             // loser is not known, so it checks again later.
+                            // A site node that cannot claim a session (the
+                            // main server did not answer, #2988) does not
+                            // start udp-sender.
                             if (!$pinned
-                                && !MulticastSession::claimSender(
+                                && !MulticastSessionWrites::claim(
                                     (int)$curTask->getID(),
                                     (int)$StorageNode->id
                                 )
@@ -1111,8 +1115,10 @@ class MulticastManager extends FOGService
                                 continue;
                             }
                             $Session = $curTask->getSess();
-                            $Session->set('stateID', self::getProgressState());
-                            if (!$Session->save()) {
+                            if (!MulticastSessionWrites::state(
+                                $Session,
+                                ['stateID' => self::getProgressState()]
+                            )) {
                                 self::outall(
                                     sprintf(
                                         $startStr,
@@ -1442,7 +1448,7 @@ class MulticastManager extends FOGService
                             $Task->getID(),
                             $Task->getName(),
                             (
-                                $Session->cancel() ?
+                                MulticastSessionWrites::cancel($Session) ?
                                 _('is now canceled') :
                                 _('could not be canceled')
                             )
@@ -1458,7 +1464,8 @@ class MulticastManager extends FOGService
                             $Task->getID(),
                             $Task->getName(),
                             (
-                                $Session->complete(
+                                MulticastSessionWrites::complete(
+                                    $Session,
                                     isset($awaitCheckout[$Task->getID()])
                                 ) ?
                                 _('is now completed') :

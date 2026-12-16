@@ -13,19 +13,15 @@
 
 namespace FOG\Service;
 
-use FOG\Base\FOGCore;
 use FOG\Managers\ImageManifestFileManager;
-use FOG\Net\ContentToken;
-use FOG\Net\NodeIdentity;
 
 /**
  * A storage node cannot write the archive and restore rows (#2974, ADR 0059).
  * This writer posts each result, signed with the node's own key, to
  * service/nodereport.php on the main server (FOG\Net\NodeReportEndpoint).
  *
- * The transport is the one BootFileMirror uses: https only, the main server's
- * key pinned, no redirect. A `restoreMove`, a `finishPlace` and a baseline go
- * at once, with whatever else is held. Every other result is held and goes
+ * The transport is NodeReportClient (#2988). A `restoreMove`, a `finishPlace`
+ * and a baseline go at once, with whatever else is held. Every other result is held and goes
  * with flush(), once for each pass of one ftppath.
  *
  * The main server unreachable, no pin, no key: the call changes nothing and
@@ -49,36 +45,17 @@ class ApiArchiveWrites implements ArchiveWrites
      */
     const E_UNAVAILABLE = 5001;
     /**
-     * The seconds between two log lines about an unreachable main server.
-     *
-     * @var int
-     */
-    const LOG_EVERY = 3600;
-    /**
      * The results held until flush().
      *
      * @var array
      */
     private $_held = [];
     /**
-     * The node records of this machine.
+     * The signed transport (#2988).
      *
-     * @var int[]
+     * @var NodeReportClient
      */
-    private $_nodeIDs;
-    /**
-     * The seams, each with its production default (see _io()).
-     *
-     * @var array
-     */
-    private $_io;
-    /**
-     * When the log last got each line about the main server, by the text of
-     * the line.
-     *
-     * @var int[]
-     */
-    private static $_lastLog = [];
+    private $_client;
     /**
      * The callbacks of the held operations, by the index of the operation.
      * Each runs when the main server answers ok for its operation.
@@ -96,164 +73,21 @@ class ApiArchiveWrites implements ArchiveWrites
      */
     public function __construct(array $nodeIDs, array $io = [])
     {
-        $this->_nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
-        $this->_io = $io + self::_io();
-    }
-
-    /**
-     * The production seams.
-     *
-     * @return array
-     */
-    private static function _io(): array
-    {
-        return [
-            'keyFile' => function (): string {
-                return NodeIdentity::keyFile();
-            },
-            'url' => function (): string {
-                return ContentToken::serviceUrl(
-                    'https',
-                    trim((string)FOGCore::getSetting('FOG_WEB_HOST')),
-                    (string)FOGCore::getSetting('FOG_WEB_ROOT'),
-                    'service/nodereport.php'
-                );
-            },
-            'pin' => function (): string {
-                return BootFileMirror::masterPin((string)FOGCore::getSetting('FOG_WEB_HOST'));
-            },
-            'now' => function (): int {
-                return time();
-            },
-            'nonce' => function (): string {
-                return NodeIdentity::newNonce();
-            },
-            'log' => function (string $line): void {
-                FOGService::outall(' * ' . $line);
-            },
-            // [HTTP code, body]; code 0 when the request did not complete.
-            'post' => function (string $url, array $headers, string $body, string $pin): array {
-                $ch = curl_init($url);
-                if (false === $ch) {
-                    return [0, ''];
-                }
-                // The left side wins the union: curlOptions() streams to a
-                // file, and this reads the answer.
-                curl_setopt_array(
-                    $ch,
-                    [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_POST => true,
-                        CURLOPT_POSTFIELDS => $body,
-                        CURLOPT_HTTPHEADER => $headers,
-                        CURLOPT_TIMEOUT => 120,
-                    ] + BootFileMirror::curlOptions($pin, 0)
-                );
-                $answer = curl_exec($ch);
-                $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-                curl_close($ch);
-                return [false === $answer ? 0 : $code, false === $answer ? '' : (string)$answer];
-            },
-        ];
-    }
-
-    /**
-     * Logs a line about the main server, at most once an hour for each
-     * distinct line.
-     *
-     * @param string $line What happened.
-     *
-     * @return void
-     */
-    private function _note(string $line): void
-    {
-        $now = (int)$this->_io['now']();
-        if (isset(self::$_lastLog[$line]) && $now - self::$_lastLog[$line] < self::LOG_EVERY) {
-            return;
-        }
-        self::$_lastLog[$line] = $now;
-        $this->_io['log']($line);
+        $this->_client = new NodeReportClient($nodeIDs, $io);
     }
 
     /**
      * Sends operations and reads the answer.
      *
      * @param array      $ops The operations.
-     * @param callable[] $ok  Callbacks by operation index; each runs when
-     *                        the main server answers ok for its operation.
+     * @param callable[] $ok  Callbacks by operation index.
      *
      * @return array|null One result per operation, or null when the main
      *                    server did not take the report
      */
     private function _send(array $ops, array $ok = []): ?array
     {
-        if (count($ops) < 1) {
-            return [];
-        }
-        $file = (string)$this->_io['keyFile']();
-        $pem = NodeIdentity::publicKeyOf($file);
-        if (null === $pem) {
-            $this->_note(_('The node report is not sent: this node has no report key'));
-            return null;
-        }
-        $url = (string)$this->_io['url']();
-        $pin = (string)$this->_io['pin']();
-        if ('' === $url || '' === $pin) {
-            $this->_note(_('The node report is not sent: no pin for the main server'));
-            return null;
-        }
-        $body = (string)json_encode(
-            ['nodeIDs' => $this->_nodeIDs, 'ops' => $ops],
-            JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
-        );
-        $path = (string)parse_url($url, PHP_URL_PATH);
-        $time = (int)$this->_io['now']();
-        $nonce = (string)$this->_io['nonce']();
-        $sig = NodeIdentity::sign($file, $path, $time, $nonce, $body);
-        if (null === $sig) {
-            $this->_note(_('The node report is not sent: the report cannot be signed'));
-            return null;
-        }
-        $answer = $this->_io['post'](
-            $url,
-            [
-                'Content-Type: application/json',
-                'X-FOG-Node-Key: ' . NodeIdentity::fingerprint($pem),
-                'X-FOG-Node-Time: ' . $time,
-                'X-FOG-Node-Nonce: ' . $nonce,
-                'X-FOG-Node-Sig: ' . $sig,
-            ],
-            $body,
-            $pin
-        );
-        $doc = json_decode((string)$answer[1], true);
-        if (200 !== (int)$answer[0] || !is_array($doc) || !is_array($doc['results'] ?? null)
-            || count($doc['results']) !== count($ops)
-        ) {
-            $this->_note(
-                sprintf(
-                    _('The main server did not take the node report (HTTP %d)'),
-                    (int)$answer[0]
-                )
-            );
-            return null;
-        }
-        foreach ($doc['results'] as $i => $result) {
-            if (!empty($result['ok'])) {
-                if (isset($ok[$i])) {
-                    $ok[$i]();
-                }
-            } else {
-                $this->_note(
-                    sprintf(
-                        _('The main server refused a %1$s result: %2$s'),
-                        (string)$ops[$i]['op'],
-                        (string)($result['error'] ?? '')
-                    )
-                );
-            }
-        }
-        return $doc['results'];
+        return $this->_client->send($ops, $ok);
     }
 
     /**

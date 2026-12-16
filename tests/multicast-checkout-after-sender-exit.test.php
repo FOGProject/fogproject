@@ -87,9 +87,11 @@ mcCheck(
 );
 mcCheck(
     'the completion loop does not pass the awaiting flag to complete()',
-    false !== strpos(
-        $mgr,
-        '$Session->complete( isset($awaitCheckout[$Task->getID()]) )'
+    // Through MulticastSessionWrites since #2988: a node asks the main server.
+    1 === preg_match(
+        '/MulticastSessionWrites::complete\(\s*\$Session,\s*'
+        . 'isset\(\$awaitCheckout\[\$Task->getID\(\)\]\)\s*\)/',
+        $mgr
     ),
     $failures,
     $checks

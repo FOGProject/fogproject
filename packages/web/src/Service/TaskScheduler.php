@@ -189,55 +189,61 @@ class TaskScheduler extends FOGService
              * stuck active forever. Neither sweep has anything to do with
              * whether a schedule exists.
              */
-            self::outall(
-                ' * '
-                . _('Checking for tasks that can never run...')
-            );
-            $reaped = (new TaskManager())->reapUnrunnable();
-            foreach ($reaped as $taskID => $why) {
+            // A storage node writes nothing to the database (#2988, ADR
+            // 0061): the sweeps below and the scheduled tasks are the main
+            // server's. Waking hosts sends packets and stays.
+            $onNode = (bool)static::onStorageNodeInstall();
+            if (!$onNode) {
                 self::outall(
-                    sprintf(
-                        ' * %s %d: %s',
-                        _('Marked failed, task'),
-                        $taskID,
-                        $why
-                    )
+                    ' * '
+                    . _('Checking for tasks that can never run...')
                 );
-            }
-            if (count($reaped ?: []) < 1) {
-                self::outall(' * ' . _('No unrunnable tasks found.'));
-            }
-            // A hostless task FOS never reported on within 24 hours
-            // (forum 18086) ends as No Report.
-            foreach ((new TaskManager())->reapSilentHostless() as $taskID => $why) {
-                self::outall(
-                    sprintf(
-                        ' * %s %d: %s',
-                        _('Marked no report, task'),
-                        $taskID,
-                        $why
-                    )
-                );
-            }
-            //check for expired check-ins on active Tasks
-            self::outall(
-                ' * '
-                . _('Checking for expired checked-in tasks...')
-            );
-            $used = explode(',', (string)self::getSetting('FOG_USED_TASKS'));
-            $find = [
-                'stateID' => self::getCheckedInState(),
-                'typeID' => $used
-            ];
-            $Tasks = Route::getList('task', $find);
-            foreach ($Tasks as $Task) {
-                if((new Task($Task->id))->expireTaskCheckin()) {
+                $reaped = (new TaskManager())->reapUnrunnable();
+                foreach ($reaped as $taskID => $why) {
                     self::outall(
-                        ' * '
-                        . _('Found an expired task, resetting to queued for task of id')
-                        . ': '
-                        . $Task->id
+                        sprintf(
+                            ' * %s %d: %s',
+                            _('Marked failed, task'),
+                            $taskID,
+                            $why
+                        )
                     );
+                }
+                if (count($reaped ?: []) < 1) {
+                    self::outall(' * ' . _('No unrunnable tasks found.'));
+                }
+                // A hostless task FOS never reported on within 24 hours
+                // (forum 18086) ends as No Report.
+                foreach ((new TaskManager())->reapSilentHostless() as $taskID => $why) {
+                    self::outall(
+                        sprintf(
+                            ' * %s %d: %s',
+                            _('Marked no report, task'),
+                            $taskID,
+                            $why
+                        )
+                    );
+                }
+                //check for expired check-ins on active Tasks
+                self::outall(
+                    ' * '
+                    . _('Checking for expired checked-in tasks...')
+                );
+                $used = explode(',', (string)self::getSetting('FOG_USED_TASKS'));
+                $find = [
+                    'stateID' => self::getCheckedInState(),
+                    'typeID' => $used
+                ];
+                $Tasks = Route::getList('task', $find);
+                foreach ($Tasks as $Task) {
+                    if ((new Task($Task->id))->expireTaskCheckin()) {
+                        self::outall(
+                            ' * '
+                            . _('Found an expired task, resetting to queued for task of id')
+                            . ': '
+                            . $Task->id
+                        );
+                    }
                 }
             }
             // asValue(), not getList(): both counts below come off the
@@ -286,7 +292,7 @@ class TaskScheduler extends FOGService
             );
             unset($taskCount);
             // Scheduled Tasks
-            foreach ($ScheduledTasks->data as $Task) {
+            foreach ($onNode ? [] : $ScheduledTasks->data as $Task) {
                 $taskID = $Task->id;
                 // A bad row (e.g. a cron that never matches) throws from
                 // getTimer(); catching per task keeps one row from skipping

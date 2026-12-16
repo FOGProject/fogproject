@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Service\NodeWrites;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -190,6 +191,20 @@ class ImageVerificationManager extends FOGManagerController
         array $values,
         $unlessRepairedAfter = null
     ) {
+        // A storage node writes nothing (#2988, ADR 0061): the main server
+        // writes the row, after it checks that the key may write this one.
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'record',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'values' => $values,
+                'unless' => null === $unlessRepairedAfter ? null : (string)$unlessRepairedAfter,
+            ]
+        )) {
+            return;
+        }
         $cols = ['`ivImageID`', '`ivNodeID`'];
         $args = [(int)$imageID, (int)$nodeID];
         $upd = [];
@@ -369,6 +384,11 @@ class ImageVerificationManager extends FOGManagerController
      */
     public function markDue($imageID, $nodeID)
     {
+        if (!NodeWrites::route(
+            ['op' => 'verify', 'kind' => 'due', 'image' => (int)$imageID, 'node' => (int)$nodeID]
+        )) {
+            return;
+        }
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
         $due = ImageIntegrity::DUE;
@@ -426,6 +446,19 @@ class ImageVerificationManager extends FOGManagerController
      */
     public function markRepairing($imageID, $nodeID, $generation = null)
     {
+        // The main server decides the kind of mark and answers it.
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'repairing',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'generation' => null === $generation ? null : (int)$generation,
+            ],
+            $result
+        )) {
+            return NodeWrites::accepted($result) && !empty($result['repair']);
+        }
         $link = self::$DB->link();
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
@@ -445,6 +478,8 @@ class ImageVerificationManager extends FOGManagerController
         );
         $st->execute([(int)$imageID, (int)$nodeID]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        // The link is unbuffered: drain the statement before the next one.
+        $st->closeCursor();
         // Without a generation every mark on an existing row is a repair;
         // the insert path makes a row with no attempt.
         $repair = false !== $row;
@@ -577,6 +612,11 @@ class ImageVerificationManager extends FOGManagerController
      */
     public function demoteScheduled($imageID, $nodeID)
     {
+        if (!NodeWrites::route(
+            ['op' => 'verify', 'kind' => 'demote', 'image' => (int)$imageID, 'node' => (int)$nodeID]
+        )) {
+            return;
+        }
         self::$DB->link()->prepare(
             'UPDATE `imageVerifications`'
             . ' SET `ivRequested` = ' . ImageIntegrity::DUE
@@ -604,6 +644,9 @@ class ImageVerificationManager extends FOGManagerController
     {
         $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
         if (!$nodeIDs) {
+            return;
+        }
+        if (!NodeWrites::route(['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => $nodeIDs])) {
             return;
         }
         $req = ImageIntegrity::REQUESTED;
@@ -643,6 +686,17 @@ class ImageVerificationManager extends FOGManagerController
      */
     public function clearRequested($imageID, $nodeID, $passStart)
     {
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'clearRequested',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'passStart' => (string)$passStart,
+            ]
+        )) {
+            return;
+        }
         self::$DB->link()->prepare(
             'UPDATE `imageVerifications` SET `ivRequested` = 0'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'

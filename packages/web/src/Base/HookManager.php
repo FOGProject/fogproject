@@ -16,6 +16,7 @@ namespace FOG\Base;
 
 use FOG\Items\HookEvent;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 
 /**
  * HookManager handles registering and loading
@@ -176,9 +177,13 @@ class HookManager extends EventManager
             // inside save() could never recurse into saving the same name
             // again. Matches the dev-branch port (e827fd1bd).
             self::$knownEvents[$event] = true;
-            (new HookEvent())
-                ->set('name', $event)
-                ->save();
+            // The registry of event names is the main server's to write: a
+            // storage node writes nothing to the database (#2988, ADR 0061).
+            if (!NodeWrites::active()) {
+                (new HookEvent())
+                    ->set('name', $event)
+                    ->save();
+            }
         }
         if (!isset($this->data[$event])) {
             return;

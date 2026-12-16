@@ -261,7 +261,8 @@ $sched = $strip(
     (string)file_get_contents($web . '/src/Service/TaskScheduler.php')
 );
 foreach ([
-    '$ScheduledTasks->data as $Task',
+    // A storage node fires no scheduled task (#2988): its loop is empty.
+    '$onNode ? [] : $ScheduledTasks->data as $Task',
     '$PMTasks->data as $Task',
     '$GroupPMGrants as $Task',
 ] as $loop) {

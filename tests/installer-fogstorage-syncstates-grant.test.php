@@ -1,26 +1,29 @@
 <?php
 /**
- * The fogstorage account gets INSERT and UPDATE on the storage-node tables
- * (imageVerifications, fileHashes, syncStates), on a new install AND on an
- * upgrade.
+ * The fogstorage probe reads the account's own grants, on a new install AND on
+ * an upgrade, and a missing or stale grant never turns an unattended update
+ * into a database root password prompt (#2988; before it: syncStates,
+ * #2964, #2974).
  *
- * A storage node's services sign in to the main database as fogstorage.
- * Image Verify writes imageVerifications and fileHashes, and Storage Sync on
- * a node master writes syncStates (schema 533), so the account needs a grant
- * on each.
+ * A storage node's services sign in to the main database as fogstorage, which
+ * holds SELECT on the database and nothing else. The installer decides whether
+ * to run its GRANT and REVOKE batch from what SHOW GRANTS FOR CURRENT_USER()
+ * says when it connects as fogstorage: a probe that wrote a row would fail on
+ * a correct account.
  *
- * The trap is the upgrade. The installer probes fogstorage with a taskLog
- * INSERT and skips every grant when the probe passes. A server granted before
- * these tables joined the list passes that probe, so the grant list alone
- * would never reach it. The installer must also read the grants themselves.
+ * The trap is the upgrade. A server granted before #2988 still holds the
+ * write rights, so a probe that only tests that fogstorage connects would skip
+ * the batch forever. The skip must also wait for every stale right to be gone.
  *
- * The other trap: a missing storage-node grant must not turn an unattended
- * update into a database root password prompt (a `read` with no terminal ends
- * the installer). When only these grants are missing and the root probe
- * fails, the installer prints the GRANT lines and goes on.
+ * The other trap: a missing grant must not turn an unattended update into a
+ * database root password prompt (a `read` with no terminal ends the
+ * installer). When only SELECT is missing, or a right is stale, and the root
+ * probe fails, the installer prints the GRANT and REVOKE lines and goes on.
  *
  * Textual, like installer-db-probes-name-columns.test.php: these are shell
- * strings in a large library, with nothing to run without a database.
+ * strings in a large library, with nothing to run without a database. The
+ * grant logic runs against a real database in
+ * tests/fogstorage-revoke-archive-grants-db.test.php.
  *
  * Usage: php tests/installer-fogstorage-syncstates-grant.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -29,34 +32,7 @@
 $src = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 $fails = [];
 
-// The tables a storage node's services write that joined the grant list
-// after the taskLog probe: Image Verify, Storage Sync and the software cache
-// (softwareCacheNodes, schema 569).
-// The archive and restore tables (#2964) are no longer here: a node reports
-// those results to the main server (#2974), and the installer revokes the
-// old grants (tests/fogstorage-node-writes-granted.test.php).
-// multicastSessionsAssoc (#2892) needs DELETE: a site node that sends
-// multicast deletes the task links of a finished or canceled session.
-$nodeTables = [
-    'imageVerifications' => 'INSERT,UPDATE',
-    'fileHashes' => 'INSERT,UPDATE',
-    'syncStates' => 'INSERT,UPDATE',
-    'softwareCacheNodes' => 'INSERT,UPDATE',
-    'multicastSessionsAssoc' => 'INSERT,UPDATE,DELETE',
-];
-
-// 1. The grant list names each of them, with its rights.
-foreach ($nodeTables as $t => $rights) {
-    if (!preg_match(
-        '#GRANT ' . preg_quote($rights, '#') . ' ON \$\{DB_name\}\.' . $t
-        . ' TO \'fogstorage\'@\'%\' ;#',
-        $src
-    )) {
-        $fails[] = "the fogstorage grant list has no $rights on $t";
-    }
-}
-
-// The probe block: from the taskLog probe to the root-password prompt.
+// The probe block: from the connection as fogstorage to the root-password prompt.
 $start = strpos($src, 'connect_as_fogstorage=$?');
 $end = strpos($src, 'read -rs snmysqlrootpass');
 $block = (false !== $start && false !== $end && $end > $start)
@@ -67,71 +43,49 @@ if ('' === $block) {
         . ' whatever replaced it';
 }
 
-// 2. The skip ("Skipped" + return) happens only after the storage-node
-//    grants are read. The first "Skipped" in the block must come after that read.
-$grantRead = strpos($block, 'SHOW GRANTS FOR CURRENT_USER()');
-$firstSkip = strpos($block, 'echo "Skipped"');
-// Each probe entry is table:rights, the same text as the GRANT line.
-preg_match('#local nodeGrantSpecs="([^"]*)"#', $block, $nt);
-$probed = isset($nt[1]) ? preg_split('#\s+#', trim($nt[1])) : [];
-$wanted = [];
-foreach ($nodeTables as $t => $rights) {
-    $wanted[] = "$t:$rights";
-}
-if (false === $grantRead || array_diff($wanted, $probed)) {
-    $fails[] = 'the probe does not read the fogstorage grants for '
-        . implode(', ', array_diff($wanted, $probed))
-        . ', so an upgraded server skips the new grants forever';
-} elseif (false === strpos($block, 'grep -i "\.\`${t}\`"')) {
-    // MySQL and MariaDB print `db`.`table`. A pattern without the
-    // backticks, or a case-sensitive one, never matches, and the installer
-    // re-grants or warns on every run.
-    $fails[] = 'the probe no longer matches the grant as `db`.`table`,'
-        . ' case-insensitively';
-} elseif (false === $firstSkip || $firstSkip < $grantRead) {
-    $fails[] = 'the probe skips the grants before it checks the storage-node'
-        . ' tables';
+// 1. The grants are read as fogstorage, once, before the status is taken.
+$readAt = strrpos(substr($src, 0, (int) $start), '--user=fogstorage');
+if (false === $readAt
+    || false === strpos(substr($src, $readAt, (int) $start - $readAt), 'SHOW GRANTS FOR CURRENT_USER()')
+) {
+    $fails[] = 'the probe does not read SHOW GRANTS FOR CURRENT_USER() as fogstorage';
 }
 
-// 3. When only the storage-node grants are missing and the root probe
-//    fails, the installer returns with the GRANT lines instead of reaching
-//    the prompt.
+// 2. The skip ("Skipped" + return) happens only after SELECT and the stale
+//    rights are both checked.
+$select = strpos($block, 'fogstorageHasSelect "${DB_name}" <<<"$nodeGrants"');
+$stale = strpos($block, 'fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants"');
+$skip = strpos($block, 'echo "Skipped"');
+if (false === $select || false === $stale || false === $skip || $skip < $select || $skip < $stale) {
+    $fails[] = 'the probe skips before it checks SELECT and the rights to revoke,'
+        . ' so an upgraded server keeps the old write grants';
+}
+if (!preg_match('#-z \$missingGrants && -z \$staleRevokes#', $block)) {
+    $fails[] = 'the skip does not wait for both: SELECT held and nothing to revoke';
+}
+
+// 3. When only SELECT is missing or a right is stale, and the root probe
+//    fails, the installer returns with the GRANT and REVOKE lines instead of
+//    reaching the prompt.
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
-    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT \$\{spec\#\*:\} ON \$\{DB_name\}\.\$\{spec%%:\*\}'
-    . '[^\n]*\n\s*done\s*\n\s*fi\s*\n(?:[^\n]*\n){0,12}?\s*return#',
+    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT SELECT ON \$\{DB_name\}\.\*[^\n]*\n(?:[^\n]*\n){0,12}?'
+    . '(?:[^\n]*\n){0,12}?\s*return#',
     $block
 )) {
-    $fails[] = 'a server missing only these grants, whose root probe fails,'
-        . ' would reach the root password prompt';
+    $fails[] = 'a server missing only SELECT, whose root probe fails, would reach'
+        . ' the root password prompt';
+}
+if (!preg_match('#done <<<"\$staleRevokes"\s*\n\s*fi\s*\n\s*return#', $block)) {
+    $fails[] = 'a server with only stale rights, whose root probe fails, does not'
+        . ' print the REVOKE lines and return';
 }
 
-// 4. The probe entry for multicastSessionsAssoc carries DELETE (#2892), so an
-//    upgraded site node that holds only INSERT,UPDATE is re-granted. The
-//    probe checks every right word, and the fallback prints the entry's
-//    rights, so the console and the log name DELETE too.
-if (false === strpos($block, 'multicastSessionsAssoc:INSERT,UPDATE,DELETE')) {
-    $fails[] = 'the probe does not check for DELETE on multicastSessionsAssoc,'
-        . ' so an upgraded site node never gets it';
-}
-
-// 5. The probe checks each right word, not only that the table has a grant
-//    line (#2964): a server holding INSERT,UPDATE must still be re-granted
-//    DELETE or a column-level UPDATE.
-if (false === strpos($block, "tr '(),' '   '")
-    || false === strpos($block, 'grep -qiw "$word"')
-) {
-    $fails[] = 'the probe no longer checks each right word on the table\'s'
-        . ' grant, so a table missing one right reads as granted';
-}
-
-// 6. The skip also waits for the stale #2964 rights (#2974): a server whose
-//    probe passes and holds none of the missing grants still has to revoke.
-if (false === strpos($block, 'fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants"')
-    || !preg_match('#-z \$missingGrants && -z \$staleRevokes#', $block)
-) {
-    $fails[] = 'the probe skips before it checks for the rights to revoke,'
-        . ' so an upgraded server keeps the #2964 grants';
+// 4. The probe writes nothing and names no write-grant list.
+foreach (['INSERT INTO ${DB_name}', 'DELETE FROM ${DB_name}', 'nodeGrantSpecs'] as $bad) {
+    if (false !== strpos($block, $bad)) {
+        $fails[] = "the probe block still holds: $bad";
+    }
 }
 
 if (count($fails) > 0) {
@@ -141,6 +95,5 @@ if (count($fails) > 0) {
     }
     exit(1);
 }
-echo "ok: fogstorage gets the storage-node tables on install and upgrade,"
-    . " without a prompt\n";
+echo "ok: the fogstorage probe reads its grants and never reaches the root password prompt unattended\n";
 exit(0);
