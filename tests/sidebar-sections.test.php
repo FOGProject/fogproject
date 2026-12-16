@@ -216,9 +216,11 @@ function sidebarWithResources(array $perms)
 {
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
-    $main = $hook = $resources = '';
-    FOGPage::buildMainMenuItems($main, $hook, $resources);
-    return [(string)$main, (string)$resources];
+    $main = [];
+    $hook = [];
+    $resources = '';
+    $html = (string)FOGPage::buildMainMenuItems($main, $hook, $resources);
+    return [$html, $resources];
 }
 list($main, $resources) = sidebarWithResources(['*']);
 $t->check(

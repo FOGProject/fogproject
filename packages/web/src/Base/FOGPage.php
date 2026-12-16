@@ -582,7 +582,8 @@ abstract class FOGPage extends FOGBase
      *
      * @param array $main      Items to set.
      * @param array $hookMain  Hook items to set.
-     * @param array $resources Core entries for the Resources section.
+     * @param string $resources Set to the core entries for the Resources
+     *                          section.
      *
      * @return string
      */
