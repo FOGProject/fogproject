@@ -52,6 +52,7 @@ return array(
     'FOG\\Auth\\CSRF' => $baseDir . '/src/Auth/CSRF.php',
     'FOG\\Auth\\Identity' => $baseDir . '/src/Auth/Identity.php',
     'FOG\\Auth\\Redaction' => $baseDir . '/src/Auth/Redaction.php',
+    'FOG\\Auth\\ScopeMissException' => $baseDir . '/src/Auth/ScopeMissException.php',
     'FOG\\Auth\\SiteScope' => $baseDir . '/src/Auth/SiteScope.php',
     'FOG\\Auth\\TokenScope' => $baseDir . '/src/Auth/TokenScope.php',
     'FOG\\Base\\Event' => $baseDir . '/src/Base/Event.php',

@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
+use FOG\Auth\ScopeMissException;
 use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
@@ -5594,6 +5595,15 @@ class Route extends FOGBase
         // bytes and keeps the rest of the sentence.
         $body = $e->getMessage();
         $decoded = json_decode($body, true);
+        // Row 75: a handler's own 403 for a scope its token lacks. Not
+        // while re-entered (getList/getItem/asValue): sendResponse() then
+        // throws, and the outer caller may answer something else.
+        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code
+            && $e instanceof ScopeMissException
+            && 0 === self::$_rethrowDepth
+        ) {
+            Authorization::sendScopeHeader($e->getScope());
+        }
         self::sendResponse(
             $code,
             is_array($decoded)
@@ -5744,14 +5754,13 @@ class Route extends FOGBase
             self::_mayManageGlobalFilters('create')
         ) + [2 => null];
         if (!$ok) {
-            self::sendResponse(
-                null !== $status
-                    ? $status
-                    : ($global && !self::_mayManageGlobalFilters('create')
-                        ? HTTPResponseCodes::HTTP_FORBIDDEN
-                        : HTTPResponseCodes::HTTP_BAD_REQUEST),
-                json_encode(['error' => $error])
-            );
+            $code = null !== $status
+                ? $status
+                : ($global && !self::_mayManageGlobalFilters('create')
+                    ? HTTPResponseCodes::HTTP_FORBIDDEN
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST);
+            self::_filterScopeHeader($code, 'create');
+            self::sendResponse($code, json_encode(['error' => $error]));
 
             return;
         }
@@ -5823,7 +5832,7 @@ class Route extends FOGBase
                 self::_mayManageGlobalFilters('delete')
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'delete');
 
                 return;
             }
@@ -5846,7 +5855,7 @@ class Route extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'edit');
 
                 return;
             }
@@ -5859,7 +5868,7 @@ class Route extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'edit');
 
                 return;
             }
@@ -5923,17 +5932,35 @@ class Route extends FOGBase
      * other people's filters. Only the global case is a true 403, and it is
      * safe to admit because the filter is visible to the caller anyway.
      *
-     * @param string $error the manager's message
+     * @param string   $error  the manager's message
+     * @param int|null $status the manager's status, or null to derive it
+     * @param string   $action create, edit or delete, for the scope header
      *
      * @return void
      */
-    private static function _filterDenied($error, $status = null)
+    private static function _filterDenied($error, $status, $action)
     {
-        self::sendResponse(
-            null !== $status ? $status : (false === stripos($error, 'everyone')
-                ? HTTPResponseCodes::HTTP_NOT_FOUND
-                : HTTPResponseCodes::HTTP_FORBIDDEN),
-            json_encode(['error' => $error])
+        $code = null !== $status ? $status : (false === stripos($error, 'everyone')
+            ? HTTPResponseCodes::HTTP_NOT_FOUND
+            : HTTPResponseCodes::HTTP_FORBIDDEN);
+        self::_filterScopeHeader($code, $action);
+        self::sendResponse($code, json_encode(['error' => $error]));
+    }
+    /**
+     * A saved filter 403 a token's scope list caused names the scope (row 75).
+     *
+     * @param int    $code   the status about to be sent
+     * @param string $action create, edit or delete
+     *
+     * @return void
+     */
+    private static function _filterScopeHeader($code, $action)
+    {
+        if (HTTPResponseCodes::HTTP_FORBIDDEN !== (int)$code) {
+            return;
+        }
+        Authorization::sendScopeHeader(
+            Authorization::scopeMissFor('savedfilter.' . $action)
         );
     }
     /**
