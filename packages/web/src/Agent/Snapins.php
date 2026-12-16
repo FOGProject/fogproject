@@ -535,7 +535,7 @@ class Snapins extends FOGBase
             $ok = false !== $Task
                 ->set('stateID', self::getProgressState())
                 ->set('checkInTime', $date)
-                ->save() && $ok;
+                ->save();
         }
         $ok = false !== $Host->get('snapinjob')->set('stateID', self::getProgressState())->save() && $ok;
         $ok = false !== $SnapinTask

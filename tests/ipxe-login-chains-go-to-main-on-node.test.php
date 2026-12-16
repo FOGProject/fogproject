@@ -59,7 +59,7 @@ function newNodeMenu()
  *
  * @return string
  */
-function render($method, array $args = [])
+function renderMenuMethod($method, array $args = [])
 {
     $m = newNodeMenu();
     $r = new \ReflectionMethod(IpxeBootMenu::class, $method);
@@ -96,9 +96,9 @@ $plainItem = "params\nparam mac0 \${net0/mac}\nparam sysuuid \${uuid}\nisset \${
 // ---- a storage node ---------------------------------------------------------
 NodeWrites::useForTest(null, true);
 
-$key = render('keyreg');
+$key = renderMenuMethod('keyreg');
 $t->check('node: the product key form chains to the main server', false !== strpos($key, MAIN) && false === strpos($key, NODE_URL));
-$sess = render('_sessChain', [['echo join'], ['param sessionName x']]);
+$sess = renderMenuMethod('_sessChain', [['echo join'], ['param sessionName x']]);
 $t->check('node: the session join carries the login to the main server', false !== strpos($sess, MAIN) && false === strpos($sess, NODE_URL));
 
 // The hidden menu: the login, then the chain.
@@ -151,9 +151,9 @@ $t->check('node: :bootlogin chains to the main server and :bootme stays on the n
 // ---- the main server --------------------------------------------------------
 NodeWrites::useForTest(null, false);
 
-$key = render('keyreg');
+$key = renderMenuMethod('keyreg');
 $t->check('main: the product key form is unchanged', false !== strpos($key, LOCAL) && false === strpos($key, '${boot-url}/service/ipxe/boot.php'));
-$sess = render('_sessChain', [['echo join'], ['param sessionName x']]);
+$sess = renderMenuMethod('_sessChain', [['echo join'], ['param sessionName x']]);
 $t->check('main: the session join is unchanged', false !== strpos($sess, LOCAL) && false === strpos($sess, '${boot-url}/service/ipxe/boot.php'));
 $hid->setValue($menu, true);
 ob_start();
