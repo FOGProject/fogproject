@@ -3452,10 +3452,10 @@ class NetworkManagement extends FOGPage
         $menuCounts = $scopeManager->menuCounts();
         // The addresses of each storage node, for the Automatic site nodes of
         // the scopes with no explicit list. Resolved once for the page, and
-        // not at all when every scope names its nodes.
+        // not at all when every scope names its nodes or its storage group.
         $nodeAddresses = [];
         foreach ($scopeRows as $r) {
-            if ([] === $r['storageNodeIDs']) {
+            if (NetworkScopes::needsAddresses($r)) {
                 $nodeAddresses = NetworkScopes::addressesByNode($nodes);
                 break;
             }

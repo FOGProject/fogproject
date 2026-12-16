@@ -60,6 +60,13 @@ class NetworkScopes
      */
     const MAX_SCOPES = 256;
     /**
+     * The error code of a scope that names a node list and a storage group
+     * (#2960). siteSource() gives it, on the storageGroupID field.
+     *
+     * @var string
+     */
+    const SITE_SOURCE_BOTH = 'site_source_both';
+    /**
      * The contract patterns of the file's fields.
      *
      * @var string
@@ -1048,6 +1055,72 @@ class NetworkScopes
         return ['ids' => $ids, 'error' => ''];
     }
     /**
+     * Checks the storage group a scope names (#2960).
+     *
+     * Not part of validate(), as regProfile() is not. Pure: the caller passes
+     * the ids of the storage groups that exist.
+     *
+     * @param mixed $value    the posted text; null, '' and '0' name none
+     * @param array $existing the ids of the storage groups that exist
+     *
+     * @return array 'id' => int|null (null names none), 'error' => '' or
+     *               'invalid' (the id is not a storage group)
+     */
+    public static function storageGroup($value, array $existing): array
+    {
+        if (null === $value || '' === $value || '0' === $value) {
+            return ['id' => null, 'error' => ''];
+        }
+        $text = is_string($value) ? $value : '';
+        if (1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $text)
+            || !in_array((int)$text, array_map('intval', $existing), true)
+        ) {
+            return ['id' => null, 'error' => 'invalid'];
+        }
+        return ['id' => (int)$text, 'error' => ''];
+    }
+    /**
+     * Checks the one site node source of a scope: a node list or a group.
+     *
+     * A scope takes its site nodes from ONE source. A list and a group
+     * together is an error on the group field (#2960). Pure.
+     *
+     * @param mixed $postedNodes the posted node list (storageNodes())
+     * @param mixed $postedGroup the posted group id (storageGroup())
+     * @param array $nodeIDs     the ids of the storage nodes that exist
+     * @param array $groupIDs    the ids of the storage groups that exist
+     *
+     * @return array 'storageNodeIDs' => int[], 'storageGroupID' => int|null,
+     *               'errors' => field => 'invalid' or 'site_source_both'
+     */
+    public static function siteSource(
+        $postedNodes,
+        $postedGroup,
+        array $nodeIDs,
+        array $groupIDs
+    ): array {
+        $errors = [];
+        $nodes = self::storageNodes($postedNodes, $nodeIDs);
+        if ('' !== $nodes['error']) {
+            $errors['storageNodeIDs'] = $nodes['error'];
+        }
+        // A failed read of the field (false) is invalid, not "none".
+        $group = false === $postedGroup
+            ? ['id' => null, 'error' => 'invalid']
+            : self::storageGroup($postedGroup, $groupIDs);
+        if ('' !== $group['error']) {
+            $errors['storageGroupID'] = $group['error'];
+        }
+        if ([] === $errors && [] !== $nodes['ids'] && null !== $group['id']) {
+            $errors['storageGroupID'] = self::SITE_SOURCE_BOTH;
+        }
+        return [
+            'storageNodeIDs' => $nodes['ids'],
+            'storageGroupID' => $group['id'],
+            'errors' => $errors,
+        ];
+    }
+    /**
      * Checks the networks a menu entry is limited to (#2313).
      *
      * Pure: the caller passes the ids of the scopes that exist.
@@ -1150,11 +1223,16 @@ class NetworkScopes
     /**
      * The site storage nodes of a scope.
      *
-     * The explicit list when it is not empty. Otherwise every node with an
-     * address inside the scope network, matched as scopeForAddress() matches
-     * a client. Pure: the caller resolves the addresses (nodeAddresses()).
+     * The explicit list when it is not empty. Otherwise the enabled nodes of
+     * the scope's storage group, when it names one: a group with no enabled
+     * node gives [] and never falls through to the network nodes. Otherwise
+     * every node with an address inside the scope network, matched as
+     * scopeForAddress() matches a client. Pure: the caller resolves the
+     * addresses (nodeAddresses()), and the manager read the group's nodes
+     * with the row (storageGroupNodeIDs).
      *
-     * @param array $scope scope: network, prefix, family, storageNodeIDs
+     * @param array $scope scope: network, prefix, family, storageNodeIDs,
+     *                     storageGroupID, storageGroupNodeIDs
      * @param array $nodes node id => string[] (the addresses of that node)
      *
      * @return int[] node ids, ascending
@@ -1165,6 +1243,15 @@ class NetworkScopes
         if ([] !== $explicit) {
             sort($explicit);
             return $explicit;
+        }
+        if ((int)($scope['storageGroupID'] ?? 0) > 0) {
+            $ids = array_values(
+                array_unique(
+                    array_map('intval', (array)($scope['storageGroupNodeIDs'] ?? []))
+                )
+            );
+            sort($ids);
+            return $ids;
         }
         $ids = [];
         foreach ($nodes as $id => $addresses) {
@@ -1177,6 +1264,21 @@ class NetworkScopes
         }
         sort($ids);
         return $ids;
+    }
+    /**
+     * Whether the site nodes of a scope need the node addresses (DNS).
+     *
+     * Only a scope with no explicit list and no storage group matches nodes
+     * by the address of their hostname (#2960).
+     *
+     * @param array $scope scope: storageNodeIDs, storageGroupID
+     *
+     * @return bool true when siteNodeIDs() reads the addresses
+     */
+    public static function needsAddresses(array $scope): bool
+    {
+        return [] === (array)($scope['storageNodeIDs'] ?? [])
+            && (int)($scope['storageGroupID'] ?? 0) <= 0;
     }
     /**
      * The addresses of a storage node's hostname.
@@ -1325,10 +1427,10 @@ class NetworkScopes
      */
     private static function _siteNodeIDsOf(array $scope): array
     {
-        // DNS only when the scope has no explicit list: an explicit list
-        // is the set as it stands, so no name is resolved.
+        // DNS only when the scope has no explicit list and no storage group:
+        // either is the set as it stands, so no name is resolved.
         $addresses = [];
-        if ([] === (array)($scope['storageNodeIDs'] ?? [])) {
+        if (self::needsAddresses($scope)) {
             $addresses = self::addressesByNode(
                 (new NetworkScopeManager())->storageNodes()
             );

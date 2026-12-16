@@ -144,6 +144,110 @@ foreach (['abc', '-1', '4.5', '04', '4 or 1', '0', '', [4], 4, '99999999999'] as
 $t->check('a bare id that is not in a list is refused', 'invalid' === $list('4')['error']);
 $t->check('with no nodes at all, every id is refused', 'invalid' === N::storageNodes(['4'], [])['error']);
 
+// ---- A3: a scope that names a storage group (#2960) ------------------------
+// The manager reads the group's enabled nodes with the row, so the rule is
+// pure. The network nodes of $nodes never count for a group scope.
+$grouped = $v4;
+$grouped['storageGroupID'] = 3;
+$grouped['storageGroupNodeIDs'] = [9, 7];
+$t->check(
+    'a group scope takes the group nodes, ascending, and ignores the network (*)',
+    [7, 9] === N::siteNodeIDs($grouped, $nodes)
+);
+$grouped['storageGroupNodeIDs'] = [];
+$t->check(
+    'a group with no enabled node gives none and never the network nodes (*)',
+    [] === N::siteNodeIDs($grouped, $nodes)
+);
+$noGroupNodes = $v4;
+$noGroupNodes['storageGroupID'] = 3;
+$t->check(
+    'a group scope with no storageGroupNodeIDs key gives none (*)',
+    [] === N::siteNodeIDs($noGroupNodes, $nodes)
+);
+$both = $v4;
+$both['storageNodeIDs'] = [5];
+$both['storageGroupID'] = 3;
+$both['storageGroupNodeIDs'] = [7, 9];
+$t->check('the explicit list beats the group', [5] === N::siteNodeIDs($both, $nodes));
+foreach ([0, null, '0'] as $noGroup) {
+    $zero = $v4;
+    $zero['storageGroupID'] = $noGroup;
+    $zero['storageGroupNodeIDs'] = [7];
+    $t->check(
+        'group ' . json_encode($noGroup) . ' uses the network set',
+        [5, 6, 8, 11] === N::siteNodeIDs($zero, $nodes)
+    );
+}
+$dup = $v4;
+$dup['storageGroupID'] = 3;
+$dup['storageGroupNodeIDs'] = ['9', 9, '7'];
+$t->check('group node ids are distinct ints', [7, 9] === N::siteNodeIDs($dup, $nodes));
+$t->check(
+    'needsAddresses: only a scope with no list and no group',
+    true === N::needsAddresses($v4)
+    && true === N::needsAddresses($noKey)
+    && true === N::needsAddresses($zero)
+    && false === N::needsAddresses($explicit)
+    && false === N::needsAddresses($grouped)
+    && false === N::needsAddresses($both)
+);
+
+// ---- B2: the storage group and the one source of a scope ------------------
+$groupsExist = [3];
+$one = function ($v) use ($groupsExist) {
+    return N::storageGroup($v, $groupsExist);
+};
+foreach ([null, '', '0'] as $none) {
+    $r = $one($none);
+    $t->check('storageGroup(' . json_encode($none) . ') names none', null === $r['id'] && '' === $r['error']);
+}
+$r = $one('3');
+$t->check('storageGroup(3) is the id, as an int', 3 === $r['id'] && '' === $r['error']);
+foreach (['4', '99', '00', '-1', 'abc', ' 3', '3 ', '3.0', '1e1', 3, true, ['3'], false, '99999999999'] as $bad) {
+    $r = $one($bad);
+    $t->check(
+        'storageGroup(' . json_encode($bad) . ') is invalid',
+        'invalid' === $r['error'] && null === $r['id']
+    );
+}
+$src = function ($nodesIn, $groupIn) {
+    return N::siteSource($nodesIn, $groupIn, [3, 4, 9], [3]);
+};
+$r = $src(null, null);
+$t->check(
+    'siteSource: no list and no group is none, no error',
+    [] === $r['storageNodeIDs'] && null === $r['storageGroupID'] && [] === $r['errors']
+);
+$r = $src(['9', '4'], '');
+$t->check(
+    'siteSource: a list alone is kept',
+    [4, 9] === $r['storageNodeIDs'] && null === $r['storageGroupID'] && [] === $r['errors']
+);
+$r = $src(null, '3');
+$t->check(
+    'siteSource: a group alone is kept',
+    [] === $r['storageNodeIDs'] && 3 === $r['storageGroupID'] && [] === $r['errors']
+);
+$r = $src(['9'], '3');
+$t->check(
+    'siteSource: a list and a group is site_source_both on the group field (*)',
+    ['storageGroupID' => 'site_source_both'] === $r['errors']
+);
+$r = $src(['99'], null);
+$t->check('siteSource: a bad node is invalid on the node field', ['storageNodeIDs' => 'invalid'] === $r['errors']);
+$r = $src(null, '99');
+$t->check('siteSource: a bad group is invalid on the group field', ['storageGroupID' => 'invalid'] === $r['errors']);
+$r = $src(false, null);
+$t->check('siteSource: an unreadable node field is invalid', ['storageNodeIDs' => 'invalid'] === $r['errors']);
+$r = $src(null, false);
+$t->check('siteSource: an unreadable group field is invalid', ['storageGroupID' => 'invalid'] === $r['errors']);
+$r = $src(['99'], '99');
+$t->check(
+    'siteSource: two bad fields give two invalid errors, not site_source_both',
+    ['storageNodeIDs' => 'invalid', 'storageGroupID' => 'invalid'] === $r['errors']
+);
+
 // ---- C: whether a site node can serve a group -----------------------------
 $t->check('a member of the enabled nodes that is online is eligible', N::nodeEligible(4, [3, 4], true));
 $t->check('ids given as text compare as ints', N::nodeEligible(4, ['3', '4'], true));
