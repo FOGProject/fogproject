@@ -1089,6 +1089,10 @@ class IpxeBootMenu extends BootMenuBase
          * storage-ip is built under the condition.
          */
         $this->_parseMe($Send);
+        // The kernel line's web= and fogpin= only (#2906): a storage node that
+        // renders this menu over http gives FOS https and the main server's
+        // stored pin for the web host. _web, boot-url and fog-ip stay as is.
+        list($kernelWeb, $kernelPin) = FosTlsPin::kernelWeb($this->_web);
         $this->_kernel = sprintf(
             'kernel %s %s initrd=%s root=/dev/ram0 rw '
             . 'ramdisk_size=%s%sweb=%s%s consoleblank=0%s rootfstype=ext4%s%s '
@@ -1099,8 +1103,8 @@ class IpxeBootMenu extends BootMenuBase
             basename($initrd),
             $ramsize,
             strlen($keymap) ? sprintf(' keymap=%s ', $keymap) : ' ',
-            $this->_web,
-            FosTlsPin::arg($this->_web),
+            $kernelWeb,
+            $kernelPin,
             $kernelDebug ? ' debug' : ' ',
             $kernelArgs ? sprintf(' %s', self::stripContentArgs($kernelArgs)) : '',
             (
