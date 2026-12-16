@@ -67,6 +67,15 @@ class IpxeBootMenu extends BootMenuBase
      */
     const MENU_REFUSED = 'echo That menu is not available.';
     /**
+     * The re-chain after a refusal in a standalone script (the advanced-menu
+     * gate), which has no _chainParams(). It carries the client-type values
+     * the menu filters on, so the redrawn menu hides the same entries:
+     * Secure Boot (platform) and WinPE on 32-bit UEFI (buildarch, #2969).
+     * Single quotes: iPXE, not PHP, expands ${...}.
+     */
+    const MENU_RECHAIN = 'chain -ar ${boot-url}/service/ipxe/boot.php'
+        . '?arch=${arch}&platform=${platform}&buildarch=${buildarch}';
+    /**
      * The init string
      *
      * @var string
@@ -4764,7 +4773,7 @@ class IpxeBootMenu extends BootMenuBase
                     '#!ipxe',
                     self::MENU_REFUSED,
                     'sleep 3',
-                    'chain -ar ${boot-url}/service/ipxe/boot.php',
+                    self::MENU_RECHAIN,
                 ],
                 'carry' => []
             ];
@@ -4791,7 +4800,7 @@ class IpxeBootMenu extends BootMenuBase
                 self::_clearLines($pick['path']),
                 [
                     'sleep ' . (int)$refusal['sleep'],
-                    'chain -ar ${boot-url}/service/ipxe/boot.php',
+                    self::MENU_RECHAIN,
                 ]
             ),
             'carry' => []
