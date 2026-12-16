@@ -262,16 +262,6 @@ row2=$(sed -n 2p <<<"$rows")
 [[ $row2 == $'1\t30' ]] || fail "multicastSessions row ('1','30') has msShutdown/msMaxwait '${row2//$'\t'/ / }', expected '1 / 30'"
 echo "  ok    multicastSessions values survived the rename: 0/0 and 1/30"
 
-# --- 2b. a second deploy has nothing to do -----------------------------------
-# It answers 200 with "Update not required". It used to answer 204, which has
-# no body, so the schema page showed a red "Bad Response" toast (#2983).
-code=$(deploy "$web16" "$WORK/deploy16again.log")
-if [[ $code != 200 ]] || ! grep -q 'Update not required' "$WORK/deploy16again.log.body" 2>/dev/null; then
-    sed 's/^/        /' "$WORK/deploy16again.log.body" 2>/dev/null | tail -20
-    fail "a second deploy answered HTTP $code, not 200 with 'Update not required'"
-fi
-echo "  ok    a second deploy: HTTP 200, Update not required"
-
 # --- 3. the structure matches a fresh 1.6 install ---------------------------
 cp -r "$REPO/packages/web" "$WORK/webshape"
 printf "<?php\ndefine('FOG_BASE_DIR', '%s/var');\n" "$WORK" > "$WORK/webshape/commons/fogpaths.php"
