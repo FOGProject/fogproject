@@ -263,12 +263,21 @@ function apiRouteRun($script, $method, $uri, $body = '', $authed = false, array 
         $env['HTTP_FOG_API_TOKEN'] = base64_encode('servertoken');
         $env['HTTP_FOG_USER_TOKEN'] = base64_encode('usertoken');
     }
-    // Row 44: a Bearer token and the token endpoint are refused over plain
-    // HTTP. The tests that send either are about something else, so their
-    // request arrives as TLS. A test that wants plain HTTP passes HTTPS ''.
+    // Row 44 and the TLS row: a Bearer token, the token endpoint, and on v1
+    // every other API credential (Basic, the fog-api-token or fog-user-token
+    // header) are refused over plain HTTP. The tests that send one are about
+    // something else, so their request arrives as TLS. An unversioned
+    // request with a legacy credential stays plain, so it keeps its
+    // Deprecation header. A test that wants plain HTTP passes HTTPS ''.
+    $path = (string)strtok($uri, '?');
+    $legacyCredential = '' !== (string)($env['HTTP_AUTHORIZATION'] ?? '')
+        || isset($env['HTTP_FOG_API_TOKEN'])
+        || isset($env['HTTP_FOG_USER_TOKEN'])
+        || isset($env['PHP_AUTH_USER']);
     if (!isset($env['HTTPS'])
         && (0 === stripos((string)($env['HTTP_AUTHORIZATION'] ?? ''), 'bearer')
-            || false !== strpos((string)strtok($uri, '?'), '/oauth/token'))
+            || false !== strpos($path, '/oauth/token')
+            || ($legacyCredential && 1 === preg_match('#/api/v1(/|$)#', $path)))
     ) {
         $env['HTTPS'] = 'on';
     }

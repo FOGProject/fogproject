@@ -1711,10 +1711,11 @@ class Route extends FOGBase
          * - v1 oauth/token over plain HTTP: always refused, whatever
          *   FOG_API_ALLOW_HTTP says. The setting is for a Bearer token, not
          *   for the client secret exchange.
-         * - any other v1 route over plain HTTP that carries an
-         *   Authorization: Bearer header: 403 auth.tls_required, unless
-         *   FOG_API_ALLOW_HTTP is exactly '1'. A session, Basic or a
-         *   fog-api-token header on v1 is unchanged.
+         * - any other v1 route over plain HTTP that carries an API
+         *   credential (a Bearer token, Basic auth, or a fog-api-token or
+         *   fog-user-token header; see _presentsApiCredential()): 403
+         *   auth.tls_required, unless FOG_API_ALLOW_HTTP is exactly '1'. A
+         *   session cookie on its own is not a credential here.
          * - an unversioned route over plain HTTP: the same answer as
          *   before, with a Deprecation header and a Link to the docs, sent
          *   here so it is on every response including an error.
@@ -1726,14 +1727,14 @@ class Route extends FOGBase
                 if (self::$_oauthTokenPath) {
                     OAuthToken::refuseInsecure();
                 }
-                if (null !== self::bearerCredential()
+                if (self::_presentsApiCredential()
                     && '1' !== (string)$allowHttp
                 ) {
                     self::sendResponse(
                         HTTPResponseCodes::HTTP_FORBIDDEN,
                         json_encode(
                             [
-                                'error' => _('A Bearer token is accepted over HTTPS only.'),
+                                'error' => _('An API credential is accepted over HTTPS only.'),
                                 'code' => 'auth.tls_required'
                             ]
                         )
@@ -5035,6 +5036,37 @@ class Route extends FOGBase
             return trim($rest);
         }
         return null;
+    }
+    /**
+     * Whether the request carries an API credential of any type.
+     *
+     * The plain-HTTP gate on /api/v1 reads this, so one test covers every
+     * credential the router accepts: a Bearer token (a bare `Bearer` too,
+     * as bearerCredential() counts it), Basic auth, and either legacy
+     * header. It reads the headers as sent, not decoded: a value that does
+     * not decode still crossed the network in clear text. A blank header is
+     * not a credential. It never reads the database, so a refusal still
+     * looks up nothing. A session cookie is not a credential here.
+     *
+     * @return bool
+     */
+    private static function _presentsApiCredential()
+    {
+        if (null !== self::bearerCredential()) {
+            return true;
+        }
+        foreach (['HTTP_FOG_API_TOKEN', 'HTTP_FOG_USER_TOKEN', 'PHP_AUTH_USER', 'PHP_AUTH_PW'] as $key) {
+            if ('' !== trim(self::_serverVar($key))) {
+                return true;
+            }
+        }
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $key) {
+            if (1 === preg_match('/^basic(\s|$)/i', trim(self::_serverVar($key)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * A legacy token header, base64-decoded and trimmed.

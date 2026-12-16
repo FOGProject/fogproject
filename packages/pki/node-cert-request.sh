@@ -41,6 +41,33 @@ _nodeCertHmac() {
         | K="${DB_password}" php -r 'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("K"));'
 }
 
+# Check the master's answer before anything is written (#2916). The request is
+# sent with curl -k, so TLS proves nothing about who answered. The master signs
+# its answer with the same shared secret: HMAC-SHA256 over
+#   "nodecert-response\n" <type> "\n" sha256hex(<base64 CSR>) "\n" <leaf> "\n" <chain>
+# The prefix keeps it distinct from the request's HMAC. The CSR hash binds the
+# answer to this request, so an answer to an earlier request cannot be replayed.
+# $1 type, $2 the base64 CSR, $3 the response JSON (on stdin to php; the leaf
+# and chain are compared as PHP decodes them, the same strings jq extracts).
+# Returns 0 when the mac verifies, 2 when the answer carries no mac (a master
+# that predates this check), 1 otherwise. The secret goes in the environment of
+# this one php child, never in argv.
+_nodeCertResponseOk() {
+    printf '%s' "$3" | K="${DB_password}" T="$1" C="$2" php -r '
+        $r = json_decode(stream_get_contents(STDIN), true);
+        if (!is_array($r)) { exit(1); }
+        if (!isset($r["mac"])) { exit(2); }
+        if (!is_string($r["mac"]) || !is_string($r["leaf"] ?? null) || !is_string($r["chain"] ?? null)) { exit(1); }
+        $want = hash_hmac(
+            "sha256",
+            "nodecert-response\n" . getenv("T") . "\n" . hash("sha256", (string) getenv("C"))
+            . "\n" . $r["leaf"] . "\n" . $r["chain"],
+            (string) getenv("K")
+        );
+        exit(hash_equals($want, $r["mac"]) ? 0 : 1);
+    '
+}
+
 # Ask the master for a certificate, as a storage node.
 #
 # Returns non-zero on any failure, and every installer caller treats that as
@@ -109,9 +136,9 @@ _requestNodeCert() {
     # -k on purpose. This is the node<->master bootstrap: a node that has
     # never been issued a certificate has no anchor for the master either. The
     # control on this request is not TLS but the HMAC computed just above, keyed
-    # on ${DB_password} -- a secret only a genuine node of this master holds -- and
-    # what comes back is a certificate chain the caller validates on its own
-    # terms. See registerStorageNode for the full reasoning.
+    # on ${DB_password} -- a secret only a genuine node of this master holds --
+    # and the master's HMAC over its answer, checked below before any write
+    # (#2916). See registerStorageNode for the full reasoning.
     # nodecert.php finds the node by the source address, so send from the
     # address this node registered (${NET_fog_server_ip}), not the one the
     # kernel picks on a node with more than one address.
@@ -128,6 +155,21 @@ _requestNodeCert() {
         local why
         why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
         [[ -n $why ]] && echo " * The master declined to issue a ${type} certificate: ${why}"
+        rm -rf "$tmpdir" >>"$errlog" 2>&1
+        return 1
+    fi
+
+    # Only an answer the master signed is used (#2916). Its leaf and chain go
+    # into the web server, and the installer anchors the chain's root in the
+    # system trust store, so an unsigned answer must not reach either.
+    local macrc=0
+    _nodeCertResponseOk "$type" "$b64" "$resp" 2>>"$errlog" || macrc=$?
+    if [[ $macrc -ne 0 ]]; then
+        if [[ $macrc -eq 2 ]]; then
+            echo " * The master's answer is not signed, so it was not used. Update the master to this release, then retry. Nothing was changed."
+        else
+            echo " * The master's answer did not verify, so it was not used. Nothing was changed."
+        fi
         rm -rf "$tmpdir" >>"$errlog" 2>&1
         return 1
     fi

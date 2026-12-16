@@ -1422,9 +1422,11 @@ class OpenAPI extends FOGBase
                 'HTTPS: send credentials over HTTPS. The unversioned routes',
                 'still answer over plain HTTP, and every such response',
                 'carries a `Deprecation` header (RFC 9745) and a `Link` to',
-                'the migration page. `<base>/api/v1` refuses a Bearer token',
-                'over plain HTTP with 403 `auth.tls_required`, and its',
-                'token endpoint refuses plain HTTP outright.',
+                'the migration page. `<base>/api/v1` refuses every API',
+                'credential over plain HTTP (a Bearer token, Basic auth, or',
+                'the `fog-api-token` or `fog-user-token` header) with 403',
+                '`auth.tls_required`, and its token endpoint refuses plain',
+                'HTTP outright.',
                 '',
                 'Field names: the REST API reads and writes property names',
                 'only. A request body key spelled as a database column name',
@@ -2164,13 +2166,15 @@ class OpenAPI extends FOGBase
                             . 'carries a request id, not the cause.')
                     ];
                 }
-                // v1 only (the unversioned responses are frozen): a Bearer
-                // token over plain HTTP is refused with 403
+                // v1 only (the unversioned responses are frozen): an API
+                // credential over plain HTTP is refused with 403
                 // `auth.tls_required` unless FOG_API_ALLOW_HTTP is on. The
                 // token endpoint answers its own 400 for plain HTTP.
                 if (self::$_v1 && '/oauth/token' !== $path) {
-                    $tls = _('A Bearer token sent over plain HTTP is refused '
-                        . '(`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on.');
+                    $tls = _('An API credential (Bearer, Basic, or the '
+                        . 'fog-api-token or fog-user-token header) sent over '
+                        . 'plain HTTP is refused (`auth.tls_required`), unless '
+                        . 'FOG_API_ALLOW_HTTP is on.');
                     if (isset($responses['403'])) {
                         $responses['403']['description'] = rtrim(
                             (string)($responses['403']['description'] ?? ''),
