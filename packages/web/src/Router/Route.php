@@ -18552,6 +18552,9 @@ class Route extends FOGBase
         // refusal on the second object must not leave the first changed.
         foreach ($classes->data as $row) {
             $copy = self::getClass($classname, $row->id);
+            // A row deleted since listem() answers 404 before anything is
+            // written (#2929).
+            self::_requireFound($copy);
             self::_assertEditReferences(
                 $copy,
                 $classname,
@@ -18587,6 +18590,7 @@ class Route extends FOGBase
         ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
+                self::_requireFound($copy);
                 if ('group' === $classname) {
                     // The body's hosts in memory, so the members are the
                     // ones the group will hold.
@@ -18654,6 +18658,12 @@ class Route extends FOGBase
                 ) {
                     foreach ($classes->data as &$c) {
                         $c = self::getClass($classname, $c->id);
+                        // A row deleted after listem() is not found here, and
+                        // save() would re-create it, or overwrite another row
+                        // that holds the body's unique value. Answer 404
+                        // instead; sendResponse() rolls back every row, as
+                        // for the refusals below (#2929).
+                        self::_requireFound($c);
                         // Mirrors edit(), so one object behaves the same
                         // through PUT /{class}/join as through
                         // PUT /{class}/{id}. GH-1950.

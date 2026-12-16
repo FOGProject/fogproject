@@ -29,9 +29,31 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_MATCH is a PCRE and SNAP_RACE_SQL a statement: the statement runs
  * once, on this connection, just before the first matching one is prepared.
  * It puts a rival write between a route's own check and its write.
+ * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
+ * statement on a second, autocommitting connection, so a request that holds a
+ * transaction open does not roll the rival write back with its own.
  */
 class ApiRouteSlowPdo extends \PDO
 {
+    /**
+     * The connection arguments, kept for SNAP_RACE_OWN_CONN.
+     *
+     * @var array
+     */
+    private $_connArgs;
+
+    /**
+     * @param string $dsn      The DSN.
+     * @param string $user     The user.
+     * @param string $pass     The password.
+     * @param array  $options  The driver options.
+     */
+    public function __construct($dsn, $user = null, $pass = null, $options = null)
+    {
+        $this->_connArgs = [$dsn, $user, $pass, $options];
+        parent::__construct($dsn, $user, $pass, $options);
+    }
+
     /**
      * @param string $statement The SQL.
      * @param array  $options   The driver options.
@@ -49,10 +71,20 @@ class ApiRouteSlowPdo extends \PDO
         // statement once, on this connection, just before the first matching
         // one. A rival write between the route's own check and its write.
         static $raced = false;
+        static $skipped = 0;
         $race = (string)getenv('SNAP_RACE_MATCH');
         if (!$raced && '' !== $race && 1 === preg_match($race, (string)$statement)) {
-            $raced = true;
-            $this->exec((string)getenv('SNAP_RACE_SQL'));
+            if ($skipped < (int)getenv('SNAP_RACE_SKIP')) {
+                ++$skipped;
+            } else {
+                $raced = true;
+                if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
+                    $rival = new \PDO(...$this->_connArgs);
+                    $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                } else {
+                    $this->exec((string)getenv('SNAP_RACE_SQL'));
+                }
+            }
         }
 
         return parent::prepare($statement, $options);

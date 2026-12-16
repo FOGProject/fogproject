@@ -140,6 +140,12 @@ version and does not nest.
   documents (403, 404, 409), is not a contract break. It needs a row in the
   release notes' status-code table. Examples: the duplicate create answers
   409 (#2756), and the catch-all and site management gate answers 403 (#2748).
+- Approved for 1.8: Tom approved on 2026-12-16 that `PUT /{class}/join`
+  answers 404 (a `<class>.not_found` body, as `edit()` sends) when a matched
+  row is deleted before the join loads it. The whole request rolls back and
+  nothing is written. Before, the join re-created the row, or overwrote
+  another row that held the body's unique value, and answered 202 (#2929,
+  scorecard row 77).
 
 ### 3. What `v1` adds over the unversioned routes
 
