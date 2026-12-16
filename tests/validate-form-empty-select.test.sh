@@ -122,6 +122,18 @@ try {
   console.log('FAIL: validateForm() throws on an empty select -> ' + err.message);
 }
 
+// 1b. A REQUIRED empty select is refused with a message, not a throw.
+const rform = wrap([{}]);
+rform.__wrapper = true;
+rform.fields = [{ value: null, required: true, attrs: {} }];
+try {
+  const r = validateForm.call(rform, ':input');
+  console.log((r === false ? 'PASS' : 'FAIL')
+    + ': validateForm() refuses a required empty select -> ' + r);
+} catch (err) {
+  console.log('FAIL: validateForm() throws on a required empty select -> ' + err.message);
+}
+
 // 2. processForm() unlocks the form when the validator throws.
 const locks = [];
 const pform = wrap([{}]);
@@ -130,6 +142,8 @@ pform.attr = () => undefined;
 pform.setContainerDisable = (d) => { locks.push(d !== false); };
 pform.validateForm = () => { throw new TypeError('validator failure'); };
 $.apiCall = () => { locks.push('apiCall'); };
+let shown = null;
+$.notifyFromAPI = (res) => { shown = res; };
 let threw = false;
 let cbErr = null;
 try {
@@ -146,6 +160,9 @@ console.log((last === false ? 'PASS' : 'FAIL')
 console.log((cbErr instanceof Error ? 'PASS' : 'FAIL')
   + ': processForm() calls back with the error, so the caller re-enables its button -> '
   + (cbErr ? cbErr.message : cbErr));
+// The issue asks for "an error is shown": a console line is not shown.
+console.log((shown && shown.error ? 'PASS' : 'FAIL')
+  + ': processForm() shows the user an error toast -> ' + JSON.stringify(shown));
 console.log((threw ? 'PASS' : 'FAIL')
   + ': processForm() still raises the error to the console -> threw ' + threw);
 NODEEOF

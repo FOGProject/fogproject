@@ -5269,12 +5269,17 @@ $.fn.processForm = function(cb, input) {
   // A throw in the validator must not leave the form locked with nothing
   // sent and no message (#2973). Unlock it and call cb, as the invalid path
   // does: some callers disable their own button before this runs and enable
-  // it again only in cb. Then let the error reach the console.
+  // it again only in cb. Show the user that nothing was saved, then let the
+  // error reach the console.
   var valid;
   try {
     valid = form.validateForm(input);
   } catch (err) {
     form.setContainerDisable(false);
+    $.notifyFromAPI({
+      title: 'Form Check Failed',
+      error: 'Nothing was saved. ' + String(err && err.message || err)
+    }, true);
     if (cb && typeof cb === 'function') {
       cb(err, null);
     }
