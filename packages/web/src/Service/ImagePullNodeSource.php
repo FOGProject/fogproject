@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\NodeIdentity;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -103,15 +104,34 @@ class ImagePullNodeSource implements ImagePullSource
         // (ContentEndpoint::_nodeRequest()). Send from that address, so a
         // node with more than one address is not refused with 403.
         $sourceIP = trim((string)$this->_node->ip);
-        $mac = ContentEndpoint::nodeMac(
-            (string)($this->_seams['secret'])(),
-            $op,
-            $query['imageid'],
-            $query['nodeid'],
-            $path,
-            $id,
-            $time
+        $headers = [
+            'X-FOG-Node-Id: ' . $id,
+            'X-FOG-Node-Time: ' . $time
+        ];
+        // The pull is signed with this node's own report key (#2998, ADR
+        // 0062): the serving side checks it against the key of this record.
+        $sig = NodeIdentity::signText(
+            NodeIdentity::keyFile(),
+            ContentEndpoint::nodeText($op, $query['imageid'], $query['nodeid'], $path, $id, $time)
         );
+        if (null !== $sig) {
+            $headers[] = 'X-FOG-Node-Sig: ' . $sig;
+        }
+        // The old shared-secret MAC goes along when this install has the
+        // secret (the main server only), for a serving main server that does
+        // not know the key of this record yet. A storage node has none.
+        $secret = (string)($this->_seams['secret'])();
+        if ('' !== $secret) {
+            $headers[] = 'X-FOG-Node-Mac: ' . ContentEndpoint::nodeMac(
+                $secret,
+                $op,
+                $query['imageid'],
+                $query['nodeid'],
+                $path,
+                $id,
+                $time
+            );
+        }
         $options = [
             CURLOPT_PINNEDPUBLICKEY => 'sha256//' . trim((string)$master['ngmTlsPin']),
             // The pin is the check (ADR 0046): a node's certificate is
@@ -123,11 +143,7 @@ class ImagePullNodeSource implements ImagePullSource
             CURLOPT_LOW_SPEED_TIME => ImagePull::LOW_SPEED_TIME,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_INTERFACE => $sourceIP,
-            CURLOPT_HTTPHEADER => [
-                'X-FOG-Node-Id: ' . $id,
-                'X-FOG-Node-Time: ' . $time,
-                'X-FOG-Node-Mac: ' . $mac
-            ]
+            CURLOPT_HTTPHEADER => $headers
         ] + $extra;
         $answer = ImagePull::fetch($url, $options, $onBody);
         $error = (string)($answer['error'] ?? '');

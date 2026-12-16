@@ -60,6 +60,7 @@ try {
             'id' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_ID'),
             'time' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_TIME'),
             'mac' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_MAC'),
+            'sig' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_SIG'),
             'addr' => filter_input(INPUT_SERVER, 'REMOTE_ADDR'),
         ]
     );

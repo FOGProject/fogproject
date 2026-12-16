@@ -490,6 +490,11 @@ class ImagePull extends FOGBase
      */
     protected function remotePass(): void
     {
+        // Remote servers, their tokens and their link rows are the main
+        // server's (#2999).
+        if (!FOGService::masterOnlyHere()) {
+            return;
+        }
         $this->remote()->pass();
     }
     /**
@@ -504,6 +509,9 @@ class ImagePull extends FOGBase
      */
     protected function remoteKeep(string $root): array
     {
+        if (!FOGService::masterOnlyHere()) {
+            return [];
+        }
         return $this->remote()->keepIds($root);
     }
     /**

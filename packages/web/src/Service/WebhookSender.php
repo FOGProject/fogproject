@@ -56,6 +56,13 @@ class WebhookSender extends FOGService
      * @var string
      */
     public static $sleeptime = 'WEBHOOKSENDERSLEEPTIME';
+    /**
+     * Runs on the main server only: it reads the webhook secrets and writes
+     * the delivery rows (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
 
     /**
      * Fallback sleep when the globalSetting above is unset. Under 30, the

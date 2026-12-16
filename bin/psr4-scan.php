@@ -216,6 +216,7 @@ const TABLE = [
     'DatabaseManager' => 'Db',
     'Mysqldump' => 'Db',
     'SchemaReconciler' => 'Db',
+    'NodeReadSchema' => 'Db',
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
     'OpenAPI' => 'Router',
@@ -393,6 +394,8 @@ const TABLE = [
     // reports (#2974): both extend FOGBase for the database handle, which no
     // RULES ancestry rule places. Net, beside NodeCertIssuer.
     'NodeIdentity' => 'Net',
+    'NodeCreds' => 'Net',
+    'NodeCredsCache' => 'Service',
     'NodeRecordRules' => 'Net',
     'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',

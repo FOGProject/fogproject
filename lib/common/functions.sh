@@ -2723,7 +2723,13 @@ updateDB() {
             [[ -n $staleCols ]] && echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
             echo "     REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
         done
-        echo "     GRANT SELECT ON \`${DB_name}\`.* TO 'fogstorage'@'%';"
+        # #2998: a storage node reads the views in ${DB_name}_node, never the
+        # main database. The schema deploy builds the views as ${DB_user}.
+        echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
+        echo "     GRANT ALL ON \`${DB_name}_node\`.* TO '${DB_user}'@'<its host>';"
+        echo "     GRANT SELECT ON \`${DB_name}_node\`.* TO 'fogstorage'@'%';"
+        echo "   Run the schema deploy (Install/Update in the web UI) so the views exist, then:"
+        echo "     REVOKE SELECT ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         echo "   A line that fails with error 1141 or 1147 names a right the account does not hold; skip it."
         # Return cleanly, skipping the GRANT/ALTER commands below
         return 0
@@ -2745,8 +2751,15 @@ updateDB() {
         # Skip only when SELECT on the whole database is held and none of the
         # stale write rights is (the 19 tables of fogstorageStaleGrantTables:
         # the #2964 archive rights and the node write rights of #2988).
-        fogstorageHasSelect "${DB_name}" <<<"$nodeGrants" || missingGrants=" SELECT"
+        fogstorageHasSelect "${DB_name}_node" <<<"$nodeGrants" || missingGrants=" SELECT"
         staleRevokes=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants")
+        # #2998: SELECT on the main database is a right to revoke once the
+        # account reads the views, which the account itself can prove.
+        if [[ -z $missingGrants ]] && $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SELECT COUNT(*) FROM \`${DB_name}_node\`.globalSettings" >>$error_log 2>&1; then
+            local staleMain=""
+            staleMain=$(fogstorageMainSelectRevoke "${DB_name}" <<<"$nodeGrants")
+            [[ -n $staleMain ]] && staleRevokes="${staleRevokes:+${staleRevokes}$'\n'}${staleMain}"
+        fi
         if [[ -z $missingGrants && -z $staleRevokes ]]; then
             echo "Skipped"
             return
@@ -2759,7 +2772,9 @@ updateDB() {
             echo "fogstorage lacks:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
             if [[ -n $missingGrants ]]; then
                 echo "   * Storage nodes cannot read the database until the database root user runs:"
-                echo "     GRANT SELECT ON ${DB_name}.* TO 'fogstorage'@'%';"
+                echo "     CREATE DATABASE IF NOT EXISTS ${DB_name}_node;"
+                echo "     GRANT ALL ON ${DB_name}_node.* TO '${DB_user}'@'<its host>';"
+                echo "     GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%';"
             fi
             if [[ -n $staleRevokes ]]; then
                 echo "   ${staleGrantNote}"
@@ -2808,14 +2823,41 @@ updateDB() {
         echo " * Could not prepare the installer's scratch directory."
         return 1
     fi
+    # #2998: the storage account reads the shadow database ${DB_name}_node, a
+    # set of views without the secret columns, and nothing else. The master
+    # account owns the views (SQL SECURITY DEFINER), so it needs every right
+    # on that database. The account name is read from the server, as the
+    # master connected to it.
+    local masterAcct="" masterUser="" masterHost="" nodeViewsReady="" nodeViewsNote=""
+    masterAcct=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT CURRENT_USER()" 2>>$error_log | tail -1)
+    masterUser=${masterAcct%@*}
+    masterHost=${masterAcct##*@}
+    [[ -z $masterUser || $masterUser == "$masterAcct" ]] && { masterUser="${DB_user}"; masterHost="localhost"; }
     cat >"${sqltmp}/fog-db-grant-fogstorage-access.sql" <<EOF
 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='ANSI' ;
-GRANT SELECT ON ${DB_name}.* TO 'fogstorage'@'%' ;
+CREATE DATABASE IF NOT EXISTS ${DB_name}_node ;
+GRANT ALL ON ${DB_name}_node.* TO '${masterUser}'@'${masterHost}' ;
+GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
     $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-grant-fogstorage-access.sql" >>$error_log 2>&1
     local grantStatus=$?
+    # Take SELECT on the main database away only once the views exist: a node
+    # that finds ${DB_name}_node empty would read nothing. The schema deploy
+    # builds them. On a first install the deploy ran before this database and
+    # its grants existed, so the views are missing until the next schema deploy
+    # (the web UI, or the next install); SELECT then stays and a note says so.
+    if [[ $grantStatus -eq 0 ]]; then
+        local nodeViews=""
+        nodeViews=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log | tail -1)
+        if [[ -n $nodeViews && $nodeViews -gt 0 ]]; then
+            nodeViewsReady=1
+        else
+            echo "The views in ${DB_name}_node do not exist yet; SELECT on ${DB_name} stays" >>$error_log
+            nodeViewsNote=1
+        fi
+    fi
     # The #2964 grants are gone (#2974): a node reports archive and restore
     # results to the main server, so fogstorage no longer holds them. Revoke
     # what an earlier install granted. Read the grants first: REVOKE of a right
@@ -2831,6 +2873,11 @@ EOF
             grantStatus=$showStatus
         else
             revokeSql=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$shownGrants")
+            if [[ -n $nodeViewsReady ]]; then
+                local mainRevoke=""
+                mainRevoke=$(fogstorageMainSelectRevoke "${DB_name}" <<<"$shownGrants")
+                [[ -n $mainRevoke ]] && revokeSql="${revokeSql:+${revokeSql}$'\n'}${mainRevoke}"
+            fi
             if [[ -n $revokeSql ]]; then
                 printf '%s\nFLUSH PRIVILEGES ;\n' "$revokeSql" >"${sqltmp}/fog-db-revoke-fogstorage-access.sql"
                 $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <"${sqltmp}/fog-db-revoke-fogstorage-access.sql" >>$error_log 2>&1
@@ -2839,6 +2886,19 @@ EOF
         fi
     fi
     errorStat $grantStatus
+    if [[ -n $nodeViewsNote ]]; then
+        echo "   * The storage account still reads ${DB_name} until the views in ${DB_name}_node exist."
+        echo "     Run the schema deploy (Install/Update in the web UI), then run this installer again;"
+        echo "     it then revokes SELECT on ${DB_name} from 'fogstorage'@'%'."
+    fi
+}
+# Reads SHOW GRANTS output for the fogstorage account on stdin. Prints the
+# REVOKE that removes SELECT on the whole of database $1 (#2998: a storage node
+# reads ${DB_name}_node, never the main database). It prints nothing when the
+# account holds no such right.
+fogstorageMainSelectRevoke() {
+    fogstorageHasSelect "$1" || return 0
+    echo "REVOKE SELECT ON \`$1\`.* FROM 'fogstorage'@'%' ;"
 }
 # Every table an install ever granted the storage account write rights on: the
 # five archive and restore tables of #2964 (revoked by #2974), then the
@@ -18520,6 +18580,11 @@ configureHttpd() {
     # that cannot resolve. Use the same first address the certificate's CN uses,
     # so the host FOG advertises and the host its cert is issued for agree.
     confighostip="${NET_fog_server_ip}"
+    # #2998: a storage node reads the shadow database ${DB_name}_node, a set of
+    # views without the secret columns. Its connection falls back to ${DB_name}
+    # (with a warning) when the main server has not built the views yet.
+    confignodedb="${DB_name}"
+    [[ ${DB_user} == fogstorage ]] && confignodedb="${DB_name}_node"
     phpescsnmysqlpass="${DB_password//\\/\\\\}";   # Replace every \ with \\ ...
     phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"   # and then every ' with \' for full PHP escaping
     # Derive the master's network CIDR (e.g. 192.168.1.0/24) from the chosen
@@ -18581,7 +18646,7 @@ class Config
     {
         define('DATABASE_TYPE', 'mysql'); // mysql or oracle
         define('DATABASE_HOST', '${DB_host}');
-        define('DATABASE_NAME', '${DB_name}');
+        define('DATABASE_NAME', '${confignodedb}');
         define('DATABASE_USERNAME', '${DB_user}');
         define('DATABASE_PASSWORD', '$phpescsnmysqlpass');
         // Per-install secret allowing the schema deploy endpoint to run before

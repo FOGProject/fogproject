@@ -22,6 +22,8 @@ use FOG\Items\Host;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Service\FOGService;
+use FOG\Service\NodeCredsCache;
 use FOG\Util\ImageChunker;
 
 /**
@@ -161,14 +163,16 @@ class ContentEndpoint extends FOGBase
      * Answer one snapin download (ADR 0046, step 5a): kind=snapin&task=N.
      *
      * The token is Snapins::contentToken(): an HMAC of the snapin task, its
-     * host and its snapin. It is valid while that task is queued or in
-     * progress, so canceling or finishing the task revokes it. The order of
-     * the answers, first match wins:
+     * host and its snapin, keyed with the content key of the node that serves
+     * it (Snapins::nodeContentKey(), #2998). It is valid while that task is
+     * queued or in progress, so canceling or finishing the task revokes it.
+     * The order of the answers, first match wins:
      *
      *  - 401 a token of the wrong shape, a task id of the wrong shape, no such
-     *    task or job, a task that is not open, no secret on this node, or a
-     *    token that does not match. One answer for all, so the task id space
-     *    is not an oracle, and a failed lookup fails closed;
+     *    task or job, a task that is not open, no key on this node, or a
+     *    token that no node record of this machine accepts. One answer for
+     *    all, so the task id space is not an oracle, and a failed lookup
+     *    fails closed;
      *  - 503 this machine holds no node of the snapin's storage groups, or the
      *    file is not a readable regular file inside that node's snapin path;
      *  - 200 the file, streamed by PHP. The task is marked in progress first,
@@ -201,16 +205,8 @@ class ContentEndpoint extends FOGBase
         ) {
             return $unauthorized;
         }
-        $secret = (string)$io['snapinSecret']();
-        if ('' === $secret) {
-            return $unauthorized;
-        }
         $hostID = (int)$row['sjHostID'];
         $snapinID = (int)$row['stSnapinID'];
-        $expect = Snapins::contentToken((int)$taskID, $hostID, $snapinID, $secret);
-        if (!hash_equals($expect, $token)) {
-            return $unauthorized;
-        }
         $who = sprintf('snapin task %d', (int)$taskID);
         $snapin = $io['rows'](
             'SELECT `sFilePath` FROM `snapins` WHERE `sID` = :id',
@@ -228,26 +224,40 @@ class ContentEndpoint extends FOGBase
             )
         );
         $name = null === $snapin ? '' : basename((string)$snapin['sFilePath']);
-        if ([] === $groups || '' === $name || '.' === $name || '..' === $name) {
-            return self::_text(503, 'unavailable');
-        }
+        $unavailable = [] === $groups || '' === $name || '.' === $name || '..' === $name;
         $binds = [];
         $marks = [];
         foreach (array_values(array_unique($groups)) as $i => $group) {
             $marks[] = ':g' . $i;
             $binds[':g' . $i] = $group;
         }
-        $nodes = $io['rows'](
+        $nodes = $unavailable ? [] : $io['rows'](
             'SELECT `ngmID`, `ngmHostname`, `ngmSnapinPath` '
             . 'FROM `nfsGroupMembers` WHERE `ngmGroupID` IN ('
             . implode(',', $marks) . ') ORDER BY `ngmID`',
             $binds
         );
+        // The token is made with the key of the node that serves it (#2998,
+        // ADR 0062), so a node checks it with its own key: the token of node
+        // A matches no key of node B. The node that matches serves the file.
         $abs = null;
+        $matched = false;
+        $local = 0;
         foreach ($nodes as $node) {
             if (!$io['isLocal'](trim((string)$node['ngmHostname']))) {
                 continue;
             }
+            ++$local;
+            $key =(string)$io['snapinSecret']((int)$node['ngmID']);
+            if ('' === $key
+                || !hash_equals(
+                    Snapins::contentToken((int)$taskID, $hostID, $snapinID, $key),
+                    $token
+                )
+            ) {
+                continue;
+            }
+            $matched = true;
             // The real file must sit inside the real snapin root, so a
             // symlink that leaves it is refused.
             // realpath('') is the working directory, so an empty path is
@@ -267,6 +277,16 @@ class ContentEndpoint extends FOGBase
             }
             $abs = $real;
             break;
+        }
+        // This machine holds no node of the snapin's groups: it has no key to
+        // check the token with.
+        if (0 === $local) {
+            return self::_text(503, 'unavailable');
+        }
+        // No record of this machine holds a key the token matches: one answer
+        // for every cause, as above.
+        if (!$matched) {
+            return $unauthorized;
         }
         if (null === $abs) {
             return self::_text(503, 'unavailable');
@@ -453,15 +473,16 @@ class ContentEndpoint extends FOGBase
      * Answer one node request: a storage node pulls an image of its group
      * from the group's master (ADR 0046, step 2).
      *
-     * The credential follows nodecert.php: an HMAC keyed with
-     * FOG_STORAGENODE_MYSQLPASS, and a source address that must be the named
-     * node's registered address. nodecert.php signs "type\ncsr" and carries
-     * no time. This endpoint signs the request (op, imageid, nodeid, path,
-     * node id) and adds the time to the MAC, which limits replay to
-     * MAX_SKEW seconds (see nodeMac()). The order of the answers, first
-     * match wins:
+     * The credential is an EC signature of the puller (X-FOG-Node-Sig, ADR
+     * 0062), checked with the public key in nodeIdentities, and a source
+     * address that must be the named node's registered address. The signed
+     * text holds the request (op, imageid, nodeid, path, node id) and the
+     * time, which limits replay to MAX_SKEW seconds (see nodeText()). A
+     * puller with no enrolled key can still use the old HMAC keyed with
+     * FOG_STORAGENODE_MYSQLPASS, on the main server only; a node install
+     * holds no such secret. The order of the answers, first match wins:
      *
-     *  - 503 no FOG_STORAGENODE_MYSQLPASS;
+     *  - 503 no signature, and no FOG_STORAGENODE_MYSQLPASS to check a MAC;
      *  - 401 a node header is missing, the time is more than MAX_SKEW
      *    seconds off, or the MAC does not match;
      *  - 403 the node record is missing or disabled, its address is not an
@@ -486,13 +507,17 @@ class ContentEndpoint extends FOGBase
     private static function _nodeRequest(array $query, array $io, array $peer): array
     {
         $secret = (string)$io['secret']();
-        if ('' === $secret) {
-            return self::_text(503, 'unavailable');
-        }
         $id = (string)($peer['id'] ?? '');
         $time = (string)($peer['time'] ?? '');
         $mac = (string)($peer['mac'] ?? '');
-        if ('' === $id || '' === $mac
+        $sig = (string)($peer['sig'] ?? '');
+        // A node signs the pull with its own report key (X-FOG-Node-Sig,
+        // #2998). The main server alone still takes the old shared-secret MAC,
+        // for a node that has no enrolled key (one release, ADR 0062).
+        if ('' === $sig && '' === $secret) {
+            return self::_text(503, 'unavailable');
+        }
+        if ('' === $id || ('' === $mac && '' === $sig)
             || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
             || abs((int)$io['now']() - (int)$time) > self::MAX_SKEW
         ) {
@@ -502,9 +527,29 @@ class ContentEndpoint extends FOGBase
         $imageID = (string)($query['imageid'] ?? '');
         $nodeID = (string)($query['nodeid'] ?? '');
         $path = (string)($query['path'] ?? '');
-        $expect = self::nodeMac($secret, $op, $imageID, $nodeID, $path, $id, $time);
-        if (!hash_equals($expect, $mac)) {
-            return self::_text(401, 'unauthorized');
+        // The approved key of the requesting record, if it has one. A record
+        // with a key is never taken on the shared secret.
+        $pem = 1 === preg_match(self::ID_PATTERN, $id)
+            ? (string)(($io['rows'](
+                'SELECT `niPublicKey` FROM `nodeIdentities` WHERE `niNodeID` = :id',
+                [':id' => (int)$id]
+            )[0] ?? [])['niPublicKey'] ?? '')
+            : '';
+        if ('' !== $pem) {
+            if ('' === $sig
+                || !NodeIdentity::verifyText(
+                    $pem,
+                    self::nodeText($op, $imageID, $nodeID, $path, $id, $time),
+                    $sig
+                )
+            ) {
+                return self::_text(401, 'unauthorized');
+            }
+        } else {
+            $expect = self::nodeMac($secret, $op, $imageID, $nodeID, $path, $id, $time);
+            if ('' === $secret || '' === $mac || !hash_equals($expect, $mac)) {
+                return self::_text(401, 'unauthorized');
+            }
         }
         // Who is calling: the registered address of the named record must
         // be the source address. No DNS lookup.
@@ -624,10 +669,33 @@ class ContentEndpoint extends FOGBase
     ): string {
         return hash_hmac(
             'sha256',
-            "content\n" . $op . "\n" . $imageID . "\n" . $nodeID . "\n"
-            . $path . "\n" . $id . "\n" . $time,
+            self::nodeText($op, $imageID, $nodeID, $path, $id, $time),
             $secret
         );
+    }
+    /**
+     * The text of a node request that is signed, with the node key
+     * (X-FOG-Node-Sig, #2998) or with the old shared secret (nodeMac()).
+     *
+     * @param string $op      manifest, file or index
+     * @param string $imageID the image id
+     * @param string $nodeID  the master's record id (the nodeid parameter)
+     * @param string $path    the file path, URL-decoded
+     * @param string $id      the requesting node's record id
+     * @param string $time    Unix seconds
+     *
+     * @return string
+     */
+    public static function nodeText(
+        string $op,
+        string $imageID,
+        string $nodeID,
+        string $path,
+        string $id,
+        string $time
+    ): string {
+        return "content\n" . $op . "\n" . $imageID . "\n" . $nodeID . "\n"
+            . $path . "\n" . $id . "\n" . $time;
     }
     /**
      * The default seams: the FOG database, this machine's addresses, and the
@@ -654,8 +722,17 @@ class ContentEndpoint extends FOGBase
                     [TaskState::getProgressState()]
                 );
             },
-            'snapinSecret' => function (): string {
-                return Snapins::contentSecret(false);
+            // The content key of one node record of this machine (#2998). A
+            // storage node holds its own key only, from nodeCreds; the main
+            // server derives it. An old main server mints with the root
+            // secret, which a node with no cached key still reads.
+            'snapinSecret' => function (int $nodeID = 0): string {
+                if (FOGService::onStorageNodeInstall()) {
+                    $key = NodeCredsCache::contentKey($nodeID);
+                    return '' !== $key ? $key : Snapins::contentSecret(false);
+                }
+                $root = Snapins::contentSecret(false);
+                return '' === $root ? '' : Snapins::nodeContentKey($nodeID, $root);
             },
             'markSnapin' => function (int $hostID, int $taskID): void {
                 Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
@@ -681,8 +758,13 @@ class ContentEndpoint extends FOGBase
             },
             // A node request (ADR 0046, step 2): the shared secret, the
             // clock, and whether the node pulls the image.
+            // The old shared secret: the main server only. A storage node
+            // install has no such setting in its views and takes a node pull
+            // by the puller's key alone (#2998, ADR 0062).
             'secret' => function (): string {
-                return (string)FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS');
+                return FOGService::onStorageNodeInstall()
+                    ? ''
+                    : (string)FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS');
             },
             'now' => function (): int {
                 return time();

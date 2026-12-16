@@ -46,8 +46,12 @@ $all = array_merge($five, $node);
 $fails = [];
 
 // 1. The heredoc: SELECT on the database, and no per-table grant at all.
-if (!preg_match('#^GRANT SELECT ON \$\{DB_name\}\.\* TO \'fogstorage\'@\'%\' ;#m', $funcs)) {
-    $fails[] = 'the GRANT heredoc does not grant SELECT on the whole database';
+// #2998: the account reads the views in <db>_node, and the main database not at all.
+if (!preg_match('#^GRANT SELECT ON \$\{DB_name\}_node\.\* TO \'fogstorage\'@\'%\' ;#m', $funcs)) {
+    $fails[] = 'the GRANT heredoc does not grant SELECT on the node database';
+}
+if (preg_match('#^GRANT SELECT ON \$\{DB_name\}\.\*#m', $funcs)) {
+    $fails[] = 'the GRANT heredoc still grants SELECT on the main database';
 }
 preg_match_all('#^GRANT (\S+) ON \$\{DB_name\}\.([A-Za-z_][A-Za-z0-9_]*) TO \'fogstorage\'@\'%\' ;#m', $funcs, $gm, PREG_SET_ORDER);
 foreach ($gm as $g) {
@@ -126,7 +130,7 @@ if (false === $probe || false === $read
     $fails[] = 'the probe does not read SHOW GRANTS FOR CURRENT_USER() as fogstorage';
 }
 $skip = false === $probe ? '' : substr($funcs, $probe, 2200);
-if (false === strpos($skip, 'fogstorageHasSelect "${DB_name}" <<<"$nodeGrants"')
+if (false === strpos($skip, 'fogstorageHasSelect "${DB_name}_node" <<<"$nodeGrants"')
     || false === strpos($skip, 'fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants"')
     || !preg_match('#-z \$missingGrants && -z \$staleRevokes#', $skip)
 ) {
@@ -150,7 +154,8 @@ if (false === strpos($ext, 'for staleTable in $staleGrantTables')) {
 foreach ([
     'REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM',
     'REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM',
-    'GRANT SELECT ON \`${DB_name}\`.* TO \'fogstorage\'@\'%\'',
+    'GRANT SELECT ON \`${DB_name}_node\`.* TO \'fogstorage\'@\'%\'',
+    'REVOKE SELECT ON \`${DB_name}\`.* FROM \'fogstorage\'@\'%\'',
     'error 1141 or 1147',
 ] as $needle) {
     if (false === strpos($ext, $needle)) {

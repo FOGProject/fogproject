@@ -387,6 +387,13 @@ class NetworkServiceRunner extends FOGService
      */
     public static $sleeptime = 'FOGNETSERVICESSLEEPTIME';
     /**
+     * Runs on the main server only: it reads network profiles and writes
+     * their state (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
+    /**
      * Fallback sleep when the globalSetting above is unset.
      *
      * @var int

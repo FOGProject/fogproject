@@ -84,6 +84,7 @@ $harness = <<<'HARNESS'
 namespace FOGTest;
 
 use FOG\Service\FileHashCache;
+use FOG\Service\NodeCredsCache;
 use FOG\Util\SyncPathRules;
 
 class Connected extends \Exception
@@ -232,6 +233,11 @@ class Svc
     public static $FOGFTP;
     public static $FOGURLRequests;
     public $procRef = [];
+
+    // Is this a storage node install (#2998)? A node takes the login of a
+    // push target from the credential cache of nodeCreds.
+    public static $onNode = false;
+    public static function onStorageNodeInstall() { return self::$onNode; }
 
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
@@ -462,6 +468,46 @@ foreach ($portCases as $label => list($nodePort, $global, $want)) {
             . var_export($url, true);
     }
 }
+
+// A storage node install takes the login of the target from the credential
+// cache of nodeCreds (#2998): the row it reads holds no password.
+$credsDir = sys_get_temp_dir() . '/fog-repl-creds-' . getmypid();
+mkdir($credsDir, 0700, true);
+define('FOG_PKI_DIR', $credsDir);
+require_once dirname(__DIR__) . '/packages/web/src/Service/NodeCredsCache.php';
+\FOG\Service\NodeCredsCache::write(
+    ['nodes' => [], 'targets' => ['3' => ['user' => 'cached-user', 'pass' => 'cached-pass']]],
+    1000
+);
+\FOGTest\Route::$listRow['pass'] = '';
+\FOGTest\Route::$itemRow['ftpport'] = 0;
+\FOGTest\Route::$listRow['ftpport'] = 0;
+\FOGTest\Svc::$onNode = true;
+\FOGTest\FakeFtp::$stop = true;
+\FOGTest\Svc::$stdins = [];
+$nodeReached = false;
+try {
+    $svc->replicateItems(1, 1, new ReplItem(), true);
+} catch (\FOGTest\Connected $e) {
+    $nodeReached = true;
+    if ('cached-pass' !== $e->password || 'cached-user' !== $e->username) {
+        $failures[] = '  a node install does not log in with the cached target login: '
+            . var_export([$e->username, $e->password], true);
+    }
+} catch (\Throwable $t) {
+    $failures[] = '  node install: replicateItems() raised: ' . get_class($t) . ': ' . $t->getMessage();
+}
+if (!$nodeReached) {
+    $failures[] = '  node install: replicateItems() never reached the FTP login';
+}
+\FOGTest\Svc::$onNode = false;
+foreach ((array)glob($credsDir . '/*/*') as $f) {
+    @unlink($f);
+}
+foreach ((array)glob($credsDir . '/*') as $d) {
+    @rmdir($d);
+}
+@rmdir($credsDir);
 
 @unlink("$dir/test");
 @rmdir($dir);

@@ -110,6 +110,9 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'nodeCreds':
+                // The secrets a node needs, now that it reads views (#2998).
+                return NodeCreds::run($op, $nodes);
         }
         return null;
     }

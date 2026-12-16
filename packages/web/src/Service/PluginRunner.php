@@ -88,6 +88,12 @@ class PluginRunner extends FOGService
      */
     public static $sleeptime = 'PLUGINRUNNERSLEEPTIME';
     /**
+     * Runs on the main server only: plugin state is the main server's (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
+    /**
      * Fallback sleep when the globalSetting above is unset.
      *
      * @var int

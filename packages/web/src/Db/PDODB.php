@@ -357,6 +357,21 @@ class PDODB extends DatabaseManager
              */
             self::_pinSessionZone();
         } catch (\PDOException $e) {
+            if ($dbexists && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName) {
+                // A storage node asks for `<db>_node` (ADR 0062). A main
+                // server older than the node has no such database: connect to
+                // `<db>` and say so, for as long as that server's grant lasts.
+                self::$_link = false;
+                self::$_dbName = NodeReadSchema::mainDb((string)self::$_dbName);
+                self::error(
+                    sprintf(
+                        'The node database was not found (%s). Reading %s: update the main server.',
+                        $e->getMessage(),
+                        self::$_dbName
+                    )
+                );
+                return $this->_connect(true);
+            }
             if ($dbexists) {
                 self::$_link = false;
                 $this->_connect(false);

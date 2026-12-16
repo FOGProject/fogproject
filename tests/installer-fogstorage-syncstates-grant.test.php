@@ -53,7 +53,7 @@ if (false === $readAt
 
 // 2. The skip ("Skipped" + return) happens only after SELECT and the stale
 //    rights are both checked.
-$select = strpos($block, 'fogstorageHasSelect "${DB_name}" <<<"$nodeGrants"');
+$select = strpos($block, 'fogstorageHasSelect "${DB_name}_node" <<<"$nodeGrants"');
 $stale = strpos($block, 'fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants"');
 $skip = strpos($block, 'echo "Skipped"');
 if (false === $select || false === $stale || false === $skip || $skip < $select || $skip < $stale) {
@@ -69,7 +69,7 @@ if (!preg_match('#-z \$missingGrants && -z \$staleRevokes#', $block)) {
 //    reaching the prompt.
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
-    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT SELECT ON \$\{DB_name\}\.\*[^\n]*\n(?:[^\n]*\n){0,12}?'
+    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT SELECT ON \$\{DB_name\}_node\.\*[^\n]*\n(?:[^\n]*\n){0,12}?'
     . '(?:[^\n]*\n){0,12}?\s*return#',
     $block
 )) {

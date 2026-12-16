@@ -83,17 +83,14 @@ tasks. The other rights were never used by node code.
 
 A stolen node can still:
 
-- read the whole database, `SELECT` on every table, including the `ngmPass` of
-  other nodes (#2998);
 - report a false verification result for its own copies;
 - write hash and sync rows for its targets (the target rule above);
 - cancel and complete its own multicast sessions;
 - register a new record at its own address, change its own credentials and its
   own pin (ADR 0060).
 
-`SELECT` on the database stays for 1.8. The `globalSettings` table holds
-secrets beside ordinary settings, so narrowing the read needs a node settings
-operation and a per-table `SELECT`. #2998 tracks it.
+The read of the whole database is closed by ADR 0062 (#2998): a node reads
+views that hold no secret, and its `SELECT` on the main database is revoked.
 
 ## Consequences
 

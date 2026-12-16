@@ -676,6 +676,11 @@ class BootFileProbe extends FOGBase
     {
         $io += self::_io();
         $counts = ['idle' => '', 'failed' => 0, 'nodes' => 0, 'files' => 0, 'ready' => 0];
+        // The probe writes the proof rows: the main server only (#2999).
+        if (!FOGService::masterOnlyHere()) {
+            $counts['idle'] = _('The boot file probe runs on the main server only');
+            return $counts;
+        }
         try {
             if (!$io['switch']()) {
                 $counts['idle'] = _('No network scope serves boot files from its site nodes');

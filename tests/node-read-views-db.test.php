@@ -1,0 +1,397 @@
+<?php
+/**
+ * A storage node reads the database through secret-free views (#2998, ADR 0062).
+ *
+ * Builds the schema in a scratch database, makes the views with
+ * NodeReadSchema::rebuild(), and makes a scratch user that holds SELECT on the
+ * node database `<db>_node` and nothing else. The application's own PDODB is
+ * bound to that user, as a storage node's config binds it. Then it runs the
+ * read paths of the node (the replication list of a group master, the ORM reads
+ * of the multicast, verify and scheduler passes, BootFileMirror, content.php for
+ * a node pull and a snapin, the status page signature check) and requires:
+ *  - no read fails with 1142, 1143 or 1146;
+ *  - ngmPass and every masked column come back as '';
+ *  - the users table and the main database are denied;
+ *  - no setting outside the allowlist is visible;
+ *  - a node pull signed with the puller key passes, a pull signed with another
+ *    node's key and a pull with the shared secret do not;
+ *  - a snapin token minted for node A is refused by node B;
+ *  - the status page accepts the cached own key only.
+ *
+ * Needs FOG_TEST_DSN, and an account that may create databases, users and
+ * grants. A run without it prints SKIP. FOG_TEST_SERIAL: it creates a user on
+ * the server and names a per-run database and user with the process id.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=13306' FOG_TEST_USER=root \
+ *        php tests/node-read-views-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP node read views: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+$tmp = sys_get_temp_dir() . '/fog-nodeviews-' . getmypid();
+@mkdir($tmp . '/pki/node', 0700, true);
+@mkdir($tmp . '/snapins', 0700, true);
+define('FOG_PKI_DIR', $tmp . '/pki');
+// A storage node install connects as this user (FOGService::isStorageNodeInstall()).
+define('DATABASE_USERNAME', 'fogstorage');
+
+require __DIR__ . '/lib/node-report-rig.php';
+
+use FOG\Base\FOGBase;
+use FOG\Db\NodeReadSchema;
+use FOG\Db\PDODB;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\NodeIdentity;
+use FOG\Service\NodeCredsCache;
+
+$pdo = nodeReportRigOpen('views');
+// The fixture rows name the columns the test reads; the others take defaults.
+$pdo->exec("SET SESSION sql_mode=''");
+$t = new FogChecks();
+$mainDb = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+$nodeDb = NodeReadSchema::nodeDb($mainDb);
+$serverDsn = rtrim((string)preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';');
+$rootUser = false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER');
+$rootPass = false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS');
+$admin = new \PDO($serverDsn, $rootUser, $rootPass, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+$nodeUser = 'fogn_' . getmypid();
+$nodePass = 'np' . getmypid();
+$creator = getmypid();
+register_shutdown_function(static function () use ($admin, $nodeDb, $nodeUser, $creator, $tmp) {
+    if (getmypid() === $creator) {
+        $admin->exec("DROP DATABASE IF EXISTS `$nodeDb`");
+        $admin->exec("DROP USER IF EXISTS '$nodeUser'@'%'");
+        foreach ((array)glob($tmp . '/{,*/,*/*/}*', GLOB_BRACE) as $f) {
+            if (is_file($f)) {
+                @unlink($f);
+            }
+        }
+    }
+});
+
+// Rows: group 1 (master node 1, node 2), group 2 (master node 3). Secrets
+// everywhere, so a view that leaks one shows.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$pdo->exec(
+    "INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`,"
+    . " `ngmRootPath`, `ngmFTPPath`, `ngmSnapinPath`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmKey`) VALUES"
+    . " (1, 'n1', 1, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.1', 'u1', 'ngmpass-1', 'ngmkey-1'),"
+    . " (2, 'n2', 1, '0', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.2', 'u2', 'ngmpass-2', 'ngmkey-2'),"
+    . " (3, 'n3', 2, '1', '1', '/images', '/images', '" . $tmp . "/snapins', '127.0.0.3', 'u3', 'ngmpass-3', 'ngmkey-3')"
+);
+nodeReportRigImage($pdo, 10);
+$pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1), (10, 2, 0)");
+$pdo->exec(
+    "INSERT INTO `hosts` (`hostID`, `hostName`, `hostADPass`, `hostProductKey`, `hostPubKey`, `hostSecToken`)"
+    . " VALUES (1, 'h1', 'adpass', 'prodkey', 'pubkey', 'sectoken')"
+);
+$pdo->exec(
+    "INSERT INTO `users` (`uID`, `uName`, `uPass`) VALUES (1, 'admin', 'hash-of-the-admin-password')"
+);
+$settings = [
+    'FOG_WEB_HOST' => '10.0.0.9', 'FOG_STORAGENODE_MYSQLUSER' => 'fogstorage',
+    'FOG_STORAGENODE_MYSQLPASS' => 'shared-storage-password', 'FOG_NODE_API_KEY' => 'node-api-key',
+    'FOG_AGENT_CONTENT_SECRET' => 'content-root-secret', 'FOG_TFTP_FTP_PASSWORD' => 'tftp-pass',
+    'FOG_API_TOKEN_SALT' => 'salt', 'MULTICASTSLEEPTIME' => '10',
+];
+foreach ($settings as $k => $v) {
+    $pdo->prepare("INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?)")->execute([$k, $v]);
+}
+$pdo->exec(
+    "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (5, 's5', 'a.bin')"
+);
+$pdo->exec("INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`) VALUES (5, 1)");
+$pdo->exec("INSERT INTO `snapinJobs` (`sjID`, `sjHostID`) VALUES (1, 1)");
+$pdo->exec("INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stSnapinID`, `stState`) VALUES (7, 1, 5, 0)");
+file_put_contents($tmp . '/snapins/a.bin', 'snapin-bytes');
+
+// Keys: node 1 and node 2 enroll their own keys.
+list($file1, $pem1, $fp1) = nodeReportRigKey($tmp . '/pki/node', 'identity.key');
+list($file2, $pem2, $fp2) = nodeReportRigKey($tmp, 'other.key');
+NodeIdentity::enroll([1], $pem1);
+NodeIdentity::enroll([2], $pem2);
+
+// 1. The views.
+$made = NodeReadSchema::rebuild($pdo, $mainDb);
+$t->check('rebuild made the views', $made >= 30);
+$t->check('rebuild is safe to run again', NodeReadSchema::rebuild($pdo, $mainDb) === $made);
+$admin->exec("DROP USER IF EXISTS '$nodeUser'@'%'");
+$admin->exec("CREATE USER '$nodeUser'@'%' IDENTIFIED BY '$nodePass'");
+$admin->exec("GRANT SELECT ON `$nodeDb`.* TO '$nodeUser'@'%'");
+
+$node = new \PDO(
+    $serverDsn . ';dbname=' . $nodeDb . ';charset=utf8',
+    $nodeUser,
+    $nodePass,
+    [
+        \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+        \PDO::ATTR_EMULATE_PREPARES => false,
+        \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
+    ]
+);
+$denied = function (string $sql) use ($node): bool {
+    try {
+        $node->query($sql)->fetchAll();
+        return false;
+    } catch (\PDOException $e) {
+        return in_array((int)($e->errorInfo[1] ?? 0), [1142, 1143, 1044, 1146], true);
+    }
+};
+$t->check('the node account is denied the main database', $denied("SELECT * FROM `$mainDb`.`nfsGroupMembers`"));
+$t->check('the node account is denied the users table', $denied('SELECT * FROM `users`'));
+$t->check('the node account is denied the user view in the main database', $denied("SELECT * FROM `$mainDb`.`users`"));
+$t->check('the node account cannot write a view', $denied("UPDATE `nfsGroupMembers` SET `ngmPass` = 'x'"));
+$grants = implode("\n", $node->query('SHOW GRANTS FOR CURRENT_USER()')->fetchAll(\PDO::FETCH_COLUMN));
+$t->check('the node account holds SELECT on the node database only', 1 === preg_match('/GRANT SELECT ON `' . preg_quote($nodeDb, '/') . '`\.\*/', $grants)
+    && false === strpos($grants, '`' . $mainDb . '`'));
+
+// 2. The masks.
+$row = $node->query('SELECT * FROM `nfsGroupMembers` WHERE `ngmID` = 1')->fetch(\PDO::FETCH_ASSOC);
+$t->check('ngmPass is empty in the view', '' === $row['ngmPass']);
+$t->check('ngmKey is empty in the view', '' === $row['ngmKey']);
+$t->check('the other columns of the node record are there', 'n1' === $row['ngmMemberName'] && '127.0.0.1' === $row['ngmHostname']);
+$h = $node->query('SELECT * FROM `hosts` WHERE `hostID` = 1')->fetch(\PDO::FETCH_ASSOC);
+$t->check(
+    'the host secrets are empty in the view',
+    '' === $h['hostADPass'] && '' === $h['hostProductKey'] && '' === $h['hostPubKey'] && '' === $h['hostSecToken']
+);
+$t->check('the host name is there', 'h1' === $h['hostName']);
+$keys = $node->query('SELECT `settingKey` FROM `globalSettings`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('the settings view shows the allowlisted key', in_array('FOG_WEB_HOST', $keys, true) && in_array('MULTICASTSLEEPTIME', $keys, true));
+foreach (['FOG_STORAGENODE_MYSQLPASS', 'FOG_NODE_API_KEY', 'FOG_AGENT_CONTENT_SECRET', 'FOG_TFTP_FTP_PASSWORD', 'FOG_API_TOKEN_SALT'] as $k) {
+    $t->check("the settings view hides $k", !in_array($k, $keys, true));
+}
+$t->check('the token hash column of a task stays readable (content.php needs it)', in_array(
+    'taskReadTokenHash',
+    $node->query("SHOW COLUMNS FROM `tasks`")->fetchAll(\PDO::FETCH_COLUMN),
+    true
+));
+
+// A column a later schema step adds appears in its view, with no edit.
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageNewCol` int(11) NOT NULL DEFAULT 4');
+$pdo->exec('ALTER TABLE `nfsGroupMembers` ADD COLUMN `ngmNewSecretKey` varchar(10) NOT NULL DEFAULT \'abc\'');
+NodeReadSchema::rebuild($pdo, $mainDb);
+$cols = $node->query('SELECT * FROM `images` LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
+$t->check('a new column appears in its view after rebuild', isset($cols['imageNewCol']));
+$new = $node->query('SELECT * FROM `nfsGroupMembers` WHERE `ngmID` = 1')->fetch(\PDO::FETCH_ASSOC);
+$t->check('a new column that looks secret is masked by the pattern', isset($new['ngmNewSecretKey']) && '' === $new['ngmNewSecretKey']);
+
+// 3. The application's PDODB, bound to the node account.
+$link = new \ReflectionProperty(PDODB::class, '_link');
+$name = new \ReflectionProperty(PDODB::class, '_dbName');
+if (PHP_VERSION_ID < 80100) {
+    $link->setAccessible(true);
+    $name->setAccessible(true);
+}
+$link->setValue(null, $node);
+$name->setValue(null, $nodeDb);
+$db = new PDODB();
+FogTestHarness::setStatic('FOGBase', 'DB', $db);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
+// Replacing the old PDODB ran its destructor, which closes the shared link.
+$link->setValue(null, $node);
+$name->setValue(null, $nodeDb);
+PDODB::$throwOnQueryError = true;
+
+$probe = function (string $label, callable $f) use ($t) {
+    try {
+        $f();
+        $t->check("read path: $label", true);
+    } catch (\Throwable $e) {
+        $t->check("read path: $label ($e)", false);
+    }
+};
+$probe('storage node list of a group master', function () {
+    $list = \FOG\Router\Route::getList('storagenode', ['isEnabled' => [1], 'storagegroupID' => 1]);
+    if (count($list) < 1) {
+        throw new \RuntimeException('no rows');
+    }
+});
+$probe('storage node ids', function () {
+    \FOG\Router\Route::getIds('storagenode', ['isEnabled' => 1, 'isMaster' => 1]);
+});
+$probe('storage node ip', function () {
+    \FOG\Router\Route::getIds('storagenode', ['id' => 1], 'ip');
+});
+// Route::getItem() adds the "online" probe, a network call a scratch rig has no
+// peer for; its database reads are getIds() and this list.
+$probe('storage node row by id', function () {
+    $rows = \FOG\Router\Route::getList('storagenode', ['id' => 1]);
+    if (1 !== count($rows)) {
+        throw new \RuntimeException('no node');
+    }
+});
+$probe('storage node object', function () {
+    new \FOG\Items\StorageNode(1);
+});
+$probe('storage group', function () {
+    \FOG\Router\Route::getList('storagegroup', []);
+    $group = new \FOG\Items\StorageGroup(1);
+    $enabled = $group->get('enablednodes');
+    unset($enabled);
+});
+foreach (['image', 'snapin', 'syncpath', 'host', 'task', 'tasktype', 'scheduledtask', 'powermanagement', 'multicastsession'] as $class) {
+    $probe("route list $class", function () use ($class) {
+        \FOG\Router\Route::getList($class, []);
+    });
+}
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msImage`, `msState`) VALUES (1, 'mc', 10, 0)");
+$pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskImageID`, `taskNFSMemberID`, `taskStateID`) VALUES (1, 't', 1, 10, 1, 1)");
+$pdo->exec("INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (1, 1, 1)");
+$pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued')");
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
+$probe('multicast session, task and host objects', function () {
+    (new \FOG\Items\MulticastSession(1))->get('sendernode');
+    (new \FOG\Items\Task(1))->get('hostID');
+    (new \FOG\Items\Host(1))->get('name');
+    \FOG\Router\Route::getIds('task', ['stateID' => [1]]);
+    \FOG\Router\Route::getIds('multicastsession', ['stateID' => [0, 1]]);
+});
+$probe('verification summaries', function () {
+    (new \FOG\Managers\ImageVerificationManager())->nodeSummaries([1], [10]);
+});
+$probe('image and snapin items with their group links', function () {
+    (new \FOG\Items\Image(10))->get('storagegroups');
+    (new \FOG\Items\Snapin(5))->get('storagegroups');
+});
+$probe('group master row and pull eligibility', function () {
+    $node = \FOG\Items\StorageNode::class;
+    call_user_func([$node, 'groupMasterRow'], 1, [\FOG\Net\ContentToken::class, 'rows']);
+    call_user_func([$node, 'pullEligible'], 2, 10, [\FOG\Net\ContentToken::class, 'rows']);
+});
+$probe('verification rows and settings', function () {
+    $m = new \FOG\Managers\ImageVerificationManager();
+    $m->currentRow(10, 1);
+    $m->requestedImageIDs(1, 3600);
+    $m->anyRequested(3600);
+    \FOG\Util\ImageIntegrity::rows(10);
+    \FOG\Service\ImageVerify::currentGeneration(10);
+    FOGBase::getSetting('IMAGEVERIFYGLOBALENABLED');
+    FOGBase::getSetting('FOG_STORAGENODE_MYSQLUSER');
+});
+$probe('BootFileMirror reads', function () {
+    $io = (new \ReflectionMethod(\FOG\Service\BootFileMirror::class, '_io'));
+    if (PHP_VERSION_ID < 80100) {
+        $io->setAccessible(true);
+    }
+    $seams = $io->invoke(null);
+    $seams['wanted']([1]);
+    $seams['localNodes']();
+});
+$probe('the node views the status pages and content.php boot through', function () {
+    FOGBase::getSetting('FOG_WEB_ROOT');
+    FOGBase::getSetting('FOG_DEFAULT_LOCALE');
+});
+
+// 4. A setting that is not on the allowlist is not readable.
+$t->check('a held setting reads as absent', null === FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS'));
+$t->check('the root content secret reads as absent', null === FOGBase::getSetting('FOG_AGENT_CONTENT_SECRET'));
+$t->check('the global signing key reads as absent', null === FOGBase::getSetting('FOG_NODE_API_KEY'));
+$t->check('an allowlisted setting reads', '10.0.0.9' === FOGBase::getSetting('FOG_WEB_HOST'));
+
+// 5. content.php: a node pull signed with the puller key.
+$now = time();
+$pull = function (string $sigFile, ?string $mac, string $id = '2', bool $mainServer = false) use ($now) {
+    $q = ['op' => 'manifest', 'imageid' => '10', 'nodeid' => '1', 'path' => ''];
+    $time = (string)$now;
+    $peer = ['id' => $id, 'time' => $time, 'addr' => '127.0.0.2'];
+    $text = ContentEndpoint::nodeText('manifest', '10', '1', '', $id, $time);
+    $sig = NodeIdentity::signText($sigFile, $text);
+    if (null !== $sig) {
+        $peer['sig'] = $sig;
+    }
+    if (null !== $mac) {
+        $peer['mac'] = $mac;
+    }
+    $io = ['now' => function () use ($now) {
+        return $now;
+    }];
+    if ($mainServer) {
+        // The main server holds the shared secret; a node install does not.
+        $io['secret'] = function () {
+            return 'shared-storage-password';
+        };
+    }
+    return ContentEndpoint::handle(null, $q, $io, $peer)['status'];
+};
+$t->check('a pull signed with the puller key is authenticated', 401 !== $pull($file2, null));
+$t->check('a pull signed with the key of another node is refused', 401 === $pull($file1, null));
+$sharedMac = ContentEndpoint::nodeMac('shared-storage-password', 'manifest', '10', '1', '', '2', (string)$now);
+$t->check(
+    'the main server refuses the shared secret for a node that has a key',
+    401 === $pull($tmp . '/no-such.key', $sharedMac, '2', true)
+);
+$t->check(
+    'the main server takes the shared secret for a node that has no key (one release)',
+    401 !== $pull($tmp . '/no-such.key', ContentEndpoint::nodeMac('shared-storage-password', 'manifest', '10', '1', '', '3', (string)$now), '3', true)
+);
+$t->check('a storage node install takes no shared secret at all', 503 === $pull($tmp . '/no-such.key', $sharedMac));
+
+// 6. content.php: a snapin token is minted for one node and fails on the other.
+$root = 'content-root-secret';
+$keyA = \FOG\Agent\Snapins::nodeContentKey(1, $root);
+$keyB = \FOG\Agent\Snapins::nodeContentKey(2, $root);
+$t->check('the derived keys differ by node', $keyA !== $keyB && $keyA !== $root);
+$tokenA = \FOG\Agent\Snapins::contentToken(7, 1, 5, $keyA);
+$tokenB = \FOG\Agent\Snapins::contentToken(7, 1, 5, $keyB);
+// This machine is one node record. The cache holds that record's key only.
+$machine = function (string $host, int $id, string $key) use ($now) {
+    NodeCredsCache::write(['nodes' => [(string)$id => ['key' => 'own-' . $id, 'contentKey' => $key]], 'targets' => []], $now);
+    return [
+        'isLocal' => function ($h) use ($host) {
+            return $h === $host;
+        },
+        'snapinStates' => function () {
+            return [0];
+        },
+        'markSnapin' => function () {
+        },
+        'sendSnapin' => function ($fh) {
+            fclose($fh);
+            return true;
+        },
+    ];
+};
+$get = function (string $token, array $io) {
+    return ContentEndpoint::handle($token, ['kind' => 'snapin', 'task' => '7'], $io)['status'];
+};
+$t->check('node A serves a token minted for node A', 200 === $get($tokenA, $machine('127.0.0.1', 1, $keyA)));
+$t->check('node B refuses a token minted for node A', 401 === $get($tokenA, $machine('127.0.0.2', 2, $keyB)));
+$t->check('node B serves a token minted for node B', 200 === $get($tokenB, $machine('127.0.0.2', 2, $keyB)));
+$t->check('node A refuses a token minted for node B', 401 === $get($tokenB, $machine('127.0.0.1', 1, $keyA)));
+$t->check('the root secret is no token key', 401 === $get(\FOG\Agent\Snapins::contentToken(7, 1, 5, $root), $machine('127.0.0.1', 1, $keyA)));
+
+// 7. The status page signature: the cached own key only.
+$sigOf = function (string $key, string $uri, string $stamp) {
+    $m = new \ReflectionMethod(FOGBase::class, '_nodeSignaturePayload');
+    if (PHP_VERSION_ID < 80100) {
+        $m->setAccessible(true);
+    }
+    return hash_hmac('sha256', $m->invoke(null, 'GET', $uri, $stamp), $key);
+};
+$check = function (string $key) use ($sigOf) {
+    $stamp = (string)time();
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/fog/status/getsize.php?path=x';
+    $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] = $stamp;
+    $_SERVER['HTTP_X_FOG_NODE_SIGNATURE'] = $sigOf($key, $_SERVER['REQUEST_URI'], $stamp);
+    return FOGBase::validNodeSignature();
+};
+NodeCredsCache::write(['nodes' => ['1' => ['key' => 'own-1', 'contentKey' => 'x']], 'targets' => []], $now);
+$t->check('the status page accepts the own key', true === $check('own-1'));
+$t->check('the status page refuses the key of another node', false === $check('ngmkey-3'));
+$t->check('the status page refuses the shared signing key', false === $check('node-api-key'));
+
+$t->finish();

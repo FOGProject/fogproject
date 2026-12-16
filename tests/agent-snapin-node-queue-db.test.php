@@ -127,8 +127,9 @@ $t->check('the pin is the node\'s pin', $pin === ($source['pin'] ?? null));
 $stored = (string)$pdo->query("SELECT settingValue FROM globalSettings WHERE settingKey='FOG_AGENT_CONTENT_SECRET'")->fetchColumn();
 $t->check('the secret row was made, once, in the FOG Agent category', 1 === $secretRows() && 64 === strlen($stored));
 $t->check(
-    'the token is the HMAC of task 1, host 1, snapin 2 under the stored secret',
-    Snapins::contentToken(1, 1, 2, $stored) === ($source['token'] ?? null)
+    'the token is the HMAC of task 1, host 1, snapin 2 under the key of node 5 (#2998)',
+    Snapins::contentToken(1, 1, 2, Snapins::nodeContentKey(5, $stored)) === ($source['token'] ?? null)
+    && Snapins::contentToken(1, 1, 2, $stored) !== ($source['token'] ?? null)
 );
 
 // (c) A second poll is the same block.

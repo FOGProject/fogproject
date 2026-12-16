@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
+use FOG\Db\NodeReadSchema;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -655,6 +656,9 @@ class SchemaUpdaterPage extends FOGPage
                 error_log(sprintf('%s: %s', _('Schema row seed'), $seeded));
                 $seeded = 0;
             }
+            // The views a storage node reads through (#2998, ADR 0062), made
+            // after every schema deploy so a new column appears in its view.
+            NodeReadSchema::rebuildQuietly(self::$DB->link());
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {

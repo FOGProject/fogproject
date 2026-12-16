@@ -50,6 +50,13 @@ use FOG\Router\Route;
 abstract class FOGItemScanner extends FOGService
 {
     /**
+     * ImageSize and SnapinHash write the item rows: the main server only
+     * (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
+    /**
      * Is the service globally enabled.
      *
      * @var int

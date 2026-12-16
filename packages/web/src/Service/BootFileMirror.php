@@ -104,6 +104,18 @@ class BootFileMirror extends FOGBase
     const E_DENIED = 13;
 
     /**
+     * One value of this machine's own config, '' when it defines none.
+     *
+     * @param string $name The constant.
+     *
+     * @return string
+     */
+    private static function _configValue(string $name): string
+    {
+        return defined($name) ? (string)constant($name) : '';
+    }
+
+    /**
      * The seams a pass uses, each with its production default.
      *
      * @return array
@@ -131,11 +143,17 @@ class BootFileMirror extends FOGBase
                     // password, so the item is read here. This machine is the
                     // node, so loading it opens no connection (#1806).
                     $node = new StorageNode((int)$id);
+                    // The storage account of this machine is in its own
+                    // config (TFTP_FTP_*), not in the database: the views a
+                    // node reads hold no password (#2998, ADR 0062). The row
+                    // is the fallback for an old config.
+                    $ownUser = self::_configValue('TFTP_FTP_USERNAME');
+                    $ownPass = self::_configValue('TFTP_FTP_PASSWORD');
                     $nodes[] = [
                         'id' => (int)$id,
                         'ip' => (string)$node->get('ip'),
-                        'user' => (string)$node->get('user'),
-                        'pass' => (string)$node->get('pass'),
+                        'user' => '' !== $ownUser ? $ownUser : (string)$node->get('user'),
+                        'pass' => '' !== $ownPass ? $ownPass : (string)$node->get('pass'),
                         'port' => (int)$node->sshPort(),
                     ];
                 }

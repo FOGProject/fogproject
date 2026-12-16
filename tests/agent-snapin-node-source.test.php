@@ -136,7 +136,9 @@ $t->check(
     'the block is url, pin and token',
     ['url', 'pin', 'token'] === array_keys($r)
     && $nodes[3]->get('tlsPin') === $r['pin']
-    && $r['token'] === Snapins::contentToken(7, 1, 2, $secret)
+    // The key of the node that serves it, not the root secret (#2998).
+    && $r['token'] === Snapins::contentToken(7, 1, 2, Snapins::nodeContentKey(3, $secret))
+    && $r['token'] !== Snapins::contentToken(7, 1, 2, $secret)
 );
 
 // Eligibility.
