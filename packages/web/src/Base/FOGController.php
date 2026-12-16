@@ -230,8 +230,8 @@ abstract class FOGController extends FOGBase
      *
      * Off, a new row is INSERT ... ON DUPLICATE KEY UPDATE, which is what
      * internal callers that re-save a row they cannot read first rely on
-     * (Host::setModuleState, the pending-host re-registration). On, a
-     * duplicate unique key writes nothing and save() throws DuplicateKey.
+     * (Host::setModuleState). On, a duplicate unique key writes nothing and
+     * save() throws DuplicateKey.
      * Every user-facing create turns it on: REST create, import, UI add.
      * The flag stays set after the save: every save of a new object (no id)
      * is a plain INSERT while it is set. See plainInsert().

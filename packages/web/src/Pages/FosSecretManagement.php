@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGPage;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\FosSecret;
 use FOG\Managers\FosSecretManager;
 use FOG\Router\HTTPResponseCodes;
@@ -592,7 +593,21 @@ class FosSecretManagement extends FOGPage
                 ->set('secretValue', $sealed)
                 ->set('user', (string)self::$FOGUser->get('name'))
                 ->set('date', self::niceDate()->format('Y-m-d H:i:s'));
-            if (!$Secret->save()) {
+            if ($create) {
+                // A plain INSERT (#2928): a secret added after idByName()
+                // above is refused, not replaced by a holder of
+                // fossecret.create alone.
+                $Secret->plainInsert();
+            }
+            try {
+                $secretSaved = $Secret->save();
+            } catch (DuplicateKey $e) {
+                throw new \Exception(
+                    _('A secret with this name exists. Use Replace value.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$secretSaved) {
                 throw new \Exception(
                     _('The secret could not be saved.'),
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR

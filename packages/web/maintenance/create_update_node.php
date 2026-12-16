@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
 use FOG\Router\Route;
@@ -264,7 +265,10 @@ function registerNewNode(array $stripped)
     if (ctype_digit($asked) && in_array((int) $asked, $groupIDs, true)) {
         $groupID = (int) $asked;
     }
-    $saved = (new StorageNode())
+    // A plain INSERT (#2928): the fallback name is the IP, and a node the
+    // installer once registered under that IP keeps the name after a move.
+    // The upsert overwrote that node's IP, paths and credentials.
+    $saving = (new StorageNode())
         ->set('name', nodeRegistrationName($stripped['name'] ?? '', $ip))
         ->set('path', $stripped['path'] ?? '')
         ->set('ftppath', $stripped['ftppath'] ?? '')
@@ -279,7 +283,13 @@ function registerNewNode(array $stripped)
         ->set('webroot', $stripped['webroot'] ?? '/')
         ->set('storagegroupID', $groupID)
         ->set('isEnabled', '1')
-        ->save();
+        ->plainInsert();
+    try {
+        $saved = $saving->save();
+    } catch (DuplicateKey $e) {
+        // No posted value in the reason, as below.
+        return [409, 'refused: another storage node already has the name this node would register under; rename that node in Storage Management, then re-run the installer'];
+    }
     if (!$saved) {
         // No posted value in the reason: $ip is not validated here, and a
         // '<' in the body reads to the installer as an interception.

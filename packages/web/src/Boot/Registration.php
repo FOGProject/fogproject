@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -548,8 +549,20 @@ class Registration extends FOGBase
                     false,
                     true,
                     $productKey
+                )
+                ->plainInsert();
+            try {
+                $hostSaved = self::$Host->save();
+            } catch (DuplicateKey $e) {
+                // A host took the name after the check above: refuse it
+                // rather than merge into that host (#2928). The name is
+                // the caller's own, so the existing text is the answer.
+                Audit::markOutcome(Audit::FAILED, 'host name taken');
+                throw new \Exception(
+                    _('Hostname already used, please try again')
                 );
-            if (!self::$Host->save()) {
+            }
+            if (!$hostSaved) {
                 // The header is already written, so say it did not take.
                 // "A registration was attempted and failed" is invisible
                 // today, and it is the shape of both a misconfiguration and
@@ -1009,7 +1022,8 @@ class Registration extends FOGBase
                 // hostEnforce's DEFAULT 1 (GH-1946).
                 ->set('enforce', 0)
                 ->addGroup($groupsToJoin)
-                ->addPriMAC($this->PriMAC);
+                ->addPriMAC($this->PriMAC)
+                ->plainInsert();
             if ($prodkeyget > 0) {
                 $productKey = trim((string)filter_var($stripped['productKey'] ?? '', FILTER_UNSAFE_RAW));
                 if ($productKey !== '' && !preg_match('/^[A-Za-z0-9\\-]{1,29}$/', $productKey)) {
@@ -1017,7 +1031,18 @@ class Registration extends FOGBase
                 }
                 self::$Host->set('productKey', $productKey);
             }
-            if (!self::$Host->save()) {
+            try {
+                $hostSaved = self::$Host->save();
+            } catch (DuplicateKey $e) {
+                // A host already has this name: refuse it rather than merge
+                // the caller's MAC, image and groups into that host (#2928).
+                // The answer names no value.
+                Audit::markOutcome(Audit::FAILED, 'host name taken');
+                throw new \Exception(
+                    _('Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern.')
+                );
+            }
+            if (!$hostSaved) {
                 // The header is already written, so say it did not take.
                 // "A registration was attempted and failed" is invisible
                 // today, and it is the shape of both a misconfiguration and
@@ -1070,7 +1095,8 @@ class Registration extends FOGBase
             self::$Host = (new Host())
                 ->set('name', $this->macsimple)
                 ->set('description', $this->description)
-                ->addPriMAC($this->PriMAC);
+                ->addPriMAC($this->PriMAC)
+                ->plainInsert();
             if ($prodkeyget > 0) {
                 $productKey = trim((string)filter_var($stripped['productKey'] ?? '', FILTER_UNSAFE_RAW));
                 if ($productKey !== '' && !preg_match('/^[A-Za-z0-9\\-]{1,29}$/', $productKey)) {
@@ -1078,7 +1104,18 @@ class Registration extends FOGBase
                 }
                 self::$Host->set('productKey', $productKey);
             }
-            if (!self::$Host->save()) {
+            try {
+                $hostSaved = self::$Host->save();
+            } catch (DuplicateKey $e) {
+                // A host is already named after this MAC: refuse it rather
+                // than merge into that host (#2928). Same answer and text
+                // as _quickRegAuto().
+                Audit::markOutcome(Audit::FAILED, 'host name taken');
+                throw new \Exception(
+                    _('Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern.')
+                );
+            }
+            if (!$hostSaved) {
                 // The header is already written, so say it did not take.
                 // "A registration was attempted and failed" is invisible
                 // today, and it is the shape of both a misconfiguration and

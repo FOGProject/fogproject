@@ -15,6 +15,7 @@
 
 namespace FOG\Client;
 
+use FOG\Exception\DuplicateKey;
 use FOG\Items\Host;
 use FOG\Router\Route;
 
@@ -64,14 +65,14 @@ class RegisterClient extends FOGClient
         if (!$hostname) {
             $hostname = filter_input(INPUT_GET, 'hostname');
         }
-        $find = [
-            'hostID' => self::$Host->get('id'),
-            'pending' => [1]
-        ];
-        $pendingMACcount = count(Route::getIds('macaddressassociation', $find, 'mac') ?: []);
         if (!self::$Host->isValid()) {
             self::$Host = (new Host(['name' => $hostname]))->load('name');
-            if (!(self::$Host->isValid() && !self::$Host->get('pending'))) {
+            // A host found by name, pending or approved, is not shown to be
+            // this caller's: none of its MACs is a confirmed MAC of that
+            // host, or the lookup above would have found it. Its MACs go
+            // below as pending MACs for an administrator to approve. Only a
+            // name no host holds is a new registration (#2928).
+            if (!self::$Host->isValid()) {
                 if (!(new Host())->isHostnameSafe($hostname)) {
                     if (!self::$json) {
                         echo '#!ih';
@@ -91,8 +92,16 @@ class RegisterClient extends FOGClient
                     ->set('imageID', null)
                     ->set('pending', "1")
                     ->set('enforce', (string)$enforce)
-                    ->addPriMAC($PriMAC);
-                self::$Host->save();
+                    ->addPriMAC($PriMAC)
+                    ->plainInsert();
+                try {
+                    self::$Host->save();
+                } catch (DuplicateKey $e) {
+                    // A host took the name between the lookup and the
+                    // insert: the answer the client already gets for a
+                    // failed save.
+                    return ['error' => 'db'];
+                }
                 if (!self::$Host->isValid()) {
                     return ['error' => 'db'];
                 }
@@ -119,6 +128,13 @@ class RegisterClient extends FOGClient
                 return ['complete' => true];
             }
         }
+        // Counted for the host the MACs go to, which can be the one found by
+        // name; counted before the lookup, that host was never measured.
+        $find = [
+            'hostID' => self::$Host->get('id'),
+            'pending' => [1]
+        ];
+        $pendingMACcount = count(Route::getIds('macaddressassociation', $find, 'mac') ?: []);
         $MACs = self::parseMacList(
             $MACs,
             false,
@@ -152,12 +168,10 @@ class RegisterClient extends FOGClient
                 $maxPending
             )) {
                 return [
+                    // One msgid, so a translation can reorder the number.
                     'error' => sprintf(
-                        '%s. %s %d %s.',
-                        _('Too many MACs'),
-                        _('Only allowed to have'),
-                        $maxPending,
-                        _('additional macs')
+                        _('Too many MACs. Only allowed to have %d additional macs.'),
+                        $maxPending
                     )
                 ];
             }

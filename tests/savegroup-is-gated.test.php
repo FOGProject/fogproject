@@ -351,7 +351,9 @@ check(
     'saveGroup() propagates a failed save() rather than reporting success',
     0 === preg_match('/->addHost\(\$hosts\)\s*->save\(\)\s*;/', $body)
         && 1 === preg_match('/if\s*\(\s*!\s*\$Group->save\(\)\s*\)/', $body)
-        && 1 === preg_match('/if\s*\(\s*!\s*\$New->save\(\)\s*\)/', $body),
+        // A new group saves through savePlainInsert() (#2928), whose return is
+        // still tested.
+        && 1 === preg_match('/if\s*\(\s*!\s*self::savePlainInsert\(\s*\$New,/', $body),
     $failures,
     $checks
 );
