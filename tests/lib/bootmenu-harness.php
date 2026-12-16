@@ -2352,6 +2352,42 @@ class PXEMenuOptions extends StubModel
 }
 
 /**
+ * WinPE media (#2914), looked up by id in the scenario's winpemedia rows.
+ *
+ * The real model is a FOGController. isComplete() is a flag the scenario
+ * sets; the real rule (all three files hashed and sized) is pinned by
+ * tests/winpe-media-db.test.php.
+ */
+class WinpeMedia extends StubModel
+{
+    /**
+     * Looks the row up by id.
+     *
+     * @param int $id the row id
+     */
+    public function __construct($id = 0)
+    {
+        $found = [];
+        foreach ((array)(Route::$rows['winpemedia'] ?? []) as $media) {
+            if (($media->id ?? null) == $id) {
+                $found = (array)$media;
+                break;
+            }
+        }
+        parent::__construct($found);
+    }
+    /**
+     * Whether all three files are recorded.
+     *
+     * @return bool
+     */
+    public function isComplete(): bool
+    {
+        return (bool)$this->get('complete');
+    }
+}
+
+/**
  * Network scope manager. No scope names a registration profile and no entry
  * is limited to a network here, so IpxeBootMenu::_dropBoundProfileMenus() and
  * _dropLimitedMenus() (#2313) keep every menu entry and run no query.

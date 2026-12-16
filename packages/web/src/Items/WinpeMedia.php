@@ -236,6 +236,21 @@ class WinpeMedia extends FOGController
         return $found;
     }
     /**
+     * The names of the iPXE menu entries that boot this media.
+     *
+     * @return string[]
+     */
+    public function menuEntryNames(): array
+    {
+        $q = self::$DB->link()->prepare(
+            'SELECT `pxeName` FROM `pxeMenu` WHERE `pxeWinpeID` = ? ORDER BY `pxeName`'
+        );
+        $q->execute([(int)$this->get('id')]);
+        $names = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $q->closeCursor();
+        return array_map('strval', $names);
+    }
+    /**
      * Frees what lockFiles() took.
      *
      * @param string|null $name What lockFiles() returned.
@@ -324,9 +339,12 @@ class WinpeMedia extends FOGController
      *
      * The folder goes first, over the SFTP session the upload uses. If the
      * folder cannot be removed, the row stays, so the files are never left
-     * with no row to name them.
+     * with no row to name them. A media that an iPXE menu entry uses is
+     * refused first, with nothing touched (#2914).
      *
      * @param string $key the key to match on
+     *
+     * @throws \InvalidArgumentException When a menu entry uses this media.
      *
      * @return object|bool
      */
@@ -343,6 +361,21 @@ class WinpeMedia extends FOGController
                 return false;
             }
             try {
+                // Checked under the lock and before anything is touched: a
+                // media that a menu entry boots must not lose its files. The
+                // foreign key (RESTRICT) refuses the row delete too, but
+                // only after the folder was gone. An InvalidArgumentException
+                // reaches the delete page as a 400 with this text.
+                $users = $this->menuEntryNames();
+                if (count($users) > 0) {
+                    throw new \InvalidArgumentException(
+                        sprintf(
+                            _('This WinPE media is used by the iPXE menu entry %s. Change or delete that entry first.'),
+                            implode(', ', $users)
+                        ),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
                 try {
                     $session = WinpeStore::transport();
                     $gone = WinpeStore::remove(

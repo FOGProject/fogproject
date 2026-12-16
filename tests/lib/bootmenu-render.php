@@ -483,6 +483,14 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
         ]
     );
 }
+// 'winpeMedia' adds WinPE media rows (#2914): [id => [name, complete]]. A
+// menu row names one with `winpeID`.
+Route::$rows['winpemedia'] = [];
+foreach ((array)($scenario['winpeMedia'] ?? []) as $mediaID => $media) {
+    Route::$rows['winpemedia'][] = (object)[
+        'id' => (int)$mediaID, 'name' => $media[0], 'complete' => (bool)$media[1],
+    ];
+}
 // Menu passwords (#2254). 'menuPasswords' is [item id => the password that
 // opens it]; those items are protected. 'menuLocked' locks every key.
 // 'httpproto' is how the menu was fetched, http unless a scenario says https.

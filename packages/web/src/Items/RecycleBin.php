@@ -374,6 +374,26 @@ class RecycleBin extends FOGBase
                 );
             }
         }
+        // A WinPE entry (#2914) names its media with a foreign key. Media
+        // deleted since would fail the INSERT, so it is refused here, as a
+        // parent menu is.
+        if (null !== ($row['pxeWinpeID'] ?? null)) {
+            $media = self::_rows(
+                'SELECT `wpmID` FROM `winpeMedia` WHERE `wpmID` = :id',
+                [':id' => (int)$row['pxeWinpeID']]
+            );
+            if (null === $media) {
+                return $refuse($dbFault);
+            }
+            if (!isset($media[0])) {
+                return $refuse(
+                    sprintf(
+                        _('Not restored: the WinPE media of %s no longer exists.'),
+                        $name
+                    )
+                );
+            }
+        }
         if (count($scopes) > 0) {
             $marks = [];
             $bind = [];

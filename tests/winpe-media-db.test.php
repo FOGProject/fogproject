@@ -74,6 +74,21 @@ foreach (Schema::namedSteps() as $step) {
     }
 }
 $t->check('the table exists', [] === $sink->errors && (bool)$pdo->query("SHOW TABLES LIKE 'winpeMedia'")->fetch());
+// pxeMenu with the column and RESTRICT key of the menu entry step (#2914), so
+// the delete checks below see what a real install has.
+$pdo->exec(
+    'CREATE TABLE `pxeMenu` (`pxeID` mediumint(9) NOT NULL AUTO_INCREMENT, '
+    . '`pxeName` varchar(100) NOT NULL, PRIMARY KEY (`pxeID`)) ENGINE=InnoDB'
+);
+foreach (Schema::namedSteps() as $step) {
+    if ('gh2914-pxemenu-winpe' === $step['id']) {
+        $statements = $step['run']();
+        foreach ($statements as $statement) {
+            $exec($statement, $step['id'], $statements);
+        }
+    }
+}
+$t->check('the menu entry column exists', [] === $sink->errors);
 
 $dir = sys_get_temp_dir() . '/winpe-media-' . getmypid() . '-' . bin2hex(random_bytes(3));
 mkdir($dir, 0700);
@@ -364,10 +379,39 @@ $t->check('a store releases the lock it took', null === $runStore(new WinpeMedia
 $other = null;
 WinpeMedia::$lockSeconds = 5;
 
-// --- delete: the folder first --------------------------------------------------
-WinpeStore::useTransport(static function () use ($fake) {
+// --- delete: refused while a menu entry uses the media -------------------------
+$opened = 0;
+WinpeStore::useTransport(static function () use ($fake, &$opened) {
+    $opened++;
     return $fake;
 });
+$pdo->exec("INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeWinpeID`) VALUES (1, 'pe entry', $id)");
+$filesBeforeUse = $fake->files();
+$usedMsg = null;
+$usedClass = null;
+try {
+    (new WinpeMedia($id))->destroy();
+} catch (\Throwable $e) {
+    $usedMsg = $e->getMessage();
+    $usedClass = get_class($e);
+}
+$t->check(
+    'a delete of media a menu entry uses is refused with the entry named: ' . (string)$usedMsg,
+    \InvalidArgumentException::class === $usedClass
+    && false !== strpos((string)$usedMsg, 'pe entry')
+    && false !== strpos((string)$usedMsg, 'Change or delete that entry first')
+);
+$t->check('the refused delete keeps the row', [] !== $row($id));
+$t->check('the refused delete opens no session and touches no file', $filesBeforeUse === $fake->files() && 0 === $opened);
+$t->check(
+    'the menu entry keeps its media id',
+    (string)$id === (string)$pdo->query('SELECT `pxeWinpeID` FROM `pxeMenu` WHERE `pxeID` = 1')->fetchColumn()
+);
+$t->check('the refused delete released the lock', '1' === (string)$lockQ('IS_FREE_LOCK'));
+$pdo->exec('UPDATE `pxeMenu` SET `pxeWinpeID` = NULL WHERE `pxeID` = 1');
+$t->check('the entry now names none', [] === (new WinpeMedia($id))->menuEntryNames());
+
+// --- delete: the folder first --------------------------------------------------
 $fake->failOn('removeTree', '/winpe/' . $id);
 $kept = (new WinpeMedia($id))->destroy();
 $t->check('a host that cannot remove the folder keeps the row', false === $kept && [] !== $row($id));

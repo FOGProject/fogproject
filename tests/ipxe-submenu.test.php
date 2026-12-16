@@ -86,6 +86,7 @@ $setRows = function (array $rows) use ($world) {
             'pxeOrder' => null,
             'pxeSubmenu' => $row[1],
             'pxeParentID' => $row[2],
+            'pxeWinpeID' => null,
         ];
     }
     $world->setField('table', $table);

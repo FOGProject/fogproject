@@ -128,6 +128,7 @@ $fixture = function (array $rows) {
             'pxeOrder' => $row[10] ?? 9,
             'pxeSubmenu' => $row[1],
             'pxeParentID' => $row[2],
+            'pxeWinpeID' => null,
         ];
     }
     return $table;
