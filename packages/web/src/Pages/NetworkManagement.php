@@ -29,6 +29,7 @@ use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
 use FOG\Managers\TaskManager;
 use FOG\Net\CertExpiry;
+use FOG\Net\DhcpBootOptions;
 use FOG\Net\NetworkAuditRows;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkDnsRecords;
@@ -3675,16 +3676,45 @@ class NetworkManagement extends FOGPage
             $ifaceUp[$if['name']] = $if['up'];
         }
         $routes = @file_get_contents('/proc/net/route');
-        echo $this->_relayView(
-            [
-                'scopes' => (new NetworkScopeManager())->listing(),
-                'leases' => (new NetworkLeaseManager())->listing(),
-                'routes' => false === $routes ? null : $routes,
-                'listening' => $listening,
-                'ifaceUp' => $ifaceUp,
-                'config' => $ns->config(),
-            ]
-        );
+        $in = [
+            'scopes' => (new NetworkScopeManager())->listing(),
+            'leases' => (new NetworkLeaseManager())->listing(),
+            'routes' => false === $routes ? null : $routes,
+            'listening' => $listening,
+            'ifaceUp' => $ifaceUp,
+            'config' => $ns->config(),
+        ];
+        // A throw leaves bootFiles unset, and the card says so.
+        try {
+            $files = $this->_relayBootFiles($ns->config());
+        } catch (\Throwable $ex) {
+            $files = null;
+        }
+        if (null !== $files) {
+            $in['bootFiles'] = $files;
+        }
+        echo $this->_relayView($in);
+    }
+    /**
+     * The boot file names for the "Another DHCP server" card (#2900), from
+     * .fognetwork (NET_boot_*), as _pxeInputs() reads them.
+     *
+     * @param array $config NetworkServices::config()
+     *
+     * @return array|null arch => name or null, or null for an unreadable
+     *                    file (an empty config)
+     */
+    private function _relayBootFiles(array $config)
+    {
+        if ([] === $config) {
+            return null;
+        }
+        $files = [];
+        foreach (PxeHealth::ARCHS as $arch) {
+            $name = (string)($config['NET_boot_' . $arch] ?? '');
+            $files[$arch] = '' === $name ? null : $name;
+        }
+        return $files;
     }
     /**
      * The markup of the Routing and Relay page.
@@ -3692,7 +3722,9 @@ class NetworkManagement extends FOGPage
      * @param array $in scopes (NetworkScopeManager::listing()), leases
      *                  (NetworkLeaseManager::listing()), routes (the text of
      *                  /proc/net/route, null when it cannot be read),
-     *                  listening (bool), ifaceUp (name => bool), config
+     *                  listening (bool), ifaceUp (name => bool), config,
+     *                  bootFiles (arch => name or null, unset when the
+     *                  names could not be read)
      *
      * @return string the cards
      */
@@ -3872,18 +3904,69 @@ class NetworkManagement extends FOGPage
             . '<dd class="col-sm-8"><code>' . $e($fogIpText) . '</code></dd>'
             . '<dt class="col-sm-4">' . $e(_('Option 67, boot file')) . '</dt>'
             . '<dd class="col-sm-8">' . $e(
-                _('The boot file depends on the client architecture.')
-            ) . '</dd></dl><p class="mt-2">' . $e(
-                _('It also depends on the Secure Boot and boot delay '
-                    . 'settings of this server.')
-            ) . ' ' . $e(
-                _('When FOG does not serve DHCP, the installer lists the '
-                    . 'option 67 file for each client architecture in its '
-                    . 'settings summary, before the install starts.')
-            ) . ' <a href="' . $e(
+                _('The boot file depends on the client type. See the table.')
+            ) . '</dd></dl>';
+        if (isset($in['bootFiles']) && is_array($in['bootFiles'])) {
+            // #2900: this server's own boot file for each client type.
+            $files = $in['bootFiles'];
+            $tftp .= '<div class="table-responsive mt-2">'
+                . '<table class="table table-sm table-striped align-middle"'
+                . ' id="bootFileTable"><thead><tr>'
+                . '<th>' . $e(_('Client type')) . '</th>'
+                . '<th>' . $e(_('Vendor class match')) . '</th>'
+                . '<th>' . $e(_('Option 67 boot file')) . '</th>'
+                . '</tr></thead><tbody>';
+            foreach (DhcpBootOptions::rows($files) as $row) {
+                $tftp .= '<tr><td>' . $e($row['type']) . '</td><td><code>'
+                    . $e($row['match']) . '</code></td><td>'
+                    . (null === $row['file']
+                        ? $e(_('Not recorded by the installer'))
+                        : '<code>' . $e($row['file']) . '</code>')
+                    . '</td></tr>';
+            }
+            $tftp .= '</tbody></table></div><p>' . $e(
+                _('Every site uses these values. Clients load the boot file '
+                    . 'from this server. A site storage node serves only the '
+                    . 'FOS kernel and init, set on DHCP Scopes.')
+            ) . '</p>';
+            if ('' === $fogIp) {
+                // An example with a placeholder address is not usable.
+                $tftp .= '<p>' . $e(
+                    _('The examples need the address of this server, which '
+                        . 'the installer did not record.')
+                ) . '</p>';
+            } elseif ([] === array_filter(
+                $files,
+                static function ($n) {
+                    return is_string($n) && '' !== $n;
+                }
+            )) {
+                $tftp .= '<p>' . $e(
+                    _('The installer recorded no boot file names on this '
+                        . 'server, so there are no examples.')
+                ) . '</p>';
+            } else {
+                $tftp .= '<details class="mb-2"><summary>'
+                    . $e(_('ISC dhcpd example')) . '</summary><pre><code>'
+                    . $e(DhcpBootOptions::iscExample($fogIp, $files))
+                    . '</code></pre></details><details class="mb-2"><summary>'
+                    . $e(_('dnsmasq ProxyDHCP example')) . '</summary><pre><code>'
+                    . $e(DhcpBootOptions::dnsmasqExample($fogIp, $files))
+                    . '</code></pre></details>';
+            }
+        } else {
+            $tftp .= '<p class="mt-2">' . $e(
+                _('The boot file names could not be read on this server.')
+            ) . '</p>';
+        }
+        $tftp .= '<p class="mb-0"><a href="' . $e(
+            'https://docs.fogproject.org/1.6/installation/network-setup/'
+            . 'dhcp-server-settings'
+        ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
+            . '</a> <a href="' . $e(
                 'https://docs.fogproject.org/1.6/installation/network-setup/'
-                . 'dhcp-server-settings'
-            ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
+                . 'proxy-dhcp'
+            ) . '">' . $e(_('Set up ProxyDHCP with dnsmasq.'))
             . '</a></p>';
         $out .= $this->_box(
             _('Another DHCP server'),

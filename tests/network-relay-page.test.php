@@ -165,8 +165,74 @@ $t->check('the other-server card gives option 66 as the FOG address', false !== 
 $t->check('the other-server card links the 1.6 Windows DHCP docs', false !== strpos($card3, 'docs.fogproject.org/1.6/installation/network-setup/dhcp-server-settings'));
 $off = $render($in(['config' => ['DHCP_enabled' => 'no', 'NET_fog_server_ip' => '10.0.0.5']]));
 $t->check('with DHCP off the card is emphasized and the scope shows the problem', false !== strpos($off, 'card-warning') && false !== strpos($off, 'does not serve DHCP'));
-$t->check('the other-server card names no boot file', false === strpos($card3, 'undionly.kkpxe') && false === strpos($card3, 'snponly.efi') && false === strpos($card3, '.efi'));
-$t->check('the other-server card says the file depends on the client and the server settings', false !== strpos($card3, 'depends on the client architecture') && false !== strpos($card3, 'Secure Boot and boot delay') && false !== strpos($card3, 'settings summary, before the install starts') && false === strpos($card3, 'end of each install'));
+// #2900: the card shows this server's boot files, the table and two examples.
+$bf = ['bios' => 'undionly.kkpxe', 'uefi32' => 'i386-efi/snponly.efi', 'uefi64' => 'secureboot/snponly-shimx64.efi', 'arm64' => 'a&b.efi'];
+$withFiles = $render($in(['bootFiles' => $bf]));
+$c = substr($withFiles, (int)strpos($withFiles, 'Another DHCP server'));
+$t->check(
+    'the other-server card shows each boot file and the table header',
+    false !== strpos($c, 'undionly.kkpxe') && false !== strpos($c, 'i386-efi/snponly.efi')
+    && false !== strpos($c, 'secureboot/snponly-shimx64.efi') && false !== strpos($c, 'default.ipxe')
+    && false !== strpos($c, 'Client type') && false !== strpos($c, 'Vendor class match')
+    && false !== strpos($c, 'Option 67 boot file')
+);
+$t->check(
+    'the other-server card has both examples in details blocks, with this server address',
+    2 === substr_count($c, '<details') && false !== strpos($c, 'ISC dhcpd example')
+    && false !== strpos($c, 'dnsmasq ProxyDHCP example')
+    && false !== strpos($c, 'next-server 10.0.0.5;') && false !== strpos($c, 'dhcp-range=10.0.0.5,proxy')
+);
+$t->check(
+    'the boot file names are escaped',
+    false !== strpos($c, 'a&amp;b.efi') && false === strpos($c, 'a&b.efi')
+);
+$t->check(
+    'the other-server card links the ProxyDHCP docs and states the site rule',
+    false !== strpos($c, 'docs.fogproject.org/1.6/installation/network-setup/proxy-dhcp')
+    && false !== strpos($c, 'Every site uses these values')
+);
+$t->check(
+    'a name that is not recorded shows as not recorded',
+    false !== strpos(substr($render($in(['bootFiles' => ['bios' => 'undionly.kkpxe']])), (int)strpos($html, 'Another DHCP server')), 'Not recorded by the installer')
+);
+$t->check(
+    'without bootFiles the card says the names could not be read, with no examples',
+    false !== strpos($card3, 'The boot file names could not be read on this server.')
+    && false === strpos($card3, '<details') && false === strpos($card3, 'bootFileTable')
+);
+// No server address: the table stays, the examples do not.
+$cardOf = function ($h) {
+    return substr($h, (int)strpos($h, 'Another DHCP server'));
+};
+$noIp = $cardOf($render($in(['bootFiles' => $bf, 'config' => ['DHCP_enabled' => 'yes']])));
+$t->check(
+    'without a server address the card prints no examples and says why',
+    false !== strpos($noIp, 'The examples need the address of this server, which the installer did not record.')
+    && false === strpos($noIp, '<details') && false !== strpos($noIp, 'bootFileTable')
+    && false !== strpos($noIp, 'undionly.kkpxe')
+);
+// No boot file recorded at all: the table shows the not-recorded rows only.
+$none = $cardOf($render($in(['bootFiles' => ['bios' => null, 'uefi32' => null, 'uefi64' => null, 'arm64' => null]])));
+$t->check(
+    'with no boot file recorded the card prints no examples and says why',
+    false !== strpos($none, 'The installer recorded no boot file names on this server, so there are no examples.')
+    && false === strpos($none, '<details') && false !== strpos($none, 'Not recorded by the installer')
+);
+
+// _relayBootFiles() is pure: the config in, the names out.
+$bfm = $ref->getMethod('_relayBootFiles');
+$bfm->setAccessible(true);
+$t->check('_relayBootFiles: an empty config (unreadable file) is null', null === $bfm->invoke($page, []));
+$got = $bfm->invoke($page, ['NET_boot_bios' => 'undionly.kkpxe', 'NET_boot_uefi64' => 'x/shim.efi', 'NET_fog_server_ip' => '10.0.0.5']);
+$t->check(
+    '_relayBootFiles: the recorded names, null for the others, in the arch order',
+    ['bios' => 'undionly.kkpxe', 'uefi32' => null, 'uefi64' => 'x/shim.efi', 'arm64' => null] === $got
+);
+$t->check(
+    '_relayBootFiles: a key with the wrong prefix is not picked up',
+    ['bios' => null, 'uefi32' => null, 'uefi64' => null, 'arm64' => null]
+        === $bfm->invoke($page, ['boot_bios' => 'a', 'NET_bootbios' => 'b', 'NET_BOOT_uefi64' => 'c', 'X_NET_boot_arm64' => 'd'])
+);
 $t->check('with DHCP on the card is not emphasized', false === strpos($html, 'card-warning'));
 
 $t->finish();
