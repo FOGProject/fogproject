@@ -656,9 +656,19 @@ class SchemaUpdaterPage extends FOGPage
                 error_log(sprintf('%s: %s', _('Schema row seed'), $seeded));
                 $seeded = 0;
             }
-            // The views a storage node reads through (#2998, ADR 0062), made
+            // The views a storage node reads through (#2998, ADR 0063), made
             // after every schema deploy so a new column appears in its view.
-            NodeReadSchema::rebuildQuietly(self::$DB->link());
+            // A rebuild that fails fails the deploy, as a failed step does:
+            // the admin sees the error text, and the next deploy tries again.
+            if (!NodeReadSchema::rebuildQuietly(self::$DB->link())) {
+                $viewError = sprintf(
+                    "%s: %s\n",
+                    _('Storage node views'),
+                    NodeReadSchema::lastError()
+                );
+                $errors[] = $viewError;
+                self::_updateLog($viewError);
+            }
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {

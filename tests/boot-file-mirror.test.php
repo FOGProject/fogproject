@@ -35,8 +35,20 @@ if ('main' === $mode || 'node' === $mode) {
     unlink($baseDir);
     mkdir($baseDir, 0700);
     define('FOG_BASE_DIR', $baseDir);
+    // Removes the directory and everything the mirror put in it.
     register_shutdown_function(function () use ($baseDir) {
-        @rmdir($baseDir);
+        $sweep = static function (string $dir) use (&$sweep): void {
+            foreach ((array)scandir($dir) as $name) {
+                if ('.' === $name || '..' === $name) {
+                    continue;
+                }
+                is_dir($dir . '/' . $name) && !is_link($dir . '/' . $name)
+                    ? $sweep($dir . '/' . $name)
+                    : @unlink($dir . '/' . $name);
+            }
+            @rmdir($dir);
+        };
+        $sweep($baseDir);
     });
     FogTestHarness::boot('boot-file-mirror-' . $mode);
     $db = FogTestHarness::fakeDb();

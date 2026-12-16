@@ -110,11 +110,57 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'transferCheck':
+                return self::_transferCheck($op, $nodes);
             case 'nodeCreds':
                 // The secrets a node needs, now that it reads views (#2998).
                 return NodeCreds::run($op, $nodes);
         }
         return null;
+    }
+
+    /**
+     * Operation transferCheck{token, image}: does an image transfer grant
+     * (ADR 0055) that a node serves still pass? A node reads no token, user
+     * or role table (#2998), so the main server runs the check of
+     * content.php (ContentEndpoint::transferPasses()) and answers
+     * allowed true or false. The grant must exist, be unexpired, be for the
+     * image, and name a record of N as its serving node. Anything else is
+     * allowed false. The answer holds no scope: the node serves from its own
+     * view of the grant row.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _transferCheck(array $op, array $nodes): array
+    {
+        $token = $op['token'] ?? null;
+        $image = self::_int($op['image'] ?? null, 1);
+        if (!self::_only($op, ['op', 'token', 'image']) || !is_string($token)
+            || 1 !== preg_match(ContentEndpoint::TOKEN_PATTERN, $token) || null === $image
+        ) {
+            return self::_no();
+        }
+        $hash = hash('sha256', $token);
+        $rows = ContentToken::rows(
+            'SELECT `ctTokenHash`, `ctAPITokenID`, `ctNodeID` FROM `contentTransfers` '
+            . 'WHERE `ctTokenHash` = :hash AND `ctImageID` = :image AND `ctExpires` > :now',
+            [':hash' => $hash, ':image' => $image, ':now' => (string)self::storageNow()]
+        );
+        foreach ($rows as $row) {
+            if (!hash_equals((string)$row['ctTokenHash'], $hash)
+                || !in_array((int)$row['ctNodeID'], array_map('intval', $nodes), true)
+            ) {
+                continue;
+            }
+            return self::_yes(
+                false,
+                ['allowed' => ContentEndpoint::transferPasses((int)$row['ctAPITokenID'], $image)]
+            );
+        }
+        return self::_yes(false, ['allowed' => false]);
     }
 
     /**
@@ -192,7 +238,7 @@ class NodeReportOps extends FOGBase
      *
      * @return int[]
      */
-    private static function _masteredGroups(array $nodes): array
+    public static function masteredGroups(array $nodes): array
     {
         $marks = implode(',', array_fill(0, count($nodes), '?'));
         $st = self::$DB->link()->prepare(
@@ -232,7 +278,7 @@ class NodeReportOps extends FOGBase
             return false;
         }
         // A node of N is the enabled master of a group that holds T.
-        if (in_array((int)$row['ngmGroupID'], self::_masteredGroups($nodes), true)) {
+        if (in_array((int)$row['ngmGroupID'], self::masteredGroups($nodes), true)) {
             return true;
         }
         // T is the enabled master of a group the item belongs to.

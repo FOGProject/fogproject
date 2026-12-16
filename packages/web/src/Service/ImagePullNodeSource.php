@@ -109,7 +109,7 @@ class ImagePullNodeSource implements ImagePullSource
             'X-FOG-Node-Time: ' . $time
         ];
         // The pull is signed with this node's own report key (#2998, ADR
-        // 0062): the serving side checks it against the key of this record.
+        // 0063): the serving side checks it against the key of this record.
         $sig = NodeIdentity::signText(
             NodeIdentity::keyFile(),
             ContentEndpoint::nodeText($op, $query['imageid'], $query['nodeid'], $path, $id, $time)

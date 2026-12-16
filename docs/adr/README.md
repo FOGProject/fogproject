@@ -78,4 +78,4 @@ Status is summarized here and stated in full in each file.
 | 0059 | [A storage node reports archive results with its own key](0059-a-storage-node-reports-archive-results-with-its-own-key.md) | accepted |
 | 0060 | [A storage node changes its record only through the master](0060-a-storage-node-changes-its-record-only-through-the-master.md) | accepted |
 | 0061 | [A storage node writes nothing to the database](0061-a-storage-node-writes-nothing-to-the-database.md) | accepted |
-| 0062 | [A storage node reads the database through views without secrets](0062-a-storage-node-reads-the-database-through-views-without-secrets.md) | accepted |
+| 0063 | [A storage node reads the database through views without secrets](0063-a-storage-node-reads-the-database-through-views-without-secrets.md) | accepted |

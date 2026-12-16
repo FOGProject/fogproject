@@ -89,7 +89,7 @@ A stolen node can still:
 - register a new record at its own address, change its own credentials and its
   own pin (ADR 0060).
 
-The read of the whole database is closed by ADR 0062 (#2998): a node reads
+The read of the whole database is closed by ADR 0063 (#2998): a node reads
 views that hold no secret, and its `SELECT` on the main database is revoked.
 
 ## Consequences

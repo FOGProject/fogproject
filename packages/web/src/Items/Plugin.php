@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
 
 /**
@@ -1256,16 +1257,23 @@ class Plugin extends FOGController
                 )
             );
         }
+        // Every plugin schema change ends here: the install button, the
+        // upgrade button and the API install route all call installdb(). A
+        // plugin step can add a column to a table a storage node reads, so the
+        // node views are rebuilt here once, and not in each caller (#2998).
         if (!method_exists($manager, 'schema')) {
-            return method_exists($manager, 'install')
+            $done = method_exists($manager, 'install')
                 ? (bool)$manager->install()
                 : true;
+            NodeReadSchema::rebuildQuietly(self::$DB->link());
+            return $done;
         }
         $applied = (int)$this->get('schema');
         $res = Schema::applyUpdates($manager->schema(), $applied);
         if ($res['applied'] !== $applied) {
             $this->set('schema', $res['applied'])->save();
         }
+        NodeReadSchema::rebuildQuietly(self::$DB->link());
         return $res['error'] === null;
     }
     /**

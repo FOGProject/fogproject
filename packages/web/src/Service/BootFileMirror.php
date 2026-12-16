@@ -145,7 +145,7 @@ class BootFileMirror extends FOGBase
                     $node = new StorageNode((int)$id);
                     // The storage account of this machine is in its own
                     // config (TFTP_FTP_*), not in the database: the views a
-                    // node reads hold no password (#2998, ADR 0062). The row
+                    // node reads hold no password (#2998, ADR 0063). The row
                     // is the fallback for an old config.
                     $ownUser = self::_configValue('TFTP_FTP_USERNAME');
                     $ownPass = self::_configValue('TFTP_FTP_PASSWORD');

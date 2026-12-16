@@ -1918,7 +1918,13 @@ while [[ -z $blGo ]]; do
                     # carries on: archive results wait on disk, and the next
                     # installer run retries.
                     if . ../packages/pki/node-cert-request.sh; then
-                        _enrollNodeIdentity || echo " * The archive report key is not enrolled yet; the next installer run retries."
+                        if _enrollNodeIdentity; then
+                            # #2998: right after the key, so the node holds
+                            # its own key before its first daemon pass.
+                            _fetchNodeCreds || echo " * The node credentials are not fetched yet; the first daemon pass retries."
+                        else
+                            echo " * The archive report key is not enrolled yet; the next installer run retries."
+                        fi
                     fi
                     # After it, not before: on a node the anchor is pulled out
                     # of the chain that call is what fetches.

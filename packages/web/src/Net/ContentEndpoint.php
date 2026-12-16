@@ -24,6 +24,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Service\FOGService;
 use FOG\Service\NodeCredsCache;
+use FOG\Service\NodeReportClient;
 use FOG\Util\ImageChunker;
 
 /**
@@ -169,12 +170,12 @@ class ContentEndpoint extends FOGBase
      * The order of the answers, first match wins:
      *
      *  - 401 a token of the wrong shape, a task id of the wrong shape, no such
-     *    task or job, a task that is not open, no key on this node, or a
-     *    token that no node record of this machine accepts. One answer for
-     *    all, so the task id space is not an oracle, and a failed lookup
-     *    fails closed;
-     *  - 503 this machine holds no node of the snapin's storage groups, or the
-     *    file is not a readable regular file inside that node's snapin path;
+     *    task or job, a task that is not open, no key on this node, a machine
+     *    that holds no node of the snapin's storage groups, or a token that
+     *    no node record of this machine accepts. One answer for all, so the
+     *    task id space is not an oracle, and a failed lookup fails closed;
+     *  - 503 (only after a key verified the token) the file is not a readable
+     *    regular file inside that node's snapin path;
      *  - 200 the file, streamed by PHP. The task is marked in progress first,
      *    as a fetch through the main server marks it.
      *
@@ -238,17 +239,15 @@ class ContentEndpoint extends FOGBase
             $binds
         );
         // The token is made with the key of the node that serves it (#2998,
-        // ADR 0062), so a node checks it with its own key: the token of node
+        // ADR 0063), so a node checks it with its own key: the token of node
         // A matches no key of node B. The node that matches serves the file.
         $abs = null;
         $matched = false;
-        $local = 0;
         foreach ($nodes as $node) {
             if (!$io['isLocal'](trim((string)$node['ngmHostname']))) {
                 continue;
             }
-            ++$local;
-            $key =(string)$io['snapinSecret']((int)$node['ngmID']);
+            $key = (string)$io['snapinSecret']((int)$node['ngmID']);
             if ('' === $key
                 || !hash_equals(
                     Snapins::contentToken((int)$taskID, $hostID, $snapinID, $key),
@@ -278,13 +277,11 @@ class ContentEndpoint extends FOGBase
             $abs = $real;
             break;
         }
-        // This machine holds no node of the snapin's groups: it has no key to
-        // check the token with.
-        if (0 === $local) {
-            return self::_text(503, 'unavailable');
-        }
         // No record of this machine holds a key the token matches: one answer
-        // for every cause, as above.
+        // for every cause, as above. That includes a machine that holds no
+        // node of the snapin's groups: it has no key to check the token with,
+        // and a 503 here would tell a caller without a valid token which task
+        // ids are open. A 503 comes only after a key verified the token.
         if (!$matched) {
             return $unauthorized;
         }
@@ -461,7 +458,8 @@ class ContentEndpoint extends FOGBase
             // The minting token is checked again on every request.
             if (!$io['transferAllowed'](
                 (int)$row['ctAPITokenID'],
-                (int)$row['ctImageID']
+                (int)$row['ctImageID'],
+                $token
             )) {
                 return null;
             }
@@ -474,7 +472,7 @@ class ContentEndpoint extends FOGBase
      * from the group's master (ADR 0046, step 2).
      *
      * The credential is an EC signature of the puller (X-FOG-Node-Sig, ADR
-     * 0062), checked with the public key in nodeIdentities, and a source
+     * 0063), checked with the public key in nodeIdentities, and a source
      * address that must be the named node's registered address. The signed
      * text holds the request (op, imageid, nodeid, path, node id) and the
      * time, which limits replay to MAX_SKEW seconds (see nodeText()). A
@@ -513,7 +511,7 @@ class ContentEndpoint extends FOGBase
         $sig = (string)($peer['sig'] ?? '');
         // A node signs the pull with its own report key (X-FOG-Node-Sig,
         // #2998). The main server alone still takes the old shared-secret MAC,
-        // for a node that has no enrolled key (one release, ADR 0062).
+        // for a node that has no enrolled key (one release, ADR 0063).
         if ('' === $sig && '' === $secret) {
             return self::_text(503, 'unavailable');
         }
@@ -756,11 +754,11 @@ class ContentEndpoint extends FOGBase
             'log' => function (string $line): void {
                 FOGBase::logFault($line);
             },
-            // A node request (ADR 0046, step 2): the shared secret, the
-            // clock, and whether the node pulls the image.
+            // A node request (ADR 0046, step 2): the clock, and whether the
+            // node pulls the image, follow this seam.
             // The old shared secret: the main server only. A storage node
             // install has no such setting in its views and takes a node pull
-            // by the puller's key alone (#2998, ADR 0062).
+            // by the puller's key alone (#2998, ADR 0063).
             'secret' => function (): string {
                 return FOGService::onStorageNodeInstall()
                     ? ''
@@ -781,61 +779,126 @@ class ContentEndpoint extends FOGBase
             'storageNow' => function (): string {
                 return FOGBase::storageNow();
             },
-            // Whether the API token that minted a transfer still passes: it
-            // resolves (enabled, not expired, owner present, and for a token
-            // an OAuth client issued, the client still enabled: the one
-            // check APIToken::lookup() uses), its owner's permissions
-            // narrowed by its scope list still cover imagetransfer.pull, and
-            // the image is still in the owner's scope. Any error is false.
-            // It does not touch() the token: content.php is not a use of
-            // the API.
-            'transferAllowed' => function (int $apiTokenID, int $imageID): bool {
-                try {
-                    $row = new APIToken($apiTokenID);
-                    // refusal() also answers 'invalid' for a row that did not load.
-                    if (null !== $row->refusal()) {
-                        return false;
-                    }
-                    $ownerID = (int)$row->get('userID');
-                    $owner = Authorization::ownerPermissions($ownerID);
-                    $scopes = $row->scopes();
-                    $effective = null === $scopes
-                        ? $owner
-                        : Authorization::narrow($owner, $scopes);
-                    if (!Authorization::covers($effective, 'imagetransfer.pull')) {
-                        return false;
-                    }
-                    // The image's Allow remote pull box, read on every request
-                    // so unticking it stops a running pull at its next one.
-                    $ticked = ContentToken::rows(
-                        'SELECT `imageID` FROM `images` WHERE `imageID` = :id '
-                        . 'AND `imageAllowRemotePull` = 1',
-                        [':id' => $imageID]
-                    );
-                    if (count($ticked) < 1) {
-                        return false;
-                    }
-                    // Bind the token's scope for the object-scope check, as
-                    // an API request does. Without it a '*' owner is
-                    // unrestricted and skips the plugin's scope, though the
-                    // token is narrowed to imagetransfer.pull. Nothing else
-                    // binds a token in a content.php request, so clearing in
-                    // finally restores the request's own state.
-                    TokenScope::bind($ownerID, $scopes);
-                    try {
-                        return Authorization::objectInScope(
-                            'image',
-                            $imageID,
-                            $ownerID
-                        );
-                    } finally {
-                        TokenScope::clear();
-                    }
-                } catch (\Throwable $e) {
-                    return false;
+            // Whether the API token that minted a transfer still passes (see
+            // transferPasses()). Any error is false. It does not touch() the
+            // token: content.php is not a use of the API.
+            //
+            // A storage node holds no token, user or role table in its views
+            // (#2998), so it asks the main server over the signed channel
+            // (operation transferCheck) and denies when no answer comes.
+            'transferAllowed' => function (int $apiTokenID, int $imageID, string $token = ''): bool {
+                if (FOGService::onStorageNodeInstall()) {
+                    return self::askMainTransfer($token, $imageID);
                 }
+                return self::transferPasses($apiTokenID, $imageID);
             },
         ];
+    }
+    /**
+     * The transport a test set for askMainTransfer(); null makes a real one.
+     *
+     * @var NodeReportClient|null
+     */
+    private static $_client = null;
+    /**
+     * Sets the transport of askMainTransfer() for a test. Call with no
+     * argument to put it back.
+     *
+     * @param NodeReportClient|null $client the transport
+     *
+     * @return void
+     */
+    public static function useClientForTest(?NodeReportClient $client = null): void
+    {
+        self::$_client = $client;
+    }
+    /**
+     * A storage node asks the main server whether a transfer still passes.
+     * The node sends the Bearer token and the image; the main server finds
+     * the grant, checks that it names a record of the node's key, and runs
+     * transferPasses(). Anything but an explicit yes is a no.
+     *
+     * @param string $token   the Bearer token
+     * @param int    $imageID the image the request reads
+     *
+     * @return bool
+     */
+    public static function askMainTransfer(string $token, int $imageID): bool
+    {
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
+            return false;
+        }
+        try {
+            $answer = (self::$_client ?? new NodeReportClient([]))->send(
+                [['op' => 'transferCheck', 'token' => $token, 'image' => $imageID]]
+            );
+        } catch (\Throwable $e) {
+            return false;
+        }
+        $result = (array)($answer[0] ?? []);
+        return true === ($result['ok'] ?? false) && true === ($result['allowed'] ?? false);
+    }
+    /**
+     * Whether the API token that minted a transfer still passes: it
+     * resolves (enabled, not expired, owner present, and for a token
+     * an OAuth client issued, the client still enabled: the one
+     * check APIToken::lookup() uses), its owner's permissions
+     * narrowed by its scope list still cover imagetransfer.pull, and
+     * the image is still in the owner's scope. Any error is false. It is the
+     * check of the transferAllowed seam on the main server, and of the signed
+     * operation transferCheck for a node.
+     *
+     * @param int $apiTokenID the minting API token
+     * @param int $imageID    the image
+     *
+     * @return bool
+     */
+    public static function transferPasses(int $apiTokenID, int $imageID): bool
+    {
+        try {
+            $row = new APIToken($apiTokenID);
+            // refusal() also answers 'invalid' for a row that did not load.
+            if (null !== $row->refusal()) {
+                return false;
+            }
+            $ownerID = (int)$row->get('userID');
+            $owner = Authorization::ownerPermissions($ownerID);
+            $scopes = $row->scopes();
+            $effective = null === $scopes
+                ? $owner
+                : Authorization::narrow($owner, $scopes);
+            if (!Authorization::covers($effective, 'imagetransfer.pull')) {
+                return false;
+            }
+            // The image's Allow remote pull box, read on every request
+            // so unticking it stops a running pull at its next one.
+            $ticked = ContentToken::rows(
+                'SELECT `imageID` FROM `images` WHERE `imageID` = :id '
+                . 'AND `imageAllowRemotePull` = 1',
+                [':id' => $imageID]
+            );
+            if (count($ticked) < 1) {
+                return false;
+            }
+            // Bind the token's scope for the object-scope check, as
+            // an API request does. Without it a '*' owner is
+            // unrestricted and skips the plugin's scope, though the
+            // token is narrowed to imagetransfer.pull. Nothing else
+            // binds a token in a content.php request, so clearing in
+            // finally restores the request's own state.
+            TokenScope::bind($ownerID, $scopes);
+            try {
+                return Authorization::objectInScope(
+                    'image',
+                    $imageID,
+                    $ownerID
+                );
+            } finally {
+                TokenScope::clear();
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
     /**
      * The live task that holds this token, or null.

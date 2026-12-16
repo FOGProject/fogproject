@@ -14,7 +14,9 @@
  *    kind=snapin, a snapin token with no kind, a closed task, a task with no
  *    job row, a node with no secret, a database that answers nothing, task
  *    ids of the wrong shape, an upper-case token;
- *  - 503: no local node of the snapin's groups, a missing file, a file name
+ *  - 401 also when no node of the snapin's groups is local: no key checks the
+ *    token, and a 503 first would be a task id oracle;
+ *  - 503 (after a key verified the token): a missing file, a file name
  *    of `../../etc/passwd`, a symlink that leaves the snapin root;
  *  - 404: kind=SNAPIN (case) and any other kind;
  *  - 503 also when the open fails, and then nothing is marked (open, mark,
@@ -222,7 +224,12 @@ $t->check('the file opens, then the task is marked, then the file is sent', ['op
 $r = $ask($tok(8, 1, 2), $snapinQ(8));
 $t->check('200: a task in progress is still open', 200 === $r['status'] && [[1, 8]] === $marked);
 $r = $ask($tok(14, 1, 6), $snapinQ(14), []);
-$t->check('503: the snapin\'s group has no local node', $refused($r, 503));
+// No key of this machine can verify the token, so the answer is the uniform
+// 401 and not a 503 that tells a caller without a token which task ids are
+// open (#2998).
+$t->check('401: the snapin\'s group has no local node (no 503 before a token is verified)', $refused($r, 401));
+$r = $ask(str_repeat('f', 64), $snapinQ(14), []);
+$t->check('401: a wrong token and no local node: the same answer', $refused($r, 401));
 
 // Who asks.
 $r = $ask($tok(7, 1, 2), $snapinQ(8));

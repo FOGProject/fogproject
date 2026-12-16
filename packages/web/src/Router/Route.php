@@ -14161,7 +14161,6 @@ class Route extends FOGBase
             // generic edit route refuses this column for exactly that
             // reason -- see Route::$serverOwnedFields.
             $Plugin->set('installed', 1)->save();
-            \FOG\Db\NodeReadSchema::rebuildQuietly(self::$DB->link());
             self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
         } catch (\Exception $e) {
             Problem::logInternal($e, 'plugin install');

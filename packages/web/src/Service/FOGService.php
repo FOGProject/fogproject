@@ -270,7 +270,7 @@ abstract class FOGService extends FOGBase
      *
      * @return bool
      */
-    public static function masterOnlyHere()
+    public static function isMainServer()
     {
         return !static::onStorageNodeInstall();
     }
@@ -637,7 +637,7 @@ abstract class FOGService extends FOGBase
         $this->waitDbReady();
         // A master-only daemon does nothing on a storage node install, and
         // holds no database connection while it waits (#2998, #2999).
-        if (static::$masterOnly && !static::masterOnlyHere()) {
+        if (static::$masterOnly && !static::isMainServer()) {
             self::outall(
                 ' * ' . _('This service runs on the main server only. This storage node install holds it idle.')
             );
@@ -1284,7 +1284,7 @@ abstract class FOGService extends FOGBase
             $nodeUser = $StorageNode->user;
             $nodePass = $StorageNode->pass;
             // A storage node reads no password from the database (#2998, ADR
-            // 0062): the main server hands it the login of its push targets
+            // 0063): the main server hands it the login of its push targets
             // only. An old main server answers nothing, and the row is read.
             if (static::onStorageNodeInstall()) {
                 $cached = NodeCredsCache::target((int)$StorageNode->id);

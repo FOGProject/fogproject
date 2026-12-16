@@ -1,9 +1,10 @@
 <?php
 /**
  * The cache of nodeCreds on a storage node, and the node database name (#2998,
- * ADR 0062). No database.
+ * ADR 0063). No database.
  *
- *   - the cache file is 0600 and its directory 0700;
+ *   - the cache file is 0640 and its directory 0750, in the group of the web
+ *     tree (the web server reads it through the group);
  *   - ownKeys(), contentKey() and target() read what write() stored;
  *   - a missing or damaged file reads as empty, never as an error;
  *   - NodeReadSchema::nodeDb() and mainDb() are inverse, and the node name is
@@ -21,18 +22,39 @@
  * @link     https://fogproject.org
  */
 
-$tmp = sys_get_temp_dir() . '/fog-credscache-' . getmypid();
-mkdir($tmp, 0700, true);
-define('FOG_PKI_DIR', $tmp);
-register_shutdown_function(static function () use ($tmp) {
-    foreach ((array)glob($tmp . '/*/*') as $f) {
-        @unlink($f);
+$tmp = (string)tempnam(sys_get_temp_dir(), 'fog-credscache-');
+unlink($tmp);
+mkdir($tmp . '/web', 0700, true);
+define('FOG_PKI_DIR', $tmp . '/pki');
+// The web tree: the cache takes its group.
+define('BASEPATH', $tmp . '/web');
+// Removes a directory with everything under it.
+$removeTree = static function (string $dir) use (&$removeTree): void {
+    foreach ((array)scandir($dir) as $name) {
+        if ('.' === $name || '..' === $name) {
+            continue;
+        }
+        is_dir($dir . '/' . $name) && !is_link($dir . '/' . $name)
+            ? $removeTree($dir . '/' . $name)
+            : @unlink($dir . '/' . $name);
     }
-    foreach ((array)glob($tmp . '/*') as $d) {
-        @rmdir($d);
-    }
-    @rmdir($tmp);
+    @rmdir($dir);
+};
+register_shutdown_function(static function () use ($tmp, $removeTree) {
+    $removeTree($tmp);
 });
+// A group other than the primary one, when this user has one: the file must
+// take the group of the web tree.
+$otherGroup = null;
+foreach ((array)posix_getgroups() as $g) {
+    if ((int)$g !== (int)posix_getgid()) {
+        $otherGroup = (int)$g;
+        break;
+    }
+}
+if (null !== $otherGroup) {
+    chgrp($tmp . '/web', $otherGroup);
+}
 require_once dirname(__DIR__) . '/packages/web/src/Db/NodeReadSchema.php';
 require_once dirname(__DIR__) . '/packages/web/src/Service/NodeCredsCache.php';
 
@@ -41,7 +63,7 @@ use FOG\Service\NodeCredsCache;
 
 $fails = [];
 $file = NodeCredsCache::file();
-if (0 !== strpos($file, $tmp . '/node-creds/')) {
+if (0 !== strpos($file, $tmp . '/pki/node-creds/')) {
     $fails[] = "the cache file is outside FOG_PKI_DIR/node-creds: $file";
 }
 if ([] !== NodeCredsCache::ownKeys($file) || '' !== NodeCredsCache::contentKey(1, $file) || null !== NodeCredsCache::target(2, $file)) {
@@ -55,11 +77,20 @@ if (true !== NodeCredsCache::write($creds, 1000, $file)) {
     $fails[] = 'write failed';
 }
 clearstatcache();
-if (0600 !== (fileperms($file) & 0777)) {
-    $fails[] = 'the cache file is not 0600: ' . decoct(fileperms($file) & 0777);
+if (0640 !== (fileperms($file) & 0777)) {
+    $fails[] = 'the cache file is not 0640: ' . decoct(fileperms($file) & 0777);
 }
-if (0700 !== (fileperms(dirname($file)) & 0777)) {
-    $fails[] = 'the cache directory is not 0700: ' . decoct(fileperms(dirname($file)) & 0777);
+if (0750 !== (fileperms(dirname($file)) & 0777)) {
+    $fails[] = 'the cache directory is not 0750: ' . decoct(fileperms(dirname($file)) & 0777);
+}
+if (null !== $otherGroup
+    && ((int)filegroup($file) !== $otherGroup || (int)filegroup(dirname($file)) !== $otherGroup)
+) {
+    $fails[] = 'the cache file and directory do not take the group of the web tree';
+}
+// The group reads it, as the web server does; nobody else does.
+if (!is_readable($file) || 0 !== (fileperms($file) & 0007)) {
+    $fails[] = 'the file is readable by others, or not by its group';
 }
 if (['k1'] !== array_values(NodeCredsCache::ownKeys($file))) {
     $fails[] = 'ownKeys() does not return the stored key';
@@ -90,5 +121,5 @@ if (count($fails) > 0) {
     }
     exit(1);
 }
-echo "ok: the credential cache is 0600, reads only what was stored, and reads as empty when missing or damaged\n";
+echo "ok: the credential cache is 0640 in the web group, reads only what was stored, and reads as empty when missing or damaged\n";
 exit(0);

@@ -137,6 +137,25 @@ class PDODB extends DatabaseManager
     private static $_connectError = '';
 
     /**
+     * Has the fall back from `<db>_node` to `<db>` been logged? It is logged
+     * once for the process.
+     *
+     * @var bool
+     */
+    private static $_nodeFallbackLogged = false;
+
+    /**
+     * Has the fall back from `<db>_node` to `<db>` been logged in this
+     * process?
+     *
+     * @return bool
+     */
+    public static function nodeFallbackLogged(): bool
+    {
+        return self::$_nodeFallbackLogged;
+    }
+
+    /**
      * Options for the connection
      *
      * @var array
@@ -357,19 +376,29 @@ class PDODB extends DatabaseManager
              */
             self::_pinSessionZone();
         } catch (\PDOException $e) {
-            if ($dbexists && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName) {
-                // A storage node asks for `<db>_node` (ADR 0062). A main
-                // server older than the node has no such database: connect to
-                // `<db>` and say so, for as long as that server's grant lasts.
+            // A storage node asks for `<db>_node` (ADR 0063). A main server
+            // older than the node has no such database: only then (error 1049,
+            // unknown database) connect to `<db>` and say so once, for as long
+            // as that server's grant lasts. Any other error (the account is
+            // refused, the server is down) is not a missing database, and
+            // falling back would hide it.
+            $code = (int)($e->errorInfo[1] ?? $e->getCode());
+            if ($dbexists
+                && 1049 === $code
+                && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName
+            ) {
                 self::$_link = false;
                 self::$_dbName = NodeReadSchema::mainDb((string)self::$_dbName);
-                self::error(
-                    sprintf(
-                        'The node database was not found (%s). Reading %s: update the main server.',
-                        $e->getMessage(),
-                        self::$_dbName
-                    )
-                );
+                if (false === self::$_nodeFallbackLogged) {
+                    self::$_nodeFallbackLogged = true;
+                    self::error(
+                        sprintf(
+                            'The node database was not found (%s). Reading %s: update the main server.',
+                            $e->getMessage(),
+                            self::$_dbName
+                        )
+                    );
+                }
                 return $this->_connect(true);
             }
             if ($dbexists) {

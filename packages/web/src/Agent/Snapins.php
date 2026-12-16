@@ -279,7 +279,7 @@ class Snapins extends FOGBase
     }
 
     /**
-     * The key one storage node checks snapin tokens with (#2998, ADR 0062).
+     * The key one storage node checks snapin tokens with (#2998, ADR 0063).
      * It is derived from the root secret and the node record, so a node holds
      * its own key and cannot mint a token for another node. The main server
      * mints each token with the key of the node that serves it.

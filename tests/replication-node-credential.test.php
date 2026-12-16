@@ -471,9 +471,20 @@ foreach ($portCases as $label => list($nodePort, $global, $want)) {
 
 // A storage node install takes the login of the target from the credential
 // cache of nodeCreds (#2998): the row it reads holds no password.
-$credsDir = sys_get_temp_dir() . '/fog-repl-creds-' . getmypid();
+$credsDir = (string)tempnam(sys_get_temp_dir(), 'fog-repl-creds-');
+unlink($credsDir);
 mkdir($credsDir, 0700, true);
 define('FOG_PKI_DIR', $credsDir);
+// Removed at shutdown, directories included, even when a check throws.
+register_shutdown_function(static function () use ($credsDir) {
+    foreach ((array)glob($credsDir . '/*/*') as $f) {
+        @unlink($f);
+    }
+    foreach ((array)glob($credsDir . '/*') as $d) {
+        @rmdir($d);
+    }
+    @rmdir($credsDir);
+});
 require_once dirname(__DIR__) . '/packages/web/src/Service/NodeCredsCache.php';
 \FOG\Service\NodeCredsCache::write(
     ['nodes' => [], 'targets' => ['3' => ['user' => 'cached-user', 'pass' => 'cached-pass']]],
@@ -501,13 +512,6 @@ if (!$nodeReached) {
     $failures[] = '  node install: replicateItems() never reached the FTP login';
 }
 \FOGTest\Svc::$onNode = false;
-foreach ((array)glob($credsDir . '/*/*') as $f) {
-    @unlink($f);
-}
-foreach ((array)glob($credsDir . '/*') as $d) {
-    @rmdir($d);
-}
-@rmdir($credsDir);
 
 @unlink("$dir/test");
 @rmdir($dir);

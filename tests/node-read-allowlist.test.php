@@ -1,7 +1,7 @@
 <?php
 /**
  * The node read views hold no secret, and the settings allowlist is complete
- * (#2998, ADR 0062). No database.
+ * (#2998, ADR 0063). No database.
  *
  *   1. No allowlisted setting matches a secret name: Route::SENSITIVE_SETTING_PATTERN,
  *      Route::$sensitiveSettings, or /KEY|CIPHER|PASS|SECRET|TOKEN/.

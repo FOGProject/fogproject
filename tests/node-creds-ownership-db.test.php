@@ -1,6 +1,6 @@
 <?php
 /**
- * The nodeCreds operation hands a node only what belongs to it (#2998, ADR 0062).
+ * The nodeCreds operation hands a node only what belongs to it (#2998, ADR 0063).
  *
  * A node gets its own signing key, its own snapin content key, and the FTP
  * login of its push targets. It never gets the key or the content key of any

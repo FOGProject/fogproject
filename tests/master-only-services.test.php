@@ -1,12 +1,12 @@
 <?php
 /**
  * The services that write or read what only the main server owns do nothing on
- * a storage node install (#2998, #2999, ADR 0062).
+ * a storage node install (#2998, #2999, ADR 0063).
  *
  * Source pins: each master-only class sets FOGService::$masterOnly. Behavior,
  * in a child process for each install type (the account the config names is
  * a constant, so one process holds one type):
- *   - masterOnlyHere() is false on a node install and true on the main server;
+ *   - isMainServer() is false on a node install and true on the main server;
  *   - the real run() of a master-only class holds a node install idle before
  *     serviceStart() and serviceRun(), and runs a main server install through;
  *   - the boot file probe and the remote image pass do nothing on a node.
@@ -63,7 +63,7 @@ if ('main' === $mode || 'node' === $mode) {
             exit(0);
         }
     }
-    echo 'HERE=' . (\FOG\Service\FOGService::masterOnlyHere() ? '1' : '0') . "\n";
+    echo 'HERE=' . (\FOG\Service\FOGService::isMainServer() ? '1' : '0') . "\n";
     $probe = \FOG\Service\BootFileProbe::probe(static function ($m) {
     });
     // The fake database has no scope that serves boot files, so the main
@@ -131,7 +131,7 @@ foreach (['ImageSize', 'SnapinHash'] as $name) {
 $main = $run('main');
 $node = $run('node');
 foreach ([
-    'HERE=1' => 'masterOnlyHere() is true on the main server',
+    'HERE=1' => 'isMainServer() is true on the main server',
     'PROBE_IDLE=0' => 'the boot file probe is not idle on the main server',
     'KEEP=7' => 'the remote image pass keeps its staged files on the main server',
     'STARTED' => 'a master-only daemon starts on the main server',
@@ -142,7 +142,7 @@ foreach ([
     }
 }
 foreach ([
-    'HERE=0' => 'masterOnlyHere() is false on a node install',
+    'HERE=0' => 'isMainServer() is false on a node install',
     'PROBE_IDLE=1' => 'the boot file probe writes on a node install',
     'KEEP=' . "\n" => 'the remote image pass reads remote servers on a node install',
 ] as $needle => $why) {

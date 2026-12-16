@@ -1,6 +1,6 @@
 <?php
 /**
- * A storage node reads the database through secret-free views (#2998, ADR 0062).
+ * A storage node reads the database through secret-free views (#2998, ADR 0063).
  *
  * Builds the schema in a scratch database, makes the views with
  * NodeReadSchema::rebuild(), and makes a scratch user that holds SELECT on the
@@ -40,8 +40,9 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
-$tmp = sys_get_temp_dir() . '/fog-nodeviews-' . getmypid();
-@mkdir($tmp . '/pki/node', 0700, true);
+$tmp = (string)tempnam(sys_get_temp_dir(), 'fog-nodeviews-');
+unlink($tmp);
+mkdir($tmp . '/pki/node', 0700, true);
 @mkdir($tmp . '/snapins', 0700, true);
 define('FOG_PKI_DIR', $tmp . '/pki');
 // A storage node install connects as this user (FOGService::isStorageNodeInstall()).
@@ -73,11 +74,19 @@ register_shutdown_function(static function () use ($admin, $nodeDb, $nodeUser, $
     if (getmypid() === $creator) {
         $admin->exec("DROP DATABASE IF EXISTS `$nodeDb`");
         $admin->exec("DROP USER IF EXISTS '$nodeUser'@'%'");
-        foreach ((array)glob($tmp . '/{,*/,*/*/}*', GLOB_BRACE) as $f) {
-            if (is_file($f)) {
-                @unlink($f);
+        // Removes the temporary tree, directories included.
+        $sweep = static function (string $dir) use (&$sweep): void {
+            foreach ((array)scandir($dir) as $name) {
+                if ('.' === $name || '..' === $name) {
+                    continue;
+                }
+                is_dir($dir . '/' . $name) && !is_link($dir . '/' . $name)
+                    ? $sweep($dir . '/' . $name)
+                    : @unlink($dir . '/' . $name);
             }
-        }
+            @rmdir($dir);
+        };
+        $sweep($tmp);
     }
 });
 
@@ -110,7 +119,8 @@ foreach ($settings as $k => $v) {
     $pdo->prepare("INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?)")->execute([$k, $v]);
 }
 $pdo->exec(
-    "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (5, 's5', 'a.bin')"
+    "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`, `sRunWithArgs`)"
+    . " VALUES (5, 's5', 'a.bin', '/pass=hunter2', '-key=abc')"
 );
 $pdo->exec("INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`) VALUES (5, 1)");
 $pdo->exec("INSERT INTO `snapinJobs` (`sjID`, `sjHostID`) VALUES (1, 1)");
@@ -168,6 +178,11 @@ $t->check(
     '' === $h['hostADPass'] && '' === $h['hostProductKey'] && '' === $h['hostPubKey'] && '' === $h['hostSecToken']
 );
 $t->check('the host name is there', 'h1' === $h['hostName']);
+$sn = $node->query('SELECT * FROM `snapins` WHERE `sID` = 5')->fetch(\PDO::FETCH_ASSOC);
+$t->check(
+    'the snapin arguments an admin typed are empty in the view, the name is there',
+    '' === $sn['sArgs'] && '' === $sn['sRunWithArgs'] && 's5' === $sn['sName']
+);
 $keys = $node->query('SELECT `settingKey` FROM `globalSettings`')->fetchAll(\PDO::FETCH_COLUMN);
 $t->check('the settings view shows the allowlisted key', in_array('FOG_WEB_HOST', $keys, true) && in_array('MULTICASTSLEEPTIME', $keys, true));
 foreach (['FOG_STORAGENODE_MYSQLPASS', 'FOG_NODE_API_KEY', 'FOG_AGENT_CONTENT_SECRET', 'FOG_TFTP_FTP_PASSWORD', 'FOG_API_TOKEN_SALT'] as $k) {
@@ -267,6 +282,8 @@ $probe('image and snapin items with their group links', function () {
     (new \FOG\Items\Snapin(5))->get('storagegroups');
 });
 $probe('group master row and pull eligibility', function () {
+    // Called by name: other tests declare stub StorageNode classes in this
+    // namespace, and phpstan's tests pass sees those, not the real class.
     $node = \FOG\Items\StorageNode::class;
     call_user_func([$node, 'groupMasterRow'], 1, [\FOG\Net\ContentToken::class, 'rows']);
     call_user_func([$node, 'pullEligible'], 2, 10, [\FOG\Net\ContentToken::class, 'rows']);

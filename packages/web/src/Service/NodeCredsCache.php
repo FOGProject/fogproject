@@ -14,11 +14,11 @@
 namespace FOG\Service;
 
 /**
- * A storage node reads the database through views with no secret (ADR 0062),
+ * A storage node reads the database through views with no secret (ADR 0063),
  * so it asks the main server for its own secrets with the signed operation
  * nodeCreds (FOG\Net\NodeCreds) and keeps the answer in one file:
- * <FOG_PKI_DIR>/node-creds/creds.json, mode 0600, owned by the web user (the
- * owner of the web tree) so the web endpoints can read it. The daemons, which
+ * <FOG_PKI_DIR>/node-creds/creds.json, mode 0640 in the group of the web tree
+ * (directory 0750), so the web endpoints can read it. The daemons, which
  * can sign, write it. The file holds:
  *
  *   nodes:   the node records of this machine, each with its own signing key
@@ -44,6 +44,13 @@ class NodeCredsCache
      * @var int
      */
     const MAX_AGE = 300;
+
+    /**
+     * The refresh states already logged, by state.
+     *
+     * @var array
+     */
+    private static $_logged = [];
 
     /**
      * The cache file.
@@ -126,8 +133,10 @@ class NodeCredsCache
     }
 
     /**
-     * Writes the file: mode 0600, owned by the owner of the web tree when
-     * this process is root. The write is atomic.
+     * Writes the file: mode 0640 in the group of the web tree, in a 0750
+     * directory of that group, so the web server can read it. The owner is
+     * the owner of the web tree when this process is root. The write is
+     * atomic.
      *
      * @param array       $creds The nodes and targets of the answer.
      * @param int         $now   The unix time.
@@ -154,14 +163,22 @@ class NodeCredsCache
         }
         $root = function_exists('posix_geteuid') && 0 === posix_geteuid();
         $dir = dirname($file);
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true)) {
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
             return false;
         }
+        // The web server reads the file through the group of the web tree
+        // (the installer owns that tree as <service user>:<web group>), so the
+        // directory is 0750 and the file 0640 in that group. Other users get
+        // nothing. chgrp() works for a member of the group, so a daemon that is
+        // not root still sets it.
+        @chmod($dir, 0750);
         if ($root && $uid >= 0) {
             @chown($dir, $uid);
+        }
+        if ($gid >= 0) {
             @chgrp($dir, $gid);
         }
-        $old = umask(0177);
+        $old = umask(0137);
         $tmp = $file . '.tmp' . getmypid();
         $ok = false !== file_put_contents($tmp, (string)json_encode($doc, JSON_UNESCAPED_SLASHES));
         umask($old);
@@ -169,9 +186,11 @@ class NodeCredsCache
             @unlink($tmp);
             return false;
         }
-        @chmod($tmp, 0600);
+        @chmod($tmp, 0640);
         if ($root && $uid >= 0) {
             @chown($tmp, $uid);
+        }
+        if ($gid >= 0) {
             @chgrp($tmp, $gid);
         }
         if (!@rename($tmp, $file)) {
@@ -222,7 +241,18 @@ class NodeCredsCache
             return;
         }
         try {
-            self::refresh(new NodeReportClient([]), $now);
+            $state = self::refresh(new NodeReportClient([]), $now);
+            // One line for each state, once for the process: a refusal or
+            // an old main server stays quiet after that.
+            if ('ok' !== $state && !isset(self::$_logged[$state])) {
+                self::$_logged[$state] = true;
+                FOGService::outall(
+                    ' * ' . sprintf(
+                        _('The node credentials were not fetched from the main server (%s)'),
+                        $state
+                    )
+                );
+            }
         } catch (\Throwable $e) {
             FOGService::outall(' * ' . $e->getMessage());
         }

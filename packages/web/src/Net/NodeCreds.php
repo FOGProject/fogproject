@@ -17,7 +17,7 @@ use FOG\Agent\Snapins;
 use FOG\Base\FOGBase;
 
 /**
- * The signed operation nodeCreds of NodeReportEndpoint (ADR 0062). A storage
+ * The signed operation nodeCreds of NodeReportEndpoint (ADR 0063). A storage
  * node reads the database through views that hold no secret, so the few
  * secrets it needs come from the main server, one signed request at a time,
  * and only the ones that belong to it:
@@ -114,14 +114,9 @@ class NodeCreds extends FOGBase
     private static function _targets(array $nodes): array
     {
         $db = self::$DB->link();
-        $marks = implode(',', array_fill(0, count($nodes), '?'));
-        $st = $db->prepare(
-            'SELECT DISTINCT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
-            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'"
-        );
-        $st->execute(array_values($nodes));
-        $groups = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
-        $st->closeCursor();
+        // The groups a node of N is the enabled master of: one query, shared
+        // with the target rule of NodeReportOps.
+        $groups = NodeReportOps::masteredGroups($nodes);
         if (count($groups) < 1) {
             return [];
         }

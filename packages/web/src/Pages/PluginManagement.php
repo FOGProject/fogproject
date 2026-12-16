@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Db\NodeReadSchema;
 use FOG\Items\Plugin;
 use FOG\Managers\PluginManager;
 use FOG\Router\HTTPResponseCodes;
@@ -663,8 +664,6 @@ class PluginManagement extends FOGPage
                 $serverFault = true;
                 throw new \Exception(_('Install plugins failed!'));
             }
-            // A plugin step can add a column to a table a node reads (#2998).
-            \FOG\Db\NodeReadSchema::rebuildQuietly(self::$DB->link());
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'PLUGIN_INSTALL_SUCCESS';
             $msg = json_encode(
@@ -943,7 +942,9 @@ class PluginManagement extends FOGPage
                 $serverFault = true;
                 throw new \Exception(_('Uninstall plugins failed!'));
             }
-            \FOG\Db\NodeReadSchema::rebuildQuietly(self::$DB->link());
+            // An uninstall runs the plugin's own removal, which is not a
+            // schema step of installdb(): rebuild once here.
+            NodeReadSchema::rebuildQuietly(self::$DB->link());
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'PLUGIN_UNINSTALL_SUCCESS';
             $msg = json_encode(

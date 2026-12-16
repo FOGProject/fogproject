@@ -68,7 +68,15 @@ the scheduler, the status page and `content.php`.
   runner, retention runner, network service runner, file deleter, image size
   scanner, snapin hash scanner and ping hosts set `FOGService::$masterOnly`. On
   a node install `run()` holds them idle with no database connection. The boot
-  file probe and the remote image pass check `FOGService::masterOnlyHere()`.
+  file probe and the remote image pass check `FOGService::isMainServer()`.
+- **D10. A node asks the main server about a transfer grant.** The views hold
+  no token, user or role table, so a node cannot run the check of an image
+  transfer (ADR 0055). It sends the signed operation `transferCheck{token,
+  image}`. The main server finds the unexpired grant, requires that its serving
+  node is a record of the signing key, runs the check, and answers `allowed`.
+  No answer is a denial. The installer fetches `nodeCreds` right after the
+  report key is enrolled, so a new node holds its own key before its first
+  daemon pass.
 
 ## Gaps
 

@@ -15,7 +15,7 @@ namespace FOG\Db;
 
 /**
  * A storage node connects as `fogstorage` and holds SELECT on one database,
- * `<db>_node`, and nothing on `<db>` (ADR 0062). That database holds one view
+ * `<db>_node`, and nothing on `<db>` (ADR 0063). That database holds one view
  * for each table in TABLES. A view has the table's name and every column of
  * it, so the node's queries run unchanged. A secret column is returned as an
  * empty string (MASK, and any column that SECRET_PATTERN matches). The
@@ -108,14 +108,14 @@ class NodeReadSchema
         'schemaVersion' => 'The schema version: the router reads whether the schema is current',
         'hostAutoLogOut' => 'The host record load joins it',
         'inventory' => 'The host record load joins it',
-        'powerManagement' =>'The power tasks the scheduler sends',
+        'powerManagement' => 'The power tasks the scheduler sends',
         'groupPowerManagement' => 'The group power tasks the scheduler sends',
         'sites' => 'The site scope the router reads for every list',
         'siteUserMembers' => 'The site scope of the router (user ids only)',
         'siteUserGroupMembers' => 'The site scope of the router (user group ids only)',
         'siteHostMembers' => 'The site scope of the router (host ids only)',
         'siteGroupMembers' => 'The site scope of the router (group ids only)',
-        'hookEvents' =>'The hook event names the router reads',
+        'hookEvents' => 'The hook event names the router reads',
         'architectures' => 'The architecture of an image (joined by the image load)',
     ];
     /**
@@ -125,6 +125,12 @@ class NodeReadSchema
      */
     const MASK = [
         'nfsGroupMembers' => ['ngmPass', 'ngmKey'],
+        // Arguments an admin types: they can hold a secret (a license key, a
+        // password for an installer). Only the host agent endpoints on the
+        // main server read them (Snapins::queue(), SoftwareSet::desired());
+        // no node-side code does.
+        'snapins' => ['sArgs', 'sRunWithArgs'],
+        'software' => ['swArgs'],
         'hosts' => [
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
@@ -146,8 +152,8 @@ class NodeReadSchema
         'contentTransfers.ctAPITokenID' => 'The id of a token, not the token',
         'snapins.sHash' => 'The checksum of the snapin file. The replicator compares it',
         'schemaSteps.ssHash' => 'The hash of a schema step source. The router compares it',
-        'globalSettings.settingKey' =>'The name of the setting, not a key',
-        'tasks.taskPassreset' =>'A flag of the task, not a password',
+        'globalSettings.settingKey' => 'The name of the setting, not a key',
+        'tasks.taskPassreset' => 'A flag of the task, not a password',
         'tasks.taskBypassBitlocker' => 'A flag of the task, not a password',
     ];
     /**
@@ -183,10 +189,17 @@ class NodeReadSchema
      * @var array
      */
     const HELD = [
-        'FOG_STORAGENODE_MYSQLPASS' => 'The storage password. A node pull is signed with the puller key (ADR 0062)',
+        'FOG_STORAGENODE_MYSQLPASS' => 'The storage password. A node pull is signed with the puller key (ADR 0063)',
         'FOG_AGENT_CONTENT_SECRET' => 'The root of the snapin content keys. A node gets its own derived key (nodeCreds)',
         'FOG_NODE_API_KEY' => 'The shared signing key. A node checks a signature with its own key (nodeCreds)',
     ];
+
+    /**
+     * The error text of the last failed rebuildQuietly().
+     *
+     * @var string
+     */
+    private static $_lastError = '';
 
     /**
      * The name of the node database for a database.
@@ -331,6 +344,7 @@ class NodeReadSchema
      */
     public static function rebuildQuietly(?\PDO $pdo): bool
     {
+        self::$_lastError = '';
         if (null === $pdo) {
             return false;
         }
@@ -338,8 +352,20 @@ class NodeReadSchema
             self::rebuild($pdo);
             return true;
         } catch (\Throwable $e) {
+            self::$_lastError = $e->getMessage();
             error_log('FOG node views: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * The error text of the last rebuildQuietly() that failed, so a caller
+     * that must show it (the schema deploy) can. '' when it did not fail.
+     *
+     * @return string
+     */
+    public static function lastError(): string
+    {
+        return self::$_lastError;
     }
 }
