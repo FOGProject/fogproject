@@ -23,9 +23,10 @@ FOG Project is an open-source network imaging and endpoint management system. It
 
 ## Feature development order
 
-**All work lands on `dev-branch`.** 1.6.0 shipped on `stable`, so `dev-branch`
-is now the 1.6 patch line. Base every branch and every pull request on it,
-for features and fixes alike. Do not port anything to `working-1.6`.
+**All work lands on `dev-branch`.** `dev-branch` is the patch line for the
+release on `stable`. It is not tied to one version: after 1.6.0 it carried
+1.6.x, and it now carries 1.7.x. Base every branch and every pull request on
+it, for features and fixes alike. Do not port anything to `working-1.6`.
 
 `working-1.6` is frozen. The `working-1.6: frozen after 1.6.0` ruleset
 refuses every update to it, with no bypass. It is deleted once the FOGUpdater
