@@ -192,8 +192,8 @@ class WinpeMedia extends FOGController
      */
     public function lockFiles(): ?string
     {
-        $name = 'fog_winpe_media_' . (int)$this->get('id');
         try {
+            $name = $this->lockName();
             $q = self::$DB->link()->prepare('SELECT GET_LOCK(?, ?)');
             $q->execute([$name, (int)self::$lockSeconds]);
             $got = $q->fetchColumn();
@@ -203,6 +203,37 @@ class WinpeMedia extends FOGController
             return null;
         }
         return '1' === (string)$got ? $name : null;
+    }
+    /**
+     * The advisory lock name for this media.
+     *
+     * GET_LOCK names are server-wide and ids restart in every database, so
+     * the name carries the database: two FOG databases on one MySQL server
+     * do not block each other. MySQL limits a name to 64 characters.
+     *
+     * @return string
+     */
+    public function lockName(): string
+    {
+        $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
+        $name = 'fog_winpe_media.' . $db . '.' . (int)$this->get('id');
+        return strlen($name) > 64 ? 'fog_winpe_media.' . md5($name) : $name;
+    }
+    /**
+     * Whether this media's row is still in the table.
+     *
+     * Read under the lock: a delete that finished first leaves no row, and a
+     * store must not then put files back with nothing to name them.
+     *
+     * @return bool
+     */
+    public function rowExists(): bool
+    {
+        $q = self::$DB->link()->prepare('SELECT 1 FROM `winpeMedia` WHERE `wpmID` = ?');
+        $q->execute([(int)$this->get('id')]);
+        $found = false !== $q->fetchColumn();
+        $q->closeCursor();
+        return $found;
     }
     /**
      * Frees what lockFiles() took.
@@ -312,25 +343,26 @@ class WinpeMedia extends FOGController
                 return false;
             }
             try {
-                $session = WinpeStore::transport();
-                $gone = WinpeStore::remove(
-                    $session,
-                    WinpeStore::baseDir(),
-                    $id
-                );
-            } catch (\Throwable $e) {
-                self::error('WinPE media delete: ' . $e->getMessage());
-            }
-            if (null !== $session) {
-                $session->close();
-            }
-            if (!$gone) {
+                try {
+                    $session = WinpeStore::transport();
+                    $gone = WinpeStore::remove(
+                        $session,
+                        WinpeStore::baseDir(),
+                        $id
+                    );
+                } catch (\Throwable $e) {
+                    self::error('WinPE media delete: ' . $e->getMessage());
+                }
+                if (null !== $session) {
+                    $session->close();
+                }
+                if (!$gone) {
+                    return false;
+                }
+                return parent::destroy($key);
+            } finally {
                 self::unlockFiles($lock);
-                return false;
             }
-            $done = parent::destroy($key);
-            self::unlockFiles($lock);
-            return $done;
         }
         return parent::destroy($key);
     }

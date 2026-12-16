@@ -309,6 +309,13 @@ class WinpeManagement extends FOGPage
             );
         }
         try {
+            // A delete that held the lock first has removed the row and the
+            // folder. Storing now would leave files with no row to name them.
+            if (!$media->rowExists()) {
+                throw new \RuntimeException(
+                    _('This WinPE media was deleted. Its files were not stored.')
+                );
+            }
             $this->_storeFilesLocked($media, $files, $described);
         } finally {
             WinpeMedia::unlockFiles($lock);

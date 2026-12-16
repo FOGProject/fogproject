@@ -28,6 +28,9 @@
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php.
  *
+ * FOG_TEST_SERIAL: holds a server-wide advisory lock (GET_LOCK) on a second
+ * connection to prove a held lock refuses a store and a delete.
+ *
  * Usage: php tests/winpe-media-db.test.php
  * Exit status 0 = pass, 1 = fail.
  *
@@ -332,7 +335,14 @@ $other = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 WinpeMedia::$lockSeconds = 0;
-$held = $other->query("SELECT GET_LOCK('fog_winpe_media_" . $id . "', 0)")->fetchColumn();
+$lockName = (new WinpeMedia($id))->lockName();
+$t->check('the lock name carries the database', false !== strpos($lockName, '.fog_named_' . getmypid() . '.'));
+$lockQ = static function (string $fn) use ($other, $lockName) {
+    $q = $other->prepare('SELECT ' . $fn . '(?' . ('GET_LOCK' === $fn ? ', 0' : '') . ')');
+    $q->execute([$lockName]);
+    return $q->fetchColumn();
+};
+$held = $lockQ('GET_LOCK');
 $t->check('the second connection holds the media lock', '1' === (string)$held);
 $beforeLocked = $row($id);
 $filesLocked = $fakeL->files();
@@ -347,10 +357,10 @@ $t->check('a refused store leaves the row as it was', $beforeLocked === $row($id
 $t->check('a refused store leaves the files as they were', $filesLocked === $fakeL->files());
 $t->check('a delete while another change holds the lock keeps the row', false === (new WinpeMedia($id))->destroy() && [] !== $row($id));
 $t->check('a refused delete keeps the files', $filesLocked === $fakeL->files());
-$other->query("SELECT RELEASE_LOCK('fog_winpe_media_" . $id . "')");
+$lockQ('RELEASE_LOCK');
 $fakeL->onRename = null;
 $t->check('a store releases the lock it took', null === $runStore(new WinpeMedia($id), $set2)
-    && '1' === (string)$other->query("SELECT IS_FREE_LOCK('fog_winpe_media_" . $id . "')")->fetchColumn());
+    && '1' === (string)$lockQ('IS_FREE_LOCK'));
 $other = null;
 WinpeMedia::$lockSeconds = 5;
 
@@ -381,10 +391,23 @@ WinpeStore::useTransport(static function () use ($fakeClean) {
     return $fakeClean;
 });
 WinpeStore::install($fakeClean, $base, $id, $set1);
+// The edit page's object, loaded before the delete.
+$stale = new WinpeMedia($id);
 $gone = (new WinpeMedia($id))->destroy();
 $t->check('a delete with a working host removes the row', false !== $gone && [] === $row($id));
 $t->check('a delete removes the folder from the host', [] === $fakeClean->files());
 $t->check('a delete closed its session', true === $fakeClean->closed);
+$t->check('a delete released the lock', '1' === (string)$lockQ('IS_FREE_LOCK'));
+
+// --- a store that runs after a delete puts nothing back ------------------------
+// The edit page loaded the row; a delete then won the lock and removed it.
+$fakeAfter = new WinpeFakeTransport();
+WinpeStore::useTransport(static function () use ($fakeAfter) {
+    return $fakeAfter;
+});
+$err = $runStore($stale, $set1);
+$t->check('a store after a delete is refused: ' . (string)$err, null !== $err && false !== stripos($err, 'deleted'));
+$t->check('a store after a delete writes no file', [] === $fakeAfter->files() && [] === $fakeAfter->dirs());
 
 WinpeStore::useTransport(null);
 $t->finish();
