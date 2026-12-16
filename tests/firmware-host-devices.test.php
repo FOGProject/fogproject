@@ -114,7 +114,7 @@ $decisions = [
 // a model that says 'none', host 13 holds no model, host 20 holds a model
 // with the global setting ''.
 \FOG\Base\FOGBase::$settingsCacheTTL = 0;
-$world = new stdClass();
+$world = new \stdClass();
 $world->mode = 'off';
 $world->policies = [12 => 'none', 20 => ''];
 
