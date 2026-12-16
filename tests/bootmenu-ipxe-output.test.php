@@ -718,6 +718,103 @@ $checks = [
         'refuteLine' => ['[fd00::2]:/images/ storageip=[', '\\['],
     ],
     /*
+     * #2906: a storage node renders the menu over http for a web host that
+     * is ANOTHER machine (the main server). When the database names that
+     * address as an enabled storage node with a stored tlsPin, the kernel
+     * line gives FOS https and that pin. Only the kernel line moves: fog-ip
+     * and boot-url keep the request's scheme.
+     */
+    'a remote web host that is a storage node with a pin gets https and fogpin' => [
+        'scenario' => array_merge(
+            $scenarios['task-deploy'],
+            [
+                'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+                'extraStorageNodes' => [
+                    [
+                        'id' => 7,
+                        'name' => 'Main',
+                        'ip' => '192.0.2.7',
+                        'path' => '/images/',
+                        'isEnabled' => 1,
+                        'isMaster' => 0,
+                        'storagegroupID' => 1,
+                        'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+                    ],
+                ],
+            ]
+        ),
+        'expectLine' => [
+            'web=https://192.0.2.7/fog/ fogpin=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+            'set fog-ip 192.0.2.7',
+        ],
+        'refuteLine' => ['web=http://192.0.2.7'],
+    ],
+    // A disabled row at the web host, with a different valid pin, is never
+    // trusted: only the enabled row's pin reaches the kernel line.
+    'a disabled node row beside the enabled one gives only the enabled pin' => [
+        'scenario' => array_merge(
+            $scenarios['task-deploy'],
+            [
+                'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+                'extraStorageNodes' => [
+                    [
+                        'id' => 7, 'name' => 'Main', 'ip' => '192.0.2.7',
+                        'path' => '/images/', 'isEnabled' => 1, 'isMaster' => 0,
+                        'storagegroupID' => 1,
+                        'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+                    ],
+                    [
+                        'id' => 8, 'name' => 'Old', 'ip' => '192.0.2.7',
+                        'path' => '/images/', 'isEnabled' => 0, 'isMaster' => 0,
+                        'storagegroupID' => 1,
+                        'tlsPin' => 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=',
+                    ],
+                ],
+            ]
+        ),
+        'expectLine' => [
+            'web=https://192.0.2.7/fog/ fogpin=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        ],
+        'refuteLine' => ['BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB='],
+    ],
+    'a node row that is only disabled gives http and no fogpin' => [
+        'scenario' => array_merge(
+            $scenarios['task-deploy'],
+            [
+                'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+                'extraStorageNodes' => [
+                    [
+                        'id' => 8, 'name' => 'Old', 'ip' => '192.0.2.7',
+                        'path' => '/images/', 'isEnabled' => 0, 'isMaster' => 0,
+                        'storagegroupID' => 1,
+                        'tlsPin' => 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=',
+                    ],
+                ],
+            ]
+        ),
+        'expectLine' => ['web=http://192.0.2.7/fog/'],
+        'refuteLine' => ['fogpin=', 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB='],
+    ],
+    // A pinned row at ANOTHER address is not the web host's pin.
+    'a pinned node row at another address gives http and no fogpin' => [
+        'scenario' => array_merge(
+            $scenarios['task-deploy'],
+            [
+                'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+                'extraStorageNodes' => [
+                    [
+                        'id' => 9, 'name' => 'Elsewhere', 'ip' => '192.0.2.8',
+                        'path' => '/images/', 'isEnabled' => 1, 'isMaster' => 0,
+                        'storagegroupID' => 1,
+                        'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+                    ],
+                ],
+            ]
+        ),
+        'expectLine' => ['web=http://192.0.2.7/fog/'],
+        'refuteLine' => ['fogpin=', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='],
+    ],
+    /*
      * The three sites the tasking check above does not reach. _booturl feeds
      * every 'chain -ar .../fog/service/' line. _storage outside a tasking is
      * the sysinfo kernel line. falseTasking() builds its own storage path.

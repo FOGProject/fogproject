@@ -268,14 +268,18 @@ class UbootBootMenu extends BootMenuBase
          * is an iPXE variable and U-Boot would pass the four literal
          * characters '${se' onward to the kernel.
          */
+        // The kernel line's web= and fogpin= only (#2906): a storage node that
+        // renders this menu over http gives FOS https and the main server's
+        // stored pin for the web host.
+        list($kernelWeb, $kernelPin) = FosTlsPin::kernelWeb($web);
         $this->_kernel = sprintf(
             'loglevel=%s root=/dev/ram0 rw ramdisk_size=%s%sweb=%s%s '
             . 'consoleblank=0%srootfstype=ext4%s%s %s',
             $kernelLogLevel,
             $kernelRamDisk,
             strlen($keymap) ? sprintf(' keymap=%s ', $keymap) : ' ',
-            $web,
-            FosTlsPin::arg($web),
+            $kernelWeb,
+            $kernelPin,
             $kernelDebug ? ' debug ' : ' ',
             $kernelArgs ? sprintf(' %s', self::stripContentArgs($kernelArgs)) : '',
             (
