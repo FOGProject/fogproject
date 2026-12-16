@@ -54,6 +54,9 @@ class FosTlsPin
      *
      * Plain http has no key to pin.
      *
+     * This is the local-pin-only form, kept for its test. The kernel line
+     * uses kernelWeb().
+     *
      * @param string $web the web= URL the kernel line carries
      *
      * @return string ' fogpin=<base64>' or ''
@@ -65,6 +68,127 @@ class FosTlsPin
             return '';
         }
         return ' fogpin=' . $local;
+    }
+
+    /**
+     * The web= URL and the fogpin= argument for the FOS kernel line.
+     *
+     * The boot menus use this, not arg(), for the kernel line. A storage
+     * node renders the menu for a host too, and it follows the scheme of the
+     * request it got (http, from the node's default.ipxe), and arg() pins
+     * only a web host on THIS machine. So a node's kernel line carried
+     * web=http://<main server>/ and no pin, and FOS refused to fetch the
+     * scripts it runs as root (#2906). When the web host is another machine
+     * that the database names as a storage node with a stored tlsPin, the
+     * line now gets https and that pin, as the main server's own line does.
+     *
+     * Trust: the pin is the one the main server stored for that node. It is
+     * given only when all hold: the host is an IP literal (a name can resolve
+     * differently here and on the master, as in Service/MasterPin), not an
+     * address on this machine (localPin() handles that), not loopback, and
+     * enabled node rows at that address (compared as packed addresses, so
+     * IPv6 spellings match) give exactly ONE distinct stored pin of the right
+     * shape. Anything else returns the URL unchanged and no pin.
+     *
+     * @param string $web the web= URL the kernel line would carry
+     * @param array  $io  seams: isLocal(ip), localPin(url), nodePins(ip)
+     *
+     * @return array [the web= URL, ' fogpin=<base64>' or '']
+     */
+    public static function kernelWeb($web, array $io = []): array
+    {
+        $io += self::_kernelWebIo();
+        $web = (string)$web;
+        $local = (string)$io['localPin']($web);
+        if ('' !== $local) {
+            return [$web, ' fogpin=' . $local];
+        }
+        $parts = parse_url($web);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return [$web, ''];
+        }
+        $host = trim($parts['host'], '[]');
+        if (!filter_var($host, FILTER_VALIDATE_IP)
+            || self::isLoopback($host)
+            || $io['isLocal']($host)
+        ) {
+            return [$web, ''];
+        }
+        $pins = [];
+        foreach ((array)$io['nodePins']($host) as $pin) {
+            if (self::isPin($pin)) {
+                $pins[$pin] = true;
+            }
+        }
+        if (1 !== count($pins)) {
+            return [$web, ''];
+        }
+        $url = 'https://'
+            . (false !== strpos($host, ':') ? "[$host]" : $host)
+            . (isset($parts['port']) ? ':' . (int)$parts['port'] : '')
+            . ($parts['path'] ?? '');
+        return [$url, ' fogpin=' . key($pins)];
+    }
+
+    /**
+     * The default seams of kernelWeb().
+     *
+     * nodePins() reads ENABLED storage node rows whose ip is the same
+     * address (inet_pton, so spellings of one IPv6 address match) and returns
+     * their stored tlsPin values.
+     *
+     * @return array
+     */
+    private static function _kernelWebIo(): array
+    {
+        return [
+            'isLocal' => function (string $ip): bool {
+                return self::isLocalAddress($ip);
+            },
+            'localPin' => function (string $url): string {
+                return self::localPin($url);
+            },
+            'nodePins' => function (string $ip): array {
+                $want = inet_pton($ip);
+                $pins = [];
+                $rows = \FOG\Router\Route::getList(
+                    'storagenode',
+                    ['isEnabled' => 1]
+                );
+                foreach ((array)$rows as $row) {
+                    $have = @inet_pton(trim((string)($row->ip ?? ''), '[]'));
+                    // The isEnabled re-check stays: the trust decision must not
+                    // widen if the getList filter above is ever loosened.
+                    if (false === $have
+                        || $have !== $want
+                        || '1' !== (string)($row->isEnabled ?? '')
+                    ) {
+                        continue;
+                    }
+                    $pins[] = (string)($row->tlsPin ?? '');
+                }
+                return $pins;
+            },
+        ];
+    }
+
+    /**
+     * Whether an IP literal is loopback: 127.0.0.0/8 or ::1.
+     *
+     * @param string $ip an IP literal
+     *
+     * @return bool
+     */
+    public static function isLoopback(string $ip): bool
+    {
+        $bin = inet_pton($ip);
+        if (false === $bin) {
+            return false;
+        }
+        if (4 === strlen($bin)) {
+            return 127 === ord($bin[0]);
+        }
+        return inet_pton('::1') === $bin;
     }
 
     /**

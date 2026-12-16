@@ -153,6 +153,20 @@ $scenarios = [
         'storageNodeIp' => 'fd00::2',
         'host' => ['id' => 1, 'name' => 'pi4', 'task' => $deployTask],
     ],
+    // #2906: the web host is another machine that is an enabled storage node
+    // with a stored pin: the append line gets https and fogpin=.
+    'task-deploy-remote-node-pin' => [
+        'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+        'extraStorageNodes' => [
+            [
+                'id' => 7, 'name' => 'Main', 'ip' => '192.0.2.7',
+                'path' => '/images/', 'isEnabled' => 1, 'isMaster' => 0,
+                'storagegroupID' => 1,
+                'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+            ],
+        ],
+        'host' => ['id' => 1, 'name' => 'pi4', 'task' => $deployTask],
+    ],
     // Host kernelArgs reach the append line, same as they do under iPXE.
     'host-kernel-args' => [
         'host' => [
@@ -286,6 +300,9 @@ $expect = [
         'web=http://[fd00::1]/fog/',
         'storage=[fd00::2]:/images/',
         'storageip=fd00::2',
+    ],
+    'task-deploy-remote-node-pin' => [
+        'web=https://192.0.2.7/fog/ fogpin=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     ],
     'task-capture' => ['type=up'],
     'task-memtest' => ['localboot 0', 'FOG ships no ARM build'],

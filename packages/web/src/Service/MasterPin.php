@@ -58,7 +58,7 @@ class MasterPin extends FOGBase
         foreach ($nodes as $node) {
             $ip = trim((string)($node->ip ?? ''));
             if (!filter_var($ip, FILTER_VALIDATE_IP)
-                || self::isLoopback($ip)
+                || FosTlsPin::isLoopback($ip)
                 || !$io['isLocal']($ip)
             ) {
                 continue;
@@ -85,24 +85,6 @@ class MasterPin extends FOGBase
             }
         }
         return $written;
-    }
-    /**
-     * Whether an address is a loopback address: 127.0.0.0/8 or ::1.
-     *
-     * @param string $ip an IP literal
-     *
-     * @return bool
-     */
-    public static function isLoopback(string $ip): bool
-    {
-        $bin = inet_pton($ip);
-        if (false === $bin) {
-            return false;
-        }
-        if (4 === strlen($bin)) {
-            return 127 === ord($bin[0]);
-        }
-        return inet_pton('::1') === $bin;
     }
     /**
      * The default seams: this machine's addresses, the served key, a
