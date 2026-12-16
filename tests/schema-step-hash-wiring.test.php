@@ -13,8 +13,10 @@
  *   - indexPost() stores the labels of the range it applied
  *     ($start < label <= $lastApplied) and the changed labels, nothing else;
  *   - 'stepCheck' is in the success reply and in the error reply;
- *   - the 204 "Update not required" reply is skipped when there is a
- *     warning, because a 204 drops the body that carries it;
+ *   - the "Update not required" reply is skipped when there is a warning,
+ *     so the warning goes out with the full success reply;
+ *   - that reply is a 200, not a 204: a 204 has no body, so the page showed
+ *     a red "Bad Response" toast in place of the message (#2983);
  *   - index() (the GUI page) only reads.
  *
  * PHP version 7.4+
@@ -165,11 +167,17 @@ $t->check(
         && !preg_match('/_recordSteps\([^;]*\)\s*\{\s*\$errors\[\]/', $post)
 );
 $t->check(
-    'the 204 "Update not required" reply is guarded by an empty warning list',
+    'the "Update not required" reply is guarded by an empty warning list',
     (bool)preg_match(
         '/!\$hasWork\s*&&\s*\$seeded\s*<\s*1\s*&&\s*empty\(\$warnings\)/',
         $post
     )
+);
+// #2983: a 204 has no body. The page then showed a red "Bad Response" toast
+// in place of the message.
+$t->check(
+    'the "Update not required" reply is a 200 that carries its message',
+    false === strpos($post, 'HTTP_NO_CONTENT')
 );
 
 // 'stepCheck' and 'warnings' in the success reply and in the error reply.
