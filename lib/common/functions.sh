@@ -8479,8 +8479,11 @@ _installNodeWebCert() {
         # node's own self-signed leaf, so without this Apache served the
         # master's leaf under the node's own Web CA (#2911), and nginx held the
         # old leaf beside the new key. renewal-helper does the same after its
-        # own _requestNodeCert.
-        _writeWebChainFiles
+        # own _requestNodeCert. Only when the returned chain verifies the leaf:
+        # a rebuild that finds no issuer removes .webChain.pem, which the
+        # vhost still names, and the reload below would then fail.
+        openssl verify -no_check_time -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1 \
+            && _writeWebChainFiles
         echo "Done"
         # The vhost already points at these paths, so a reload is all that is
         # needed -- and is needed, or the node keeps serving the old

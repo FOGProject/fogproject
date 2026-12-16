@@ -130,6 +130,26 @@ servesMasterChain && ok "first install: the issued leaf is served with the maste
 [[ ${PKI_web_trust_chain} == "$nodechain" ]] && ok "and the trust chain names the master's chain" \
     || bad "and the trust chain names the master's chain (got ${PKI_web_trust_chain})"
 
+# --- a returned chain that does not verify the leaf leaves the files alone ---
+# The vhost names .webChain.pem, so removing it would fail the reload.
+cp "$fx/self.key" "$PKI_web_vhost_key"
+cp "$fx/self.pem" "$PKI_web_vhost_cert"
+rm -f "$nodechain"
+PKI_web_trust_chain="$fx/node-chain.pem"
+PKI_web_ca_cert="$fx/node-webca.pem"
+_writeWebChainFiles >/dev/null 2>&1
+_requestNodeCert() {
+    cp "$fx/issued.key" "$2" && cp "$fx/issued.pem" "$3" && cp "$fx/node-chain.pem" "$4"
+}
+_installNodeWebCert >/dev/null 2>&1
+[[ -s $leafdir/.webChain.pem ]] && ok "a chain that does not verify the leaf keeps .webChain.pem" \
+    || bad "a chain that does not verify the leaf keeps .webChain.pem"
+# Back to the good answer for the cases below.
+_requestNodeCert() {
+    cp "$fx/issued.key" "$2" && cp "$fx/issued.pem" "$3" && cp "$fx/master-chain.pem" "$4"
+}
+_installNodeWebCert >/dev/null 2>&1
+
 # --- re-install: createSSLCA runs with .fogsettings naming the node's chain --
 rm -f "$leafdir/.webChain.pem" "$leafdir/.webFullChain.pem"
 PKI_web_trust_chain="$fx/node-chain.pem"
