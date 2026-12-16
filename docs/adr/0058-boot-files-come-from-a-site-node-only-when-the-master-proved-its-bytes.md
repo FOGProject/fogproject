@@ -84,6 +84,13 @@ did not vouch for is a worse failure: the client runs it.
   scheme.
 - **D11. One file name rule.** `SiteBootFiles::validName()` is the only
   definition: one path segment of plain characters, with no `..`.
+  There is one exception (#2914): a WinPE media file is named
+  `winpe/<id>/<file>`, because three media can hold files with the same name.
+  `SiteBootFiles::winpeName()` is the only rule for that name: a decimal id
+  from 1 to 2147483647 with no leading zero, and one of `bcd`, `boot.sdi` or
+  `boot.wim`. `winpeFileName()` is the only builder. `validName()` still
+  refuses every name with a slash. `urlPath()` encodes each segment of an
+  accepted name, so the probe asks for the slash name as a real path.
 
 ## Known gaps
 

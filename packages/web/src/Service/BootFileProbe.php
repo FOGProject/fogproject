@@ -16,9 +16,11 @@ namespace FOG\Service;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\WinpeMedia;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Net\SiteBootFiles;
+use FOG\Util\WinpeStore;
 
 /**
  * Proves, for each site node of a scope that serves boot files, which FOS
@@ -416,6 +418,45 @@ class BootFileProbe extends FOGBase
                 'size' => (int)$info['size'],
             ];
         }
+        return $out + self::_wantedWinpe();
+    }
+
+    /**
+     * The three files of each complete WinPE media that a menu entry uses
+     * (#2914), each with winpeMedia's SHA-256 and size.
+     *
+     * An incomplete media is not wanted, so the pass deletes its rows.
+     *
+     * @return array name (winpe/<id>/<file>) => ['sha' => string, 'size' => int]
+     */
+    private static function _wantedWinpe(): array
+    {
+        $out = [];
+        $media = self::_read(
+            'SELECT DISTINCT m.`wpmID`, m.`wpmBcdSHA256`, m.`wpmBcdSize`, '
+            . 'm.`wpmSdiSHA256`, m.`wpmSdiSize`, m.`wpmWimSHA256`, '
+            . 'm.`wpmWimSize` FROM `winpeMedia` m '
+            . 'JOIN `pxeMenu` p ON p.`pxeWinpeID` = m.`wpmID`'
+        );
+        foreach ($media as $row) {
+            $values = [];
+            foreach (WinpeStore::KEYS as $key) {
+                $col = 'wpm' . ucfirst($key);
+                $values[$key] = [
+                    (string)$row[$col . 'SHA256'],
+                    (int)$row[$col . 'Size'],
+                ];
+            }
+            if (!WinpeMedia::valuesComplete($values)) {
+                continue;
+            }
+            foreach (WinpeStore::KEYS as $key) {
+                $out[SiteBootFiles::winpeFileName((int)$row['wpmID'], $key)] = [
+                    'sha' => $values[$key][0],
+                    'size' => $values[$key][1],
+                ];
+            }
+        }
         return $out;
     }
 
@@ -579,7 +620,13 @@ class BootFileProbe extends FOGBase
         }
         // The URL a client fetches (SiteBootFiles::nodeBase), so the probe
         // proves the file at that URL and no other.
-        $url = $base . rawurlencode($name);
+        // A name that is neither a plain file nor a WinPE media file has no
+        // path, and nothing is fetched.
+        $path = SiteBootFiles::urlPath($name);
+        if (null === $path) {
+            return ['ok' => 0, 'sha' => '', 'etag' => '', 'skip' => false, 'why' => 'no usable URL'];
+        }
+        $url = $base . $path;
         $opts = self::curlOptions(
             $https,
             (string)$node['tlsPin'],

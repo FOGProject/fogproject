@@ -2447,8 +2447,16 @@ class NetworkScopeManager
      */
     public function all()
     {
+        self::$allReads++;
         return self::$scopes;
     }
+    /**
+     * How many times all() was read: a menu with many WinPE entries must
+     * read the scopes once (#2914).
+     *
+     * @var int
+     */
+    public static $allReads = 0;
     /**
      * The storage nodes, with the address of each.
      *

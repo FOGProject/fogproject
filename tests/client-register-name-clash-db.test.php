@@ -163,6 +163,15 @@ namespace {
         false !== $row && 'rival approved' === $row['hostDesc'] && 0 === (int)$row['hostPending']
     );
     $t->check('race: the caller MAC is not bound to the rival', '[]' === $macRows($r1));
+    // The refused create leaves its audit row marked failed (#2954).
+    $last = $pdo->query(
+        'SELECT `alType`, `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1'
+    )->fetch(\PDO::FETCH_ASSOC);
+    $t->check(
+        'race: the audit row says the name or MAC was taken (got ' . json_encode($last) . ')',
+        is_array($last) && 'host.register' === $last['alType'] && 'failed' === $last['alOutcome']
+        && 'host name or MAC taken' === $last['alText']
+    );
 
     $t->finish();
 }
