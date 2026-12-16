@@ -786,13 +786,25 @@ class MulticastSession extends StubModel
      *
      * @return StorageNode|null
      */
-    public function siteNode()
+    public function siteNode(): ?StorageNode
     {
-        $id = (int)$this->get('nodeID');
-        $node = $id > 0 ? new StorageNode($id) : null;
-        return $node && $node->isValid() && 1 === (int)$node->get('isEnabled')
-            ? $node
+        $nodeID = (int)$this->get('nodeID');
+        if ($nodeID < 1) {
+            return null;
+        }
+        $Node = new StorageNode($nodeID);
+        return $Node->isValid() && 1 === (int)$Node->get('isEnabled')
+            ? $Node
             : null;
+    }
+    /**
+     * Is the session pinned to a site node (#2892)? The real rule.
+     *
+     * @return bool
+     */
+    public function isPinned(): bool
+    {
+        return (int)$this->get('nodeID') > 0;
     }
     /**
      * The nodes that hold a child (#2892).

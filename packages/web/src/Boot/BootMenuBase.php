@@ -722,7 +722,7 @@ abstract class BootMenuBase extends FOGBase
                 // (#2892).
                 if ($MulticastSession
                     && $MulticastSession->isValid()
-                    && (int)$MulticastSession->get('nodeID') > 0
+                    && $MulticastSession->isPinned()
                 ) {
                     $mcastrdv = '';
                 }

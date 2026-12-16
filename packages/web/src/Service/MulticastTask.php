@@ -17,7 +17,6 @@ use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
-use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Router\Route;
@@ -756,12 +755,10 @@ class MulticastTask extends FOGService
      */
     private function _senderMaster()
     {
-        $siteNodeID = (int)$this->_MultiSess->get('nodeID');
-        if ($siteNodeID > 0) {
-            $SiteNode = new StorageNode($siteNodeID);
-            if ($SiteNode->isValid()) {
-                return $SiteNode;
-            }
+        // siteNode() needs the node enabled too, as every other reader does.
+        $SiteNode = $this->_MultiSess->siteNode();
+        if ($SiteNode) {
+            return $SiteNode;
         }
         $StorageGroup = new StorageGroup(
             $this->_MultiSess->get('storagegroupID')
@@ -1009,7 +1006,7 @@ class MulticastTask extends FOGService
         $multicastrdv = self::_dropOtherFamily($multicastrdv, $sessionIsV6);
         // A session pinned to a site node sends on that node's network: the
         // rendezvous address belongs to the group master's (#2892).
-        if ($this->_MultiSess && (int)$this->_MultiSess->get('nodeID') > 0) {
+        if ($this->_MultiSess && $this->_MultiSess->isPinned()) {
             $multicastrdv = '';
         }
         if ($address) {

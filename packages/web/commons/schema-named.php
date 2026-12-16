@@ -162,14 +162,17 @@ return [
             // rule as msSenderNode): a deleted node or parent must not take
             // the session with it. The unique key allows one child for each
             // (parent, site node). Every ALTER reads information_schema
-            // first, so a second run changes nothing.
+            // first (DatabaseManager for a column or an index, a direct query
+            // for the foreign key), so a second run changes nothing.
             'id' => 'gh2892-multicast-site-node',
             'run' => function (): array {
                 // This file loads inside Schema, so self::$DB is the
                 // application's handle, as in schema.php.
                 // @phpstan-ignore outOfClass.self
                 $db = self::$DB;
-                // True when the information_schema query finds a row.
+                // True when the information_schema query finds a row. Only
+                // the foreign key uses it: a column and an index have
+                // DatabaseManager::getColumns() and hasIndex().
                 $exists = static function (string $sql) use ($db): bool {
                     $res = $db->query($sql);
                     return 0 < (int)$res->fetch()->get('c');
@@ -179,14 +182,9 @@ return [
                     $res = $db->query($sql);
                     return false === $res->error ? true : (string)$db->error;
                 };
-                $addColumn = static function (string $column) use ($exists, $alter) {
-                    return static function () use ($column, $exists, $alter) {
-                        if ($exists(
-                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`COLUMNS` "
-                            . "WHERE `TABLE_SCHEMA` = DATABASE() "
-                            . "AND `TABLE_NAME` = 'multicastSessions' "
-                            . "AND `COLUMN_NAME` = '$column'"
-                        )) {
+                $addColumn = static function (string $column) use ($alter) {
+                    return static function () use ($column, $alter) {
+                        if (DatabaseManager::getColumns('multicastSessions', $column)) {
                             return true;
                         }
                         return $alter(
@@ -217,12 +215,10 @@ return [
                 return [
                     $addColumn('msNodeID'),
                     $addColumn('msParentID'),
-                    function () use ($exists, $alter) {
-                        if ($exists(
-                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`STATISTICS` "
-                            . "WHERE `TABLE_SCHEMA` = DATABASE() "
-                            . "AND `TABLE_NAME` = 'multicastSessions' "
-                            . "AND `INDEX_NAME` = 'uq_multicastSessions_parent_node'"
+                    function () use ($alter) {
+                        if (DatabaseManager::hasIndex(
+                            'multicastSessions',
+                            'uq_multicastSessions_parent_node'
                         )) {
                             return true;
                         }

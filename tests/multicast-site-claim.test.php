@@ -236,6 +236,15 @@ if ($masterTask && $childTask) {
         'a child sends at the site node\'s bitrate (rate7), and hello interval',
         'rate7' === (string)$childTask->getBitrate() && 107 === (int)$childTask->getHelloInterval()
     );
+    // A site node disabled after the task was built is not the sender's
+    // node: the bitrate falls back to the group master's, as every other
+    // reader of siteNode() does (#2892 D1).
+    $GLOBALS['disabledNodes'] = [7];
+    $t->check(
+        'a disabled site node is not used for the child\'s bitrate (rate6, the master\'s)',
+        'rate6' === (string)$childTask->getBitrate()
+    );
+    $GLOBALS['disabledNodes'] = [];
     // S3: a child's sender is launched for the family, the parent's hosts and
     // every child's (tasks 110, 111 and 112 here), not for its own one host.
     $t->check(

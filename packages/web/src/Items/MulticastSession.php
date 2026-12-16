@@ -808,6 +808,18 @@ class MulticastSession extends FOGController
         );
     }
     /**
+     * Is this session pinned to a site node (#2892)?
+     *
+     * The one copy of the rule "a pinned session has no rendezvous": the
+     * address is the group master's, and a site node's sender drops it.
+     *
+     * @return bool
+     */
+    public function isPinned(): bool
+    {
+        return (int)$this->get('nodeID') > 0;
+    }
+    /**
      * The storage node that sends this session, when it is a site node's.
      *
      * @return StorageNode|null Null when the session is sent by its group's

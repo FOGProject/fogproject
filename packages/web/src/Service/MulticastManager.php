@@ -605,9 +605,7 @@ class MulticastManager extends FOGService
             if (in_array((int)$id, $known, true)) {
                 continue;
             }
-            $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
-            $ip = self::resolveHostname((string)array_shift($nodeIP));
-            if (!in_array($ip, self::$ips)) {
+            if (!self::isLocalNode($id)) {
                 continue;
             }
             $pinned = Route::getIds(

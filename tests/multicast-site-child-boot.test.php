@@ -250,4 +250,36 @@ $t->check(
     '10.0.0.2:/images/' === ($vars['storage'] ?? '') && '2' === $recorded && [] === $calls
 );
 
+// --- drift: the harness stand-ins repeat two real rules --------------------
+// siteNode() and isPinned() are copied into the harness. A copy that no
+// longer matches the real body, whitespace aside, fails here, as
+// tests/url-host.test.php does for urlHost().
+/**
+ * The source of one method, from its signature to its closing brace, with the
+ * whitespace collapsed.
+ *
+ * @param string $file   the file
+ * @param string $method the method name
+ *
+ * @return string
+ */
+function childMethodSource($file, $method)
+{
+    $found = preg_match(
+        '/    public function ' . preg_quote($method, '/') . '\(.*?\n    }\n/s',
+        (string)file_get_contents($file),
+        $m
+    );
+    return $found ? preg_replace('/\s+/', ' ', trim($m[0])) : '';
+}
+$realFile = dirname(__DIR__) . '/packages/web/src/Items/MulticastSession.php';
+$harnessFile = __DIR__ . '/lib/bootmenu-harness.php';
+foreach (['siteNode', 'isPinned'] as $method) {
+    $real = childMethodSource($realFile, $method);
+    $t->check(
+        "the harness $method() is the real body",
+        '' !== $real && $real === childMethodSource($harnessFile, $method)
+    );
+}
+
 $t->finish();
