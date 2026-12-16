@@ -64,6 +64,16 @@ done
 # nginx autoindex off after each winpe alias.
 n=$(grep -A1 -F 'alias ${fogprogramdir}/winpe/;' "$FUNCS" | grep -cF 'autoindex off;')
 if [[ $n -ge 2 ]]; then ok "nginx winpe locations turn autoindex off"; else bad "nginx winpe locations turn autoindex off (found $n)"; fi
+# The storage account writes the folder, so nginx must not follow a symlink
+# out of it. Apache's Options None already turns FollowSymLinks off.
+need 4 'disable_symlinks on from=${fogprogramdir}/winpe;' "every nginx winpe location refuses symlinks"
+# With https boot, the nginx :80 redirect arm must redirect winpe/ as Apache
+# does: its winpe location sits inside the BOOT_url_proto != https guard.
+guarded=$(awk '
+    /if \[\[ \$\{BOOT_url_proto\} != https \]\]; then/ {g=1}
+    g && /location \^~ \$\{WEB_root\}service\/ipxe\/winpe\// {print "yes"; exit}
+    g && /^ *fi$/ {g=0}' "$FUNCS")
+if [[ $guarded == yes ]]; then ok "nginx :80 winpe location follows the boot URL guard"; else bad "nginx :80 winpe location is not inside the BOOT_url_proto != https guard"; fi
 
 # The folder must not be touched by the web-tree delete, and the folder step
 # must run for storage nodes (installFOGServices is called by both branches).

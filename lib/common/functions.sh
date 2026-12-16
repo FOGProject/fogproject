@@ -16760,12 +16760,14 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
-                        # WinPE boot media (#2914), outside the docroot. Longer than
-                        # the service/ipxe/ prefix, so it wins; `^~` keeps the php
-                        # handler off it.
+                        # WinPE boot media (#2914), outside the docroot. `^~` stops
+                        # the regex locations, so the php handler never applies.
+                        # The storage account writes the folder, so symlinks in it
+                        # are refused.
                         echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
                         echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         # maintenance/ holds installer-only command-line scripts.
                         # GH-2529: the installer runs them with php, as the web user,
@@ -16877,9 +16879,11 @@ createSSLCA() {
                         emitNginxSendLocation "$etcconf"
                         # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
                         # files over BOOT_url_proto. The software cache stays HTTP-only.
+                        # Symlinks are refused, as on :80.
                         echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
                         echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
@@ -16976,12 +16980,20 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
-                        # WinPE boot media (#2914). nginx picks the longest `^~`
-                        # prefix, so this wins over service/ipxe/ whatever the order.
-                        echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
-                        echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
-                        echo "        autoindex off;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
+                        # WinPE boot media (#2914). On :80 only when the boot URL
+                        # is plain HTTP, the same rule as the service/ipxe/ exemption
+                        # above; with https boot it redirects, as on Apache. nginx
+                        # picks the longest `^~` prefix, so this wins over
+                        # service/ipxe/ whatever the order. The folder is written by
+                        # the storage account, not the web user, so a symlink there
+                        # must not reach a file outside it.
+                        if [[ ${BOOT_url_proto} != https ]]; then
+                            echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
+                            echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
+                            echo "        autoindex off;" >> "$etcconf"
+                            echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
+                            echo "    }" >> "$etcconf"
+                        fi
                         # PHP still runs here for the netboot paths above.
                         emitNginxSendLocation "$etcconf"
                         # The redirect is a `location`, NOT a server-level
@@ -17093,9 +17105,11 @@ createSSLCA() {
                         emitNginxSendLocation "$etcconf"
                         # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
                         # files over BOOT_url_proto. The software cache stays HTTP-only.
+                        # Symlinks are refused, as on :80.
                         echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
                         echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
