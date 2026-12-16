@@ -527,5 +527,70 @@ return [
                 ];
             },
         ],
+        [
+            // The key a storage node signs its reports with (#2974, ADR
+            // 0059). nodeIdentities holds one row per node record: the
+            // approved public key and its fingerprint (SHA-256 of the DER
+            // key, hex), and a pending key that waits for an admin. The
+            // fingerprint is NOT unique: several records can share one
+            // machine, and so one key (service/nodecert.php already gives
+            // every record at an address the same pin). niNodeID is unique:
+            // a record holds one approved key. nodeReportNonces holds the
+            // nonce of each signed request until its time window is over, so
+            // a captured request cannot be sent twice. The fogstorage
+            // database user gets no right on either table. Both are
+            // CREATE TABLE IF NOT EXISTS and the foreign key reads
+            // information_schema first, so a second run changes nothing.
+            'id' => 'gh2974-node-identities',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    "CREATE TABLE IF NOT EXISTS `nodeIdentities` ("
+                    . "`niID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+                    . "`niNodeID` int(11) NOT NULL, "
+                    . "`niPublicKey` text NOT NULL, "
+                    . "`niFingerprint` char(64) NOT NULL, "
+                    . "`niPendingKey` text DEFAULT NULL, "
+                    . "`niPendingFingerprint` char(64) DEFAULT NULL, "
+                    . "`niEnrolledAt` datetime NOT NULL DEFAULT current_timestamp(), "
+                    . "`niApprovedAt` datetime DEFAULT NULL, "
+                    . "PRIMARY KEY (`niID`), "
+                    . "UNIQUE KEY `niNodeID` (`niNodeID`), "
+                    . "KEY `niFingerprint` (`niFingerprint`)"
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 "
+                    . "COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    "CREATE TABLE IF NOT EXISTS `nodeReportNonces` ("
+                    . "`nrnNonce` char(64) NOT NULL, "
+                    . "`nrnFingerprint` char(64) NOT NULL, "
+                    . "`nrnTime` int(10) unsigned NOT NULL, "
+                    . "PRIMARY KEY (`nrnNonce`), "
+                    . "KEY `nrnTime` (`nrnTime`)"
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 "
+                    . "COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    function () use ($db) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'nodeIdentities' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = 'fk_nodeIdentities_niNodeID'"
+                        );
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `nodeIdentities` "
+                            . "ADD CONSTRAINT `fk_nodeIdentities_niNodeID` "
+                            . "FOREIGN KEY (`niNodeID`) "
+                            . "REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

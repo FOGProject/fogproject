@@ -227,6 +227,16 @@ $storageRequired = [
     'contenttransfers' => [
         'cttokenhash' => true, 'ctgeneration' => true, 'ctexpires' => true
     ],
+    // Two more raw-SQL stores, not models (#2974, ADR 0059):
+    // NodeIdentity::enroll() writes nodeIdentities with one INSERT that
+    // always names the key and its fingerprint, and NodeIdentity's nonce
+    // check writes nodeReportNonces with one INSERT that names all three
+    // columns. A key row without the key, or a nonce row without the nonce,
+    // could never match a signed request, so they stay bare on purpose.
+    'nodeidentities' => ['nipublickey' => true, 'nifingerprint' => true],
+    'nodereportnonces' => [
+        'nrnnonce' => true, 'nrnfingerprint' => true, 'nrntime' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

@@ -239,6 +239,8 @@ eval(
     . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
     . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
     . "    protected static function _archiveMachineId() { return self::\$machineId; }\n"
+    // The main server's writer: the manager calls, straight to the database.
+    . "    protected static function archiveWrites(array \$nodeIDs) { return new \\FOG\\Service\\DbArchiveWrites(); }\n"
     . "    protected static function _runAsAccount() { return self::\$runAs; }\n"
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
