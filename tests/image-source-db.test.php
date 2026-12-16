@@ -20,7 +20,7 @@
  *  - changing the primary group keeps the flag;
  *  - a capture pending into a group lists that group for queued, checked-in
  *    and in-progress tasks of both capture types, and not for a complete,
- *    cancelled or failed task, a deleted task or a deploy;
+ *    canceled or failed task, a deleted task or a deploy;
  *  - pushAllowed() follows the pending set and the source;
  *  - revert() puts the flag back, and only while the flag is what promote()
  *    left;
@@ -238,7 +238,7 @@ $t->check(
 foreach (
     [
         'complete' => TaskState::getCompleteState(),
-        'cancelled' => TaskState::getCancelledState(),
+        'canceled' => TaskState::getCancelledState(),
         'failed' => TaskState::getFailedState(),
     ] as $label => $state
 ) {
@@ -381,7 +381,7 @@ $newTask(1, 21, TaskType::CAPTURE_DEBUG, $progress, 1);
 $t->check('16e: a debug capture is a conflict', null !== ImageSource::activeCapture(1, 2));
 $pdo->exec('DELETE FROM `tasks`');
 $newTask(1, 21, TaskType::CAPTURE, TaskState::getCancelledState(), 1);
-$t->check('16f: a cancelled capture is not a conflict', null === ImageSource::activeCapture(1, 2));
+$t->check('16f: a canceled capture is not a conflict', null === ImageSource::activeCapture(1, 2));
 
 // --- handBack (D6): the branch gives the source back to the primary ---------
 $newImage(8, [1, 2, 3], 1);
@@ -422,7 +422,7 @@ $t->check('17g: a debug capture in progress, even into the primary group: not cl
 $pdo->exec('DELETE FROM `tasks`');
 $newTask(8, 21, TaskType::DEPLOY, $progress, 1);
 $newTask(8, 21, TaskType::CAPTURE, TaskState::getCancelledState(), 1);
-$t->check('17h: a deploy and a cancelled capture do not hold it', true === ImageSource::handBack(8, 2, 4));
+$t->check('17h: a deploy and a canceled capture do not hold it', true === ImageSource::handBack(8, 2, 4));
 
 ImageSource::promote(8, 3);
 ImageSource::landed(8, 3);

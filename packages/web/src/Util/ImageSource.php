@@ -48,7 +48,7 @@ use FOG\Items\TaskType;
  *
  * A capture that is queued, checked in or in progress, with its storage node
  * in a group, is "pending into" that group. It is derived from the task
- * rows, never stored, so a cancelled, failed or deleted task lifts it by
+ * rows, never stored, so a canceled, failed or deleted task lifts it by
  * itself. The replicator does not push into a group with a capture pending.
  *
  * @category ImageSource
