@@ -5,7 +5,9 @@
 #
 # What it proves
 #   (a) two calls with the same token write identical bytes;
-#   (b) the output equals tests/fixtures/config-writer-golden.php, which was
+#   (b) the output equals tests/fixtures/config-writer-golden.txt (.txt so the
+#       PHP lints skip it: it must keep the template's own "PHP Version 5"
+#       header byte for byte), which was
 #       produced by the inline code configureHttpd() had before the function
 #       was extracted, from the same fixture values (all fake);
 #   (c) the output is valid PHP, and new Config() defines the storage account;
@@ -22,7 +24,7 @@ set -uo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fn="$repo/lib/common/functions.sh"
-golden="$repo/tests/fixtures/config-writer-golden.php"
+golden="$repo/tests/fixtures/config-writer-golden.txt"
 [[ -r $fn ]] || { echo "FAIL: cannot read $fn"; exit 1; }
 [[ -r $golden ]] || { echo "FAIL: cannot read $golden"; exit 1; }
 
