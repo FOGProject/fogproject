@@ -41,22 +41,15 @@ class MulticastTask extends FOGService
      * starttime is written in FOG's time zone by niceDate(), so it is read
      * back the same way. An empty or unreadable time is not new.
      *
-     * @param string $starttime The session's starttime.
+     * @param mixed $starttime The stored starttime.
+     * @param int   $now       The current Unix time.
      *
      * @return bool
      */
-    private static function _justCreated($starttime)
+    private static function _justCreated($starttime, int $now)
     {
-        if ('' === trim($starttime)) {
-            return false;
-        }
-        try {
-            $start = self::niceDate($starttime);
-        } catch (\Exception $e) {
-            return false;
-        }
-        $age = self::niceDate()->getTimestamp() - $start->getTimestamp();
-        return $age >= 0 && $age < self::NEW_SESSION_GRACE;
+        $age = MulticastSession::startAge($starttime, $now);
+        return null !== $age && $age >= 0 && $age < self::NEW_SESSION_GRACE;
     }
     /**
      * Gets all the multicast tasks
@@ -215,7 +208,12 @@ class MulticastTask extends FOGService
                 count($taskIDs ?: []),
                 (int)$Task->sessclients
             );
-            if ($count < 1 && self::_justCreated((string)($Task->starttime ?? ''))) {
+            // The list row carries a display time. Read the stored start for
+            // the new-session grace period when there are no receivers yet.
+            if ($count < 1 && self::_justCreated(
+                (new MulticastSession($Task->id))->get('starttime'),
+                time()
+            )) {
                 // Host::createImagePackage() saves a new session before its
                 // task joins it (#2892). Canceling it in that gap would leave
                 // the task in a canceled session; wait for the next cycle.

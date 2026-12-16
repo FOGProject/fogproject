@@ -87,13 +87,24 @@ $t->check('a session with no parent is never flagged', false === $flag(['parentI
 $t->check('a parent of 0 is never flagged', false === $flag(['parentID' => 0], 600));
 $t->check('a finished child is not flagged', false === $flag(['stateID' => $complete], 600));
 $t->check(
-    'a child with no start time is not flagged',
-    false === MulticastSession::isUnclaimed(
-        ['stateID' => $queued, 'parentID' => 5, 'sendernode' => null, 'starttime' => null],
-        $now,
-        $sleep
-    )
+    'a child without a start field is not flagged',
+    !MulticastSession::isUnclaimed(['stateID' => $queued, 'parentID' => 5], $now, $sleep)
 );
+foreach ([
+    'NULL' => null,
+    'blank' => ' ',
+    'malformed' => 'not a date',
+    'relative' => 'yesterday',
+    'zero date' => '0000-00-00',
+    'zero datetime' => '0000-00-00 00:00:00',
+    'zero year' => '0000-01-01 00:00:00',
+    'partial zero date' => '2025-01-00 00:00:00',
+    'calendar rollover' => '2025-02-30 12:00:00',
+    'hour rollover' => '2025-02-28 24:00:00',
+    'embedded NUL' => "2025-02-28\0 00:00:00",
+] as $label => $invalidStart) {
+    $t->check("$label start does not flag a child", !$flag(['starttime' => $invalidStart], 60));
+}
 $t->check(
     'a child whose node became NULL is flagged like any other, with its own words',
     true === $flag(['nodeID' => null], 600)
@@ -109,6 +120,13 @@ $t->check(
 );
 
 // --- the daemon logs one line ---------------------------------------------
+// Stored in UTC, displayed one or two hours ahead of UTC. Treating the
+// displayed start as storage time would hide both unclaimed children.
+FogTestHarness::setStatic('StorageEpoch', '_row', [
+    'seBoundary' => '2025-01-01 00:00:00', 'seZone' => 'Europe/Berlin'
+]);
+FogTestHarness::setStatic('FOGBase', 'TimeZone', 'Europe/Berlin');
+\FOG\Base\FOGBase::forgetDisplayPreferences();
 $logFile = tempnam(sys_get_temp_dir(), 'mcunc');
 MulticastTask::$log = $logFile;
 register_shutdown_function(function () use ($logFile) {

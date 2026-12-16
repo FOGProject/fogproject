@@ -769,7 +769,7 @@ class MulticastSession extends FOGController
      * the daemon and the task list share the one rule.
      *
      * @param array $row       The session's stateID, parentID, sendernode and
-     *                         starttime, under those names.
+     *                         stored starttime, under those names.
      * @param int   $now       The time now, as a Unix time.
      * @param int   $sleepSecs MULTICASTSLEEPTIME, in seconds.
      *
@@ -787,8 +787,38 @@ class MulticastSession extends FOGController
         ) {
             return false;
         }
-        $start = self::_storedTime($row['starttime'] ?? '');
-        return null !== $start && $now - $start > 2 * $sleepSecs;
+        $age = self::startAge($row['starttime'] ?? null, $now);
+        return null !== $age && $age > 2 * $sleepSecs;
+    }
+    /**
+     * Age in seconds of a stored session start, or null without a valid date.
+     *
+     * Only a DATETIME written in the storage zone can establish an age.
+     * Round-trip the value to reject zero dates and PHP date rollovers.
+     *
+     * @param mixed $value The stored start.
+     * @param int   $now   The current Unix time.
+     *
+     * @return int|null
+     */
+    public static function startAge($value, int $now): ?int
+    {
+        if (!is_string($value) || false !== strpos($value, "\0")) {
+            return null;
+        }
+        $value = trim($value);
+        $start = \DateTimeImmutable::createFromFormat(
+            '!Y-m-d H:i:s',
+            $value,
+            self::storageTimeZone()
+        );
+        if (false === $start
+            || $value !== $start->format('Y-m-d H:i:s')
+            || '0000' === $start->format('Y')
+        ) {
+            return null;
+        }
+        return $now - $start->getTimestamp();
     }
     /**
      * A stored session time as a Unix time.
