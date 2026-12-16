@@ -353,6 +353,10 @@ const TABLE = [
     // The PXE Health checks (#2267): pure and static, no parent, so no RULES
     // ancestry rule can place it. Net, beside NetworkOverview.
     'PxeHealth' => 'Net',
+    // The DHCP option 67 table and the ISC/dnsmasq examples of the relay page
+    // (#2900): pure and static, no parent. Net, beside PxeHealth, whose
+    // boot file names it shows.
+    'DhcpBootOptions' => 'Net',
     // The served HTTPS certificate's end time and the dashboard banner rules
     // (#2590): static, no parent, so no RULES ancestry rule can place it.
     // Net, beside PxeHealth, whose threshold it shares.
