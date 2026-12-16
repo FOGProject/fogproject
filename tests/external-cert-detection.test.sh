@@ -137,6 +137,46 @@ else
     ok "D4: finds the Web CA in the zone when \${PKI_web_ca_cert} is unset"
 fi
 
+# N1-N3: a storage node's web leaf is issued by the MASTER's Web CA (#2592),
+# which never chains to the node's own root. The master's Web CA and root sit
+# in the zone's ca/.nodeChain.pem. Before #2925 every node re-install called
+# that leaf "managed outside FOG" and relinked the canonical paths.
+mkdir -p "$WORK/master" "$WORK/nodepki/web/ca"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=FOG Master CA" \
+    -keyout "$WORK/master/root.key" -out "$WORK/master/root.pem" >/dev/null 2>&1
+openssl req -newkey rsa:2048 -nodes -subj "/CN=FOG Web CA" \
+    -keyout "$WORK/master/int.key" -out "$WORK/master/int.csr" >/dev/null 2>&1
+openssl x509 -req -in "$WORK/master/int.csr" -CA "$WORK/master/root.pem" -CAkey "$WORK/master/root.key" \
+    -extfile "$WORK/webca/int.ext" -days 1 -out "$WORK/master/int.pem" >/dev/null 2>&1
+openssl req -newkey rsa:2048 -nodes -subj "/CN=node.example.org" \
+    -keyout "$WORK/ssl/nodeleaf.key" -out "$WORK/master/leaf.csr" >/dev/null 2>&1
+openssl x509 -req -in "$WORK/master/leaf.csr" -CA "$WORK/master/int.pem" -CAkey "$WORK/master/int.key" \
+    -days 1 -out "$WORK/ssl/nodeleaf.pem" >/dev/null 2>&1
+cat "$WORK/master/int.pem" "$WORK/master/root.pem" > "$WORK/nodepki/web/ca/.nodeChain.pem"
+
+node_env() {
+    reset_env
+    PKI_web_vhost_cert="$WORK/ssl/nodeleaf.pem"; PKI_web_vhost_key="$WORK/ssl/nodeleaf.key"
+    PKI_root_dir="$WORK/nodepki"
+}
+node_env; FOG_install_type=S
+if out=$(_detectExternalCertManagement); then
+    bad "N1: fired on a storage node's master-issued leaf ($out)"
+else
+    ok "N1: stays quiet on a storage node's master-issued leaf"
+fi
+# The master's chain counts on a storage node only. A normal server whose leaf
+# chains only to some .nodeChain.pem is still not using its own CA.
+node_env; FOG_install_type=N
+out=$(_detectExternalCertManagement) && ok "N2: a normal server does not read .nodeChain.pem" \
+    || bad "N2: a normal server accepted a leaf through .nodeChain.pem"
+# A foreign leaf on a storage node is still foreign.
+node_env; FOG_install_type=S
+PKI_web_vhost_cert="$WORK/ssl/leaf-foreign.pem"
+out=$(_detectExternalCertManagement) && ok "N3: fires on a foreign leaf on a storage node" \
+    || bad "N3: missed a foreign leaf on a storage node"
+unset FOG_install_type
+
 # E. Already pointed elsewhere -- the caller skips detection entirely, so an
 #    admin who already aimed the canonical path at their own certificate is
 #    never second-guessed. GH-1120 replaced the $acmeLeaf key with this derived
