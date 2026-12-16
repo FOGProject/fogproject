@@ -135,7 +135,8 @@ class NetworkProfiles
      *                       (NetworkScopeManager::all()), reservations
      *                       (NetworkReservationManager::all()), vlans
      *                       (NetworkVlanManager::listing()), regProfiles (id
-     *                       => name), storageNodes (id => node name), menus
+     *                       => name), storageNodes (id => node name),
+     *                       storageGroups (id => group name), menus
      *                       (id => name) and menuPairs (each
      *                       menuID and scopeID)
      * @param array  $can    settings (bool), vlans (bool): the sections the
@@ -205,6 +206,14 @@ class NetworkProfiles
                 if ([] !== $nodeNames) {
                     sort($nodeNames, SORT_STRING);
                     $one['storageNodes'] = $nodeNames;
+                }
+                // The storage group, by name, only when the scope names one
+                // (#2960): an export with no group still imports on a server
+                // without this field.
+                $groups = (array)($state['storageGroups'] ?? []);
+                $groupId = (int)($r['storageGroupID'] ?? 0);
+                if ($groupId > 0 && isset($groups[$groupId])) {
+                    $one['storageGroup'] = (string)$groups[$groupId];
                 }
                 $scopes[] = $one;
             }
@@ -795,9 +804,10 @@ class NetworkProfiles
         }
         $profiles = (array)($state['regProfiles'] ?? []);
         $nodes = (array)($state['storageNodes'] ?? []);
+        $groups = (array)($state['storageGroups'] ?? []);
         $known = array_merge(
             NetworkScopes::FIELDS,
-            ['enabled', 'regProfile', 'storageNodes', 'bootFiles']
+            ['enabled', 'regProfile', 'storageNodes', 'storageGroup', 'bootFiles']
         );
         $items = [];
         $seen = [];
@@ -879,6 +889,28 @@ class NetworkProfiles
             }
             $nodeIds = array_values($nodeIds);
             sort($nodeIds);
+            // The storage group is a name too. An absent key, null and ''
+            // name none, as an absent list does. A node list and a group
+            // together is refused: a scope has one site node source.
+            $groupId = null;
+            $groupName = '';
+            $given = $obj['storageGroup'] ?? null;
+            if (null !== $given && '' !== $given) {
+                if (!is_string($given)) {
+                    $errors['storageGroup'] = 'invalid';
+                } else {
+                    $groupName = $given;
+                    $groupId = self::_resolveByName(
+                        $given,
+                        $groups,
+                        'storageGroup',
+                        $errors
+                    );
+                    if ([] !== $nodeIds && !isset($errors['storageGroup'])) {
+                        $errors['storageGroup'] = NetworkScopes::SITE_SOURCE_BOTH;
+                    }
+                }
+            }
             $name = is_string($obj['name'] ?? null) ? trim($obj['name']) : '';
             $matched = null;
             if ('' !== $name) {
@@ -925,7 +957,8 @@ class NetworkProfiles
             }
             $values = $result['values'] + [
                 'regProfileID' => $regId,
-                'storageNodeIDs' => $nodeIds
+                'storageNodeIDs' => $nodeIds,
+                'storageGroupID' => $groupId
             ];
             // Only a document that says it carries the switch. The manager
             // treats a missing key as keep (edit) or off (add).
@@ -981,6 +1014,11 @@ class NetworkProfiles
                 (array)($matched['storageNodeIDs'] ?? [])
             );
             $new['storageNodes'] = $nameList($nodeIds);
+            // The group shows as its name, as the export writes it.
+            $old['storageGroup'] = (string)($groups[(int)($matched['storageGroupID'] ?? 0)] ?? '');
+            $new['storageGroup'] = null === $groupId
+                ? ''
+                : (string)($groups[$groupId] ?? $groupName);
             $old['enabled'] = $matched['enabled'] ? 'yes' : 'no';
             $new['enabled'] = $on ? 'yes' : 'no';
             $storedBoot = (bool)($matched['bootFiles'] ?? false);

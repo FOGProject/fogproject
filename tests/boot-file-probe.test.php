@@ -863,6 +863,40 @@ $eq('_nodes: a failed read ends the pass with an exception', true, $threw);
 $db->error = false;
 $db->responder = null;
 
+// --- E2: a scope that names a storage group (#2960) -------------------------
+// The scope has no explicit list and names group 3, whose enabled node is 11.
+// The probe takes the group's nodes with the row and resolves no node address:
+// the storage-node list (the INNER JOIN read) is never asked for.
+$groupState = new \ArrayObject(['addressReads' => 0]);
+$db->responder = function ($sql, $params) use ($nodeRow, $groupState) {
+    if (false !== strpos($sql, 'INNER JOIN `nfsGroups`')) {
+        $groupState['addressReads']++;
+        return [];
+    }
+    if (false !== strpos($sql, 'FROM `networkScopes`')) {
+        return [[
+            'nsID' => 1, 'nsName' => 's', 'nsDescription' => '', 'nsVLAN' => null, 'nsKind' => 'relay',
+            'nsInterface' => '', 'nsNetwork' => '10.0.0.0', 'nsPrefix' => 24, 'nsRangeStart' => '',
+            'nsRangeEnd' => '', 'nsRouter' => '', 'nsDNS' => '', 'nsLeaseTime' => null, 'nsEnabled' => 1,
+            'nsState' => 'active', 'nsMessage' => '', 'nsUpdatedAt' => null, 'nsRegProfileID' => null,
+            'nsFamily' => 'v4', 'nsBootFiles' => 1, 'nsStorageGroupID' => 3,
+        ]];
+    }
+    if (false !== strpos($sql, 'FROM `nfsGroupMembers` WHERE `ngmID` IN')) {
+        return [$nodeRow];
+    }
+    if (false !== strpos($sql, '`ngmGroupID` IN')) {
+        return [['ngmGroupID' => 3, 'ngmID' => 11]];
+    }
+    return [];
+};
+$db->error = false;
+$got = FogTestHarness::callStatic(BootFileProbe::class, '_nodes');
+$eq('_nodes: a group scope probes the group node', 11, $got[0]['id'] ?? null);
+$eq('_nodes: a group scope resolves no node address (*)', 0, $groupState['addressReads']);
+$db->error = false;
+$db->responder = null;
+
 // --- F: one whole-phrase message per state --------------------------------
 $r = $run(['nodes' => function () use ($nodeA) {
     return [$nodeA];

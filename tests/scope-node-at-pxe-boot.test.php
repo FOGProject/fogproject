@@ -261,6 +261,21 @@ $results[] = [
     'a scope with no explicit list resolves the hostnames once'
 ];
 
+// A scope that names a storage group (#2960) takes the group's enabled nodes,
+// read with the row: node 3 only, though node 2 is idle and inside the
+// network. No node hostname is read, so none is resolved.
+$out = renderScope(
+    [
+        'scopes' => [['storageGroupID' => 7, 'storageGroupNodeIDs' => [3]] + $scope[0]],
+        'nodeLoads' => [2 => 0.0, 3 => 0.9],
+    ] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3')
+        && $has($out, '#harness-node-reads 0'),
+    'a group scope deploys from its group node, with no hostname resolved (*)'
+];
+
 // Node 2 is eligible only in group 2, which is the image's second group.
 $secondary = $base + ['host' => scopeTask($deploy, ['storagegroups' => [1, 2]])];
 $secondary['scopeEligible'] = [2 => [2]];

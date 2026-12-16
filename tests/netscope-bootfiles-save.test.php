@@ -113,7 +113,7 @@ $t->check(
 $t->check(
     'the list row carries data-bootfiles and the script reads it back into the checkbox',
     false !== strpos(bootMethodBody($pageSrc, 'netscopes'), "' data-bootfiles=\"' . (\$r['bootFiles'] ? 1 : 0)")
-    && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "'storageNodeIDs', 'bootFiles']")
+    && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "'storageNodeIDs', 'bootFiles',\n      'storageGroupID']")
     && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "\$('#scope-bootFiles').prop('checked', row.bootFiles === '1')")
 );
 
@@ -167,6 +167,16 @@ $t->check(
 $t->check(
     'an explicit node list is the M of the count',
     'Yes (1 of 3 nodes ready)' === $cell->invoke($page, ['storageNodeIDs' => [4, 5, 6]] + $scope, $siteNodes, $addr, [6])
+);
+$t->check(
+    'a group scope counts the group nodes, not the network: group [4, 5] with 5 ready is Yes (1 of 2 nodes ready) (*)',
+    'Yes (1 of 2 nodes ready)' === $cell->invoke(
+        $page,
+        ['storageGroupID' => 3, 'storageGroupNodeIDs' => [4, 5], 'network' => '10.50.0.0'] + $scope,
+        $siteNodes,
+        [],
+        [5]
+    )
 );
 $t->check(
     'with no count (the read failed or the table is missing) the cell says Yes alone, never an error',
@@ -261,6 +271,8 @@ foreach ([494, 497, 505, 513] as $step) {
 }
 // The column and the table of the named step gh2892-site-boot-files, without the foreign key (no node table here).
 $pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0');
+// The column of gh2960-scope-storage-group (#2960), without its foreign key.
+$pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsStorageGroupID` int(11) NULL DEFAULT NULL');
 $pdo->exec(
     'CREATE TABLE `bootFile` (`bfID` int NOT NULL AUTO_INCREMENT, `bfName` varchar(191) NOT NULL DEFAULT \'\', '
     . '`bfChecksum` varchar(64) NOT NULL DEFAULT \'\', PRIMARY KEY (`bfID`), UNIQUE KEY `bfName` (`bfName`)) '
