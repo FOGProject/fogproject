@@ -83,6 +83,46 @@ class FileHashManager extends FOGManagerController
         )->execute([(int)$nodeID, (string)$pathHash]);
     }
     /**
+     * Deletes the stored hashes of a path and of everything below it on one
+     * node (#3007).
+     *
+     * A row matches when its path is the given path, or starts with the given
+     * path and a slash, so /images/test never matches /images/test2/x. The
+     * LIKE wildcards in the path are escaped, so a % or _ never widens it.
+     * An empty path or / deletes nothing: it must never clear a node's cache.
+     *
+     * @param int    $nodeID The storage node.
+     * @param string $path   The normalized path text.
+     *
+     * @return int The number of rows deleted; 0 on a database error, because
+     *             the file is already gone and a stale row fails the size and
+     *             mtime checks.
+     */
+    public function forgetUnder($nodeID, $path)
+    {
+        $path = (string)$path;
+        if ('' === $path || '/' === $path) {
+            return 0;
+        }
+        $like = strtr($path, ['!' => '!!', '%' => '!%', '_' => '!_']) . '/%';
+        // Byte-exact on purpose. The table's collation ignores case and
+        // accents, so a plain = or LIKE on fhPath would also take the rows of
+        // /images/TEST, another image's folder. The path itself matches on
+        // fhPathHash (sha256 of the exact text, as the writers store it); the
+        // folder below it matches as bytes.
+        try {
+            $st = self::$DB->link()->prepare(
+                'DELETE FROM `fileHashes` WHERE `fhNodeID` = ?'
+                . ' AND (`fhPathHash` = ?'
+                . " OR CAST(`fhPath` AS BINARY) LIKE CAST(? AS BINARY) ESCAPE '!')"
+            );
+            $st->execute([(int)$nodeID, hash('sha256', $path), $like]);
+            return (int)$st->rowCount();
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+    /**
      * Stores the hash of one file, replacing the row of the same node and path.
      *
      * @param int    $nodeID   The storage node.

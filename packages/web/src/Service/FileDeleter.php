@@ -233,6 +233,8 @@ class FileDeleter extends FOGService
                         'isEnabled' => 1
                     ]
                 );
+                // A node that still holds the file keeps the row queued (#3007).
+                $unfinished = false;
                 foreach ($StorageNodes as $StorageNode) {
                     switch ($filedelete->pathtype) {
                         case 'Image':
@@ -323,9 +325,10 @@ class FileDeleter extends FOGService
                                 "%s: %s.\n\t - %s.",
                                 _('Failed to SSH to Storage Node Named'),
                                 $StorageNode->name,
-                                _('Skipping, will need manual removal')
+                                _('Will retry on the next cycle')
                             )
                         );
+                        $unfinished = true;
                         continue;
                     } elseif (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
                         // lstat, not exists(): exists() follows a link, so a
@@ -341,6 +344,13 @@ class FileDeleter extends FOGService
                                 _('Skipping as there is nothing to do')
                             )
                         );
+                        // The file is gone on this node: so are its hashes.
+                        // A snapin is keyed by the realpath of snapinpath, so
+                        // a symlinked snapinpath keeps its rows (out of scope).
+                        FileHashCache::forgetUnder(
+                            $StorageNode->id,
+                            $deleteFile
+                        );
                     } elseif (!self::$FOGSSH->delete($deleteFile)) {
                         // This branch was unreachable until FOGSSH::delete()
                         // started answering with a bool: it returned $this,
@@ -354,9 +364,10 @@ class FileDeleter extends FOGService
                                 $StorageNode->name,
                                 _('File Path to delete was'),
                                 $deleteFile,
-                                _('Skipping, will need manual removal')
+                                _('Will retry on the next cycle')
                             )
                         );
+                        $unfinished = true;
                     } else {
                         self::outall(
                             sprintf(
@@ -367,10 +378,25 @@ class FileDeleter extends FOGService
                                 $deleteFile
                             )
                         );
+                        FileHashCache::forgetUnder(
+                            $StorageNode->id,
+                            $deleteFile
+                        );
                     }
                     if (!self::$FOGSSH->disconnect()) {
                         continue;
                     }
+                }
+                if ($unfinished) {
+                    // The next cycle retries. A node already cleaned answers
+                    // "Nothing to do".
+                    self::outall(
+                        _(' * Kept in the queue: at least one storage node still holds the file.')
+                    );
+                    $Task
+                        ->set('stateID', self::getQueuedState())
+                        ->save();
+                    continue;
                 }
                 $Task
                     ->set('completedTime', self::storageNow())

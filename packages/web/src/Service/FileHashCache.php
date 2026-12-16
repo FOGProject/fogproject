@@ -160,6 +160,23 @@ class FileHashCache
         );
     }
     /**
+     * Drops the stored hashes of a path and everything below it on a node.
+     *
+     * FileDeleter calls this after it removes a file or an image directory.
+     *
+     * @param int    $nodeID The storage node.
+     * @param string $path   The path text on that node.
+     *
+     * @return int The number of rows deleted.
+     */
+    public static function forgetUnder($nodeID, $path)
+    {
+        return self::_manager()->forgetUnder(
+            (int)$nodeID,
+            self::normalizePath($path)
+        );
+    }
+    /**
      * The sha256 of a file on this machine, from the cache when it is current.
      *
      * Returns null for a path that is not a readable regular file, for a file
