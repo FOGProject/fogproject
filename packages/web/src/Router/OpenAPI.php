@@ -3886,7 +3886,14 @@ class OpenAPI extends FOGBase
                         ltrim(self::_idempotencyInProgress())
                     )
                     + self::_errorResponse('422', self::_idempotencyKeyReused())
-                    + self::_errorResponse('503', self::_idempotencyStoreUnavailable()),
+                    + self::_errorResponse(
+                        '503',
+                        self::_idempotencyStoreUnavailable() . ' '
+                        // MulticastSession::withPortLock() (#2892).
+                        . _('A multicast task also answers 503 when another '
+                            . 'multicast session held the port lock for 5 '
+                            . 'seconds. Nothing was queued; try again.')
+                    ),
                     [['$ref' => '#/components/parameters/IdempotencyKey']],
                     [
                         'required' => true,

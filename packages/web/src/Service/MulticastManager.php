@@ -863,7 +863,7 @@ class MulticastManager extends FOGService
                             // A session with no node is claimed just before
                             // its sender starts, below, so a node that fails
                             // a check never holds it.
-                            $pinned = (int)$curTask->getSess()->get('nodeID') > 0;
+                            $pinned = $curTask->getSess()->isPinned();
                             $claimIsOurs = $pinned
                                 ? MulticastSession::claimSender(
                                     (int)$curTask->getID(),

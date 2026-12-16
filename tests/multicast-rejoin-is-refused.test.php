@@ -374,8 +374,8 @@ class MulticastSession
     }
 
     /**
-     * The site node that sends the session (#2892): the real rule, which
-     * tests/multicast-rejoin-is-refused.test.php checks against the model.
+     * The site node that sends the session (#2892): the real rule. A check
+     * at the end of this file compares it with the model's body.
      *
      * @return StorageNode|null
      */

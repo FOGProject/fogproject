@@ -896,10 +896,12 @@ class MulticastSession extends FOGController
     }
     /**
      * The exception code withPortLock() throws when it gets no lock in time.
+     * 503 because the router passes a 4xx/5xx code through as the status:
+     * the server is briefly busy, and the same request can succeed later.
      *
      * @var int
      */
-    const PORT_LOCK_BUSY = 423;
+    const PORT_LOCK_BUSY = 503;
     /**
      * Runs a callable under the multicast port lock.
      *

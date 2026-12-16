@@ -1579,7 +1579,7 @@ class MulticastTask extends FOGService
             // send it (#2892).
             ->set(
                 'sendernode',
-                ($running || (int)$this->_MultiSess->get('nodeID') > 0)
+                ($running || $this->_MultiSess->isPinned())
                     ? $this->_intNodeID
                     : null
             )
