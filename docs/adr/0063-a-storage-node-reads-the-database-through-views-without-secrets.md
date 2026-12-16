@@ -40,8 +40,12 @@ the scheduler, the status page and `content.php`.
   gives the master account all rights on it, and gives `fogstorage` `SELECT` on
   it. It revokes `SELECT` on `<db>` from `fogstorage` only after the views
   exist. A node config names `<db>_node` as `DATABASE_NAME`. If the connection
-  cannot use `<db>_node` (an old main server), `PDODB` logs a warning and uses
-  `<db>`.
+  cannot use `<db>_node` (an old main server: error 1049, or 1044 for an
+  account with no right there, since MySQL does not tell such an account
+  whether the database exists), `PDODB` logs a warning and uses `<db>`. That
+  works only while the grant on `<db>` lasts, so it hides nothing after the
+  revoke. A main server on an external database whose account may not create
+  `<db>_node` logs the refusal and deploys; the installer prints the grants.
 - **D5. A node gets its few secrets from the main server.** The signed
   operation `nodeCreds` returns the signing key of the signing record (the main
   server makes it when the column is empty), its own snapin content key, and the

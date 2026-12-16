@@ -202,6 +202,13 @@ class NodeReadSchema
     private static $_lastError = '';
 
     /**
+     * Whether the last rebuildQuietly() skipped the views (skipped()).
+     *
+     * @var bool
+     */
+    private static $_skipped = false;
+
+    /**
      * The name of the node database for a database.
      *
      * @param string $db The main database.
@@ -345,6 +352,7 @@ class NodeReadSchema
     public static function rebuildQuietly(?\PDO $pdo): bool
     {
         self::$_lastError = '';
+        self::$_skipped = false;
         if (null === $pdo) {
             return false;
         }
@@ -354,7 +362,51 @@ class NodeReadSchema
         } catch (\Throwable $e) {
             self::$_lastError = $e->getMessage();
             error_log('FOG node views: ' . $e->getMessage());
+            // A server whose account may not create `<db>_node` (an external
+            // database the installer does not manage) and that has none: no
+            // node there reads through views yet, and the installer printed
+            // the grants to run. Not a failed deploy. Once the database
+            // exists, any failure is one.
+            $code = (int)(($e instanceof \PDOException ? ($e->errorInfo[1] ?? null) : null) ?? $e->getCode());
+            if (1044 === $code && !self::_nodeDbExists($pdo)) {
+                self::$_skipped = true;
+                return true;
+            }
             return false;
+        }
+    }
+
+    /**
+     * Whether the last rebuildQuietly() skipped the views because the
+     * account may not create the node database and it does not exist.
+     * lastError() then holds the refusal, for the deploy log.
+     *
+     * @return bool
+     */
+    public static function skipped(): bool
+    {
+        return self::$_skipped;
+    }
+
+    /**
+     * Whether `<db>_node` exists for the connection's database.
+     *
+     * @param \PDO $pdo The connection.
+     *
+     * @return bool true also when the check itself fails, so a failure is
+     *              never taken for a skip
+     */
+    private static function _nodeDbExists(\PDO $pdo): bool
+    {
+        try {
+            $db = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+            $st = $pdo->prepare(
+                'SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE `SCHEMA_NAME` = ?'
+            );
+            $st->execute([self::nodeDb($db)]);
+            return (int)$st->fetchColumn() > 0;
+        } catch (\Throwable $e) {
+            return true;
         }
     }
 

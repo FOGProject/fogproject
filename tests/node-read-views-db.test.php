@@ -133,8 +133,32 @@ list($file2, $pem2, $fp2) = nodeReportRigKey($tmp, 'other.key');
 NodeIdentity::enroll([1], $pem1);
 NodeIdentity::enroll([2], $pem2);
 
+// 0. An external database whose account may not create the node database,
+// and none there yet: the deploy skips the views, it does not fail.
+$extUser = 'fogx_' . getmypid();
+$admin->exec("DROP USER IF EXISTS '$extUser'@'%'");
+$admin->exec("CREATE USER '$extUser'@'%' IDENTIFIED BY '$nodePass'");
+$admin->exec("GRANT ALL ON `$mainDb`.* TO '$extUser'@'%'");
+try {
+    $ext = new \PDO(
+        $serverDsn . ';dbname=' . $mainDb,
+        $extUser,
+        $nodePass,
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+    );
+    $t->check(
+        'external database, no CREATE right, no node database: skipped, not failed',
+        true === NodeReadSchema::rebuildQuietly($ext) && NodeReadSchema::skipped()
+            && '' !== NodeReadSchema::lastError()
+    );
+    $ext = null;
+} finally {
+    $admin->exec("DROP USER IF EXISTS '$extUser'@'%'");
+}
+
 // 1. The views.
 $made = NodeReadSchema::rebuild($pdo, $mainDb);
+$t->check('a rebuild that worked is not a skip', true === NodeReadSchema::rebuildQuietly($pdo) && !NodeReadSchema::skipped());
 $t->check('rebuild made the views', $made >= 30);
 $t->check('rebuild is safe to run again', NodeReadSchema::rebuild($pdo, $mainDb) === $made);
 $admin->exec("DROP USER IF EXISTS '$nodeUser'@'%'");

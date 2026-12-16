@@ -1,15 +1,20 @@
 <?php
 /**
- * PDODB falls back from `<db>_node` to `<db>` only when `<db>_node` does not
- * exist (error 1049), and says so once (#2998, ADR 0063).
+ * PDODB falls back from `<db>_node` to `<db>` when `<db>_node` is not usable
+ * yet (error 1049 or 1044), and says so once (#2998, ADR 0063).
  *
  * Each case runs the real PDODB connect in a child process, because the
  * connection settings are constants. The cases:
- *  - missing: `<db>_node` does not exist. The link ends on `<db>`, and a
- *    second connect in the same process adds no second log line.
- *  - denied: `<db>_node` exists and the account has no right on it (error
- *    1044). The link does not end on `<db>`: a refused account is not a
- *    missing database, and reading the main database would hide it.
+ *  - missing, as root: `<db>_node` does not exist (error 1049). The link
+ *    ends on `<db>`, and a second connect in the same process adds no second
+ *    log line.
+ *  - missing, as the storage account of an older main server (SELECT on
+ *    `<db>` only): MySQL answers 1044, not 1049, for a database the account
+ *    has no right on. The link ends on `<db>`.
+ *  - denied: `<db>_node` exists and the account has no right on it yet. The
+ *    link ends on `<db>`, while that grant lasts.
+ *  - revoked: the account holds no right on either database. The link does
+ *    not end on `<db>`: the fall back hides nothing once `<db>` is revoked.
  *
  * Needs FOG_TEST_DSN and an account that may create databases and users. A
  * run without it prints SKIP. FOG_TEST_SERIAL: it creates a user on the
@@ -28,7 +33,7 @@
  */
 
 $case = $argv[1] ?? '';
-if ('missing' === $case || 'denied' === $case) {
+if (in_array($case, ['missing', 'denied', 'revoked'], true)) {
     // The child. Its constants name the database, the account and the log.
     $log = (string)getenv('FALLBACK_LOG');
     ini_set('error_log', $log);
@@ -89,6 +94,7 @@ register_shutdown_function(static function () use ($admin, $db, $limited, $creat
         $admin->exec("DROP DATABASE IF EXISTS `$db`");
         $admin->exec("DROP DATABASE IF EXISTS `{$db}_node`");
         $admin->exec("DROP USER IF EXISTS '$limited'@'%'");
+        $admin->exec("DROP USER IF EXISTS '{$limited}r'@'%'");
         @unlink($logFile);
     }
 });
@@ -98,6 +104,9 @@ $admin->exec("CREATE DATABASE `$db`");
 $admin->exec("DROP USER IF EXISTS '$limited'@'%'");
 $admin->exec("CREATE USER '$limited'@'%' IDENTIFIED BY '$limitedPass'");
 $admin->exec("GRANT SELECT ON `$db`.* TO '$limited'@'%'");
+// An account with no right anywhere: the storage account after the revoke.
+$admin->exec("DROP USER IF EXISTS '{$limited}r'@'%'");
+$admin->exec("CREATE USER '{$limited}r'@'%' IDENTIFIED BY '$limitedPass'");
 
 $fails = [];
 $run = static function (string $case, string $account, string $accountPass) use ($host, $port, $db, $logFile): array {
@@ -140,14 +149,23 @@ if (1 !== preg_match('#if \(false === self::\$_nodeFallbackLogged\) \{\s*self::\
     $fails[] = 'the fall back log line is not behind the once-only flag';
 }
 
-// denied: the node database exists and the account has no right on it.
+// missing, as the storage account of an older main server: error 1044.
+list($out, $log) = $run('missing', $limited, $limitedPass);
+if (false === strpos($out, 'DB=' . $db . "\n") || false === strpos($out, "LOGGED=1\n")) {
+    $fails[] = "missing, storage account (1044): the link did not fall back to the main database:\n$out\n$log";
+}
+
+// denied: the node database exists and the account has no right on it yet.
 $admin->exec("CREATE DATABASE `{$db}_node`");
 list($out, $log) = $run('denied', $limited, $limitedPass);
-if (false !== strpos($out, 'DB=' . $db . "\n")) {
-    $fails[] = "denied: a refused account fell back to the main database:\n$out\n$log";
+if (false === strpos($out, 'DB=' . $db . "\n")) {
+    $fails[] = "denied: an account not yet granted the node database did not fall back:\n$out\n$log";
 }
-if (false === strpos($out, "LOGGED=0\n")) {
-    $fails[] = "denied: a refused account logged the missing database line:\n$out";
+
+// revoked: no right on either database. The fall back must not reach `<db>`.
+list($out, $log) = $run('revoked', $limited . 'r', $limitedPass);
+if (false !== strpos($out, 'DB=' . $db . "\n")) {
+    $fails[] = "revoked: an account with no right on the main database reached it:\n$out\n$log";
 }
 
 if (count($fails) > 0) {
@@ -157,5 +175,5 @@ if (count($fails) > 0) {
     }
     exit(1);
 }
-echo "ok: PDODB falls back to the main database only for an unknown node database, and logs it once\n";
+echo "ok: PDODB falls back to the main database while the node database is not usable, and logs it once\n";
 exit(0);

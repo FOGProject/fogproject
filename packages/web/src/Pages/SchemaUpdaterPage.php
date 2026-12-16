@@ -668,6 +668,16 @@ class SchemaUpdaterPage extends FOGPage
                 );
                 $errors[] = $viewError;
                 self::_updateLog($viewError);
+            } elseif (NodeReadSchema::skipped()) {
+                // An external database whose account may not create the
+                // node database: logged, not a failure (rebuildQuietly()).
+                self::_updateLog(
+                    sprintf(
+                        "%s: %s\n",
+                        _('Storage node views skipped; grant the account CREATE on the node database'),
+                        NodeReadSchema::lastError()
+                    )
+                );
             }
             if (!$newSchema->save()
                 || count($errors) > 0

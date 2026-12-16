@@ -377,14 +377,19 @@ class PDODB extends DatabaseManager
             self::_pinSessionZone();
         } catch (\PDOException $e) {
             // A storage node asks for `<db>_node` (ADR 0063). A main server
-            // older than the node has no such database: only then (error 1049,
-            // unknown database) connect to `<db>` and say so once, for as long
-            // as that server's grant lasts. Any other error (the account is
-            // refused, the server is down) is not a missing database, and
-            // falling back would hide it.
+            // older than the node has no such database, or has not granted it
+            // yet: connect to `<db>` and say so once, for as long as that
+            // server's grant lasts. The storage account sees error 1044
+            // (access denied) for a database it holds no right on, whether
+            // it exists or not, and 1049 (unknown database) only when it has
+            // a right there, so both mean "not usable yet". Once the main
+            // server revokes `<db>`, the second connect fails with its own
+            // error, so nothing is hidden. Any other error (a bad password,
+            // the server down) is not about the database, and does not fall
+            // back.
             $code = (int)($e->errorInfo[1] ?? $e->getCode());
             if ($dbexists
-                && 1049 === $code
+                && (1049 === $code || 1044 === $code)
                 && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName
             ) {
                 self::$_link = false;
