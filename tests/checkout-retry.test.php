@@ -209,6 +209,11 @@ class RetryNode extends StorageNode
             'pass' => 'x',
             'ip' => '10.0.0.5',
             'name' => 'node1',
+            // A capture lands on an enabled master (ImageSource::
+            // assertLandable(), #2961), in the group the flag is set for.
+            'isEnabled' => 1,
+            'isMaster' => 1,
+            'storagegroupID' => 1,
         ];
         return $fixed[$key] ?? parent::get($key);
     }

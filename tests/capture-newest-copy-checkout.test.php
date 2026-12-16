@@ -1,0 +1,643 @@
+<?php
+/**
+ * A capture that completes marks the group of its node as the newest copy
+ * (#2961, ADR 0059).
+ *
+ * THE RISK. The replicator copies an image from the group that holds the
+ * newest copy. If checkout() flags the wrong group, or flags it outside the
+ * transaction that completes the task, or leaves the flag after the upload
+ * could not be moved, replication copies old files over the new capture, or
+ * stops copying it. The cases:
+ *
+ *   a. a capture on a node of group 2 sets the flag for group 2, inside the
+ *      transaction that saves the task as Complete, before its COMMIT, and
+ *      the upload moves after the commit
+ *   b. a capture on a node of the primary group clears every flag
+ *   c. a capture on a node whose group the image lacks (a Location node)
+ *      changes no flag, completes, and marks the run PARTIAL
+ *   d. a node that is not a master, or is disabled, is refused before
+ *      anything is written: FOS gets the reason, the task stays in progress,
+ *      the upload stays in dev/
+ *   e. a failed move puts the flag back and then the task
+ *   f. a failed task save writes no flag
+ *   g. a deploy touches no flag
+ *
+ * checkout() is the real one, run against a fake database
+ * (tests/lib/hostless-fixture.php), with a model of imageGroupAssoc behind
+ * it. Only the outside world is stubbed: the database's answers and the
+ * storage node's ssh. Built on tests/checkout-retry.test.php.
+ *
+ * Usage: php tests/capture-newest-copy-checkout.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Audit\Audit;
+use FOG\Items\Host;
+use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/hostless-fixture.php';
+
+FogTestHarness::boot('capture-newest-copy-checkout');
+$db = FogTestHarness::fakeDb();
+$db->pdo->countValue = 0;
+$db->pdo->rowCount = 0;
+error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING);
+
+/** A small record that answers get() and isValid(). */
+class NewestRecord
+{
+    private $_data;
+    private $_valid;
+
+    public function __construct(array $data, $valid = true)
+    {
+        $this->_data = $data;
+        $this->_valid = $valid;
+    }
+
+    public function get($key = '')
+    {
+        return $this->_data[$key] ?? '';
+    }
+
+    public function isValid()
+    {
+        return $this->_valid;
+    }
+
+    public function __toString()
+    {
+        return (string)($this->_data['mac'] ?? '');
+    }
+}
+
+/** A registered host, valid without a database row. */
+class NewestHost extends Host
+{
+    public function isValid()
+    {
+        return true;
+    }
+
+    public function get($key = '')
+    {
+        switch ($key) {
+            case 'id':
+                return 12;
+            case 'name':
+                return 'labhost';
+            case 'inventory':
+                return new NewestRecord(['primaryUser' => 'pat']);
+            case 'snapinjob':
+                return new NewestRecord([], false);
+            case 'mac':
+                return new NewestRecord(['mac' => 'aa:bb:cc:dd:ee:ff']);
+        }
+        return parent::get($key);
+    }
+}
+
+/** The storage node a capture moves its upload on. */
+class NewestNode extends StorageNode
+{
+    /** @var array what the next node answers, set by a case */
+    public static $fields = [];
+
+    public function isValid()
+    {
+        return true;
+    }
+
+    public function sshPort()
+    {
+        return 22;
+    }
+
+    public function get($key = '')
+    {
+        $fixed = array_merge(
+            [
+                'id' => 31,
+                'ftppath' => '/images',
+                'user' => 'fog',
+                'pass' => 'x',
+                'ip' => '10.0.0.5',
+                'name' => 'node31',
+                'isEnabled' => 1,
+                'isMaster' => 1,
+                'storagegroupID' => 2,
+            ],
+            self::$fields
+        );
+        return $fixed[$key] ?? parent::get($key);
+    }
+}
+
+/** The storage node's filesystem, as FOGSSH shows it. */
+class NewestFs extends \FOG\Net\FOGSSH
+{
+    public $host = '';
+    public $username = '';
+    public $password = '';
+    public $tree = [];
+    public $renameFails = false;
+    public $moves = 0;
+    public $tries = 0;
+
+    public function reset(array $paths, $fails = false)
+    {
+        $this->tree = array_fill_keys($paths, true);
+        $this->renameFails = $fails;
+        $this->moves = 0;
+        $this->tries = 0;
+    }
+
+    public function has($path)
+    {
+        return isset($this->tree[$path]);
+    }
+
+    public function connect($host = '', $port = 0, $autologin = true, $connectmethod = 'ssh2_connect')
+    {
+        return $this;
+    }
+
+    public function disconnect()
+    {
+        return true;
+    }
+
+    public function exists($path)
+    {
+        return isset($this->tree[$path]);
+    }
+
+    public function delete($path)
+    {
+        unset($this->tree[$path]);
+        return true;
+    }
+
+    public function sftp_rename($from, $to)
+    {
+        if (0 === strpos($from, '/images/dev/')) {
+            ++$this->tries;
+            if ($this->renameFails || !isset($this->tree[$from])) {
+                return false;
+            }
+            ++$this->moves;
+        }
+        if (!isset($this->tree[$from])) {
+            return false;
+        }
+        unset($this->tree[$from]);
+        $this->tree[$to] = true;
+        return true;
+    }
+
+    public function sftp_chmod($path, $mode)
+    {
+        return true;
+    }
+
+    public function sftp_mkdir($path)
+    {
+        $this->tree[$path] = true;
+        return true;
+    }
+
+    public function unlinkFile($path)
+    {
+        unset($this->tree[$path]);
+        return true;
+    }
+
+    public function readFile($remote_file, $maxBytes = 65536)
+    {
+        return '';
+    }
+
+    public function size($path)
+    {
+        return 0;
+    }
+}
+
+/**
+ * Builds a TaskQueue around a loaded task without running its constructor.
+ *
+ * @param Task $Task the task
+ *
+ * @return object
+ */
+function newestQueue(Task $Task)
+{
+    $tq = (new \ReflectionClass('FOG\TaskHandling\TaskQueue'))
+        ->newInstanceWithoutConstructor();
+    foreach ([
+        'Task' => $Task,
+        'imagingTask' => true,
+        'Image' => $Task->getImage(),
+        'StorageNode' => new NewestNode(),
+    ] as $name => $value) {
+        $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
+        $p->setAccessible(true);
+        $p->setValue($tq, $value);
+    }
+    return $tq;
+}
+
+/**
+ * The INSERTs and UPDATEs of one table, as column => bound value maps.
+ *
+ * @param array  $seen  [sql, params] pairs
+ * @param string $table the table name
+ *
+ * @return array
+ */
+function newestWrites(array $seen, $table)
+{
+    $out = [];
+    foreach ($seen as $one) {
+        if (0 === strpos($one[0], 'UPDATE `' . $table . '` SET')
+            && preg_match_all('#`([^`]+)`=(:\w+)#', $one[0], $mm)
+        ) {
+            $written = [];
+            foreach ($mm[1] as $i => $col) {
+                $written[$col] = ((array)$one[1])[$mm[2][$i]] ?? null;
+            }
+            $out[] = $written;
+            continue;
+        }
+        if (0 !== strpos($one[0], 'INSERT INTO `' . $table . '`')
+            || !preg_match('#\(([^)]*)\)\s*VALUES#is', $one[0], $m)
+        ) {
+            continue;
+        }
+        preg_match_all('#`([^`]+)`#', $m[1], $names);
+        $values = array_values($one[1]);
+        if (count($names[1]) === count($values)) {
+            $out[] = array_combine($names[1], $values);
+        }
+    }
+    return $out;
+}
+
+/**
+ * Is this statement FOGController::save() writing a row of the table?
+ *
+ * @param string $sql   the statement
+ * @param string $table the table name
+ *
+ * @return bool
+ */
+function newestModelSave($sql, $table)
+{
+    return 0 === strpos($sql, 'INSERT INTO `' . $table . '`')
+        || (0 === strpos($sql, 'UPDATE `' . $table . '` SET')
+            && false !== strpos($sql, ':fog_pk_id'));
+}
+
+/** @var array what each table is told to refuse */
+$refuse = ['tasks' => false];
+/** @var array the model of the task table */
+$tasks = [];
+/** @var array every [sql, params] the database saw */
+$seen = [];
+/** @var array the model of imageGroupAssoc: group id => [primary, newest] */
+$assoc = [];
+
+/**
+ * Puts the world back: one task of a type, an image in groups 1 and 2.
+ *
+ * @param int   $typeID the task type
+ * @param array $fields the fields of the node
+ *
+ * @return void
+ */
+function newestWorld($typeID, array $fields = [])
+{
+    global $refuse, $tasks, $seen, $assoc, $db;
+    $refuse = ['tasks' => false];
+    $seen = [];
+    $db->error = false;
+    $db->log = [];
+    NewestNode::$fields = $fields;
+    $assoc = [1 => ['primary' => 1, 'newest' => 0], 2 => ['primary' => 0, 'newest' => 0]];
+    $imageColumns = [
+        'imageTypeValue' => 'single', 'imageTypeName' => 'Single Disk',
+        'imageServerSize' => 0, 'imageSectorSize' => 0, 'imageReplicate' => 1,
+        'imageProtect' => 0, 'imagePartitionTypeValue' => 'all',
+        'imagePartitionTypeName' => 'Everything', 'imageMagnetUri' => '',
+        'imageLastDeploy' => null, 'imageGeneration' => 0, 'imageFormat' => 0,
+        'imageDesc' => '', 'imageDateTime' => '2026-11-27 10:00:00',
+        'imageCreateBy' => 'fog', 'imageCompress' => 6, 'imageBuilding' => 0,
+        'imageAllowRemotePull' => 0, 'imageArchiveKeep' => 0,
+    ];
+    $tasks = [
+        7 => hostlessRow(array_merge($imageColumns, [
+            'taskTypeID' => $typeID,
+            'taskHostID' => 12,
+            'taskTokenHash' => '',
+            'taskStateID' => TaskState::getProgressState(),
+            'taskPCT' => 42,
+            'taskPercentText' => '42',
+            'taskMulticastSessionID' => null,
+        ])),
+    ];
+}
+
+$base = null;
+$db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen, &$assoc, $db) {
+    $params = (array)$params;
+    if (null === $base) {
+        $base = hostlessResponder($tasks, $seen);
+    }
+    $db->error = false;
+    // ImageSource, on the model of imageGroupAssoc.
+    if (0 === strpos($sql, 'SELECT `igaStorageGroupID` AS `gid`')) {
+        $seen[] = [$sql, $params];
+        $rows = [];
+        ksort($assoc);
+        foreach ($assoc as $gid => $row) {
+            $rows[] = ['gid' => $gid, 'isprimary' => $row['primary'], 'newest' => $row['newest']];
+        }
+        return $rows;
+    }
+    if (0 === strpos($sql, 'UPDATE `imageGroupAssoc`')) {
+        $seen[] = [$sql, $params];
+        foreach ($assoc as $gid => &$row) {
+            if (false !== strpos($sql, ':group')) {
+                $row['newest'] = (int)$params[':group'] === $gid ? 1 : 0;
+            } else {
+                $row['newest'] = 0;
+            }
+        }
+        unset($row);
+        return [];
+    }
+    if (newestModelSave($sql, 'tasks') && $refuse['tasks']) {
+        $db->error = 'refused';
+        $seen[] = [$sql, $params];
+        return [];
+    }
+    if (newestModelSave($sql, 'tasks')) {
+        foreach (newestWrites([[$sql, $params]], 'tasks') as $row) {
+            foreach (['taskStateID', 'taskPCT', 'taskPercentText'] as $col) {
+                if (array_key_exists($col, $row)) {
+                    $tasks[7][$col] = 'taskPercentText' === $col
+                        ? $row[$col]
+                        : (int)$row[$col];
+                }
+            }
+        }
+        $seen[] = [$sql, $params];
+        return [];
+    }
+    if (false !== strpos($sql, 'FROM `taskStates`')
+        && false !== strpos($sql, ':id')
+    ) {
+        $seen[] = [$sql, $params];
+        return ['tsID' => (int)$params[':id'], 'tsName' => 'state'];
+    }
+    return $base($sql, $params);
+};
+
+$fs = new NewestFs();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $fs);
+$_POST['mac'] = 'aa:bb:cc:dd:ee:ff';
+
+/**
+ * Runs one checkout of task 7 and returns what it answered.
+ *
+ * @return string
+ */
+function newestCheckout()
+{
+    FogTestHarness::setStatic('FOGBase', 'Host', new NewestHost());
+    $tq = newestQueue(new Task(7));
+    ob_start();
+    try {
+        $tq->checkout();
+    } catch (\Throwable $e) {
+        echo 'THROWN ' . $e->getMessage();
+    }
+    return (string)ob_get_clean();
+}
+
+/**
+ * The flags of the model, group id => newest.
+ *
+ * @return array
+ */
+function newestFlags()
+{
+    global $assoc;
+    return array_map(static function ($row) {
+        return $row['newest'];
+    }, $assoc);
+}
+
+/**
+ * The position of the first statement of the log that starts with a prefix,
+ * from an offset; -1 for none.
+ *
+ * @param array  $log    the statements
+ * @param string $prefix the start of the statement
+ * @param int    $from   where to begin
+ *
+ * @return int
+ */
+function newestAt(array $log, $prefix, $from = 0)
+{
+    foreach ($log as $i => $sql) {
+        if ($i >= $from && 0 === strpos(trim((string)$sql), $prefix)) {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * Whether an audit row of this request carries a value.
+ *
+ * @param string $value the value
+ *
+ * @return bool
+ */
+function newestAudit($value)
+{
+    global $seen;
+    foreach (newestWrites($seen, 'auditLog') as $row) {
+        if (in_array($value, $row, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+$t = new FogChecks();
+$progress = TaskState::getProgressState();
+$complete = TaskState::getCompleteState();
+$dev = '/images/dev/aabbccddeeff';
+$dest = '/images/win11-base';
+
+// ----- a. the flag is written in the transaction that completes the task
+
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dev]);
+$out = newestCheckout();
+$t->check("a. the capture completes: '##' (got: $out)", '##' === $out);
+$t->check(
+    'a. the flag is on group 2 and only there (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 1] === newestFlags()
+);
+$start = newestAt($db->log, 'START TRANSACTION');
+$taskSave = newestAt($db->log, 'INSERT INTO `tasks`', $start);
+if (-1 === $taskSave) {
+    $taskSave = newestAt($db->log, 'UPDATE `tasks`', $start);
+}
+$flagWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc`', $start);
+$commit = newestAt($db->log, 'COMMIT', $start);
+$t->check(
+    "a. the flag is written after the task save and before the COMMIT (start $start, task $taskSave, flag $flagWrite, commit $commit)",
+    $start >= 0 && $taskSave > $start && $flagWrite > $taskSave && $commit > $flagWrite
+);
+$t->check(
+    'a. the upload moves after the commit, into place',
+    1 === $fs->moves && $fs->has($dest) && !$fs->has($dev)
+);
+$t->check('a. the task is Complete', $complete === (int)$tasks[7]['taskStateID']);
+
+// ----- b. a capture on the primary group's node clears the flag
+
+newestWorld(TaskType::CAPTURE, ['storagegroupID' => 1]);
+$assoc[2]['newest'] = 1;
+$fs->reset([$dev]);
+$out = newestCheckout();
+$t->check("b. the capture completes: '##' (got: $out)", '##' === $out);
+$t->check(
+    'b. every flag is cleared (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 0] === newestFlags()
+);
+
+// ----- c. a node whose group the image lacks
+
+newestWorld(TaskType::CAPTURE, ['storagegroupID' => 9]);
+$assoc[2]['newest'] = 1;
+$fs->reset([$dev]);
+$out = newestCheckout();
+$t->check("c. the capture completes: '##' (got: $out)", '##' === $out);
+$t->check(
+    'c. no flag moved (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 1] === newestFlags()
+        && [] === newestWrites(
+            array_filter($seen, static function ($one) {
+                return 0 === strpos($one[0], 'UPDATE `imageGroupAssoc`');
+            }),
+            'imageGroupAssoc'
+        )
+);
+$t->check('c. the upload still moves into place', $fs->has($dest));
+$t->check('c. the run is marked PARTIAL', newestAudit(Audit::PARTIAL));
+
+// ----- d. a node that cannot take a capture
+
+foreach ([
+    'not a master' => ['isMaster' => 0],
+    'disabled' => ['isEnabled' => 0],
+] as $label => $fields) {
+    newestWorld(TaskType::CAPTURE, $fields);
+    $fs->reset([$dev]);
+    $out = newestCheckout();
+    $t->check(
+        "d. a node that is $label: FOS gets the reason, not '##' (got: $out)",
+        '##' !== $out && false !== strpos($out, 'not an enabled master node')
+    );
+    $t->check(
+        "d. $label: no task write, no flag write, no move",
+        [] === newestWrites($seen, 'tasks')
+            && [1 => 0, 2 => 0] === newestFlags()
+            && 0 === $fs->tries && $fs->has($dev)
+            && $progress === (int)$tasks[7]['taskStateID']
+    );
+    $t->check("d. $label: the run is marked FAILED", newestAudit(Audit::FAILED));
+}
+
+// ----- e. a failed move puts the flag back, then the task
+
+newestWorld(TaskType::CAPTURE);
+$assoc[1]['newest'] = 0;
+$fs->reset([$dev], true);
+$out = newestCheckout();
+$t->check(
+    "e. the move fails: FOS gets the error (got: $out)",
+    0 === strpos($out, 'Unable to move the captured image into place')
+);
+$t->check(
+    'e. the flag is back where it was (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 0] === newestFlags()
+);
+$flagWrites = [];
+foreach ($db->log as $i => $sql) {
+    if (0 === strpos(trim((string)$sql), 'UPDATE `imageGroupAssoc`')) {
+        $flagWrites[] = $i;
+    }
+}
+$restore = -1;
+foreach ($db->log as $i => $sql) {
+    if ($i > ($flagWrites[1] ?? PHP_INT_MAX) && newestModelSave(trim((string)$sql), 'tasks')) {
+        $restore = $i;
+        break;
+    }
+}
+$t->check(
+    'e. the flag is set, put back, and only then is the task put back ('
+    . json_encode($flagWrites) . ', restore ' . $restore . ')',
+    2 === count($flagWrites) && $restore > $flagWrites[1]
+);
+$t->check(
+    'e. the task is back in progress',
+    $progress === (int)$tasks[7]['taskStateID']
+);
+
+// ----- f. a failed task save writes no flag
+
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dev]);
+$refuse['tasks'] = true;
+$out = newestCheckout();
+$t->check(
+    "f. a failed Task save answers its error (got: $out)",
+    'Failed to update Task' === $out
+);
+$t->check(
+    'f. no flag was written (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 0] === newestFlags() && 0 === $fs->tries
+);
+
+// ----- g. a deploy touches no flag
+
+newestWorld(TaskType::DEPLOY);
+$assoc[2]['newest'] = 1;
+$out = newestCheckout();
+$t->check("g. the deploy completes (got: $out)", '##' === $out);
+$t->check(
+    'g. the flag is where it was (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 1] === newestFlags()
+        && -1 === newestAt($db->log, 'UPDATE `imageGroupAssoc`')
+);
+
+$t->finish();
