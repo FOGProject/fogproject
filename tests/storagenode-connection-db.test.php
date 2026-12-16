@@ -125,6 +125,10 @@ class SncSsh extends FOGSSH
 
 function sncAdd(array $post): array
 {
+    // A create refuses an address another node holds (#2965), so each node
+    // gets its own. The first keeps 127.0.0.1, which the edit case below sends.
+    static $n = 0;
+    $post['ip'] = '127.0.0.' . (++$n);
     efdRequest('storagenode', '', $post);
     $GLOBALS['sub'] = 'add';
     unset($GLOBALS['id']);

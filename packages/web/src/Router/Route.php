@@ -11183,6 +11183,8 @@ class Route extends FOGBase
         // The bulk edit is checked too: a node edit that moves the node
         // needs a new password, as on the edit page.
         self::_assertStorageNodePassword($class, $classname, $vars);
+        // Another node's address is refused here too (#2965).
+        self::_assertStorageNodeAddress($class, $classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -13201,6 +13203,35 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a storage node create or edit that sets another node's address.
+     *
+     * The same rule as the pages (StorageNode::addressRefusal()), answered
+     * 409 like a name that is already taken. A body with no `ip` sets none.
+     *
+     * @param object $class     The loaded object, or the new one on a create.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertStorageNodeAddress($class, $classname, $vars)
+    {
+        if ('storagenode' !== $classname || !isset($vars->ip)) {
+            return;
+        }
+        $error = StorageNode::addressRefusal(
+            (string)$vars->ip,
+            (int)$class->get('id')
+        );
+        if (null !== $error) {
+            self::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_CONFLICT,
+                ['code' => 'resource.duplicate']
+            );
+        }
+    }
+    /**
      * Copies the request body onto a new object, field by field.
      *
      * Deliberately NOT shared with _applyEditFields(); see the note there
@@ -13565,6 +13596,7 @@ class Route extends FOGBase
 
             self::_assertCreateName($classname, $vars);
             self::_assertUserPassword($classname, $vars);
+            self::_assertStorageNodeAddress($class, $classname, $vars);
             // Before any key compare (#2708).
             self::_assertGrantIdsWhole($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
